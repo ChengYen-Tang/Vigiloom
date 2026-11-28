@@ -25,6 +25,45 @@ namespace Vigiloom.Observability.Tests;
 public sealed class RemoteLogDeliveryTests(TestContext context)
 {
     [TestMethod]
+    public Task Export_ForwardsOnlyApprovedServicesAndReportsPartialSuccess() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            var options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
+                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
+            var now = DateTimeOffset.UtcNow;
+            var source = new ServiceSource("source", new byte[32], now);
+            var service = new MonitoredService(new ServiceCandidate(source.Id, "approved", "prod", "Approved", now), now.AddMinutes(-1));
+            await using (var db = new ServiceObservabilityDbContext(options))
+            {
+                await db.Database.MigrateAsync(token);
+                db.Sources.Add(source);
+                db.Services.Add(service);
+                await db.SaveChangesAsync(token);
+            }
+            static ResourceLogs ResourceFor(string name, string body)
+            {
+                var resource = new ResourceLogs { Resource = new Resource() };
+                resource.Resource.Attributes.Add(new KeyValue { Key = "service.name", Value = new AnyValue { StringValue = name } });
+                resource.Resource.Attributes.Add(new KeyValue { Key = "deployment.environment.name", Value = new AnyValue { StringValue = "prod" } });
+                resource.ScopeLogs.Add(new ScopeLogs { LogRecords = { new OtlpLogRecord { Body = new AnyValue { StringValue = body } } } });
+                return resource;
+            }
+            var request = new ExportLogsServiceRequest { ResourceLogs = { ResourceFor("approved", "accepted"), ResourceFor("pending", "private") } };
+            var candidates = new Fixtures.RecordingCandidateObserver();
+            var delivery = new RecordingDelivery { Status = LogReceiptStatus.Accepted };
+            var export = new LogExport(new PooledDbContextFactory<ServiceObservabilityDbContext>(options), candidates, delivery);
+            var result = await export.WriteAsync(source.Id, request, token);
+            Assert.AreEqual(ExportStatus.Partial, result.Status);
+            Assert.AreEqual(1L, result.Rejected);
+            Assert.Contains("pending", candidates.Observed);
+            var resource = Assert.ContainsSingle(delivery.Batch!.Resources);
+            var scope = Assert.ContainsSingle(resource.Scopes);
+            var item = Assert.ContainsSingle(scope.Items);
+            Assert.AreEqual(service.Id, scope.ServiceId);
+            Assert.AreEqual("accepted", OtlpLogRecord.Parser.ParseFrom(item.RecordPayload).Body.StringValue);
+        }, context.CancellationToken);
+
+    [TestMethod]
     [Timeout(120000, CooperativeCancellation = true)]
     public Task Export_ForwardsSharedResourceAndRollsBackOnBusy() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
