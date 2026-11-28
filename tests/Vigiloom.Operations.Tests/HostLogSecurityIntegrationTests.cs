@@ -117,6 +117,7 @@ public sealed class HostLogSecurityIntegrationTests(TestContext context)
                     services.RemoveAll<IIocSource>();
                     services.AddSingleton<IIocSource>(new Source(selection));
                     services.AddHttpClient(nameof(IHostLogReader)).ConfigurePrimaryHttpMessageHandler(() => operationsHost.Server.CreateHandler());
+                    services.AddHttpClient("operations").ConfigurePrimaryHttpMessageHandler(() => operationsHost.Server.CreateHandler());
                 });
             });
             using var securityClient = securityHost.CreateClient();

@@ -64,7 +64,10 @@ public sealed class SecurityWorkHandler(IConfiguration configuration, IHttpClien
                 }
                 return null;
             });
-            return await consumer.ExecuteAsync(work, cancellationToken);
+            var logResult = await consumer.ExecuteAsync(work, cancellationToken);
+            using var completed = await clients.CreateClient("operations").PostAsync($"internal/v1/host-logs/security-work/{work.DeliveryId}/complete", null, cancellationToken);
+            completed.EnsureSuccessStatusCode();
+            return logResult;
         }
         if (work.Kind != nameof(HostSecurityBatchReady)) throw new InvalidOperationException("Unknown security work type.");
         var batch = JsonSerializer.Deserialize<HostSecurityBatchReady>(work.Payload) ?? throw new InvalidOperationException("Missing security batch.");

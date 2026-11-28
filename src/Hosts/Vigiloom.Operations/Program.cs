@@ -69,6 +69,10 @@ builder.Services.AddModuleSqlServer<CentralLogsDbContext>(services =>
 builder.Services.AddScoped<LogQuotaAdministration>();
 builder.Services.AddScoped<IOperationAuditWriter<OperationAudit>, OperationAuditWriter>();
 builder.Services.AddScoped<SharedLogQuota>();
+builder.Services.AddScoped<HostLogRetention>();
+builder.Services.AddHttpClient("security-log-retention", (services, client) =>
+    client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Security:Url"] ?? "http://vigiloom-security").TrimEnd('/') + "/"))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddVigiloomTemporalClient(builder.Configuration["Temporal:Address"] ?? "localhost:7233",
     builder.Configuration["Temporal:Namespace"] ?? "default");
 builder.Services.AddScoped<NotificationWriter>();
@@ -221,6 +225,17 @@ app.MapPost("/internal/v1/diagnostics/workers", async (NetworkDiagnosticUpdate i
 // The deployment exposes this endpoint only to the trusted service network.
 app.MapGet("/internal/v1/log-quota", async (SharedLogQuota quota, CancellationToken token) =>
     Results.Ok(Map(await quota.GetAsync(token))));
+app.MapPost("/internal/v1/host-logs/security-work/{deliveryId:guid}/complete", async (Guid deliveryId, IDbContextFactory<CentralLogsDbContext> contexts, CancellationToken token) =>
+{
+    if (deliveryId.Version != 7) return Results.BadRequest();
+    await using var db = await contexts.CreateDbContextAsync(token);
+    await db.HostLogSecurityReferences.Where(x => x.DeliveryId == deliveryId).ExecuteDeleteAsync(token);
+    return Results.NoContent();
+});
+app.MapPost("/internal/v1/host-logs/retention/count", async (AuditRetentionRequest request, HostLogRetention retention, CancellationToken token) =>
+    request.Cutoff.Offset != TimeSpan.Zero ? Results.BadRequest() : Results.Ok(await retention.CountAsync(request.Cutoff, token)));
+app.MapPost("/internal/v1/host-logs/retention/delete", async (AuditRetentionRequest request, HostLogRetention retention, CancellationToken token) =>
+    request.Cutoff.Offset != TimeSpan.Zero || request.BatchSize is < 1 or > 500 ? Results.BadRequest() : Results.Ok(await retention.DeleteAsync(request.Cutoff, request.BatchSize, token)));
 app.MapPost("/internal/v1/host-logs", async (HostLogSubmission input, HostLogIngestion ingestion, CancellationToken token) =>
     MapReceipt(await ingestion.ReceiveAsync(input, token)))
     .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2 * 1024 * 1024));

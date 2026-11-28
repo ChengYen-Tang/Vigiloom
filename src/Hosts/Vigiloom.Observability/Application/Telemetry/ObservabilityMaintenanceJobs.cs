@@ -23,7 +23,7 @@ public sealed class ObservabilityRetentionJob(TelemetryRetentionCleanup cleanup,
         await cleanup.RunAsync(token);
         await cleanup.RunMetricsAsync(token);
         await cleanup.RunHealthAsync(token);
-        await cleanup.RunSecurityDetectionsAsync(token);
+        await cleanup.RunHostLogsAsync(token);
         var client = clients.CreateClient("operations");
         while (true)
         {
@@ -60,19 +60,7 @@ public sealed class ObservabilityRetentionJob(TelemetryRetentionCleanup cleanup,
             logger.LogInformation("Removed {Count} expired application logs", result.Logs);
             if (!result.HasMore) break;
         }
-        var legacy = clients.CreateClient("legacy-web");
-        while (true)
-        {
-            await using var db = await contexts.CreateDbContextAsync(token);
-            await using var tx = await db.Database.BeginTransactionAsync(token);
-            var policy = await db.TelemetryRetentionSettings.FromSqlRaw("SELECT * FROM [service].[TelemetryRetentionSettings] WITH (UPDLOCK, HOLDLOCK) WHERE [Slot] = 1").SingleAsync(token);
-            using var response = await legacy.PostAsJsonAsync("internal/v1/legacy-host-logs/cleanup", new ApplicationLogCleanupRequest(policy.LogDays), token);
-            response.EnsureSuccessStatusCode();
-            var result = await response.Content.ReadFromJsonAsync<HostLogCleanupBatch>(cancellationToken: token)
-                ?? throw new InvalidOperationException("Web returned an empty host Log cleanup result.");
-            await tx.CommitAsync(token);
-            if (!result.HasMore) break;
-        }
+
     }
 }
 

@@ -65,8 +65,6 @@ builder.Services.AddHttpClient<Vigiloom.Web.LogQuota.TraceQuotaAccess>((services
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<IOperationAuditWriter<OperationAudit>, OperationAuditWriter>();
 
-builder.Services.AddScoped<IHostLogRetention, HostLogRetention>();
-builder.Services.AddScoped<ISecurityDetectionRetention, SecurityDetectionRetention>();
 builder.Services.AddHttpClient<Vigiloom.Web.Operations.AuditRetentionAccess>((services, client) =>
 {
     var address = services.GetRequiredService<IConfiguration>()["Services:Operations:Url"];
@@ -179,8 +177,6 @@ builder.Services.AddHttpClient<Vigiloom.Web.AgentVersions.RemoteAgentRegistratio
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<IAgentRegistration>(services => services.GetRequiredService<Vigiloom.Web.AgentVersions.RemoteAgentRegistration>());
 builder.Services.AddScoped<IMachineAgentIdentity>(services => services.GetRequiredService<Vigiloom.Web.AgentVersions.RemoteAgentRegistration>());
-builder.Services.AddScoped<TelemetryRetentionSettings>();
-builder.Services.AddScoped<Vigiloom.Web.ServiceDetails.LegacyHostLogCleanup>();
 builder.Services.AddHttpClient<Vigiloom.Web.ServiceDetails.TelemetryRetentionAccess>((services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Observability:Url"] ?? "http://localhost").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
@@ -578,9 +574,6 @@ app.MapGet("/internal/v1/agents/{id:guid}/update-status", async (Guid id,
 });
 app.MapTelemetryHistoryEndpoints();
 app.MapTelemetryRetentionEndpoints();
-app.MapPost("/internal/v1/legacy-host-logs/cleanup", async (Vigiloom.Contracts.Operations.ApplicationLogCleanupRequest input,
-    Vigiloom.Web.ServiceDetails.LegacyHostLogCleanup cleanup, CancellationToken token) =>
-    input.RetentionDays is < 1 or > 3650 ? Results.BadRequest() : Results.Ok(await cleanup.RunAsync(input.RetentionDays, token)));
 app.MapPost("/internal/v1/dashboard-audit/retention/count", async (AuditRetentionRequest request, Vigiloom.Web.Diagnostics.DashboardAuditRetention retention, CancellationToken token) =>
     request.Cutoff.Offset != TimeSpan.Zero ? Results.BadRequest() : Results.Ok(await retention.CountAsync(request.Cutoff, token)));
 app.MapPost("/internal/v1/dashboard-audit/retention/delete", async (AuditRetentionRequest request, Vigiloom.Web.Diagnostics.DashboardAuditRetention retention, CancellationToken token) =>

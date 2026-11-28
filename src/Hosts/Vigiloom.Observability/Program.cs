@@ -87,6 +87,10 @@ builder.Services.AddRateLimiter(options =>
         }));
 });
 builder.Services.AddServiceDiscovery();
+builder.Services.AddHttpClient<Vigiloom.Observability.Application.Telemetry.Retention.RemoteHostLogRetention>((services, client) =>
+    client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Operations:Url"] ?? "http://vigiloom-operations").TrimEnd('/') + "/"))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
+builder.Services.AddScoped<IHostLogRetention>(services => services.GetRequiredService<Vigiloom.Observability.Application.Telemetry.Retention.RemoteHostLogRetention>());
 if (!string.IsNullOrWhiteSpace(builder.Configuration["Services:Security:Url"]))
 {
     builder.Services.AddHttpClient<RemoteSecurityRetention>((services, client) =>
@@ -163,9 +167,6 @@ if (builder.Configuration.GetValue("Hangfire:Enabled", true))
             ?? throw new InvalidOperationException("ConnectionStrings:Scheduling is required."), SchedulingRegistration.StorageOptions(prepareSchema: false)));
     builder.Services.AddHttpClient("operations", (services, client) =>
         client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Operations:Url"] ?? "http://vigiloom-operations").TrimEnd('/') + "/"))
-        .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-    builder.Services.AddHttpClient("legacy-web", (services, client) =>
-        client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Web:Url"] ?? "http://vigiloom-web").TrimEnd('/') + "/"))
         .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
     builder.Services.AddScoped<TelemetryRetentionCleanup>();
     builder.Services.AddScoped<MetricRollupMaterializer>();

@@ -70,8 +70,11 @@ public sealed class HostLogIngestion(IDbContextFactory<CentralLogsDbContext> con
             }, admission.RetryAfter);
         await timeline.AppendLocalAsync(entries.Select(item => (item.Entry, item.Log.RowId)), db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
         var dispatch = new HostLogDispatch(submission.AgentId, submission.DeviceId, submission.DeviceGeneration, newIds);
-        await work.WriteAsync(db, configuration["Work:SecurityLogQueue"] ?? "vigiloom.security.logs",
+        var deliveryId = await work.WriteAsync(db, configuration["Work:SecurityLogQueue"] ?? "vigiloom.security.logs",
             new ServiceWork(HostLogDispatch.CombinedMessageType, JsonSerializer.Serialize(dispatch)), token);
+        db.HostLogSecurityReferences.AddRange(newIds.Select(id => new HostLogSecurityReference
+            { DeliveryId = deliveryId, AgentId = submission.AgentId, MessageId = id }));
+        await db.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
         return new(LogReceiptStatus.Accepted);
     }

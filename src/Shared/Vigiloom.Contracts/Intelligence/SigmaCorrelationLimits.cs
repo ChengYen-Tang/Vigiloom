@@ -1,4 +1,4 @@
-namespace Vigiloom.Security.Application.Contracts;
+namespace Vigiloom.Contracts.Intelligence;
 
 /// <summary>Time bounds shared by correlation and host-log retention.</summary>
 public static class SigmaCorrelationLimits

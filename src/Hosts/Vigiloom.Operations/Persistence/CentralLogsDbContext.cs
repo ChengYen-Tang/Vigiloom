@@ -7,6 +7,7 @@ namespace Vigiloom.Operations.Persistence;
 public sealed class CentralLogsDbContext(DbContextOptions<CentralLogsDbContext> options) : DbContext(options)
 {
     public DbSet<HostLog> HostLogs => Set<HostLog>();
+    public DbSet<HostLogSecurityReference> HostLogSecurityReferences => Set<HostLogSecurityReference>();
     public DbSet<LogContext> LogContexts => Set<LogContext>();
     public DbSet<LogRecord> LogRecords => Set<LogRecord>();
 
@@ -33,6 +34,11 @@ public sealed class CentralLogsDbContext(DbContextOptions<CentralLogsDbContext> 
         host.HasIndex(x => new { x.AgentId, x.ReceivedAt, x.RowId });
         host.HasIndex(x => new { x.AgentId, x.SourceId, x.ReceivedAt, x.RowId });
         host.HasIndex(x => new { x.AgentId, x.SourceId, x.OccurredAt, x.RowId });
+
+        var securityReference = modelBuilder.Entity<HostLogSecurityReference>();
+        securityReference.ToTable("HostLogSecurityReferences");
+        securityReference.HasKey(x => new { x.DeliveryId, x.AgentId, x.MessageId });
+        securityReference.HasIndex(x => new { x.AgentId, x.MessageId });
 
         var context = modelBuilder.Entity<LogContext>();
         context.ToTable("LogContexts", table => table.HasCheckConstraint("CK_CentralLogContexts_Payload", "DATALENGTH([ResourcePayload]) <= 65536 AND DATALENGTH([ScopePayload]) <= 65536"));

@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Vigiloom.Infrastructure.Scheduling.Jobs;
 using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Infrastructure.Telemetry;
@@ -195,6 +196,15 @@ builder.Services.AddScoped(_ => new WorkHistoryRetention(builder.Configuration.G
     ?? throw new InvalidOperationException("ConnectionStrings:Security is required.")));
 var app = builder.Build();
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
+app.MapPost("/internal/v1/host-log-work/completed", async (Guid[] deliveryIds, IDbContextFactory<SecurityAnalysisDbContext> contexts, CancellationToken token) =>
+{
+    if (deliveryIds.Length > 500 || deliveryIds.Any(id => id.Version != 7)) return Results.BadRequest();
+    if (deliveryIds.Length == 0) return Results.Ok(Array.Empty<Guid>());
+    await using var db = await contexts.CreateDbContextAsync(token);
+    var ids = System.Text.Json.JsonSerializer.Serialize(deliveryIds);
+    var completed = await db.Database.SqlQuery<Guid>($"SELECT r.[MessageId] AS [Value] FROM [scheduling].[WorkReceipts] AS r INNER JOIN OPENJSON({ids}) WITH ([id] uniqueidentifier '$') AS input ON input.[id] = r.[MessageId]").ToArrayAsync(token);
+    return Results.Ok(completed);
+});
 var forwardedHeaders = TrustedProxyForwarding.Create(builder.Configuration);
 if (forwardedHeaders is not null) app.UseForwardedHeaders(forwardedHeaders);
 app.UseAuthentication();
