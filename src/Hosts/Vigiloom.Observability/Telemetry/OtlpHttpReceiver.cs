@@ -7,8 +7,8 @@ using OpenTelemetry.Proto.Collector.Metrics.V1;
 using OpenTelemetry.Proto.Collector.Trace.V1;
 using OpenTelemetry.Proto.Common.V1;
 using OpenTelemetry.Proto.Resource.V1;
-using Vigiloom.Modules.ServiceObservability.Application.Telemetry;
-using Vigiloom.Modules.ServiceObservability.Application;
+using Vigiloom.Observability.Application.Telemetry;
+using Vigiloom.Observability.Application;
 using Vigiloom.Observability.Authentication;
 
 namespace Vigiloom.Observability.Telemetry;

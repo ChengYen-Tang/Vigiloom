@@ -1,8 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Vigiloom.Observability.Tests" />
+    <InternalsVisibleTo Include="Vigiloom.Web.Tests" />
+    <RuntimeHostConfigurationOption Include="System.IO.Compression.UseStrictValidation" Value="true" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
-    <ProjectReference Include="../../Modules/Vigiloom.Modules.ServiceObservability/Vigiloom.Modules.ServiceObservability.csproj" />
+    <ProjectReference Include="../../Infrastructure/Vigiloom.Infrastructure/Vigiloom.Infrastructure.csproj" />
+    <ProjectReference Include="../../Shared/Vigiloom.Otlp/Vigiloom.Otlp.csproj" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+    <PackageReference Include="Google.Protobuf" />
+    <PackageReference Include="Grpc.Core.Api" />
     <PackageReference Include="Google.Api.CommonProtos" />
   </ItemGroup>
 

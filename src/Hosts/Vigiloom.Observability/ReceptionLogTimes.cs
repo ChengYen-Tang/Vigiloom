@@ -1,6 +1,6 @@
 using System.Net.Http.Json;
 using Vigiloom.Contracts.Operations;
-using Vigiloom.Modules.ServiceObservability.Application.Telemetry;
+using Vigiloom.Observability.Application.Telemetry;
 
 namespace Vigiloom.Observability;
 

@@ -1,5 +1,5 @@
 using Google.Protobuf;
-using Vigiloom.Modules.ServiceObservability.Application.Telemetry;
+using Vigiloom.Observability.Application.Telemetry;
 
 namespace Vigiloom.Observability.Telemetry;
 

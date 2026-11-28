@@ -2,7 +2,7 @@ using System.Buffers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Vigiloom.Contracts.Services;
-using Vigiloom.Modules.ServiceObservability.Application;
+using Vigiloom.Observability.Application;
 using Vigiloom.Observability.Authentication;
 using Vigiloom.Observability.Telemetry;
 

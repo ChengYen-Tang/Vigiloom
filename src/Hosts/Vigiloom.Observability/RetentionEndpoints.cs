@@ -1,5 +1,5 @@
 using Vigiloom.Contracts.Services;
-using Vigiloom.Modules.ServiceObservability.Application.Telemetry.Retention;
+using Vigiloom.Observability.Application.Telemetry.Retention;
 
 namespace Vigiloom.Observability;
 

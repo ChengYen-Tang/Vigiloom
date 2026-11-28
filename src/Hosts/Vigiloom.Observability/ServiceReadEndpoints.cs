@@ -1,6 +1,6 @@
-using Vigiloom.Modules.ServiceObservability.Application;
-using Vigiloom.Modules.ServiceObservability.Application.Health;
-using Vigiloom.Modules.ServiceObservability.Application.Telemetry;
+using Vigiloom.Observability.Application;
+using Vigiloom.Observability.Application.Health;
+using Vigiloom.Observability.Application.Telemetry;
 
 namespace Vigiloom.Observability;
 

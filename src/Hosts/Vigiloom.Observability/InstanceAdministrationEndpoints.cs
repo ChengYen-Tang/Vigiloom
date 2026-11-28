@@ -1,5 +1,5 @@
 using Vigiloom.Contracts.Services;
-using Vigiloom.Modules.ServiceObservability.Application;
+using Vigiloom.Observability.Application;
 
 namespace Vigiloom.Observability;
 

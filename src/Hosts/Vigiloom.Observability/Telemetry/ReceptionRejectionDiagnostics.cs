@@ -1,5 +1,5 @@
 using Microsoft.EntityFrameworkCore;
-using Vigiloom.Modules.ServiceObservability.Persistence;
+using Vigiloom.Observability.Persistence;
 
 namespace Vigiloom.Observability.Telemetry;
 

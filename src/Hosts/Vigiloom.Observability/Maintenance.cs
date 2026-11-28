@@ -1,6 +1,6 @@
 using Hangfire;
 using Hangfire.Common;
-using Vigiloom.Modules.ServiceObservability.Application.Telemetry;
+using Vigiloom.Observability.Application.Telemetry;
 
 namespace Vigiloom.Observability;
 

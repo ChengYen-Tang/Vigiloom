@@ -2,8 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using OpenTelemetry.Proto.Collector.Logs.V1;
 using OpenTelemetry.Proto.Collector.Metrics.V1;
 using OpenTelemetry.Proto.Collector.Trace.V1;
-using Vigiloom.Modules.ServiceObservability.Application.Telemetry;
-using Vigiloom.Modules.ServiceObservability.Persistence;
+using Vigiloom.Observability.Application.Telemetry;
+using Vigiloom.Observability.Persistence;
 
 namespace Vigiloom.Observability.Telemetry;
 

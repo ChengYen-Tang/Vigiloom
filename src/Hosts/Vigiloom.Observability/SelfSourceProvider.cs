@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
-using Vigiloom.Modules.ServiceObservability.Application;
-using Vigiloom.Modules.ServiceObservability.Domain;
-using Vigiloom.Modules.ServiceObservability.Persistence;
+using Vigiloom.Observability.Application;
+using Vigiloom.Observability.Domain;
+using Vigiloom.Observability.Persistence;
 
 namespace Vigiloom.Observability;
 

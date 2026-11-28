@@ -2,7 +2,7 @@ using System.Security.Claims;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Options;
-using Vigiloom.Modules.ServiceObservability.Application;
+using Vigiloom.Observability.Application;
 using Vigiloom.Observability.Telemetry;
 
 namespace Vigiloom.Observability.Authentication;

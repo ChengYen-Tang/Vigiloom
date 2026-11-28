@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.WebUtilities;
-using Vigiloom.Modules.ServiceObservability.Application.Telemetry.Retention;
+using Vigiloom.Observability.Application.Telemetry.Retention;
 
 namespace Vigiloom.Observability;
 
