@@ -1,13 +1,10 @@
 using System.Net.Http.Json;
-using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Resources;
 using Vigiloom.Contracts.Services;
-using Vigiloom.Modules.ServiceObservability.Application;
-using Vigiloom.Modules.ServiceObservability.Persistence;
 
 namespace Vigiloom.Web.Services;
 
-internal sealed class RemoteCandidateAdministration(HttpClient client, IDbContextFactory<ServiceObservabilityDbContext> sources) : ICandidateAdministration
+internal sealed class RemoteCandidateAdministration(HttpClient client) : ICandidateAdministration
 {
     public async Task<IReadOnlyList<CandidateSummary>> ListAsync(int page, CancellationToken token)
     {
@@ -34,15 +31,4 @@ internal sealed class RemoteCandidateAdministration(HttpClient client, IDbContex
         return new(status, result.ServiceId);
     }
 
-    public async Task<CandidateObservation> ObserveAsync(AuthenticatedSource source, string serviceKey, string environment, string displayName, CancellationToken token, string? serviceNamespace)
-    {
-        await using var db = await sources.CreateDbContextAsync(token);
-        if (source.Version is not { Length: 8 } || !await db.Sources.AsNoTracking().AnyAsync(s => s.Id == source.SourceId && s.RevokedAt == null && s.Version == source.Version, token))
-            return CandidateObservation.SourceUnavailable;
-        using var response = await client.PostAsJsonAsync("internal/v1/application-candidates/observe",
-            new ApplicationObservation(source.SourceId, serviceKey, environment, displayName, serviceNamespace ?? ""), token);
-        response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<ApplicationObservationStatus>(cancellationToken: token) == ApplicationObservationStatus.AlreadyApproved
-            ? CandidateObservation.AlreadyApproved : CandidateObservation.Recorded;
-    }
 }

@@ -1,4 +1,4 @@
-using Vigiloom.Modules.ServiceObservability.Application;
+using Vigiloom.Contracts.Resources;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Web.Authentication;
 using Vigiloom.Web.Services;
@@ -9,11 +9,6 @@ internal static class ServiceDiscoveryEndpoints
 {
     public static void MapServiceDiscoveryEndpoints(this WebApplication app)
     {
-        app.MapPost("/api/v1/service-discovery/observations", ServiceObservationEndpoint.ReceiveAsync)
-            .RequireAuthorization("ServiceSource").RequireRateLimiting("service-discovery")
-            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(ServiceObservationEndpoint.MaximumBytes))
-            .Accepts<ServiceObservation>("application/json")
-            .Produces(204).ProducesProblem(400).ProducesProblem(401).ProducesProblem(413).ProducesProblem(415).ProducesProblem(429).ProducesProblem(503);
         var sources = app.MapGroup("/api/v1/service-discovery/sources")
             .RequireAuthorization(AccessPolicies.Administrator).RequireRateLimiting("api-client");
         sources.MapGet("/", async (HttpContext context, SourceManagement administration, CancellationToken token, int page = 1) =>
@@ -76,8 +71,8 @@ internal static class ServiceDiscoveryEndpoints
                     : await management.SetStoppedAsync(serviceId, request.Version, action == "stop", actor, token);
                 return result switch
                 {
-                    ServiceCollectionStatus.Updated => Results.NoContent(),
-                    ServiceCollectionStatus.NotFound => Results.NotFound(),
+                    ApplicationStateChangeStatus.Updated => Results.NoContent(),
+                    ApplicationStateChangeStatus.NotFound => Results.NotFound(),
                     _ => Results.Conflict()
                 };
             }, allowApiCredential: false))

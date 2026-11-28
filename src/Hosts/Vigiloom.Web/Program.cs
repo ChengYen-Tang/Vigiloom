@@ -67,9 +67,6 @@ if (!string.IsNullOrWhiteSpace(builder.Configuration["Services:Resources:Url"]))
 {
     builder.Services.AddVigiloomTemporalClient(builder.Configuration["Temporal:Address"] ?? "localhost:7233",
         builder.Configuration["Temporal:Namespace"] ?? "default");
-    if (string.IsNullOrWhiteSpace(builder.Configuration["Services:Observability:Url"]))
-        builder.Services.AddVigiloomTemporalWorker<Vigiloom.Web.Services.ApplicationEventHandler>(
-            builder.Configuration["Work:ObservabilityQueue"] ?? "vigiloom.observability.catalog");
 }
 
 // Keep malformed minimal-API requests as 400 responses in Development as well as Production.
@@ -259,15 +256,10 @@ builder.Services.AddSingleton(provider => new ReceptionRejectionDiagnostics(
     () => provider.GetRequiredService<IDbContextFactory<ServiceObservabilityDbContext>>(),
     provider.GetRequiredService<ILogger<ReceptionRejectionDiagnostics>>()));
 builder.Services.AddHostedService(provider => provider.GetRequiredService<ReceptionRejectionDiagnostics>());
-builder.Services.AddScoped<ServiceApproval>();
-builder.Services.AddScoped<Vigiloom.Web.Services.LocalCandidateAdministration>();
 builder.Services.AddHttpClient<Vigiloom.Web.Services.RemoteCandidateAdministration>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Resources:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<Vigiloom.Web.Services.ICandidateAdministration>(services =>
-    string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:Resources:Url"])
-        ? services.GetRequiredService<Vigiloom.Web.Services.LocalCandidateAdministration>()
-        : services.GetRequiredService<Vigiloom.Web.Services.RemoteCandidateAdministration>());
+builder.Services.AddScoped<Vigiloom.Web.Services.ICandidateAdministration>(services => services.GetRequiredService<Vigiloom.Web.Services.RemoteCandidateAdministration>());
 builder.Services.AddScoped<ServiceInstanceAdministration>();
 builder.Services.AddScoped<Vigiloom.Modules.ServiceObservability.Application.Health.HealthTargetAdministration>();
 builder.Services.AddScoped<Vigiloom.Modules.ServiceObservability.Application.Health.HealthNetworkPolicyAdministration>();
@@ -281,15 +273,10 @@ builder.Services.AddHttpClient<Vigiloom.Web.Services.InstanceManagement>((servic
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Observability:Url"] ?? "http://localhost").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<ServiceCollectionAdministration>();
-builder.Services.AddScoped<ApplicationStateProjection>();
-builder.Services.AddScoped<Vigiloom.Web.Services.LocalApplicationManagement>();
 builder.Services.AddHttpClient<Vigiloom.Web.Services.RemoteApplicationManagement>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Resources:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<Vigiloom.Web.Services.IApplicationManagement>(services =>
-    string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:Resources:Url"])
-        ? services.GetRequiredService<Vigiloom.Web.Services.LocalApplicationManagement>()
-        : services.GetRequiredService<Vigiloom.Web.Services.RemoteApplicationManagement>());
+builder.Services.AddScoped<Vigiloom.Web.Services.IApplicationManagement>(services => services.GetRequiredService<Vigiloom.Web.Services.RemoteApplicationManagement>());
 builder.Services.AddScoped<SourceCredentials>();
 builder.Services.AddHttpClient<Vigiloom.Web.Services.SourceManagement>((services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Observability:Url"] ?? "http://localhost").TrimEnd('/') + "/"))
