@@ -4,7 +4,6 @@
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.MonitoringRead)]
 @attribute [ExcludeFromInteractiveRouting]
 @using Vigiloom.Contracts.SpeedTests
-@using Vigiloom.Modules.NetworkMonitoring.Application.SpeedTests
 @using Vigiloom.Web.Client.Components.SpeedTests
 @inject ISpeedHistoryClient History
 @inject ISpeedCancellation Queue

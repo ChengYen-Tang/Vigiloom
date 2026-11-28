@@ -4,7 +4,6 @@ using Microsoft.AspNetCore.Components.Forms;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Intelligence;
-using Vigiloom.Modules.SecurityAnalysis.Application.Detection;
 
 namespace Vigiloom.Web.Components.Pages;
 

@@ -2,8 +2,6 @@
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.Administrator)]
 @attribute [ExcludeFromInteractiveRouting]
 @using Vigiloom.Contracts.Services
-@using Vigiloom.Modules.ServiceObservability.Application
-@using Vigiloom.Modules.ServiceObservability.Application.Telemetry
 @using System.Security.Claims
 @inject Vigiloom.Web.Services.IApplicationManagement Services
 @inject Vigiloom.Web.Services.CollectorManagement Collectors

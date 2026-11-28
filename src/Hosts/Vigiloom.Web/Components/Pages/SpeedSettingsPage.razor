@@ -2,7 +2,6 @@
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.Administrator)]
 @attribute [ExcludeFromInteractiveRouting]
 @using Vigiloom.Contracts.SpeedTests
-@using Vigiloom.Modules.NetworkMonitoring.Application.SpeedTests
 @inject ISpeedSettings Settings
 @inject ILogger<SpeedSettingsPage> Logger
 @inject Microsoft.Extensions.Localization.IStringLocalizer<SpeedSettingsText> L

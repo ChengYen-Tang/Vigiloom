@@ -2,7 +2,6 @@
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.Administrator)]
 @attribute [ExcludeFromInteractiveRouting]
 @using Vigiloom.Contracts.Network
-@using Vigiloom.Modules.NetworkMonitoring.Application
 @inject IPingSettings Settings
 @inject ILogger<PingSettingsPage> Logger
 @inject Microsoft.Extensions.Localization.IStringLocalizer<PingSettingsText> L

@@ -1,7 +1,6 @@
 @page "/services/{Id:guid}"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.MonitoringRead)]
 @attribute [ExcludeFromInteractiveRouting]
-@using Vigiloom.Modules.ServiceObservability.Application
 @using Vigiloom.Web.Groups
 @using Vigiloom.Contracts.Groups
 @using Microsoft.AspNetCore.Components.Authorization

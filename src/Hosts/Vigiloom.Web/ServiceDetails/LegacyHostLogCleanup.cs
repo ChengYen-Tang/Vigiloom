@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Vigiloom.BuildingBlocks.Retention;
 using Vigiloom.Contracts.Services;
-using Vigiloom.Modules.ServiceObservability.Persistence;
 
 namespace Vigiloom.Web.ServiceDetails;
 

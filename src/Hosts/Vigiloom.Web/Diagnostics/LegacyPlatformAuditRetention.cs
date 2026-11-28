@@ -4,9 +4,6 @@ using Vigiloom.Contracts.Operations;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Retention;
 using Vigiloom.BuildingBlocks.Operations;
-using Vigiloom.Modules.AgentManagement.Application.Retention;
-using Vigiloom.Modules.SecurityAnalysis.Application.Retention;
-using Vigiloom.Modules.AlertingOperations.Application.Retention;
 
 namespace Vigiloom.Web.Diagnostics;
 

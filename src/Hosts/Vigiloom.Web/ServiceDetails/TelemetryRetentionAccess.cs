@@ -4,8 +4,6 @@ using Vigiloom.Contracts.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Vigiloom.BuildingBlocks.Retention;
-using Vigiloom.Modules.ServiceObservability.Persistence;
-using Vigiloom.Modules.ServiceObservability.Application.Telemetry.Retention;
 
 namespace Vigiloom.Web.ServiceDetails;
 

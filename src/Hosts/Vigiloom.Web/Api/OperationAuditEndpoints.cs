@@ -1,5 +1,4 @@
 using Vigiloom.Contracts.Operations;
-using Vigiloom.Modules.AlertingOperations.Application.Retention;
 using Vigiloom.Web.Diagnostics;
 using Vigiloom.Web.Authentication;
 
