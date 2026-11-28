@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
-using Vigiloom.Modules.AgentManagement.Application;
+using Vigiloom.Contracts.Agent;
+using Vigiloom.Web.AgentPackages;
 using Vigiloom.Web.Authentication;
 
 namespace Vigiloom.Web.Api;
@@ -16,7 +17,7 @@ internal static class AgentPackageUiEndpoints
             return Results.File(script, "application/octet-stream", "grant-sysmon-read.ps1");
         }).RequireAuthorization(AccessPolicies.Administrator).RequireRateLimiting("api-client");
         app.MapPost("/settings/agent-packages/download", async ([FromForm] string version, [FromForm] string runtimeIdentifier,
-            HttpContext context, IAgentPackageLibrary library, ILogger<PackageLibrary> logger, CancellationToken token) =>
+            HttpContext context, IAgentPackageLibrary library, ILogger<RemoteAgentPackageLibrary> logger, CancellationToken token) =>
             await ApiMutation.ExecuteAsync(context, async _ =>
             {
                 try
@@ -37,15 +38,15 @@ internal static class AgentPackageUiEndpoints
             }, allowApiCredential: false)).RequireAuthorization(AccessPolicies.Administrator).RequireRateLimiting("api-client");
 
         app.MapPost("/settings/agent-packages/{id:guid}/remove", async (Guid id, HttpContext context, IAgentPackageLibrary library,
-            ILogger<PackageLibrary> logger, CancellationToken token) => await ApiMutation.ExecuteAsync(context, async _ =>
+            ILogger<RemoteAgentPackageLibrary> logger, CancellationToken token) => await ApiMutation.ExecuteAsync(context, async _ =>
         {
             try
             {
                 var result = await library.RemoveAsync(id, token);
                 return Results.Redirect(result switch
                 {
-                    PackageRemovalResult.Removed => "/settings/agent-packages?remove=removed",
-                    PackageRemovalResult.InUse => "/settings/agent-packages?remove=in-use",
+                    AgentPackageRemovalResult.Removed => "/settings/agent-packages?remove=removed",
+                    AgentPackageRemovalResult.InUse => "/settings/agent-packages?remove=in-use",
                     _ => "/settings/agent-packages?remove=missing"
                 });
             }

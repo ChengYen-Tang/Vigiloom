@@ -1,3 +1,5 @@
+using Vigiloom.Web.AgentPackages;
+using Vigiloom.Web.AgentVersions;
 using Hangfire.SqlServer;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Infrastructure.Telemetry;
@@ -331,22 +333,14 @@ builder.Services.AddHttpClient<Vigiloom.Web.HostMonitoring.RemoteHostLogSettings
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<IHostLogConfiguration>(services => services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteHostLogSettings>());
-builder.Services.AddScoped<AgentPackageQuery>();
 builder.Services.AddHttpClient<Vigiloom.Web.AgentPackages.RemoteAgentPackageQuery>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Resources:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<IAgentPackageQuery>(services =>
-    string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:Resources:Url"])
-        ? services.GetRequiredService<AgentPackageQuery>()
-        : services.GetRequiredService<Vigiloom.Web.AgentPackages.RemoteAgentPackageQuery>());
-builder.Services.AddScoped<AgentVersionAssignments>();
+builder.Services.AddScoped<IAgentPackageQuery>(services => services.GetRequiredService<Vigiloom.Web.AgentPackages.RemoteAgentPackageQuery>());
 builder.Services.AddHttpClient<Vigiloom.Web.AgentVersions.RemoteAgentAssignments>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Resources:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<IAgentAssignments>(services =>
-    string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:Resources:Url"])
-        ? services.GetRequiredService<AgentVersionAssignments>()
-        : services.GetRequiredService<Vigiloom.Web.AgentVersions.RemoteAgentAssignments>());
+builder.Services.AddScoped<IAgentAssignments>(services => services.GetRequiredService<Vigiloom.Web.AgentVersions.RemoteAgentAssignments>());
 builder.Services.AddScoped<Vigiloom.Modules.AgentManagement.Application.YaraScans>();
 builder.Services.AddScoped<Vigiloom.Web.AgentVersions.YaraScanAccess>();
 builder.Services.AddHttpClient("security", (services, client) =>

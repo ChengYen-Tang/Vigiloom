@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using Vigiloom.Contracts.Agent;
-using Vigiloom.Modules.AgentManagement.Application;
 
 namespace Vigiloom.Web.AgentPackages;
 
@@ -16,16 +15,11 @@ internal sealed class RemoteAgentPackageLibrary(HttpClient client) : IAgentPacka
         return true;
     }
 
-    public async Task<PackageRemovalResult> RemoveAsync(Guid packageId, CancellationToken token)
+    public async Task<AgentPackageRemovalResult> RemoveAsync(Guid packageId, CancellationToken token)
     {
         using var response = await client.DeleteAsync($"internal/v1/agent-packages/{packageId:D}/cache", token);
         response.EnsureSuccessStatusCode();
         var result = await response.Content.ReadFromJsonAsync<AgentPackageRemovalResult>(cancellationToken: token);
-        return result switch
-        {
-            AgentPackageRemovalResult.Removed => PackageRemovalResult.Removed,
-            AgentPackageRemovalResult.InUse => PackageRemovalResult.InUse,
-            _ => PackageRemovalResult.NotFound
-        };
+        return Enum.IsDefined(result) ? result : AgentPackageRemovalResult.NotFound;
     }
 }
