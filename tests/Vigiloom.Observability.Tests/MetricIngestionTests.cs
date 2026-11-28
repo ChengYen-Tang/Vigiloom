@@ -150,7 +150,7 @@ public sealed class MetricIngestionTests(TestContext context)
 
     [TestMethod]
     [Timeout(120000, CooperativeCancellation = true)]
-    public Task MetricExport_SeparatesCandidatesAndRollsBackAllOnFailure() =>
+    public Task MetricExport_RecordsCandidateAndRollsBackMetricBatchOnFailure() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             var options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
@@ -178,7 +178,8 @@ public sealed class MetricIngestionTests(TestContext context)
             }
             var request = new ExportMetricsServiceRequest { ResourceMetrics = { ResourceFor("api"), ResourceFor("pending") } };
             var factory = new PooledDbContextFactory<ServiceObservabilityDbContext>(options);
-            var export = new MetricExport(factory, new CandidateDiscovery(factory));
+            var candidates = new Fixtures.RecordingCandidateObserver();
+            var export = new MetricExport(factory, candidates);
             var oversized = ResourceFor("api");
             oversized.ScopeMetrics.Clear();
             var largeScope = new ScopeMetrics();
@@ -194,7 +195,7 @@ public sealed class MetricIngestionTests(TestContext context)
             await using (var before = new ServiceObservabilityDbContext(options))
             {
                 Assert.AreEqual(0, await before.MetricPoints.CountAsync(token));
-                Assert.AreEqual(0, await before.Candidates.CountAsync(token));
+                Assert.IsEmpty(candidates.Observed);
             }
             await Assert.ThrowsAsync<DbUpdateException>(() => export.WriteAsync(source.Id, request, token));
             await using (var db = new ServiceObservabilityDbContext(options))
@@ -209,8 +210,7 @@ public sealed class MetricIngestionTests(TestContext context)
             Assert.AreEqual(2L, result.Rejected);
             await using var check = new ServiceObservabilityDbContext(options);
             Assert.AreEqual(2, await check.MetricPoints.CountAsync(token));
-            Assert.AreEqual(1, await check.Candidates.CountAsync(token));
-            Assert.AreEqual("pending", (await check.Candidates.SingleAsync(token)).ServiceKey);
+            Assert.Contains("pending", candidates.Observed);
         }, context.CancellationToken);
 
     [TestMethod]

@@ -61,7 +61,7 @@ public sealed class TraceIngestionTests(TestContext context)
                 resource.ScopeSpans.Add(scope);
             }
             var factory = new PooledDbContextFactory<ServiceObservabilityDbContext>(options);
-            var export = new TraceExport(factory, new CandidateDiscovery(factory));
+            var export = new TraceExport(factory, new Fixtures.RecordingCandidateObserver());
             var request = new ExportTraceServiceRequest { ResourceSpans = { resource } };
             var denied = await export.WriteAsync(source.Id, request, token);
             Assert.AreEqual(ExportStatus.Retry, denied.Status);

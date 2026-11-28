@@ -187,7 +187,7 @@ public sealed class MetricWindowRevisionTests(TestContext context)
             resource.ScopeMetrics.Add(scope);
             var request = new ExportMetricsServiceRequest { ResourceMetrics = { resource } };
             var factory = new PooledDbContextFactory<ServiceObservabilityDbContext>(options);
-            var export = new MetricExport(factory, new CandidateDiscovery(factory));
+            var export = new MetricExport(factory, new Fixtures.RecordingCandidateObserver());
             Assert.AreEqual(ExportStatus.Complete, (await export.WriteAsync(source.Id, request, token)).Status);
             await using (var projected = new ServiceObservabilityDbContext(options))
             {
