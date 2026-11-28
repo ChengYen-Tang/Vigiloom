@@ -1,4 +1,6 @@
 extern alias SecurityHost;
+extern alias ResourcesHost;
+extern alias NetworkHost;
 
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -23,9 +25,9 @@ using Vigiloom.Operations.Application;
 using Vigiloom.Operations.Application.Timeline;
 using Vigiloom.Operations.Persistence;
 using Vigiloom.Operations.Domain;
-using Vigiloom.Modules.Resources.Application;
-using Vigiloom.Modules.Resources.Persistence;
-using Vigiloom.Modules.NetworkMonitoring.Application;
+using ResourcesHost::Vigiloom.Resources.Application;
+using ResourcesHost::Vigiloom.Resources.Persistence;
+using NetworkHost::Vigiloom.Network.Application;
 using Vigiloom.Operations.Work;
 using Vigiloom.Testing.SqlServer;
 

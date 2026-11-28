@@ -17,6 +17,5 @@
     <ProjectReference Include="../Vigiloom.Testing.SqlServer/Vigiloom.Testing.SqlServer.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
-    <Compile Include="../Fixtures/AgentPackages/AvailablePackageTransport.cs" Link="Fixtures/AvailablePackageTransport.cs" />
   </ItemGroup>
 </Project>

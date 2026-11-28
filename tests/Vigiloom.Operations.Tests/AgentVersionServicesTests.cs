@@ -28,13 +28,13 @@ using Vigiloom.Infrastructure.Authentication;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Work;
-using Vigiloom.Modules.AgentManagement.Application;
-using Vigiloom.Modules.AgentManagement.Persistence;
-using Vigiloom.Modules.Resources.Domain;
-using Vigiloom.Modules.Resources.Persistence;
+using HostMonitoring::Vigiloom.HostMonitoring.Persistence;
+using ResourcesHost::Vigiloom.Resources.Domain;
+using ResourcesHost::Vigiloom.Resources.Persistence;
 using Vigiloom.Testing.SqlServer;
-using Vigiloom.Tests.Fixtures;
-using Vigiloom.UpdateSecurity.AgentPackages;
+using ResourcesHost::Vigiloom.Resources.AgentPackages;
+using ResourcesHost::Vigiloom.Resources.Application.AgentPackages;
+using ResourcesHost::Vigiloom.Resources.Application.AgentIdentity;
 using Vigiloom.Updater.Core.Updates;
 
 namespace Vigiloom.Operations.Tests;
@@ -67,7 +67,7 @@ public sealed class AgentVersionServicesTests(TestContext context)
             var archiveHash = Convert.ToHexStringLower(SHA256.HashData(archive));
             var manifest = JsonSerializer.SerializeToUtf8Bytes(new { schema = 1, version = "1.2.3", rid = "win-x64", size = archive.Length, sha256 = archiveHash });
             var manifestHash = Convert.ToHexStringLower(SHA256.HashData(manifest));
-            var package = new Vigiloom.Modules.Resources.Domain.AgentPackage { Id = Guid.CreateVersion7(), Version = "1.2.3", RuntimeIdentifier = "win-x64", Sha256 = archiveHash, ManifestSha256 = manifestHash, Size = archive.Length };
+            var package = new ResourcesHost::Vigiloom.Resources.Domain.AgentPackage { Id = Guid.CreateVersion7(), Version = "1.2.3", RuntimeIdentifier = "win-x64", Sha256 = archiveHash, ManifestSha256 = manifestHash, Size = archive.Length };
             var otherDevice = new Device("other server", "other.example", true, now);
             var otherAgentId = Guid.CreateVersion7();
             var otherSecret = RandomNumberGenerator.GetBytes(32);

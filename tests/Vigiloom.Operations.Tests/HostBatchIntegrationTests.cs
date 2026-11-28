@@ -1,7 +1,8 @@
-using Vigiloom.Operations.LogAdmission;
 extern alias HostMonitoring;
 extern alias GatewayHost;
 extern alias SecurityHost;
+
+using Vigiloom.Operations.LogAdmission;
 
 using System.Net;
 using System.Net.Http.Headers;
@@ -45,15 +46,15 @@ using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Work;
 using Vigiloom.BuildingBlocks.Operations;
-using Vigiloom.Modules.AgentManagement.Application;
-using Vigiloom.Modules.AgentManagement.Domain;
-using Vigiloom.Modules.AgentManagement.Persistence;
+using HostMonitoring::Vigiloom.HostMonitoring.Application;
+using HostMonitoring::Vigiloom.HostMonitoring.Domain;
+using HostMonitoring::Vigiloom.HostMonitoring.Persistence;
 using Vigiloom.Operations.Persistence;
-using Vigiloom.Modules.SecurityAnalysis.Persistence;
-using Vigiloom.Modules.SecurityAnalysis.Application.Baseline;
-using Vigiloom.Modules.SecurityAnalysis.Domain.Integrity;
-using Vigiloom.Modules.SecurityAnalysis.Domain.Intelligence;
-using Vigiloom.Modules.SecurityAnalysis.Domain.Detection;
+using SecurityHost::Vigiloom.Security.Persistence;
+using SecurityHost::Vigiloom.Security.Application.Baseline;
+using SecurityHost::Vigiloom.Security.Domain.Integrity;
+using SecurityHost::Vigiloom.Security.Domain.Intelligence;
+using SecurityHost::Vigiloom.Security.Domain.Detection;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Operations.Tests;
@@ -539,7 +540,7 @@ public sealed class HostBatchIntegrationTests(TestContext context)
             var scanId = Guid.CreateVersion7();
             await using (var db = new SecurityAnalysisDbContext(securityOptions))
             {
-                db.YaraScans.Add(new Vigiloom.Modules.SecurityAnalysis.Domain.YaraScan
+                db.YaraScans.Add(new SecurityHost::Vigiloom.Security.Domain.YaraScan
                 {
                     Id = scanId, AgentId = identity.AgentId, DeviceId = identity.DeviceId, RequestedBy = Guid.CreateVersion7(),
                     FilePath = "/tmp/test", Rules = "rule test { condition: true }", MaximumBytes = 1024,
