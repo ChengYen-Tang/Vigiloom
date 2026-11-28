@@ -25,9 +25,6 @@
   <Folder Name="/src/Infrastructure/">
     <Project Path="src/Infrastructure/Vigiloom.Infrastructure/Vigiloom.Infrastructure.csproj" />
   </Folder>
-  <Folder Name="/src/Modules/">
-    <Project Path="src/Modules/Vigiloom.Modules.AgentManagement/Vigiloom.Modules.AgentManagement.csproj" />
-  </Folder>
   <Folder Name="/src/Shared/">
     <Project Path="src/Shared/Vigiloom.BuildingBlocks/Vigiloom.BuildingBlocks.csproj" />
     <Project Path="src/Shared/Vigiloom.Contracts/Vigiloom.Contracts.csproj" />
