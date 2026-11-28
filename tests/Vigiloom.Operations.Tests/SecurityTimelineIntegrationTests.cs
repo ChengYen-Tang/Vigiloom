@@ -14,7 +14,7 @@ using Vigiloom.Contracts.Events;
 using Vigiloom.Contracts.Notifications;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Operations.Persistence;
-using Vigiloom.Modules.SecurityAnalysis.Persistence;
+using SecurityHost::Vigiloom.Security.Persistence;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Operations.Tests;

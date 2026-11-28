@@ -12,8 +12,8 @@ using Vigiloom.Operations.Retention;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Operations.Application.Retention;
 using Vigiloom.Operations.Persistence;
-using Vigiloom.Modules.Resources.Domain;
-using Vigiloom.Modules.Resources.Persistence;
+using ResourcesHost::Vigiloom.Resources.Domain;
+using ResourcesHost::Vigiloom.Resources.Persistence;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Operations.Tests;

@@ -21,13 +21,13 @@ using Vigiloom.Contracts.Resources;
 using Vigiloom.Contracts.Intelligence;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Vulnerabilities;
-using Vigiloom.Modules.SecurityAnalysis.Application.Integrity;
-using Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.Baselines;
-using Vigiloom.Modules.SecurityAnalysis.Persistence;
-using Vigiloom.Modules.SecurityAnalysis.Domain.Inventory;
-using Vigiloom.Modules.SecurityAnalysis.Application.Detection;
-using Vigiloom.Modules.SecurityAnalysis.Domain.Intelligence;
-using Vigiloom.Modules.SecurityAnalysis.Domain.Detection;
+using SecurityHost::Vigiloom.Security.Application.Integrity;
+using SecurityHost::Vigiloom.Security.Application.Intelligence.Baselines;
+using SecurityHost::Vigiloom.Security.Persistence;
+using SecurityHost::Vigiloom.Security.Domain.Inventory;
+using SecurityHost::Vigiloom.Security.Application.Detection;
+using SecurityHost::Vigiloom.Security.Domain.Intelligence;
+using SecurityHost::Vigiloom.Security.Domain.Detection;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Operations.Tests;
@@ -182,10 +182,10 @@ public sealed class YaraRoutingTests(TestContext context)
             }
             await using (var db = new SecurityAnalysisDbContext(options))
             {
-                var old = new Vigiloom.Modules.SecurityAnalysis.Domain.YaraScan { Id = Guid.CreateVersion7(), AgentId = identity.AgentId, DeviceId = identity.DeviceId,
+                var old = new SecurityHost::Vigiloom.Security.Domain.YaraScan { Id = Guid.CreateVersion7(), AgentId = identity.AgentId, DeviceId = identity.DeviceId,
                     RequestedBy = actor, FilePath = "/tmp/old", Rules = "rule test { condition: true }", MaximumBytes = 1024, TimeoutSeconds = 30,
                     RequestedAt = cutoff.AddDays(-1), CompletedAt = cutoff.AddDays(-1) };
-                var pending = new Vigiloom.Modules.SecurityAnalysis.Domain.YaraScan { Id = Guid.CreateVersion7(), AgentId = identity.AgentId, DeviceId = identity.DeviceId,
+                var pending = new SecurityHost::Vigiloom.Security.Domain.YaraScan { Id = Guid.CreateVersion7(), AgentId = identity.AgentId, DeviceId = identity.DeviceId,
                     RequestedBy = actor, FilePath = "/tmp/pending", Rules = "rule test { condition: true }", MaximumBytes = 1024, TimeoutSeconds = 30,
                     RequestedAt = cutoff.AddDays(-1) };
                 db.YaraScans.AddRange(old, pending);

@@ -18,9 +18,10 @@ using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Work;
 using Vigiloom.Operations.Persistence;
-using Vigiloom.Modules.SecurityAnalysis.Application.Detection;
-using Vigiloom.Modules.SecurityAnalysis.Domain.Intelligence;
-using Vigiloom.Modules.SecurityAnalysis.Persistence;
+using SecurityHost::Vigiloom.Security.Application.Detection;
+using SecurityHost::Vigiloom.Security.Application.Contracts;
+using SecurityHost::Vigiloom.Security.Domain.Intelligence;
+using SecurityHost::Vigiloom.Security.Persistence;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Operations.Tests;

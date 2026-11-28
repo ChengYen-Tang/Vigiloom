@@ -12,8 +12,8 @@ using Vigiloom.Infrastructure.Work;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Operations.Application.Retention;
 using Vigiloom.Operations.Persistence;
-using Vigiloom.Modules.SecurityAnalysis.Domain;
-using Vigiloom.Modules.SecurityAnalysis.Persistence;
+using SecurityHost::Vigiloom.Security.Domain;
+using SecurityHost::Vigiloom.Security.Persistence;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Operations.Tests;
