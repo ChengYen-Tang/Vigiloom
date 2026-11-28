@@ -1,3 +1,4 @@
+using Vigiloom.Web.Scheduling;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Infrastructure.Scheduling;
 using Vigiloom.Modules.AgentManagement.Application;

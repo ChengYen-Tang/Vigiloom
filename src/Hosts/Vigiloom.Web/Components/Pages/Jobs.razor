@@ -6,8 +6,6 @@
 @using Vigiloom.Web.Authentication
 @using Vigiloom.Web.Diagnostics
 @inject JobOverview Overview
-@inject OutboxScheduleManager Schedule
-@inject DashboardAuditStore Audit
 @inject ILogger<Jobs> Logger
 @inject PlatformStatus Platform
 @inject IConfiguration Configuration
@@ -74,11 +72,6 @@
     }
     else if (overview is not null)
     {
-        @if (saved) { <p class="jobs-success" role="status">@L["背景工作檢查頻率已儲存。"]</p> }
-        @if (conflict) { <p class="jobs-notice" role="alert">@L["設定已被其他管理員修改，請重新整理後再試。"]</p> }
-        @if (pending) { <p class="jobs-notice" role="status">@L["設定已儲存，正在等待背景服務套用。"]</p> }
-        @if (refreshRequired) { <p class="jobs-notice" role="alert">@L["無法取得最新設定，請重新整理後再操作。"]</p> }
-        @if (saveError) { <p class="jobs-notice" role="alert">@L["無法確認儲存結果，請重新整理並檢查設定。"]</p> }
         @if (overview.Workers == 0)
         {
             <section class="jobs-notice" role="status"><strong>@L["目前沒有已連線的背景服務。"]</strong> @L["工作可能無法執行，請確認 Vigiloom 背景服務狀態。"]</section>
@@ -105,22 +98,6 @@
                 </tbody></table></div>
             }
         </section>
-        <section class="jobs-panel jobs-settings" aria-labelledby="schedule-title">
-            <h2 id="schedule-title">@L["背景工作檢查頻率"]</h2>
-            @if (string.IsNullOrWhiteSpace(Configuration["Services:Operations:Url"]))
-            { <p>@L["設定平台檢查待處理內部工作的頻率；此設定不影響設備 Ping 頻率。"]</p> }
-            else
-            { <p>@L["此設定適用於原平台的背景資料處理排程，不影響 Operations 服務的工作檢查或設備 Ping 頻率。"]</p> }
-            @if (!scheduleApplied && !refreshRequired) { <p role="status">@L["目前排程尚未套用；背景服務啟動後會自動同步。"]</p> }
-            <EditForm Model="Input" FormName="job-schedule" method="post" OnValidSubmit="SaveAsync">
-                <InputHidden @bind-Value="Input.Version" />
-                <label for="schedule-interval">@L["檢查間隔"]</label>
-                <InputSelect id="schedule-interval" @bind-Value="Input.Minutes">
-                    @foreach (var minutes in new[] { 1, 2, 5, 10, 15, 30, 60 }) { <option value="@minutes">@L["{0} 分鐘", minutes]</option> }
-                </InputSelect>
-                <button type="submit" disabled="@(refreshRequired || conflict || saveError)">@L["儲存設定"]</button>
-            </EditForm>
-        </section>
     }
 </main>
 
@@ -128,17 +105,9 @@
     private WorkOverview? overview;
     private PlatformStatusSnapshot? platform;
     private bool unavailable;
-    private bool saved;
-    private bool saveError;
-    private bool conflict;
-    private bool pending;
-    private bool refreshRequired;
-    private bool scheduleApplied;
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
-    [SupplyParameterFromForm(FormName = "job-schedule")] private ScheduleInput Input { get; set; } = default!;
     protected override async Task OnInitializedAsync()
     {
-        Input ??= new();
         try { platform = await Platform.GetAsync(HttpContext.RequestAborted); }
         catch (OperationCanceledException) when (HttpContext.RequestAborted.IsCancellationRequested) { throw; }
         catch (Exception exception) { Logger.LogWarning("Could not load platform health: {ExceptionType}", exception.GetType().Name); }
@@ -146,9 +115,6 @@
         try
         {
             overview = await Overview.GetAsync(HttpContext.RequestAborted);
-            var snapshot = await Schedule.GetSnapshotAsync(HttpContext.RequestAborted);
-            scheduleApplied = snapshot.Applied;
-            if (HttpMethods.IsGet(HttpContext.Request.Method)) { Input.Minutes = snapshot.Minutes; Input.Version = snapshot.Version; }
         }
         catch (Exception exception)
         {
@@ -193,56 +159,4 @@
             return L["{0}（嘗試 {1} 次）", L[detail[..start]].Value, attempts].Value;
         return L[detail].Value;
     }
-    private async Task SaveAsync()
-    {
-        if (!Guid.TryParse(HttpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var actor) || actor == Guid.Empty || !OutboxScheduleManager.IsValidInterval(Input.Minutes)) { saveError = true; return; }
-        long[]? auditIds = null;
-        try
-        {
-            auditIds = await Audit.BeginAsync(actor, "/settings/jobs/schedule", [OutboxScheduleManager.ScheduleId], HttpContext.RequestAborted);
-            Schedule.SetIntervalMinutes(Input.Minutes, Input.Version ?? "", actor);
-            saved = true;
-            await RecordOutcomeAsync(auditIds, "accepted");
-        }
-        catch (ScheduleConflictException)
-        {
-            conflict = true;
-            if (auditIds is not null) await RecordOutcomeAsync(auditIds, "rejected");
-        }
-        catch (ScheduleApplyPendingException)
-        {
-            pending = true;
-            scheduleApplied = false;
-            if (auditIds is not null) await RecordOutcomeAsync(auditIds, "pending");
-        }
-        catch (Exception exception)
-        {
-            Logger.LogWarning("Could not save background schedule: {ExceptionType}", exception.GetType().Name);
-            if (auditIds is not null) await RecordOutcomeAsync(auditIds, "unknown");
-            saveError = true;
-        }
-        if (saved || pending)
-        {
-            try
-            {
-                var snapshot = await Schedule.GetSnapshotAsync(HttpContext.RequestAborted);
-                scheduleApplied = snapshot.Applied;
-                Input.Version = snapshot.Version;
-            }
-            catch (Exception exception)
-            {
-                Logger.LogWarning("Could not refresh background schedule: {ExceptionType}", exception.GetType().Name);
-                refreshRequired = true;
-            }
-        }
-    }
-
-    private async Task RecordOutcomeAsync(long[] auditIds, string result)
-    {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        try { await Audit.CompleteAsync(auditIds, result, timeout.Token); }
-        catch (Exception exception) { Logger.LogError("Could not record schedule outcome: {ExceptionType}", exception.GetType().Name); }
-    }
-
-    private sealed class ScheduleInput { public int Minutes { get; set; } = 1; public string? Version { get; set; } = ""; }
 }

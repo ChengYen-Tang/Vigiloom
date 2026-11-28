@@ -1,3 +1,4 @@
+using Hangfire.SqlServer;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Infrastructure.Telemetry;
 using Vigiloom.Contracts.SpeedTests;
@@ -125,18 +126,16 @@ builder.Services.AddScoped<InventoryAuditFeed>();
 builder.Services.AddScoped<AuditFeedReader>();
 builder.Services.AddScoped<Vigiloom.Web.Diagnostics.AgentIdentityAuditFeed>();
 builder.Services.AddScoped<IdentityAuditReader>();
-builder.Services.AddVigiloomScheduling(builder.Configuration);
+builder.Services.AddHangfire((_, settings) => settings.SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
+    .UseSimpleAssemblyNameTypeSerializer().UseRecommendedSerializerSettings()
+    .UseSqlServerStorage(SchedulingRegistration.HangfireConnection(builder.Configuration), SchedulingRegistration.StorageOptions(prepareSchema: false)));
+builder.Services.AddScoped<Vigiloom.Web.Scheduling.DashboardAuditStore>();
+builder.Services.AddScoped<Vigiloom.Web.Scheduling.SchedulingAuditFeed>();
 if (!string.IsNullOrWhiteSpace(builder.Configuration["Services:Operations:Url"]) &&
     !string.IsNullOrWhiteSpace(builder.Configuration["Services:Web:Url"]) && builder.Configuration.GetValue("Hangfire:Enabled", true))
 {
-    builder.Services.AddHostedService<OutboxSchedule>();
     builder.Services.AddScoped<Vigiloom.Web.Scheduling.LegacyWorkerRetirement>();
     builder.Services.AddHostedService<Vigiloom.Web.Scheduling.SchedulerCutover>();
-    builder.Services.AddHangfireServer(options =>
-    {
-        options.Queues = [OutboxScheduleManager.Queue];
-        options.IsLightweightServer = true;
-    });
 }
 builder.Services.AddVigiloomDataProtection(builder.Configuration);
 builder.Services.AddScoped<Vigiloom.Modules.AlertingOperations.Application.Line.LineChannel>();

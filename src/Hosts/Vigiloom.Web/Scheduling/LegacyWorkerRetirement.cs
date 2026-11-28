@@ -42,8 +42,13 @@ internal sealed class LegacyWorkerRetirement(IConfiguration configuration, JobSt
     {
         using var connection = storage.GetConnection();
         using var gate = connection.AcquireDistributedLock("vigiloom:legacy-worker-retirement", TimeSpan.FromSeconds(15));
-        var schedules = connection.GetRecurringJobs().Where(item => item.Job is not null)
-            .ToDictionary(item => item.Id, item => item.Job.Queue, StringComparer.Ordinal);
+        var schedules = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var owner in Owners.Values.Distinct())
+        {
+            var fields = connection.GetAllEntriesFromHash($"recurring-job:{owner.Schedule}");
+            if (fields is not null && fields.TryGetValue("Job", out var payload))
+                schedules[owner.Schedule] = InvocationData.DeserializePayload(payload).Queue;
+        }
         await using var sql = new SqlConnection(SchedulingRegistration.HangfireConnection(configuration));
         await sql.OpenAsync(token);
         await using (var recurring = sql.CreateCommand())
