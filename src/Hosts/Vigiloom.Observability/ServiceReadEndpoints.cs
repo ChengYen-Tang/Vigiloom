@@ -1,3 +1,4 @@
+using Vigiloom.Contracts.Services;
 using Vigiloom.Observability.Application;
 using Vigiloom.Observability.Application.Health;
 using Vigiloom.Observability.Application.Telemetry;
@@ -14,8 +15,8 @@ internal static class ServiceReadEndpoints
         MapEvidence(internalApi);
         var external = app.MapGroup("/api/v1/service-details/{id:guid}").RequireAuthorization("MonitoringApiRead")
             .RequireRateLimiting("api-client");
-        external.MapGet("/", DetailAsync);
-        external.MapGet("/instances", InstancesAsync);
+        external.MapGet("/", DetailAsync).Produces<Vigiloom.Contracts.Services.ServiceDetails>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).WithSummary("Get an application service");
+        external.MapGet("/instances", InstancesAsync).Produces<ServiceInstancePage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).WithSummary("List application service instances");
         MapEvidence(external);
     }
 
@@ -27,26 +28,26 @@ internal static class ServiceReadEndpoints
             context.Response.Headers.CacheControl = "no-store";
             try { return Results.Ok(await reader.LogsAsync(id, from.ToUniversalTime(), to.ToUniversalTime(), page, traceId, token)); }
             catch (ArgumentException) { return Results.BadRequest(); }
-        });
+        }).Produces<ServiceEvidencePage<ServiceLogEvidence>>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).WithSummary("Read retained service log evidence");
         group.MapGet("/traces", async (Guid id, DateTimeOffset from, DateTimeOffset to, ServiceEvidenceReader reader,
             HttpContext context, CancellationToken token, int page = 1) =>
         {
             context.Response.Headers.CacheControl = "no-store";
             try { return Results.Ok(await reader.TracesAsync(id, from.ToUniversalTime(), to.ToUniversalTime(), page, token)); }
             catch (ArgumentException) { return Results.BadRequest(); }
-        });
+        }).Produces<ServiceEvidencePage<ServiceTraceEvidence>>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).WithSummary("Read retained service trace evidence");
         group.MapGet("/http-metrics", async (Guid id, ServiceHttpMetricsReader reader, HttpContext context, CancellationToken token) =>
         {
             if (id.Version != 7) return Results.BadRequest();
             context.Response.Headers.CacheControl = "no-store";
             return Results.Ok(await reader.ReadAsync(id, token));
-        });
+        }).Produces<ServiceHttpMetrics>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).WithSummary("Summarize received HTTP duration histograms");
         group.MapGet("/health-observations", async (Guid id, HealthObservationReader reader, HttpContext context, CancellationToken token, int page = 1) =>
         {
             if (id.Version != 7 || page is < 1 or > 1000) return Results.BadRequest();
             context.Response.Headers.CacheControl = "no-store";
             return Results.Ok(await reader.PageAsync(id, page, token));
-        });
+        }).Produces<HealthObservationPage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).WithSummary("Read latest health check observations");
     }
 
     private static async Task<IResult> DetailAsync(Guid id, ServiceDetailsReader reader, HttpContext context, CancellationToken token)

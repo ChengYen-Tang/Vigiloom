@@ -6,16 +6,13 @@
 @using GroupDto = Vigiloom.Contracts.Groups.GroupDetails
 @using Vigiloom.Web.Groups
 @using Vigiloom.Contracts.Services
-@using Vigiloom.Modules.ServiceObservability.Application.Health
 @using System.Security.Claims
 @inject IGroupManagement GroupsService
 @inject IServiceMembership ServiceMembers
 @inject NavigationManager Navigation
 @inject ILogger<GroupDetails> Logger
 @inject Microsoft.Extensions.Localization.IStringLocalizer<GroupText> L
-@inject HealthStatusReader Health
 @inject Vigiloom.Web.Publishing.PublicObservationClient Observation
-@inject IConfiguration Configuration
 
 <PageTitle>@L["群組詳情"] - Vigiloom</PageTitle>
 <main class="device-page">
@@ -127,7 +124,7 @@
     private GroupDto? group;
     private GroupDevicePage? devices;
     private GroupServicePage? serviceList;
-    private IReadOnlyDictionary<Guid, HealthStatusReader.OverviewStatus> serviceHealth = new Dictionary<Guid, HealthStatusReader.OverviewStatus>();
+    private IReadOnlyDictionary<Guid, PublicHealthOverview> serviceHealth = new Dictionary<Guid, PublicHealthOverview>();
     private bool healthUnavailable;
     private bool loadError;
     private string? message, deleteError, serviceMessage;
@@ -155,9 +152,7 @@
             {
                 try
                 {
-                    serviceHealth = string.IsNullOrWhiteSpace(Configuration["Services:Observability:Url"])
-                        ? await Health.ReadManyAsync(ids, HttpContext.RequestAborted)
-                        : await Observation.StatusesAsync(ids, HttpContext.RequestAborted);
+                    serviceHealth = await Observation.StatusesAsync(ids, HttpContext.RequestAborted);
                 }
                 catch (OperationCanceledException) when (HttpContext.RequestAborted.IsCancellationRequested) { throw; }
                 catch (Exception exception) { Logger.LogWarning("Could not load service health: {ExceptionType}", exception.GetType().Name); healthUnavailable = true; }

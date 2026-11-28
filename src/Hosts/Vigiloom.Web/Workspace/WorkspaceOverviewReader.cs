@@ -1,22 +1,15 @@
-using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Resources;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Contracts.Workspace;
-using Vigiloom.Modules.AgentManagement.Application;
-using Vigiloom.Modules.NetworkMonitoring.Application;
-using Vigiloom.Modules.Resources.Application;
-using Vigiloom.Modules.Resources.Persistence;
-using Vigiloom.Modules.ServiceObservability.Application.Health;
 using Vigiloom.Web.Groups;
 
 namespace Vigiloom.Web.Workspace;
 
 /// <summary>Combines independent source states without transferring an unbounded inventory to the browser.</summary>
-internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingStatusReader ping, AgentMonitoring agents, IServiceProvider provider,
-    IDbContextFactory<ResourcesDbContext> resources, IGroupManagement groups, IServiceMembership services,
-    HealthStatusReader health, Vigiloom.Web.Publishing.PublicObservationClient observation, IConfiguration configuration, TimeProvider clock, ILogger<WorkspaceOverviewReader> logger)
+internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingStatusReader ping, IAgentOverviewReader agents, IGroupManagement groups, IServiceMembership services,
+    Vigiloom.Web.Publishing.PublicObservationClient observation, TimeProvider clock, ILogger<WorkspaceOverviewReader> logger)
 {
     private const int DisplayLimit = 10;
 
@@ -58,25 +51,12 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
             var pingStates = await ping.GetStatusesAsync(snapshots, token);
             var agentIds = batch.Items.Where(x => x.DeepMonitoring).Select(x => x.Id).ToArray();
             IReadOnlyDictionary<Guid, AgentConnectionStatus> agentStates;
-            if (!string.IsNullOrWhiteSpace(configuration["Services:HostMonitoring:Url"]))
+            agentStates = new Dictionary<Guid, AgentConnectionStatus>();
+            if (!agentUnavailable)
             {
-                agentStates = new Dictionary<Guid, AgentConnectionStatus>();
-                if (!agentUnavailable)
-                {
-                    try
-                    {
-                        agentStates = await provider.GetRequiredService<IAgentOverviewReader>().GetConnectionsAsync(agentIds, token);
-                    }
-                    catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-                    catch (Exception ex) { logger.LogWarning(ex, "Unable to load Agent overview"); agentUnavailable = true; }
-                }
-            }
-            else
-            {
-                await using var db = await resources.CreateDbContextAsync(token);
-                var agentDevices = await db.Devices.AsNoTracking().Where(x => agentIds.Contains(x.Id))
-                    .Select(x => new DeviceAgentState(x.Id, x.AgentAuthorizationGeneration, x.DeepMonitoring && x.IsEnabled && !x.IsArchived)).ToArrayAsync(token);
-                agentStates = await agents.GetConnectionsAsync(agentDevices, token);
+                try { agentStates = await agents.GetConnectionsAsync(agentIds, token); }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                catch (Exception ex) { logger.LogWarning(ex, "Unable to load Agent overview"); agentUnavailable = true; }
             }
             foreach (var device in batch.Items)
             {
@@ -110,12 +90,11 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
             var batch = await services.ListAsync(null, false, null, null, page, token);
             if (batch.Items.Count == 0) break;
             var ids = batch.Items.Select(x => x.Id).ToArray();
-            var states = string.IsNullOrWhiteSpace(configuration["Services:Observability:Url"])
-                ? await health.ReadManyAsync(ids, token) : await observation.StatusesAsync(ids, token);
+            var states = await observation.StatusesAsync(ids, token);
             foreach (var service in batch.Items)
             {
                 var state = states.TryGetValue(service.Id, out var observed) ? observed :
-                    new HealthStatusReader.OverviewStatus(new ServiceHealthStatus(ServiceHealthState.Unknown, 0, 0, ServiceHealthUnknownReason.Waiting), null, false, false);
+                    new PublicHealthOverview(new ServiceHealthStatus(ServiceHealthState.Unknown, 0, 0, ServiceHealthUnknownReason.Waiting), null, false, false);
                 count++;
                 var inactive = state.CollectionStopped || state.SourceRevoked || state.Status.UnknownReasons == ServiceHealthUnknownReason.Disabled;
                 var priority = inactive ? 3 : state.Status.State switch { ServiceHealthState.Unhealthy => 0, ServiceHealthState.Degraded => 0, ServiceHealthState.Unknown => 1, _ => 2 };
