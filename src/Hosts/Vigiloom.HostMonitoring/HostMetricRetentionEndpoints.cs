@@ -1,6 +1,6 @@
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Infrastructure.Authentication;
-using Vigiloom.Modules.AgentManagement.Application.HostMetrics;
+using Vigiloom.HostMonitoring.Application.HostMetrics;
 
 namespace Vigiloom.HostMonitoring;
 

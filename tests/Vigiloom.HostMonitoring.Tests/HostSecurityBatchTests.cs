@@ -10,12 +10,12 @@ using System.Text.Json;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Work;
-using Vigiloom.Modules.AgentManagement.Application;
-using Vigiloom.Modules.AgentManagement.Domain;
-using Vigiloom.Modules.AgentManagement.Persistence;
+using Vigiloom.HostMonitoring.Application;
+using Vigiloom.HostMonitoring.Domain;
+using Vigiloom.HostMonitoring.Persistence;
 using Vigiloom.Testing.SqlServer;
 
-namespace Vigiloom.Modules.AgentManagement.Tests;
+namespace Vigiloom.HostMonitoring.Tests;
 
 [TestClass]
 [TestCategory("Integration")]
@@ -142,3 +142,4 @@ public sealed class HostSecurityBatchTests(TestContext context)
             throw new NotSupportedException();
     }
 }
+

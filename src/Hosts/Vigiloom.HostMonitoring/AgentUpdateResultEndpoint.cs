@@ -2,7 +2,7 @@ using System.Buffers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Vigiloom.Contracts.Agent;
-using Vigiloom.Modules.AgentManagement.Application;
+using Vigiloom.HostMonitoring.Application;
 
 namespace Vigiloom.HostMonitoring;
 

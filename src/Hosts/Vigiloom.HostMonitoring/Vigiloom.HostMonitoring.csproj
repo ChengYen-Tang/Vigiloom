@@ -4,7 +4,8 @@
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <InternalsVisibleTo Include="Vigiloom.Gateway.Tests" />
     <ProjectReference Include="../../Infrastructure/Vigiloom.Infrastructure/Vigiloom.Infrastructure.csproj" />
-    <ProjectReference Include="../../Modules/Vigiloom.Modules.AgentManagement/Vigiloom.Modules.AgentManagement.csproj" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+    <ProjectReference Include="../../Shared/Vigiloom.UpdateSecurity/Vigiloom.UpdateSecurity.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.StackExchangeRedis" />
   </ItemGroup>
 </Project>

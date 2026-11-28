@@ -1,7 +1,7 @@
 using Microsoft.Net.Http.Headers;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Infrastructure.Authentication;
-using Vigiloom.Modules.AgentManagement.Application;
+using Vigiloom.HostMonitoring.Application;
 
 namespace Vigiloom.HostMonitoring;
 

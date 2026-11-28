@@ -1,5 +1,5 @@
-using Vigiloom.Modules.AgentManagement.Application;
-using Vigiloom.Modules.AgentManagement.Domain;
+using Vigiloom.HostMonitoring.Application;
+using Vigiloom.HostMonitoring.Domain;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Infrastructure.Authentication;
 

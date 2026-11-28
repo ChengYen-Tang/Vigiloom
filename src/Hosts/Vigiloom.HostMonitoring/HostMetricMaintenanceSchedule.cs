@@ -1,6 +1,6 @@
 using Hangfire;
 using Hangfire.Common;
-using Vigiloom.Modules.AgentManagement.Application.HostMetrics;
+using Vigiloom.HostMonitoring.Application.HostMetrics;
 
 namespace Vigiloom.HostMonitoring;
 

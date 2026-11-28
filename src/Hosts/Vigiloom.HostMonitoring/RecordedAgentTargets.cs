@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Vigiloom.Contracts.Agent;
-using Vigiloom.Modules.AgentManagement.Application;
+using Vigiloom.HostMonitoring.Application;
 
 namespace Vigiloom.HostMonitoring;
 

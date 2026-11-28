@@ -1,8 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Infrastructure.Persistence;
-using Vigiloom.Modules.AgentManagement.Domain;
-using Vigiloom.Modules.AgentManagement.Persistence;
+using Vigiloom.HostMonitoring.Domain;
+using Vigiloom.HostMonitoring.Persistence;
 
 namespace Vigiloom.HostMonitoring;
 
