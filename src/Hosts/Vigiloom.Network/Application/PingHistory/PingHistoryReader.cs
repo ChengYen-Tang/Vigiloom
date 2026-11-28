@@ -9,10 +9,7 @@ public sealed class PingHistoryReader(IDbContextFactory<NetworkDbContext> contex
 {
     public const int PageSize = 50;
     public const int MaximumOptions = 100;
-    public static bool Valid(PingHistoryQuery q) => q.DeviceId.Version == 7 && q.From.Offset == TimeSpan.Zero && q.To.Offset == TimeSpan.Zero &&
-        q.To > q.From && q.To - q.From <= TimeSpan.FromDays(7) &&
-        q.From.Ticks % TimeSpan.FromMinutes(5).Ticks == 0 && q.To.Ticks % TimeSpan.FromMinutes(5).Ticks == 0 &&
-        q.Page is >= 1 and <= 10000 && q.Target?.Length is not > 253 && !string.IsNullOrWhiteSpace(q.Location) && q.Location.Length <= 256;
+    public static bool Valid(PingHistoryQuery q) => PingHistoryValidation.Valid(q);
 
     public async Task<PingHistoryPage> QueryAsync(PingHistoryQuery query, CancellationToken token)
     {

@@ -9,8 +9,7 @@ public sealed class SpeedHistory(IDbContextFactory<NetworkDbContext> contexts) :
 {
     public const int PageSize = 50;
     public const int MaxTrend = 1000;
-    public static bool Valid(SpeedHistoryQuery query) => query.To > query.From && query.To - query.From <= TimeSpan.FromDays(31) &&
-        query.From.Offset == TimeSpan.Zero && query.To.Offset == TimeSpan.Zero && query.Search?.Length is not > 100 && query.Page is >= 1 and <= 10000 && query.Sort is "time" or "download" or "upload";
+    public static bool Valid(SpeedHistoryQuery query) => SpeedHistoryValidation.Valid(query);
     public async Task<SpeedHistoryPage> QueryAsync(SpeedHistoryQuery query, CancellationToken token)
     {
         if (!Valid(query)) throw new ArgumentException("Use a UTC range of at most 31 days and a valid page/sort.");

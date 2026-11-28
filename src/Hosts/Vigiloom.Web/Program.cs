@@ -498,38 +498,23 @@ builder.Services.AddHttpClient<Vigiloom.Web.Diagnostics.RemoteJobOverview>((serv
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Operations:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddSingleton<AgentTransportConcurrency>();
-builder.Services.AddScoped<PingSettings>();
-builder.Services.AddScoped<PingRetentionSettings>();
 builder.Services.AddHttpClient<Vigiloom.Web.Network.RemotePingAdministration>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Network:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<Vigiloom.Contracts.Network.IPingSettings>(services =>
-    string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:Network:Url"]) ? services.GetRequiredService<PingSettings>() : services.GetRequiredService<Vigiloom.Web.Network.RemotePingAdministration>());
-builder.Services.AddScoped<Vigiloom.Contracts.Network.IPingRetentionSettings>(services =>
-    string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:Network:Url"]) ? services.GetRequiredService<PingRetentionSettings>() : services.GetRequiredService<Vigiloom.Web.Network.RemotePingAdministration>());
-builder.Services.AddScoped<PingStore>();
+builder.Services.AddScoped<Vigiloom.Contracts.Network.IPingSettings>(services => services.GetRequiredService<Vigiloom.Web.Network.RemotePingAdministration>());
+builder.Services.AddScoped<Vigiloom.Contracts.Network.IPingRetentionSettings>(services => services.GetRequiredService<Vigiloom.Web.Network.RemotePingAdministration>());
 builder.Services.AddHttpClient<Vigiloom.Web.Network.RemotePingStatusReader>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Network:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<Vigiloom.Contracts.Network.IPingStatusReader>(services =>
-    string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:Network:Url"])
-        ? services.GetRequiredService<PingStore>() : services.GetRequiredService<Vigiloom.Web.Network.RemotePingStatusReader>());
-builder.Services.AddScoped<Vigiloom.Modules.NetworkMonitoring.Application.PingHistory.PingHistoryReader>();
+builder.Services.AddScoped<Vigiloom.Contracts.Network.IPingStatusReader>(services => services.GetRequiredService<Vigiloom.Web.Network.RemotePingStatusReader>());
 builder.Services.AddScoped<Vigiloom.Contracts.Network.IPingHistoryClient, Vigiloom.Web.Network.ServerPingHistoryClient>();
-builder.Services.AddScoped<SpeedSettings>();
-builder.Services.AddScoped<SpeedRetentionSettings>();
-builder.Services.AddScoped<SpeedQueue>();
-builder.Services.AddScoped<SpeedHistory>();
 builder.Services.AddScoped<ISpeedHistoryClient, ServerSpeedHistoryClient>();
 builder.Services.AddHttpClient<Vigiloom.Web.SpeedTests.RemoteSpeedAdministration>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Network:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<Vigiloom.Contracts.SpeedTests.ISpeedSettings>(services =>
-    string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:Network:Url"]) ? services.GetRequiredService<SpeedSettings>() : services.GetRequiredService<Vigiloom.Web.SpeedTests.RemoteSpeedAdministration>());
-builder.Services.AddScoped<Vigiloom.Contracts.SpeedTests.ISpeedRetentionSettings>(services =>
-    string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:Network:Url"]) ? services.GetRequiredService<SpeedRetentionSettings>() : services.GetRequiredService<Vigiloom.Web.SpeedTests.RemoteSpeedAdministration>());
-builder.Services.AddScoped<Vigiloom.Contracts.SpeedTests.ISpeedCancellation>(services =>
-    string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:Network:Url"]) ? services.GetRequiredService<SpeedQueue>() : services.GetRequiredService<Vigiloom.Web.SpeedTests.RemoteSpeedAdministration>());
+builder.Services.AddScoped<Vigiloom.Contracts.SpeedTests.ISpeedSettings>(services => services.GetRequiredService<Vigiloom.Web.SpeedTests.RemoteSpeedAdministration>());
+builder.Services.AddScoped<Vigiloom.Contracts.SpeedTests.ISpeedRetentionSettings>(services => services.GetRequiredService<Vigiloom.Web.SpeedTests.RemoteSpeedAdministration>());
+builder.Services.AddScoped<Vigiloom.Contracts.SpeedTests.ISpeedCancellation>(services => services.GetRequiredService<Vigiloom.Web.SpeedTests.RemoteSpeedAdministration>());
 builder.Services.AddHttpClient<Vigiloom.Web.Network.RemotePingHistory>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Network:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
@@ -804,8 +789,6 @@ app.MapServiceDetailsEndpoints();
 app.MapServiceInstanceEndpoints();
 app.MapHealthTargetEndpoints();
 app.MapLogQuotaEndpoints();
-app.MapPingEndpoints();
-app.MapSpeedTestEndpoints();
 app.MapOperationAuditEndpoints();
 app.MapPlatformStatusEndpoints();
 app.MapGet("/api/v1/workspace/identity", async (HttpContext context, WorkspaceIdentityService service, CancellationToken token) =>
