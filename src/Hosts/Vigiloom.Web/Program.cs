@@ -56,7 +56,6 @@ using Hangfire.Dashboard;
 using Vigiloom.Infrastructure.LogAdmission;
 using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Web.LogQuota;
-using Vigiloom.Web.Telemetry;
 using Vigiloom.Modules.ServiceObservability.Application.Telemetry;
 using Vigiloom.Modules.ServiceObservability.Application.Telemetry.Retention;
 
@@ -232,22 +231,17 @@ builder.Services.AddScoped<IMachineAgentIdentity>(services =>
     string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:Resources:Url"])
         ? services.GetRequiredService<AgentIdentity>()
         : services.GetRequiredService<Vigiloom.Web.AgentVersions.RemoteAgentRegistration>());
-builder.Services.AddScoped<TelemetryHistory>();
 builder.Services.AddScoped<TelemetryRetentionSettings>();
 builder.Services.AddScoped<Vigiloom.Web.ServiceDetails.LegacyHostLogCleanup>();
 builder.Services.AddHttpClient<Vigiloom.Web.ServiceDetails.TelemetryRetentionAccess>((services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Observability:Url"] ?? "http://localhost").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<ServiceEvidenceReader>();
-builder.Services.AddScoped<ServiceHttpMetricsReader>();
-builder.Services.AddScoped<ServiceDetailsReader>();
 builder.Services.AddHttpClient<Vigiloom.Web.Services.ReceptionManagement>((services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Observability:Url"] ?? "http://localhost").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddHttpClient<Vigiloom.Web.Services.CollectorManagement>((services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Observability:Url"] ?? "http://localhost").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddSingleton<MetricRollupPayloadGate>();
 builder.Services.AddHttpClient<Vigiloom.Web.Services.RemoteCandidateAdministration>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Resources:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();

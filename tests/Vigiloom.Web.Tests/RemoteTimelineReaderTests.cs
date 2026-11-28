@@ -35,8 +35,8 @@ public sealed class RemoteTimelineReaderTests(TestContext context)
             return new HttpResponseMessage(HttpStatusCode.NoContent);
         })) { BaseAddress = new Uri("http://operations/") };
         var reader = new RemoteTimelineReader(client);
-        Assert.AreEqual(2, (await reader.GetAsync(query, context.CancellationToken)).Page);
-        await reader.RecordAsync(new(actor, actor, now, new EventTimelineAccessed(query.From, query.Until, group, query.Source, 2, 0, false)), context.CancellationToken);
+        Assert.AreEqual(2, (await new EventTimelineReader(reader).GetAsync(query, context.CancellationToken)).Page);
+        await new EventTimelineAudit(reader, TimeProvider.System).RecordAsync(actor, query, 0, false, context.CancellationToken);
     }
 
     private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> send) : HttpMessageHandler
