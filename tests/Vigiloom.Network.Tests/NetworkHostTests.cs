@@ -30,7 +30,7 @@ using Vigiloom.Contracts.Identity;
 using Vigiloom.Contracts.Publishing;
 using Vigiloom.Contracts.Resources;
 using Vigiloom.Contracts.Operations;
-using Vigiloom.Modules.AlertingOperations.Persistence;
+using Vigiloom.Operations.Persistence;
 using Vigiloom.Contracts.SpeedTests;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Authentication;

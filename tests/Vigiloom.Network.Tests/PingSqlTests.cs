@@ -18,12 +18,12 @@ using Vigiloom.Network.Persistence;
 using Vigiloom.Resources.Application;
 using Vigiloom.Resources.Domain;
 using Vigiloom.Resources.Persistence;
-using Vigiloom.Modules.AlertingOperations.Persistence;
+using Vigiloom.Operations.Persistence;
 using Vigiloom.Testing.SqlServer;
 using Vigiloom.BuildingBlocks.Operations;
 using Vigiloom.Contracts.Operations;
-using Vigiloom.Modules.AlertingOperations.Application;
-using Vigiloom.Modules.AlertingOperations.Domain;
+using Vigiloom.Operations.Application;
+using Vigiloom.Operations.Domain;
 using Vigiloom.Network.Tests.Fixtures;
 
 namespace Vigiloom.Network.Tests;
@@ -247,7 +247,7 @@ public sealed class PingSqlTests
         NetworkDbContext original;
         await using (var db = await pooled.CreateDbContextAsync(token)) original = db;
 
-        var settings = new PingSettings(pooled, TimeProvider.System, new Vigiloom.Modules.AlertingOperations.Application.OperationAuditWriter());
+        var settings = new PingSettings(pooled, TimeProvider.System, new Vigiloom.Operations.Application.OperationAuditWriter());
         await settings.EnsureAsync(token);
         var policy = await settings.GetAsync(token);
         var store = new PingStore(pooled, new DevicePingSource(resources), TimeProvider.System);
@@ -257,7 +257,7 @@ public sealed class PingSqlTests
             Assert.AreSame(original, db);
             Assert.AreEqual(ConnectionState.Closed, db.Database.GetDbConnection().State);
         }
-        await new SpeedSettings(pooled, new Vigiloom.Modules.AlertingOperations.Application.OperationAuditWriter()).GetAsync(token);
+        await new SpeedSettings(pooled, new Vigiloom.Operations.Application.OperationAuditWriter()).GetAsync(token);
         await using (var db = await pooled.CreateDbContextAsync(token))
         {
             Assert.AreSame(original, db);
@@ -279,7 +279,7 @@ public sealed class PingSqlTests
         var (device, other) = await SeedAsync(resources, token);
         var source = new DevicePingSource(resources);
         var store = new PingStore(network, source, clock);
-        var settings = new PingSettings(network, clock, new Vigiloom.Modules.AlertingOperations.Application.OperationAuditWriter());
+        var settings = new PingSettings(network, clock, new Vigiloom.Operations.Application.OperationAuditWriter());
         await settings.EnsureAsync(token);
         var policy = await settings.GetAsync(token);
         await store.ReconcileAsync(policy, token);
@@ -326,7 +326,7 @@ public sealed class PingSqlTests
         await SeedAsync(resources, token);
         var first = new PingStore(network, new DevicePingSource(resources), clock);
         var second = new PingStore(network, new DevicePingSource(resources), clock);
-        var settings = new PingSettings(network, clock, new Vigiloom.Modules.AlertingOperations.Application.OperationAuditWriter());
+        var settings = new PingSettings(network, clock, new Vigiloom.Operations.Application.OperationAuditWriter());
         await settings.EnsureAsync(token);
         var policy = await settings.GetAsync(token);
         await first.ReconcileAsync(policy, token);
@@ -419,7 +419,7 @@ public sealed class PingSqlTests
         var clock = new TestClock();
         var (device, _) = await SeedAsync(resources, token);
         var store = new PingStore(network, new DevicePingSource(resources), clock);
-        var settings = new PingSettings(network, clock, new Vigiloom.Modules.AlertingOperations.Application.OperationAuditWriter());
+        var settings = new PingSettings(network, clock, new Vigiloom.Operations.Application.OperationAuditWriter());
         await settings.EnsureAsync(token);
         var policy = await settings.GetAsync(token);
         await store.ReconcileAsync(policy, token); await DueAsync(network, token);
@@ -569,7 +569,7 @@ public sealed class PingSqlTests
     {
         var clock = new TestClock();
         var (device, _) = await SeedAsync(resources, token);
-        var settings = new PingSettings(network, clock, new Vigiloom.Modules.AlertingOperations.Application.OperationAuditWriter()); await settings.EnsureAsync(token);
+        var settings = new PingSettings(network, clock, new Vigiloom.Operations.Application.OperationAuditWriter()); await settings.EnsureAsync(token);
         var policy = await settings.GetAsync(token);
         var store = new PingStore(network, new DevicePingSource(resources), clock);
         await store.ReconcileAsync(policy, token); await DueAsync(network, token);
@@ -601,7 +601,7 @@ public sealed class PingSqlTests
     {
         var clock = new TestClock();
         var (_, device) = await SeedAsync(resources, token);
-        var settings = new PingSettings(network, clock, new Vigiloom.Modules.AlertingOperations.Application.OperationAuditWriter()); await settings.EnsureAsync(token);
+        var settings = new PingSettings(network, clock, new Vigiloom.Operations.Application.OperationAuditWriter()); await settings.EnsureAsync(token);
         var policy = await settings.GetAsync(token);
         var store = new PingStore(network, new DevicePingSource(resources), clock);
         await store.ReconcileAsync(policy, token); await DueAsync(network, token);
@@ -640,7 +640,7 @@ public sealed class PingSqlTests
             current.Update(current.Name, "never-resolves.invalid", false, true, clock.Now);
             await db.SaveChangesAsync(token);
         }
-        var settings = new PingSettings(network, clock, new Vigiloom.Modules.AlertingOperations.Application.OperationAuditWriter()); await settings.EnsureAsync(token);
+        var settings = new PingSettings(network, clock, new Vigiloom.Operations.Application.OperationAuditWriter()); await settings.EnsureAsync(token);
         var store = new PingStore(network, new DevicePingSource(resources), clock);
         await store.ReconcileAsync(await settings.GetAsync(token), token); await DueAsync(network, token);
         var runner = new PingRunner(settings, store, new MixedProbe(), clock);
@@ -665,7 +665,7 @@ public sealed class PingSqlTests
             current.Update(current.Name, "0.0.0.0", false, true, clock.Now);
             await db.SaveChangesAsync(token);
         }
-        var settings = new PingSettings(network, clock, new Vigiloom.Modules.AlertingOperations.Application.OperationAuditWriter()); await settings.EnsureAsync(token);
+        var settings = new PingSettings(network, clock, new Vigiloom.Operations.Application.OperationAuditWriter()); await settings.EnsureAsync(token);
         var store = new PingStore(network, new DevicePingSource(resources), clock);
         await store.ReconcileAsync(await settings.GetAsync(token), token); await DueAsync(network, token);
         await new PingRunner(settings, store, new SystemPingProbe(), clock).RunOnceAsync(token);
@@ -682,7 +682,7 @@ public sealed class PingSqlTests
     {
         var clock = new TestClock();
         var (device, _) = await SeedAsync(resources, token);
-        var settings = new PingSettings(network, clock, new Vigiloom.Modules.AlertingOperations.Application.OperationAuditWriter()); await settings.EnsureAsync(token);
+        var settings = new PingSettings(network, clock, new Vigiloom.Operations.Application.OperationAuditWriter()); await settings.EnsureAsync(token);
         var policy = await settings.GetAsync(token);
         var store = new PingStore(network, new DevicePingSource(resources), clock);
         await store.ReconcileAsync(policy, token);

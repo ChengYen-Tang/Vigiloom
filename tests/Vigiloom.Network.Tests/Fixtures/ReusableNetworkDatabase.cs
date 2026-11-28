@@ -2,7 +2,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Respawn;
 using Respawn.Graph;
-using Vigiloom.Modules.AlertingOperations.Persistence;
+using Vigiloom.Operations.Persistence;
 using Vigiloom.Network.Persistence;
 using Vigiloom.Resources.Persistence;
 using Vigiloom.Testing.SqlServer;

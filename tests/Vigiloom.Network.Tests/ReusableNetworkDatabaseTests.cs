@@ -1,7 +1,7 @@
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.SpeedTests;
-using Vigiloom.Modules.AlertingOperations.Application;
+using Vigiloom.Operations.Application;
 using Vigiloom.Network.Application.SpeedTests;
 using Vigiloom.Network.Domain.SpeedTests;
 using Vigiloom.Network.Persistence;
