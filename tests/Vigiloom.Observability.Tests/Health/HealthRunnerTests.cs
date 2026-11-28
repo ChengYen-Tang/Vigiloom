@@ -805,7 +805,7 @@ public sealed class HealthRunnerTests(TestContext context)
                     if (change == 4)
                     {
                         var service = await db.Services.SingleAsync(token);
-                        var manager = new ServiceCollectionAdministration(new PooledDbContextFactory<ServiceObservabilityDbContext>(options), new OperationAuditWriter());
+                        var manager = new ServiceCollectionAdministration(new PooledDbContextFactory<ServiceObservabilityDbContext>(options), new NoopAuditWriter());
                         Assert.AreEqual(ServiceCollectionStatus.Updated, await manager.SetArchivedAsync(service.Id, Convert.ToBase64String(service.Version), true, Guid.CreateVersion7(), token));
                     }
                     else if (change == 1) (await db.HealthNetworkPolicies.SingleAsync(token)).ReplaceNetworks([], DateTimeOffset.UtcNow);
