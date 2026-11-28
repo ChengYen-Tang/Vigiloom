@@ -51,7 +51,7 @@ public sealed class HealthRetentionTests(TestContext context)
                 await setup.SaveChangesAsync(token);
             }
             var factory = new PooledDbContextFactory<ServiceObservabilityDbContext>(options);
-            var settings = new TelemetryRetentionSettings(factory, new OperationAuditWriter(), new EphemeralDataProtectionProvider());
+            var settings = new TelemetryRetentionSettings(factory, new OperationAuditWriter(), new EphemeralDataProtectionProvider(), new EmptyApplicationLogCounter());
             var initial = await settings.GetAsync(token);
             var preview = await settings.PreviewAsync(new(initial.LogDays, initial.TraceDays, initial.Version), Guid.CreateVersion7(), token);
             Assert.IsNotNull(preview);
