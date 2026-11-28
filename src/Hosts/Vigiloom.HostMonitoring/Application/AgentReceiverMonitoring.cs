@@ -1,15 +1,9 @@
+using Vigiloom.Contracts.Agent;
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.HostMonitoring.Persistence;
 
 namespace Vigiloom.HostMonitoring.Application;
 
-public sealed record AgentReceiverSnapshot(DateTimeOffset? LastCommittedBatchAt);
-public interface IAgentReceiverMonitoring
-{
-    Task<DateTimeOffset?> LastCommittedBatchAsync(CancellationToken token);
-}
-
-/// <summary>Only reports committed receipts; no traffic is an unknown observation.</summary>
 public sealed class HostReceiverMonitoring(IDbContextFactory<HostMonitoringDbContext> contexts) : IAgentReceiverMonitoring
 {
     public async Task<DateTimeOffset?> LastCommittedBatchAsync(CancellationToken token)

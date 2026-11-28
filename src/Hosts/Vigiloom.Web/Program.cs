@@ -1,3 +1,4 @@
+using Vigiloom.Contracts.Agent;
 using Vigiloom.Infrastructure.Telemetry;
 using Vigiloom.Contracts.SpeedTests;
 using Vigiloom.Web.SpeedTests;
@@ -475,13 +476,10 @@ builder.Services.AddScoped<AgentIntegritySettingsMonitoring>(services => new(
     string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]) ? null : services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteAgentStatus>(),
     string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:Security:Url"]) ? null : services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteSecuritySettings>().IntegrityAsync));
 builder.Services.AddScoped<InventoryChangeQuery>();
-builder.Services.AddScoped<AgentReceiverMonitoring>();
 builder.Services.AddHttpClient<Vigiloom.Web.HostMonitoring.RemoteAgentReceiver>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<IAgentReceiverMonitoring>(services =>
-    string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]) ? services.GetRequiredService<AgentReceiverMonitoring>() : services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteAgentReceiver>());
-builder.Services.AddScoped<WorkerDiagnosticsStore>();
+builder.Services.AddScoped<IAgentReceiverMonitoring>(services => services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteAgentReceiver>());
 builder.Services.AddScoped<PlatformStatus>();
 builder.Services.AddScoped<Vigiloom.Web.Diagnostics.JobOverview>();
 builder.Services.AddHttpClient<Vigiloom.Web.Diagnostics.RemoteJobOverview>((services, client) =>

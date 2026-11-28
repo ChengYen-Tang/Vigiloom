@@ -1,9 +1,7 @@
-using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Vigiloom.Infrastructure.Scheduling;
-using Vigiloom.Modules.AgentManagement.Application;
-using Vigiloom.Modules.AlertingOperations.Application;
+using Vigiloom.Contracts.Agent;
+using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Services;
-using Vigiloom.Modules.ServiceObservability.Application.Telemetry;
 
 namespace Vigiloom.Web.Diagnostics;
 
@@ -11,14 +9,12 @@ internal enum ObservationState { Unknown, Healthy, Unhealthy }
 internal sealed record SchedulerObservation(ObservationState State, DateTimeOffset? LastHeartbeat, int Current, int Stale, int Unknown, bool Available);
 internal sealed record PlatformStatusSnapshot(
     DateTimeOffset ObservedAt, ObservationState Database, SchedulerObservation Scheduler,
-    WorkerDiagnosticsSnapshot? Workers, DateTimeOffset? LastAgentBatch, bool AgentQueryAvailable,
+    WorkerDiagnosticsInfo? Workers, DateTimeOffset? LastAgentBatch, bool AgentQueryAvailable,
     IReadOnlyList<SourceReceptionSummary>? TelemetrySources);
 
 /// <summary>Combines independent, non-secret observations without equating liveness and health.</summary>
 internal sealed class PlatformStatus(
-    HealthCheckService checks, SchedulingHealth scheduling, WorkerDiagnosticsStore workers,
-    IAgentReceiverMonitoring receiver, Vigiloom.Web.Services.ReceptionManagement telemetry, TimeProvider clock, ILogger<PlatformStatus> logger,
-    IConfiguration configuration, IServiceProvider services)
+    RemoteJobOverview operations, IAgentReceiverMonitoring receiver, Vigiloom.Web.Services.ReceptionManagement telemetry, TimeProvider clock, ILogger<PlatformStatus> logger)
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan SchedulerStaleAfter = TimeSpan.FromMinutes(1);
@@ -33,22 +29,13 @@ internal sealed class PlatformStatus(
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(Timeout);
-            if (!string.IsNullOrWhiteSpace(configuration["Services:Operations:Url"]))
-                database = await services.GetRequiredService<RemoteJobOverview>().DatabaseHealthyAsync(timeout.Token)
-                    ? ObservationState.Healthy : ObservationState.Unhealthy;
-            else
-            {
-                var result = await checks.CheckHealthAsync(check => check.Name == "database", timeout.Token);
-                database = result.Entries.TryGetValue("database", out var entry)
-                    ? entry.Status == HealthStatus.Healthy ? ObservationState.Healthy : ObservationState.Unhealthy
-                    : ObservationState.Unknown;
-            }
+            database = await operations.DatabaseHealthyAsync(timeout.Token) ? ObservationState.Healthy : ObservationState.Unhealthy;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception exception) { logger.LogWarning("Database health unavailable: {ExceptionType}", exception.GetType().Name); }
 
         SchedulerObservation scheduler = new(ObservationState.Unknown, null, 0, 0, 0, false);
-        WorkerDiagnosticsSnapshot? snapshots = null;
+        WorkerDiagnosticsInfo? snapshots = null;
         DateTimeOffset? lastBatch = null;
         var receiverAvailable = false;
         IReadOnlyList<SourceReceptionSummary>? telemetrySources = null;
@@ -58,9 +45,7 @@ internal sealed class PlatformStatus(
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                 timeout.CancelAfter(Timeout);
-                var reading = string.IsNullOrWhiteSpace(configuration["Services:Operations:Url"])
-                    ? await scheduling.ReadAsync(timeout.Token)
-                    : await services.GetRequiredService<RemoteJobOverview>().SchedulerAsync(timeout.Token);
+                var reading = await operations.SchedulerAsync(timeout.Token);
                 now = reading.ObservedAt;
                 var current = reading.Values.Count(value => value is { } heartbeat && heartbeat <= now + SqlDatetimeRoundingTolerance && now - heartbeat <= SchedulerStaleAfter);
                 var stale = reading.Values.Count(value => value is { } heartbeat && heartbeat <= now && now - heartbeat > SchedulerStaleAfter);
@@ -77,9 +62,7 @@ internal sealed class PlatformStatus(
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                 timeout.CancelAfter(Timeout);
-                snapshots = string.IsNullOrWhiteSpace(configuration["Services:Operations:Url"])
-                    ? await workers.GetSnapshotAsync(timeout.Token)
-                    : await services.GetRequiredService<RemoteJobOverview>().WorkersAsync(timeout.Token);
+                snapshots = await operations.WorkersAsync(timeout.Token);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch (Exception exception) { logger.LogWarning("Worker diagnostics unavailable: {ExceptionType}", exception.GetType().Name); }

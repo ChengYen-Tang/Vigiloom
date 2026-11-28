@@ -5,7 +5,6 @@
 @using Vigiloom.Contracts.Operations
 @using Vigiloom.Web.Authentication
 @using Vigiloom.Web.Diagnostics
-@using Vigiloom.Modules.AlertingOperations.Application
 @inject JobOverview Overview
 @inject OutboxScheduleManager Schedule
 @inject DashboardAuditStore Audit
@@ -61,7 +60,7 @@
                     <table class="worker-table"><thead><tr><th scope="col">@L["程序識別"]</th><th scope="col">@L["診斷租約"]</th><th scope="col">@L["Ping 掃描"]</th><th scope="col">@L["測速掃描"]</th></tr></thead><tbody>
                     @foreach (var worker in platform.Workers.Workers)
                     {
-                        <tr @key="worker.BootId"><td>@worker.BootId</td><td>@LeaseText(worker, platform.Workers.ObservedAt)</td><td>@ScannerText(worker.Observation.Ping)</td><td>@ScannerText(worker.Observation.Speed)</td></tr>
+                        <tr @key="worker.BootId"><td>@worker.BootId</td><td>@LeaseText(worker, platform.Workers.ObservedAt)</td><td>@ScannerText(worker.Ping)</td><td>@ScannerText(worker.Speed)</td></tr>
                     }
                     </tbody></table>
                 </div>
@@ -171,17 +170,17 @@
         ? L["目前沒有心跳資料"].Value : L["{0}（正常 {1}、過期 {2}、未知 {3}）", StateText(value.State), value.Current, value.Stale, value.Unknown].Value;
     private string AgentBatchText(PlatformStatusSnapshot value) => !value.AgentQueryAvailable ? L["無法取得資料"].Value
         : value.LastAgentBatch is { } last ? L["最近提交：{0}", FormatTime(last)].Value : L["保留範圍內沒有成功批次紀錄"].Value;
-    private string LeaseText(WorkerDiagnostic worker, DateTimeOffset now) => worker.ObservedAt is not { } observed ||
+    private string LeaseText(WorkerDiagnosticInfo worker, DateTimeOffset now) => worker.ObservedAt is not { } observed ||
         worker.LeaseUntil is null || observed > now ? L["未知"].Value : LeaseIsValid(worker, now) ? L["有效"].Value : L["已過期"].Value;
-    private static bool LeaseIsValid(WorkerDiagnostic worker, DateTimeOffset now) =>
+    private static bool LeaseIsValid(WorkerDiagnosticInfo worker, DateTimeOffset now) =>
         worker.ObservedAt is { } observed && observed <= now && worker.LeaseUntil is { } until && until > now;
-    private string ScannerText(ScannerObservation value) => value.ConsecutiveFailures > 0
+    private string ScannerText(ScannerDiagnosticInfo value) => value.ConsecutiveFailures > 0
         ? L["最近失敗：{0}（連續 {1} 次，{2}）", FailureText(value.FailureKind), value.ConsecutiveFailures, value.LastFailure is { } failed ? FormatTime(failed) : L["時間未知"].Value].Value
         : value.LastSuccess is { } success ? L["最近成功：{0}", FormatTime(success)].Value : L["尚無掃描結果"].Value;
-    private string FailureText(ScannerFailureKind kind) => kind switch
+    private string FailureText(ScannerDiagnosticFailure kind) => kind switch
     {
-        ScannerFailureKind.Database => L["資料庫連線或操作失敗"].Value,
-        ScannerFailureKind.Timeout => L["掃描逾時"].Value,
+        ScannerDiagnosticFailure.Database => L["資料庫連線或操作失敗"].Value,
+        ScannerDiagnosticFailure.Timeout => L["掃描逾時"].Value,
         _ => L["掃描失敗"].Value
     };
     private string WorkDetail(string? detail)
