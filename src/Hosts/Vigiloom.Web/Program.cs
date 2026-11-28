@@ -322,7 +322,6 @@ builder.Services.AddScoped<IAgentInboxSettings>(services => services.GetRequired
 builder.Services.AddScoped<IAgentReplayPolicy>(services => services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteInboxSettings>());
 builder.Services.AddScoped<Vigiloom.Contracts.Agent.IAgentQueueCapacityStatusReader>(services => services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteAgentStatus>());
 builder.Services.AddScoped<Vigiloom.Contracts.Agent.IAgentSettingsStatusReader>(services => services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteAgentStatus>());
-builder.Services.AddScoped<AgentBatchReceiver>();
 builder.Services.AddScoped<IInventoryStageWriter, InventoryStageWriter>();
 builder.Services.AddScoped<IInventoryStatusReader, InventoryStatusReader>();
 builder.Services.AddScoped<IInventorySettingsReader, InventorySettingsReader>();
@@ -613,7 +612,6 @@ app.MapIntelligenceEndpoints();
 app.MapEventTimelineEndpoints();
 app.MapIntelligenceOfflineUiEndpoints();
 app.MapIntegrityScopeEndpoints();
-app.MapAgentBatchEndpoints();
 app.MapServiceDiscoveryEndpoints();
 app.MapLineSettingsEndpoints();
 app.MapPost("/internal/v1/agent-package-usage", async (Vigiloom.Contracts.Agent.AgentPackageUsageRequest request,
