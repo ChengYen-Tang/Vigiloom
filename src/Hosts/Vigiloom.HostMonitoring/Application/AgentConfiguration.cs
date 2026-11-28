@@ -9,7 +9,7 @@ namespace Vigiloom.HostMonitoring.Application;
 
 internal static class AgentConfiguration
 {
-    public static bool Valid(AgentSettingsOverrides? layer) => layer is not null && Resolve(AgentSettings.Default, layer).IsValid();
+    public static bool Valid(AgentSettingsOverrides? layer) => AgentOverridesValidation.Valid(layer);
     private static AgentSettings Resolve(AgentSettings basis, AgentSettingsOverrides layer) => new(
         layer.HeartbeatSeconds ?? basis.HeartbeatSeconds, layer.SettingsPollSeconds ?? basis.SettingsPollSeconds,
         layer.BatchIntervalSeconds ?? basis.BatchIntervalSeconds);

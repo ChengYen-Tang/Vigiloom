@@ -9,7 +9,7 @@ namespace Vigiloom.HostMonitoring.Application;
 
 internal static class AgentMetricConfiguration
 {
-    public static bool Valid(AgentMetricSettingsOverrides? layer) => layer is not null && Resolve(AgentMetricSettings.Default, layer).IsValid();
+    public static bool Valid(AgentMetricSettingsOverrides? layer) => AgentOverridesValidation.Valid(layer);
     private static AgentMetricSettings Resolve(AgentMetricSettings basis, AgentMetricSettingsOverrides layer) =>
         new(layer.HostIntervalSeconds ?? basis.HostIntervalSeconds, layer.ProcessIntervalSeconds ?? basis.ProcessIntervalSeconds,
             layer.CpuMillisecondsPerMinute ?? basis.CpuMillisecondsPerMinute, layer.WorkingSetLimitMiB ?? basis.WorkingSetLimitMiB,

@@ -9,7 +9,7 @@ namespace Vigiloom.HostMonitoring.Application;
 
 internal static class AgentQueueCapacityConfiguration
 {
-    public static bool Valid(AgentQueueCapacityOverrides? layer) => layer is not null && Resolve(AgentQueueCapacity.Default, layer).IsValid();
+    public static bool Valid(AgentQueueCapacityOverrides? layer) => AgentOverridesValidation.Valid(layer);
     private static AgentQueueCapacity Resolve(AgentQueueCapacity basis, AgentQueueCapacityOverrides layer) =>
         new(layer.PayloadBytes ?? basis.PayloadBytes, layer.BatchCount ?? basis.BatchCount);
     private static AgentQueueCapacityOverrides Values(AgentQueueCapacitySetting? row) => new(row?.PayloadBytes, row?.BatchCount);
