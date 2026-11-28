@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using System.Text;
 using System.Text.Json;
 using Vigiloom.Contracts.Intelligence;
 using Vigiloom.Security.Application.Detection.Correlation;
@@ -11,15 +10,13 @@ namespace Vigiloom.Security.Application.Detection;
 /// <summary>Lists a bounded page of attributed rules and their local test and activation state.</summary>
 public sealed class SigmaRuleInventory(IDbContextFactory<SecurityAnalysisDbContext> contexts, ISigmaCatalog catalog)
 {
-    private sealed record Cursor(Guid SourceId, Guid RevisionId, string ActivationVersion, string AfterPath);
-
-    public static bool ValidCursor(string? cursor) => cursor is null || TryReadCursor(cursor, out _);
+    public static bool ValidCursor(string? cursor) => SigmaRuleValidation.ValidCursor(cursor);
 
     public async Task<SigmaDetectionRulePage> GetAsync(string? cursor, CancellationToken token)
     {
-        if (cursor is not null && !TryReadCursor(cursor, out _)) throw new ArgumentException("Invalid rule cursor.", nameof(cursor));
-        Cursor? position = null;
-        if (cursor is not null) TryReadCursor(cursor, out position);
+        if (cursor is not null && !SigmaRuleValidation.TryReadCursor(cursor, out _)) throw new ArgumentException("Invalid rule cursor.", nameof(cursor));
+        SigmaRuleCursor? position = null;
+        if (cursor is not null) SigmaRuleValidation.TryReadCursor(cursor, out position);
         var snapshot = await catalog.GetActiveAsync(token);
         if (snapshot.Availability != SigmaAvailability.Ready) return new(snapshot, [], null);
         if (position is not null && (position.SourceId != snapshot.SourceId || position.RevisionId != snapshot.RevisionId ||
@@ -76,7 +73,7 @@ public sealed class SigmaRuleInventory(IDbContextFactory<SecurityAnalysisDbConte
         }
         if (await catalog.GetActiveAsync(token) != snapshot) return new(snapshot with { Availability = SigmaAvailability.SelectionChanged }, [], null);
         var next = page.NextPath is null ? null : Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(
-            new Cursor(sourceId, revisionId, snapshot.ActivationVersion!, page.NextPath)));
+            new SigmaRuleCursor(sourceId, revisionId, snapshot.ActivationVersion!, page.NextPath)));
         return new(snapshot, items, next);
     }
 
@@ -90,19 +87,4 @@ public sealed class SigmaRuleInventory(IDbContextFactory<SecurityAnalysisDbConte
             Convert.ToBase64String(x.Version))).ToArray(), page, rows.Length > 50 && page < 1000);
     }
 
-    private static bool TryReadCursor(string value, out Cursor? cursor)
-    {
-        cursor = null;
-        if (value.Length is < 1 or > 2048) return false;
-        try
-        {
-            cursor = JsonSerializer.Deserialize<Cursor>(Convert.FromBase64String(value));
-            return cursor is { SourceId.Version: 7, RevisionId.Version: 7, ActivationVersion.Length: > 0 and <= 32,
-                AfterPath.Length: > 0 and <= 512 };
-        }
-        catch (Exception error) when (error is FormatException or JsonException or NotSupportedException or DecoderFallbackException)
-        {
-            return false;
-        }
-    }
 }

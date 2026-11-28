@@ -14,16 +14,8 @@ public sealed class SigmaRuleService
         this.management = management;
     }
 
-    public static bool Valid(SigmaRuleTestRequest? request) => request is not null &&
-        !string.IsNullOrWhiteSpace(request.Path) && request.Path.Length <= 512 &&
-        request.Samples is { Count: >= 2 and <= SigmaTesting.MaximumSamples } &&
-        request.Samples.All(x => x is not null && x.AgentId.Version == 7 && x.MessageId.Version == 7 && Enum.IsDefined(x.Expected)) &&
-        request.Samples.Select(x => (x.AgentId, x.MessageId)).Distinct().Count() == request.Samples.Count &&
-        SigmaExceptions.Valid(request.Exceptions);
-
-    public static bool Valid(SigmaRuleStateRequest? request) => request is not null && request.SourceId.Version == 7 &&
-        !string.IsNullOrWhiteSpace(request.Path) && request.Path.Length <= 512 && request.ExpectedVersion is { Length: <= 32 } &&
-        (!request.Enabled || request.TestId is { Version: 7 });
+    public static bool Valid(SigmaRuleTestRequest? request) => SigmaRuleValidation.Valid(request);
+    public static bool Valid(SigmaRuleStateRequest? request) => SigmaRuleValidation.Valid(request);
 
     public async Task<(SigmaRuleTestStatus Status, SigmaRuleTestResponse? Result)> TestAsync(SigmaRuleTestRequest request, Guid actor, CancellationToken token)
     {

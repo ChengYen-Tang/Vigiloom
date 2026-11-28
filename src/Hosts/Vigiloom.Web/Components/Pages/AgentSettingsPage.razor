@@ -328,7 +328,7 @@
         if (!context.Validate() || inventoryCurrent is null) return;
         if (!Guid.TryParse(HttpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var actor)) return;
         var input = new InventorySettingsUpdate(new(InventoryInput.ScanIntervalSeconds, InventoryInput.CollectCommandLine), InventoryInput.Version ?? "");
-        if (!InventoryConfiguration.Valid(input.Overrides)) { inventoryMessage = L["請檢查盤點間隔的允許範圍。"].Value; return; }
+        if (!AgentOverridesValidation.Valid(input.Overrides)) { inventoryMessage = L["請檢查盤點間隔的允許範圍。"].Value; return; }
         try
         {
             if (await InventorySettings.UpdateAsync(Id, input, actor, HttpContext.RequestAborted) is { } saved)

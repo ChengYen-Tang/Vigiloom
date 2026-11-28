@@ -52,7 +52,7 @@ public partial class SigmaRule
     private async Task LoadAsync()
     {
         page = null; rule = null; devices = null; logs = null; error = null;
-        if (string.IsNullOrWhiteSpace(Path) || Path.Length > 512 || !SigmaRuleInventory.ValidCursor(Cursor))
+        if (string.IsNullOrWhiteSpace(Path) || Path.Length > 512 || !SigmaRuleValidation.ValidCursor(Cursor))
         {
             error = L["找不到此規則，請回到清單重新選擇。"].Value;
             return;
@@ -99,7 +99,7 @@ public partial class SigmaRule
             return;
         }
         var request = new SigmaRuleStateRequest(StateInput.SourceId, StateInput.Path, StateInput.TestId, StateInput.Enable || StateInput.Apply, StateInput.Version ?? "");
-        if (!SigmaRuleService.Valid(request)) { error = L["規則設定無效，請重新載入。"].Value; return; }
+        if (!SigmaRuleValidation.Valid(request)) { error = L["規則設定無效，請重新載入。"].Value; return; }
         try
         {
             var result = await Rules.SetAsync(request, actor, HttpContext.RequestAborted);
@@ -186,7 +186,7 @@ public partial class SigmaRule
             exceptions.Add(new(text[..separator].Trim(), text[(separator + 1)..]));
         }
         var request = new SigmaRuleTestRequest(TestInput.Path, samples, exceptions);
-        if (!SigmaRuleService.Valid(request)) { error = L["請選擇 2 至 20 筆不同日誌作為案例。"].Value; return; }
+        if (!SigmaRuleValidation.Valid(request)) { error = L["請選擇 2 至 20 筆不同日誌作為案例。"].Value; return; }
         try
         {
             var result = await Rules.TestAsync(request, actor, HttpContext.RequestAborted);

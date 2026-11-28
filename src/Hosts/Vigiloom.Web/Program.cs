@@ -38,12 +38,6 @@ using Vigiloom.Web.LogQuota;
 var builder = WebApplication.CreateBuilder(args);
 builder.AddVigiloomSelfTelemetry("Vigiloom.Web");
 
-if (!string.IsNullOrWhiteSpace(builder.Configuration["Services:Resources:Url"]))
-{
-    builder.Services.AddVigiloomTemporalClient(builder.Configuration["Temporal:Address"] ?? "localhost:7233",
-        builder.Configuration["Temporal:Namespace"] ?? "default");
-}
-
 // Keep malformed minimal-API requests as 400 responses in Development as well as Production.
 builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = false);
 builder.Services.AddLocalization();
@@ -52,18 +46,10 @@ builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents()
     .AddInteractiveWebAssemblyComponents()
     .AddAuthenticationStateSerialization();
-builder.Services.AddModuleSqlServer<ResourcesDbContext>(_ => builder.Configuration.GetConnectionString("Vigiloom") ?? throw new InvalidOperationException("ConnectionStrings:Vigiloom is required."), "resources");
-builder.Services.AddModuleSqlServer<AgentManagementDbContext>(_ => builder.Configuration.GetConnectionString("Vigiloom") ?? throw new InvalidOperationException("ConnectionStrings:Vigiloom is required."), "agent");
-builder.Services.AddModuleSqlServer<ServiceObservabilityDbContext>(_ => builder.Configuration.GetConnectionString("Vigiloom") ?? throw new InvalidOperationException("ConnectionStrings:Vigiloom is required."), "service");
-builder.Services.AddModuleSqlServer<SecurityAnalysisDbContext>(_ => builder.Configuration.GetConnectionString("Vigiloom") ?? throw new InvalidOperationException("ConnectionStrings:Vigiloom is required."), "security", pooled: true);
-builder.Services.AddModuleSqlServer<PublishingDbContext>(_ => builder.Configuration.GetConnectionString("Vigiloom") ?? throw new InvalidOperationException("ConnectionStrings:Vigiloom is required."), "publishing", pooled: true);
-builder.Services.AddModuleSqlServer<NetworkDbContext>(_ => builder.Configuration.GetConnectionString("Vigiloom") ?? throw new InvalidOperationException("ConnectionStrings:Vigiloom is required."), "network", pooled: true);
 builder.Services.AddModuleSqlServer<SchedulingDbContext>(_ => SchedulingRegistration.Connection(builder.Configuration), "scheduling");
-builder.Services.AddModuleSqlServer<OperationsDbContext>(_ => builder.Configuration.GetConnectionString("Vigiloom") ?? throw new InvalidOperationException("ConnectionStrings:Vigiloom is required."), "operations");
 builder.Services.AddHttpClient<Vigiloom.Web.LogQuota.TraceQuotaAccess>((services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Observability:Url"] ?? "http://localhost").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<IOperationAuditWriter<OperationAudit>, OperationAuditWriter>();
 
 builder.Services.AddHttpClient<Vigiloom.Web.Operations.AuditRetentionAccess>((services, client) =>
 {
@@ -93,11 +79,6 @@ if (!string.IsNullOrWhiteSpace(builder.Configuration["Services:Operations:Url"])
     builder.Services.AddHostedService<Vigiloom.Web.Scheduling.SchedulerCutover>();
 }
 builder.Services.AddVigiloomDataProtection(builder.Configuration);
-builder.Services.AddScoped<Vigiloom.Modules.AlertingOperations.Application.Line.LineChannel>();
-builder.Services.AddHttpClient<Vigiloom.Modules.AlertingOperations.Application.Line.LinePushClient>();
-builder.Services.AddScoped<Vigiloom.Infrastructure.Scheduling.Outbox.IOutboxHandler, Vigiloom.Modules.AlertingOperations.Application.Line.LineDeliveryHandler>();
-builder.Services.AddScoped<Vigiloom.Modules.AlertingOperations.Application.Line.LineDeliveryQueue>();
-builder.Services.AddScoped<Vigiloom.Modules.AlertingOperations.Application.Line.LineDeliveryStatus>();
 builder.Services.AddScoped<Vigiloom.Web.Operations.LineManagement>();
 builder.Services.AddHttpClient<Vigiloom.Web.Operations.RemoteLine>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Operations:Url"]!.TrimEnd('/') + "/"))
@@ -170,8 +151,6 @@ builder.Services.AddHttpClient<Vigiloom.Web.ServiceDetails.RemoteDeploymentLinks
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Resources:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<Vigiloom.Web.ServiceDetails.IDeploymentLinks>(services => services.GetRequiredService<Vigiloom.Web.ServiceDetails.RemoteDeploymentLinks>());
-builder.Services.AddScoped<IDevicePingSource, DevicePingSource>();
-builder.Services.AddScoped<IDeviceAgentSource, DeviceAgentSource>();
 builder.Services.AddHttpClient<Vigiloom.Web.AgentVersions.RemoteAgentRegistration>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Resources:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
@@ -190,19 +169,12 @@ builder.Services.AddHttpClient<Vigiloom.Web.Services.RemoteCandidateAdministrati
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Resources:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<Vigiloom.Web.Services.ICandidateAdministration>(services => services.GetRequiredService<Vigiloom.Web.Services.RemoteCandidateAdministration>());
-builder.Services.AddScoped<ServiceInstanceAdministration>();
-builder.Services.AddScoped<Vigiloom.Modules.ServiceObservability.Application.Health.HealthTargetAdministration>();
-builder.Services.AddScoped<Vigiloom.Modules.ServiceObservability.Application.Health.HealthNetworkPolicyAdministration>();
-builder.Services.AddScoped<Vigiloom.Modules.ServiceObservability.Application.Health.HealthObservationReader>();
 builder.Services.AddHttpClient<Vigiloom.Web.Services.HealthAdmin>((services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Observability:Url"] ?? "http://localhost").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<Vigiloom.Modules.ServiceObservability.Application.Health.HealthStatusReader>();
-builder.Services.AddScoped<Vigiloom.Modules.ServiceObservability.Application.Health.HealthHistoryReader>();
 builder.Services.AddHttpClient<Vigiloom.Web.Services.InstanceManagement>((services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Observability:Url"] ?? "http://localhost").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<ServiceCollectionAdministration>();
 builder.Services.AddHttpClient<Vigiloom.Web.Services.RemoteApplicationManagement>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Resources:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
@@ -271,7 +243,6 @@ builder.Services.AddHttpClient<Vigiloom.Web.HostMonitoring.RemoteHostLogs>((serv
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Operations:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<Vigiloom.Web.HostMonitoring.IHostLogHistory>(services => services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteHostLogs>());
-builder.Services.AddScoped<Vigiloom.Contracts.Agent.IHostLogReader, HostLogReader>();
 builder.Services.AddHttpClient<Vigiloom.Web.HostMonitoring.RemoteInboxSettings>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
@@ -279,34 +250,12 @@ builder.Services.AddScoped<IAgentInboxSettings>(services => services.GetRequired
 builder.Services.AddScoped<IAgentReplayPolicy>(services => services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteInboxSettings>());
 builder.Services.AddScoped<Vigiloom.Contracts.Agent.IAgentQueueCapacityStatusReader>(services => services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteAgentStatus>());
 builder.Services.AddScoped<Vigiloom.Contracts.Agent.IAgentSettingsStatusReader>(services => services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteAgentStatus>());
-builder.Services.AddScoped<IInventoryStageWriter, InventoryStageWriter>();
-builder.Services.AddScoped<IInventoryStatusReader, InventoryStatusReader>();
-builder.Services.AddScoped<IInventorySettingsReader, InventorySettingsReader>();
-builder.Services.AddScoped<Vigiloom.Modules.SecurityAnalysis.Application.Integrity.IntegrityConfiguration>();
 builder.Services.AddScoped<Vigiloom.Web.AgentVersions.IntegritySettingsAccess>();
-builder.Services.AddScoped<Vigiloom.Contracts.Agent.Integrity.IIntegritySettingsReader, Vigiloom.Modules.SecurityAnalysis.Application.Integrity.IntegritySettingsReader>();
-builder.Services.AddScoped<Vigiloom.Contracts.Agent.Integrity.IIntegrityStageWriter, Vigiloom.Modules.SecurityAnalysis.Application.Integrity.IntegrityStageWriter>();
-builder.Services.AddScoped<Vigiloom.Contracts.Agent.Baseline.IBaselineWriter, Vigiloom.Modules.SecurityAnalysis.Application.Baseline.BaselineWriter>();
-builder.Services.AddScoped<Vigiloom.Modules.SecurityAnalysis.Application.Baseline.BaselineQuery>();
-builder.Services.AddScoped<Vigiloom.Contracts.Agent.Integrity.IIntegrityStatusReader, Vigiloom.Modules.SecurityAnalysis.Application.Integrity.IntegrityStatusReader>();
-builder.Services.AddScoped<InventoryConfiguration>();
 builder.Services.AddScoped<Vigiloom.Web.AgentVersions.InventorySettingsAccess>();
-builder.Services.AddScoped<Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.IntelligenceStatus>();
-builder.Services.AddScoped<Vigiloom.Contracts.Intelligence.IKevCatalog, Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.KevCatalog>();
-builder.Services.AddScoped<Vigiloom.Contracts.Intelligence.IAdvisoryCatalog, Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.Advisories.AdvisoryCatalog>();
-builder.Services.AddScoped<Vigiloom.Contracts.Intelligence.ISigmaCatalog, Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.Sigma.SigmaCatalog>();
-builder.Services.AddHostDetection();
 builder.Services.AddScoped<Vigiloom.Contracts.Notifications.INotificationReader, Vigiloom.Web.Operations.OperationsNotificationReader>();
 builder.Services.AddHttpClient<Vigiloom.Web.Operations.RemoteNotificationReader>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Operations:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.IntelligencePolicy>();
-builder.Services.AddScoped<Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.IntelligencePublication>();
-builder.Services.AddScoped<Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.Advisories.AdvisoryRecovery>();
-builder.Services.AddScoped<Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.Advisories.AdvisoryCredentials>();
-builder.Services.AddScoped<Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.IntelligenceRevocation>();
-builder.Services.AddScoped<Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.KevOfflineImport>();
-builder.Services.AddScoped<Vigiloom.Web.HostMonitoring.RemoteSecuritySettings>();
 builder.Services.AddHttpClient<Vigiloom.Web.HostMonitoring.RemoteInventoryStatus>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
@@ -315,11 +264,6 @@ builder.Services.AddHttpClient<Vigiloom.Web.AgentVersions.RemoteAgentOwnership>(
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<IDeviceInventoryAgent>(services => services.GetRequiredService<Vigiloom.Web.AgentVersions.RemoteAgentOwnership>());
 builder.Services.AddScoped<IAgentOwnerResolver>(services => services.GetRequiredService<Vigiloom.Web.AgentVersions.RemoteAgentOwnership>());
-builder.Services.AddScoped<IBaselineExceptionReader, Vigiloom.Modules.AlertingOperations.Application.BaselineExceptionReader>();
-builder.Services.AddScoped<Vigiloom.Modules.SecurityAnalysis.Application.Baseline.BaselineExceptions>();
-builder.Services.AddScoped<Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.Baselines.CustomBaselineStage>();
-builder.Services.AddScoped<Vigiloom.Modules.SecurityAnalysis.Application.Vulnerabilities.VulnerabilityMonitoring>();
-builder.Services.AddScoped<InventoryQuery>();
 builder.Services.AddScoped<Vigiloom.Web.HostMonitoring.InventoryAccess>();
 builder.Services.AddScoped<Vigiloom.Web.HostMonitoring.IntegrityAccess>();
 builder.Services.AddScoped<Vigiloom.Web.HostMonitoring.DetectionAccess>();
@@ -332,9 +276,6 @@ builder.Services.AddScoped<Vigiloom.Web.HostMonitoring.CustomBaselineAccess>();
 builder.Services.AddScoped<Vigiloom.Web.HostMonitoring.IntelligenceImportAccess>();
 builder.Services.AddScoped<Vigiloom.Web.HostMonitoring.SigmaRuleAccess>();
 builder.Services.AddScoped<Vigiloom.Web.HostMonitoring.SigmaEvidenceAccess>();
-builder.Services.AddScoped<IntegrityQuery>();
-builder.Services.AddScoped<IntegrityChangeQuery>();
-builder.Services.AddScoped<InventoryChangeQuery>();
 builder.Services.AddHttpClient<Vigiloom.Web.HostMonitoring.RemoteAgentReceiver>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
@@ -453,7 +394,7 @@ builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = 
     });
 });
 builder.Services.AddHealthChecks()
-    .AddDbContextCheck<OperationsDbContext>(name: "database", tags: ["platform"]);
+    .AddDbContextCheck<SchedulingDbContext>(name: "scheduling-database", tags: ["platform"]);
 
 var app = builder.Build();
 
@@ -554,24 +495,6 @@ app.MapEventTimelineEndpoints();
 app.MapIntelligenceOfflineUiEndpoints();
 app.MapServiceDiscoveryEndpoints();
 app.MapLineSettingsEndpoints();
-app.MapPost("/internal/v1/agent-package-usage", async (Vigiloom.Contracts.Agent.AgentPackageUsageRequest request,
-    IDbContextFactory<AgentManagementDbContext> contexts, CancellationToken token) =>
-{
-    await using var db = await contexts.CreateDbContextAsync(token);
-    var inUse = await db.Agents.AsNoTracking().AnyAsync(a => a.RevokedAt == null && a.RuntimeVersion == request.Version &&
-        a.RuntimeIdentifier == request.RuntimeIdentifier, token);
-    return Results.Ok(new Vigiloom.Contracts.Agent.AgentPackageUsageResponse(inUse));
-});
-app.MapGet("/internal/v1/agents/{id:guid}/update-status", async (Guid id,
-    IDbContextFactory<AgentManagementDbContext> contexts, CancellationToken token) =>
-{
-    await using var db = await contexts.CreateDbContextAsync(token);
-    var agent = await db.Agents.AsNoTracking().Where(a => a.Id == id && a.RevokedAt == null)
-        .Select(a => new { a.RuntimeVersion, a.RuntimeIdentifier, a.RuntimeReportedAt }).SingleOrDefaultAsync(token);
-    if (agent is null) return Results.NotFound();
-    var latest = await AgentVersionObservations.LatestAsync(db, id, token);
-    return Results.Ok(new Vigiloom.Contracts.Agent.AgentVersionObservation(agent.RuntimeVersion, agent.RuntimeIdentifier, agent.RuntimeReportedAt, latest));
-});
 app.MapTelemetryHistoryEndpoints();
 app.MapTelemetryRetentionEndpoints();
 app.MapPost("/internal/v1/dashboard-audit/retention/count", async (AuditRetentionRequest request, Vigiloom.Web.Diagnostics.DashboardAuditRetention retention, CancellationToken token) =>

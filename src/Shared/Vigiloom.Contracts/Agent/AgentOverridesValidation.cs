@@ -25,4 +25,6 @@ public static class AgentOverridesValidation
             layer.CpuMillisecondsPerMinute ?? basis.CpuMillisecondsPerMinute, layer.WorkingSetLimitMiB ?? basis.WorkingSetLimitMiB,
             layer.ProcessCollectionBudgetMs ?? basis.ProcessCollectionBudgetMs, layer.IoLimitMiBPerMinute ?? basis.IoLimitMiBPerMinute).IsValid();
     }
+    public static bool Valid(Inventory.InventorySettingsOverrides? layer) => layer is not null &&
+        new Inventory.InventorySettings(layer.ScanIntervalSeconds ?? Inventory.InventorySettings.Default.ScanIntervalSeconds).IsValid();
 }

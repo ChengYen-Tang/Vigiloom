@@ -74,8 +74,7 @@ public sealed class InventoryConfiguration(IDbContextFactory<SecurityAnalysisDbC
         catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 }) { return null; }
     }
 
-    public static bool Valid(InventorySettingsOverrides? layer) => layer is not null &&
-        new InventorySettings(layer.ScanIntervalSeconds ?? InventorySettings.Default.ScanIntervalSeconds).IsValid();
+    public static bool Valid(InventorySettingsOverrides? layer) => Vigiloom.Contracts.Agent.AgentOverridesValidation.Valid(layer);
 
     internal static InventorySettingsView ToView(Guid? deviceId, IReadOnlyList<InventorySetting> rows)
     {

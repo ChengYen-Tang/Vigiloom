@@ -16,9 +16,7 @@ public sealed class AdvisoryCredentials(IDbContextFactory<SecurityAnalysisDbCont
 {
     internal const string ProtectionPurpose = "Vigiloom.Intelligence.GitHubCredential.v1";
 
-    public static bool Valid(AdvisoryCredentialUpdate? input) => input is { Version.Length: <= 32 } &&
-        (input.Clear ? input.Credential is null : input.Credential is { Length: > 0 and <= 4096 } &&
-            input.Credential.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '.' or '_' or '~' or '+' or '/' or '='));
+    public static bool Valid(AdvisoryCredentialUpdate? input) => IntelligenceInputValidation.Valid(input);
 
     public async Task<AdvisoryCredentialResult> UpdateAsync(Guid sourceId, AdvisoryCredentialUpdate input, Guid actorId, CancellationToken token)
     {

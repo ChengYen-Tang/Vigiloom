@@ -22,7 +22,7 @@ internal sealed class SigmaTesting(IDbContextFactory<SecurityAnalysisDbContext> 
     IHostLogReader logs, TimeProvider clock)
 {
     internal const string MatcherVersion = "1";
-    internal const int MaximumSamples = 20;
+    internal const int MaximumSamples = SigmaRuleValidation.MaximumSamples;
 
     internal async Task<SigmaTestingResult> RunAsync(string path, IReadOnlyList<SigmaTestSample> samples, Guid actorId, CancellationToken token,
         IReadOnlyList<SigmaRuleException>? exceptions = null)

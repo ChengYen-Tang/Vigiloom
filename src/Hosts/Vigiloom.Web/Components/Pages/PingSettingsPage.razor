@@ -55,7 +55,7 @@
         if (!editContext.Validate()) return;
         if (!Guid.TryParse(HttpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var actor)) return;
         var settings = new PingSettingsInput(Input.Interval, Input.Timeout, Input.Failures, Input.Successes, Input.Concurrency, Input.Version);
-        if (!PingSettings.Valid(settings)) { message = L["請檢查設定範圍，逾時須小於量測間隔。"].Value; return; }
+        if (!PingSettingsLimits.IsValid(settings.IntervalSeconds, settings.TimeoutSeconds, settings.FailureThreshold, settings.SuccessThreshold, settings.MaxConcurrency)) { message = L["請檢查設定範圍，逾時須小於量測間隔。"].Value; return; }
         try
         {
             if (await Settings.UpdateAsync(settings, actor, HttpContext.RequestAborted) is { } saved)

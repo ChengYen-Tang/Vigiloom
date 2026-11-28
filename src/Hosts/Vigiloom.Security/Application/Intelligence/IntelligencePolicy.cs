@@ -14,8 +14,7 @@ namespace Vigiloom.Security.Application.Intelligence;
 public sealed class IntelligencePolicy(IDbContextFactory<SecurityAnalysisDbContext> contexts,
     IOperationAuditWriter<OperationAudit> audit, TimeProvider clock)
 {
-    public static bool Valid(IntelligencePolicyUpdate? value) => value is not null &&
-        IntelligencePolicyLimits.Valid(value.UpdateIntervalSeconds, value.StaleAfterSeconds, value.MaximumBytes, value.MaximumRecords);
+    public static bool Valid(IntelligencePolicyUpdate? value) => IntelligenceInputValidation.Valid(value);
 
     public async Task<IntelligencePolicyResult> UpdateAsync(Guid sourceId, IntelligencePolicyUpdate input, Guid actor, CancellationToken token)
     {
