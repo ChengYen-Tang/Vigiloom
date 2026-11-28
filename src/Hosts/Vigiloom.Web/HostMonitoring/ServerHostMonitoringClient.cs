@@ -6,11 +6,6 @@ using Vigiloom.Contracts.Agent.Integrity;
 using Vigiloom.Contracts.Agent.Inventory;
 using Vigiloom.Contracts.Intelligence;
 using Vigiloom.Contracts.Operations;
-using Vigiloom.Modules.AgentManagement.Application;
-using Vigiloom.Modules.SecurityAnalysis.Application.Integrity;
-using Vigiloom.Modules.SecurityAnalysis.Application.Inventory;
-using Vigiloom.Modules.SecurityAnalysis.Application.Detection;
-using Vigiloom.Modules.ServiceObservability.Application.Telemetry.Retention;
 using Vigiloom.Web.Authentication;
 using Vigiloom.Web.Events;
 

@@ -2,7 +2,7 @@ using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Publishing;
 using Vigiloom.Contracts.Services;
-using Vigiloom.Modules.Resources.Application;
+using Vigiloom.Contracts.Devices;
 
 namespace Vigiloom.Web.Publishing;
 

@@ -1,5 +1,4 @@
 using Vigiloom.Contracts.Services;
-using Vigiloom.Modules.ServiceObservability.Application;
 using Vigiloom.Web.Authentication;
 using Vigiloom.Web.Services;
 

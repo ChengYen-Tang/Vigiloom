@@ -1,8 +1,5 @@
 using Microsoft.AspNetCore.Components.Authorization;
 using Vigiloom.Contracts.Services;
-using Vigiloom.Modules.ServiceObservability.Application;
-using Vigiloom.Modules.ServiceObservability.Application.Health;
-using Vigiloom.Modules.ServiceObservability.Application.Telemetry;
 using Vigiloom.Web.Authentication;
 using ServiceDetailsDto = Vigiloom.Contracts.Services.ServiceDetails;
 
