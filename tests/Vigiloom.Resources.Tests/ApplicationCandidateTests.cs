@@ -1,16 +1,16 @@
-using Vigiloom.Observability.Domain;
+using Vigiloom.Resources.Domain;
 using Vigiloom.Contracts.Publishing;
 
-namespace Vigiloom.Observability.Tests;
+namespace Vigiloom.Resources.Tests;
 
 [TestClass]
-public sealed class CandidateTests
+public sealed class ApplicationCandidateTests
 {
     [TestMethod]
     public void Observe_ContinuousAndExpiredReportsUseTheCorrectWindow()
     {
         var first = new DateTimeOffset(2026, 11, 4, 0, 0, 0, TimeSpan.Zero);
-        var candidate = new ServiceCandidate(Guid.CreateVersion7(), "orders", "production", "Orders", first);
+        var candidate = new ApplicationCandidate(Guid.CreateVersion7(), "orders", "production", "Orders", "", first);
         candidate.Observe("Orders API", first.AddMinutes(3));
         Assert.AreEqual(first, candidate.FirstSeen);
         Assert.AreEqual(first.AddMinutes(3), candidate.LastSeen);
@@ -26,8 +26,8 @@ public sealed class CandidateTests
     {
         var now = DateTimeOffset.UtcNow;
         var source = Guid.CreateVersion7();
-        var candidate = new ServiceCandidate(source, "orders", "production", "Orders", now);
-        var service = new MonitoredService(candidate, now);
+        var candidate = new ApplicationCandidate(source, "orders", "production", "Orders", "", now);
+        var service = new ApplicationService(candidate, now);
         Assert.AreEqual(7, service.Id.Version);
         Assert.AreEqual(source, service.SourceId);
         Assert.AreEqual("orders", service.ServiceKey);
@@ -40,26 +40,26 @@ public sealed class CandidateTests
     public void PublicationPeriod_OnlyRestartsAfterPrivacyIsRevoked()
     {
         var now = new DateTimeOffset(2026, 11, 14, 0, 0, 0, TimeSpan.Zero);
-        var candidate = new ServiceCandidate(Guid.CreateVersion7(), "orders", "production", "Orders", now);
-        var service = new MonitoredService(candidate, now);
+        var candidate = new ApplicationCandidate(Guid.CreateVersion7(), "orders", "production", "Orders", "", now);
+        var service = new ApplicationService(candidate, now);
         Assert.IsNull(service.PublicSince);
 
         service.SetPublication(true, "Orders", PublicationPolicy.BaselineVersion, now.AddMinutes(1));
-        Assert.AreEqual(MonitoredService.PendingPublicSince, service.PublicSince);
+        Assert.AreEqual(DateTimeOffset.MaxValue, service.PublicSince);
         service.ConfirmPublicSince(now.AddMinutes(1));
         Assert.AreEqual(now.AddMinutes(1), service.PublicSince);
         service.SetPublication(true, "Orders API", PublicationPolicy.BaselineVersion, now.AddMinutes(2));
         Assert.AreEqual(now.AddMinutes(1), service.PublicSince);
         service.SetPublication(true, "Orders API", PublicationPolicy.ServiceHistoryVersion, now.AddMinutes(2));
-        Assert.AreEqual(MonitoredService.PendingPublicSince, service.PublicSince);
+        Assert.AreEqual(DateTimeOffset.MaxValue, service.PublicSince);
         service.ConfirmPublicSince(now.AddMinutes(2));
-        service.Revoke(now.AddMinutes(3));
+        service.Stop(now.AddMinutes(3));
         service.Resume(now.AddMinutes(4));
         Assert.AreEqual(now.AddMinutes(2), service.PublicSince);
         service.SetPublication(false, null, null, now.AddMinutes(5));
         Assert.IsNull(service.PublicSince);
         service.SetPublication(true, "Orders", PublicationPolicy.BaselineVersion, now.AddMinutes(6));
-        Assert.AreEqual(MonitoredService.PendingPublicSince, service.PublicSince);
+        Assert.AreEqual(DateTimeOffset.MaxValue, service.PublicSince);
         service.ConfirmPublicSince(now.AddMinutes(6));
         Assert.AreEqual(now.AddMinutes(6), service.PublicSince);
     }
