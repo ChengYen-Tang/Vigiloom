@@ -1,7 +1,7 @@
 using Vigiloom.Contracts.Notifications;
 using Vigiloom.Contracts.Operations;
-using Vigiloom.Modules.AlertingOperations.Application;
-using Vigiloom.Modules.AlertingOperations.Application.Retention;
+using Vigiloom.Operations.Application;
+using Vigiloom.Operations.Application.Retention;
 
 namespace Vigiloom.Operations;
 

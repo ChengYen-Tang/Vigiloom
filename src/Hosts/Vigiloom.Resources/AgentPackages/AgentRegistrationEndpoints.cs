@@ -1,5 +1,5 @@
 using Vigiloom.Contracts.Agent;
-using Vigiloom.Modules.Resources.Application.AgentIdentity;
+using Vigiloom.Resources.Application.AgentIdentity;
 
 namespace Vigiloom.Resources.AgentPackages;
 

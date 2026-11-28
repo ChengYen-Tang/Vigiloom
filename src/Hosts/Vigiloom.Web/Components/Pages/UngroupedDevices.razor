@@ -2,7 +2,6 @@
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.MonitoringRead)]
 @attribute [ExcludeFromInteractiveRouting]
 @using Vigiloom.Contracts.Groups
-@using Vigiloom.Modules.Resources.Application
 @inject IGroupManagement GroupsService
 @inject Microsoft.Extensions.Localization.IStringLocalizer<GroupText> L
 @inject NavigationManager Navigation

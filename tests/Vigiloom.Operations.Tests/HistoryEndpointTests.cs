@@ -14,8 +14,8 @@ using Vigiloom.Contracts.Operations;
 using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Scheduling;
-using Vigiloom.Modules.AlertingOperations.Domain;
-using Vigiloom.Modules.AlertingOperations.Persistence;
+using Vigiloom.Operations.Domain;
+using Vigiloom.Operations.Persistence;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Operations.Tests;

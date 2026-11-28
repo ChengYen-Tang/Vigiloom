@@ -1,8 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Vigiloom.Contracts.Operations;
-using Vigiloom.Modules.Resources.Application.Retention;
-using Vigiloom.Modules.Resources.Persistence;
+using Vigiloom.Resources.Application.Retention;
+using Vigiloom.Resources.Persistence;
 
 namespace Vigiloom.Resources;
 

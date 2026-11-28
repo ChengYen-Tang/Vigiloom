@@ -1,5 +1,5 @@
 using Vigiloom.Contracts.Resources;
-using Vigiloom.Modules.Resources.Application;
+using Vigiloom.Resources.Application;
 
 namespace Vigiloom.Resources;
 

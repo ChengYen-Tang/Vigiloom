@@ -5,8 +5,8 @@ using Vigiloom.Contracts.Services;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Events;
 using Vigiloom.Infrastructure.Work;
-using Vigiloom.Modules.AlertingOperations.Application;
-using Vigiloom.Modules.AlertingOperations.Application.Timeline;
+using Vigiloom.Operations.Application;
+using Vigiloom.Operations.Application.Timeline;
 
 namespace Vigiloom.Operations.Work;
 

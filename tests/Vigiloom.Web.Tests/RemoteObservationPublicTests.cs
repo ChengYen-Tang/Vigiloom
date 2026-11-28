@@ -1,10 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
 using Vigiloom.Contracts.Publishing;
 using Vigiloom.Contracts.Services;
-using Vigiloom.Modules.ServiceObservability.Application.Health;
 using Vigiloom.Web.Publishing;
 
 namespace Vigiloom.Web.Tests;
@@ -39,7 +36,7 @@ public sealed class RemoteObservationPublicTests(TestContext context)
         object Status()
         {
             if (revokeOnStatus) visible = false;
-            return new Dictionary<Guid, HealthStatusReader.OverviewStatus>
+            return new Dictionary<Guid, PublicHealthOverview>
             { [id] = new(new ServiceHealthStatus(ServiceHealthState.Healthy, 1, 0), now, false, false) };
         }
         object History()
@@ -47,14 +44,11 @@ public sealed class RemoteObservationPublicTests(TestContext context)
             if (revokeOnHistory) visible = false;
             return new ServiceHealthHistory([new(now.AddHours(-1), now, ServiceHealthState.Healthy, 0)], 1, 1);
         }
-        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        { ["Services:Resources:Url"] = "http://resources", ["Services:Observability:Url"] = "http://observability" }).Build();
-        using var provider = new ServiceCollection().AddSingleton(new PublicObservationClient(observations))
-            .AddSingleton<RemotePublicReader>(services => new RemotePublicReader(resources, config, services))
-            .BuildServiceProvider();
-        var reader = provider.GetRequiredService<RemotePublicReader>();
+        using var network = new HttpClient(new Handler(_ => throw new InvalidOperationException("Unexpected network request."))) { BaseAddress = new Uri("http://network/") };
+        var observation = new PublicObservationClient(observations);
+        var reader = new RemotePublicReader(resources, new RemoteNetworkPublicClient(network), observation);
         Assert.AreEqual("Healthy", (await reader.ServiceAsync(id, context.CancellationToken))!.State);
-        var history = new PublicServiceHistoryReader(null!, null!, config, provider);
+        var history = new PublicServiceHistoryReader(reader, observation);
         Assert.IsNotNull(await history.ReadAsync(id, now.AddHours(-1), now, context.CancellationToken));
         revokeOnStatus = true;
         Assert.IsNull(await reader.ServiceAsync(id, context.CancellationToken));

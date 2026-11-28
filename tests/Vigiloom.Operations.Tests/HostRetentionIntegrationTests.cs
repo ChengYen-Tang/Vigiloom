@@ -20,14 +20,14 @@ using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Identity;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Infrastructure.Authentication;
-using Vigiloom.Infrastructure.Operations;
+using Vigiloom.Operations.Retention;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Work;
 using Vigiloom.Modules.AgentManagement.Domain;
 using Vigiloom.Modules.AgentManagement.Persistence;
-using Vigiloom.Modules.AlertingOperations.Application.Retention;
-using Vigiloom.Modules.AlertingOperations.Persistence;
+using Vigiloom.Operations.Application.Retention;
+using Vigiloom.Operations.Persistence;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Operations.Tests;

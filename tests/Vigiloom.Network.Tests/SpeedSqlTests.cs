@@ -11,7 +11,7 @@ using Vigiloom.Network.Application.SpeedTests;
 using Vigiloom.Network.Domain.SpeedTests;
 using Vigiloom.Network.Persistence;
 using Vigiloom.Network.Tests.Fixtures;
-using Vigiloom.Modules.Resources.Persistence;
+using Vigiloom.Resources.Persistence;
 using Vigiloom.Testing.SqlServer;
 using Vigiloom.Testing.SpeedTests;
 

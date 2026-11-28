@@ -20,9 +20,9 @@ using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Work;
-using Vigiloom.Modules.AlertingOperations.Persistence;
-using Vigiloom.Modules.AlertingOperations.Domain;
-using Vigiloom.Modules.AlertingOperations.Application.Timeline;
+using Vigiloom.Operations.Persistence;
+using Vigiloom.Operations.Domain;
+using Vigiloom.Operations.Application.Timeline;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Operations.Tests;
@@ -153,7 +153,7 @@ public sealed class HostLogTests(TestContext context)
             Assert.IsTrue(events.Items.All(entry => entry.Summary.Contains("Application event", StringComparison.Ordinal)));
             var existingLog = await logs.LogRecords.FirstAsync(token);
             for (var i = 0; i < 25; i++)
-                logs.LogRecords.Add(new Vigiloom.Modules.AlertingOperations.Domain.Logs.LogRecord
+                logs.LogRecords.Add(new Vigiloom.Operations.Domain.Logs.LogRecord
                 {
                     ServiceId = appLog.ServiceId, ContextId = existingLog.ContextId, OccurredAt = existingLog.OccurredAt,
                     ReceivedAt = existingLog.ReceivedAt, RecordPayload = payload
@@ -177,9 +177,9 @@ public sealed class HostLogTests(TestContext context)
             Assert.IsNull(hostSecond.NextCursor);
             Assert.AreEqual(27, hostFirst.Items.Concat(hostSecond.Items).Select(x => x.MessageId).Distinct().Count());
             var oldTime = DateTimeOffset.UtcNow.AddDays(-30);
-            var oldContext = new Vigiloom.Modules.AlertingOperations.Domain.Logs.LogContext
+            var oldContext = new Vigiloom.Operations.Domain.Logs.LogContext
             { ServiceId = appLog.ServiceId, ResourcePayload = [], ScopePayload = [], ResourceSchemaUrl = "", ScopeSchemaUrl = "" };
-            logs.LogRecords.Add(new Vigiloom.Modules.AlertingOperations.Domain.Logs.LogRecord
+            logs.LogRecords.Add(new Vigiloom.Operations.Domain.Logs.LogRecord
             { ServiceId = appLog.ServiceId, Context = oldContext, OccurredAt = oldTime, ReceivedAt = oldTime, RecordPayload = payload });
             await logs.SaveChangesAsync(token);
             using (var invalidRetention = await client.PostAsJsonAsync("/internal/v1/application-logs/cleanup", new ApplicationLogCleanupRequest(0), token))

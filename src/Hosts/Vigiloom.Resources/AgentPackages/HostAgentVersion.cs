@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Vigiloom.Contracts.Agent;
-using Vigiloom.Modules.Resources.Application.AgentPackages;
+using Vigiloom.Resources.Application.AgentPackages;
 
 namespace Vigiloom.Resources.AgentPackages;
 

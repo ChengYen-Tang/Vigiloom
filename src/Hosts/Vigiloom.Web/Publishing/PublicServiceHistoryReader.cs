@@ -1,15 +1,10 @@
-using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Publishing;
 using Vigiloom.Contracts.Services;
-using Vigiloom.Modules.ServiceObservability.Application.Health;
-using Vigiloom.Modules.ServiceObservability.Domain;
-using Vigiloom.Modules.ServiceObservability.Persistence;
 
 namespace Vigiloom.Web.Publishing;
 
 /// <summary>Reads public history only within the service's explicitly authorized policy.</summary>
-internal sealed class PublicServiceHistoryReader(IDbContextFactory<ServiceObservabilityDbContext> contexts, HealthHistoryReader history,
-    IConfiguration? configuration = null, IServiceProvider? provider = null)
+internal sealed class PublicServiceHistoryReader(RemotePublicReader remote, PublicObservationClient observation)
 {
     public static bool Valid(DateTimeOffset from, DateTimeOffset to) => from.Offset == TimeSpan.Zero && to.Offset == TimeSpan.Zero &&
         from < to && to - from <= TimeSpan.FromDays(90);
@@ -29,45 +24,13 @@ internal sealed class PublicServiceHistoryReader(IDbContextFactory<ServiceObserv
     {
         if (id.Version != 7) return null;
         if (!Valid(from, to)) throw new ArgumentException("A UTC history window of at most 90 days is required.");
-        if (!string.IsNullOrWhiteSpace(configuration?["Services:Resources:Url"]))
-            return await ReadRemoteAsync(id, from, to, requireDetails, project, provider!.GetRequiredService<RemotePublicReader>(), token);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var before = await ReadAuthorizationAsync(db, id, requireDetails, token);
-        if (before is null || before.PublicSince == MonitoredService.PendingPublicSince ||
-            !PublicationPolicy.TryValidateName(before.Name, out _)) return null;
-        var now = await db.Database.SqlQueryRaw<DateTimeOffset>(
-            "SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
-        var first = from > before.PublicSince ? from : before.PublicSince;
-        var oldest = now.AddDays(-90);
-        if (first < oldest) first = oldest;
-        var last = to < now ? to : now;
-        T result;
-        if (first >= last) result = project(last, last, now, []);
-        else
-        {
-            var rows = await history.ReadAsync(id, first, last, token);
-            if (rows is null) return null;
-            result = project(first, last, now, rows.Intervals);
-        }
-        var after = await ReadAuthorizationAsync(db, id, requireDetails, token);
-        return after is not null && before.PublicSince == after.PublicSince && before.Version.AsSpan().SequenceEqual(after.Version) &&
-            before.SourceVersion.AsSpan().SequenceEqual(after.SourceVersion) ? result : null;
-    }
-
-    private async Task<T?> ReadRemoteAsync<T>(Guid id, DateTimeOffset from, DateTimeOffset to, bool requireDetails,
-        Func<DateTimeOffset, DateTimeOffset, DateTimeOffset, IReadOnlyList<ServiceHealthInterval>, T> project,
-        RemotePublicReader remote, CancellationToken token) where T : class
-    {
         var before = await remote.ServicePolicyAsync(id, token);
         if (before?.PublicSince is not { } publicSince ||
             (before.PolicyVersion != PublicationPolicy.ServiceHistoryDetailsVersion &&
              (requireDetails || before.PolicyVersion != PublicationPolicy.ServiceHistoryVersion))) return null;
-        var observation = string.IsNullOrWhiteSpace(configuration?["Services:Observability:Url"]) ? null : provider!.GetRequiredService<PublicObservationClient>();
-        await using var db = observation is null ? await contexts.CreateDbContextAsync(token) : null;
-        var source = observation is null ? await SourceVersionsAsync(db!, id, token) : await RemoteVersionsAsync(observation, id, token);
+        var source = await RemoteVersionsAsync(observation, id, token);
         if (source is null) return null;
-        var now = observation is null ? await db!.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token)
-            : await observation.TimeAsync(token);
+        var now = await observation.TimeAsync(token);
         var first = from > publicSince ? from : publicSince;
         var oldest = now.AddDays(-90);
         if (first < oldest) first = oldest;
@@ -76,11 +39,11 @@ internal sealed class PublicServiceHistoryReader(IDbContextFactory<ServiceObserv
         if (first >= last) result = project(last, last, now, []);
         else
         {
-            var rows = observation is null ? await history.ReadAsync(id, first, last, token) : await observation.HistoryAsync(id, first, last, token);
+            var rows = await observation.HistoryAsync(id, first, last, token);
             if (rows is null) return null;
             result = project(first, last, now, rows.Intervals);
         }
-        var current = observation is null ? await SourceVersionsAsync(db!, id, token) : await RemoteVersionsAsync(observation, id, token);
+        var current = await RemoteVersionsAsync(observation, id, token);
         return current is not null && source.Service.AsSpan().SequenceEqual(current.Service) && source.Source.AsSpan().SequenceEqual(current.Source) &&
             before == await remote.ServicePolicyAsync(id, token) ? result : null;
     }
@@ -90,12 +53,6 @@ internal sealed class PublicServiceHistoryReader(IDbContextFactory<ServiceObserv
         var versions = await client.VersionsAsync([id], token);
         return versions.TryGetValue(id, out var value) ? new(value.Service, value.Source) : null;
     }
-
-    private static Task<SourceVersions?> SourceVersionsAsync(ServiceObservabilityDbContext db, Guid id, CancellationToken token) =>
-        (from service in db.Services.AsNoTracking()
-         join source in db.Sources.AsNoTracking() on service.SourceId equals source.Id
-         where service.Id == id
-         select new SourceVersions(service.Version, source.Version)).SingleOrDefaultAsync(token);
 
     private sealed record SourceVersions(byte[] Service, byte[] Source);
 
@@ -122,17 +79,6 @@ internal sealed class PublicServiceHistoryReader(IDbContextFactory<ServiceObserv
         }
         return result;
     }
-
-    private static async Task<Authorization?> ReadAuthorizationAsync(ServiceObservabilityDbContext db, Guid id, bool requireDetails, CancellationToken token) =>
-        await (from service in db.Services.AsNoTracking()
-               join source in db.Sources.AsNoTracking() on service.SourceId equals source.Id
-               where service.Id == id && service.IsPublic && service.ArchivedAt == null && service.PublicSince != null && service.PublicDisplayName != null &&
-                   ((EF.Functions.Collate(service.PublicPolicyVersion!, "Latin1_General_100_BIN2") == PublicationPolicy.ServiceHistoryDetailsVersion &&
-                     EF.Functions.DataLength(service.PublicPolicyVersion) == PublicationPolicy.ServiceHistoryDetailsVersion.Length * 2) ||
-                    (!requireDetails && EF.Functions.Collate(service.PublicPolicyVersion!, "Latin1_General_100_BIN2") == PublicationPolicy.ServiceHistoryVersion &&
-                     EF.Functions.DataLength(service.PublicPolicyVersion) == PublicationPolicy.ServiceHistoryVersion.Length * 2))
-               select new Authorization(service.PublicDisplayName!, service.PublicSince!.Value, service.Version, source.Version))
-            .SingleOrDefaultAsync(token);
 
     internal static IReadOnlyList<PublicHealthDay> ToDays(DateTimeOffset from, DateTimeOffset to, IReadOnlyList<ServiceHealthInterval> intervals)
     {
@@ -170,5 +116,4 @@ internal sealed class PublicServiceHistoryReader(IDbContextFactory<ServiceObserv
         return days;
     }
 
-    private sealed record Authorization(string Name, DateTimeOffset PublicSince, byte[] Version, byte[] SourceVersion);
 }

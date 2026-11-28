@@ -13,8 +13,8 @@ using Vigiloom.BuildingBlocks.Operations;
 using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Infrastructure.Scheduling;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
-using Vigiloom.Modules.AlertingOperations.Application.Retention;
-using Vigiloom.Modules.AlertingOperations.Persistence;
+using Vigiloom.Operations.Application.Retention;
+using Vigiloom.Operations.Persistence;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Operations.Tests;

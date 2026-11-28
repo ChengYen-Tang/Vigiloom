@@ -3,9 +3,8 @@
 @attribute [ExcludeFromInteractiveRouting]
 @using Vigiloom.Contracts.Agent
 @using Vigiloom.Modules.AgentManagement.Application
-@using Vigiloom.UpdateSecurity.AgentPackages
 @inject IAgentPackageQuery Packages
-@inject GitHubAgentReleases Releases
+@inject Vigiloom.Web.AgentPackages.RemoteAgentReleases Releases
 @inject ILogger<AgentPackages> Logger
 @inject Microsoft.Extensions.Localization.IStringLocalizer<ServiceAdminText> L
 

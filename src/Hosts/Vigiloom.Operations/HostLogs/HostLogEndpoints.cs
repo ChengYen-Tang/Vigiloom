@@ -7,7 +7,7 @@ using Vigiloom.Contracts.Agent;
 using Vigiloom.BuildingBlocks.Operations;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Services;
-using Vigiloom.Modules.AlertingOperations.Persistence;
+using Vigiloom.Operations.Persistence;
 
 namespace Vigiloom.Operations.HostLogs;
 

@@ -23,10 +23,10 @@ using Vigiloom.Contracts.Operations;
 using Vigiloom.Infrastructure.Authentication;
 using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
-using Vigiloom.Modules.AlertingOperations.Application.Line;
-using Vigiloom.Modules.AlertingOperations.Application;
-using Vigiloom.Modules.AlertingOperations.Domain;
-using Vigiloom.Modules.AlertingOperations.Persistence;
+using Vigiloom.Operations.Application.Line;
+using Vigiloom.Operations.Application;
+using Vigiloom.Operations.Domain;
+using Vigiloom.Operations.Persistence;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Operations.Tests;

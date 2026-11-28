@@ -1,6 +1,6 @@
 using Vigiloom.Contracts.Groups;
 using Microsoft.AspNetCore.Mvc;
-using Vigiloom.Modules.Resources.Application;
+using Vigiloom.Resources.Application;
 using Vigiloom.Infrastructure.Authentication;
 
 namespace Vigiloom.Resources;

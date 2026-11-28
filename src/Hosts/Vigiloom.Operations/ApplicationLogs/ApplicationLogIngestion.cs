@@ -3,10 +3,11 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Events;
 using Vigiloom.Infrastructure.LogAdmission;
-using Vigiloom.Modules.AlertingOperations.Domain.Logs;
-using Vigiloom.Modules.AlertingOperations.Persistence;
-using Vigiloom.Modules.AlertingOperations.Application.Timeline;
-using Admission = Vigiloom.Infrastructure.LogAdmission.LogAdmission;
+using Vigiloom.Operations.Domain.Logs;
+using Vigiloom.Operations.Persistence;
+using Vigiloom.Operations.Application.Timeline;
+using Admission = Vigiloom.Operations.LogAdmission.LogAdmission;
+using Vigiloom.Operations.LogAdmission;
 
 namespace Vigiloom.Operations.ApplicationLogs;
 

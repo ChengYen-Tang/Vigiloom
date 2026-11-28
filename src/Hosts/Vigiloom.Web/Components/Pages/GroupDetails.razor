@@ -4,7 +4,6 @@
 @using Vigiloom.Contracts.Groups
 @using Microsoft.AspNetCore.Components.Authorization
 @using GroupDto = Vigiloom.Contracts.Groups.GroupDetails
-@using Vigiloom.Modules.Resources.Application
 @using Vigiloom.Web.Groups
 @using Vigiloom.Contracts.Services
 @using Vigiloom.Modules.ServiceObservability.Application.Health
@@ -188,7 +187,7 @@
             var form = await HttpContext.Request.ReadFormAsync(HttpContext.RequestAborted);
             var raw = form["serviceIds"];
             if (raw.Count == 0) { serviceMessage = L["請先選取服務。"].Value; return; }
-            if (raw.Count > GroupManagement.MaxBatchSize || raw.Any(value => !Guid.TryParse(value, out _))) { serviceMessage = L["選取的服務無效或超過數量上限。"].Value; return; }
+            if (raw.Count > GroupLimits.MaxBatchSize || raw.Any(value => !Guid.TryParse(value, out _))) { serviceMessage = L["選取的服務無效或超過數量上限。"].Value; return; }
             var ids = raw.Select(value => Guid.Parse(value!)).ToArray();
             var operation = form["serviceOperation"].ToString();
             if (operation is not ("add" or "remove")) { serviceMessage = L["請選擇要加入或移出的操作。"].Value; return; }
@@ -208,7 +207,7 @@
             var form = await HttpContext.Request.ReadFormAsync(HttpContext.RequestAborted);
             var raw = form["deviceIds"];
             if (raw.Count == 0) { message = L["請先選取設備。"].Value; return; }
-            if (raw.Count > GroupManagement.MaxBatchSize || raw.Any(value => !Guid.TryParse(value, out _))) { message = L["選取的設備無效或超過數量上限。"].Value; return; }
+            if (raw.Count > GroupLimits.MaxBatchSize || raw.Any(value => !Guid.TryParse(value, out _))) { message = L["選取的設備無效或超過數量上限。"].Value; return; }
             var ids = raw.Select(value => Guid.Parse(value!)).ToArray();
             var operation = form["operation"].ToString();
             if (operation is not ("add" or "remove")) { message = L["請選擇要加入或移出的操作。"].Value; return; }

@@ -1,11 +1,12 @@
 using Vigiloom.BuildingBlocks.Operations;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Infrastructure.LogAdmission;
+using Vigiloom.Operations.LogAdmission;
 
 namespace Vigiloom.Operations;
 
 /// <summary>Updates the shared Log quota and its audit record atomically.</summary>
-public sealed class SharedLogQuota(PolicyAdministration policy, IOperationAuditWriter<OperationAudit> audit)
+public sealed class SharedLogQuota(LogQuotaAdministration policy, IOperationAuditWriter<OperationAudit> audit)
 {
     public Task<LogQuotaSnapshot> GetAsync(CancellationToken token) => policy.GetAsync(token);
 

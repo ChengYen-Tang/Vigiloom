@@ -1,7 +1,6 @@
 @page "/devices/{Id:guid}/agent-version"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.MonitoringRead)]
 @attribute [ExcludeFromInteractiveRouting]
-@using Vigiloom.Modules.Resources.Application
 @using Vigiloom.Modules.AgentManagement.Application
 @using Vigiloom.Contracts.Devices
 @inject Microsoft.Extensions.Localization.IStringLocalizer<Vigiloom.Web.Client.Components.AgentVersions.VersionText> L

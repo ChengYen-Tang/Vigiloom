@@ -8,20 +8,21 @@ using Microsoft.AspNetCore.Identity;
 using Vigiloom.BuildingBlocks.Operations;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Infrastructure.LogAdmission;
+using Vigiloom.Operations.LogAdmission;
 using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Infrastructure.Persistence;
-using Vigiloom.Infrastructure.Operations;
+using Vigiloom.Operations.Retention;
 using Vigiloom.Infrastructure.Security;
 using Vigiloom.Infrastructure.Authentication;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Scheduling;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Work;
-using Vigiloom.Modules.AlertingOperations.Application;
-using Vigiloom.Modules.AlertingOperations.Application.Line;
-using Vigiloom.Modules.AlertingOperations.Application.Retention;
-using Vigiloom.Modules.AlertingOperations.Application.Timeline;
-using Vigiloom.Modules.AlertingOperations.Persistence;
+using Vigiloom.Operations.Application;
+using Vigiloom.Operations.Application.Line;
+using Vigiloom.Operations.Application.Retention;
+using Vigiloom.Operations.Application.Timeline;
+using Vigiloom.Operations.Persistence;
 using Vigiloom.Operations;
 using Vigiloom.Operations.HostLogs;
 using Vigiloom.Operations.ApplicationLogs;
@@ -64,7 +65,7 @@ builder.Services.AddModuleSqlServer<LogAdmissionDbContext>(services =>
 builder.Services.AddModuleSqlServer<CentralLogsDbContext>(services =>
     services.GetRequiredService<IConfiguration>().GetConnectionString("Operations")
         ?? throw new InvalidOperationException("ConnectionStrings:Operations is required."), "logs", migrationHistory: "__EFMigrationsHistory_CentralLogs");
-builder.Services.AddScoped<PolicyAdministration>();
+builder.Services.AddScoped<LogQuotaAdministration>();
 builder.Services.AddScoped<IOperationAuditWriter<OperationAudit>, OperationAuditWriter>();
 builder.Services.AddScoped<SharedLogQuota>();
 builder.Services.AddVigiloomTemporalClient(builder.Configuration["Temporal:Address"] ?? "localhost:7233",
@@ -155,7 +156,6 @@ builder.Services.AddSingleton(services =>
 });
 builder.Services.AddScoped<SchedulingOverview>();
 builder.Services.AddSingleton<SchedulingHealth>();
-builder.Services.AddScoped<WorkerDiagnosticsStore>();
 builder.Services.AddScoped<NetworkDiagnosticsStore>();
 builder.Services.AddHealthChecks().AddCheck<OperationsDatabaseHealth>("database");
 builder.Services.AddScoped<AuditRetentionSettings>();

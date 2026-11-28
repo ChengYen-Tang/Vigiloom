@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Contracts.Operations;
-using Vigiloom.Modules.AlertingOperations.Persistence;
+using Vigiloom.Operations.Persistence;
 
 namespace Vigiloom.Operations.ApplicationLogs;
 

@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using Microsoft.AspNetCore.WebUtilities;
 using Vigiloom.Contracts.Groups;
 using Vigiloom.Contracts.Resources;
-using Vigiloom.Modules.Resources.Application;
 
 namespace Vigiloom.Web.Groups;
 

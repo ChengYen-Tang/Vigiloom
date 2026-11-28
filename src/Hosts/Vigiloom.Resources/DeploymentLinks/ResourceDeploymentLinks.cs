@@ -5,9 +5,9 @@ using System.Net.Http.Json;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Infrastructure.Work;
-using Vigiloom.Modules.Resources.Application;
-using Vigiloom.Modules.Resources.Domain;
-using Vigiloom.Modules.Resources.Persistence;
+using Vigiloom.Resources.Application;
+using Vigiloom.Resources.Domain;
+using Vigiloom.Resources.Persistence;
 
 namespace Vigiloom.Resources.DeploymentLinks;
 

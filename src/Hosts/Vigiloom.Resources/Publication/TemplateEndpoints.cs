@@ -1,7 +1,7 @@
 using Vigiloom.Contracts.Publishing;
 using Vigiloom.Contracts.Workspace;
 using Vigiloom.Infrastructure.Authentication;
-using Vigiloom.Modules.Resources.Application.Publishing;
+using Vigiloom.Resources.Application.Publishing;
 using Vigiloom.Contracts.Operations;
 
 namespace Vigiloom.Resources.Publication;

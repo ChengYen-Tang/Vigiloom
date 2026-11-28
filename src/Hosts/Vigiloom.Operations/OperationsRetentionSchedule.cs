@@ -1,6 +1,6 @@
 using Hangfire;
 using Hangfire.Common;
-using Vigiloom.Modules.AlertingOperations.Application.Retention;
+using Vigiloom.Operations.Application.Retention;
 
 namespace Vigiloom.Operations;
 

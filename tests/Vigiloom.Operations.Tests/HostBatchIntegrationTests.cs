@@ -1,3 +1,4 @@
+using Vigiloom.Operations.LogAdmission;
 extern alias HostMonitoring;
 extern alias GatewayHost;
 extern alias SecurityHost;
@@ -47,7 +48,7 @@ using Vigiloom.BuildingBlocks.Operations;
 using Vigiloom.Modules.AgentManagement.Application;
 using Vigiloom.Modules.AgentManagement.Domain;
 using Vigiloom.Modules.AgentManagement.Persistence;
-using Vigiloom.Modules.AlertingOperations.Persistence;
+using Vigiloom.Operations.Persistence;
 using Vigiloom.Modules.SecurityAnalysis.Persistence;
 using Vigiloom.Modules.SecurityAnalysis.Application.Baseline;
 using Vigiloom.Modules.SecurityAnalysis.Domain.Integrity;
@@ -754,7 +755,7 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                 using var unchanged = await client.SendAsync(unchangedRequest, token);
                 Assert.AreEqual(HttpStatusCode.NotModified, unchanged.StatusCode);
             }
-            var logPolicy = new PolicyAdministration(provider.GetRequiredService<IDbContextFactory<LogAdmissionDbContext>>());
+            var logPolicy = new LogQuotaAdministration(provider.GetRequiredService<IDbContextFactory<LogAdmissionDbContext>>());
             var originalQuota = await logPolicy.GetAsync(token);
             var limitedQuota = await logPolicy.UpdateAsync(originalQuota.Values with { SourceBurst = 1 }, originalQuota.Version,
                 Guid.CreateVersion7(), (_, _, _, _) => Task.CompletedTask, token);

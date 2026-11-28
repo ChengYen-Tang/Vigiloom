@@ -2,7 +2,6 @@ using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Publishing;
 using Vigiloom.Web.Authentication;
 using Vigiloom.Web.Publishing;
-using Vigiloom.Modules.ServiceObservability.Application.Health;
 
 namespace Vigiloom.Web.Api;
 

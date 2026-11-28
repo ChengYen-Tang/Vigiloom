@@ -1,6 +1,6 @@
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Publishing;
-using Vigiloom.Modules.Resources.Application.Publishing;
+using Vigiloom.Resources.Application.Publishing;
 
 namespace Vigiloom.Resources.Publication;
 

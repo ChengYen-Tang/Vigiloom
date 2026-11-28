@@ -1,9 +1,9 @@
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Workspace;
 using Vigiloom.Infrastructure.Authentication;
-using Vigiloom.Modules.Resources.Application.AgentIdentity;
-using Vigiloom.Modules.Resources.Application.AgentPackages;
-using Vigiloom.UpdateSecurity.AgentPackages;
+using Vigiloom.Resources.Application.AgentIdentity;
+using Vigiloom.Resources.Application.AgentPackages;
+using Vigiloom.Resources.AgentPackages;
 
 namespace Vigiloom.Resources.AgentPackages;
 
@@ -36,6 +36,8 @@ internal static class AgentManagementEndpoints
             await ApiMutation.ExecuteAsync(context, async actor =>
                 await agents.RevokeEnrollmentAsync(id, actor, token) == AgentRegistrationStatus.Success ? Results.NoContent() : Results.NotFound(), allowApiCredential: false));
 
+        app.MapGet("/internal/v1/agent-releases", async (int? page, GitHubAgentReleases releases, CancellationToken token) =>
+            page is < 1 ? Results.BadRequest() : Results.Ok(await releases.GetAsync(page ?? 1, token)));
         app.MapGet("/api/v1/agent-releases", async (int? page, GitHubAgentReleases releases, CancellationToken token) =>
             page is < 1 ? Results.BadRequest() : Results.Ok(await releases.GetAsync(page ?? 1, token)))
             .RequireAuthorization(WorkspaceAccess.Administrator).RequireRateLimiting("api-client");

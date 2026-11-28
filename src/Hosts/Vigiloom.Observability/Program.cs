@@ -44,7 +44,7 @@ builder.Services.AddModuleSqlServer<ServiceObservabilityDbContext>(services => s
     ?? throw new InvalidOperationException("ConnectionStrings:Observability is required."), "service", pooled: true);
 builder.Services.AddModuleSqlServer<LogAdmissionDbContext>(services => services.GetRequiredService<IConfiguration>().GetConnectionString("Observability")
     ?? throw new InvalidOperationException("ConnectionStrings:Observability is required."), "logquota");
-builder.Services.AddScoped<TracePolicyAdministration>();
+builder.Services.AddScoped<TraceQuotaAdministration>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<SourceCredentials>();
 builder.Services.AddScoped<SourceAdministration>();

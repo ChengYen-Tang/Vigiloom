@@ -4,7 +4,7 @@ using Respawn;
 using Respawn.Graph;
 using Vigiloom.Modules.AlertingOperations.Persistence;
 using Vigiloom.Network.Persistence;
-using Vigiloom.Modules.Resources.Persistence;
+using Vigiloom.Resources.Persistence;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Network.Tests.Fixtures;

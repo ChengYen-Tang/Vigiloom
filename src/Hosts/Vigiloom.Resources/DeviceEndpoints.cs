@@ -1,6 +1,6 @@
 using Vigiloom.Contracts.Devices;
 using Vigiloom.Infrastructure.Authentication;
-using Vigiloom.Modules.Resources.Application;
+using Vigiloom.Resources.Application;
 
 namespace Vigiloom.Resources;
 

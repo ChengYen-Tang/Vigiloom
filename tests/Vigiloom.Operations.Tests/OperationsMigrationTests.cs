@@ -1,3 +1,4 @@
+using Vigiloom.Operations.LogAdmission;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using System.Net.Http.Json;
@@ -18,10 +19,10 @@ using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Work;
 using Vigiloom.Modules.AgentManagement.Persistence;
-using Vigiloom.Modules.AlertingOperations.Persistence;
-using Vigiloom.Modules.AlertingOperations.Domain;
-using Vigiloom.Modules.AlertingOperations.Application.Line;
-using Vigiloom.Modules.AlertingOperations.Application;
+using Vigiloom.Operations.Persistence;
+using Vigiloom.Operations.Domain;
+using Vigiloom.Operations.Application.Line;
+using Vigiloom.Operations.Application;
 using Vigiloom.Modules.Resources.Domain;
 using Vigiloom.Modules.Resources.Persistence;
 using Vigiloom.Modules.ServiceObservability.Domain;
@@ -77,7 +78,7 @@ public sealed class OperationsMigrationTests(TestContext context)
             await MigrateAsync(targetProvider.GetRequiredService<IDbContextFactory<SchedulingDbContext>>(), token);
 
             var now = DateTimeOffset.UtcNow;
-            var sourceQuota = new PolicyAdministration(sourceProvider.GetRequiredService<IDbContextFactory<LogAdmissionDbContext>>());
+            var sourceQuota = new LogQuotaAdministration(sourceProvider.GetRequiredService<IDbContextFactory<LogAdmissionDbContext>>());
             Assert.IsNotNull(await sourceQuota.UpdateAsync(new LogQuotaValues(7, 14, 120, 240), "", Guid.CreateVersion7(),
                 (_, _, _, _) => Task.CompletedTask, token));
             var notification = new Notification { MessageId = Guid.CreateVersion7(), Source = "test", Title = "Alert", Detail = "details", OccurredAt = now };
@@ -222,7 +223,7 @@ public sealed class OperationsMigrationTests(TestContext context)
             Assert.AreEqual(application.Id, copied.ServiceId);
             CollectionAssert.AreEqual(new byte[] { 3 }, copied.RecordPayload);
             CollectionAssert.AreEqual(new byte[] { 1 }, copied.Context.ResourcePayload);
-            var targetQuota = new PolicyAdministration(targetProvider.GetRequiredService<IDbContextFactory<LogAdmissionDbContext>>());
+            var targetQuota = new LogQuotaAdministration(targetProvider.GetRequiredService<IDbContextFactory<LogAdmissionDbContext>>());
             Assert.AreEqual(120, (await targetQuota.GetAsync(token)).Values.GlobalRate);
             await using (var db = await targetProvider.GetRequiredService<IDbContextFactory<OperationsDbContext>>().CreateDbContextAsync(token))
             {
