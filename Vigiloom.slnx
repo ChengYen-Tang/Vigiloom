@@ -62,7 +62,7 @@
     <Project Path="tests/Vigiloom.Modules.AgentManagement.Tests/Vigiloom.Modules.AgentManagement.Tests.csproj" />
     <Project Path="tests/Vigiloom.Modules.AlertingOperations.Tests/Vigiloom.Modules.AlertingOperations.Tests.csproj" />
     <Project Path="tests/Vigiloom.Modules.IdentityAccess.Tests/Vigiloom.Modules.IdentityAccess.Tests.csproj" />
-    <Project Path="tests/Vigiloom.Modules.NetworkMonitoring.Tests/Vigiloom.Modules.NetworkMonitoring.Tests.csproj" />
+    <Project Path="tests/Vigiloom.Network.Tests/Vigiloom.Network.Tests.csproj" />
     <Project Path="tests/Vigiloom.Modules.Resources.Tests/Vigiloom.Modules.Resources.Tests.csproj" />
     <Project Path="tests/Vigiloom.Modules.SecurityAnalysis.Tests/Vigiloom.Modules.SecurityAnalysis.Tests.csproj" />
     <Project Path="tests/Vigiloom.Modules.ServiceObservability.Tests/Vigiloom.Modules.ServiceObservability.Tests.csproj" />

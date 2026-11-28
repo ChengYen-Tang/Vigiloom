@@ -1,6 +1,6 @@
 using Vigiloom.Contracts.Network;
-using Vigiloom.Modules.NetworkMonitoring.Application;
-using Vigiloom.Modules.NetworkMonitoring.Application.PingHistory;
+using Vigiloom.Network.Application;
+using Vigiloom.Network.Application.PingHistory;
 
 namespace Vigiloom.Network;
 

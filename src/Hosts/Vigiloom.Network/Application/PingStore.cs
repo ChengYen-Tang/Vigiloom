@@ -1,0 +1,324 @@
+using System.Buffers.Binary;
+using System.Data;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Vigiloom.Contracts.Network;
+using Vigiloom.Contracts.Resources;
+using Vigiloom.Network.Domain;
+using Vigiloom.Network.Persistence;
+using Vigiloom.Network.Application.PingHistory;
+
+namespace Vigiloom.Network.Application;
+
+public sealed record PingLease(Guid DeviceId, string Target, byte[] DeviceVersion, long Generation);
+
+public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDevicePingSource devices, TimeProvider clock,
+    IEnumerable<IPingTransitionSink>? transitionSinks = null) : IPingStatusReader
+{
+    public async Task ReconcileAsync(PingSettingsSnapshot settings, CancellationToken token)
+    {
+        var batch = new List<PingDeviceSnapshot>(250);
+        await foreach (var device in devices.ReadEnabledAsync(token))
+        {
+            batch.Add(device);
+            if (batch.Count == 250) { await ReconcileBatchAsync(batch, settings, token); batch.Clear(); }
+        }
+        if (batch.Count != 0) await ReconcileBatchAsync(batch, settings, token);
+    }
+
+    public async Task RefreshDeviceAsync(Guid deviceId, byte[] version, PingSettingsSnapshot settings, CancellationToken token)
+    {
+        await foreach (var device in devices.ReadEnabledAsync(token))
+        {
+            if (device.Id != deviceId) continue;
+            await ReconcileBatchAsync([device], settings, token, retryConflicts: true);
+            return;
+        }
+        await DisableDeviceAsync(deviceId, version, token);
+    }
+
+    private async Task DisableDeviceAsync(Guid deviceId, byte[] version, CancellationToken token)
+    {
+        await using var db = await contexts.CreateDbContextAsync(token);
+        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        var targets = await db.PingTargets.Where(item => item.DeviceId == deviceId && item.Enabled).ToListAsync(token);
+        if (targets.Count == 0) return;
+        var now = clock.GetUtcNow();
+        PingDeviceContext? context = null;
+        foreach (var state in targets)
+        {
+            if (state.DeviceVersion.AsSpan().SequenceCompareTo(version) > 0) continue;
+            var previous = state.State;
+            state.DeviceVersion = version; state.Enabled = false; state.Generation++; state.LeaseUntil = null; state.State = Reachability.Unknown;
+            if (previous == Reachability.Unknown) continue;
+            db.PingStateEvents.Add(new PingStateEvent { DeviceId = state.DeviceId, Target = state.Target, Generation = state.Generation,
+                OccurredAt = now, Previous = previous, Current = Reachability.Unknown });
+            if (transitionSinks is null || !transitionSinks.Any()) continue;
+            context ??= await devices.GetContextAsync(deviceId, db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
+            var transition = new PingTransition(deviceId, state.Target, state.Generation, now, previous, Reachability.Unknown, context, state.LastTransitionGeneration);
+            foreach (var sink in transitionSinks)
+                await sink.RecordAsync(transition, db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
+            state.LastTransitionGeneration = state.Generation;
+        }
+        await db.SaveChangesAsync(token);
+        await transaction.CommitAsync(token);
+    }
+
+    private async Task ReconcileBatchAsync(List<PingDeviceSnapshot> batch, PingSettingsSnapshot settings, CancellationToken token, bool retryConflicts = false)
+    {
+        await using var db = await contexts.CreateDbContextAsync(token);
+        var ids = batch.Select(x => x.Id).ToArray();
+        var targets = batch.SelectMany(x => x.Targets).Distinct(StringComparer.Ordinal).ToArray();
+        var existing = await db.PingTargets.Where(x => ids.Contains(x.DeviceId) && (x.Enabled || targets.Contains(x.Target))).ToListAsync(token);
+        var lookup = existing.ToDictionary(x => (x.DeviceId, x.Target));
+        var byDevice = existing.ToLookup(x => x.DeviceId);
+        var now = clock.GetUtcNow();
+        var unknown = new List<(PingTargetState State, Reachability Previous)>();
+        foreach (var device in batch)
+        {
+            foreach (var target in device.Targets)
+            {
+                if (!lookup.TryGetValue((device.Id, target), out var state))
+                {
+                    db.PingTargets.Add(new PingTargetState { DeviceId = device.Id, Target = target, DeviceVersion = device.Version,
+                        Enabled = true, DueAt = now.AddSeconds(Spread(device.Id, target, settings.IntervalSeconds)) });
+                }
+                else if (state.DeviceVersion.AsSpan().SequenceCompareTo(device.Version) <= 0 &&
+                    (!state.Enabled || !state.DeviceVersion.AsSpan().SequenceEqual(device.Version)))
+                {
+                    if (state.State != Reachability.Unknown) unknown.Add((state, state.State));
+                    state.DeviceVersion = device.Version; state.Enabled = true; state.Generation++;
+                    state.LeaseUntil = null; state.DueAt = now; state.State = Reachability.Unknown;
+                    state.Successes = state.Failures = 0; state.MeasuredAt = null; state.Outcome = null;
+                    state.LatencyMilliseconds = null; state.ResolvedAddress = null;
+                }
+            }
+            foreach (var obsolete in byDevice[device.Id].Where(x => x.Enabled && x.DeviceVersion.AsSpan().SequenceCompareTo(device.Version) <= 0 && !device.Targets.Contains(x.Target, StringComparer.Ordinal)))
+            {
+                if (obsolete.State != Reachability.Unknown) unknown.Add((obsolete, obsolete.State));
+                obsolete.DeviceVersion = device.Version; obsolete.Enabled = false; obsolete.Generation++; obsolete.LeaseUntil = null;
+                obsolete.State = Reachability.Unknown;
+            }
+        }
+        if (!db.ChangeTracker.HasChanges()) return;
+        try
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(token);
+            foreach (var (state, previous) in unknown)
+            {
+                db.PingStateEvents.Add(new PingStateEvent { DeviceId = state.DeviceId, Target = state.Target, Generation = state.Generation,
+                    OccurredAt = now, Previous = previous, Current = Reachability.Unknown });
+                if (transitionSinks is not null && transitionSinks.Any())
+                {
+                    var context = await devices.GetContextAsync(state.DeviceId, db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
+                    var transition = new PingTransition(state.DeviceId, state.Target, state.Generation, now, previous, Reachability.Unknown, context, state.LastTransitionGeneration);
+                    foreach (var sink in transitionSinks)
+                        await sink.RecordAsync(transition, db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
+                    state.LastTransitionGeneration = state.Generation;
+                }
+            }
+            await db.SaveChangesAsync(token);
+            await transaction.CommitAsync(token);
+        }
+        catch (DbUpdateConcurrencyException) when (!retryConflicts) { /* Another worker claimed or reconciled a row; rescan next tick. */ }
+        catch (DbUpdateException ex) when (!retryConflicts && ex.InnerException is SqlException { Number: 2601 or 2627 }) { /* Concurrent initialization is retried next tick. */ }
+    }
+
+    public Task<IReadOnlyList<PingLease>> ClaimAsync(PingSettingsSnapshot settings, CancellationToken token) =>
+        ClaimAsync(settings, settings.MaxConcurrency, null, token);
+
+    public async Task<DateTimeOffset> ClaimCutoffAsync(CancellationToken token)
+    {
+        await using var db = await contexts.CreateDbContextAsync(token);
+        await db.Database.OpenConnectionAsync(token);
+        return await DatabaseNowAsync(db, token);
+    }
+
+    public async Task<IReadOnlyList<PingLease>> ClaimAsync(PingSettingsSnapshot settings, int count, DateTimeOffset? dueBefore, CancellationToken token)
+    {
+        await using var db = await contexts.CreateDbContextAsync(token);
+        await db.Database.OpenConnectionAsync(token);
+        try
+        {
+            await using var command = db.Database.GetDbConnection().CreateCommand();
+            command.CommandText = """
+                ;WITH due AS
+                (
+                    SELECT TOP (@count) * FROM network.PingTargets WITH (UPDLOCK, READPAST, READCOMMITTEDLOCK)
+                    WHERE Enabled = 1 AND DueAt <= TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')
+                      AND (@dueBefore IS NULL OR DueAt <= @dueBefore)
+                      AND (LeaseUntil IS NULL OR LeaseUntil <= TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'))
+                    ORDER BY DueAt, DeviceId, Target
+                )
+                UPDATE due SET Generation = Generation + 1,
+                    LeaseUntil = DATEADD(second, @lease, TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'))
+                OUTPUT inserted.DeviceId, inserted.Target, inserted.DeviceVersion, inserted.Generation
+                """;
+            Add(command, "@count", SqlDbType.Int, count);
+            Add(command, "@dueBefore", SqlDbType.DateTimeOffset, dueBefore is { } cutoff ? cutoff : DBNull.Value);
+            Add(command, "@lease", SqlDbType.Int, 2 * settings.TimeoutSeconds + 30);
+            var leases = new List<PingLease>(count);
+            await using var reader = await command.ExecuteReaderAsync(token);
+            while (await reader.ReadAsync(token)) leases.Add(new(reader.GetGuid(0), reader.GetString(1), (byte[])reader.GetValue(2), reader.GetInt64(3)));
+            return leases;
+        }
+        finally { await db.Database.CloseConnectionAsync(); }
+    }
+
+    public async Task<bool> IsCurrentAsync(PingLease lease, CancellationToken token)
+    {
+        await using var db = await contexts.CreateDbContextAsync(token);
+        await using var tx = await db.Database.BeginTransactionAsync(token);
+        if (!await db.PingTargets.FromSqlInterpolated($"SELECT * FROM [network].[PingTargets] WHERE [DeviceId] = {lease.DeviceId} AND [Target] = {lease.Target} AND [Generation] = {lease.Generation} AND [Enabled] = 1 AND [LeaseUntil] > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')").AsNoTracking().AnyAsync(token)) return false;
+        return await devices.IsCurrentAsync(lease.DeviceId, lease.DeviceVersion, lease.Target, db.Database.GetDbConnection(), tx.GetDbTransaction(), token);
+    }
+
+    public async Task<bool> CommitAsync(PingLease lease, PingSettingsSnapshot settings, PingMeasurement measurement,
+        DateTimeOffset measuredAt, string location, CancellationToken token)
+    {
+        const int maxAttempts = 4;
+        for (var attempt = 1; ; attempt++)
+        {
+            try { return await CommitOnceAsync(lease, settings, measurement, measuredAt, location, token); }
+            catch (Exception ex) when (attempt < maxAttempts && IsDeadlock(ex))
+            {
+                // SQL Server has rolled back the victim transaction. Retry from a fresh context
+                // and revalidate the lease, device, and settings before writing the same result.
+                await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(10, 51) * attempt), token);
+            }
+        }
+    }
+
+    private static bool IsDeadlock(Exception ex)
+    {
+        // EF Core can wrap a transient SqlException in InvalidOperationException or DbUpdateException.
+        for (Exception? cause = ex; cause is not null; cause = cause.InnerException)
+            if (cause is SqlException { Number: 1205 }) return true;
+        return false;
+    }
+
+    private async Task<bool> CommitOnceAsync(PingLease lease, PingSettingsSnapshot settings, PingMeasurement measurement,
+        DateTimeOffset measuredAt, string location, CancellationToken token)
+    {
+        await using var db = await contexts.CreateDbContextAsync(token);
+        await using var tx = await db.Database.BeginTransactionAsync(token);
+        var current = await db.PingSettings.FromSqlRaw("SELECT * FROM [network].[PingSettings] WITH (HOLDLOCK) WHERE [Name] = N'central'").SingleAsync(token);
+        if (Convert.ToBase64String(current.Version) != settings.Version) return false;
+        var state = await db.PingTargets.FromSqlInterpolated($"SELECT * FROM [network].[PingTargets] WITH (UPDLOCK, HOLDLOCK) WHERE [DeviceId] = {lease.DeviceId} AND [Target] = {lease.Target} AND [Generation] = {lease.Generation} AND [Enabled] = 1 AND [LeaseUntil] > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')").SingleOrDefaultAsync(token);
+        if (state is null) return false;
+        if (!await devices.IsCurrentAsync(lease.DeviceId, lease.DeviceVersion, lease.Target, db.Database.GetDbConnection(), tx.GetDbTransaction(), token)) return false;
+        var previous = state.State;
+        if (IsStale(state.MeasuredAt, measuredAt, settings.IntervalSeconds))
+        {
+            state.State = Reachability.Unknown;
+            state.Successes = state.Failures = 0;
+        }
+        PingStateMachine.Apply(state, measurement, settings);
+        state.MeasuredAt = measuredAt.ToUniversalTime(); state.Location = location;
+        var receivedAt = await DatabaseNowAsync(db, token);
+        state.DueAt = receivedAt.AddSeconds(settings.IntervalSeconds);
+        var sample = new PingSample(lease.DeviceId, lease.Target, measurement.Address, location, lease.Generation,
+            measuredAt, receivedAt, measurement.Outcome, measurement.LatencyMilliseconds);
+        db.PingSamples.Add(sample);
+        await PingRollupWriter.AddAsync(db, sample, token);
+        if (previous != state.State)
+        {
+            db.PingStateEvents.Add(new PingStateEvent { DeviceId = lease.DeviceId, Target = lease.Target, Generation = lease.Generation,
+                OccurredAt = measuredAt.ToUniversalTime(), Previous = previous, Current = state.State });
+            if (transitionSinks is not null && transitionSinks.Any())
+            {
+                var context = await devices.GetContextAsync(lease.DeviceId, db.Database.GetDbConnection(), tx.GetDbTransaction(), token);
+                var transition = new PingTransition(lease.DeviceId, lease.Target, lease.Generation, measuredAt.ToUniversalTime(), previous, state.State, context, state.LastTransitionGeneration);
+                foreach (var sink in transitionSinks)
+                    await sink.RecordAsync(transition, db.Database.GetDbConnection(), tx.GetDbTransaction(), token);
+                state.LastTransitionGeneration = lease.Generation;
+            }
+        }
+        await db.SaveChangesAsync(token);
+        await using var finish = db.Database.GetDbConnection().CreateCommand();
+        finish.Transaction = tx.GetDbTransaction();
+        finish.CommandText = """
+            UPDATE network.PingTargets SET LeaseUntil = NULL
+            WHERE DeviceId = @id AND Target = @target AND Generation = @generation
+              AND LeaseUntil > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')
+            """;
+        Add(finish, "@id", SqlDbType.UniqueIdentifier, lease.DeviceId);
+        Add(finish, "@target", SqlDbType.NVarChar, lease.Target, 253);
+        Add(finish, "@generation", SqlDbType.BigInt, lease.Generation);
+        if (await finish.ExecuteNonQueryAsync(token) != 1) return false;
+        await tx.CommitAsync(token);
+        return true;
+    }
+
+    public async Task<DevicePingStatus> GetStatusAsync(Guid id, IReadOnlyList<string> targets, string deviceVersion, CancellationToken token)
+    {
+        await using var db = await contexts.CreateDbContextAsync(token);
+        var rows = await db.PingTargets.AsNoTracking().Where(x => x.DeviceId == id && x.Enabled && targets.Contains(x.Target)).ToListAsync(token);
+        var settings = await db.PingSettings.AsNoTracking().SingleOrDefaultAsync(x => x.Name == "central", token);
+        return MapStatus(id, targets, deviceVersion, rows, settings, clock.GetUtcNow());
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, DevicePingStatus>> GetStatusesAsync(IReadOnlyList<PingDeviceSnapshot> devicesToRead, CancellationToken token)
+    {
+        if (devicesToRead.Count > 250) throw new ArgumentOutOfRangeException(nameof(devicesToRead));
+        await using var db = await contexts.CreateDbContextAsync(token);
+        var ids = devicesToRead.Select(x => x.Id).ToArray();
+        var targets = devicesToRead.SelectMany(x => x.Targets).Distinct(StringComparer.Ordinal).ToArray();
+        var rows = await db.PingTargets.AsNoTracking().Where(x => ids.Contains(x.DeviceId) && x.Enabled && targets.Contains(x.Target)).ToListAsync(token);
+        var settings = await db.PingSettings.AsNoTracking().SingleOrDefaultAsync(x => x.Name == "central", token);
+        var lookup = rows.ToLookup(x => x.DeviceId);
+        var now = clock.GetUtcNow();
+        return devicesToRead.ToDictionary(x => x.Id, x => MapStatus(x.Id, x.Targets, Convert.ToBase64String(x.Version), lookup[x.Id], settings, now));
+    }
+
+    private static DevicePingStatus MapStatus(Guid id, IReadOnlyList<string> targets, string deviceVersion, IEnumerable<PingTargetState> rows, PingSetting? settings, DateTimeOffset now)
+    {
+        var byTarget = rows.ToDictionary(x => x.Target, StringComparer.Ordinal);
+        var result = new List<PingTargetStatus>(targets.Count);
+        foreach (var target in targets)
+        {
+            byTarget.TryGetValue(target, out var state);
+            if (state is null || !state.Enabled || Convert.ToBase64String(state.DeviceVersion) != deviceVersion)
+            {
+                result.Add(new(target, null, "central", Reachability.Unknown, "尚無量測資料", null, null, null, false));
+                continue;
+            }
+            var stale = IsStale(state.MeasuredAt, now, settings?.IntervalSeconds ?? 30);
+            var display = state.MeasuredAt is null ? "尚無量測資料" : stale ? "資料過期" : state.Outcome switch
+            {
+                PingOutcome.DnsError => "DNS 解析失敗",
+                PingOutcome.PermissionDenied => "監測器權限不足",
+                PingOutcome.MonitorError => "監測器錯誤",
+                _ => state.State switch { Reachability.Reachable => "可達", Reachability.Unreachable => "不可達", _ => "待確認" }
+            };
+            result.Add(new(target, state.ResolvedAddress, state.Location, stale ? Reachability.Unknown : state.State, display,
+                state.Outcome, state.LatencyMilliseconds, state.MeasuredAt, stale));
+        }
+        return new(id, result, new(settings?.IntervalSeconds ?? 30, settings?.TimeoutSeconds ?? 2, settings?.FailureThreshold ?? 3, settings?.SuccessThreshold ?? 2));
+    }
+
+    private static bool IsStale(DateTimeOffset? measuredAt, DateTimeOffset now, int intervalSeconds) =>
+        measuredAt is { } time && now - time > TimeSpan.FromSeconds(Math.Max(90, 2 * intervalSeconds));
+
+    private static int Spread(Guid id, string target, int interval)
+    {
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"{id:D}/{target}"));
+        return (int)(BinaryPrimitives.ReadUInt32BigEndian(hash) % (uint)interval);
+    }
+    private static async Task<DateTimeOffset> DatabaseNowAsync(NetworkDbContext db, CancellationToken token)
+    {
+        await using var command = db.Database.GetDbConnection().CreateCommand();
+        command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
+        command.CommandText = "SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')";
+        return (DateTimeOffset)(await command.ExecuteScalarAsync(token))!;
+    }
+    private static void Add(System.Data.Common.DbCommand command, string name, SqlDbType type, object value, int size = 0)
+    {
+        var parameter = new SqlParameter(name, type) { Value = value };
+        if (size > 0) parameter.Size = size;
+        command.Parameters.Add(parameter);
+    }
+}

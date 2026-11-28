@@ -1,9 +1,9 @@
 using Hangfire;
 using Hangfire.Common;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
-using Vigiloom.Modules.NetworkMonitoring.Application;
-using Vigiloom.Modules.NetworkMonitoring.Application.SpeedTests;
-using Vigiloom.Modules.NetworkMonitoring.Application.PingHistory;
+using Vigiloom.Network.Application;
+using Vigiloom.Network.Application.SpeedTests;
+using Vigiloom.Network.Application.PingHistory;
 
 namespace Vigiloom.Network;
 

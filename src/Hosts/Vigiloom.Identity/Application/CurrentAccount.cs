@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Authentication;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;

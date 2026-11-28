@@ -1,7 +1,6 @@
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Infrastructure.Scheduling;
 using Vigiloom.Modules.AgentManagement.Application;
-using Vigiloom.Modules.IdentityAccess.Application;
 using Vigiloom.Modules.Resources.Application;
 using Vigiloom.Modules.SecurityAnalysis.Application.Inventory;
 using System.Security.Claims;

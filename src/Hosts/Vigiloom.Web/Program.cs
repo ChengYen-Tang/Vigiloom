@@ -17,9 +17,6 @@ using Vigiloom.Modules.AlertingOperations.Persistence;
 using Vigiloom.Infrastructure.Security;
 using Vigiloom.Infrastructure.Operations;
 using Vigiloom.Infrastructure.Authentication;
-using Vigiloom.Modules.IdentityAccess.Persistence;
-using Vigiloom.Modules.IdentityAccess.Application;
-using Vigiloom.Modules.IdentityAccess.Application.Retention;
 using Vigiloom.Modules.Resources.Persistence;
 using Vigiloom.Modules.Resources.Application.Retention;
 using Vigiloom.Modules.NetworkMonitoring.Persistence;
@@ -80,7 +77,6 @@ builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents()
     .AddInteractiveWebAssemblyComponents()
     .AddAuthenticationStateSerialization();
-builder.Services.AddModuleSqlServer<IdentityAccessDbContext>(_ => builder.Configuration.GetConnectionString("Vigiloom") ?? throw new InvalidOperationException("ConnectionStrings:Vigiloom is required."), "identity");
 builder.Services.AddModuleSqlServer<ResourcesDbContext>(_ => builder.Configuration.GetConnectionString("Vigiloom") ?? throw new InvalidOperationException("ConnectionStrings:Vigiloom is required."), "resources");
 builder.Services.AddModuleSqlServer<DeploymentLinksDbContext>(_ => builder.Configuration.GetConnectionString("Vigiloom") ?? throw new InvalidOperationException("ConnectionStrings:Vigiloom is required."), "resources", pooled: true, migrationHistory: DeploymentLinksDbContext.MigrationHistory);
 builder.Services.AddModuleSqlServer<AgentManagementDbContext>(_ => builder.Configuration.GetConnectionString("Vigiloom") ?? throw new InvalidOperationException("ConnectionStrings:Vigiloom is required."), "agent");
@@ -99,15 +95,7 @@ builder.Services.AddHttpClient<Vigiloom.Web.LogQuota.TraceQuotaAccess>((services
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Observability:Url"] ?? "http://localhost").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<IOperationAuditWriter<OperationAudit>, OperationAuditWriter>();
-builder.Services.AddScoped<IdentityAuditRetention>();
-builder.Services.AddScoped<IAuditRetentionSource>(provider =>
-    string.IsNullOrWhiteSpace(provider.GetRequiredService<IConfiguration>()["Services:Identity:Url"])
-        ? provider.GetRequiredService<IdentityAuditRetention>()
-        : provider.GetRequiredService<RemoteIdentityAuditRetention>());
-builder.Services.AddHttpClient<RemoteIdentityAuditRetention>((services, client) =>
-    client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Identity:Url"]!.TrimEnd('/') + "/"))
-    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
-    .AddServiceDiscovery();
+
 builder.Services.AddScoped<IAuditRetentionSource, DeviceAuditRetention>();
 builder.Services.AddScoped<IAuditRetentionSource, DashboardAuditRetention>();
 builder.Services.AddScoped<DashboardAuditRetention>();
@@ -127,7 +115,6 @@ builder.Services.AddHttpClient<Vigiloom.Web.Operations.AuditRetentionAccess>((se
     client.BaseAddress = new Uri((string.IsNullOrWhiteSpace(address) ? "http://localhost" : address).TrimEnd('/') + "/");
 })
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<IdentityAuditFeed>();
 builder.Services.AddScoped<DeviceAuditFeed>();
 builder.Services.AddHttpClient<Vigiloom.Web.Diagnostics.RemoteDeviceAuditFeed>((services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Resources:Url"] ?? "http://localhost").TrimEnd('/') + "/"))
@@ -169,7 +156,6 @@ builder.Services.AddScoped<CredentialManagement>();
 builder.Services.AddScoped<AccountManagement>();
 builder.Services.AddScoped<AccountPasswordOperations>();
 builder.Services.AddScoped<TwoFactorSettings>();
-builder.Services.AddScoped<LocalApiCredentialValidation>();
 builder.Services.AddVigiloomIdentityCredentialClient();
 builder.Services.AddVigiloomIdentityCookieClient();
 builder.Services.AddHttpClient<RemoteWorkspaceIdentity>((services, client) =>
@@ -204,10 +190,7 @@ builder.Services.AddHttpClient<RemoteIdentityAuditReader>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Identity:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
     .AddServiceDiscovery();
-builder.Services.AddScoped<IApiCredentialValidation>(services =>
-    string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:Identity:Url"])
-        ? services.GetRequiredService<LocalApiCredentialValidation>()
-        : services.GetRequiredService<RemoteApiCredentialValidation>());
+builder.Services.AddScoped<IApiCredentialValidation>(services => services.GetRequiredService<RemoteApiCredentialValidation>());
 builder.Services.AddMudServices();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<DeviceManagement>();

@@ -2,7 +2,6 @@
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
 @attribute [ExcludeFromInteractiveRouting]
 @using System.ComponentModel.DataAnnotations
-@using Vigiloom.Modules.IdentityAccess.Domain
 @using Vigiloom.Web.Authentication
 @inject Microsoft.Extensions.Localization.IStringLocalizer<AccountAdminText> L
 @inject Microsoft.Extensions.Localization.IStringLocalizer<SetupText> IdentityText
@@ -28,7 +27,7 @@
             <DataAnnotationsValidator />
             <div class="management-form">
                 <div class="account-field"><label for="new-name">@L["帳號"]</label><InputText id="new-name" @bind-Value="Input.UserName" maxlength="256" required /><ValidationMessage For="() => Input.UserName" /></div>
-                <div class="account-field"><label for="new-role">@L["角色"]</label><InputSelect id="new-role" @bind-Value="Input.Role"><option value="@BuiltInRoles.ReadOnly">@L["唯讀"]</option><option value="@BuiltInRoles.Administrator">@L["管理員"]</option></InputSelect></div>
+                <div class="account-field"><label for="new-role">@L["角色"]</label><InputSelect id="new-role" @bind-Value="Input.Role"><option value="@Vigiloom.Contracts.Workspace.WorkspaceAccess.ReadOnly">@L["唯讀"]</option><option value="@Vigiloom.Contracts.Workspace.WorkspaceAccess.Administrator">@L["管理員"]</option></InputSelect></div>
                 <button class="management-button" type="submit">@L["建立帳號"]</button>
             </div>
         </EditForm>
@@ -50,7 +49,7 @@
 </main>
 
 @code {
-    private string RoleName(string role) => role switch { BuiltInRoles.ReadOnly => L["唯讀"].Value, BuiltInRoles.Administrator => L["管理員"].Value, _ => role };
+    private string RoleName(string role) => role switch { Vigiloom.Contracts.Workspace.WorkspaceAccess.ReadOnly => L["唯讀"].Value, Vigiloom.Contracts.Workspace.WorkspaceAccess.Administrator => L["管理員"].Value, _ => role };
     private string? error;
     private string? code;
     private AccountPage accounts = new([], 0, 1, 50);
@@ -76,6 +75,6 @@
     private sealed class CreateInput
     {
         [Required(ErrorMessageResourceType = typeof(LoginText), ErrorMessageResourceName = nameof(LoginText.RequiredUserName)), StringLength(256, ErrorMessageResourceType = typeof(LoginText), ErrorMessageResourceName = nameof(LoginText.UserNameLength))] public string UserName { get; set; } = "";
-        [Required] public string Role { get; set; } = BuiltInRoles.ReadOnly;
+        [Required] public string Role { get; set; } = Vigiloom.Contracts.Workspace.WorkspaceAccess.ReadOnly;
     }
 }

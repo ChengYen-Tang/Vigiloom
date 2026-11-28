@@ -1,7 +1,6 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Vigiloom.Contracts.Identity;
-using Vigiloom.Modules.IdentityAccess.Application;
 
 namespace Vigiloom.Web.Authentication;
 

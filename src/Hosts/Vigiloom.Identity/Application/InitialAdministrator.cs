@@ -54,6 +54,3 @@ public sealed class InitialAdministrator(
     }
 }
 
-public enum InitialAdministratorStatus { Created, InvalidSetupToken, AlreadyInitialized, ValidationFailed }
-public sealed record InitialAdministratorResult(InitialAdministratorStatus Status, IReadOnlyList<string> Errors,
-    IReadOnlyList<string>? ErrorCodes = null);

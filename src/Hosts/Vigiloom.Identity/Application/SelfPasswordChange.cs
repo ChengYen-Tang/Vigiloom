@@ -15,7 +15,7 @@ public sealed class SelfPasswordChange(IdentityAccessDbContext db, UserManager<A
         var account = await CurrentAccount.FindValidAsync(db, users, principal, options)
             ?? throw new UnauthorizedAccessException("The account session is no longer valid.");
         var changed = await users.ChangePasswordAsync(account, currentPassword, newPassword);
-        if (!changed.Succeeded) return AccountOperationResult.Failed(changed);
+        if (!changed.Succeeded) return AccountOperationFailure.From(changed);
         db.AccountAuditEvents.Add(new AccountAuditEvent(account.Id, account.Id, "PasswordChanged", DateTimeOffset.UtcNow));
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);

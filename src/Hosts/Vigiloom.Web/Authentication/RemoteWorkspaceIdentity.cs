@@ -5,8 +5,6 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 using Vigiloom.Contracts.Identity;
 using Vigiloom.Contracts.Workspace;
-using Vigiloom.Modules.IdentityAccess.Application;
-using Vigiloom.Modules.IdentityAccess.Domain;
 
 namespace Vigiloom.Web.Authentication;
 
@@ -15,7 +13,7 @@ internal sealed class RemoteWorkspaceIdentity(HttpClient client, IOptions<Identi
     public async Task<WorkspaceIdentity?> GetAsync(ClaimsPrincipal principal, CancellationToken token)
     {
         var session = await ValidateAsync(principal, token);
-        if (session is null || (!session.Roles.Contains(BuiltInRoles.Administrator) && !session.Roles.Contains(BuiltInRoles.ReadOnly))) return null;
+        if (session is null || (!session.Roles.Contains(WorkspaceAccess.Administrator) && !session.Roles.Contains(WorkspaceAccess.ReadOnly))) return null;
         return new WorkspaceIdentity(session.UserName, session.Roles);
     }
 

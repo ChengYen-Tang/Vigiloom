@@ -5,7 +5,6 @@
 @using Microsoft.AspNetCore.Components.Authorization
 @using GroupDto = Vigiloom.Contracts.Groups.GroupDetails
 @using Vigiloom.Modules.Resources.Application
-@using Vigiloom.Modules.IdentityAccess.Domain
 @using Vigiloom.Web.Groups
 @using Vigiloom.Contracts.Services
 @using Vigiloom.Modules.ServiceObservability.Application.Health
@@ -182,7 +181,7 @@
     }
     private async Task ChangeServicesAsync()
     {
-        if (!HttpContext.User.IsInRole(BuiltInRoles.Administrator) || group is null || Actor() is not { } actor) return;
+        if (!HttpContext.User.IsInRole(Vigiloom.Contracts.Workspace.WorkspaceAccess.Administrator) || group is null || Actor() is not { } actor) return;
         var changed = false;
         try
         {
@@ -202,7 +201,7 @@
     }
     private async Task ChangeMembersAsync()
     {
-        if (!HttpContext.User.IsInRole(BuiltInRoles.Administrator) || group is null || Actor() is not { } actor) return;
+        if (!HttpContext.User.IsInRole(Vigiloom.Contracts.Workspace.WorkspaceAccess.Administrator) || group is null || Actor() is not { } actor) return;
         var changed = false;
         try
         {
@@ -222,7 +221,7 @@
     }
     private async Task DeleteAsync()
     {
-        if (!HttpContext.User.IsInRole(BuiltInRoles.Administrator) || group is null || Actor() is not { } actor) return;
+        if (!HttpContext.User.IsInRole(Vigiloom.Contracts.Workspace.WorkspaceAccess.Administrator) || group is null || Actor() is not { } actor) return;
         if (!Deletion.Confirm) { deleteError = L["請先確認操作影響。"].Value; return; }
         var deleted = false;
         try

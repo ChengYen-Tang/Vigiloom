@@ -58,9 +58,9 @@ public sealed class AccountAdministration(
         await EnsureCurrentAdministratorAsync(actor, actorId);
         var account = new Account { UserName = userName };
         var created = await users.CreateAsync(account);
-        if (!created.Succeeded) return new(AccountOperationResult.Failed(created), null);
+        if (!created.Succeeded) return new(AccountOperationFailure.From(created), null);
         var assigned = await users.AddToRoleAsync(account, role);
-        if (!assigned.Succeeded) return new(AccountOperationResult.Failed(assigned), null);
+        if (!assigned.Succeeded) return new(AccountOperationFailure.From(assigned), null);
         var code = await users.GeneratePasswordResetTokenAsync(account);
         db.AccountAuditEvents.Add(new AccountAuditEvent(actorId, account.Id, "AccountCreated", DateTimeOffset.UtcNow));
         await db.SaveChangesAsync(cancellationToken);
@@ -78,9 +78,9 @@ public sealed class AccountAdministration(
         if (account is null) return AccountOperationResult.NotFound;
         if (account.UserName == userName) return AccountOperationResult.Success;
         var renamed = await users.SetUserNameAsync(account, userName);
-        if (!renamed.Succeeded) return AccountOperationResult.Failed(renamed);
+        if (!renamed.Succeeded) return AccountOperationFailure.From(renamed);
         var rotated = await users.UpdateSecurityStampAsync(account);
-        if (!rotated.Succeeded) return AccountOperationResult.Failed(rotated);
+        if (!rotated.Succeeded) return AccountOperationFailure.From(rotated);
         db.AccountAuditEvents.Add(new AccountAuditEvent(actorId, accountId, "AccountRenamed", DateTimeOffset.UtcNow));
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -102,11 +102,11 @@ public sealed class AccountAdministration(
             !await HasOtherAvailableAdministratorAsync(accountId, cancellationToken))
             return AccountOperationResult.LastAdministrator;
         var removed = await users.RemoveFromRolesAsync(account, current);
-        if (!removed.Succeeded) return AccountOperationResult.Failed(removed);
+        if (!removed.Succeeded) return AccountOperationFailure.From(removed);
         var assigned = await users.AddToRoleAsync(account, role);
-        if (!assigned.Succeeded) return AccountOperationResult.Failed(assigned);
+        if (!assigned.Succeeded) return AccountOperationFailure.From(assigned);
         var refreshed = await users.UpdateSecurityStampAsync(account);
-        if (!refreshed.Succeeded) return AccountOperationResult.Failed(refreshed);
+        if (!refreshed.Succeeded) return AccountOperationFailure.From(refreshed);
         db.AccountAuditEvents.Add(new AccountAuditEvent(actorId, accountId, "AccountRoleChanged", DateTimeOffset.UtcNow));
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -126,7 +126,7 @@ public sealed class AccountAdministration(
             !await HasOtherAvailableAdministratorAsync(accountId, cancellationToken))
             return AccountOperationResult.LastAdministrator;
         var deleted = await users.DeleteAsync(account);
-        if (!deleted.Succeeded) return AccountOperationResult.Failed(deleted);
+        if (!deleted.Succeeded) return AccountOperationFailure.From(deleted);
         db.AccountAuditEvents.Add(new AccountAuditEvent(actorId, accountId, "AccountDeleted", DateTimeOffset.UtcNow));
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -147,10 +147,10 @@ public sealed class AccountAdministration(
         if (await users.HasPasswordAsync(account))
         {
             var removed = await users.RemovePasswordAsync(account);
-            if (!removed.Succeeded) return new(AccountOperationResult.Failed(removed), null);
+            if (!removed.Succeeded) return new(AccountOperationFailure.From(removed), null);
         }
         var rotated = await users.UpdateSecurityStampAsync(account);
-        if (!rotated.Succeeded) return new(AccountOperationResult.Failed(rotated), null);
+        if (!rotated.Succeeded) return new(AccountOperationFailure.From(rotated), null);
         var code = await users.GeneratePasswordResetTokenAsync(account);
         db.AccountAuditEvents.Add(new AccountAuditEvent(actorId, accountId, "PasswordResetIssued", DateTimeOffset.UtcNow));
         await db.SaveChangesAsync(cancellationToken);
@@ -172,12 +172,12 @@ public sealed class AccountAdministration(
         if (account is null) return AccountOperationResult.NotFound;
         if (!await users.GetTwoFactorEnabledAsync(account)) return AccountOperationResult.Success;
         var disabled = await users.SetTwoFactorEnabledAsync(account, false);
-        if (!disabled.Succeeded) return AccountOperationResult.Failed(disabled);
+        if (!disabled.Succeeded) return AccountOperationFailure.From(disabled);
         var removed = await users.RemoveAuthenticationTokenAsync(account, ProtectedUserStore.InternalProvider, ProtectedUserStore.AuthenticatorKeyName);
-        if (!removed.Succeeded) return AccountOperationResult.Failed(removed);
+        if (!removed.Succeeded) return AccountOperationFailure.From(removed);
         _ = await users.GenerateNewTwoFactorRecoveryCodesAsync(account, 0);
         var rotated = await users.UpdateSecurityStampAsync(account);
-        if (!rotated.Succeeded) return AccountOperationResult.Failed(rotated);
+        if (!rotated.Succeeded) return AccountOperationFailure.From(rotated);
         db.AccountAuditEvents.Add(new AccountAuditEvent(actorId, accountId, "TwoFactorResetByAdministrator", DateTimeOffset.UtcNow));
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -215,19 +215,3 @@ public sealed class AccountAdministration(
     private static bool IsSupportedRole(string role) => role is BuiltInRoles.Administrator or BuiltInRoles.ReadOnly;
 }
 
-public sealed record ResetCodeResult(AccountOperationResult Result, string? Code, Guid? AccountId = null);
-public sealed record AccountSummary(Guid Id, string UserName, IReadOnlyList<string> Roles);
-public sealed record AccountPage(IReadOnlyList<AccountSummary> Accounts, int TotalCount, int Page, int PageSize);
-public enum AccountOperationStatus { Success, NotFound, InvalidRole, LastAdministrator, SelfDeletion, SelfTwoFactorReset, InvalidCredentials, ValidationFailed }
-public sealed record AccountOperationResult(AccountOperationStatus Status, IReadOnlyList<string> Errors, IReadOnlyList<string>? ErrorCodes = null)
-{
-    public static AccountOperationResult Success { get; } = new(AccountOperationStatus.Success, []);
-    public static AccountOperationResult NotFound { get; } = new(AccountOperationStatus.NotFound, []);
-    public static AccountOperationResult InvalidRole { get; } = new(AccountOperationStatus.InvalidRole, []);
-    public static AccountOperationResult LastAdministrator { get; } = new(AccountOperationStatus.LastAdministrator, []);
-    public static AccountOperationResult SelfDeletion { get; } = new(AccountOperationStatus.SelfDeletion, []);
-    public static AccountOperationResult SelfTwoFactorReset { get; } = new(AccountOperationStatus.SelfTwoFactorReset, []);
-    public static AccountOperationResult InvalidCredentials { get; } = new(AccountOperationStatus.InvalidCredentials, []);
-    public static AccountOperationResult Failed(IdentityResult result) => new(AccountOperationStatus.ValidationFailed,
-        result.Errors.Select(error => error.Description).ToArray(), result.Errors.Select(error => error.Code).ToArray());
-}

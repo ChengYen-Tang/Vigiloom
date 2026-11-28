@@ -3,8 +3,6 @@
 @attribute [ExcludeFromInteractiveRouting]
 @layout AccountLayout
 @using Microsoft.AspNetCore.Identity
-@using Vigiloom.Modules.IdentityAccess.Domain
-@inject SignInManager<Account> SignInManager
 @inject Vigiloom.Web.Authentication.AccountLogout AccountLogout
 @inject NavigationManager Navigation
 
@@ -35,7 +33,7 @@
             error = L["無法結束登入，請稍後重試。"].Value;
             return;
         }
-        await SignInManager.SignOutAsync();
+        await Vigiloom.Web.Authentication.AccountCookies.SignOutAsync(HttpContext);
         Navigation.NavigateTo("/account/login", forceLoad: true);
     }
 }

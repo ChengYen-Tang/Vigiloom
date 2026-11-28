@@ -15,10 +15,10 @@ using Vigiloom.Infrastructure.Scheduling;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Work;
-using Vigiloom.Modules.NetworkMonitoring.Application;
-using Vigiloom.Modules.NetworkMonitoring.Application.SpeedTests;
-using Vigiloom.Modules.NetworkMonitoring.Application.PingHistory;
-using Vigiloom.Modules.NetworkMonitoring.Persistence;
+using Vigiloom.Network.Application;
+using Vigiloom.Network.Application.SpeedTests;
+using Vigiloom.Network.Application.PingHistory;
+using Vigiloom.Network.Persistence;
 using Vigiloom.Network;
 
 var builder = WebApplication.CreateBuilder(args);

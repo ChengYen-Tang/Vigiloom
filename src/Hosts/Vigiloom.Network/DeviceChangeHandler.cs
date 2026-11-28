@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Vigiloom.Contracts.Resources;
 using Vigiloom.Infrastructure.Work;
-using Vigiloom.Modules.NetworkMonitoring.Application;
+using Vigiloom.Network.Application;
 
 namespace Vigiloom.Network;
 
