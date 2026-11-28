@@ -7,9 +7,9 @@ using OpenTelemetry.Proto.Common.V1;
 using OpenTelemetry.Proto.Collector.Metrics.V1;
 using OpenTelemetry.Proto.Metrics.V1;
 using OpenTelemetry.Proto.Resource.V1;
-using Vigiloom.Web.Telemetry;
+using Vigiloom.Observability.Telemetry;
 
-namespace Vigiloom.Web.Tests;
+namespace Vigiloom.Observability.Tests;
 
 [TestClass]
 public sealed class OtlpBodyReaderTests

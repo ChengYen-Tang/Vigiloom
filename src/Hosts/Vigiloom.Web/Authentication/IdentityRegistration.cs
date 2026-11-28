@@ -29,16 +29,12 @@ internal static class IdentityRegistration
                 PublicAssetAuthentication.AssetScheme, _ => { })
             .AddVigiloomApiCredentials()
             .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, AgentCredentialHandler>(
-                AgentCredentialHandler.SchemeName, _ => { })
-            .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, ServiceSourceCredentialHandler>(
-                ServiceSourceCredentialHandler.SchemeName, _ => { });
+                AgentCredentialHandler.SchemeName, _ => { });
         services.AddAuthorization(options =>
         {
             options.AddVigiloomAccessPolicies();
             options.AddPolicy("Agent", policy => policy.AddAuthenticationSchemes(AgentCredentialHandler.SchemeName)
                 .RequireAuthenticatedUser().RequireClaim("vigiloom:principal-type", "agent"));
-            options.AddPolicy("ServiceSource", policy => policy.AddAuthenticationSchemes(ServiceSourceCredentialHandler.SchemeName)
-                .RequireAuthenticatedUser().RequireClaim("vigiloom:principal-type", "service-source"));
         });
         services.AddOptions<IdentityOptions>();
         services.Configure<CookieAuthenticationOptions>(IdentityConstants.TwoFactorUserIdScheme, options =>

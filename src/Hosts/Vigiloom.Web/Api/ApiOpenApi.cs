@@ -22,11 +22,6 @@ internal sealed class ApiOpenApi(IOptionsMonitor<CookieAuthenticationOptions> co
             Type = SecuritySchemeType.Http, Scheme = "bearer", BearerFormat = "Vigiloom Agent credential",
             Description = "A registered Agent credential, distinct from third-party API and human credentials."
         };
-        document.Components.SecuritySchemes["ServiceSourceBearer"] = new OpenApiSecurityScheme
-        {
-            Type = SecuritySchemeType.Http, Scheme = "bearer", BearerFormat = "Vigiloom service source credential",
-            Description = "A dedicated service source credential, distinct from user, API and Agent credentials."
-        };
         document.Components.SecuritySchemes["BrowserSession"] = new OpenApiSecurityScheme
         {
             Type = SecuritySchemeType.ApiKey, In = ParameterLocation.Cookie,
@@ -113,16 +108,6 @@ internal sealed class ApiOpenApi(IOptionsMonitor<CookieAuthenticationOptions> co
                 operation.Security = [new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference("BrowserSession", document)] = [] },
                     new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference("ApiBearer", document)] = [] }];
                 operation.Description = "Requires an Administrator or Read only session, or an API credential with monitoring.read.";
-            }
-            else if (path.StartsWith("/api/v1/otlp/", StringComparison.OrdinalIgnoreCase))
-            {
-                operation.Security = [new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference("ServiceSourceBearer", document)] = [] }];
-                operation.Description = "Accepts authenticated OTLP/HTTP protobuf for this trusted source.";
-            }
-            else if (path.Equals("/api/v1/service-discovery/observations", StringComparison.OrdinalIgnoreCase))
-            {
-                operation.Security = [new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference("ServiceSourceBearer", document)] = [] }];
-                operation.Description = "Accepts discovery metadata only; this endpoint does not receive telemetry.";
             }
             else if (path.StartsWith("/api/v1/admin/publications", StringComparison.OrdinalIgnoreCase) ||
                      path.StartsWith("/api/v1/service-discovery/candidates", StringComparison.OrdinalIgnoreCase) ||

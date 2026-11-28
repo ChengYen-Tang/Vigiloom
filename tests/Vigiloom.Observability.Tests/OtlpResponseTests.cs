@@ -1,9 +1,9 @@
 using Microsoft.AspNetCore.Http;
 using OpenTelemetry.Proto.Collector.Logs.V1;
-using Vigiloom.Modules.ServiceObservability.Application.Telemetry;
-using Vigiloom.Web.Telemetry;
+using Vigiloom.Observability.Application.Telemetry;
+using Vigiloom.Observability.Telemetry;
 
-namespace Vigiloom.Web.Tests;
+namespace Vigiloom.Observability.Tests;
 
 [TestClass]
 public sealed class OtlpResponseTests

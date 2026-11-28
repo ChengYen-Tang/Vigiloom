@@ -23,7 +23,6 @@
     <ProjectReference Include="../../Modules/Vigiloom.Modules.AlertingOperations/Vigiloom.Modules.AlertingOperations.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Google.Api.CommonProtos" />
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" />

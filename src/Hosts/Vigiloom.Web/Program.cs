@@ -232,9 +232,6 @@ builder.Services.AddScoped<IMachineAgentIdentity>(services =>
     string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:Resources:Url"])
         ? services.GetRequiredService<AgentIdentity>()
         : services.GetRequiredService<Vigiloom.Web.AgentVersions.RemoteAgentRegistration>());
-builder.Services.AddScoped<CandidateDiscovery>();
-builder.Services.AddScoped<ICandidateObserver>(services => services.GetRequiredService<CandidateDiscovery>());
-builder.Services.AddScoped<TelemetryExports>();
 builder.Services.AddScoped<TelemetryHistory>();
 builder.Services.AddScoped<TelemetryRetentionSettings>();
 builder.Services.AddScoped<Vigiloom.Web.ServiceDetails.LegacyHostLogCleanup>();
@@ -250,12 +247,7 @@ builder.Services.AddHttpClient<Vigiloom.Web.Services.ReceptionManagement>((servi
 builder.Services.AddHttpClient<Vigiloom.Web.Services.CollectorManagement>((services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Observability:Url"] ?? "http://localhost").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddSingleton<OtlpConcurrency>();
 builder.Services.AddSingleton<MetricRollupPayloadGate>();
-builder.Services.AddSingleton(provider => new ReceptionRejectionDiagnostics(
-    () => provider.GetRequiredService<IDbContextFactory<ServiceObservabilityDbContext>>(),
-    provider.GetRequiredService<ILogger<ReceptionRejectionDiagnostics>>()));
-builder.Services.AddHostedService(provider => provider.GetRequiredService<ReceptionRejectionDiagnostics>());
 builder.Services.AddHttpClient<Vigiloom.Web.Services.RemoteCandidateAdministration>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Resources:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
@@ -277,7 +269,6 @@ builder.Services.AddHttpClient<Vigiloom.Web.Services.RemoteApplicationManagement
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Resources:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<Vigiloom.Web.Services.IApplicationManagement>(services => services.GetRequiredService<Vigiloom.Web.Services.RemoteApplicationManagement>());
-builder.Services.AddScoped<SourceCredentials>();
 builder.Services.AddHttpClient<Vigiloom.Web.Services.SourceManagement>((services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Observability:Url"] ?? "http://localhost").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
@@ -561,13 +552,6 @@ builder.Services.AddRateLimiter(options =>
             Window = TimeSpan.FromMinutes(1),
             QueueLimit = 0
         }));
-    options.AddPolicy("service-discovery", context => RateLimitPartition.GetFixedWindowLimiter(
-        context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions
-        {
-            PermitLimit = Math.Clamp(builder.Configuration.GetValue("Vigiloom:ServiceDiscovery:RequestsPerMinute", 6000), 1, 100000),
-            Window = TimeSpan.FromMinutes(1),
-            QueueLimit = 0
-        }));
     options.AddPolicy("agent-transport", context => RateLimitPartition.GetFixedWindowLimiter(
         context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "unverified", _ => new FixedWindowRateLimiterOptions
         {
@@ -614,22 +598,7 @@ app.UseWhen(context => context.Request.Path.StartsWithSegments("/api"), api =>
         await next();
     });
     api.UseExceptionHandler();
-    api.UseWhen(context => !context.Request.Path.StartsWithSegments(OtlpHttpEndpoints.Prefix), other => other.UseStatusCodePages());
-    api.UseWhen(context => context.Request.Path.StartsWithSegments(OtlpHttpEndpoints.Prefix), otlp =>
-    {
-        otlp.Use(async (context, next) =>
-        {
-            try { await next(); }
-            catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested) { throw; }
-            catch (Exception) when (!context.Response.HasStarted)
-            {
-                await OtlpResponse.Failure(StatusCodes.Status503ServiceUnavailable, "Telemetry receiver is unavailable; retry later.").ExecuteAsync(context);
-                return;
-            }
-            if (!context.Response.HasStarted && context.Response.StatusCode >= 400 && context.Response.ContentLength is null)
-                await OtlpResponse.Failure(context.Response.StatusCode, "Telemetry request was rejected.").ExecuteAsync(context);
-        });
-    });
+    api.UseStatusCodePages();
 });
 
 if (app.Environment.IsDevelopment())
@@ -664,7 +633,6 @@ app.MapGet("/culture/set", (string? culture, string? returnUrl, HttpContext cont
         (returnUrl.Length == 1 || returnUrl[1] is not ('/' or '\\')) ? returnUrl : "/";
     return Results.LocalRedirect(destination);
 }).AllowAnonymous();
-app.UseMiddleware<OtlpTransportGuard>();
 app.UseMiddleware<AgentTransportGuard>();
 app.UseRateLimiter();
 app.UseAuthentication();
@@ -696,12 +664,6 @@ app.MapHealthChecks("/health/live", new Microsoft.AspNetCore.Diagnostics.HealthC
 {
     Predicate = _ => false
 }).AllowAnonymous();
-// This endpoint is for trusted internal service traffic and must not be exposed by the gateway.
-app.MapGet("/internal/telemetry/source/identity", (HttpContext context) =>
-{
-    context.Response.Headers.CacheControl = "no-store";
-    return Results.Ok(new { SourceId = context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)!.Value });
-}).RequireAuthorization("ServiceSource");
 app.MapAccountEndpoints();
 app.MapPublicationEndpoints();
 app.MapAgentEndpoints();
@@ -715,13 +677,6 @@ app.MapIntegrityScopeEndpoints();
 app.MapAgentBatchEndpoints();
 app.MapServiceDiscoveryEndpoints();
 app.MapLineSettingsEndpoints();
-app.MapGet("/internal/v1/observation-sources/{id:guid}/active", async (Guid id, IDbContextFactory<ServiceObservabilityDbContext> contexts, CancellationToken token) =>
-{
-    await using var db = await contexts.CreateDbContextAsync(token);
-    var source = await db.Sources.AsNoTracking().Where(source => source.Id == id)
-        .Select(source => new Vigiloom.Contracts.Resources.ApplicationSourceStatus(source.RevokedAt == null, source.Name)).SingleOrDefaultAsync(token);
-    return Results.Ok(source ?? new Vigiloom.Contracts.Resources.ApplicationSourceStatus(false, null));
-});
 app.MapPost("/internal/v1/agent-package-usage", async (Vigiloom.Contracts.Agent.AgentPackageUsageRequest request,
     IDbContextFactory<AgentManagementDbContext> contexts, CancellationToken token) =>
 {
@@ -740,7 +695,6 @@ app.MapGet("/internal/v1/agents/{id:guid}/update-status", async (Guid id,
     var latest = await AgentVersionObservations.LatestAsync(db, id, token);
     return Results.Ok(new Vigiloom.Contracts.Agent.AgentVersionObservation(agent.RuntimeVersion, agent.RuntimeIdentifier, agent.RuntimeReportedAt, latest));
 });
-app.MapOtlpHttpEndpoints();
 app.MapTelemetryHistoryEndpoints();
 app.MapTelemetryRetentionEndpoints();
 app.MapPost("/internal/v1/legacy-host-logs/cleanup", async (Vigiloom.Contracts.Operations.ApplicationLogCleanupRequest input,
