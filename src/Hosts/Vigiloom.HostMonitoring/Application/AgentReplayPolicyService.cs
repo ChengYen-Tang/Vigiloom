@@ -9,11 +9,6 @@ using Vigiloom.HostMonitoring.Persistence;
 namespace Vigiloom.HostMonitoring.Application;
 
 /// <summary>Controls the one-way rollout of the Agent replay window.</summary>
-public interface IAgentReplayPolicy
-{
-    Task<AgentReplayPolicyView> GetAsync(CancellationToken token);
-    Task<AgentReplayPolicyView?> TransitionAsync(AgentReplayPhase target, string version, Guid actor, CancellationToken token);
-}
 
 public sealed class HostReplayPolicy(IDbContextFactory<HostMonitoringDbContext> contexts, IOperationAuditWriter<OperationAudit> audit)
     : AgentReplayPolicyCore<HostMonitoringDbContext>(contexts, audit);

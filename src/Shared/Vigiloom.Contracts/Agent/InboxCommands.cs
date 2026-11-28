@@ -1,6 +1,4 @@
-using Vigiloom.Contracts.Agent;
-
-namespace Vigiloom.HostMonitoring.Application;
+namespace Vigiloom.Contracts.Agent;
 
 public sealed record InboxCutoverCommand(string Version, Guid Actor);
 public sealed record InboxPreviewCommand(AgentInboxPreviewRequest Input, Guid Actor);

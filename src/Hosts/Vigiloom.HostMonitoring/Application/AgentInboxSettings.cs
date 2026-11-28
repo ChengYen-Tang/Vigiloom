@@ -12,13 +12,6 @@ using Vigiloom.HostMonitoring.Domain;
 namespace Vigiloom.HostMonitoring.Application;
 
 /// <summary>Transactional policy mutation with actor-bound confirmation for shorter obligations.</summary>
-public interface IAgentInboxSettings
-{
-    Task<AgentInboxSettingsSnapshot> GetAsync(CancellationToken token);
-    Task<bool> ActivateCleanupAsync(string version, Guid actor, CancellationToken token);
-    Task<AgentInboxSettingsPreview?> PreviewAsync(int replaySeconds, int retentionDays, string version, Guid actor, CancellationToken token);
-    Task<bool> UpdateAsync(int replaySeconds, int retentionDays, string version, string? confirmationToken, Guid actor, CancellationToken token);
-}
 
 public sealed class HostInboxSettings(IDbContextFactory<HostMonitoringDbContext> contexts, IOperationAuditWriter<OperationAudit> audit, IDataProtectionProvider protection)
     : AgentInboxSettingsCore<HostMonitoringDbContext>(contexts, audit, protection);
