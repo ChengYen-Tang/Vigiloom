@@ -112,15 +112,12 @@ builder.Services.AddHttpClient<Vigiloom.Web.Operations.AuditRetentionAccess>((se
     client.BaseAddress = new Uri((string.IsNullOrWhiteSpace(address) ? "http://localhost" : address).TrimEnd('/') + "/");
 })
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<DeviceAuditFeed>();
 builder.Services.AddHttpClient<Vigiloom.Web.Diagnostics.RemoteDeviceAuditFeed>((services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Resources:Url"] ?? "http://localhost").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<AgentAuditFeed>();
 builder.Services.AddHttpClient<RemoteHostAuditFeed>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<InventoryAuditFeed>();
 builder.Services.AddScoped<AuditFeedReader>();
 builder.Services.AddScoped<Vigiloom.Web.Diagnostics.AgentIdentityAuditFeed>();
 builder.Services.AddScoped<IdentityAuditReader>();

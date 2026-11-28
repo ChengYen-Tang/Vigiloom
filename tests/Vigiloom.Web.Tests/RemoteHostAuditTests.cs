@@ -32,7 +32,7 @@ public sealed class RemoteHostAuditTests(TestContext context)
         { ["Services:Resources:Url"] = "http://resources", ["Services:Operations:Url"] = "http://operations" }).Build();
         using var services = new ServiceCollection().AddSingleton(new RemoteAuditQuery(client))
             .AddSingleton(provider => new AuditQueryReader(provider.GetRequiredService<RemoteAuditQuery>())).AddSingleton<AgentIdentityAuditFeed>().BuildServiceProvider();
-        var reader = new AuditFeedReader(null!, null!, null!, null!, null!, config, services, null!);
+        var reader = new AuditFeedReader(null!, null!, services.GetRequiredService<AgentIdentityAuditFeed>(), null!, null!, null!);
         var page = await reader.QueryAsync(new ClaimsPrincipal(), AuditFeedSource.AgentIdentity, query, context.CancellationToken);
         Assert.HasCount(2, page.Items);
         Assert.AreEqual(AuditFeedAction.AgentEnrolled, page.Items[0].Action);
@@ -58,7 +58,7 @@ public sealed class RemoteHostAuditTests(TestContext context)
         })) { BaseAddress = new Uri("http://host/") };
         using var services = new ServiceCollection().AddSingleton(new RemoteHostAuditFeed(client)).BuildServiceProvider();
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Services:HostMonitoring:Url"] = "http://host" }).Build();
-        var reader = new AuditFeedReader(null!, null!, null!, null!, null!, config, services, null!);
+        var reader = new AuditFeedReader(null!, null!, null!, services.GetRequiredService<RemoteHostAuditFeed>(), null!, null!);
         var actual = await reader.QueryAsync(new ClaimsPrincipal(), expected.Source, query, context.CancellationToken);
         Assert.AreEqual(expected.Source, actual.Source);
         Assert.AreEqual(expected.Page, actual.Page);
@@ -77,7 +77,7 @@ public sealed class RemoteHostAuditTests(TestContext context)
         })) { BaseAddress = new Uri("http://security/") };
         using var services = new ServiceCollection().BuildServiceProvider();
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Services:Security:Url"] = "http://security" }).Build();
-        var reader = new AuditFeedReader(null!, null!, null!, null!, null!, config, services, new ClientFactory(client));
+        var reader = new AuditFeedReader(null!, null!, null!, null!, null!, new ClientFactory(client));
         Assert.AreEqual(expected.Source, (await reader.QueryAsync(new ClaimsPrincipal(), expected.Source, query, context.CancellationToken)).Source);
     }
 
