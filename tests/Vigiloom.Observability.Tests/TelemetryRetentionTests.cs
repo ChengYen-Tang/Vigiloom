@@ -8,8 +8,6 @@ using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Work;
 using Vigiloom.Observability.Tests.Fixtures;
 using Vigiloom.Contracts.Operations;
-using Vigiloom.Operations.Application;
-using Vigiloom.Operations.Persistence;
 using Vigiloom.Observability.Application.Telemetry.Retention;
 using Vigiloom.Observability.Application.Telemetry;
 using Vigiloom.Observability.Application;

@@ -19,15 +19,9 @@ using Vigiloom.Observability.Domain.Telemetry;
 using Vigiloom.Observability.Persistence;
 using Vigiloom.Observability.Tests.Fixtures;
 using Vigiloom.Testing.SqlServer;
-using Vigiloom.Operations.Application;
-using Vigiloom.Operations.Domain;
-using Vigiloom.Operations.Persistence;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Contracts.Notifications;
 using Vigiloom.Contracts.Resources;
-using Vigiloom.Resources.Application;
-using Vigiloom.Resources.Domain;
-using Vigiloom.Resources.Persistence;
 using Vigiloom.Infrastructure.LogAdmission;
 using Vigiloom.Infrastructure.LogAdmission.Persistence;
 
