@@ -279,7 +279,6 @@ builder.Services.AddHttpClient<Vigiloom.Web.AgentVersions.RemoteAgentAssignments
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Resources:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<IAgentAssignments>(services => services.GetRequiredService<Vigiloom.Web.AgentVersions.RemoteAgentAssignments>());
-builder.Services.AddScoped<Vigiloom.Modules.AgentManagement.Application.YaraScans>();
 builder.Services.AddScoped<Vigiloom.Web.AgentVersions.YaraScanAccess>();
 builder.Services.AddHttpClient("security", (services, client) =>
 {
