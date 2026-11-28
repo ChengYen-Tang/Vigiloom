@@ -5,9 +5,9 @@ using Vigiloom.Contracts.Agent.Inventory;
 using Vigiloom.Contracts.Agent.Baseline;
 using Vigiloom.Contracts.Intelligence;
 using Vigiloom.Contracts.Agent;
-using Vigiloom.Modules.SecurityAnalysis.Application.Integrity;
-using Vigiloom.Modules.SecurityAnalysis.Application.Inventory;
-using Vigiloom.Modules.SecurityAnalysis.Persistence;
+using Vigiloom.Security.Application.Integrity;
+using Vigiloom.Security.Application.Inventory;
+using Vigiloom.Security.Persistence;
 
 namespace Vigiloom.Security;
 

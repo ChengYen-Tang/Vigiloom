@@ -1,6 +1,6 @@
 using Vigiloom.Contracts.Intelligence;
 using Vigiloom.Infrastructure.Authentication;
-using Vigiloom.Modules.SecurityAnalysis.Application.Detection;
+using Vigiloom.Security.Application.Detection;
 
 namespace Vigiloom.Security;
 

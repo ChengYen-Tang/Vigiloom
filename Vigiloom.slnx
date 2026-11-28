@@ -27,7 +27,6 @@
   </Folder>
   <Folder Name="/src/Modules/">
     <Project Path="src/Modules/Vigiloom.Modules.AgentManagement/Vigiloom.Modules.AgentManagement.csproj" />
-    <Project Path="src/Modules/Vigiloom.Modules.SecurityAnalysis/Vigiloom.Modules.SecurityAnalysis.csproj" />
   </Folder>
   <Folder Name="/src/Shared/">
     <Project Path="src/Shared/Vigiloom.BuildingBlocks/Vigiloom.BuildingBlocks.csproj" />
@@ -45,6 +44,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/Vigiloom.Gateway.Tests/Vigiloom.Gateway.Tests.csproj" />
     <Project Path="tests/Vigiloom.HostMonitoring.Tests/Vigiloom.HostMonitoring.Tests.csproj" />
+    <Project Path="tests/Vigiloom.Security.Tests/Vigiloom.Security.Tests.csproj" />
     <Project Path="tests/Vigiloom.Agent.Core.Tests/Vigiloom.Agent.Core.Tests.csproj" />
     <Project Path="tests/Vigiloom.Agent.Platforms.Linux.Tests/Vigiloom.Agent.Platforms.Linux.Tests.csproj" />
     <Project Path="tests/Vigiloom.Agent.Platforms.Windows.Tests/Vigiloom.Agent.Platforms.Windows.Tests.csproj" />

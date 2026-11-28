@@ -1,7 +1,7 @@
 using System.Net.Http.Json;
 using Vigiloom.Contracts.Intelligence;
 using Vigiloom.Contracts.Services;
-using Vigiloom.Modules.SecurityAnalysis.Application.Detection;
+using Vigiloom.Security.Application.Detection;
 
 namespace Vigiloom.Security;
 

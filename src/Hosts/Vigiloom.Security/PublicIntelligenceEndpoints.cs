@@ -1,7 +1,7 @@
 using Vigiloom.Contracts.Intelligence;
-using Vigiloom.Modules.SecurityAnalysis.Application.Intelligence;
-using Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.Advisories;
-using Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.Baselines;
+using Vigiloom.Security.Application.Intelligence;
+using Vigiloom.Security.Application.Intelligence.Advisories;
+using Vigiloom.Security.Application.Intelligence.Baselines;
 using Vigiloom.Infrastructure.Authentication;
 
 namespace Vigiloom.Security;

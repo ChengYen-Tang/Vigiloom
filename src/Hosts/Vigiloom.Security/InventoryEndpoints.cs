@@ -1,5 +1,5 @@
 using Vigiloom.Contracts.Agent.Inventory;
-using Vigiloom.Modules.SecurityAnalysis.Application.Inventory;
+using Vigiloom.Security.Application.Inventory;
 
 namespace Vigiloom.Security;
 

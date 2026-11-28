@@ -9,12 +9,12 @@ using Vigiloom.Contracts.Agent.Inventory;
 using Vigiloom.Contracts.Agent.Security;
 using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Infrastructure.Work;
-using Vigiloom.Modules.SecurityAnalysis.Application.Baseline;
-using Vigiloom.Modules.SecurityAnalysis.Application.Integrity;
-using Vigiloom.Modules.SecurityAnalysis.Application.Inventory;
-using Vigiloom.Modules.SecurityAnalysis.Persistence;
+using Vigiloom.Security.Application.Baseline;
+using Vigiloom.Security.Application.Integrity;
+using Vigiloom.Security.Application.Inventory;
+using Vigiloom.Security.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
-using Vigiloom.Modules.SecurityAnalysis.Application.Detection;
+using Vigiloom.Security.Application.Detection;
 using Vigiloom.Contracts.Events;
 using Vigiloom.Contracts.Operations;
 

@@ -4,7 +4,7 @@ using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Agent.Security;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Infrastructure.Authentication;
-using Vigiloom.Modules.SecurityAnalysis.Application.Detection;
+using Vigiloom.Security.Application.Detection;
 
 namespace Vigiloom.Security;
 

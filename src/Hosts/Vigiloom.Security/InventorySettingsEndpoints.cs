@@ -1,6 +1,6 @@
 using Vigiloom.Contracts.Agent.Inventory;
 using Vigiloom.Infrastructure.Authentication;
-using Vigiloom.Modules.SecurityAnalysis.Application.Inventory;
+using Vigiloom.Security.Application.Inventory;
 
 namespace Vigiloom.Security;
 

@@ -1,6 +1,6 @@
 using Hangfire;
 using Hangfire.Common;
-using Vigiloom.Modules.SecurityAnalysis.Application.ScheduledJobs;
+using Vigiloom.Security.Application.ScheduledJobs;
 
 namespace Vigiloom.Security.Jobs;
 

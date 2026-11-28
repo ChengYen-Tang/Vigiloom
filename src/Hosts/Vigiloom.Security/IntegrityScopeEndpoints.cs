@@ -1,6 +1,6 @@
 using Vigiloom.Contracts.Agent.Integrity;
 using Vigiloom.Infrastructure.Authentication;
-using Vigiloom.Modules.SecurityAnalysis.Application.Integrity;
+using Vigiloom.Security.Application.Integrity;
 
 namespace Vigiloom.Security;
 

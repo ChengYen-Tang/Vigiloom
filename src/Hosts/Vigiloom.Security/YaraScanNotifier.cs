@@ -1,8 +1,8 @@
 using System.Text.Json;
 using Vigiloom.Contracts.Agent.Security;
 using Vigiloom.Infrastructure.Work;
-using Vigiloom.Modules.SecurityAnalysis.Application.Detection;
-using Vigiloom.Modules.SecurityAnalysis.Persistence;
+using Vigiloom.Security.Application.Detection;
+using Vigiloom.Security.Persistence;
 
 namespace Vigiloom.Security;
 

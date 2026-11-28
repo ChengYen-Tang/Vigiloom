@@ -1,6 +1,6 @@
 using Vigiloom.Contracts.Agent.Baseline;
 using Vigiloom.Infrastructure.Authentication;
-using Vigiloom.Modules.SecurityAnalysis.Application.Baseline;
+using Vigiloom.Security.Application.Baseline;
 
 namespace Vigiloom.Security;
 

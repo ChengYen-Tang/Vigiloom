@@ -1,5 +1,5 @@
 using Vigiloom.Contracts.Intelligence;
-using Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.Baselines;
+using Vigiloom.Security.Application.Intelligence.Baselines;
 
 namespace Vigiloom.Security;
 
