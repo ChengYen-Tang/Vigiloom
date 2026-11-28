@@ -6,15 +6,12 @@ using QuotaContract = Vigiloom.Contracts.Operations.LogQuotaSettings;
 
 namespace Vigiloom.Web.LogQuota;
 
-internal sealed class LogQuotaReader(HttpClient client, IConfiguration configuration, PolicyAdministration local, LogQuotaSettings settings)
+internal sealed class LogQuotaReader(HttpClient client)
 {
     public async Task<QuotaContract> GetAsync(CancellationToken token)
     {
-        if (!string.IsNullOrWhiteSpace(configuration["Services:Operations:Url"]))
-            return await client.GetFromJsonAsync<QuotaContract>("internal/v1/log-quota", token)
-                ?? throw new InvalidOperationException("Operations returned an empty log quota.");
-        var value = await local.GetAsync(token);
-        return new(value.Values.SourceRate, value.Values.SourceBurst, value.Values.GlobalRate, value.Values.GlobalBurst, value.Version);
+        return await client.GetFromJsonAsync<QuotaContract>("internal/v1/log-quota", token)
+            ?? throw new InvalidOperationException("Operations returned an empty log quota.");
     }
 
     public async Task<LogQuotaSnapshot> GetSnapshotAsync(CancellationToken token)
@@ -25,7 +22,6 @@ internal sealed class LogQuotaReader(HttpClient client, IConfiguration configura
 
     public async Task<LogQuotaSnapshot?> UpdateAsync(LogQuotaValues values, string version, Guid actor, CancellationToken token)
     {
-        if (string.IsNullOrWhiteSpace(configuration["Services:Operations:Url"])) return await settings.UpdateAsync(values, version, actor, token);
         var input = new QuotaContract(values.SourceRate, values.SourceBurst, values.GlobalRate, values.GlobalBurst, version);
         using var response = await client.PutAsJsonAsync("internal/v1/log-quota", new LogQuotaUpdate(input, actor), token);
         if (response.StatusCode == HttpStatusCode.Conflict) return null;
