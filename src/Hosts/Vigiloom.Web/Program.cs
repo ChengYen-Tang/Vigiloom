@@ -546,11 +546,6 @@ builder.Services.AddScoped<WorkspaceIdentityService>();
 builder.Services.AddScoped<IWorkspaceIdentityClient, ServerWorkspaceIdentityClient>();
 builder.Services.AddScoped<Vigiloom.Web.Workspace.WorkspaceOverviewReader>();
 builder.Services.AddScoped<IWorkspaceOverviewClient, Vigiloom.Web.Workspace.ServerWorkspaceOverviewClient>();
-builder.Services.AddScoped<Vigiloom.Web.Publishing.PublicationAdministration>();
-builder.Services.AddScoped<Vigiloom.Web.Publishing.TemplateReader>();
-builder.Services.AddScoped<Vigiloom.Web.Publishing.TemplateAdministration>();
-builder.Services.AddScoped<Vigiloom.Web.Publishing.TemplateUpdateWorkflow>();
-builder.Services.AddScoped<Vigiloom.Web.Publishing.TemplateRetirementWorkflow>();
 builder.Services.AddScoped<Vigiloom.Web.Publishing.PublicReader>();
 builder.Services.AddHttpClient<Vigiloom.Web.Publishing.RemotePublicationManagement>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Resources:Url"]!.TrimEnd('/') + "/"))
