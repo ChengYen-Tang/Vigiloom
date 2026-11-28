@@ -1,6 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.SqlClient;
+using System.Text.Json;
+using Microsoft.Extensions.Configuration;
+using Vigiloom.Infrastructure.Scheduling.Outbox;
+using Vigiloom.Infrastructure.Scheduling.Persistence;
+using Vigiloom.Infrastructure.Work;
+using Vigiloom.Observability.Tests.Fixtures;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Operations.Application;
 using Vigiloom.Operations.Persistence;
@@ -20,7 +26,7 @@ namespace Vigiloom.Observability.Tests;
 public sealed class TelemetryRetentionTests(TestContext context)
 {
     [TestMethod]
-    public Task CleanupPreservesRecentRecordsAndSharedContexts() =>
+    public Task CleanupPreservesRecentSpansAndSharedContexts() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             var options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
@@ -33,12 +39,6 @@ public sealed class TelemetryRetentionTests(TestContext context)
             {
                 await db.Database.MigrateAsync(token);
                 db.Sources.Add(source); db.Services.Add(service);
-                var sharedLog = new LogContext { ServiceId = service.Id, ResourcePayload = [], ScopePayload = [], ResourceSchemaUrl = "", ScopeSchemaUrl = "" };
-                var oldLog = new LogContext { ServiceId = service.Id, ResourcePayload = [], ScopePayload = [], ResourceSchemaUrl = "", ScopeSchemaUrl = "" };
-                for (var i = 0; i < 501; i++) db.LogRecords.Add(new LogRecord { ServiceId = service.Id, Context = sharedLog,
-                    OccurredAt = now.AddDays(-15), ReceivedAt = now, RecordPayload = [] });
-                db.LogRecords.Add(new LogRecord { ServiceId = service.Id, Context = sharedLog, OccurredAt = now.AddDays(-1), ReceivedAt = now, RecordPayload = [] });
-                db.LogRecords.Add(new LogRecord { ServiceId = service.Id, Context = oldLog, OccurredAt = now.AddDays(-15), ReceivedAt = now, RecordPayload = [] });
                 var sharedTrace = new TraceContext { ServiceId = service.Id, ResourcePayload = [], ScopePayload = [], ResourceSchemaUrl = "", ScopeSchemaUrl = "" };
                 var oldTrace = new TraceContext { ServiceId = service.Id, ResourcePayload = [], ScopePayload = [], ResourceSchemaUrl = "", ScopeSchemaUrl = "" };
                 TraceSpan Span(TraceContext ctx, DateTimeOffset at) => new() { ServiceId = service.Id, Context = ctx,
@@ -47,16 +47,12 @@ public sealed class TelemetryRetentionTests(TestContext context)
                 await db.SaveChangesAsync(token);
             }
             var cleanup = new TelemetryRetentionCleanup(factory);
-            Assert.AreEqual((502L, 2L), await cleanup.RunAsync(token));
+            Assert.AreEqual((0L, 2L), await cleanup.RunAsync(token));
             Assert.AreEqual((0L, 0L), await cleanup.RunAsync(token));
             await using var check = factory.CreateDbContext();
-            Assert.AreEqual(1, await check.LogRecords.CountAsync(token));
-            Assert.AreEqual(1, await check.LogContexts.CountAsync(token));
             Assert.AreEqual(1, await check.TraceSpans.CountAsync(token));
             Assert.AreEqual(1, await check.TraceContexts.CountAsync(token));
-            Assert.AreEqual(now.AddDays(-1), (await check.LogRecords.SingleAsync(token)).OccurredAt);
             var history = new TelemetryHistory(factory);
-            Assert.HasCount(1, (await history.LogsAsync(service.Id, now.AddDays(-2), now, 1, null, token)).Items);
             Assert.HasCount(1, (await history.TracesAsync(service.Id, now.AddDays(-2), now, 1, null, token)).Items);
         }, context.CancellationToken);
 
@@ -66,13 +62,13 @@ public sealed class TelemetryRetentionTests(TestContext context)
         {
             var options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.UseCompatibilityLevel(150).MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
-            var operationsOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
-                sql => sql.UseCompatibilityLevel(150).MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
+            var schedulingOptions = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(database.ConnectionString,
+                sql => sql.UseCompatibilityLevel(150).MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
             var factory = new Factory(options);
-            var operations = new OperationsFactory(operationsOptions);
             await using (var db = factory.CreateDbContext()) await db.Database.MigrateAsync(token);
-            await using (var db = operations.CreateDbContext()) await db.Database.MigrateAsync(token);
-            var settings = new TelemetryRetentionSettings(factory, new OperationAuditWriter(), new EphemeralDataProtectionProvider());
+            await using (var db = new SchedulingDbContext(schedulingOptions)) await db.Database.MigrateAsync(token);
+            var auditWriter = new TemporalAuditWriter(new OutboxWriter([new NoopTemporalOutboxHandler()]), new ConfigurationBuilder().Build());
+            var settings = new TelemetryRetentionSettings(factory, auditWriter, new EphemeralDataProtectionProvider(), new EmptyApplicationLogCounter());
             var actor = Guid.CreateVersion7();
             var original = await settings.GetAsync(token);
             Assert.AreEqual(14, original.LogDays); Assert.AreEqual(7, original.TraceDays);
@@ -98,15 +94,21 @@ public sealed class TelemetryRetentionTests(TestContext context)
             Assert.AreEqual(10, details.LogRetentionDays); Assert.AreEqual(5, details.TraceRetentionDays);
             Assert.AreEqual(180, details.HealthRetentionDays);
             Assert.IsNull(await settings.UpdateAsync(input with { ConfirmationToken = preview.ConfirmationToken }, actor, token));
-            var audit = new OperationAuditQueryService(operations);
-            var events = await audit.QueryTelemetryRetentionAsync(new OperationAuditQuery(DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow.AddHours(1)), token);
-            Assert.HasCount(1, events.Items);
-            Assert.AreEqual(14, events.Items[0].TelemetryRetention?.PreviousLogDays);
-            Assert.AreEqual(5, events.Items[0].TelemetryRetention?.CurrentTraceDays);
-            Assert.AreEqual(20, events.Items[0].TelemetryRetention?.CurrentMetricRawDays);
-            Assert.AreEqual(180, events.Items[0].TelemetryRetention?.CurrentHealthDays);
-            Assert.IsEmpty((await audit.QueryAsync(new(DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow.AddHours(1)), token)).Items);
-            await using (var db = operations.CreateDbContext()) await db.Database.ExecuteSqlRawAsync("DROP TABLE [operations].[AuditEvents]", token);
+            await using (var db = new SchedulingDbContext(schedulingOptions))
+            {
+                var payload = await db.Database.SqlQueryRaw<string>("SELECT Payload AS [Value] FROM scheduling.Outbox").SingleAsync(token);
+                var work = JsonSerializer.Deserialize<TemporalWorkRequest>(payload);
+                Assert.IsNotNull(work);
+                var audit = JsonSerializer.Deserialize<OperationAudit>(work.Work.Payload);
+                Assert.IsNotNull(audit);
+                Assert.AreEqual(actor, audit.ActorId);
+                var change = Assert.IsInstanceOfType<TelemetryRetentionChanged>(audit.Details);
+                Assert.AreEqual(14, change.PreviousLogDays);
+                Assert.AreEqual(5, change.CurrentTraceDays);
+                Assert.AreEqual(20, change.CurrentMetricRawDays);
+                Assert.AreEqual(180, change.CurrentHealthDays);
+                await db.Database.ExecuteSqlRawAsync("DROP TABLE [scheduling].[Outbox]", token);
+            }
             await Assert.ThrowsAsync<SqlException>(() => settings.UpdateAsync(new(20, 10, saved.Version, null), actor, token));
             Assert.AreEqual(saved, await settings.GetAsync(token));
         }, context.CancellationToken);
@@ -116,8 +118,4 @@ public sealed class TelemetryRetentionTests(TestContext context)
         public ServiceObservabilityDbContext CreateDbContext() => new(options);
     }
 
-    private sealed class OperationsFactory(DbContextOptions<OperationsDbContext> options) : IDbContextFactory<OperationsDbContext>
-    {
-        public OperationsDbContext CreateDbContext() => new(options);
-    }
 }
