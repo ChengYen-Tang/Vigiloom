@@ -9,7 +9,6 @@ using Vigiloom.Security.Persistence;
 
 namespace Vigiloom.Security.Application.Intelligence.Advisories;
 
-public enum AdvisoryCredentialResult { Updated, Unchanged, NotFound, Conflict }
 
 /// <summary>Manages a protected optional GitHub token without returning it to callers.</summary>
 public sealed class AdvisoryCredentials(IDbContextFactory<SecurityAnalysisDbContext> contexts,

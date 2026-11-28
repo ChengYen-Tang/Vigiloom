@@ -8,9 +8,6 @@ using Vigiloom.Security.Persistence;
 
 namespace Vigiloom.Security.Application.Intelligence.Baselines;
 
-public enum CustomBaselineStageStatus { Staged, Unchanged, Invalid, NotFound, Conflict, LimitReached, Revoked }
-public sealed record CustomBaselineStageResult(CustomBaselineStageStatus Status, Guid? SourceId = null, Guid? RevisionId = null);
-public sealed record CustomBaselineDraft(BaselineCheck Check, string SourceVersion);
 
 /// <summary>Stages administrator-authored checks; publication remains a separate audited action.</summary>
 public sealed class CustomBaselineStage(IDbContextFactory<SecurityAnalysisDbContext> contexts, TimeProvider clock)

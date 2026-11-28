@@ -1,7 +1,4 @@
 using Vigiloom.Contracts.Intelligence;
-using Vigiloom.Modules.SecurityAnalysis.Application.Intelligence;
-using Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.Advisories;
-using Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.Baselines;
 using Vigiloom.Web.Authentication;
 using Vigiloom.Web.HostMonitoring;
 

@@ -9,7 +9,6 @@ using Vigiloom.Security.Persistence;
 
 namespace Vigiloom.Security.Application.Intelligence;
 
-public enum IntelligencePolicyResult { Updated, Unchanged, NotFound, Conflict, Invalid }
 
 /// <summary>Applies source settings with a version check and transactional audit.</summary>
 public sealed class IntelligencePolicy(IDbContextFactory<SecurityAnalysisDbContext> contexts,

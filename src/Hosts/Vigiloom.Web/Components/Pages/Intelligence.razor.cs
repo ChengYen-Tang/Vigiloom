@@ -3,8 +3,6 @@ using System.Globalization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 using Vigiloom.Contracts.Intelligence;
-using Vigiloom.Modules.SecurityAnalysis.Application.Intelligence;
-using Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.Advisories;
 
 namespace Vigiloom.Web.Components.Pages;
 

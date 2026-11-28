@@ -1,3 +1,4 @@
+using Vigiloom.Contracts.Intelligence;
 using System.Buffers;
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.BuildingBlocks.Operations;
@@ -6,7 +7,6 @@ using Vigiloom.Security.Persistence;
 
 namespace Vigiloom.Security.Application.Intelligence;
 
-public enum KevOfflineImportResult { Imported, Invalid, Unavailable, Busy, Conflict }
 
 /// <summary>Imports an administrator-supplied KEV-format snapshot without asserting upstream authenticity.</summary>
 public sealed class KevOfflineImport(IDbContextFactory<SecurityAnalysisDbContext> contexts,

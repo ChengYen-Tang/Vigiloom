@@ -1,3 +1,4 @@
+using Vigiloom.Contracts.Intelligence;
 using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -13,7 +14,6 @@ using Vigiloom.Security.Persistence;
 
 namespace Vigiloom.Security.Application.Intelligence;
 
-public enum IntelligencePublicationResult { Published, Unchanged, NotFound, Conflict, Unavailable, ConfirmationRequired, OfflineConfirmationRequired }
 
 /// <summary>Atomically selects a retained validated revision and records the decision.</summary>
 public sealed class IntelligencePublication(IDbContextFactory<SecurityAnalysisDbContext> contexts,

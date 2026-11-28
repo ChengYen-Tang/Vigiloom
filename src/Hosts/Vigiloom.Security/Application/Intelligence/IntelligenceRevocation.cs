@@ -1,3 +1,4 @@
+using Vigiloom.Contracts.Intelligence;
 using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -7,7 +8,6 @@ using Vigiloom.Security.Persistence;
 
 namespace Vigiloom.Security.Application.Intelligence;
 
-public enum IntelligenceRevocationResult { Revoked, AlreadyRevoked, NotFound }
 
 /// <summary>Withdraws a retained revision and invalidates active consumers of the same content.</summary>
 public sealed class IntelligenceRevocation(IDbContextFactory<SecurityAnalysisDbContext> contexts,

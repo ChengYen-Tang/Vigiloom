@@ -8,7 +8,6 @@ using Vigiloom.Security.Persistence;
 
 namespace Vigiloom.Security.Application.Intelligence.Advisories;
 
-public enum AdvisoryRecoveryResult { Abandoned, NotFound, Conflict }
 
 /// <summary>Allows an administrator to abandon a failed import while preserving its evidence and rate limit.</summary>
 public sealed class AdvisoryRecovery(IDbContextFactory<SecurityAnalysisDbContext> contexts,
