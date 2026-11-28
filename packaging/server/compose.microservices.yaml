@@ -8,7 +8,6 @@ x-platform-env: &platform-env
   Services__Observability__Url: http://vigiloom-observability:8080
   Services__Operations__Url: http://vigiloom-operations:8080
   Services__Security__Url: http://vigiloom-security:8080
-  Services__Security__IntelligenceEnabled: "true"
   Services__Web__Url: http://vigiloom-web:8080
   Temporal__Address: temporal:7233
   ConnectionStrings__Scheduling: ${VIGILOOM_RUNTIME_SQL_CONNECTION:?Set the platform SQL connection}

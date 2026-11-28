@@ -1,8 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <ItemGroup>
-    <ProjectReference Include="../../src/Updater/Vigiloom.Updater/Vigiloom.Updater.csproj" />
-  </ItemGroup>
-  <ItemGroup>
-    <None Include="../../packaging/agent/windows/*.ps1" Link="Fixtures/WindowsPackage/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-  </ItemGroup>
-</Project>

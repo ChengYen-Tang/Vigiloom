@@ -30,7 +30,6 @@
     <Project Path="src/Modules/Vigiloom.Modules.AlertingOperations/Vigiloom.Modules.AlertingOperations.csproj" />
     <Project Path="src/Modules/Vigiloom.Modules.IdentityAccess/Vigiloom.Modules.IdentityAccess.csproj" />
     <Project Path="src/Modules/Vigiloom.Modules.NetworkMonitoring/Vigiloom.Modules.NetworkMonitoring.csproj" />
-    <Project Path="src/Modules/Vigiloom.Modules.Publishing/Vigiloom.Modules.Publishing.csproj" />
     <Project Path="src/Modules/Vigiloom.Modules.Resources/Vigiloom.Modules.Resources.csproj" />
     <Project Path="src/Modules/Vigiloom.Modules.SecurityAnalysis/Vigiloom.Modules.SecurityAnalysis.csproj" />
     <Project Path="src/Modules/Vigiloom.Modules.ServiceObservability/Vigiloom.Modules.ServiceObservability.csproj" />
@@ -64,7 +63,6 @@
     <Project Path="tests/Vigiloom.Modules.AlertingOperations.Tests/Vigiloom.Modules.AlertingOperations.Tests.csproj" />
     <Project Path="tests/Vigiloom.Modules.IdentityAccess.Tests/Vigiloom.Modules.IdentityAccess.Tests.csproj" />
     <Project Path="tests/Vigiloom.Modules.NetworkMonitoring.Tests/Vigiloom.Modules.NetworkMonitoring.Tests.csproj" />
-    <Project Path="tests/Vigiloom.Modules.Publishing.Tests/Vigiloom.Modules.Publishing.Tests.csproj" />
     <Project Path="tests/Vigiloom.Modules.Resources.Tests/Vigiloom.Modules.Resources.Tests.csproj" />
     <Project Path="tests/Vigiloom.Modules.SecurityAnalysis.Tests/Vigiloom.Modules.SecurityAnalysis.Tests.csproj" />
     <Project Path="tests/Vigiloom.Modules.ServiceObservability.Tests/Vigiloom.Modules.ServiceObservability.Tests.csproj" />
