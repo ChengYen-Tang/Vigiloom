@@ -1,3 +1,4 @@
+@using Vigiloom.Web.AgentVersions
 @page "/devices/{Id:guid}/agent"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.Administrator)]
 @attribute [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("identity-login")]
@@ -5,7 +6,6 @@
 @using System.Security.Claims
 @using Vigiloom.Contracts.Devices
 @using DeviceDto = Vigiloom.Contracts.Devices.DeviceDetails
-@using Vigiloom.Modules.AgentManagement.Application
 @inject IDeviceManagement Devices
 @inject IAgentRegistration Agents
 @inject ILogger<DeviceAgent> Logger

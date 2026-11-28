@@ -1,4 +1,4 @@
-using Vigiloom.Modules.AgentManagement.Application;
+using Vigiloom.Web.AgentVersions;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Web.Authentication;
 
