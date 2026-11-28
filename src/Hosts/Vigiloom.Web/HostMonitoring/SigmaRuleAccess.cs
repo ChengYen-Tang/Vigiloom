@@ -2,27 +2,22 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.WebUtilities;
 using Vigiloom.Contracts.Intelligence;
-using Vigiloom.Modules.SecurityAnalysis.Application.Detection;
 
 namespace Vigiloom.Web.HostMonitoring;
 
-internal sealed class SigmaRuleAccess(IServiceProvider services, IHttpClientFactory clients, IConfiguration configuration)
+internal sealed class SigmaRuleAccess(IHttpClientFactory clients)
 {
-    private bool Remote => configuration.GetValue("Services:Security:IntelligenceEnabled", false) &&
-        !string.IsNullOrWhiteSpace(configuration["Services:Security:Url"]);
-    public Task<SigmaDetectionRulePage> GetAsync(string? cursor, CancellationToken token) => Remote
-        ? ReadAsync<SigmaDetectionRulePage>(cursor is null ? "internal/v1/sigma/rules" : QueryHelpers.AddQueryString("internal/v1/sigma/rules", "cursor", cursor), token)
-        : services.GetRequiredService<SigmaRuleInventory>().GetAsync(cursor, token);
-    public Task<SigmaRuleStatePage> GetStatesAsync(int page, CancellationToken token) => Remote
-        ? ReadAsync<SigmaRuleStatePage>($"internal/v1/sigma/states?page={page}", token) : services.GetRequiredService<SigmaRuleInventory>().GetStatesAsync(page, token);
+    public Task<SigmaDetectionRulePage> GetAsync(string? cursor, CancellationToken token) =>
+        ReadAsync<SigmaDetectionRulePage>(cursor is null ? "internal/v1/sigma/rules" : QueryHelpers.AddQueryString("internal/v1/sigma/rules", "cursor", cursor), token);
+    public Task<SigmaRuleStatePage> GetStatesAsync(int page, CancellationToken token) =>
+        ReadAsync<SigmaRuleStatePage>($"internal/v1/sigma/states?page={page}", token);
     public async Task<(SigmaRuleTestStatus Status, SigmaRuleTestResponse? Result)> TestAsync(SigmaRuleTestRequest input, Guid actor, CancellationToken token)
     {
-        if (!Remote) return await services.GetRequiredService<SigmaRuleService>().TestAsync(input, actor, token);
         var response = await SendAsync<TestResult>(HttpMethod.Post, "tests", input, actor, token);
         return (response.Status, response.Result);
     }
-    public Task<SigmaRuleChangeStatus> SetAsync(SigmaRuleStateRequest input, Guid actor, CancellationToken token) => Remote
-        ? SendAsync<SigmaRuleChangeStatus>(HttpMethod.Put, "state", input, actor, token) : services.GetRequiredService<SigmaRuleService>().SetAsync(input, actor, token);
+    public Task<SigmaRuleChangeStatus> SetAsync(SigmaRuleStateRequest input, Guid actor, CancellationToken token) =>
+        SendAsync<SigmaRuleChangeStatus>(HttpMethod.Put, "state", input, actor, token);
 
     private async Task<T> ReadAsync<T>(string path, CancellationToken token)
     {

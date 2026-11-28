@@ -6,8 +6,6 @@ using Vigiloom.Security.Persistence;
 
 namespace Vigiloom.Security.Application.Detection;
 
-public sealed record SigmaEvidence(Guid RevisionId, string Path, string Content,
-    IReadOnlyList<SigmaRuleException>? Exceptions, bool BaseSpecified, string? BaseRule);
 
 public sealed class SigmaEvidenceReader(IDbContextFactory<SecurityAnalysisDbContext> contexts)
 {

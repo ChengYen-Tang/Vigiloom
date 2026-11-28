@@ -41,7 +41,7 @@
 @code {
     [Parameter] public Guid TestId { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
-    private Vigiloom.Modules.SecurityAnalysis.Application.Detection.SigmaEvidence? evidence;
+    private Vigiloom.Contracts.Intelligence.SigmaEvidence? evidence;
     private string? error;
 
     protected override async Task OnParametersSetAsync()
