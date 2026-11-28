@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Scheduling.Jobs;
 using Vigiloom.Infrastructure.Telemetry;
 using Hangfire;
 using Hangfire.SqlServer;
@@ -112,10 +113,10 @@ if (builder.Configuration.GetValue("Hangfire:Enabled", true))
         .UseSimpleAssemblyNameTypeSerializer().UseRecommendedSerializerSettings()
         .UseSqlServerStorage(services.GetRequiredService<IConfiguration>().GetConnectionString("Scheduling")
             ?? throw new InvalidOperationException("ConnectionStrings:Scheduling is required."), SchedulingRegistration.StorageOptions(prepareSchema: false)));
-    builder.Services.AddScoped<NetworkAutomaticSpeedJob>();
-    builder.Services.AddScoped<NetworkPingRetentionJob>();
-    builder.Services.AddScoped<NetworkPingRollupJob>();
-    builder.Services.AddScoped<NetworkSpeedRetentionJob>();
+    builder.Services.AddScoped<NetworkAutomaticSpeedJob>(); builder.Services.AddScoped<INetworkAutomaticSpeedJob>(services => services.GetRequiredService<NetworkAutomaticSpeedJob>());
+    builder.Services.AddScoped<NetworkPingRetentionJob>(); builder.Services.AddScoped<INetworkPingRetentionJob>(services => services.GetRequiredService<NetworkPingRetentionJob>());
+    builder.Services.AddScoped<NetworkPingRollupJob>(); builder.Services.AddScoped<INetworkPingRollupJob>(services => services.GetRequiredService<NetworkPingRollupJob>());
+    builder.Services.AddScoped<NetworkSpeedRetentionJob>(); builder.Services.AddScoped<INetworkSpeedRetentionJob>(services => services.GetRequiredService<NetworkSpeedRetentionJob>());
     builder.Services.AddHostedService<NetworkMaintenanceSchedule>();
     builder.Services.AddHostedService<SpeedSchedule>();
     builder.Services.AddHangfireServer(options => { options.Queues = ["network"]; options.IsLightweightServer = true; });

@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Scheduling.Jobs;
 using Hangfire;
 using Hangfire.Common;
 using Vigiloom.Security.Application.Intelligence.SignatureBase;
@@ -6,7 +7,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Vigiloom.Security.Application.ScheduledJobs;
 
-public sealed class SignatureRefreshJob(SignatureRefresh refresh, ILogger<SignatureRefreshJob> logger)
+public sealed class SignatureRefreshJob(SignatureRefresh refresh, ILogger<SignatureRefreshJob> logger) : ISignatureRefreshJob
 {
     [DisableConcurrentExecution(120)]
     [AutomaticRetry(Attempts = 0)]

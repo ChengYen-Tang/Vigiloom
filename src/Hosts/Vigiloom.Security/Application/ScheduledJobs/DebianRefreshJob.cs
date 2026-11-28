@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Scheduling.Jobs;
 using Hangfire;
 using Hangfire.Common;
 using Vigiloom.Security.Application.Vulnerabilities;
@@ -6,7 +7,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Vigiloom.Security.Application.ScheduledJobs;
 
-public sealed class DebianRefreshJob(DebianRefresh refresh, ILogger<DebianRefreshJob> logger)
+public sealed class DebianRefreshJob(DebianRefresh refresh, ILogger<DebianRefreshJob> logger) : IDebianRefreshJob
 {
     [DisableConcurrentExecution(120)]
     [AutomaticRetry(Attempts = 0)]

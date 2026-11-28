@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Scheduling.Jobs;
 using Vigiloom.Infrastructure.Telemetry;
 using Hangfire;
 using Hangfire.SqlServer;
@@ -168,7 +169,7 @@ if (builder.Configuration.GetValue("Hangfire:Enabled", true))
             ?? services.GetRequiredService<IConfiguration>().GetConnectionString("Operations")
             ?? throw new InvalidOperationException("ConnectionStrings:Scheduling is required."),
             SchedulingRegistration.StorageOptions(prepareSchema: false)));
-    builder.Services.AddScoped<OperationsRetentionJob>();
+    builder.Services.AddScoped<OperationsRetentionJob>(); builder.Services.AddScoped<IOperationsRetentionJob>(services => services.GetRequiredService<OperationsRetentionJob>());
     builder.Services.AddScoped<FailedJobRetention>();
     builder.Services.AddHostedService<OperationsRetentionSchedule>();
     builder.Services.AddHangfireServer(options =>

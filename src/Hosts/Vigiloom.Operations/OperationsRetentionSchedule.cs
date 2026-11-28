@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Scheduling.Jobs;
 using Hangfire;
 using Hangfire.Common;
 using Vigiloom.Operations.Application.Retention;
@@ -13,7 +14,7 @@ internal sealed class OperationsRetentionSchedule(IRecurringJobManager jobs, ICo
         if (!string.IsNullOrWhiteSpace(configuration["Services:Web:Url"]))
             jobs.RemoveIfExists("vigiloom-settings-audit-retention");
         jobs.AddOrUpdate("vigiloom-operations-retention",
-            Job.FromExpression<OperationsRetentionJob>(job => job.RunAsync(CancellationToken.None), "operations"),
+            Job.FromExpression<IOperationsRetentionJob>(job => job.RunAsync(CancellationToken.None), "operations"),
             Cron.Hourly(), new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
         return Task.CompletedTask;
     }

@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Scheduling.Jobs;
 using Hangfire;
 using Hangfire.Common;
 using Vigiloom.Security.Application.Intelligence;
@@ -6,7 +7,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Vigiloom.Security.Application.ScheduledJobs;
 
-public sealed class IntelligenceRefreshJob(IntelligenceRefresh refresh, ILogger<IntelligenceRefreshJob> logger)
+public sealed class IntelligenceRefreshJob(IntelligenceRefresh refresh, ILogger<IntelligenceRefreshJob> logger) : IIntelligenceRefreshJob
 {
     [DisableConcurrentExecution(120)]
     [AutomaticRetry(Attempts = 0)]

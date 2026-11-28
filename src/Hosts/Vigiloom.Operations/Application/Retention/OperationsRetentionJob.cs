@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Scheduling.Jobs;
 using Hangfire;
 using Microsoft.Extensions.Logging;
 using Vigiloom.Operations.Application.Timeline;
@@ -5,7 +6,7 @@ using Vigiloom.Operations.Application.Timeline;
 namespace Vigiloom.Operations.Application.Retention;
 
 /// <summary>Runs Operations-owned history cleanup from its Hangfire queue.</summary>
-public sealed class OperationsRetentionJob(AuditRetentionCleanup cleanup, TimelineLogCleanup timeline, ILogger<OperationsRetentionJob> logger, NetworkDiagnosticsStore? diagnostics = null, FailedJobRetention? failedJobs = null)
+public sealed class OperationsRetentionJob(AuditRetentionCleanup cleanup, TimelineLogCleanup timeline, ILogger<OperationsRetentionJob> logger, NetworkDiagnosticsStore? diagnostics = null, FailedJobRetention? failedJobs = null) : IOperationsRetentionJob
 {
     [AutomaticRetry(Attempts = 3)]
     [DisableConcurrentExecution(10)]

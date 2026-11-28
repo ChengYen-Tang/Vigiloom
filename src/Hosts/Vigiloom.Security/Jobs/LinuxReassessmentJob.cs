@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Scheduling.Jobs;
 using Hangfire;
 using Hangfire.Common;
 using Vigiloom.Security.Application.ScheduledJobs;
@@ -8,7 +9,7 @@ internal sealed class LinuxReassessmentSchedule(IRecurringJobManager jobs) : IHo
 {
     public Task StartAsync(CancellationToken token)
     {
-        jobs.AddOrUpdate("vigiloom-security-linux-reassessment", Job.FromExpression<LinuxReassessmentJob>(job => job.RunAsync(CancellationToken.None), "security"),
+        jobs.AddOrUpdate("vigiloom-security-linux-reassessment", Job.FromExpression<ILinuxReassessmentJob>(job => job.RunAsync(CancellationToken.None), "security"),
             "*/5 * * * *", new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
         return Task.CompletedTask;
     }

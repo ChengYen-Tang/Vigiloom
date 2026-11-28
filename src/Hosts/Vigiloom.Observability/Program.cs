@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Scheduling.Jobs;
 using Hangfire;
 using Hangfire.SqlServer;
 using Vigiloom.Infrastructure.Scheduling;
@@ -170,8 +171,8 @@ if (builder.Configuration.GetValue("Hangfire:Enabled", true))
     builder.Services.AddScoped<MetricRollupMaterializer>();
     builder.Services.AddScoped<MetricWindowBackfill>();
     builder.Services.AddScoped<MetricRollupCoordinator>();
-    builder.Services.AddScoped<ObservabilityRetentionJob>();
-    builder.Services.AddScoped<ObservabilityMetricRollupJob>();
+    builder.Services.AddScoped<ObservabilityRetentionJob>(); builder.Services.AddScoped<IObservabilityRetentionJob>(services => services.GetRequiredService<ObservabilityRetentionJob>());
+    builder.Services.AddScoped<ObservabilityMetricRollupJob>(); builder.Services.AddScoped<IObservabilityMetricRollupJob>(services => services.GetRequiredService<ObservabilityMetricRollupJob>());
     builder.Services.AddHostedService<ObservabilityMaintenanceSchedule>();
     builder.Services.AddHangfireServer(options => { options.Queues = ["observability"]; options.IsLightweightServer = true; });
 }

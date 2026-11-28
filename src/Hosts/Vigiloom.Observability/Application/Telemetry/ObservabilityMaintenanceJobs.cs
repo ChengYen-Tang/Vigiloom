@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Scheduling.Jobs;
 using System.Net.Http.Json;
 using Hangfire;
 using Microsoft.EntityFrameworkCore;
@@ -13,7 +14,7 @@ namespace Vigiloom.Observability.Application.Telemetry;
 
 public sealed class ObservabilityRetentionJob(TelemetryRetentionCleanup cleanup,
     IDbContextFactory<ServiceObservabilityDbContext> contexts, IHttpClientFactory clients,
-    ILogger<ObservabilityRetentionJob> logger)
+    ILogger<ObservabilityRetentionJob> logger) : IObservabilityRetentionJob
 {
     [AutomaticRetry(Attempts = 3)]
     [DisableConcurrentExecution(10)]
@@ -75,7 +76,7 @@ public sealed class ObservabilityRetentionJob(TelemetryRetentionCleanup cleanup,
     }
 }
 
-public sealed class ObservabilityMetricRollupJob(MetricRollupCoordinator coordinator)
+public sealed class ObservabilityMetricRollupJob(MetricRollupCoordinator coordinator) : IObservabilityMetricRollupJob
 {
     [AutomaticRetry(Attempts = 3)]
     [DisableConcurrentExecution(10)]

@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Scheduling.Jobs;
 using Hangfire;
 using Hangfire.Common;
 using Vigiloom.Security.Application.ScheduledJobs;
@@ -8,7 +9,7 @@ internal sealed class SignatureRefreshSchedule(IRecurringJobManager jobs) : IHos
 {
     public Task StartAsync(CancellationToken token)
     {
-        jobs.AddOrUpdate("vigiloom-security-signature-refresh", Job.FromExpression<SignatureRefreshJob>(job => job.RunAsync(CancellationToken.None), "security"),
+        jobs.AddOrUpdate("vigiloom-security-signature-refresh", Job.FromExpression<ISignatureRefreshJob>(job => job.RunAsync(CancellationToken.None), "security"),
             "*/5 * * * *", new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
         return Task.CompletedTask;
     }

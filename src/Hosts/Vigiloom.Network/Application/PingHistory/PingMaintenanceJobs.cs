@@ -1,9 +1,10 @@
+using Vigiloom.Infrastructure.Scheduling.Jobs;
 using Hangfire;
 using Microsoft.Extensions.Logging;
 
 namespace Vigiloom.Network.Application.PingHistory;
 
-public sealed class NetworkPingRetentionJob(PingRetentionCleanup cleanup, ILogger<NetworkPingRetentionJob> logger)
+public sealed class NetworkPingRetentionJob(PingRetentionCleanup cleanup, ILogger<NetworkPingRetentionJob> logger) : INetworkPingRetentionJob
 {
     [AutomaticRetry(Attempts = 3)]
     [DisableConcurrentExecution(10)]
@@ -14,7 +15,7 @@ public sealed class NetworkPingRetentionJob(PingRetentionCleanup cleanup, ILogge
     }
 }
 
-public sealed class NetworkPingRollupJob(PingRollupBackfill backfill)
+public sealed class NetworkPingRollupJob(PingRollupBackfill backfill) : INetworkPingRollupJob
 {
     [AutomaticRetry(Attempts = 3)]
     public async Task RunAsync(CancellationToken token)

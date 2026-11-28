@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Scheduling.Jobs;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.SignalR;
 using Vigiloom.Contracts.Agent;
@@ -99,8 +100,8 @@ if (builder.Configuration.GetValue("Hangfire:Enabled", true))
         .UseSimpleAssemblyNameTypeSerializer().UseRecommendedSerializerSettings()
         .UseSqlServerStorage(services.GetRequiredService<IConfiguration>().GetConnectionString("Scheduling")
             ?? throw new InvalidOperationException("ConnectionStrings:Scheduling is required."), SchedulingRegistration.StorageOptions(prepareSchema: false)));
-    builder.Services.AddScoped<HostInboxRetentionJob>();
-    builder.Services.AddScoped<HostMetricMaintenance>();
+    builder.Services.AddScoped<HostInboxRetentionJob>(); builder.Services.AddScoped<IHostInboxRetentionJob>(services => services.GetRequiredService<HostInboxRetentionJob>());
+    builder.Services.AddScoped<HostMetricMaintenance>(); builder.Services.AddScoped<IHostMetricMaintenance>(services => services.GetRequiredService<HostMetricMaintenance>());
     builder.Services.AddHostedService<HostInboxRetentionSchedule>();
     builder.Services.AddHostedService<HostMetricMaintenanceSchedule>();
     builder.Services.AddHangfireServer(options => { options.Queues = ["host"]; options.IsLightweightServer = true; });

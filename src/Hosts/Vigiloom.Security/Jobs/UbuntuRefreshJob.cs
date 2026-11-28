@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Scheduling.Jobs;
 using Hangfire;
 using Hangfire.Common;
 using Vigiloom.Security.Application.ScheduledJobs;
@@ -8,7 +9,7 @@ internal sealed class UbuntuRefreshSchedule(IRecurringJobManager jobs) : IHosted
 {
     public Task StartAsync(CancellationToken token)
     {
-        jobs.AddOrUpdate("vigiloom-security-ubuntu-osv-refresh", Job.FromExpression<UbuntuRefreshJob>(job => job.RunAsync(CancellationToken.None), "security"),
+        jobs.AddOrUpdate("vigiloom-security-ubuntu-osv-refresh", Job.FromExpression<IUbuntuRefreshJob>(job => job.RunAsync(CancellationToken.None), "security"),
             "*/5 * * * *", new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
         return Task.CompletedTask;
     }

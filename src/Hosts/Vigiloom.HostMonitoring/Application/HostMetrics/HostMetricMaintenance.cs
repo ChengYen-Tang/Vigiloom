@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Scheduling.Jobs;
 using System.Diagnostics;
 using Hangfire;
 using Microsoft.EntityFrameworkCore;
@@ -7,7 +8,7 @@ using Vigiloom.HostMonitoring.Persistence;
 namespace Vigiloom.HostMonitoring.Application.HostMetrics;
 
 /// <summary>Aggregates and retains metrics in the independent host database.</summary>
-public sealed class HostMetricMaintenance(IDbContextFactory<HostMonitoringDbContext> contexts, ILogger<HostMetricMaintenance> logger)
+public sealed class HostMetricMaintenance(IDbContextFactory<HostMonitoringDbContext> contexts, ILogger<HostMetricMaintenance> logger) : IHostMetricMaintenance
 {
     [AutomaticRetry(Attempts = 3)]
     public async Task RollupAsync(CancellationToken token)
