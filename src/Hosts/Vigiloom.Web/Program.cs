@@ -332,8 +332,6 @@ builder.Services.AddScoped<Vigiloom.Contracts.Agent.Integrity.IIntegrityStageWri
 builder.Services.AddScoped<Vigiloom.Contracts.Agent.Baseline.IBaselineWriter, Vigiloom.Modules.SecurityAnalysis.Application.Baseline.BaselineWriter>();
 builder.Services.AddScoped<Vigiloom.Modules.SecurityAnalysis.Application.Baseline.BaselineQuery>();
 builder.Services.AddScoped<Vigiloom.Contracts.Agent.Integrity.IIntegrityStatusReader, Vigiloom.Modules.SecurityAnalysis.Application.Integrity.IntegrityStatusReader>();
-builder.Services.AddScoped<AgentIntegritySettings>();
-builder.Services.AddScoped<AgentIntegrityStatus>();
 builder.Services.AddScoped<InventoryConfiguration>();
 builder.Services.AddScoped<Vigiloom.Web.AgentVersions.InventorySettingsAccess>();
 builder.Services.AddScoped<Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.IntelligenceStatus>();
@@ -345,19 +343,16 @@ builder.Services.AddScoped<Vigiloom.Contracts.Notifications.INotificationReader,
 builder.Services.AddHttpClient<Vigiloom.Web.Operations.RemoteNotificationReader>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Operations:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<Vigiloom.Contracts.Intelligence.IBaselineSource, Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.Baselines.BaselineSource>();
 builder.Services.AddScoped<Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.IntelligencePolicy>();
 builder.Services.AddScoped<Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.IntelligencePublication>();
 builder.Services.AddScoped<Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.Advisories.AdvisoryRecovery>();
 builder.Services.AddScoped<Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.Advisories.AdvisoryCredentials>();
 builder.Services.AddScoped<Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.IntelligenceRevocation>();
 builder.Services.AddScoped<Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.KevOfflineImport>();
-builder.Services.AddScoped<AgentInventorySettings>();
 builder.Services.AddScoped<Vigiloom.Web.HostMonitoring.RemoteSecuritySettings>();
 builder.Services.AddHttpClient<Vigiloom.Web.HostMonitoring.RemoteInventoryStatus>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<AgentInventoryStatus>();
 builder.Services.AddHttpClient<Vigiloom.Web.AgentVersions.RemoteAgentOwnership>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Resources:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
@@ -393,7 +388,6 @@ builder.Services.AddScoped<Vigiloom.Web.Diagnostics.JobOverview>();
 builder.Services.AddHttpClient<Vigiloom.Web.Diagnostics.RemoteJobOverview>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Operations:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddSingleton<AgentTransportConcurrency>();
 builder.Services.AddHttpClient<Vigiloom.Web.Network.RemotePingAdministration>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Network:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
@@ -490,13 +484,7 @@ builder.Services.AddRateLimiter(options =>
             Window = TimeSpan.FromMinutes(1),
             QueueLimit = 0
         }));
-    options.AddPolicy("agent-transport", context => RateLimitPartition.GetFixedWindowLimiter(
-        context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "unverified", _ => new FixedWindowRateLimiterOptions
-        {
-            PermitLimit = Math.Clamp(builder.Configuration.GetValue("Vigiloom:Agent:Transport:RequestsPerMinute", 120), 1, 10000),
-            Window = TimeSpan.FromMinutes(1),
-            QueueLimit = 0
-        }));
+
 });
 builder.Services.AddOpenApi(options => options.AddDocumentTransformer<ApiOpenApi>());
 builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
@@ -571,7 +559,6 @@ app.MapGet("/culture/set", (string? culture, string? returnUrl, HttpContext cont
         (returnUrl.Length == 1 || returnUrl[1] is not ('/' or '\\')) ? returnUrl : "/";
     return Results.LocalRedirect(destination);
 }).AllowAnonymous();
-app.UseMiddleware<AgentTransportGuard>();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.Use(async (context, next) =>
@@ -606,12 +593,9 @@ app.MapAccountEndpoints();
 app.MapPublicationEndpoints();
 app.MapAgentEndpoints();
 app.MapAgentPackageUiEndpoints();
-app.MapInventorySettingsEndpoints();
-app.MapBaselineSettingsEndpoints();
 app.MapIntelligenceEndpoints();
 app.MapEventTimelineEndpoints();
 app.MapIntelligenceOfflineUiEndpoints();
-app.MapIntegrityScopeEndpoints();
 app.MapServiceDiscoveryEndpoints();
 app.MapLineSettingsEndpoints();
 app.MapPost("/internal/v1/agent-package-usage", async (Vigiloom.Contracts.Agent.AgentPackageUsageRequest request,
