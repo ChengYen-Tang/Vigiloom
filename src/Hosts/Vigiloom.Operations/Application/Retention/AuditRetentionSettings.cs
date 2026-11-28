@@ -16,8 +16,7 @@ public sealed class AuditRetentionSettings(
     IOperationAuditWriter<OperationAudit> audit,
     IDataProtectionProvider protection,
     IEnumerable<IAuditRetentionSource> sources,
-    IEnumerable<IBackgroundHistorySource>? backgroundSources = null,
-    ILegacyOperationsRetentionSource? legacyPlatform = null)
+    IEnumerable<IBackgroundHistorySource>? backgroundSources = null)
 {
     private readonly IDataProtector protector = protection.CreateProtector("Vigiloom.AuditRetention.Preview.v1");
 
@@ -53,14 +52,6 @@ public sealed class AuditRetentionSettings(
         var (episodes, notifications) = await AlertRetention.CountAsync(db, now.AddDays(-input.Days), token);
         var jobs = await BackgroundHistoryRetention.CountAsync(db, now.AddDays(-input.Days), token);
         var currentDatabase = await BackgroundHistoryRetention.DatabaseAsync(db, token);
-        if (legacyPlatform is not null)
-        {
-            var legacy = await legacyPlatform.CountOperationsAsync(now.AddDays(-input.Days), currentDatabase, token);
-            count = checked(count + legacy.AuditRecords);
-            episodes = checked(episodes + legacy.AlertEpisodes);
-            notifications = checked(notifications + legacy.Notifications);
-            jobs = checked(jobs + legacy.BackgroundJobs);
-        }
         var coveredDatabases = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { currentDatabase };
         foreach (var source in backgroundSources ?? [])
         {

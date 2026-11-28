@@ -15,7 +15,6 @@ using Vigiloom.Contracts.Operations;
 using Vigiloom.BuildingBlocks.Operations;
 using Vigiloom.BuildingBlocks.Retention;
 using Vigiloom.Infrastructure.Security;
-using Vigiloom.Infrastructure.Operations;
 using Vigiloom.Infrastructure.Authentication;
 using Vigiloom.Contracts.Agent.Inventory;
 using Vigiloom.Contracts.Agent.Baseline;
@@ -26,7 +25,6 @@ using MudBlazor.Services;
 using Vigiloom.Contracts.Workspace;
 using Vigiloom.Infrastructure.Scheduling;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
-using Vigiloom.Infrastructure.Scheduling.Retention;
 using Vigiloom.Web.Scheduling;
 using Vigiloom.Web.Diagnostics;
 using Vigiloom.Web.Groups;
@@ -67,15 +65,6 @@ builder.Services.AddHttpClient<Vigiloom.Web.LogQuota.TraceQuotaAccess>((services
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<IOperationAuditWriter<OperationAudit>, OperationAuditWriter>();
 
-builder.Services.AddScoped<IAuditRetentionSource, DeviceAuditRetention>();
-builder.Services.AddScoped<IAuditRetentionSource, DashboardAuditRetention>();
-builder.Services.AddScoped<DashboardAuditRetention>();
-builder.Services.AddScoped<AgentAuditRetention>();
-builder.Services.AddScoped<SecurityAuditRetention>();
-builder.Services.AddScoped<Vigiloom.Modules.AlertingOperations.Application.Retention.LegacyOperationsRetention>();
-builder.Services.AddScoped<Vigiloom.Web.Diagnostics.LegacyPlatformAuditRetention>();
-builder.Services.AddScoped<IAuditRetentionSource, AgentAuditRetention>();
-builder.Services.AddScoped<IAuditRetentionSource, SecurityAuditRetention>();
 builder.Services.AddScoped<IHostLogRetention, HostLogRetention>();
 builder.Services.AddScoped<ISecurityDetectionRetention, SecurityDetectionRetention>();
 builder.Services.AddHttpClient<Vigiloom.Web.Operations.AuditRetentionAccess>((services, client) =>
@@ -90,6 +79,7 @@ builder.Services.AddHttpClient<Vigiloom.Web.Diagnostics.RemoteDeviceAuditFeed>((
 builder.Services.AddHttpClient<RemoteHostAuditFeed>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
+builder.Services.AddScoped<Vigiloom.Web.Diagnostics.DashboardAuditRetention>();
 builder.Services.AddScoped<AuditFeedReader>();
 builder.Services.AddScoped<Vigiloom.Web.Diagnostics.AgentIdentityAuditFeed>();
 builder.Services.AddScoped<IdentityAuditReader>();
@@ -591,12 +581,10 @@ app.MapTelemetryRetentionEndpoints();
 app.MapPost("/internal/v1/legacy-host-logs/cleanup", async (Vigiloom.Contracts.Operations.ApplicationLogCleanupRequest input,
     Vigiloom.Web.ServiceDetails.LegacyHostLogCleanup cleanup, CancellationToken token) =>
     input.RetentionDays is < 1 or > 3650 ? Results.BadRequest() : Results.Ok(await cleanup.RunAsync(input.RetentionDays, token)));
-app.MapPost("/internal/v1/legacy-platform-audit/retention/count", async (AuditRetentionRequest request, Vigiloom.Web.Diagnostics.LegacyPlatformAuditRetention retention, CancellationToken token) =>
-    request.Cutoff.Offset != TimeSpan.Zero ? Results.BadRequest() : Results.Ok(await retention.CountAsync(request, token)));
-app.MapPost("/internal/v1/legacy-platform-audit/retention/operations-count", async (AuditRetentionRequest request, Vigiloom.Web.Diagnostics.LegacyPlatformAuditRetention retention, CancellationToken token) =>
-    request.Cutoff.Offset != TimeSpan.Zero ? Results.BadRequest() : Results.Ok(await retention.CountOperationsAsync(request, token)));
-app.MapPost("/internal/v1/legacy-platform-audit/retention/delete", async (AuditRetentionRequest request, Vigiloom.Web.Diagnostics.LegacyPlatformAuditRetention retention, CancellationToken token) =>
-    request.Cutoff.Offset != TimeSpan.Zero || request.BatchSize is < 1 or > 500 ? Results.BadRequest() : Results.Ok(await retention.DeleteAsync(request, token)));
+app.MapPost("/internal/v1/dashboard-audit/retention/count", async (AuditRetentionRequest request, Vigiloom.Web.Diagnostics.DashboardAuditRetention retention, CancellationToken token) =>
+    request.Cutoff.Offset != TimeSpan.Zero ? Results.BadRequest() : Results.Ok(await retention.CountAsync(request.Cutoff, token)));
+app.MapPost("/internal/v1/dashboard-audit/retention/delete", async (AuditRetentionRequest request, Vigiloom.Web.Diagnostics.DashboardAuditRetention retention, CancellationToken token) =>
+    request.Cutoff.Offset != TimeSpan.Zero || request.BatchSize is < 1 or > 500 ? Results.BadRequest() : Results.Ok(await retention.DeleteAsync(request.Cutoff, request.BatchSize, token)));
 app.MapServiceDetailsEndpoints();
 app.MapServiceInstanceEndpoints();
 app.MapHealthTargetEndpoints();
