@@ -114,6 +114,7 @@ services:
     working_dir: /app/migrator
     environment:
       VIGILOOM_MIGRATION_SQL_CONNECTION: ${VIGILOOM_MIGRATION_SQL_CONNECTION:?Set platform migration connection}
+      VIGILOOM_SCHEDULING_SQL_CONNECTION: ${VIGILOOM_MIGRATION_SQL_CONNECTION:?Set scheduling migration connection}
       VIGILOOM_IDENTITY_SQL_CONNECTION: ${VIGILOOM_IDENTITY_MIGRATION_SQL_CONNECTION:?Set Identity migration connection}
       VIGILOOM_RESOURCES_SQL_CONNECTION: ${VIGILOOM_RESOURCES_MIGRATION_SQL_CONNECTION:?Set Resources migration connection}
       VIGILOOM_NETWORK_SQL_CONNECTION: ${VIGILOOM_NETWORK_MIGRATION_SQL_CONNECTION:?Set Network migration connection}

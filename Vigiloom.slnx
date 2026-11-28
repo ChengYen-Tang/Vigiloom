@@ -44,6 +44,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/Vigiloom.Gateway.Tests/Vigiloom.Gateway.Tests.csproj" />
     <Project Path="tests/Vigiloom.HostMonitoring.Tests/Vigiloom.HostMonitoring.Tests.csproj" />
+    <Project Path="tests/Vigiloom.Migrator.Tests/Vigiloom.Migrator.Tests.csproj" />
     <Project Path="tests/Vigiloom.Security.Tests/Vigiloom.Security.Tests.csproj" />
     <Project Path="tests/Vigiloom.Agent.Core.Tests/Vigiloom.Agent.Core.Tests.csproj" />
     <Project Path="tests/Vigiloom.Agent.Platforms.Linux.Tests/Vigiloom.Agent.Platforms.Linux.Tests.csproj" />

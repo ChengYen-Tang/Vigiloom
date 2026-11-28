@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><AllowUnsafeBlocks>true</AllowUnsafeBlocks></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Infrastructure/Vigiloom.Infrastructure/Vigiloom.Infrastructure.csproj" />
+    <ProjectReference Include="../Vigiloom.Identity/Vigiloom.Identity.csproj" />
+    <ProjectReference Include="../Vigiloom.Resources/Vigiloom.Resources.csproj" />
+    <ProjectReference Include="../Vigiloom.Network/Vigiloom.Network.csproj" />
+    <ProjectReference Include="../Vigiloom.HostMonitoring/Vigiloom.HostMonitoring.csproj" />
+    <ProjectReference Include="../Vigiloom.Observability/Vigiloom.Observability.csproj" />
+    <ProjectReference Include="../Vigiloom.Operations/Vigiloom.Operations.csproj" />
+    <ProjectReference Include="../Vigiloom.Security/Vigiloom.Security.csproj" />
+  </ItemGroup>
+</Project>
