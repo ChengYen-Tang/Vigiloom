@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.WebUtilities;
-using Microsoft.Extensions.Configuration;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Web.ServiceDetails;
 
@@ -17,9 +16,7 @@ public sealed class RemoteServiceHealthTests(TestContext context)
         var start = DateTimeOffset.UtcNow.AddHours(-1);
         var end = DateTimeOffset.UtcNow;
         using var client = new HttpClient(new Handler(id, start, end)) { BaseAddress = new Uri("http://observability/") };
-        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        { ["Services:Observability:Url"] = "http://observability" }).Build();
-        var query = new ServiceQueries(client, config, null!, null!, null!, null!, null!, null!);
+        var query = new ServiceQueries(client);
         Assert.AreEqual(id, (await query.DetailAsync(id, context.CancellationToken))!.Id);
         Assert.IsEmpty((await query.InstancesAsync(id, 2, context.CancellationToken))!.Items);
         Assert.AreEqual(ServiceHealthState.Healthy, (await query.StatusAsync(id, context.CancellationToken))!.State);

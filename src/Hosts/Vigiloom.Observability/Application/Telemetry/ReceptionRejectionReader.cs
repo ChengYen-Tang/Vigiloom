@@ -1,10 +1,8 @@
+using Vigiloom.Contracts.Services;
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Observability.Persistence;
 
 namespace Vigiloom.Observability.Application.Telemetry;
-
-public sealed record ReceptionRejectionCount(byte Kind, long Count, DateTimeOffset? FirstRecordedAt, DateTimeOffset? LastRecordedAt,
-    byte? ExampleIngress, Guid? ExampleSourceId, string? ExampleSourceName);
 
 /// <summary>Reads the bounded, best-effort receiver diagnostics; these counts are not a complete event history.</summary>
 public sealed class ReceptionRejectionReader(IDbContextFactory<ServiceObservabilityDbContext> contexts)

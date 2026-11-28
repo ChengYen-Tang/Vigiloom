@@ -9,9 +9,6 @@ using Vigiloom.Observability.Persistence;
 
 namespace Vigiloom.Observability.Application;
 
-public enum CollectorChangeStatus { Updated, NotFound, Conflict, SourceUnavailable, LimitReached }
-public sealed record CollectorChangeResult(CollectorChangeStatus Status, Guid? CollectorId = null);
-
 /// <summary>Administrator-managed Collector identity and source mappings; mutations and audit commit together.</summary>
 public sealed class CollectorAdministration(IDbContextFactory<ServiceObservabilityDbContext> contexts, IOperationAuditWriter<OperationAudit> audit)
 {

@@ -1,3 +1,4 @@
+using Vigiloom.Contracts.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using System.Data.Common;

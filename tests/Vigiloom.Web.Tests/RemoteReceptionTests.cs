@@ -1,8 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
-using Microsoft.Extensions.Configuration;
 using Vigiloom.Contracts.Services;
-using Vigiloom.Modules.ServiceObservability.Application.Telemetry;
 using Vigiloom.Web.Services;
 
 namespace Vigiloom.Web.Tests;
@@ -16,9 +14,7 @@ public sealed class RemoteReceptionTests(TestContext context)
         var id = Guid.CreateVersion7();
         var now = DateTimeOffset.UtcNow;
         using var http = new HttpClient(new Handler(id, now)) { BaseAddress = new Uri("http://observability/") };
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        { ["Services:Observability:Url"] = "http://observability" }).Build();
-        var client = new ReceptionManagement(http, configuration, null!, null!);
+        var client = new ReceptionManagement(http);
         var sources = await client.ListAsync(2, context.CancellationToken);
         Assert.AreEqual(id, sources.Single().SourceId);
         Assert.AreEqual(now, sources[0].LastLogAt);

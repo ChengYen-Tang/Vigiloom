@@ -9,8 +9,6 @@ using Vigiloom.Observability.Application.Health;
 
 namespace Vigiloom.Observability.Application;
 
-public enum InstanceChangeStatus { Updated, NotFound, Conflict, Busy }
-
 public sealed class ServiceInstanceAdministration(IDbContextFactory<ServiceObservabilityDbContext> contexts,
     IOperationAuditWriter<OperationAudit> audit, IEnumerable<IHealthTransitionSink>? transitions = null)
 {

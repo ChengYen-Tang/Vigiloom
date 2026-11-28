@@ -1,3 +1,4 @@
+using Vigiloom.Contracts.Services;
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Observability.Domain;
@@ -92,6 +93,5 @@ public sealed class SourceCredentials(IDbContextFactory<ServiceObservabilityDbCo
     }
 }
 
-public sealed record SourceCredentialIssue(Guid SourceId, string Secret);
 /// <summary>A source identity and its authenticated database version; the version is not a credential.</summary>
 public sealed record AuthenticatedSource(Guid SourceId, byte[] Version);

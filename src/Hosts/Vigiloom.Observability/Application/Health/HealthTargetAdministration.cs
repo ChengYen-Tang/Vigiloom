@@ -8,9 +8,6 @@ using Vigiloom.Observability.Persistence;
 
 namespace Vigiloom.Observability.Application.Health;
 
-public enum HealthTargetStatus { Saved, NotFound, Conflict, Unavailable, Invalid, LimitReached }
-public sealed record HealthTargetResult(HealthTargetStatus Status, HealthTargetSnapshot? Target = null);
-
 /// <summary>Controls health target configuration and writes the corresponding audit in the same transaction.</summary>
 public sealed class HealthTargetAdministration(IDbContextFactory<ServiceObservabilityDbContext> contexts,
     TimeProvider clock, IOperationAuditWriter<OperationAudit> audit, IEnumerable<IHealthTransitionSink>? transitions = null)

@@ -1,3 +1,4 @@
+using Vigiloom.Contracts.Services;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -8,13 +9,6 @@ using OpenTelemetry.Proto.Metrics.V1;
 using Vigiloom.Observability.Persistence;
 
 namespace Vigiloom.Observability.Application.Telemetry;
-
-public sealed record CollectorCounter(string Metric, string Series, string Value, ulong StartedAtUnixNano,
-    DateTimeOffset MeasuredAt, DateTimeOffset ReceivedAt);
-public sealed record CollectorFailureActivity(string Metric, FailureObservation Observation, ulong? From, ulong? Through);
-public sealed record CollectorCounterPage(string Exporter, string Instance, DateTimeOffset Through,
-    DateTimeOffset? MonitoringSourceRevokedAt, DateTimeOffset? TargetSourceRevokedAt, DateTimeOffset? ServiceStoppedAt, DateTimeOffset? InstanceRetiredAt,
-    IReadOnlyList<CollectorCounter> Counters, IReadOnlyList<CollectorFailureActivity> Failures, bool Incomplete);
 
 /// <summary>Bounded, factual counter observations for an administrator-mapped exporter and one instance.</summary>
 public sealed class CollectorCounters(IDbContextFactory<ServiceObservabilityDbContext> contexts)

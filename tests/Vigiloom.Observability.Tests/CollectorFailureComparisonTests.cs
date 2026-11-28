@@ -1,3 +1,4 @@
+using Vigiloom.Contracts.Services;
 using Vigiloom.Observability.Application.Telemetry;
 
 namespace Vigiloom.Observability.Tests;

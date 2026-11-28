@@ -1,6 +1,6 @@
+using Vigiloom.Contracts.Services;
 namespace Vigiloom.Observability.Application.Telemetry;
 
-public enum FailureObservation { Unknown, Stale, Increased, Unchanged }
 internal readonly record struct FailureSample(ulong MeasuredAt, ulong StartedAt, DateTimeOffset ReceivedAt,
     bool Supported, bool Missing, long? Integer, double? Floating);
 internal readonly record struct FailureComparison(FailureObservation Observation, ulong? From, ulong? Through);

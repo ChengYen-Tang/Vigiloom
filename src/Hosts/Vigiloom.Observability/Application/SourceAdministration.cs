@@ -86,6 +86,3 @@ public sealed class SourceAdministration(IDbContextFactory<ServiceObservabilityD
         foreach (var serviceId in serviceIds) await HealthInvalidation.ServiceAsync(db, serviceId, now, token, transitions);
     }
 }
-
-public enum SourceRotationStatus { Rotated, NotFound, Revoked, Conflict }
-public sealed record SourceRotationResult(SourceRotationStatus Status, string? Credential = null);
