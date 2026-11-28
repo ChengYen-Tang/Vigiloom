@@ -14,6 +14,7 @@ internal static class HostAgentStatusEndpoints
     public static void MapHostAgentStatusEndpoints(this WebApplication app)
     {
         app.MapGet("/internal/v1/devices/{id:guid}/agent-status", ReadAsync);
+        app.MapGet("/internal/v1/devices/{id:guid}/inventory-settings-status", ReadInventorySettingsAsync);
         app.MapGet("/internal/v1/devices/{id:guid}/agent-settings-status", ReadSettingsAsync);
         app.MapGet("/internal/v1/devices/{id:guid}/agent-queue-capacity-status", ReadCapacityAsync);
         app.MapGet("/internal/v1/devices/{id:guid}/agent-security-observation", async (Guid id, IHttpClientFactory clients, HostAgentMonitoring monitoring, CancellationToken token) =>

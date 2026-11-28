@@ -1,3 +1,4 @@
+using Vigiloom.Web.HostMonitoring;
 using Vigiloom.Web.AgentPackages;
 using Vigiloom.Web.AgentVersions;
 using Hangfire.SqlServer;
@@ -251,41 +252,26 @@ builder.Services.AddScoped<Vigiloom.Web.Services.IApplicationManagement>(service
 builder.Services.AddHttpClient<Vigiloom.Web.Services.SourceManagement>((services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Observability:Url"] ?? "http://localhost").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<AgentMonitoring>();
 builder.Services.AddHttpClient<Vigiloom.Web.HostMonitoring.RemoteAgentStatus>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<Vigiloom.Contracts.Devices.IAgentStatusReader>(services =>
-    string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]) ? services.GetRequiredService<AgentMonitoring>() : services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteAgentStatus>());
+builder.Services.AddScoped<Vigiloom.Contracts.Devices.IAgentStatusReader>(services => services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteAgentStatus>());
 builder.Services.AddScoped<Vigiloom.Contracts.Devices.IAgentOverviewReader>(services => services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteAgentStatus>());
-builder.Services.AddScoped<HostMetricHistory>();
 builder.Services.AddHttpClient<Vigiloom.Web.HostMonitoring.RemoteHostMetrics>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<Vigiloom.Contracts.Agent.IHostMetricHistory>(services =>
-    string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]) ? services.GetRequiredService<HostMetricHistory>() : services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteHostMetrics>());
-builder.Services.AddScoped<HostMetricRetentionSettings>();
-builder.Services.AddScoped<Vigiloom.Contracts.Agent.IHostMetricRetentionSettings>(services =>
-    string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]) ? services.GetRequiredService<HostMetricRetentionSettings>() : services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteHostMetrics>());
-builder.Services.AddScoped<HostMetricThresholds>();
+builder.Services.AddScoped<IHostMetricHistory>(services => services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteHostMetrics>());
+builder.Services.AddScoped<Vigiloom.Contracts.Agent.IHostMetricRetentionSettings>(services => services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteHostMetrics>());
 builder.Services.AddHttpClient<Vigiloom.Web.HostMonitoring.RemoteHostThresholds>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<Vigiloom.Contracts.Agent.IHostMetricThresholds>(services =>
-    string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]) ? services.GetRequiredService<HostMetricThresholds>() : services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteHostThresholds>());
-builder.Services.AddScoped<AgentConfiguration>();
+builder.Services.AddScoped<Vigiloom.Contracts.Agent.IHostMetricThresholds>(services => services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteHostThresholds>());
 builder.Services.AddHttpClient<Vigiloom.Web.HostMonitoring.RemoteAgentSettings>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<Vigiloom.Contracts.Agent.IAgentSettings>(services =>
-    string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]) ? services.GetRequiredService<AgentConfiguration>() : services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteAgentSettings>());
-builder.Services.AddScoped<AgentQueueCapacityConfiguration>();
-builder.Services.AddScoped<Vigiloom.Contracts.Agent.IAgentQueueCapacitySettings>(services =>
-    string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]) ? services.GetRequiredService<AgentQueueCapacityConfiguration>() : services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteAgentSettings>());
-builder.Services.AddScoped<AgentMetricConfiguration>();
-builder.Services.AddScoped<Vigiloom.Contracts.Agent.IAgentMetricSettings>(services =>
-    string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]) ? services.GetRequiredService<AgentMetricConfiguration>() : services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteAgentSettings>());
-builder.Services.AddScoped<HostLogConfiguration>();
+builder.Services.AddScoped<Vigiloom.Contracts.Agent.IAgentSettings>(services => services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteAgentSettings>());
+builder.Services.AddScoped<Vigiloom.Contracts.Agent.IAgentQueueCapacitySettings>(services => services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteAgentSettings>());
+builder.Services.AddScoped<Vigiloom.Contracts.Agent.IAgentMetricSettings>(services => services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteAgentSettings>());
 builder.Services.AddHttpClient<Vigiloom.Web.HostMonitoring.RemoteHostLogSettings>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
@@ -314,9 +300,7 @@ builder.Services.AddScoped<IAgentPackageLibrary>(services => services.GetRequire
 builder.Services.AddHttpClient<Vigiloom.Web.AgentPackages.RemoteAgentReleases>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Resources:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<HostLogMonitoring>();
-builder.Services.AddScoped<IHostLogMonitoring>(services =>
-    string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]) ? services.GetRequiredService<HostLogMonitoring>() : services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteAgentStatus>());
+builder.Services.AddScoped<IHostLogMonitoring>(services => services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteAgentStatus>());
 builder.Services.AddHttpClient<Vigiloom.Web.LogQuota.LogQuotaReader>((services, client) =>
 {
     var address = services.GetRequiredService<IConfiguration>()["Services:Operations:Url"];
@@ -336,12 +320,8 @@ builder.Services.AddHttpClient<Vigiloom.Web.HostMonitoring.RemoteInboxSettings>(
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<IAgentInboxSettings>(services => services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteInboxSettings>());
 builder.Services.AddScoped<IAgentReplayPolicy>(services => services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteInboxSettings>());
-builder.Services.AddScoped<AgentQueueCapacityMonitoring>();
-builder.Services.AddScoped<Vigiloom.Contracts.Agent.IAgentQueueCapacityStatusReader>(services =>
-    string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]) ? services.GetRequiredService<AgentQueueCapacityMonitoring>() : services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteAgentStatus>());
-builder.Services.AddScoped<AgentSettingsMonitoring>();
-builder.Services.AddScoped<Vigiloom.Contracts.Agent.IAgentSettingsStatusReader>(services =>
-    string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]) ? services.GetRequiredService<AgentSettingsMonitoring>() : services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteAgentStatus>());
+builder.Services.AddScoped<Vigiloom.Contracts.Agent.IAgentQueueCapacityStatusReader>(services => services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteAgentStatus>());
+builder.Services.AddScoped<Vigiloom.Contracts.Agent.IAgentSettingsStatusReader>(services => services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteAgentStatus>());
 builder.Services.AddScoped<AgentBatchReceiver>();
 builder.Services.AddScoped<IInventoryStageWriter, InventoryStageWriter>();
 builder.Services.AddScoped<IInventoryStatusReader, InventoryStatusReader>();
@@ -375,20 +355,15 @@ builder.Services.AddScoped<Vigiloom.Modules.SecurityAnalysis.Application.Intelli
 builder.Services.AddScoped<Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.KevOfflineImport>();
 builder.Services.AddScoped<AgentInventorySettings>();
 builder.Services.AddScoped<Vigiloom.Web.HostMonitoring.RemoteSecuritySettings>();
-builder.Services.AddScoped<AgentInventorySettingsMonitoring>(services => new(
-    services.GetRequiredService<IDbContextFactory<AgentManagementDbContext>>(), services.GetRequiredService<IDeviceAgentSource>(),
-    string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:Security:Url"]) ? services.GetRequiredService<IInventorySettingsReader>() : services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteSecuritySettings>(), services.GetRequiredService<TimeProvider>(),
-    string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]) ? null : services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteAgentStatus>(),
-    string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:Security:Url"]) ? null : services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteSecuritySettings>().InventoryAsync));
+builder.Services.AddHttpClient<Vigiloom.Web.HostMonitoring.RemoteInventoryStatus>((services, client) =>
+    client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]!.TrimEnd('/') + "/"))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<AgentInventoryStatus>();
 builder.Services.AddHttpClient<Vigiloom.Web.AgentVersions.RemoteAgentOwnership>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Resources:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<IDeviceInventoryAgent>(services => services.GetRequiredService<Vigiloom.Web.AgentVersions.RemoteAgentOwnership>());
 builder.Services.AddScoped<IAgentOwnerResolver>(services => services.GetRequiredService<Vigiloom.Web.AgentVersions.RemoteAgentOwnership>());
-builder.Services.AddScoped<IAgentBaselineSyncReader>(services => new AgentBaselineSyncReader(
-    services.GetRequiredService<IDbContextFactory<AgentManagementDbContext>>(), services.GetRequiredService<IDeviceAgentSource>(),
-    string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]) ? null : services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteAgentStatus>()));
 builder.Services.AddScoped<IBaselineExceptionReader, Vigiloom.Modules.AlertingOperations.Application.BaselineExceptionReader>();
 builder.Services.AddScoped<Vigiloom.Modules.SecurityAnalysis.Application.Baseline.BaselineExceptions>();
 builder.Services.AddScoped<Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.Baselines.CustomBaselineStage>();
@@ -409,11 +384,6 @@ builder.Services.AddScoped<Vigiloom.Modules.SecurityAnalysis.Application.Detecti
 builder.Services.AddScoped<Vigiloom.Web.HostMonitoring.SigmaEvidenceAccess>();
 builder.Services.AddScoped<IntegrityQuery>();
 builder.Services.AddScoped<IntegrityChangeQuery>();
-builder.Services.AddScoped<AgentIntegritySettingsMonitoring>(services => new(
-    services.GetRequiredService<IDbContextFactory<AgentManagementDbContext>>(), services.GetRequiredService<IDeviceAgentSource>(),
-    string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:Security:Url"]) ? services.GetRequiredService<Vigiloom.Contracts.Agent.Integrity.IIntegritySettingsReader>() : services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteSecuritySettings>(), services.GetRequiredService<TimeProvider>(),
-    string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]) ? null : services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteAgentStatus>(),
-    string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:Security:Url"]) ? null : services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteSecuritySettings>().IntegrityAsync));
 builder.Services.AddScoped<InventoryChangeQuery>();
 builder.Services.AddHttpClient<Vigiloom.Web.HostMonitoring.RemoteAgentReceiver>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]!.TrimEnd('/') + "/"))
