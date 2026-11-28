@@ -6,7 +6,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Web.Diagnostics;
 using Vigiloom.Web.Operations;
-using Vigiloom.Modules.AlertingOperations.Application;
 
 namespace Vigiloom.Web.Tests;
 
@@ -32,7 +31,7 @@ public sealed class RemoteHostAuditTests(TestContext context)
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         { ["Services:Resources:Url"] = "http://resources", ["Services:Operations:Url"] = "http://operations" }).Build();
         using var services = new ServiceCollection().AddSingleton(new RemoteAuditQuery(client))
-            .AddSingleton(provider => new AuditQueryReader(new OperationAuditQueryService(null!), config, provider)).AddSingleton<AgentIdentityAuditFeed>().BuildServiceProvider();
+            .AddSingleton(provider => new AuditQueryReader(provider.GetRequiredService<RemoteAuditQuery>())).AddSingleton<AgentIdentityAuditFeed>().BuildServiceProvider();
         var reader = new AuditFeedReader(null!, null!, null!, null!, null!, config, services, null!);
         var page = await reader.QueryAsync(new ClaimsPrincipal(), AuditFeedSource.AgentIdentity, query, context.CancellationToken);
         Assert.HasCount(2, page.Items);

@@ -6,7 +6,6 @@
 @using Microsoft.EntityFrameworkCore
 @using Vigiloom.Contracts.Operations
 @using Vigiloom.Contracts.Agent
-@using Vigiloom.Modules.AlertingOperations.Application
 @using Vigiloom.Web.Diagnostics
 @inject Vigiloom.Web.Operations.AuditQueryReader Audit
 @inject AuditFeedReader Feeds
@@ -334,7 +333,7 @@
         { pageError = L["頁碼無效，請重新查詢。"].Value; return; }
         var query = new OperationAuditQuery(new DateTimeOffset(from.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)),
             new DateTimeOffset(to.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)), page);
-        if (!OperationAuditQueryService.Valid(query)) { dateError = L["請選擇有效的日期範圍。"].Value; return; }
+        if (!OperationAuditQueryValidation.Valid(query)) { dateError = L["請選擇有效的日期範圍。"].Value; return; }
         try
         {
             Guid[] ids;

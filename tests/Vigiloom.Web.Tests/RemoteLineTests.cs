@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Vigiloom.Contracts.Operations;
-using Vigiloom.Modules.AlertingOperations.Application.Line;
 using Vigiloom.Web.Operations;
 
 namespace Vigiloom.Web.Tests;

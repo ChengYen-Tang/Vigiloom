@@ -17,8 +17,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
         RespectRequiredConstructorParameters = true
     };
 
-    public static bool Valid(OperationAuditQuery query) => query.From.Offset == TimeSpan.Zero && query.To.Offset == TimeSpan.Zero &&
-        query.To > query.From && query.To - query.From <= TimeSpan.FromDays(31) && query.Page is >= 1 and <= 1000;
+    public static bool Valid(OperationAuditQuery query) => OperationAuditQueryValidation.Valid(query);
 
     public async Task<OperationAuditPage> QueryAsync(OperationAuditQuery query, CancellationToken cancellationToken)
         => await QueryAsync(query, 0, cancellationToken);

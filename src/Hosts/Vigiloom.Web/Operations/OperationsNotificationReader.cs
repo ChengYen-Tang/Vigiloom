@@ -2,24 +2,22 @@ using System.Globalization;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.WebUtilities;
 using Vigiloom.Contracts.Notifications;
-using Vigiloom.Modules.AlertingOperations.Application;
 
 namespace Vigiloom.Web.Operations;
 
-internal sealed class OperationsNotificationReader(NotificationReader local, IConfiguration configuration, IServiceProvider services) : INotificationReader
+internal sealed class OperationsNotificationReader(RemoteNotificationReader remote) : INotificationReader
 {
     public Task<NotificationPage> GetRecentAsync(NotificationQuery query, CancellationToken token) =>
-        ReadAsync("notifications", query, local.GetRecentAsync, token);
+        ReadAsync<NotificationPage>("notifications", query, token);
 
     public Task<AlertEpisodePage> GetEpisodesAsync(NotificationQuery query, CancellationToken token) =>
-        ReadAsync("alerts", query, local.GetEpisodesAsync, token);
+        ReadAsync<AlertEpisodePage>("alerts", query, token);
 
-    private Task<T> ReadAsync<T>(string category, NotificationQuery query, Func<NotificationQuery, CancellationToken, Task<T>> fallback, CancellationToken token) where T : notnull
+    private Task<T> ReadAsync<T>(string category, NotificationQuery query, CancellationToken token) where T : notnull
     {
         if (query.Page is < 1 or > 1000 || query.Source is { Length: > 64 } || query.Start > query.End)
             throw new ArgumentOutOfRangeException(nameof(query));
-        return string.IsNullOrWhiteSpace(configuration["Services:Operations:Url"])
-            ? fallback(query, token) : services.GetRequiredService<RemoteNotificationReader>().ReadAsync<T>(category, query, token);
+        return remote.ReadAsync<T>(category, query, token);
     }
 }
 

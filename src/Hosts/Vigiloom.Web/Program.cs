@@ -106,8 +106,6 @@ builder.Services.AddScoped<IAuditRetentionSource, AgentAuditRetention>();
 builder.Services.AddScoped<IAuditRetentionSource, SecurityAuditRetention>();
 builder.Services.AddScoped<IHostLogRetention, HostLogRetention>();
 builder.Services.AddScoped<ISecurityDetectionRetention, SecurityDetectionRetention>();
-builder.Services.AddScoped<OperationAuditQueryService>();
-builder.Services.AddScoped<Vigiloom.Modules.AlertingOperations.Application.Retention.AuditRetentionSettings>();
 builder.Services.AddHttpClient<Vigiloom.Web.Operations.AuditRetentionAccess>((services, client) =>
 {
     var address = services.GetRequiredService<IConfiguration>()["Services:Operations:Url"];
@@ -420,7 +418,6 @@ builder.Services.AddScoped<Vigiloom.Contracts.Intelligence.IKevCatalog, Vigiloom
 builder.Services.AddScoped<Vigiloom.Contracts.Intelligence.IAdvisoryCatalog, Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.Advisories.AdvisoryCatalog>();
 builder.Services.AddScoped<Vigiloom.Contracts.Intelligence.ISigmaCatalog, Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.Sigma.SigmaCatalog>();
 builder.Services.AddHostDetection();
-builder.Services.AddScoped<Vigiloom.Modules.AlertingOperations.Application.NotificationReader>();
 builder.Services.AddScoped<Vigiloom.Contracts.Notifications.INotificationReader, Vigiloom.Web.Operations.OperationsNotificationReader>();
 builder.Services.AddHttpClient<Vigiloom.Web.Operations.RemoteNotificationReader>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Operations:Url"]!.TrimEnd('/') + "/"))
