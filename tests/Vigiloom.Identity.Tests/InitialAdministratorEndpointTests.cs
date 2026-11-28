@@ -6,8 +6,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Vigiloom.Contracts.Identity;
-using Vigiloom.Modules.IdentityAccess.Application;
-using Vigiloom.Modules.IdentityAccess.Persistence;
+using Vigiloom.Identity.Application;
+using Vigiloom.Identity.Persistence;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Identity.Tests;

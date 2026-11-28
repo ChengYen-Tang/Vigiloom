@@ -437,7 +437,7 @@ builder.Services.AddHttpClient<Vigiloom.Web.HostMonitoring.HostLogEvidenceReader
 builder.Services.AddHttpClient<Vigiloom.Web.HostMonitoring.RemoteHostLogs>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Operations:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<Vigiloom.Contracts.Agent.IHostLogHistory>(services =>
+builder.Services.AddScoped<Vigiloom.Web.HostMonitoring.IHostLogHistory>(services =>
     string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:Operations:Url"]) ? services.GetRequiredService<HostLogHistory>() : services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteHostLogs>());
 builder.Services.AddScoped<Vigiloom.Contracts.Agent.IHostLogReader, HostLogReader>();
 builder.Services.AddScoped<AgentReplayPolicyService>();

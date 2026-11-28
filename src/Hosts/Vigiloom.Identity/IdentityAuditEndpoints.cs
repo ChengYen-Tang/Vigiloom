@@ -1,8 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Identity;
 using Vigiloom.Contracts.Operations;
-using Vigiloom.Modules.IdentityAccess.Application;
-using Vigiloom.Modules.IdentityAccess.Persistence;
+using Vigiloom.Identity.Application;
+using Vigiloom.Identity.Persistence;
 
 namespace Vigiloom.Identity;
 

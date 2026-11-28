@@ -1,15 +1,14 @@
 using Vigiloom.Infrastructure.Telemetry;
 using Vigiloom.Infrastructure.Persistence;
-using Vigiloom.Modules.IdentityAccess.Application;
-using Vigiloom.Modules.IdentityAccess.Persistence;
+using Vigiloom.Identity.Application;
+using Vigiloom.Identity.Persistence;
 using Vigiloom.Identity;
 using Vigiloom.Contracts.Identity;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Infrastructure.Security;
-using Vigiloom.Infrastructure.Operations;
-using Vigiloom.Modules.IdentityAccess.Application.Retention;
+using Vigiloom.Identity.Application.Retention;
 using Microsoft.AspNetCore.Identity;
-using Vigiloom.Modules.IdentityAccess.Domain;
+using Vigiloom.Identity.Domain;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddVigiloomSelfTelemetry("Vigiloom.Identity");

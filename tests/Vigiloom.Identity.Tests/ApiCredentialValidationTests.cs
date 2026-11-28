@@ -7,8 +7,8 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Vigiloom.Modules.IdentityAccess.Domain;
-using Vigiloom.Modules.IdentityAccess.Persistence;
+using Vigiloom.Identity.Domain;
+using Vigiloom.Identity.Persistence;
 using Vigiloom.Testing.SqlServer;
 using Vigiloom.Contracts.Identity;
 

@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Vigiloom.Modules.IdentityAccess.Domain;
+using Vigiloom.Identity.Domain;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Identity.Tests;

@@ -2,9 +2,9 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 using Vigiloom.Contracts.Identity;
-using Vigiloom.Modules.IdentityAccess.Application;
-using Vigiloom.Modules.IdentityAccess.Domain;
-using Vigiloom.Modules.IdentityAccess.Persistence;
+using Vigiloom.Identity.Application;
+using Vigiloom.Identity.Domain;
+using Vigiloom.Identity.Persistence;
 
 namespace Vigiloom.Identity;
 
