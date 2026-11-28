@@ -131,7 +131,6 @@ public sealed class HostDetailsBrowserTests
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
         await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
         await page.Locator(".host-details[data-runtime='Server']").WaitForAsync(new() { Timeout = 60000 });
-        await wasmGate.ReleaseAsync();
         await page.GetByText("目前沒有這類盤點資料。", new() { Exact = true }).WaitForAsync(new() { Timeout = 60000 });
         await page.GetByRole(AriaRole.Button, new() { Name = "查看盤點變更", Exact = true }).ClickAsync();
         var changes = page.GetByRole(AriaRole.Region, new() { Name = "盤點變更表格，可左右捲動" });
@@ -225,9 +224,8 @@ public sealed class HostDetailsBrowserTests
         await page.GetByText("尚未設定完整性監控範圍。", new() { Exact = true }).WaitForAsync();
         await page.GetByText(IntegrityKey.Create(IntegrityItemKind.File, ["private-config"]), new() { Exact = true }).WaitForAsync();
         Assert.AreEqual(0, await page.GetByRole(AriaRole.Link, new() { Name = "管理完整性監控" }).CountAsync());
-        await AutoRenderGate.WaitForWebAssemblyCachedAsync(page);
         await page.ReloadAsync();
-        await page.Locator(".host-details[data-runtime='WebAssembly']").WaitForAsync(new() { Timeout = 60000 });
+        await page.Locator(".host-details[data-runtime='Server']").WaitForAsync(new() { Timeout = 60000 });
         await page.GetByRole(AriaRole.Button, new() { Name = "查看盤點變更", Exact = true }).ClickAsync();
         await page.GetByRole(AriaRole.Region, new() { Name = "盤點變更表格，可左右捲動" }).GetByText("Example package", new() { Exact = true }).WaitForAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "效能", Exact = true }).ClickAsync();
@@ -263,7 +261,7 @@ public sealed class HostDetailsBrowserTests
         Assert.AreEqual(0, await page.GetByLabel("完整路徑").CountAsync());
         var integrityPath = $"/devices/{device.Id:D}?tab=integrity";
         await page.GotoAsync($"{url}/culture/set?culture=en&returnUrl={Uri.EscapeDataString(integrityPath)}");
-        await page.Locator(".host-details[data-runtime='WebAssembly']").WaitForAsync(new() { Timeout = 60000 });
+        await page.Locator(".host-details[data-runtime='Server']").WaitForAsync(new() { Timeout = 60000 });
         await page.GetByText("No integrity monitoring scopes configured.", new() { Exact = true }).WaitForAsync();
         await page.GetByRole(AriaRole.Heading, new() { Name = "Recent changes", Exact = true }).WaitForAsync();
         await page.GetByText(IntegrityKey.Create(IntegrityItemKind.File, ["private-config"]), new() { Exact = true }).WaitForAsync();

@@ -14,6 +14,7 @@ using Vigiloom.Modules.AlertingOperations.Persistence;
 using AngleSharp.Html.Parser;
 using System.Net;
 using Vigiloom.Contracts.Agent;
+using Vigiloom.Contracts.Devices;
 using Vigiloom.Modules.AgentManagement.Application;
 
 namespace Vigiloom.Web.Tests.Fixtures;
@@ -34,6 +35,12 @@ internal static class PingTestSite
         await using var scope = services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<AgentIdentity>()
             .RecordHeartbeatAsync(client.DefaultRequestHeaders.Authorization?.Parameter, report, token);
+    }
+
+    internal static async Task<AgentConnectionStatus?> ReadAgentStatusAsync(IServiceProvider services, Guid deviceId, CancellationToken token)
+    {
+        await using var scope = services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IAgentStatusReader>().GetAsync(deviceId, token);
     }
 
     internal static async Task LoginAsync(HttpClient client, string name, CancellationToken token)

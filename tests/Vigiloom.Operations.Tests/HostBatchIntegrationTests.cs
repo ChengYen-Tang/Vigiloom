@@ -940,6 +940,11 @@ public sealed class HostBatchIntegrationTests(TestContext context)
             var logSourcesPath = $"/api/v1/agent-management/devices/{identity.DeviceId:D}/log-sources/";
             using (var anonymous = await proxyClient.GetAsync(logSourcesPath, token))
                 Assert.AreEqual(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+            using (var anonymous = await proxyClient.GetAsync($"/api/v1/devices/{identity.DeviceId:D}/agent-status", token))
+                Assert.AreEqual(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+            proxyClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "valid");
+            using (var agentCredential = await proxyClient.GetAsync($"/api/v1/devices/{identity.DeviceId:D}/agent-status", token))
+                Assert.AreEqual(HttpStatusCode.Unauthorized, agentCredential.StatusCode);
             using (var anonymous = await proxyClient.GetAsync($"/api/v1/devices/{identity.DeviceId:D}/agent-queue-capacity-status", token))
                 Assert.AreEqual(HttpStatusCode.Unauthorized, anonymous.StatusCode);
             using (var anonymous = await proxyClient.GetAsync($"/api/v1/devices/{identity.DeviceId:D}/host-metrics?from={from}&until={until}", token))
@@ -958,8 +963,14 @@ public sealed class HostBatchIntegrationTests(TestContext context)
             }
             using (var response = await proxyClient.GetAsync($"/api/v1/devices/{identity.DeviceId:D}/agent-settings", token))
                 Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
-            var status = await proxyClient.GetFromJsonAsync<AgentConnectionStatus>($"/api/v1/devices/{identity.DeviceId:D}/agent-status", token);
-            Assert.AreEqual(AgentConnectionState.Online, status!.State);
+            using (var agentStatus = await proxyClient.GetAsync($"/api/v1/devices/{identity.DeviceId:D}/agent-status", token))
+            {
+                Assert.AreEqual(HttpStatusCode.OK, agentStatus.StatusCode);
+                Assert.IsTrue(agentStatus.Headers.CacheControl?.NoStore);
+                Assert.AreEqual(AgentConnectionState.Online, (await agentStatus.Content.ReadFromJsonAsync<AgentConnectionStatus>(cancellationToken: token))!.State);
+            }
+            using (var missing = await proxyClient.GetAsync($"/api/v1/devices/{Guid.CreateVersion7():D}/agent-status", token))
+                Assert.AreEqual(HttpStatusCode.NotFound, missing.StatusCode);
             var settingsStatus = await proxyClient.GetFromJsonAsync<AgentSettingsStatus>($"/api/v1/devices/{identity.DeviceId:D}/agent-settings-status", token);
             Assert.AreEqual(AgentSettingsApplyState.WaitingForReport, settingsStatus!.State);
             var capacityStatus = await proxyClient.GetFromJsonAsync<AgentQueueCapacityStatus>($"/api/v1/devices/{identity.DeviceId:D}/agent-queue-capacity-status", token);

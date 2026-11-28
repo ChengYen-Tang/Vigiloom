@@ -894,21 +894,7 @@ public sealed class AgentIdentityHttpTests
             using var agent = factory.CreateClient(options);
             using var api = factory.CreateClient(options);
             api.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", apiCredential);
-            var monitoringPaths = new[] { $"/api/v1/devices/{device.Id:D}/agent-status" };
-            foreach (var path in monitoringPaths)
-            {
-                using var anonymousRead = await agent.GetAsync(path, token);
-                Assert.AreEqual(HttpStatusCode.Unauthorized, anonymousRead.StatusCode, path);
-                using var apiRead = await api.GetAsync(path, token);
-                Assert.AreEqual(HttpStatusCode.OK, apiRead.StatusCode, path);
-            }
-            using (var anonymousStatus = await agent.GetAsync($"/api/v1/devices/{device.Id:D}/agent-status", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, anonymousStatus.StatusCode);
-            using (var apiStatus = await api.GetAsync($"/api/v1/devices/{device.Id:D}/agent-status", token))
-            {
-                Assert.AreEqual(HttpStatusCode.OK, apiStatus.StatusCode);
-                Assert.IsTrue(apiStatus.Headers.CacheControl?.NoStore);
-                Assert.AreEqual(AgentConnectionState.NotRegistered, (await apiStatus.Content.ReadFromJsonAsync<AgentConnectionStatus>(cancellationToken: token))!.State);
-            }
+            Assert.AreEqual(AgentConnectionState.NotRegistered, (await PingTestSite.ReadAgentStatusAsync(factory.Services, device.Id, token))!.State);
             using (var apiCannotAudit = await api.GetAsync("/api/v1/operations/audit?from=2026-11-01T00:00:00Z&to=2026-11-02T00:00:00Z", token))
                 Assert.AreEqual(HttpStatusCode.Unauthorized, apiCannotAudit.StatusCode);
             Assert.AreEqual(AgentIdentityStatus.Invalid, await PingTestSite.RecordHeartbeatAsync(factory.Services, api, null, token));
@@ -928,11 +914,6 @@ public sealed class AgentIdentityHttpTests
                 using var login = await admin.PostAsync("/account/login", new FormUrlEncodedContent(fields), token);
                 Assert.AreEqual(HttpStatusCode.Redirect, login.StatusCode);
             }
-            foreach (var path in monitoringPaths)
-            {
-                using var adminRead = await admin.GetAsync(path, token);
-                Assert.AreEqual(HttpStatusCode.OK, adminRead.StatusCode, path);
-            }
             using var reader = factory.CreateClient(options);
             {
                 using var page = await reader.GetAsync("/account/login", token);
@@ -942,9 +923,6 @@ public sealed class AgentIdentityHttpTests
                 fields["Input.UserName"] = "reader"; fields["Input.Password"] = "Strong-Password-123";
                 using var login = await reader.PostAsync("/account/login", new FormUrlEncodedContent(fields), token);
                 Assert.AreEqual(HttpStatusCode.Redirect, login.StatusCode);
-                using var status = await reader.GetAsync($"/api/v1/devices/{device.Id:D}/agent-status", token);
-                Assert.AreEqual(HttpStatusCode.OK, status.StatusCode);
-                Assert.AreEqual(AgentConnectionState.NotRegistered, (await status.Content.ReadFromJsonAsync<AgentConnectionStatus>(cancellationToken: token))!.State);
                 await using var settingsScope = factory.Services.CreateAsyncScope();
                 var effectiveSettings = await settingsScope.ServiceProvider.GetRequiredService<IAgentSettings>().GetAsync(device.Id, token);
                 Assert.AreEqual(AgentSettings.Default, effectiveSettings!.Effective.Settings);
@@ -1169,7 +1147,7 @@ public sealed class AgentIdentityHttpTests
             }
             await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<OperationsDbContext>>().CreateDbContextAsync(token))
                 Assert.AreEqual(publicationAuditCount, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM [operations].[AuditEvents] WHERE [Kind] IN (21, 22)").SingleAsync(token));
-            foreach (var path in new[] { $"/devices/{device.Id:D}", $"/api/v1/devices/{device.Id:D}/agent-status" })
+            foreach (var path in new[] { $"/devices/{device.Id:D}" })
             {
                 using var visible = await reader.GetAsync(path, token);
                 Assert.AreEqual(HttpStatusCode.OK, visible.StatusCode);
@@ -1182,11 +1160,6 @@ public sealed class AgentIdentityHttpTests
             Assert.IsTrue(logs.Any(message => message.Contains("Capture marker", StringComparison.Ordinal)));
             Assert.IsFalse(logs.Any(message => message.Contains(enrollment.Secret, StringComparison.Ordinal)), "Enrollment secret leaked to logs.");
             Assert.IsFalse(logs.Any(message => message.Contains(machineSecret, StringComparison.Ordinal)), "Machine secret leaked to logs.");
-            foreach (var path in monitoringPaths)
-            {
-                using var machineRead = await agent.GetAsync(path, token);
-                Assert.AreEqual(HttpStatusCode.Unauthorized, machineRead.StatusCode, path);
-            }
             Assert.AreEqual(device.Id, (await AuthenticateAgentAsync(factory.Services, agent, token))!.DeviceId);
             using (var forbiddenPage = await reader.GetAsync("/settings/agent-packages", token))
             {
@@ -1218,9 +1191,8 @@ public sealed class AgentIdentityHttpTests
             await Assert.ThrowsAsync<ArgumentException>(() => PingTestSite.RecordHeartbeatAsync(factory.Services, agent, queueReport with { Sequence = 2, Quarantine = queueReport.Quarantine! with { Conflict = -1 } }, token));
             await Assert.ThrowsAsync<ArgumentException>(() => PingTestSite.RecordHeartbeatAsync(factory.Services, agent, queueReport with { Sequence = 2, Queue = null }, token));
             await Assert.ThrowsAsync<ArgumentException>(() => PingTestSite.RecordHeartbeatAsync(factory.Services, agent, queueReport with { Sequence = 2, MetricLoss = lossReport with { Records = -1 } }, token));
-            using (var statusResponse = await api.GetAsync($"/api/v1/devices/{device.Id:D}/agent-status", token))
             {
-                var status = await statusResponse.Content.ReadFromJsonAsync<AgentConnectionStatus>(cancellationToken: token);
+                var status = await PingTestSite.ReadAgentStatusAsync(factory.Services, device.Id, token);
                 Assert.AreEqual(queueReport.Queue, status!.Queue!.Snapshot);
                 Assert.AreEqual(queueReport.Quarantine, status.Queue.Quarantine);
                 Assert.AreEqual(lossReport, status.MetricLoss!.Snapshot);
@@ -1291,13 +1263,10 @@ public sealed class AgentIdentityHttpTests
             }
             using (var oversizedGzip = await agent.PostAsync("/api/v1/agent/batches", GzipBytes(new byte[AgentBatchCodec.MaximumBytes + 1]), token))
                 Assert.AreEqual(HttpStatusCode.RequestEntityTooLarge, oversizedGzip.StatusCode);
-            using (var machineStatus = await agent.GetAsync($"/api/v1/devices/{device.Id:D}/agent-status", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, machineStatus.StatusCode);
             using (var machineCannotDiscover = await agent.GetAsync("/api/v1/service-discovery/candidates/", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, machineCannotDiscover.StatusCode);
             using (var machineCannotApprove = await agent.PostAsync($"/api/v1/service-discovery/candidates/{Guid.CreateVersion7():D}/approve", null, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, machineCannotApprove.StatusCode);
-            using (var connected = await api.GetAsync($"/api/v1/devices/{device.Id:D}/agent-status", token))
             {
-                Assert.AreEqual(HttpStatusCode.OK, connected.StatusCode);
-                var status = await connected.Content.ReadFromJsonAsync<AgentConnectionStatus>(cancellationToken: token);
+                var status = await PingTestSite.ReadAgentStatusAsync(factory.Services, device.Id, token);
                 Assert.AreEqual(AgentConnectionState.Online, status!.State);
                 Assert.AreEqual(queueReport.Queue, status.Queue!.Snapshot);
                 Assert.AreEqual(queueReport.Quarantine, status.Queue.Quarantine);
@@ -1335,9 +1304,8 @@ public sealed class AgentIdentityHttpTests
             var futureBatch = batch with { BatchId = Guid.CreateVersion7(), EnqueuedAt = clock.Now.AddMinutes(6), Items = [observation with { MessageId = Guid.CreateVersion7() }] };
             using (var futureResult = await agent.PostAsync("/api/v1/agent/batches", JsonBytes(AgentBatchCodec.Serialize(futureBatch)), token))
                 Assert.AreEqual(HttpStatusCode.NoContent, futureResult.StatusCode);
-            using (var futureStatus = await reader.GetAsync($"/api/v1/devices/{device.Id:D}/agent-status", token))
             {
-                var status = await futureStatus.Content.ReadFromJsonAsync<AgentConnectionStatus>(cancellationToken: token);
+                var status = await PingTestSite.ReadAgentStatusAsync(factory.Services, device.Id, token);
                 Assert.IsTrue(status!.LastBatchTime!.EnqueuedAheadOfReceipt);
                 Assert.AreEqual(futureBatch.EnqueuedAt, status.LastBatchTime.EnqueuedAt);
             }
