@@ -8,9 +8,6 @@ using Vigiloom.Security.Persistence;
 
 namespace Vigiloom.Security.Application.Integrity;
 
-public enum IntegrityConfigurationStatus { Success, NotFound, Conflict, LimitReached }
-public sealed record IntegrityConfigurationResult(IntegrityConfigurationStatus Status, IntegrityScopeView? Scope = null);
-
 /// <summary>Per-device scopes with optimistic concurrency and transactional audit.</summary>
 public sealed class IntegrityConfiguration(IDbContextFactory<SecurityAnalysisDbContext> contexts, IDeviceAgentSource devices, TimeProvider clock)
 {

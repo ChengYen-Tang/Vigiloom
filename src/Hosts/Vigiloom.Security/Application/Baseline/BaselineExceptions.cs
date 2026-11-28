@@ -1,3 +1,4 @@
+using Vigiloom.Contracts.Agent.Baseline;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Vigiloom.BuildingBlocks.Operations;
@@ -7,8 +8,6 @@ using Vigiloom.Security.Application.Inventory;
 using Vigiloom.Security.Persistence;
 
 namespace Vigiloom.Security.Application.Baseline;
-
-public enum BaselineExceptionStatus { Recorded, Invalid, NotFound, VersionChanged }
 
 /// <summary>Records an explanation against an exact policy revision without changing its result.</summary>
 public sealed class BaselineExceptions(IDbContextFactory<SecurityAnalysisDbContext> contexts, InventoryConfiguration inventory,

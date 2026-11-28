@@ -331,8 +331,7 @@ builder.Services.AddScoped<HostLogConfiguration>();
 builder.Services.AddHttpClient<Vigiloom.Web.HostMonitoring.RemoteHostLogSettings>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<IHostLogConfiguration>(services =>
-    string.IsNullOrWhiteSpace(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]) ? services.GetRequiredService<HostLogConfiguration>() : services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteHostLogSettings>());
+builder.Services.AddScoped<IHostLogConfiguration>(services => services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteHostLogSettings>());
 builder.Services.AddScoped<AgentPackageQuery>();
 builder.Services.AddHttpClient<Vigiloom.Web.AgentPackages.RemoteAgentPackageQuery>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Resources:Url"]!.TrimEnd('/') + "/"))
