@@ -1,4 +1,11 @@
 using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Configuration;
+using Vigiloom.Infrastructure.Scheduling.Outbox;
+using Vigiloom.Infrastructure.Scheduling.Persistence;
+using Vigiloom.Infrastructure.Work;
 using System.Net.Sockets;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
@@ -46,8 +53,8 @@ public sealed class HealthRunnerTests(TestContext context)
                     sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "logquota")).Options;
                 await using (var quota = new LogAdmissionDbContext(sourceQuotaOptions)) await quota.Database.MigrateAsync(token);
                 await using (var quota = new LogAdmissionDbContext(targetQuotaOptions)) await quota.Database.MigrateAsync(token);
-                var quotaPolicy = new TracePolicyAdministration(new PooledDbContextFactory<LogAdmissionDbContext>(sourceQuotaOptions));
-                var savedQuota = await quotaPolicy.UpdateAsync(new LogQuotaValues(25, 50, 100, 200), "", Guid.CreateVersion7(),
+                var quotaPolicy = new PooledDbContextFactory<LogAdmissionDbContext>(sourceQuotaOptions);
+                var savedQuota = await QuotaPolicyStore.UpdateTraceAsync(quotaPolicy, new LogQuotaValues(25, 50, 100, 200), "", Guid.CreateVersion7(),
                     (_, _, _, _) => Task.CompletedTask, token);
                 Assert.IsNotNull(savedQuota);
                 Guid serviceId;
@@ -80,7 +87,7 @@ public sealed class HealthRunnerTests(TestContext context)
                     await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE service.HealthSchedules SET Generation = 42, LeaseUntil = SYSDATETIMEOFFSET() WHERE TargetId = {id}", token);
                 }
                 await ObservabilityDataMigration.CopyAsync(source.ConnectionString, target.ConnectionString, token);
-                var copiedQuota = await new TracePolicyAdministration(new PooledDbContextFactory<LogAdmissionDbContext>(targetQuotaOptions)).GetAsync(token);
+                var copiedQuota = await QuotaPolicyStore.GetTraceAsync(new PooledDbContextFactory<LogAdmissionDbContext>(targetQuotaOptions), token);
                 Assert.AreEqual(25, copiedQuota.Values.SourceRate);
                 Assert.AreEqual(200, copiedQuota.Values.GlobalBurst);
                 await using var verify = new ServiceObservabilityDbContext(targetOptions);
@@ -115,14 +122,14 @@ public sealed class HealthRunnerTests(TestContext context)
             }, outer), context.CancellationToken);
 
     [TestMethod]
-    public Task ConfirmedHealthChanges_CreateAlertsWithoutTreatingUnknownAsRecovery() =>
+    public Task ConfirmedHealthChanges_EmitOrderedTransitions() =>
         ReusableServiceDatabase.ExecuteAsync(async (database, token) =>
         {
             var options = Options(database.ConnectionString);
             var targetId = await SeedAsync(options, 12345, token);
             var factory = new PooledDbContextFactory<ServiceObservabilityDbContext>(options);
             var recording = new RecordingHealthSink();
-            var store = new HealthStore(factory, [new ServiceHealthAlertSink(new TestGroups()), recording]);
+            var store = new HealthStore(factory, [recording]);
             async Task Observe(HealthObservationKind kind)
             {
                 await using (var db = new ServiceObservabilityDbContext(options))
@@ -136,24 +143,22 @@ public sealed class HealthRunnerTests(TestContext context)
             }
             await Observe(HealthObservationKind.Degraded);
             await Observe(HealthObservationKind.Degraded);
-            for (var i = 0; i < 3; i++) await Observe(HealthObservationKind.Unhealthy);
-            for (var i = 0; i < 3; i++) await Observe(HealthObservationKind.Timeout);
-            var operationOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString).Options;
-            await using var operations = new OperationsDbContext(operationOptions);
-            var reader = new NotificationReader(new PooledDbContextFactory<OperationsDbContext>(operationOptions));
-            Assert.AreEqual(1, await operations.Set<ServiceHealthAlert>().CountAsync(x => x.RecoveredAt == null, token));
-            Assert.AreEqual(2, await operations.Set<Notification>().CountAsync(token));
-            var open = Assert.ContainsSingle((await reader.GetEpisodesAsync(new NotificationQuery(1, "service-health"), token)).Items);
-            Assert.AreEqual(targetId, open.CheckId);
-            Assert.IsNull(open.RecoveredAt);
+            Assert.AreEqual(ServiceHealthState.Degraded, recording.Transitions[^1].State);
+            var beforeFailure = recording.Transitions.Count;
+            for (var i = 0; i < 2; i++) await Observe(HealthObservationKind.Unhealthy);
+            Assert.HasCount(beforeFailure, recording.Transitions);
+            await Observe(HealthObservationKind.Unhealthy);
+            Assert.AreEqual(ServiceHealthState.Unhealthy, recording.Transitions[^1].State);
+            var beforeTimeout = recording.Transitions.Count;
+            for (var i = 0; i < 2; i++) await Observe(HealthObservationKind.Timeout);
+            Assert.HasCount(beforeTimeout, recording.Transitions);
+            await Observe(HealthObservationKind.Timeout);
+            Assert.AreEqual(ServiceHealthState.Unknown, recording.Transitions[^1].State);
+            var beforeHealthy = recording.Transitions.Count;
             await Observe(HealthObservationKind.Healthy);
-            Assert.AreEqual(2, await operations.Set<Notification>().CountAsync(token));
+            Assert.HasCount(beforeHealthy, recording.Transitions);
             await Observe(HealthObservationKind.Healthy);
-            Assert.AreEqual(1, await operations.Set<ServiceHealthAlert>().CountAsync(x => x.RecoveredAt != null, token));
-            Assert.AreEqual(3, await operations.Set<Notification>().CountAsync(token));
-            var recovered = Assert.ContainsSingle((await reader.GetEpisodesAsync(new NotificationQuery(1), token)).Items);
-            Assert.IsNotNull(recovered.RecoveredAt);
-            Assert.IsTrue(await operations.Set<Notification>().AllAsync(x => x.Source == "service-health" && x.Detail.Contains("Operations"), token));
+            Assert.AreEqual(ServiceHealthState.Healthy, recording.Transitions[^1].State);
             Assert.IsGreaterThan(1, recording.Transitions.Count);
             Assert.AreEqual(0L, recording.Transitions[0].PreviousTransitionGeneration);
             for (var i = 1; i < recording.Transitions.Count; i++)
@@ -163,13 +168,15 @@ public sealed class HealthRunnerTests(TestContext context)
         }, context.CancellationToken);
 
     [TestMethod]
-    public Task AlertFailure_RollsBackHealthObservationAndNotification() =>
-        ReusableServiceDatabase.ExecuteAsync(async (database, token) =>
+    public Task DeliveryFailure_RollsBackHealthObservationAndOutbox() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             var options = Options(database.ConnectionString);
             await SeedAsync(options, 12345, token);
             var factory = new PooledDbContextFactory<ServiceObservabilityDbContext>(options);
-            var store = new HealthStore(factory, [new ServiceHealthAlertSink(new TestGroups()), new FailingHealthSink()]);
+            await EnsureSchedulingAsync(database.ConnectionString, token);
+            using var http = GroupClient();
+            var store = new HealthStore(factory, [CreateDeliverySink(http), new FailingHealthSink()]);
             var lease = Assert.ContainsSingle(await store.ClaimAsync(1, token));
             var work = await store.LoadAsync(lease, token);
             var network = await store.NetworkAsync(token);
@@ -180,52 +187,63 @@ public sealed class HealthRunnerTests(TestContext context)
             await using var db = new ServiceObservabilityDbContext(options);
             Assert.AreEqual(0, await db.HealthObservations.CountAsync(token));
             Assert.AreEqual(1, await db.HealthStateIntervals.CountAsync(token));
-            var operationOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString).Options;
-            await using var operations = new OperationsDbContext(operationOptions);
-            Assert.AreEqual(0, await operations.Set<ServiceHealthAlert>().CountAsync(token));
-            Assert.AreEqual(0, await operations.Set<Notification>().CountAsync(token));
+            await using var connection = new SqlConnection(database.ConnectionString);
+            await connection.OpenAsync(token);
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT COUNT(*) FROM scheduling.Outbox";
+            Assert.AreEqual(0, (int)(await command.ExecuteScalarAsync(token))!);
         }, context.CancellationToken);
 
     [TestMethod]
-    public Task ServiceAlert_UsesActualResourceGroups() =>
+    public Task HealthDelivery_IncludesGroupsReturnedByResources() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             var options = Options(database.ConnectionString);
             await SeedAsync(options, 12345, token);
-            var operationOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
-                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
-            await using (var operations = new OperationsDbContext(operationOptions)) await operations.Database.MigrateAsync(token);
-            var resourcesOptions = new DbContextOptionsBuilder<ResourcesDbContext>().UseSqlServer(database.ConnectionString,
-                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "resources")).Options;
-            Guid serviceId;
-            await using (var serviceDb = new ServiceObservabilityDbContext(options))
-                serviceId = await serviceDb.Services.Select(x => x.Id).SingleAsync(token);
-            await using (var resources = new ResourcesDbContext(resourcesOptions))
-            {
-                await resources.Database.MigrateAsync(token);
-                var group = new Group("Real service group", DateTimeOffset.UtcNow);
-                resources.Groups.Add(group);
-                resources.ServiceGroups.Add(new ServiceGroup(group.Id, serviceId));
-                await resources.SaveChangesAsync(token);
-            }
-            var store = new HealthStore(new PooledDbContextFactory<ServiceObservabilityDbContext>(options),
-                [new ServiceHealthAlertSink(new ServiceGroupSource())]);
+            await EnsureSchedulingAsync(database.ConnectionString, token);
+            using var http = GroupClient();
+            var store = new HealthStore(new PooledDbContextFactory<ServiceObservabilityDbContext>(options), [CreateDeliverySink(http)]);
             var lease = Assert.ContainsSingle(await store.ClaimAsync(1, token));
             var work = await store.LoadAsync(lease, token);
             var network = await store.NetworkAsync(token);
             Assert.IsNotNull(work);
             Assert.IsNotNull(network);
             Assert.IsTrue(await store.CommitAsync(work, network, HealthObservationKind.Degraded, await store.NowAsync(token), token));
-            await using var verify = new OperationsDbContext(operationOptions);
-            var notification = await verify.Set<Notification>().SingleAsync(token);
-            Assert.Contains("Real service group", notification.Detail);
+            await using var connection = new SqlConnection(database.ConnectionString);
+            await connection.OpenAsync(token);
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT Payload FROM scheduling.Outbox";
+            var request = JsonSerializer.Deserialize<TemporalWorkRequest>((string)(await command.ExecuteScalarAsync(token))!);
+            Assert.IsNotNull(request);
+            var delivery = JsonSerializer.Deserialize<HealthTransitionDelivery>(request.Work.Payload);
+            Assert.IsNotNull(delivery);
+            Assert.AreEqual("Operations", Assert.ContainsSingle(delivery.Groups).Name);
         }, context.CancellationToken);
 
-    private sealed class TestGroups : IServiceGroupSource
+    private static async Task EnsureSchedulingAsync(string connection, CancellationToken token)
     {
-        public Task<IReadOnlyList<ResourceGroupSnapshot>> ReadAsync(Guid serviceId, System.Data.Common.DbConnection connection,
-            System.Data.Common.DbTransaction transaction, CancellationToken token) =>
-            Task.FromResult<IReadOnlyList<ResourceGroupSnapshot>>([new(Guid.CreateVersion7(), "Operations")]);
+        var options = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(connection,
+            sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
+        await using var db = new SchedulingDbContext(options);
+        await db.Database.MigrateAsync(token);
+    }
+
+    private static HttpClient GroupClient() => new(new GroupHandler()) { BaseAddress = new Uri("http://resources/") };
+
+    private static TemporalHealthTransitionSink CreateDeliverySink(HttpClient http) =>
+        new(http, new OutboxWriter([new TestOutboxHandler()]), new ConfigurationBuilder().Build());
+
+    private sealed class GroupHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = JsonContent.Create(new[] { new ResourceGroupSnapshot(Guid.CreateVersion7(), "Operations") }) });
+    }
+
+    private sealed class TestOutboxHandler : IOutboxHandler
+    {
+        public string MessageType => TemporalOutboxHandler.Type;
+        public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken token) => Task.CompletedTask;
     }
 
     private sealed class RecordingHealthSink : IHealthTransitionSink
