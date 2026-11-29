@@ -60,13 +60,15 @@ for executable in "$agent_source/Vigiloom.Agent" "$updater_source/Vigiloom.Updat
     fi
 done
 
-read -r -p 'Vigiloom server URL: ' server
+if [[ $# == 2 && $1 == --server ]]; then server=$2
+elif [[ $# == 0 ]]; then read -r -p 'Vigiloom server URL: ' server
+else fail 'Usage: sudo bash install.sh [--server URL]'
+fi
 [[ ( $server == http://?* || $server == https://?* ) && $server != *[!a-zA-Z0-9._~:/%\[\]-]* ]] || fail 'Enter an HTTP or HTTPS URL without credentials, query, fragment, or whitespace.'
-read -r -p 'Device ID: ' device
-[[ $device =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-7[[:xdigit:]]{3}-[89aAbB][[:xdigit:]]{3}-[[:xdigit:]]{12}$ ]] || fail 'Enter the device UUID shown in Vigiloom.'
-read -r -s -p 'One-time Agent enrollment value: ' enrollment
-printf '\n'
-[[ $enrollment =~ ^vle_[[:xdigit:]]{8}-[[:xdigit:]]{4}-7[[:xdigit:]]{3}-[89aAbB][[:xdigit:]]{3}-[[:xdigit:]]{12}\.[a-zA-Z0-9_-]{43}$ ]] || fail 'Enter a valid one-time Agent enrollment value.'
+registration=$("$agent_source/Vigiloom.Agent" install-register "$server") || fail 'Could not register this computer with Vigiloom.'
+IFS=' ' read -r device enrollment <<< "$registration"
+unset registration
+[[ $device =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-7[[:xdigit:]]{3}-[89aAbB][[:xdigit:]]{3}-[[:xdigit:]]{12}$ && $enrollment == vle_* ]] || fail 'The platform returned invalid registration information.'
 
 activated=0
 created_account=0

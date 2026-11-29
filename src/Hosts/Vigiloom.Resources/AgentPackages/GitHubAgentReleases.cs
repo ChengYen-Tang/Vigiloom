@@ -3,6 +3,7 @@ using System.Buffers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json.Serialization;
+using System.Text;
 using Vigiloom.UpdateSecurity;
 
 namespace Vigiloom.Resources.AgentPackages;
@@ -31,9 +32,44 @@ public sealed class GitHubAgentReleases(HttpClient client)
     }
 
     public async Task DownloadAsync(string version, AgentReleaseAsset asset, string destination, CancellationToken cancellationToken)
+        => await DownloadFileAsync(version, asset, $"agent-{asset.RuntimeIdentifier}.zip", destination, cancellationToken);
+
+    public async Task<AgentReleaseAsset?> GetInstallerAssetAsync(string version, string runtimeIdentifier, CancellationToken cancellationToken)
+    {
+        if (!PackageRules.TryVersion(version, out _) || !PackageRules.IsRuntime(runtimeIdentifier)) return null;
+        var release = await client.GetFromJsonAsync<Release>(
+            $"{Repository}/releases/tags/{Uri.EscapeDataString("agent-v" + version)}", cancellationToken);
+        if (release is null || release.Draft) return null;
+        var asset = release.Assets?.FirstOrDefault(item => item.Name == InstallerName(runtimeIdentifier));
+        var digest = asset?.Digest is { } value && value.StartsWith("sha256:", StringComparison.Ordinal) ? value[7..] : null;
+        if (asset is null || asset.Size <= 0 || !PackageRules.IsHash(digest)) return null;
+        var script = runtimeIdentifier.StartsWith("win-", StringComparison.Ordinal) ? "windows/install.ps1" : "linux/install.sh";
+        var source = await client.GetFromJsonAsync<ReleaseSource>(
+            $"{Repository}/contents/packaging/agent/{script}?ref={Uri.EscapeDataString("agent-v" + version)}", cancellationToken);
+        if (source?.Content is null || source.Encoding != "base64") return null;
+        try
+        {
+            if (!Encoding.UTF8.GetString(Convert.FromBase64String(source.Content)).Contains("install-register", StringComparison.Ordinal)) return null;
+        }
+        catch (FormatException) { return null; }
+        return new(runtimeIdentifier, asset.Size, digest!);
+    }
+
+    public Task DownloadInstallerAsync(string version, AgentReleaseAsset asset, string destination, CancellationToken token) =>
+        DownloadFileAsync(version, asset, InstallerName(asset.RuntimeIdentifier), destination, token);
+
+    public static string InstallerName(string runtimeIdentifier) => runtimeIdentifier switch
+    {
+        "win-x64" => "vigiloom-agent-win-x64.zip",
+        "win-x86" => "vigiloom-agent-win-x86.zip",
+        "linux-x64" => "vigiloom-agent-linux-x64.tar.gz",
+        _ => throw new ArgumentException("Unsupported Agent platform.", nameof(runtimeIdentifier))
+    };
+
+    private async Task DownloadFileAsync(string version, AgentReleaseAsset asset, string name, string destination, CancellationToken cancellationToken)
     {
         var tag = Uri.EscapeDataString("agent-v" + version);
-        var url = $"https://github.com/ChengYen-Tang/Vigiloom/releases/download/{tag}/agent-{asset.RuntimeIdentifier}.zip";
+        var url = $"https://github.com/ChengYen-Tang/Vigiloom/releases/download/{tag}/{name}";
         using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         response.EnsureSuccessStatusCode();
         await using var source = await response.Content.ReadAsStreamAsync(cancellationToken);
@@ -90,5 +126,8 @@ public sealed class GitHubAgentReleases(HttpClient client)
         [property: JsonPropertyName("name")] string? Name,
         [property: JsonPropertyName("size")] long Size,
         [property: JsonPropertyName("digest")] string? Digest);
+    private sealed record ReleaseSource(
+        [property: JsonPropertyName("content")] string? Content,
+        [property: JsonPropertyName("encoding")] string? Encoding);
 }
 

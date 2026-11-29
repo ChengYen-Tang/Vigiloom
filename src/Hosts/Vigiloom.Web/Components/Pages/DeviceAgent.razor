@@ -20,34 +20,7 @@
     else
     {
         <header class="device-heading"><div><h1>@L["管理 Agent 身分"]</h1><p>@L["{0} · Agent 身分與 Ping 狀態分開", device.Name]</p></div></header>
-        @if (secret is not null)
-        {
-            <section class="device-panel" aria-labelledby="enrollment-secret-title">
-                <h2 id="enrollment-secret-title">@L["立即保存加入資料"]</h2>
-                <p>@L["只顯示這一次，有效至 {0}。請安全交給此設備的安裝程序，不要貼在網址或公開紀錄。", expiresAt?.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss 'UTC'") ?? ""]</p>
-                <textarea readonly rows="3" aria-label="@L["Agent 加入資料"]">@secret</textarea>
-            </section>
-        }
-        <section class="device-panel"><h2>@L["加入這台設備"]</h2>
-            <p>@L["建立短效加入資料後，在這台設備執行 Agent 註冊。重新建立會撤銷先前的加入資料；每台設備一次只能有一個有效 Agent 身分。"]</p>
-            <p>@L["安裝包會同時建立 Agent 與負責更新的 Updater 兩個系統服務，並設定為開機啟動；不需另外安裝更新程式。"]</p>
-            <p>@L["設備 ID："]<code>@Id</code></p>
-            <ol>
-                <li>@L["前往 "]<a href="https://github.com/ChengYen-Tang/Vigiloom/releases" target="_blank" rel="noopener noreferrer">@L["Vigiloom 官方版本下載頁"]</a>@L["，下載符合設備的安裝包：Windows x64、Windows x86 或 Linux x64。若尚無對應檔案，表示該版本尚未發布。"]</li>
-                <li>@L["建立下方的短效加入資料，並以安全方式交給設備管理員。"]</li>
-                <li>@L["在設備上解壓安裝包。Windows 請以系統管理員身分開啟 Windows PowerShell 5.1 並執行 "]<code>.\install.ps1</code>@L["；Linux 請以 root 執行 "]<code>bash ./install.sh</code>@L["。"]</li>
-                <li>@L["依安裝程式提示輸入平台網址、上述設備 ID 及加入資料。安裝完成後回到設備詳情查看 Agent 狀態。"]</li>
-            </ol>
-            <p>@L["如需修復已安裝的 Updater，請使用可信的同架構安裝包：Windows 以系統管理員執行 "]<code>.\repair-updater.ps1</code>@L["；Linux 以 root 執行 "]<code>bash ./repair-updater.sh</code>@L["。此操作保留 Agent 身分及待傳資料。"]</p>
-            @if (!device.DeepMonitoring || !device.Enabled || device.Archived) { <p>@L["請先將設備設定為已啟用的深入監控模式。"]</p> }
-            else
-            {
-                <EditForm Model="Issue" FormName="agent-issue" method="post" OnValidSubmit="IssueAsync">
-                    <label><InputCheckbox @bind-Value="Issue.Confirm" /> @L["我了解加入資料會授權註冊此設備"]</label>
-                    <button type="submit">@L["建立加入資料"]</button>
-                </EditForm>
-            }
-        </section>
+        <section class="device-panel"><a href="/devices/agent-install">@L["安裝 Agent"]</a></section>
         <section class="device-panel"><h2>@L["Agent 身分"]</h2>
             <p>@L["撤銷會立即拒絕該身分；設備封存後恢復，也不會重新啟用舊身分。最多顯示最近 50 筆。"]</p>
             @if (state?.Agents.Count == 0) { <p>@L["尚無 Agent 身分。"]</p> }
@@ -64,41 +37,21 @@
                 </div>
             }
         </section>
-        <section class="device-panel"><h2>@L["最近加入資料"]</h2>
-            <p>@L["不會再次顯示完整加入資料。若遺失或外洩，請撤銷後重新建立。"]</p>
-            @if (state?.Enrollments.Count == 0) { <p>@L["尚無加入資料。"]</p> }
-            @foreach (var item in state?.Enrollments ?? [])
-            {
-                <div class="management-notice" @key="item.Id"><p>@L["建立：{0} · 到期：{1} · {2}", item.CreatedAt.ToString("yyyy-MM-dd HH:mm 'UTC'"), item.ExpiresAt.ToString("yyyy-MM-dd HH:mm 'UTC'"), EnrollmentStatus(item)]</p>
-                    @if (item.RevokedAt is null && item.DeviceGeneration == state?.CurrentGeneration && item.ExpiresAt > DateTimeOffset.UtcNow)
-                    {
-                        <EditForm Model="RevokeEnrollment" FormName="enrollment-revoke" method="post" OnValidSubmit="RevokeEnrollmentAsync">
-                            <label><InputCheckbox @bind-Value="RevokeEnrollment.Confirm" /> @L["我了解此加入資料將無法再使用"]</label>
-                            <button type="submit" name="RevokeEnrollment.Id" value="@item.Id">@L["撤銷加入資料"]</button>
-                        </EditForm>
-                    }
-                </div>
-            }
-        </section>
     }
 </main>
 
 @code {
     [Parameter] public Guid Id { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
-    [SupplyParameterFromForm(FormName = "agent-issue")] private IssueModel Issue { get; set; } = default!;
     [SupplyParameterFromForm(FormName = "agent-revoke")] private RevokeModel RevokeAgent { get; set; } = default!;
-    [SupplyParameterFromForm(FormName = "enrollment-revoke")] private RevokeModel RevokeEnrollment { get; set; } = default!;
     private DeviceDto? device;
     private DeviceAgents? state;
-    private string? secret;
-    private DateTimeOffset? expiresAt;
     private string? error;
     private string? message;
 
     protected override async Task OnInitializedAsync()
     {
-        Issue ??= new(); RevokeAgent ??= new(); RevokeEnrollment ??= new();
+        RevokeAgent ??= new();
         HttpContext.Response.Headers.CacheControl = "no-store";
         await LoadAsync();
     }
@@ -111,37 +64,22 @@
 
     private Guid? Actor() => Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) ? actor : null;
 
-    private async Task IssueAsync()
+    private async Task RevokeAgentAsync()
     {
-        if (!Issue.Confirm || Actor() is not { } actor) { error = L["請先確認加入資料的影響。"].Value; return; }
-        try
-        {
-            var result = await Agents.IssueAsync(Id, actor, HttpContext.RequestAborted);
-            if (result.Status != AgentIdentityStatus.Success) { error = L["無法建立加入資料，請確認設備狀態與現有 Agent 身分。"].Value; return; }
-            secret = result.Secret; expiresAt = result.ExpiresAt; Issue.Confirm = false; await LoadAsync();
-        }
-        catch (Exception ex) { Logger.LogWarning("Unable to issue enrollment: {ExceptionType}", ex.GetType().Name); error = L["無法確認建立結果，請重新整理後檢查。"].Value; }
-    }
-
-    private async Task RevokeAgentAsync() => await RevokeAsync(RevokeAgent, false);
-    private async Task RevokeEnrollmentAsync() => await RevokeAsync(RevokeEnrollment, true);
-    private async Task RevokeAsync(RevokeModel input, bool enrollment)
-    {
+        var input = RevokeAgent;
         var form = await HttpContext.Request.ReadFormAsync(HttpContext.RequestAborted);
-        input.Id = form[enrollment ? "RevokeEnrollment.Id" : "RevokeAgent.Id"].ToString();
+        input.Id = form["RevokeAgent.Id"].ToString();
         if (!input.Confirm || !Guid.TryParse(input.Id, out var target) || Actor() is not { } actor) { error = L["請先確認撤銷影響。"].Value; return; }
         // Confirm the submitted item belongs to the device currently shown.
-        if (enrollment ? state?.Enrollments.Any(x => x.Id == target) != true : state?.Agents.Any(x => x.Id == target) != true) { error = L["找不到該筆資料，請重新整理。"].Value; return; }
+        if (state?.Agents.Any(x => x.Id == target) != true) { error = L["找不到該筆資料，請重新整理。"].Value; return; }
         try
         {
-            var result = enrollment ? await Agents.RevokeEnrollmentAsync(target, actor, HttpContext.RequestAborted) : await Agents.RevokeAsync(target, actor, HttpContext.RequestAborted);
+            var result = await Agents.RevokeAsync(target, actor, HttpContext.RequestAborted);
             if (result != AgentIdentityStatus.Success) { error = L["無法撤銷，請重新整理後再試。"].Value; return; }
             input.Confirm = false; message = L["已撤銷。"].Value; await LoadAsync();
         }
         catch (Exception ex) { Logger.LogWarning("Unable to revoke Agent identity: {ExceptionType}", ex.GetType().Name); error = L["無法確認撤銷結果，請重新整理後檢查。"].Value; }
     }
     private string AgentStatus(AgentSummary agent) => agent.RevokedAt is not null ? L["已撤銷"].Value : agent.DeviceGeneration != state?.CurrentGeneration ? L["因設備封存而失效"].Value : L["已註冊"].Value;
-    private string EnrollmentStatus(EnrollmentSummary item) => item.RevokedAt is not null ? L["已撤銷"].Value : item.DeviceGeneration != state?.CurrentGeneration ? L["因設備封存而失效"].Value : item.ExpiresAt <= DateTimeOffset.UtcNow ? L["已到期"].Value : item.Consumed ? L["已使用，可安全重試"].Value : L["等待加入"].Value;
-    private sealed class IssueModel { public bool Confirm { get; set; } }
     private sealed class RevokeModel { public string? Id { get; set; } public bool Confirm { get; set; } }
 }

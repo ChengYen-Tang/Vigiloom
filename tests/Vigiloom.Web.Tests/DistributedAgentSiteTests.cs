@@ -3,6 +3,7 @@ extern alias HostMonitoring;
 extern alias OperationsHost;
 
 using System.Net;
+using System.Diagnostics;
 using System.Net.Security;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -33,6 +34,73 @@ namespace Vigiloom.Web.Tests;
 [TestCategory("Database")]
 public sealed class DistributedAgentSiteTests(TestContext context)
 {
+    [TestMethod]
+    public Task AdministratorInstallsAndRetriesWithoutDuplicatingTheDevice() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (resourcesDatabase, outerToken) =>
+        await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (hostDatabase, middleToken) =>
+        await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (operationsDatabase, token) =>
+        {
+            using var key = RSA.Create(2048);
+            var certificateRequest = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            var names = new SubjectAlternativeNameBuilder(); names.AddIpAddress(IPAddress.Loopback);
+            certificateRequest.CertificateExtensions.Add(names.Build());
+            certificateRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+            certificateRequest.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
+            certificateRequest.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection { new("1.3.6.1.5.5.7.3.1") }, true));
+            using var generated = certificateRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddHours(1));
+            using var certificate = X509CertificateLoader.LoadPkcs12(generated.Export(X509ContentType.Pfx), null, X509KeyStorageFlags.UserKeySet);
+            using var releases = new HttpClient();
+            using var site = await DistributedAgentSite.StartAsync(resourcesDatabase.ConnectionString, hostDatabase.ConnectionString,
+                operationsDatabase.ConnectionString, certificate, new AgentTransportGate(), new PackageLibraryTransport(Path.Combine(Path.GetTempPath(), "unused-test-cache")),
+                new GitHubAgentReleases(releases), token);
+            using var client = new HttpClient(new HttpClientHandler { ServerCertificateCustomValidationCallback = (_, peer, chain, errors) =>
+                Vigiloom.BuildingBlocks.Networking.ServerConnection.AcceptCertificate(this, peer, chain, errors) }) { BaseAddress = site.GatewayAddress };
+            var input = new AgentInstallationRequest("test-admin", "test-password", null, "install test", "127.0.0.1", Guid.CreateVersion7(), RandomNumberGenerator.GetBytes(32));
+            using var denied = await client.PostAsJsonAsync("/api/v1/agent/install", input with { UserName = "test-reader" }, token);
+            Assert.AreEqual(HttpStatusCode.Forbidden, denied.StatusCode);
+            using var first = await client.PostAsJsonAsync("/api/v1/agent/install", input, token);
+            Assert.AreEqual(HttpStatusCode.OK, first.StatusCode);
+            var created = await first.Content.ReadFromJsonAsync<AgentInstallationResponse>(cancellationToken: token);
+            Assert.IsNotNull(created);
+            using var retry = await client.PostAsJsonAsync("/api/v1/agent/install", input, token);
+            Assert.AreEqual(HttpStatusCode.OK, retry.StatusCode);
+            var repeated = await retry.Content.ReadFromJsonAsync<AgentInstallationResponse>(cancellationToken: token);
+            Assert.AreEqual(created, repeated);
+            await using var db = await site.Resources.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token);
+            Assert.AreEqual(1, await db.Devices.CountAsync(token));
+            Assert.AreEqual(created.DeviceId, (await db.Devices.SingleAsync(token)).Id);
+            var root = new DirectoryInfo(AppContext.BaseDirectory);
+            while (root is not null && !File.Exists(Path.Combine(root.FullName, "Vigiloom.slnx"))) root = root.Parent;
+            Assert.IsNotNull(root);
+            var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
+            var agentDll = Path.Combine(root.FullName, "src", "Agent", "Vigiloom.Agent", "bin", configuration, "net10.0", "Vigiloom.Agent.dll");
+            var start = new ProcessStartInfo("dotnet") { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+            start.ArgumentList.Add(agentDll); start.ArgumentList.Add("install-register"); start.ArgumentList.Add(site.GatewayAddress.ToString());
+            using var process = Process.Start(start);
+            Assert.IsNotNull(process);
+            await process.StandardInput.WriteLineAsync("test-admin");
+            await process.StandardInput.WriteLineAsync("test-password");
+            process.StandardInput.Close();
+            var outputTask = process.StandardOutput.ReadToEndAsync(token);
+            var errorTask = process.StandardError.ReadToEndAsync(token);
+            await process.WaitForExitAsync(token);
+            var output = await outputTask;
+            var error = await errorTask;
+            Assert.AreEqual(0, process.ExitCode, error);
+            var parts = output.Trim().Split(' ', 2);
+            Assert.HasCount(2, parts);
+            Assert.IsTrue(Guid.TryParse(parts[0], out var installedDevice));
+            Assert.IsTrue(parts[1].StartsWith("vle_", StringComparison.Ordinal));
+            Assert.IsTrue(await db.Devices.AnyAsync(device => device.Id == installedDevice, token));
+            var stateDirectory = Path.Combine(Path.GetTempPath(), "vigiloom-install-identity-" + Guid.CreateVersion7().ToString("N"));
+            try
+            {
+                var agentId = await new IdentityClient(client).EnrollAsync(new IdentityVault(stateDirectory), site.GatewayAddress, parts[1], token);
+                Assert.AreEqual(7, agentId.Version);
+            }
+            finally { if (Directory.Exists(stateDirectory)) Directory.Delete(stateDirectory, recursive: true); }
+        }, middleToken), outerToken), context.CancellationToken);
+
     [TestMethod]
     public Task AgentEnrollmentAndSettingsCrossRealServices() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (resourcesDatabase, outerToken) =>

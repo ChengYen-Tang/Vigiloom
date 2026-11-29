@@ -137,7 +137,7 @@ public sealed class IdentityClient(HttpClient http)
         return id;
     }
 
-    internal static Uri NormalizeServer(Uri server)
+    public static Uri NormalizeServer(Uri server)
     {
         if (!server.IsAbsoluteUri || !Vigiloom.BuildingBlocks.Networking.ServerConnection.IsHttp(server) || !string.IsNullOrEmpty(server.UserInfo) ||
             !string.IsNullOrEmpty(server.Query) || !string.IsNullOrEmpty(server.Fragment))

@@ -124,8 +124,6 @@ public sealed class AgentServiceUpdateTests(TestContext context)
                 var agents = site.Host.Services.GetRequiredService<IDbContextFactory<HostMonitoringDbContext>>();
                 var logs = site.Operations.Services.GetRequiredService<IDbContextFactory<CentralLogsDbContext>>();
                 using var hostClient = site.Host.CreateClient();
-                var device = new Device("systemd test", "127.0.0.1", true, DateTimeOffset.UtcNow);
-                await using (var db = await resources.CreateDbContextAsync(token)) { db.Devices.Add(device); await db.SaveChangesAsync(token); }
                 var server = site.GatewayAddress;
                 await using var scope = site.Host.Services.CreateAsyncScope();
                 await using var resourceScope = site.Resources.Services.CreateAsyncScope();
@@ -133,17 +131,16 @@ public sealed class AgentServiceUpdateTests(TestContext context)
                 var configuration = scope.ServiceProvider.GetRequiredService<HostAgentConfiguration>();
                 var configured = await configuration.UpdateAsync(null, new(new(10, 60, 1), ""), actor, token);
                 Assert.IsNotNull(configured);
-                var identity = resourceScope.ServiceProvider.GetRequiredService<AgentRegistration>();
-                var issued = await identity.IssueAsync(device.Id, actor, token);
-                Assert.AreEqual(AgentRegistrationStatus.Success, issued.Status);
                 var library = resourceScope.ServiceProvider.GetRequiredService<PackageCatalog>();
                 foreach (var version in new[] { "1.0.0", "1.1.0", "1.2.0" })
                     Assert.IsTrue(await library.DownloadAsync(version, rid, token));
 
                 var script = Path.Combine(workspace, windows ? "tests/Vigiloom.Web.Tests/Fixtures/windows-service-agent.ps1" : "tests/Vigiloom.Web.Tests/Fixtures/linux-systemd-agent.sh");
                 await using var installed = windows
-                    ? await ServiceAgentProcess.InstallWindowsAsync(script, bundle, caDerPath, server, device.Id, issued.Secret!, token)
-                    : await ServiceAgentProcess.InstallLinuxAsync(script, bundle, caPath, server, device.Id, issued.Secret!, token);
+                    ? await ServiceAgentProcess.InstallWindowsAsync(script, bundle, caDerPath, server, "test-admin", "test-password", token)
+                    : await ServiceAgentProcess.InstallLinuxAsync(script, bundle, caPath, server, "test-admin", "test-password", token);
+                Device device;
+                await using (var db = await resources.CreateDbContextAsync(token)) device = await db.Devices.SingleAsync(token);
                 var agentId = await WaitForAgentAsync(agents, device.Id, rid, token);
                 if (!windows) await VerifyLinuxInstallationPermissionsAsync(token);
                 var updaterState = windows

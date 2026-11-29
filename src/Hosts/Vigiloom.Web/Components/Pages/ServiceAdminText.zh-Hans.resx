@@ -1098,4 +1098,20 @@
   <data name="設定已變更或找不到範圍，請重新整理後再試。" xml:space="preserve"><value>设置已更改或找不到范围，请刷新后重试。</value></data>
   <data name="無法確認移除結果，請重新整理並檢查設定。" xml:space="preserve"><value>无法确认移除结果，请刷新并检查设置。</value></data>
   <data name="掃描執行中，開始時間（UTC）：{0}" xml:space="preserve"><value>扫描进行中，开始时间（UTC）：{0}</value></data>
+  <data name="安裝 Agent" xml:space="preserve"><value>安装 Agent</value></data>
+  <data name="選擇版本與平台，下載安裝包並依指引執行。" xml:space="preserve"><value>选择版本与平台，下载安装包并按指引执行。</value></data>
+  <data name="載入中" xml:space="preserve"><value>加载中</value></data>
+  <data name="將安裝包下載至平台" xml:space="preserve"><value>将安装包下载至平台</value></data>
+  <data name="下載安裝包" xml:space="preserve"><value>下载安装包</value></data>
+  <data name="以系統管理員或 root 執行以下指令，然後依提示輸入平台管理員帳密。" xml:space="preserve"><value>以系统管理员或 root 执行以下命令，然后按提示输入平台管理员账号密码。</value></data>
+  <data name="安裝指令" xml:space="preserve"><value>安装命令</value></data>
+  <data name="複製指令" xml:space="preserve"><value>复制命令</value></data>
+  <data name="安裝包已下載至平台。" xml:space="preserve"><value>安装包已下载至平台。</value></data>
+  <data name="無法下載安裝包，請稍後再試。" xml:space="preserve"><value>无法下载安装包，请稍后再试。</value></data>
+  <data name="此版本沒有支援帳密自動註冊的安裝包，請選擇較新的版本。" xml:space="preserve"><value>此版本没有支持账号密码自动注册的安装包，请选择较新的版本。</value></data>
+  <data name="指令使用目前瀏覽器的網址；請確認目標電腦可以連線。" xml:space="preserve"><value>命令使用当前浏览器的网址；请确认目标电脑可以连接。</value></data>
+  <data name="移除 Agent" xml:space="preserve"><value>移除 Agent</value></data>
+  <data name="預設移除服務並保留本機資料；加入完整移除參數會清除本機 Agent 與 Updater 資料，不會刪除平台資料。" xml:space="preserve"><value>默认移除服务并保留本机数据；添加完全移除参数会清除本机 Agent 与 Updater 数据，不会删除平台数据。</value></data>
+  <data name="Windows 完整移除指令" xml:space="preserve"><value>Windows 完全移除命令</value></data>
+  <data name="Linux 完整移除指令" xml:space="preserve"><value>Linux 完全移除命令</value></data>
 </root>
