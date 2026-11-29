@@ -44,7 +44,7 @@ public sealed class UpdateTransportTests
                     stream = tls;
                 }
                 using var reader = new StreamReader(stream, Encoding.ASCII, false, 1024, leaveOpen: true);
-                await reader.ReadLineAsync(timeout.Token);
+                while (!string.IsNullOrEmpty(await reader.ReadLineAsync(timeout.Token))) { }
                 await stream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK"), timeout.Token);
                 await stream.FlushAsync(timeout.Token);
                 if (https) await stream.DisposeAsync();
