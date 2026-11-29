@@ -1,0 +1,226 @@
+x-platform-env: &platform-env
+  ASPNETCORE_URLS: http://+:8080
+  Services__Identity__Url: http://vigiloom-identity:8080
+  Services__Resources__Url: http://vigiloom-resources:8080
+  Services__Network__Url: http://vigiloom-network:8080
+  Services__Host__Url: http://vigiloom-host-monitoring:8080
+  Services__HostMonitoring__Url: http://vigiloom-host-monitoring:8080
+  Services__Observability__Url: http://vigiloom-observability:8080
+  Services__Operations__Url: http://vigiloom-operations:8080
+  Services__Security__Url: http://vigiloom-security:8080
+  Services__Web__Url: http://vigiloom-web:8080
+  Temporal__Address: temporal:7233
+  ConnectionStrings__Scheduling: "Server=sqlserver;Database=Vigiloom;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
+  Vigiloom__DataProtection__KeyRingPath: /data/keys
+  Vigiloom__Gateway__TrustedProxies__0: ${VIGILOOM_GATEWAY_IP:-172.29.81.10}
+
+x-platform: &platform
+  restart: unless-stopped
+  user: "0:0"
+  volumes:
+    - ${VIGILOOM_DATA_PATH:-./data}/keys:/data/keys
+  depends_on:
+    migrator: { condition: service_completed_successfully }
+    temporal: { condition: service_healthy }
+
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    user: "0:0"
+    restart: unless-stopped
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026}
+    volumes:
+      - ${VIGILOOM_DATA_PATH:-./data}/sqlserver:/var/opt/mssql
+
+  sql-init:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    user: "0:0"
+    restart: on-failure
+    depends_on:
+      - sqlserver
+    environment:
+      SQLCMDPASSWORD: ${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026}
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        until /opt/mssql-tools18/bin/sqlcmd -S sqlserver -U sa -C -b -Q 'SELECT 1' > /dev/null 2>&1; do sleep 3; done
+        for db in Vigiloom VigiloomIdentity VigiloomResources VigiloomNetwork VigiloomHost VigiloomObservability VigiloomOperations VigiloomSecurity; do
+          /opt/mssql-tools18/bin/sqlcmd -S sqlserver -U sa -C -b -Q "IF DB_ID(N'$$db') IS NULL CREATE DATABASE [$$db]"
+        done
+
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: temporal
+      POSTGRES_PASSWORD: ${VIGILOOM_TEMPORAL_PASSWORD:-VigiloomTemporalPreview}
+    volumes:
+      - ${VIGILOOM_DATA_PATH:-./data}/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U temporal"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  temporal:
+    image: temporalio/auto-setup:1.28.1
+    restart: unless-stopped
+    environment:
+      DB: postgres12
+      DB_PORT: 5432
+      POSTGRES_SEEDS: postgres
+      POSTGRES_USER: temporal
+      POSTGRES_PWD: ${VIGILOOM_TEMPORAL_PASSWORD:-VigiloomTemporalPreview}
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "temporal:7233"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  migrator:
+    image: vigiloom-preview-migrator:local
+    build:
+      context: .
+      dockerfile: src/Hosts/Vigiloom.Migrator/Dockerfile
+    depends_on:
+      sql-init: { condition: service_completed_successfully }
+    command: ["fresh-install"]
+    environment:
+      VIGILOOM_IDENTITY_SQL_CONNECTION: "Server=sqlserver;Database=VigiloomIdentity;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
+      VIGILOOM_RESOURCES_SQL_CONNECTION: "Server=sqlserver;Database=VigiloomResources;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
+      VIGILOOM_NETWORK_SQL_CONNECTION: "Server=sqlserver;Database=VigiloomNetwork;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
+      VIGILOOM_HOST_SQL_CONNECTION: "Server=sqlserver;Database=VigiloomHost;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
+      VIGILOOM_OBSERVABILITY_SQL_CONNECTION: "Server=sqlserver;Database=VigiloomObservability;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
+      VIGILOOM_OPERATIONS_SQL_CONNECTION: "Server=sqlserver;Database=VigiloomOperations;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
+      VIGILOOM_SECURITY_SQL_CONNECTION: "Server=sqlserver;Database=VigiloomSecurity;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
+      VIGILOOM_SCHEDULING_SQL_CONNECTION: "Server=sqlserver;Database=Vigiloom;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
+
+  gateway:
+    <<: *platform
+    image: vigiloom-preview-gateway:local
+    build:
+      context: .
+      dockerfile: src/Hosts/Vigiloom.Gateway/Dockerfile
+    environment:
+      <<: *platform-env
+      Vigiloom__Gateway__AutoCertificate: ${VIGILOOM_GATEWAY_AUTO_CERTIFICATE:-false}
+      Vigiloom__Gateway__CertificatePath: /data/keys/gateway.pfx
+      Vigiloom__Gateway__CertificatePassword: ${VIGILOOM_TLS_CERT_PASSWORD:-}
+      Vigiloom__Gateway__AgentIdentityAddress: http://vigiloom-host-monitoring:8080
+      Vigiloom__Gateway__SourceIdentityAddress: http://vigiloom-observability:8080
+      Services__vigiloom-web__http__0: vigiloom-web:8080
+      Services__vigiloom-agent__http__0: vigiloom-web:8080
+      Services__vigiloom-resources__http__0: vigiloom-resources:8080
+      Services__vigiloom-network__http__0: vigiloom-network:8080
+      Services__vigiloom-operations__http__0: vigiloom-operations:8080
+      Services__vigiloom-security__http__0: vigiloom-security:8080
+      Services__vigiloom-host-monitoring__http__0: vigiloom-host-monitoring:8080
+      Services__vigiloom-observability__http__0: vigiloom-observability:8080
+    ports:
+      - "${VIGILOOM_HTTP_PORT:-5044}:8080"
+      - "${VIGILOOM_HTTPS_PORT:-7043}:7043"
+    networks:
+      default: { ipv4_address: "${VIGILOOM_GATEWAY_IP:-172.29.81.10}" }
+
+  vigiloom-web:
+    <<: *platform
+    image: vigiloom-preview-web:local
+    build:
+      context: .
+      dockerfile: src/Hosts/Vigiloom.Web/Dockerfile
+    environment:
+      <<: *platform-env
+      ConnectionStrings__Vigiloom: "Server=sqlserver;Database=Vigiloom;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
+      Vigiloom__SetupToken: ${VIGILOOM_SETUP_TOKEN:-VigiloomPreviewSetupToken-ChangeMe-2026}
+      Vigiloom__AgentPackages__CachePath: /data/packages
+    volumes:
+      - ${VIGILOOM_DATA_PATH:-./data}/keys:/data/keys
+      - ${VIGILOOM_DATA_PATH:-./data}/packages:/data/packages
+
+  vigiloom-identity:
+    <<: *platform
+    image: vigiloom-preview-identity:local
+    build:
+      context: .
+      dockerfile: src/Hosts/Vigiloom.Identity/Dockerfile
+    environment:
+      <<: *platform-env
+      ConnectionStrings__VigiloomIdentity: "Server=sqlserver;Database=VigiloomIdentity;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
+      Vigiloom__SetupToken: ${VIGILOOM_SETUP_TOKEN:-VigiloomPreviewSetupToken-ChangeMe-2026}
+
+  vigiloom-resources:
+    <<: *platform
+    image: vigiloom-preview-resources:local
+    build:
+      context: .
+      dockerfile: src/Hosts/Vigiloom.Resources/Dockerfile
+    environment:
+      <<: *platform-env
+      ConnectionStrings__Resources: "Server=sqlserver;Database=VigiloomResources;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
+      Vigiloom__AgentPackages__CachePath: /data/packages
+    volumes:
+      - ${VIGILOOM_DATA_PATH:-./data}/keys:/data/keys
+      - ${VIGILOOM_DATA_PATH:-./data}/packages:/data/packages
+
+  vigiloom-network:
+    <<: *platform
+    image: vigiloom-preview-network:local
+    build:
+      context: .
+      dockerfile: src/Hosts/Vigiloom.Network/Dockerfile
+    environment:
+      <<: *platform-env
+      ConnectionStrings__Network: "Server=sqlserver;Database=VigiloomNetwork;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
+
+  vigiloom-host-monitoring:
+    <<: *platform
+    image: vigiloom-preview-hostmonitoring:local
+    build:
+      context: .
+      dockerfile: src/Hosts/Vigiloom.HostMonitoring/Dockerfile
+    environment:
+      <<: *platform-env
+      ConnectionStrings__HostMonitoring: "Server=sqlserver;Database=VigiloomHost;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
+
+  vigiloom-observability:
+    <<: *platform
+    image: vigiloom-preview-observability:local
+    build:
+      context: .
+      dockerfile: src/Hosts/Vigiloom.Observability/Dockerfile
+    environment:
+      <<: *platform-env
+      ConnectionStrings__Observability: "Server=sqlserver;Database=VigiloomObservability;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
+
+  vigiloom-operations:
+    <<: *platform
+    image: vigiloom-preview-operations:local
+    build:
+      context: .
+      dockerfile: src/Hosts/Vigiloom.Operations/Dockerfile
+    environment:
+      <<: *platform-env
+      ConnectionStrings__Operations: "Server=sqlserver;Database=VigiloomOperations;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
+
+  vigiloom-security:
+    <<: *platform
+    image: vigiloom-preview-security:local
+    build:
+      context: .
+      dockerfile: src/Hosts/Vigiloom.Security/Dockerfile
+    environment:
+      <<: *platform-env
+      ConnectionStrings__Security: "Server=sqlserver;Database=VigiloomSecurity;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
+      Hangfire__Enabled: "true"
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${VIGILOOM_NETWORK_SUBNET:-172.29.81.0/24}
+          ip_range: ${VIGILOOM_DYNAMIC_IP_RANGE:-172.29.81.128/25}
