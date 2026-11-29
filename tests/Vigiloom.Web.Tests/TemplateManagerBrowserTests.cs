@@ -60,6 +60,21 @@ public sealed class TemplateManagerBrowserTests(TestContext context)
         var preview = await page.Locator(".publication-editor aside").InnerTextAsync();
         Assert.Contains("12.34 ms", preview);
         Assert.DoesNotContain(device.Address, preview);
+
+        await gate.ReleaseAsync();
+        await AutoRenderGate.WaitForWebAssemblyCachedAsync(page);
+        await page.GotoAsync(host.ClientOptions.BaseAddress.ToString().TrimEnd('/') + "/settings/publication-templates");
+        await page.Locator(".templates[data-runtime='WebAssembly'][data-interactive='true']").WaitForAsync(new() { Timeout = 60000 });
+        await page.GetByRole(AriaRole.Row).Filter(new() { HasText = "Network history" }).GetByRole(AriaRole.Button, new() { Name = "編輯" }).ClickAsync();
+        await page.GetByLabel("歷史平均延遲").SelectOptionAsync("3");
+        await page.GetByRole(AriaRole.Button, new() { Name = "預覽變更" }).ClickAsync();
+        await page.Locator(".history-comparison").GetByText("12.34 ms", new() { Exact = false }).First.WaitForAsync();
+        await page.Locator(".history-comparison > div").Last.GetByText("12.34 ms", new() { Exact = false }).WaitForAsync();
+        Assert.DoesNotContain(device.Address, await page.Locator(".history-comparison").InnerTextAsync());
+        await page.GetByRole(AriaRole.Button, new() { Name = "返回修改" }).ClickAsync();
+        await page.GetByLabel("歷史平均延遲").SelectOptionAsync("1");
+        await page.GetByRole(AriaRole.Button, new() { Name = "預覽變更" }).ClickAsync();
+        await page.Locator(".history-comparison").GetByText("此範圍沒有可顯示的歷史資料。", new() { Exact = true }).WaitForAsync();
     }, context.CancellationToken);
 
     [TestMethod]
