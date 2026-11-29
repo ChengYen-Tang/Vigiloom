@@ -36,7 +36,7 @@ try {
     }
     $store.Add($certificate)
     $addedCertificate = $true
-    & (Join-Path $bundlePath 'install.ps1') -Server $Server 1>$null
+    & (Join-Path $bundlePath 'install.ps1') -Server $Server 1>$null 6>$null
     $cleanupAllowed = $false
     [Console]::Out.WriteLine('READY')
     [Console]::Out.Flush()

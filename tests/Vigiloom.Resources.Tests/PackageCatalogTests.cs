@@ -32,6 +32,7 @@ public sealed class PackageCatalogTests
             using var client = new HttpClient(source) { BaseAddress = new Uri("https://api.github.com/") };
             var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Vigiloom:AgentPackages:CachePath"] = path }).Build();
             var store = new AgentInstallerStore(configuration, new GitHubAgentReleases(client));
+            store.Remove("1.2.3", "win-x64");
             Assert.IsTrue(await store.CacheAsync("1.2.3", "win-x64", TestContext.CancellationToken));
             source.Offline = true;
             await using (var stream = await store.OpenAsync("1.2.3", "win-x64", TestContext.CancellationToken))

@@ -26,6 +26,7 @@ public sealed class AgentInstallerStore(IConfiguration configuration, GitHubAgen
     public void Remove(string version, string rid)
     {
         var path = PathFor(version, rid);
+        if (!Directory.Exists(DirectoryPath)) return;
         File.Delete(path);
         File.Delete(path + ".json");
     }
