@@ -89,6 +89,21 @@ public sealed class AuditSourcePageTests(TestContext context)
                 Assert.Contains("已儲存", html);
             }
             Assert.AreEqual("/internal/v1/audit/general", handler.LastPath);
+            foreach (var (culture, expected) in new[]
+            {
+                ("en", new[] { "Type: Devices", "Type: Application service", "Type: Groups" }),
+                ("zh-Hant", new[] { "類型：設備", "類型：應用服務", "類型：群組" }),
+                ("zh-Hans", new[] { "类型：设备", "类型：应用服务", "类型：群组" })
+            })
+            {
+                admin.DefaultRequestHeaders.AcceptLanguage.Clear();
+                admin.DefaultRequestHeaders.AcceptLanguage.ParseAdd(culture);
+                using var response = await admin.GetAsync("/settings/audit?source=publications", token);
+                response.EnsureSuccessStatusCode();
+                var html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token));
+                foreach (var label in expected) Assert.Contains(label, html);
+            }
+            admin.DefaultRequestHeaders.AcceptLanguage.Clear();
             using (var response = await admin.GetAsync("/settings/audit?from=2026-02-02&to=2026-02-01", token))
             {
                 var document = await new AngleSharp.Html.Parser.HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
@@ -106,6 +121,13 @@ public sealed class AuditSourcePageTests(TestContext context)
             var now = DateTimeOffset.UtcNow;
             var actor = Guid.CreateVersion7();
             var resource = Guid.CreateVersion7();
+            if (LastPath.EndsWith("publication", StringComparison.Ordinal))
+            {
+                var entries = new[] { PublicationResourceKind.Device, PublicationResourceKind.Service, PublicationResourceKind.Group }
+                    .Select(kind => new OperationAuditEntry(now, actor, resource, null, Publication: new(kind, false, true, false))).ToArray();
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                    { Content = JsonContent.Create(new OperationAuditPage(entries, 1, false, false)) });
+            }
             OperationAuditEntry entry = LastPath.EndsWith("agent-inbox", StringComparison.Ordinal)
                 ? new(now, actor, resource, null, AgentInboxSettings: new(86400, 7, 3600, 2, "old", "new"))
                 : new(now, actor, resource, new(new(true, 24, 1, 40), new(false, 6, 2, 40), "old", "new"));

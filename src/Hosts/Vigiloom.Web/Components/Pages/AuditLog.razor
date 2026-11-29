@@ -212,7 +212,7 @@
                                     @if (health.EndpointChanged) { <div>@L["檢查網址已變更。"]</div> }
                                     <details><summary>@L["版本資訊"]</summary><span>@(string.IsNullOrEmpty(health.PreviousVersion) ? L["初始設定"].Value : health.PreviousVersion) → @health.CurrentVersion</span></details>
                                 }
-                                else if (entry.Publication is { } publication) { <div>@L["類型："]@publication.ResourceKind</div><div>@L["公開：{0} → {1}", L[Enabled(publication.PreviousPublic)].Value, L[Enabled(publication.CurrentPublic)].Value]</div>@if (publication.NameChanged) { <div>@L["公開名稱已變更。"]</div> } @if (publication.TemplateChanged) { <div>@L["公開範本已變更。"]</div> } @if (publication.PolicyChanged) { <div>@L["公開歷史設定已變更。"]</div> } }
+                                else if (entry.Publication is { } publication) { <div>@L["類型："]@L[PublicationKind(publication.ResourceKind)]</div><div>@L["公開：{0} → {1}", L[Enabled(publication.PreviousPublic)].Value, L[Enabled(publication.CurrentPublic)].Value]</div>@if (publication.NameChanged) { <div>@L["公開名稱已變更。"]</div> } @if (publication.TemplateChanged) { <div>@L["公開範本已變更。"]</div> } @if (publication.PolicyChanged) { <div>@L["公開歷史設定已變更。"]</div> } }
                                 else if (entry.PublicationTemplate is { } template) { <div>@L["範本識別碼："]@entry.ResourceId</div><div>@L["受影響設備："]@template.AffectedDevices</div> }
                                 else if (entry.HealthNetworkPolicy is { } networks) { <div>@L["網段政策版本：{0} → {1}", networks.PreviousGeneration, networks.CurrentGeneration]</div> }
                                 else if (entry.Collector is { } collector) { <div>@L["Collector 識別碼："]@entry.ResourceId</div><div>@L["監控服務識別碼："]@collector.MonitoringServiceId</div>@if (collector.SourceId is { } sourceId) { <div>@L["來源識別碼："]@sourceId</div> } }
@@ -385,6 +385,13 @@
 
     private string Actor(Guid id) => actors.TryGetValue(id, out var name) ? name : id.ToString("D");
     private string PageUrl(int page) => $"/settings/audit?source={Uri.EscapeDataString(sourceText)}&from={Uri.EscapeDataString(fromText)}&to={Uri.EscapeDataString(toText)}&page={page}";
+    private static string PublicationKind(PublicationResourceKind kind) => kind switch
+    {
+        PublicationResourceKind.Device => "設備",
+        PublicationResourceKind.Service => "應用服務",
+        PublicationResourceKind.Group => "群組",
+        _ => kind.ToString()
+    };
     private static string Enabled(bool value) => value ? "啟用" : "停用";
     private static string Operation(OperationAuditEntry entry) => entry.Group?.Action switch
     {
