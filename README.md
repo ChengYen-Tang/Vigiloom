@@ -42,6 +42,22 @@ Vigiloom 是一個開源的集中監控平台。從網路設備、伺服器到�
 
 依地點、環境或系統建立群組，將同一設備或服務加入多個群組，快速找到相關資源。內建 Administrator 與 Read only 角色，並提供 Web API，讓其他系統與工具整合。
 
+## 啟動預覽版
+
+在 Linux 主機安裝並啟動 Docker Engine（含 Compose），將專案與資料目錄放在 Linux 檔案系統後，在專案目錄執行：
+
+```sh
+docker compose up -d
+```
+
+第一次會從原始碼建置服務，下載 SQL Server、PostgreSQL 和 Temporal 映像並初始化資料庫，需要一些時間。完成後，從瀏覽器開啟 `http://<電腦的 IP>:5044`，進入首次設定頁面建立管理員；預設設定代碼為 `VigiloomPreviewSetupToken-ChangeMe-2026`。要讓其他電腦或 Agent 連線，請使用這台電腦可連線的 IP 或網域，而不是 `localhost`。
+
+資料預設保存在專案的 `data` 目錄，包含 SQL Server、PostgreSQL、平台金鑰與 Agent 套件；可透過 `VIGILOOM_DATA_PATH` 指定其他位置。使用 `docker compose down` 停止服務不會刪除這些目錄。
+
+Windows Docker Desktop 直接掛載 Windows 磁碟目錄時，SQL Server 可能無法啟動；這種部署方式尚未通過驗證，請使用 Linux 檔案系統中的資料目錄。
+
+此設定供預覽使用，包含預設密碼及設定代碼；可透過 `VIGILOOM_SQL_PASSWORD`、`VIGILOOM_TEMPORAL_PASSWORD` 和 `VIGILOOM_SETUP_TOKEN` 環境變數或根目錄 `.env` 修改。初始化資料庫後，不能只修改環境變數就更改既有資料庫密碼。預設使用 HTTP；如需自動產生 HTTPS 憑證，可將 `VIGILOOM_GATEWAY_AUTO_CERTIFICATE` 設為 `true`，並透過 7043 埠連線。
+
 ## 建置專案
 
 安裝 .NET 10 或更新版本的 SDK 後，在專案目錄執行：

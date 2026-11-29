@@ -8,6 +8,7 @@
 TestResults/
 **/TestResults/
 artifacts/
+/data/
 *.trx
 *.coverage
 *.coveragexml
