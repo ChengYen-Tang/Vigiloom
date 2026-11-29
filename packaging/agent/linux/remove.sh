@@ -2,7 +2,8 @@
 set -Eeuo pipefail
 
 fail() { printf '%s\n' "$1" >&2; exit 1; }
-[[ $# == 0 ]] || fail 'Usage: sudo /opt/vigiloom/agent-tools/remove.sh'
+[[ $# == 0 || ( $# == 1 && $1 == --purge ) ]] || fail 'Usage: sudo /opt/vigiloom/agent-tools/remove.sh [--purge]'
+purge=${1:-}
 [[ $(id -u) == 0 ]] || fail 'Run this command as root.'
 [[ -d /run/systemd/system ]] && systemctl show --property=Version >/dev/null || fail 'A running systemd service manager is required.'
 command -v flock >/dev/null || fail 'The flock command is required to stop the installation safely.'
@@ -46,6 +47,18 @@ for service in vigiloom-updater.service vigiloom-agent.service; do
 done
 rm -f -- "$agent" "$updater"
 systemctl daemon-reload
-printf '%s\n' 'Vigiloom services were removed. Agent identity, queued data, settings and installed versions were retained.' \
-    'Run sudo /opt/vigiloom/agent-tools/restore.sh to restore the same installation.' \
-    'Removing local services does not revoke the Agent credential in the central platform.'
+if [[ $purge == --purge ]]; then
+    rm -rf -- /opt/vigiloom/agent /opt/vigiloom/updater /opt/vigiloom/updater.next /opt/vigiloom/updater.previous /opt/vigiloom/agent-tools \
+        /var/lib/vigiloom/agent /var/lib/vigiloom/updater /etc/vigiloom/agent.env \
+        /etc/vigiloom/updater.env /etc/vigiloom/service-backup /run/vigiloom-updater \
+        /etc/systemd/system/vigiloom-agent.service.d /etc/systemd/system/vigiloom-updater.service.d
+    if getent passwd vigiloom-agent >/dev/null; then userdel vigiloom-agent; fi
+    if getent group vigiloom-agent >/dev/null; then groupdel vigiloom-agent; fi
+    systemctl daemon-reload
+    rmdir --ignore-fail-on-non-empty /opt/vigiloom /var/lib/vigiloom /etc/vigiloom 2>/dev/null || true
+    printf '%s\n' 'Vigiloom Agent and Updater were removed from this computer.'
+else
+    printf '%s\n' 'Vigiloom services were removed. Agent identity, queued data, settings and installed versions were retained.' \
+        'Run sudo /opt/vigiloom/agent-tools/restore.sh to restore the same installation.'
+fi
+printf '%s\n' 'Removing locally does not delete or revoke the Agent on the central platform.'
