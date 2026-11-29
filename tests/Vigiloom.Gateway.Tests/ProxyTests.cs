@@ -591,11 +591,17 @@ public sealed class ProxyTests
         await using var observability = builder.Build();
         var sourceId = Guid.CreateVersion7();
         var received = Array.Empty<byte>();
+        string? identityAddress = null;
+        string? upstreamAddress = null;
         observability.MapGet("/internal/telemetry/source/identity", (HttpContext context) =>
-            context.Request.Headers.Authorization == "Bearer valid-source"
-                ? Results.Json(new { SourceId = sourceId }) : Results.Unauthorized());
+        {
+            identityAddress = context.Request.Headers["X-Forwarded-For"].ToString();
+            return context.Request.Headers.Authorization == "Bearer valid-source"
+                ? Results.Json(new { SourceId = sourceId }) : Results.Unauthorized();
+        });
         observability.MapPost("/api/v1/otlp/v1/metrics", async (HttpContext context) =>
         {
+            upstreamAddress = context.Request.Headers["X-Forwarded-For"].ToString();
             using var buffer = new MemoryStream();
             await context.Request.Body.CopyToAsync(buffer, context.RequestAborted);
             received = buffer.ToArray();
@@ -626,6 +632,18 @@ public sealed class ProxyTests
         Assert.AreEqual(HttpStatusCode.OK, result.StatusCode);
         CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, received);
         CollectionAssert.AreEqual(new byte[] { 9, 8 }, await result.Content.ReadAsByteArrayAsync(TestContext.CancellationToken));
+        var forwarded = await factory.Server.SendAsync(context =>
+        {
+            context.Connection.RemoteIpAddress = IPAddress.Parse("192.0.2.42");
+            context.Request.Scheme = "https";
+            context.Request.Method = "POST";
+            context.Request.Path = "/api/v1/otlp/v1/metrics";
+            context.Request.Headers.Authorization = "Bearer valid-source";
+            context.Request.Body = new MemoryStream([1, 2, 3]);
+        }, TestContext.CancellationToken);
+        Assert.AreEqual(StatusCodes.Status200OK, forwarded.Response.StatusCode);
+        Assert.AreEqual("192.0.2.42", identityAddress);
+        Assert.AreEqual("192.0.2.42", upstreamAddress);
         using var discovery = await client.PostAsync("/api/v1/service-discovery/observations", null, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.NoContent, discovery.StatusCode);
         using var internalEndpoint = await client.GetAsync("/internal/telemetry/source/identity", TestContext.CancellationToken);
