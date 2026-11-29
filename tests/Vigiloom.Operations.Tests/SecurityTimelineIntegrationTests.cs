@@ -13,8 +13,8 @@ using Vigiloom.Contracts.Agent.Security;
 using Vigiloom.Contracts.Events;
 using Vigiloom.Contracts.Notifications;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
-using Vigiloom.Modules.AlertingOperations.Persistence;
-using Vigiloom.Modules.SecurityAnalysis.Persistence;
+using Vigiloom.Operations.Persistence;
+using SecurityHost::Vigiloom.Security.Persistence;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Operations.Tests;

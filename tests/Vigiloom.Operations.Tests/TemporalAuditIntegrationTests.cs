@@ -1,4 +1,6 @@
-extern alias WorkerHostAssembly;
+extern alias SecurityHost;
+extern alias ResourcesHost;
+extern alias NetworkHost;
 
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -19,13 +21,13 @@ using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Work;
-using Vigiloom.Modules.AlertingOperations.Application;
-using Vigiloom.Modules.AlertingOperations.Application.Timeline;
-using Vigiloom.Modules.AlertingOperations.Persistence;
-using Vigiloom.Modules.AlertingOperations.Domain;
-using Vigiloom.Modules.Resources.Application;
-using Vigiloom.Modules.Resources.Persistence;
-using Vigiloom.Modules.NetworkMonitoring.Application;
+using Vigiloom.Operations.Application;
+using Vigiloom.Operations.Application.Timeline;
+using Vigiloom.Operations.Persistence;
+using Vigiloom.Operations.Domain;
+using ResourcesHost::Vigiloom.Resources.Application;
+using ResourcesHost::Vigiloom.Resources.Persistence;
+using NetworkHost::Vigiloom.Network.Application;
 using Vigiloom.Operations.Work;
 using Vigiloom.Testing.SqlServer;
 
@@ -106,7 +108,7 @@ public sealed class TemporalAuditIntegrationTests(TestContext context)
                     var work = scope.ServiceProvider.GetRequiredService<TemporalWorkWriter>();
                     var sink = new TemporalPingTransitionSink(scope.ServiceProvider.GetRequiredService<OutboxWriter>(), host.Services.GetRequiredService<IConfiguration>());
                     await sink.RecordAsync(ping, resources.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
-                    var writerType = typeof(WorkerHostAssembly::Vigiloom.Worker.Hosting.WorkerHost).Assembly.GetType("Vigiloom.Worker.Hosting.TemporalNotificationWriter", throwOnError: true)!;
+                    var writerType = typeof(SecurityHost::Program).Assembly.GetType("Vigiloom.Security.TemporalNotificationWriter", throwOnError: true)!;
                     var temporalHandler = scope.ServiceProvider.GetServices<IOutboxHandler>().Single(handler => handler.MessageType == TemporalOutboxHandler.Type);
                     var notificationWriter = (INotificationWriter)Activator.CreateInstance(writerType, new OutboxWriter([temporalHandler], maxPayloadLength: null), host.Services.GetRequiredService<IConfiguration>())!;
                     await notificationWriter.WriteAsync(securityNotification, resources.Database.GetDbConnection(), transaction.GetDbTransaction(), token);

@@ -1,5 +1,5 @@
 using Vigiloom.Contracts.Operations;
-using Vigiloom.Modules.AgentManagement.Application;
+using Vigiloom.HostMonitoring.Application;
 
 namespace Vigiloom.HostMonitoring;
 

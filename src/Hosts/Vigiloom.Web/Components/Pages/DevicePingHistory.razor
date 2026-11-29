@@ -1,7 +1,6 @@
 @page "/devices/{Id:guid}/ping-history"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.MonitoringRead)]
 @attribute [ExcludeFromInteractiveRouting]
-@using Vigiloom.Modules.Resources.Application
 @using DeviceDto = Vigiloom.Contracts.Devices.DeviceDetails
 @inject IDeviceManagement Devices
 @inject ILogger<DevicePingHistory> Logger

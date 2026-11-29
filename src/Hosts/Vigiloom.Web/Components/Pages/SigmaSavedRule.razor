@@ -3,7 +3,6 @@
 @attribute [ExcludeFromInteractiveRouting]
 @using System.Security.Claims
 @using Vigiloom.Contracts.Intelligence
-@using Vigiloom.Modules.SecurityAnalysis.Application.Detection
 @inject Vigiloom.Web.HostMonitoring.SigmaRuleAccess Inventory
 @inject Vigiloom.Web.HostMonitoring.SigmaRuleAccess Rules
 @inject ILogger<SigmaSavedRule> Logger
@@ -72,7 +71,7 @@
         try
         {
             var request = new SigmaRuleStateRequest(Input.SourceId, Input.Path, null, false, Input.Version);
-            if (!SigmaRuleService.Valid(request)) { error = L["規則設定無效，請重新載入。"].Value; return; }
+            if (!SigmaRuleValidation.Valid(request)) { error = L["規則設定無效，請重新載入。"].Value; return; }
             var result = await Rules.SetAsync(request, actor, HttpContext.RequestAborted);
             message = result is SigmaRuleChangeStatus.Changed or SigmaRuleChangeStatus.Unchanged ? L["規則已停用。"].Value : L["設定已變更或來源不存在，請重新載入。"].Value;
             await LoadAsync();

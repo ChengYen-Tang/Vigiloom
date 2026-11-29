@@ -4,7 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.SignalR;
 using Vigiloom.Contracts.Agent;
-using Vigiloom.Modules.AgentManagement.Application;
+using Vigiloom.HostMonitoring.Application;
 
 namespace Vigiloom.HostMonitoring;
 

@@ -1,0 +1,120 @@
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Vigiloom.Contracts.Agent;
+using Vigiloom.Contracts.Agent.Inventory;
+using Vigiloom.Contracts.Devices;
+using Vigiloom.Testing.SqlServer;
+using Vigiloom.Web.AgentVersions;
+using Vigiloom.Web.Devices;
+using Vigiloom.Web.Tests.Fixtures;
+
+namespace Vigiloom.Web.Tests;
+
+[TestClass]
+[TestCategory("Integration")]
+[TestCategory("Database")]
+public sealed class AgentVersionPageTests(TestContext context)
+{
+    [TestMethod]
+    public Task ShowsUpdateStatusAndRestrictsAssignmentToAdministrator() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            var device = Guid.CreateVersion7(); var agent = Guid.CreateVersion7(); var package = Guid.CreateVersion7();
+            var versions = new Versions(agent, package);
+            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            {
+                builder.UseSetting("Services:Identity:Url", identity.Address);
+                builder.UseSetting("Services:Resources:Url", "http://resources");
+                builder.UseSetting("Services:HostMonitoring:Url", "http://127.0.0.1:1");
+                builder.UseSetting("Services:Security:Url", "http://security");
+                builder.UseSetting("Services:Operations:Url", "http://127.0.0.1:1");
+                builder.UseSetting("Hangfire:Enabled", "false");
+                builder.ConfigureTestServices(services =>
+                {
+                    services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => new DeviceHandler(device));
+                    services.RemoveAll<IAgentRegistration>(); services.AddSingleton<IAgentRegistration>(new Registration(agent));
+                    services.RemoveAll<IAgentStatusReader>(); services.AddSingleton<IAgentStatusReader>(new AgentStatus());
+                    services.RemoveAll<IAgentVersionClient>(); services.AddSingleton<IAgentVersionClient>(versions);
+                    services.RemoveAll<IDeviceInventoryAgent>(); services.AddSingleton<IDeviceInventoryAgent>(new InventoryOwner(agent));
+                    services.AddHttpClient("security").ConfigurePrimaryHttpMessageHandler(() => new InventoryHandler(device, agent));
+                });
+            });
+            using var admin = PingTestSite.Client(web); using var reader = PingTestSite.Client(web);
+            await PingTestSite.LoginAsync(admin, "admin", token); await PingTestSite.LoginAsync(reader, "reader", token);
+            var path = $"/devices/{device:D}/agent-version";
+            using (var response = await admin.GetAsync(path, token))
+            {
+                response.EnsureSuccessStatusCode();
+                var body = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token));
+                Assert.Contains("1.2.3", body); Assert.Contains("1.1.1 (win-x64)", body); Assert.Contains("1.1.0", body);
+                Assert.Contains("更新失敗，等待管理員處理", body); Assert.Contains("指派 Agent 套件", body);
+            }
+            versions.Result = AgentUpdateResultKind.RolledBack;
+            using (var response = await admin.GetAsync(path, token))
+            {
+                response.EnsureSuccessStatusCode();
+                var body = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token));
+                Assert.Contains("已回復", body);
+                Assert.Contains("更新流程中斷", body);
+                Assert.Contains("發生時間（UTC）：2026-11-01 12:00:00", body);
+                Assert.Contains("接收時間（UTC）：2026-11-01 12:01:00", body);
+            }
+            using (var response = await reader.GetAsync(path, token))
+            {
+                response.EnsureSuccessStatusCode();
+                var body = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token));
+                Assert.Contains("只有管理員可以變更版本指派", body);
+                Assert.DoesNotContain("指派 Agent 套件", body);
+            }
+        }, context.CancellationToken);
+
+    private sealed class DeviceHandler(Guid device) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new DeviceDetails(device, "Host", "host.example", [], true, true, false, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "version")) });
+    }
+    private sealed class Registration(Guid agent) : IAgentRegistration
+    {
+        public Task<DeviceAgents?> GetDeviceAgentsAsync(Guid deviceId, CancellationToken token) => Task.FromResult<DeviceAgents?>(new([new(agent, 1, DateTimeOffset.UtcNow, null)], [], 1));
+        public Task<EnrollmentIssue> IssueAsync(Guid deviceId, Guid actorId, CancellationToken token) => Task.FromResult(new EnrollmentIssue(AgentIdentityStatus.Invalid));
+        public Task<AgentIdentityStatus> RevokeAsync(Guid agentId, Guid actorId, CancellationToken token) => Task.FromResult(AgentIdentityStatus.Invalid);
+        public Task<AgentIdentityStatus> RevokeEnrollmentAsync(Guid id, Guid actorId, CancellationToken token) => Task.FromResult(AgentIdentityStatus.Invalid);
+    }
+    private sealed class AgentStatus : IAgentStatusReader
+    {
+        public Task<AgentConnectionStatus?> GetAsync(Guid id, CancellationToken token) => Task.FromResult<AgentConnectionStatus?>(new(id, AgentConnectionState.Offline, DateTimeOffset.UtcNow, 90));
+    }
+    private sealed class InventoryOwner(Guid agent) : IDeviceInventoryAgent
+    {
+        public Task<(bool Exists, Guid? AgentId)> ResolveAsync(Guid deviceId, CancellationToken token) => Task.FromResult<(bool, Guid?)>((true, agent));
+    }
+    private sealed class InventoryHandler(Guid device, Guid agent) : HttpMessageHandler
+    {
+        private readonly Guid snapshot = Guid.CreateVersion7();
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var now = DateTimeOffset.UtcNow;
+            object result = request.RequestUri!.AbsolutePath.EndsWith("/inventory/", StringComparison.Ordinal)
+                ? new DeviceInventoryView(device, agent, [new(InventorySource.HostSystem, now, InventoryOutcome.Complete,
+                    InventoryCompletion.Complete, null, now, snapshot, now, 1, 1)])
+                : new InventorySnapshotChunkView(snapshot, InventorySource.HostSystem, now, 0, 1,
+                    [new InventoryEntry("host", "host", AgentVersion: "1.1.0")]);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(result) });
+        }
+    }
+    private sealed class Versions(Guid agent, Guid package) : IAgentVersionClient
+    {
+        public AgentUpdateResultKind Result { get; set; } = AgentUpdateResultKind.Failed;
+        public Task<AgentVersionAssignmentView?> GetAsync(Guid id, CancellationToken token) => Task.FromResult<AgentVersionAssignmentView?>(new(agent, package, "1.2.3", "win-x64", DateTimeOffset.UtcNow, "version", true,
+            "1.1.1", "win-x64", DateTimeOffset.UtcNow, new(Guid.CreateVersion7(), "1.2.3", Result,
+                new DateTimeOffset(2026, 11, 1, 12, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 11, 1, 12, 1, 0, TimeSpan.Zero), false, AgentUpdateFailure.Interrupted)));
+        public Task<AgentPackagePage> PackagesAsync(int page, CancellationToken token) => Task.FromResult(new AgentPackagePage([new(package, "1.2.3", "win-x64", 1, new string('a', 64)) { Cached = true }], 1, false));
+        public Task<VersionAssignmentResult> SetAsync(Guid id, AgentVersionAssignmentUpdate update, CancellationToken token) => Task.FromResult(VersionAssignmentResult.Saved);
+    }
+}

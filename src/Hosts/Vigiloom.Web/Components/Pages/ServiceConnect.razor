@@ -2,7 +2,6 @@
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.MonitoringRead)]
 @attribute [ExcludeFromInteractiveRouting]
 @using Microsoft.AspNetCore.Components.Authorization
-@using Vigiloom.Modules.ServiceObservability.Application
 @using ServiceDetailsDto = Vigiloom.Contracts.Services.ServiceDetails
 @inject Vigiloom.Web.ServiceDetails.ServiceQueries Services
 @inject NavigationManager Navigation

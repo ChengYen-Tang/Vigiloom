@@ -3,8 +3,8 @@ using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Publishing;
-using Vigiloom.Modules.NetworkMonitoring.Application;
-using Vigiloom.Modules.NetworkMonitoring.Persistence;
+using Vigiloom.Network.Application;
+using Vigiloom.Network.Persistence;
 
 namespace Vigiloom.Network;
 

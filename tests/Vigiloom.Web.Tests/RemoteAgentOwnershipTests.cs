@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Agent.Inventory;
 using Vigiloom.Contracts.Resources;
-using Vigiloom.Modules.AgentManagement.Application;
 using Vigiloom.Web.AgentVersions;
 
 namespace Vigiloom.Web.Tests;

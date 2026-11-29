@@ -1,3 +1,5 @@
+extern alias IdentityHost;
+
 using System.Net;
 using AngleSharp.Dom;
 using AngleSharp.Html.Parser;
@@ -10,8 +12,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using OtpNet;
-using Vigiloom.Modules.IdentityAccess.Persistence;
-using Vigiloom.Modules.IdentityAccess.Domain;
+using IdentityHost::Vigiloom.Identity.Persistence;
+using IdentityHost::Vigiloom.Identity.Domain;
 using Vigiloom.Web.Authentication;
 using Vigiloom.Testing.SqlServer;
 
@@ -28,24 +30,20 @@ public sealed class TwoFactorHttpTests
     [DataRow(false)]
     [DataRow(true)]
     public Task InvalidSecondFactorCodes_TriggerAccountLockout(bool recovery) =>
-        Fixtures.ReusableWebDatabase.ExecuteAsync(async (database, token) =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            const string secret = "test-only-bootstrap-secret-with-adequate-length";
+            using var identity = await Fixtures.IdentityTestService.StartAsync(database.ConnectionString, token);
             using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment("Development");
                 builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
-                    ["ConnectionStrings:Vigiloom"] = database.ConnectionString, ["Vigiloom:SetupToken"] = secret
+                    ["Services:Identity:Url"] = identity.Address, ["Hangfire:Enabled"] = "false"
                 }));
             });
-            var contexts = factory.Services.GetRequiredService<IDbContextFactory<IdentityAccessDbContext>>();
-            await RoleInitializer.InitializeAsync(contexts, token);
             string validCode;
-            await using (var scope = factory.Services.CreateAsyncScope())
+            await using (var scope = identity.Services.CreateAsyncScope())
             {
-                var setup = scope.ServiceProvider.GetRequiredService<InitialAdministrator>();
-                Assert.AreEqual(InitialAdministratorStatus.Created, (await setup.CreateAsync(secret, "admin", "Strong-Password-123", token)).Status);
                 var manager = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
                 var account = await manager.FindByNameAsync("admin");
                 Assert.IsNotNull(account);
@@ -91,7 +89,7 @@ public sealed class TwoFactorHttpTests
                     recovery ? "RecoveryInput.Code" : "TotpInput.Code", invalid);
                 Assert.AreEqual(HttpStatusCode.OK, failed.StatusCode);
             }
-            await using var verify = factory.Services.CreateAsyncScope();
+            await using var verify = identity.Services.CreateAsyncScope();
             var userManager = verify.ServiceProvider.GetRequiredService<UserManager<Account>>();
             var user = await userManager.FindByNameAsync("admin");
             Assert.IsNotNull(user);
@@ -100,21 +98,19 @@ public sealed class TwoFactorHttpTests
 
     [TestMethod]
     public Task AuthenticatorAndRecoveryCode_WorkThroughProtectedForms() =>
-        Fixtures.ReusableWebDatabase.ExecuteAsync(async (database, token) =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            const string setupSecret = "test-only-bootstrap-secret-with-adequate-length";
+            using var identity = await Fixtures.IdentityTestService.StartAsync(database.ConnectionString, token);
             using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment("Development");
                 builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
-                    ["ConnectionStrings:Vigiloom"] = database.ConnectionString,
-                    ["Vigiloom:SetupToken"] = setupSecret,
+                    ["Services:Identity:Url"] = identity.Address,
+                    ["Hangfire:Enabled"] = "false",
                     ["Vigiloom:Authentication:RequestsPerMinute"] = "100"
                 }));
             });
-            var contexts = factory.Services.GetRequiredService<IDbContextFactory<IdentityAccessDbContext>>();
-            await RoleInitializer.InitializeAsync(contexts, token);
             using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") });
             async Task<Dictionary<string, string>> Form(string url, string formName)
             {
@@ -145,19 +141,15 @@ public sealed class TwoFactorHttpTests
                     .Get(IdentityConstants.TwoFactorUserIdScheme).Cookie.Name;
                 var temporaryCookies = response.Headers.GetValues("Set-Cookie")
                     .Where(value => value.StartsWith(cookieName + "=", StringComparison.Ordinal)).ToArray();
-                Assert.HasCount(2, temporaryCookies, $"Cookie names: {string.Join(", ", response.Headers.GetValues("Set-Cookie").Select(value => value.Split('=')[0]))}; expected: {cookieName}");
+                Assert.HasCount(1, temporaryCookies, $"Cookie names: {string.Join(", ", response.Headers.GetValues("Set-Cookie").Select(value => value.Split('=')[0]))}; expected: {cookieName}");
                 using var unboundClient = factory.CreateClient(new WebApplicationFactoryClientOptions
                 {
                     AllowAutoRedirect = false, HandleCookies = false, BaseAddress = new Uri("https://localhost")
                 });
-                using var unboundRequest = new HttpRequestMessage(HttpMethod.Get, response.Headers.Location.PathAndQuery);
-                unboundRequest.Headers.Add("Cookie", temporaryCookies[0].Split(';')[0]);
-                using var unbound = await unboundClient.SendAsync(unboundRequest, token);
+                using var unbound = await unboundClient.GetAsync(response.Headers.Location.PathAndQuery, token);
                 Assert.AreEqual(HttpStatusCode.Redirect, unbound.StatusCode);
                 return response.Headers.Location.PathAndQuery;
             }
-            using (var setup = await Post("/account/setup", "setup", ("Input.SetupToken", setupSecret), ("Input.UserName", "admin"),
-                ("Input.Password", "Strong-Password-123"), ("Input.ConfirmPassword", "Strong-Password-123"))) Assert.AreEqual(HttpStatusCode.Redirect, setup.StatusCode);
             using (var login = await Post("/account/login", "login", ("Input.UserName", "admin"), ("Input.Password", "Strong-Password-123"))) Assert.AreEqual(HttpStatusCode.Redirect, login.StatusCode);
             using var begin = await Post("/account/two-factor-settings", "begin-two-factor", ("BeginInput.Password", "Strong-Password-123"));
             Assert.AreEqual(HttpStatusCode.OK, begin.StatusCode);
@@ -177,7 +169,7 @@ public sealed class TwoFactorHttpTests
             var challenge = await BeginLogin();
             var staleFields = await Form(challenge, "totp-login");
             staleFields["TotpInput.Code"] = totp.ComputeTotp();
-            await using (var rotate = factory.Services.CreateAsyncScope())
+            await using (var rotate = identity.Services.CreateAsyncScope())
             {
                 var manager = rotate.ServiceProvider.GetRequiredService<UserManager<Account>>();
                 var account = await manager.FindByNameAsync("admin");

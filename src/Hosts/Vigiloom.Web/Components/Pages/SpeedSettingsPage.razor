@@ -2,7 +2,6 @@
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.Administrator)]
 @attribute [ExcludeFromInteractiveRouting]
 @using Vigiloom.Contracts.SpeedTests
-@using Vigiloom.Modules.NetworkMonitoring.Application.SpeedTests
 @inject ISpeedSettings Settings
 @inject ILogger<SpeedSettingsPage> Logger
 @inject Microsoft.Extensions.Localization.IStringLocalizer<SpeedSettingsText> L
@@ -63,7 +62,7 @@
     {
         if (!context.Validate() || !Guid.TryParse(HttpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var actor)) return;
         var input = new SpeedSettingsInput(Input.Automatic, Input.Hours, Input.MaxMiB, Input.Timeout, Input.Version);
-        if (!SpeedSettings.Valid(input)) { message = L["請檢查數值範圍。"].Value; return; }
+        if (!SpeedSettingsLimits.IsValid(input.IntervalHours, input.MaxMiB, input.TimeoutSeconds)) { message = L["請檢查數值範圍。"].Value; return; }
         try
         {
             if (await Settings.UpdateAsync(input, actor, HttpContext.RequestAborted) is { } saved)

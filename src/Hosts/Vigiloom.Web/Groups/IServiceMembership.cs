@@ -1,5 +1,4 @@
 using Vigiloom.Contracts.Groups;
-using Vigiloom.Modules.Resources.Application;
 
 namespace Vigiloom.Web.Groups;
 

@@ -1,12 +1,13 @@
+using Vigiloom.Infrastructure.Scheduling.Jobs;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.SignalR;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.HostMonitoring;
 using Vigiloom.Infrastructure.Work;
 using Vigiloom.Infrastructure.Persistence;
-using Vigiloom.Modules.AgentManagement.Persistence;
-using Vigiloom.Modules.AgentManagement.Application;
-using Vigiloom.Modules.AgentManagement.Application.HostMetrics;
+using Vigiloom.HostMonitoring.Persistence;
+using Vigiloom.HostMonitoring.Application;
+using Vigiloom.HostMonitoring.Application.HostMetrics;
 using Hangfire;
 using Hangfire.SqlServer;
 using Vigiloom.Infrastructure.Scheduling;
@@ -22,6 +23,13 @@ using Vigiloom.BuildingBlocks.Operations;
 using Vigiloom.Contracts.Operations;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddScoped<HostAuditRetention>();
+builder.Services.AddOpenApi(options =>
+{
+    options.ShouldInclude = description => description.RelativePath?.StartsWith("api/v1/", StringComparison.OrdinalIgnoreCase) == true;
+    options.AddDocumentTransformer<PublicApiOpenApi>();
+    options.AddOperationTransformer<PublicApiOpenApiOperation>();
+});
 builder.AddVigiloomSelfTelemetry("Vigiloom.Host");
 builder.Services.AddVigiloomDataProtection(builder.Configuration);
 builder.Services.AddOptions<IdentityOptions>();
@@ -40,6 +48,7 @@ builder.Services.Configure<CookieAuthenticationOptions>(IdentityConstants.Applic
     options.Events.OnRedirectToAccessDenied = context => { context.Response.StatusCode = StatusCodes.Status403Forbidden; return Task.CompletedTask; };
 });
 builder.Services.AddAuthorization(options => options.AddVigiloomAccessPolicies());
+builder.Services.AddVigiloomApiRateLimiting(builder.Configuration);
 builder.Services.AddModuleSqlServer<HostMonitoringDbContext>(services =>
     services.GetRequiredService<IConfiguration>().GetConnectionString("HostMonitoring")
         ?? throw new InvalidOperationException("ConnectionStrings:HostMonitoring is required."),
@@ -91,8 +100,8 @@ if (builder.Configuration.GetValue("Hangfire:Enabled", true))
         .UseSimpleAssemblyNameTypeSerializer().UseRecommendedSerializerSettings()
         .UseSqlServerStorage(services.GetRequiredService<IConfiguration>().GetConnectionString("Scheduling")
             ?? throw new InvalidOperationException("ConnectionStrings:Scheduling is required."), SchedulingRegistration.StorageOptions(prepareSchema: false)));
-    builder.Services.AddScoped<HostInboxRetentionJob>();
-    builder.Services.AddScoped<HostMetricMaintenance>();
+    builder.Services.AddScoped<HostInboxRetentionJob>(); builder.Services.AddScoped<IHostInboxRetentionJob>(services => services.GetRequiredService<HostInboxRetentionJob>());
+    builder.Services.AddScoped<HostMetricMaintenance>(); builder.Services.AddScoped<IHostMetricMaintenance>(services => services.GetRequiredService<HostMetricMaintenance>());
     builder.Services.AddHostedService<HostInboxRetentionSchedule>();
     builder.Services.AddHostedService<HostMetricMaintenanceSchedule>();
     builder.Services.AddHangfireServer(options => { options.Queues = ["host"]; options.IsLightweightServer = true; });
@@ -133,11 +142,18 @@ if (builder.Configuration.GetValue("Temporal:Enabled", true))
     builder.Services.AddHostedService<WorkDispatcher>();
 }
 var app = builder.Build();
+app.MapPost("/internal/v1/audit/retention/count", async (AuditRetentionRequest request, HostAuditRetention retention, CancellationToken token) =>
+    request.Cutoff.Offset != TimeSpan.Zero ? Results.BadRequest() : Results.Ok(await retention.CountAsync(request, token)));
+app.MapPost("/internal/v1/audit/retention/delete", async (AuditRetentionRequest request, HostAuditRetention retention, CancellationToken token) =>
+    request.Cutoff.Offset != TimeSpan.Zero || request.BatchSize is < 1 or > 500 ? Results.BadRequest() : Results.Ok(await retention.DeleteAsync(request, token)));
+if (app.Environment.IsDevelopment()) app.MapOpenApi();
 var forwardedHeaders = TrustedProxyForwarding.Create(builder.Configuration);
 if (forwardedHeaders is not null) app.UseForwardedHeaders(forwardedHeaders);
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/v1/agent/channel") ||
+    context.Request.Path.Equals("/api/v1/agent/identity", StringComparison.OrdinalIgnoreCase) ||
     context.Request.Path.StartsWithSegments("/api/v1/agent/yara-scans") ||
     context.Request.Path.StartsWithSegments("/api/v1/agent/inventory-settings") ||
     context.Request.Path.StartsWithSegments("/api/v1/agent/inventory/status") ||
@@ -149,10 +165,20 @@ app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/v1/agent/ch
     context.Request.Path.StartsWithSegments("/api/v1/agent/queue-session") ||
     context.Request.Path.StartsWithSegments("/api/v1/agent/queue-capacity") ||
     context.Request.Path.StartsWithSegments("/api/v1/agent/update-results") ||
+    context.Request.Path.StartsWithSegments("/api/v1/agent/version-assignment") ||
+    context.Request.Path.StartsWithSegments("/api/v1/agent/update/targets") ||
+    context.Request.Path.StartsWithSegments("/api/v1/agent/update/packages") ||
     context.Request.Path.StartsWithSegments("/api/v1/agent/settings") ||
     context.Request.Path.StartsWithSegments("/api/v1/agent/metric-settings") ||
     context.Request.Path.StartsWithSegments("/api/v1/agent/log-settings"), agent => agent.UseMiddleware<AgentAccess>());
 app.MapHub<AgentChannel>("/api/v1/agent/channel");
+app.MapGet("/api/v1/agent/identity", (HttpContext context) =>
+{
+    var identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;
+    context.Response.Headers.CacheControl = "no-store";
+    return Results.Ok(new AgentIdentityResponse(identity.AgentId, identity.DeviceId));
+}).Produces<AgentIdentityResponse>().ProducesProblem(401).ProducesProblem(403).ProducesProblem(429).ProducesProblem(503)
+  .WithSummary("Inspect the current Agent identity");
 app.MapAgentSecuritySettingsEndpoints();
 app.MapGet("/api/v1/agent/yara-scans/next", async (HttpContext context, IHttpClientFactory clients, CancellationToken token) =>
 {
@@ -163,8 +189,20 @@ app.MapGet("/api/v1/agent/yara-scans/next", async (HttpContext context, IHttpCli
     response.EnsureSuccessStatusCode();
     var job = await response.Content.ReadFromJsonAsync<Vigiloom.Contracts.Agent.Security.YaraScanJob>(cancellationToken: token);
     return job is null ? Results.StatusCode(StatusCodes.Status503ServiceUnavailable) : Results.Ok(job);
-});
+}).Produces<Vigiloom.Contracts.Agent.Security.YaraScanJob>().Produces(204).ProducesProblem(401).ProducesProblem(503);
 app.MapAgentBatchEndpoints();
+app.MapAgentUpdateDownloadEndpoints();
+app.MapGet("/api/v1/agent/version-assignment", async (HttpContext context, IHttpClientFactory clients, CancellationToken token) =>
+{
+    context.Response.Headers.CacheControl = "private, no-store";
+    var identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;
+    using var response = await clients.CreateClient("resources").GetAsync($"internal/v1/agents/{identity.AgentId:D}/target", token);
+    if (response.StatusCode == System.Net.HttpStatusCode.NoContent) return Results.NoContent();
+    response.EnsureSuccessStatusCode();
+    var target = await response.Content.ReadFromJsonAsync<AgentVersionTarget>(cancellationToken: token);
+    return target is null ? Results.StatusCode(StatusCodes.Status503ServiceUnavailable) : Results.Ok(target);
+}).Produces<AgentVersionTarget>().Produces(204).ProducesProblem(401).ProducesProblem(403).ProducesProblem(429)
+    .WithSummary("Read the authenticated Agent's current version assignment");
 app.MapHostAgentSettingsEndpoints();
 app.MapHostQueueCapacityEndpoints();
 app.MapHostMetricSettingsEndpoints();
@@ -178,9 +216,15 @@ app.MapHostAgentStatusEndpoints();
 app.MapHostMetricEndpoints();
 app.MapHostMetricRetentionEndpoints();
 app.MapPost("/api/v1/agent/heartbeat", AgentHeartbeatEndpoint.ReceiveAsync)
-    .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(AgentHeartbeatEndpoint.MaximumBytes));
+    .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(AgentHeartbeatEndpoint.MaximumBytes))
+    .Accepts<AgentHeartbeatReport>(true, "application/json")
+    .Produces(204).ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(409).ProducesProblem(413).ProducesProblem(415).ProducesProblem(429).ProducesProblem(503)
+    .WithSummary("Record an authenticated Agent heartbeat");
 app.MapPost("/api/v1/agent/update-results", AgentUpdateResultEndpoint.ReceiveAsync)
-    .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(AgentUpdateResultEndpoint.MaximumBytes));
+    .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(AgentUpdateResultEndpoint.MaximumBytes))
+    .Accepts<AgentUpdateResult>("application/json")
+    .Produces(204).ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(409).ProducesProblem(413).ProducesProblem(415).ProducesProblem(429)
+    .WithSummary("Record an authenticated Agent update result");
 app.MapGet("/internal/v1/agents/{id:guid}/update-status", async (Guid id, HostUpdateResults results, CancellationToken token) =>
     await results.GetAsync(id, token) is { } status ? Results.Ok(status) : Results.NotFound());
 app.MapPost("/internal/v1/agent-package-usage", async (AgentPackageUsageRequest request, IDbContextFactory<HostMonitoringDbContext> contexts,
@@ -198,16 +242,20 @@ app.MapPost("/internal/v1/agent-package-usage", async (AgentPackageUsageRequest 
 });
 app.MapGet("/api/v1/agent/queue-session", async (HttpContext context, HostHeartbeat service, CancellationToken token) =>
 {
+    context.Response.Headers.CacheControl = "no-store";
     var session = await service.GetSessionAsync((RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!, token);
     return session is null ? Results.Unauthorized() : Results.Ok(session);
-});
+}).Produces<AgentQueueSession>().ProducesProblem(401).ProducesProblem(403).ProducesProblem(429).ProducesProblem(503)
+  .WithSummary("Inspect the current Agent queue-report session");
 app.MapPost("/api/v1/agent/queue-session", async (AgentQueueSessionRequest request, HttpContext context, HostHeartbeat service, CancellationToken token) =>
     await service.BeginSessionAsync((RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!, request, token) switch
     {
         AgentIdentityStatus.Success => Results.NoContent(),
         AgentIdentityStatus.Conflict => Results.Conflict(),
         _ => Results.Unauthorized()
-    }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(1024));
+    }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(1024))
+    .Produces(204).ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(409).ProducesProblem(413).ProducesProblem(429).ProducesProblem(503)
+    .WithSummary("Atomically establish an idempotent Agent queue-report session");
 app.MapGet("/api/v1/agent/settings", async (HttpContext context, HostAgentConfiguration service, CancellationToken token) =>
 {
     var snapshot = await service.GetForAgentAsync((RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!, token);

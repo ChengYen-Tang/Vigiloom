@@ -2,11 +2,10 @@ using System.Net;
 using System.Net.Http.Json;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Devices;
-using Vigiloom.Modules.AgentManagement.Application;
 
 namespace Vigiloom.Web.HostMonitoring;
 
-internal sealed class RemoteAgentStatus(HttpClient client) : IAgentStatusReader, IAgentOverviewReader, IAgentSettingsStatusReader, IAgentQueueCapacityStatusReader, IHostLogMonitoring, IHostSecurityObservationReader
+internal sealed class RemoteAgentStatus(HttpClient client) : IAgentStatusReader, IAgentOverviewReader, IAgentSettingsStatusReader, IAgentQueueCapacityStatusReader, IHostLogMonitoring
 {
     public async Task<AgentConnectionStatus?> GetAsync(Guid deviceId, CancellationToken token)
     {
@@ -42,15 +41,6 @@ internal sealed class RemoteAgentStatus(HttpClient client) : IAgentStatusReader,
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<HostLogStatusView>(cancellationToken: token)
             ?? throw new InvalidOperationException("Host monitoring returned an empty Agent log status.");
-    }
-
-    async Task<SecurityObservation?> IHostSecurityObservationReader.GetAsync(Guid deviceId, CancellationToken token)
-    {
-        using var response = await client.GetAsync($"internal/v1/devices/{deviceId:D}/agent-security-observation", token);
-        if (response.StatusCode == HttpStatusCode.NotFound) return null;
-        response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<SecurityObservation>(cancellationToken: token)
-            ?? throw new InvalidOperationException("Host monitoring returned an empty security observation.");
     }
 
     public async Task<IReadOnlyDictionary<Guid, AgentConnectionStatus>> GetConnectionsAsync(IReadOnlyList<Guid> deviceIds, CancellationToken token)

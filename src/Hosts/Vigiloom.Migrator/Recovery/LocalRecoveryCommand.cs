@@ -3,11 +3,11 @@ using System.Security.Principal;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Vigiloom.Identity.Domain;
+using Vigiloom.Identity.Persistence;
+using Vigiloom.Identity.Recovery;
 using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Infrastructure.Security;
-using Vigiloom.Modules.IdentityAccess.Domain;
-using Vigiloom.Modules.IdentityAccess.Persistence;
-using Vigiloom.Modules.IdentityAccess.Recovery;
 
 namespace Vigiloom.Migrator.Recovery;
 
@@ -15,14 +15,11 @@ internal static partial class LocalRecoveryCommand
 {
     public static async Task RunAsync(string userName)
     {
-        if (!HasLocalAdministratorPrivileges())
-            throw new UnauthorizedAccessException("Run recovery with local administrator privileges.");
-        if (Console.IsOutputRedirected)
-            throw new InvalidOperationException("Recovery must be run in an interactive terminal; do not redirect its secret output.");
+        if (!HasLocalAdministratorPrivileges()) throw new UnauthorizedAccessException("Run recovery with local administrator privileges.");
+        if (Console.IsOutputRedirected) throw new InvalidOperationException("Recovery must be run in an interactive terminal; do not redirect its secret output.");
         var connection = Environment.GetEnvironmentVariable("VIGILOOM_IDENTITY_SQL_CONNECTION")
-            ?? Environment.GetEnvironmentVariable("VIGILOOM_MIGRATION_SQL_CONNECTION");
-        if (string.IsNullOrWhiteSpace(connection))
-            throw new InvalidOperationException("Set VIGILOOM_IDENTITY_SQL_CONNECTION to the existing Identity database.");
+            ?? Environment.GetEnvironmentVariable("VIGILOOM_MIGRATION_SQL_CONNECTION")
+            ?? throw new InvalidOperationException("Set VIGILOOM_IDENTITY_SQL_CONNECTION to the existing Identity database.");
         var configuration = new ConfigurationBuilder().AddEnvironmentVariables().Build();
         var services = new ServiceCollection();
         services.AddLogging();

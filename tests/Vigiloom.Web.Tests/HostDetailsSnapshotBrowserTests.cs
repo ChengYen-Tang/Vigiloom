@@ -1,21 +1,33 @@
+extern alias ResourcesHost;
+extern alias SecurityHost;
+
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Playwright;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.WebUtilities;
 using System.Text.RegularExpressions;
 using Vigiloom.Contracts.Intelligence;
-using Vigiloom.Modules.SecurityAnalysis.Domain.Detection;
-using Vigiloom.Modules.SecurityAnalysis.Domain.Intelligence;
-using Vigiloom.Modules.SecurityAnalysis.Persistence;
+using SecurityHost::Vigiloom.Security.Domain.Detection;
+using SecurityHost::Vigiloom.Security.Domain.Intelligence;
+using SecurityHost::Vigiloom.Security.Persistence;
 using Vigiloom.Contracts.Agent;
+using Vigiloom.Contracts.Devices;
+using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Agent.Integrity;
 using Vigiloom.Contracts.Agent.Inventory;
 using Vigiloom.Contracts.Vulnerabilities;
-using Vigiloom.Modules.Resources.Domain;
-using Vigiloom.Modules.Resources.Persistence;
+using ResourcesHost::Vigiloom.Resources.Domain;
+using ResourcesHost::Vigiloom.Resources.Persistence;
 using Vigiloom.Web.Tests.Fixtures;
+using Vigiloom.Web.Devices;
+using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Web.Tests;
 
@@ -29,45 +41,35 @@ public sealed class HostDetailsSnapshotBrowserTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
-    public Task DetectionHistory_ServerAndWebAssembly_ShowResultsAndIndependentPages() => ReusableWebDatabase.ExecuteAsync(async (database, token) =>
+    public Task DetectionHistory_ServerAndWebAssembly_ShowResultsAndIndependentPages() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
     {
-        using var factory = PingTestSite.CreateFactory(database.ConnectionString);
+        using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+        var deviceId = Guid.CreateVersion7();
+        var data = new SnapshotClient();
+        using var factory = CreateSnapshotFactory(identity.Address, data, deviceId);
         factory.UseKestrel(0); factory.StartServer();
-        await PingTestSite.InitializeAsync(factory, token, schemaInitialized: true);
-        var now = DateTimeOffset.UtcNow.AddMinutes(-1);
-        var device = new Device("detection server", "127.0.0.7", true, now);
-        await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
-        { db.Devices.Add(device); await db.SaveChangesAsync(token); }
-        var source = new IntelligenceSource { Key = "test-detection-source", Enabled = true };
-        var revision = new IntelligenceRevision { SourceId = source.Id, UpstreamVersion = "test", RetrievedAt = now,
-            Digest = new byte[32], Artifact = [], SchemaVersion = "test", MappingVersion = "test", LicenseEvidence = "test" };
-        var test = new SigmaRuleTest { Id = Guid.CreateVersion7(), SourceId = source.Id, RevisionId = revision.Id, Path = "rules/test.yml",
-            Digest = new string('a', 64), ActivationVersion = "source-version", MatcherVersion = "1", SamplesJson = "[]",
-            Passed = true, ActorId = Guid.CreateVersion7(), TestedAt = now };
-        var activation = new SigmaRuleActivation { Id = Guid.CreateVersion7(), SourceId = source.Id, Path = test.Path, TestId = test.Id,
-            Enabled = true, UpdatedBy = Guid.CreateVersion7(), UpdatedAt = now };
-        var agent = Guid.CreateVersion7();
-        await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
-        {
-            db.IntelligenceSources.Add(source); db.IntelligenceRevisions.Add(revision); db.SigmaRuleTests.Add(test); db.SigmaRuleActivations.Add(activation);
-            for (var i = 0; i < 51; i++)
-            {
-                db.SigmaDetectionResults.Add(new SigmaDetectionResult { AgentId = agent, DeviceId = device.Id, DeviceGeneration = 1,
-                    MessageId = Guid.CreateVersion7(), ActivationId = activation.Id, TestId = test.Id, ActivationVersion = new byte[8],
-                    Result = i == 0 ? (int)SigmaExpectedOutcome.Unknown : (int)SigmaExpectedOutcome.Match,
-                    OccurredAt = now.AddSeconds(-i), ReceivedAt = now.AddSeconds(-i), EvaluatedAt = now });
-                db.SigmaEventGaps.Add(new SigmaEventGap { AgentId = agent, DeviceId = device.Id, DeviceGeneration = 1,
-                    MessageId = Guid.CreateVersion7(), Kind = i == 0 ? 1 : 2, RecordedAt = now.AddSeconds(-i) });
-            }
-            await db.SaveChangesAsync(token);
-        }
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
         await using var browserContext = await browser.NewContextAsync();
         var page = await browserContext.NewPageAsync();
+        await page.RouteAsync("**/api/v1/devices/*/*detections?*", async route =>
+        {
+            var uri = new Uri(route.Request.Url);
+            var cursor = QueryHelpers.ParseQuery(uri.Query).TryGetValue("cursor", out var cursorValues) ? cursorValues.FirstOrDefault() : null;
+            object? result = uri.AbsolutePath.EndsWith("/sigma-detections", StringComparison.Ordinal)
+                ? await data.GetDetectionsAsync(deviceId, default, default, cursor, token)
+                : await data.GetIocDetectionsAsync(deviceId, default, default, 1, token);
+            await route.FulfillAsync(new() { ContentType = "application/json", Body = JsonSerializer.Serialize(result) });
+        });
+        await page.RouteAsync("**/api/v1/devices/*/sigma-gaps?*", async route =>
+        {
+            var cursor = QueryHelpers.ParseQuery(new Uri(route.Request.Url).Query).TryGetValue("cursor", out var cursorValues) ? cursorValues.FirstOrDefault() : null;
+            var result = await data.GetDetectionGapsAsync(deviceId, default, default, cursor, token);
+            await route.FulfillAsync(new() { ContentType = "application/json", Body = JsonSerializer.Serialize(result) });
+        });
         await using var gate = await AutoRenderGate.HoldAsync(page);
         var url = factory.ClientOptions.BaseAddress.ToString().TrimEnd('/');
-        await page.GotoAsync($"{url}/devices/{device.Id:D}");
+        await page.GotoAsync($"{url}/devices/{deviceId:D}?tab=detections");
         await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
         await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
@@ -94,7 +96,7 @@ public sealed class HostDetailsSnapshotBrowserTests
             }
             await host.GetByRole(AriaRole.Button, new() { Name = "較早紀錄", Exact = true }).ClickAsync();
             await Assertions.Expect(events.GetByRole(AriaRole.Row)).ToHaveCountAsync(2);
-            await Assertions.Expect(gaps.GetByRole(AriaRole.Row)).ToHaveCountAsync(51);
+            await Assertions.Expect(gaps.GetByRole(AriaRole.Row)).ToHaveCountAsync(3);
             await host.GetByRole(AriaRole.Button, new() { Name = "較早缺口", Exact = true }).ClickAsync();
             await Assertions.Expect(gaps.GetByRole(AriaRole.Row)).ToHaveCountAsync(2);
             await Assertions.Expect(events.GetByRole(AriaRole.Row)).ToHaveCountAsync(2);
@@ -102,28 +104,26 @@ public sealed class HostDetailsSnapshotBrowserTests
     }, TestContext.CancellationToken);
 
     [TestMethod]
-    public Task VulnerabilityTab_ShowsStaleEvidenceAndHistory() => ReusableWebDatabase.ExecuteAsync(async (database, token) =>
+    public Task VulnerabilityTab_ShowsStaleEvidenceAndHistory() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
     {
+        using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+        var deviceId = Guid.CreateVersion7();
         var client = new SnapshotClient();
         var vulnerabilities = new VulnerabilityFixture();
-        using var factory = PingTestSite.CreateFactory(database.ConnectionString).WithWebHostBuilder(builder =>
+        using var factory = CreateSnapshotFactory(identity.Address, client, deviceId).WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<IHostMonitoringClient>(); services.AddSingleton<IHostMonitoringClient>(client);
                 services.RemoveAll<IVulnerabilityClient>(); services.AddSingleton<IVulnerabilityClient>(vulnerabilities);
             }));
         factory.UseKestrel(0); factory.StartServer();
-        await PingTestSite.InitializeAsync(factory, token, schemaInitialized: true);
-        var device = new Device("vulnerability server", "127.0.0.8", true, DateTimeOffset.UtcNow);
-        await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
-        { db.Devices.Add(device); await db.SaveChangesAsync(token); }
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
         await using var context = await browser.NewContextAsync(new() { ViewportSize = new() { Width = 1440, Height = 1024 } });
         var page = await context.NewPageAsync();
         await using var gate = await AutoRenderGate.HoldAsync(page);
         var url = factory.ClientOptions.BaseAddress.ToString().TrimEnd('/');
-        await page.GotoAsync($"{url}/devices/{device.Id:D}");
+        await page.GotoAsync($"{url}/devices/{deviceId:D}");
         await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
         await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
@@ -220,7 +220,7 @@ public sealed class HostDetailsSnapshotBrowserTests
         Assert.AreEqual(0, await host.GetByText("目前以 Ubuntu 來源套件版本比對", new() { Exact = false }).CountAsync());
         vulnerabilities.UnsupportedMode = false;
         vulnerabilities.WindowsMode = true;
-        var vulnerabilityPath = $"/devices/{device.Id:D}?tab=vulnerabilities";
+        var vulnerabilityPath = $"/devices/{deviceId:D}?tab=vulnerabilities";
         await page.GotoAsync($"{url}/culture/set?culture=en&returnUrl={Uri.EscapeDataString(vulnerabilityPath)}");
         await host.GetByText("Windows vulnerability advisory matching", new() { Exact = true }).WaitForAsync();
         await host.GetByText("Mapped product: Windows Server 2022 (Server Core installation)", new() { Exact = true }).WaitForAsync();
@@ -259,23 +259,20 @@ public sealed class HostDetailsSnapshotBrowserTests
     }
 
     [TestMethod]
-    public Task InventoryStates_AreDistinguishableInHostDetails() => ReusableWebDatabase.ExecuteAsync(async (database, token) =>
+    public Task InventoryStates_AreDistinguishableInHostDetails() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
     {
+        using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
         var client = new SnapshotClient(statusMatrix: true);
-        using var factory = PingTestSite.CreateFactory(database.ConnectionString).WithWebHostBuilder(builder =>
-            builder.ConfigureTestServices(services => { services.RemoveAll<IHostMonitoringClient>(); services.AddSingleton<IHostMonitoringClient>(client); }));
+        var deviceId = Guid.CreateVersion7();
+        using var factory = CreateSnapshotFactory(identity.Address, client, deviceId);
         factory.UseKestrel(0); factory.StartServer();
-        await PingTestSite.InitializeAsync(factory, token, schemaInitialized: true);
-        var device = new Device("status server", "127.0.0.6", true, DateTimeOffset.UtcNow);
-        await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
-        { db.Devices.Add(device); await db.SaveChangesAsync(token); }
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
         await using var context = await browser.NewContextAsync();
         var page = await context.NewPageAsync();
         await using var gate = await AutoRenderGate.HoldAsync(page);
         var url = factory.ClientOptions.BaseAddress.ToString().TrimEnd('/');
-        await page.GotoAsync($"{url}/devices/{device.Id:D}");
+        await page.GotoAsync($"{url}/devices/{deviceId:D}");
         await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
         await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
@@ -302,23 +299,20 @@ public sealed class HostDetailsSnapshotBrowserTests
     }, TestContext.CancellationToken);
 
     [TestMethod]
-    public Task SnapshotReplacement_DoesNotMixPages() => ReusableWebDatabase.ExecuteAsync(async (database, token) =>
+    public Task SnapshotReplacement_DoesNotMixPages() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
     {
+        using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
         var client = new SnapshotClient();
-        using var factory = PingTestSite.CreateFactory(database.ConnectionString).WithWebHostBuilder(builder =>
-            builder.ConfigureTestServices(services => { services.RemoveAll<IHostMonitoringClient>(); services.AddSingleton<IHostMonitoringClient>(client); }));
+        var deviceId = Guid.CreateVersion7();
+        using var factory = CreateSnapshotFactory(identity.Address, client, deviceId);
         factory.UseKestrel(0); factory.StartServer();
-        await PingTestSite.InitializeAsync(factory, token, schemaInitialized: true);
-        var device = new Device("snapshot server", "127.0.0.5", true, DateTimeOffset.UtcNow);
-        await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
-        { db.Devices.Add(device); await db.SaveChangesAsync(token); }
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
         await using var context = await browser.NewContextAsync();
         var page = await context.NewPageAsync();
         await using var gate = await AutoRenderGate.HoldAsync(page);
         var url = factory.ClientOptions.BaseAddress.ToString().TrimEnd('/');
-        await page.GotoAsync($"{url}/devices/{device.Id:D}");
+        await page.GotoAsync($"{url}/devices/{deviceId:D}");
         await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
         await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
@@ -373,6 +367,79 @@ public sealed class HostDetailsSnapshotBrowserTests
         Assert.AreEqual(0, await page.GetByText("original/file", new() { Exact = true }).CountAsync());
     }, TestContext.CancellationToken);
 
+    [TestMethod]
+    public Task ReaderCanInspectMetricsAndPageHostLogs() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+    {
+        using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+        var deviceId = Guid.CreateVersion7(); var data = new SnapshotClient();
+        using var factory = CreateSnapshotFactory(identity.Address, data, deviceId);
+        factory.UseKestrel(0); factory.StartServer();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
+        await using var browserContext = await browser.NewContextAsync();
+        var page = await browserContext.NewPageAsync();
+        await using var gate = await AutoRenderGate.HoldAsync(page);
+        await page.GotoAsync(factory.ClientOptions.BaseAddress.ToString().TrimEnd('/') + $"/devices/{deviceId:D}");
+        await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
+        await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
+        await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
+        var host = page.Locator(".host-details[data-runtime='Server']");
+        await host.WaitForAsync(new() { Timeout = 60000 });
+        await host.GetByRole(AriaRole.Button, new() { Name = "效能", Exact = true }).ClickAsync();
+        await host.GetByText("未設定閾值", new() { Exact = true }).WaitForAsync();
+        await host.GetByText("以表格查看資料", new() { Exact = true }).ClickAsync();
+        await host.GetByRole(AriaRole.Cell, new() { Name = "15", Exact = true }).WaitForAsync();
+        Assert.AreEqual(0, await host.GetByRole(AriaRole.Link, new() { Name = "設定此來源的閾值" }).CountAsync());
+        await host.GetByRole(AriaRole.Button, new() { Name = "更新評估" }).ClickAsync();
+        await host.GetByText("已達閾值", new() { Exact = true }).WaitForAsync();
+        await page.Locator("#metric-series").SelectOptionAsync("1");
+        await host.GetByText("此時間範圍沒有可繪製的資料。", new() { Exact = true }).WaitForAsync();
+        await host.GetByRole(AriaRole.Button, new() { Name = "主機日誌", Exact = true }).ClickAsync();
+        await host.GetByText("latest log", new() { Exact = true }).WaitForAsync();
+        await host.GetByRole(AriaRole.Button, new() { Name = "較早紀錄" }).ClickAsync();
+        await host.GetByText("older log", new() { Exact = true }).WaitForAsync();
+        await host.GetByRole(AriaRole.Button, new() { Name = "較新紀錄" }).ClickAsync();
+        await host.GetByText("latest log", new() { Exact = true }).WaitForAsync();
+    }, TestContext.CancellationToken);
+
+    private static WebApplicationFactory<Program> CreateSnapshotFactory(string identityAddress, SnapshotClient client, Guid deviceId) =>
+        new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseUrls("http://127.0.0.1:0");
+            builder.UseSetting("Services:Identity:Url", identityAddress);
+            builder.UseSetting("Services:Resources:Url", "http://resources");
+            builder.UseSetting("Services:HostMonitoring:Url", "http://127.0.0.1:1");
+            builder.UseSetting("Services:Network:Url", "http://127.0.0.1:1");
+            builder.UseSetting("Services:Operations:Url", "http://127.0.0.1:1");
+            builder.UseSetting("Services:Security:Url", "http://security");
+            builder.UseSetting("Hangfire:Enabled", "false");
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IHostMonitoringClient>(); services.AddSingleton<IHostMonitoringClient>(client);
+                services.RemoveAll<IPingStatusReader>(); services.AddSingleton<IPingStatusReader>(new SnapshotStatus());
+                services.RemoveAll<IAgentStatusReader>(); services.AddSingleton<IAgentStatusReader>(new SnapshotStatus());
+                services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotDevice(deviceId));
+                services.AddHttpClient("security").ConfigurePrimaryHttpMessageHandler(() => new SnapshotNotFound());
+            });
+        });
+
+    private sealed class SnapshotDevice(Guid id) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new DeviceDetails(id, "snapshot server", "127.0.0.5", [], true, true, false, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "version")) });
+    }
+    private sealed class SnapshotNotFound : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+    }
+    private sealed class SnapshotStatus : IPingStatusReader, IAgentStatusReader
+    {
+        public Task<AgentConnectionStatus?> GetAsync(Guid id, CancellationToken token) => Task.FromResult<AgentConnectionStatus?>(new(id, AgentConnectionState.Online, DateTimeOffset.UtcNow, 90));
+        public Task<DevicePingStatus> GetStatusAsync(Guid id, IReadOnlyList<string> targets, string version, CancellationToken token) => Task.FromResult(new DevicePingStatus(id, []));
+        public Task<IReadOnlyDictionary<Guid, DevicePingStatus>> GetStatusesAsync(IReadOnlyList<Vigiloom.Contracts.Resources.PingDeviceSnapshot> devices, CancellationToken token) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, DevicePingStatus>>(new Dictionary<Guid, DevicePingStatus>());
+    }
+
     private sealed class SnapshotClient(bool statusMatrix = false) : IHostMonitoringClient
     {
         public Task<IocDetectionPage?> GetIocDetectionsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, int page, CancellationToken token) => Task.FromResult<IocDetectionPage?>(new([], page, false));
@@ -383,6 +450,7 @@ public sealed class HostDetailsSnapshotBrowserTests
         private readonly DateTimeOffset now = DateTimeOffset.UtcNow;
         public DateTimeOffset LastSuccessfulAt => now.AddHours(-1);
         private int inventoryReads;
+        private int thresholdReads;
         public int InventoryReads => Volatile.Read(ref inventoryReads);
         public Task<InventoryChangePage?> GetInventoryChangesAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, InventorySource? source, string? cursor, CancellationToken token) => Task.FromResult<InventoryChangePage?>(source is not null ? new([], null) : cursor is null
             ? new([new(agent, InventorySource.LinuxGroups, now, InventoryChangeType.Modified, new InventoryEntry("one", "test group"), new InventoryEntry("one", "test group", Version: "2.0", Members: Enumerable.Range(0, 101).Select(i => $"member-{i}").ToArray())),
@@ -407,13 +475,26 @@ public sealed class HostDetailsSnapshotBrowserTests
             : Task.FromResult<InventorySnapshotChunkView?>(
             chunkIndex != 0 ? null : snapshotId == partial ? new(partial, source, now, 0, 1, [new InventoryEntry("partial", "partial package", NumericId: 1, ProcessStartedAt: now)])
                 : new(snapshot, source, now, 0, 2, [new InventoryEntry("one", "original package", NumericId: 2, ProcessStartedAt: now)]));
-        public Task<HostMetricPage?> GetMetricsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, AgentMetricKind? kind, CancellationToken token) => throw new NotSupportedException();
-        public Task<HostMetricSeriesPage?> GetMetricSeriesAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, AgentMetricKind kind, int page, CancellationToken token) => throw new NotSupportedException();
-        public Task<HostMetricThresholdStatus?> GetMetricThresholdAsync(Guid deviceId, Guid agentId, AgentMetricKind kind, string source, string? dimension, CancellationToken token) => Task.FromResult<HostMetricThresholdStatus?>(null);
-        public Task<HostMetricAggregate?> AggregateMetricsAsync(Guid deviceId, Guid agentId, DateTimeOffset from, DateTimeOffset until, AgentMetricKind kind, string source, string? dimension, int bucketSeconds, CancellationToken token) => throw new NotSupportedException();
-        public Task<HostLogPage?> GetLogsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token) => throw new NotSupportedException();
-        public Task<SigmaDetectionEventPage?> GetDetectionsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token) => throw new NotSupportedException();
-        public Task<SigmaDetectionGapPage?> GetDetectionGapsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token) => throw new NotSupportedException();
+        public Task<HostMetricPage?> GetMetricsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, AgentMetricKind? kind, CancellationToken token) => Task.FromResult<HostMetricPage?>(new([], null));
+        public Task<HostMetricSeriesPage?> GetMetricSeriesAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, AgentMetricKind kind, int page, CancellationToken token) =>
+            Task.FromResult<HostMetricSeriesPage?>(new([new(agent, "cpu-a", null), new(agent, "cpu-b", null)], false));
+        public Task<HostMetricThresholdStatus?> GetMetricThresholdAsync(Guid deviceId, Guid agentId, AgentMetricKind kind, string source, string? dimension, CancellationToken token) =>
+            Task.FromResult<HostMetricThresholdStatus?>(new(Interlocked.Increment(ref thresholdReads) == 1 ? HostMetricThresholdState.NotConfigured : HostMetricThresholdState.Exceeded, null, now, null, null));
+        public Task<HostMetricAggregate?> AggregateMetricsAsync(Guid deviceId, Guid agentId, DateTimeOffset from, DateTimeOffset until, AgentMetricKind kind, string source, string? dimension, int bucketSeconds, CancellationToken token) =>
+            Task.FromResult<HostMetricAggregate?>(new(agentId, source, dimension, bucketSeconds, source == "cpu-a" ? [new(now, now, 10, 20, 15, 2)] : []));
+        public Task<HostLogPage?> GetLogsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token) =>
+            Task.FromResult<HostLogPage?>(new([new(agent, Guid.CreateVersion7(), Guid.CreateVersion7(), AgentLogSourceKind.TextFile,
+                "log", 1, now, now, cursor is null ? "latest log" : "older log", null, null, null, null, null, null)], cursor is null ? "next" : null));
+        public Task<SigmaDetectionEventPage?> GetDetectionsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token)
+        {
+            SigmaDetectionEvent Event(SigmaExpectedOutcome outcome) => new(agent, Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), "1", "version", "rules/test.yml", new string('a', 64), outcome, now, now, now, null);
+            return Task.FromResult<SigmaDetectionEventPage?>(cursor is null ? new([Event(SigmaExpectedOutcome.Unknown), Event(SigmaExpectedOutcome.Match)], "next") : new([Event(SigmaExpectedOutcome.Match)], null));
+        }
+        public Task<SigmaDetectionGapPage?> GetDetectionGapsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token)
+        {
+            SigmaDetectionGap Gap(SigmaDetectionGapKind kind) => new(agent, Guid.CreateVersion7(), kind, now);
+            return Task.FromResult<SigmaDetectionGapPage?>(cursor is null ? new([Gap(SigmaDetectionGapKind.OriginalEventUnavailable), Gap(SigmaDetectionGapKind.RuleUnavailable)], "next") : new([Gap(SigmaDetectionGapKind.RuleUnavailable)], null));
+        }
         public Task<DeviceIntegrityView?> GetIntegrityAsync(Guid deviceId, CancellationToken token) => Task.FromResult<DeviceIntegrityView?>(
             new(deviceId, agent, [new(scope, 2, IntegrityScopeKind.Directory, "/etc", true, now, IntegrityScanOutcome.Complete, IntegrityCompletion.Complete, null, false, now, snapshot, 1, now, 2, 2)]));
         public Task<IntegritySnapshotChunkView?> GetIntegrityChunkAsync(Guid deviceId, Guid scopeId, Guid snapshotId, int chunkIndex, CancellationToken token) => Task.FromResult<IntegritySnapshotChunkView?>(

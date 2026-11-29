@@ -5,16 +5,13 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 using Vigiloom.Contracts.Identity;
-using Vigiloom.Modules.IdentityAccess.Domain;
 
 namespace Vigiloom.Web.Authentication;
 
-internal sealed class AccountLogin(IServiceProvider services, IConfiguration configuration)
+internal sealed class AccountLogin(RemotePasswordLogin login)
 {
     public Task<SignInResult> PasswordAsync(HttpContext context, string userName, string password, bool remember, CancellationToken token) =>
-        string.IsNullOrWhiteSpace(configuration["Services:Identity:Url"])
-            ? services.GetRequiredService<SignInManager<Account>>().PasswordSignInAsync(userName, password, remember, lockoutOnFailure: true)
-            : services.GetRequiredService<RemotePasswordLogin>().PasswordAsync(context, userName, password, remember, token);
+        login.PasswordAsync(context, userName, password, remember, token);
 }
 
 internal sealed class RemotePasswordLogin(HttpClient client, IOptions<IdentityOptions> options)
@@ -23,7 +20,7 @@ internal sealed class RemotePasswordLogin(HttpClient client, IOptions<IdentityOp
     {
         var challenge = await context.AuthenticateAsync(IdentityConstants.TwoFactorUserIdScheme);
         var id = challenge.Principal?.FindFirstValue(ClaimTypes.Name);
-        var stamp = challenge.Principal?.FindFirstValue(BoundSignInManager.StampClaim);
+        var stamp = challenge.Principal?.FindFirstValue(AccountCookies.TwoFactorStampClaim);
         if (!Guid.TryParse(id, out var accountId) || string.IsNullOrEmpty(stamp)) return SignInResult.Failed;
         using var response = await client.PostAsJsonAsync("internal/identity/two-factor/complete",
             new CompleteTwoFactorRequest(accountId, stamp, code, recovery), token);
@@ -57,7 +54,7 @@ internal sealed class RemotePasswordLogin(HttpClient client, IOptions<IdentityOp
         {
             var challenge = new ClaimsIdentity(IdentityConstants.TwoFactorUserIdScheme);
             challenge.AddClaim(new Claim(ClaimTypes.Name, login.AccountId.ToString("D")));
-            challenge.AddClaim(new Claim(BoundSignInManager.StampClaim, login.SecurityStamp));
+            challenge.AddClaim(new Claim(AccountCookies.TwoFactorStampClaim, login.SecurityStamp));
             await context.SignInAsync(IdentityConstants.TwoFactorUserIdScheme, new ClaimsPrincipal(challenge));
             return SignInResult.TwoFactorRequired;
         }

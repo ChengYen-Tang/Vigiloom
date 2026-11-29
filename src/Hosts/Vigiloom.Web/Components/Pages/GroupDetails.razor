@@ -4,20 +4,15 @@
 @using Vigiloom.Contracts.Groups
 @using Microsoft.AspNetCore.Components.Authorization
 @using GroupDto = Vigiloom.Contracts.Groups.GroupDetails
-@using Vigiloom.Modules.Resources.Application
-@using Vigiloom.Modules.IdentityAccess.Domain
 @using Vigiloom.Web.Groups
 @using Vigiloom.Contracts.Services
-@using Vigiloom.Modules.ServiceObservability.Application.Health
 @using System.Security.Claims
 @inject IGroupManagement GroupsService
 @inject IServiceMembership ServiceMembers
 @inject NavigationManager Navigation
 @inject ILogger<GroupDetails> Logger
 @inject Microsoft.Extensions.Localization.IStringLocalizer<GroupText> L
-@inject HealthStatusReader Health
 @inject Vigiloom.Web.Publishing.PublicObservationClient Observation
-@inject IConfiguration Configuration
 
 <PageTitle>@L["群組詳情"] - Vigiloom</PageTitle>
 <main class="device-page">
@@ -129,7 +124,7 @@
     private GroupDto? group;
     private GroupDevicePage? devices;
     private GroupServicePage? serviceList;
-    private IReadOnlyDictionary<Guid, HealthStatusReader.OverviewStatus> serviceHealth = new Dictionary<Guid, HealthStatusReader.OverviewStatus>();
+    private IReadOnlyDictionary<Guid, PublicHealthOverview> serviceHealth = new Dictionary<Guid, PublicHealthOverview>();
     private bool healthUnavailable;
     private bool loadError;
     private string? message, deleteError, serviceMessage;
@@ -157,9 +152,7 @@
             {
                 try
                 {
-                    serviceHealth = string.IsNullOrWhiteSpace(Configuration["Services:Observability:Url"])
-                        ? await Health.ReadManyAsync(ids, HttpContext.RequestAborted)
-                        : await Observation.StatusesAsync(ids, HttpContext.RequestAborted);
+                    serviceHealth = await Observation.StatusesAsync(ids, HttpContext.RequestAborted);
                 }
                 catch (OperationCanceledException) when (HttpContext.RequestAborted.IsCancellationRequested) { throw; }
                 catch (Exception exception) { Logger.LogWarning("Could not load service health: {ExceptionType}", exception.GetType().Name); healthUnavailable = true; }
@@ -182,14 +175,14 @@
     }
     private async Task ChangeServicesAsync()
     {
-        if (!HttpContext.User.IsInRole(BuiltInRoles.Administrator) || group is null || Actor() is not { } actor) return;
+        if (!HttpContext.User.IsInRole(Vigiloom.Contracts.Workspace.WorkspaceAccess.Administrator) || group is null || Actor() is not { } actor) return;
         var changed = false;
         try
         {
             var form = await HttpContext.Request.ReadFormAsync(HttpContext.RequestAborted);
             var raw = form["serviceIds"];
             if (raw.Count == 0) { serviceMessage = L["請先選取服務。"].Value; return; }
-            if (raw.Count > GroupManagement.MaxBatchSize || raw.Any(value => !Guid.TryParse(value, out _))) { serviceMessage = L["選取的服務無效或超過數量上限。"].Value; return; }
+            if (raw.Count > GroupLimits.MaxBatchSize || raw.Any(value => !Guid.TryParse(value, out _))) { serviceMessage = L["選取的服務無效或超過數量上限。"].Value; return; }
             var ids = raw.Select(value => Guid.Parse(value!)).ToArray();
             var operation = form["serviceOperation"].ToString();
             if (operation is not ("add" or "remove")) { serviceMessage = L["請選擇要加入或移出的操作。"].Value; return; }
@@ -202,14 +195,14 @@
     }
     private async Task ChangeMembersAsync()
     {
-        if (!HttpContext.User.IsInRole(BuiltInRoles.Administrator) || group is null || Actor() is not { } actor) return;
+        if (!HttpContext.User.IsInRole(Vigiloom.Contracts.Workspace.WorkspaceAccess.Administrator) || group is null || Actor() is not { } actor) return;
         var changed = false;
         try
         {
             var form = await HttpContext.Request.ReadFormAsync(HttpContext.RequestAborted);
             var raw = form["deviceIds"];
             if (raw.Count == 0) { message = L["請先選取設備。"].Value; return; }
-            if (raw.Count > GroupManagement.MaxBatchSize || raw.Any(value => !Guid.TryParse(value, out _))) { message = L["選取的設備無效或超過數量上限。"].Value; return; }
+            if (raw.Count > GroupLimits.MaxBatchSize || raw.Any(value => !Guid.TryParse(value, out _))) { message = L["選取的設備無效或超過數量上限。"].Value; return; }
             var ids = raw.Select(value => Guid.Parse(value!)).ToArray();
             var operation = form["operation"].ToString();
             if (operation is not ("add" or "remove")) { message = L["請選擇要加入或移出的操作。"].Value; return; }
@@ -222,7 +215,7 @@
     }
     private async Task DeleteAsync()
     {
-        if (!HttpContext.User.IsInRole(BuiltInRoles.Administrator) || group is null || Actor() is not { } actor) return;
+        if (!HttpContext.User.IsInRole(Vigiloom.Contracts.Workspace.WorkspaceAccess.Administrator) || group is null || Actor() is not { } actor) return;
         if (!Deletion.Confirm) { deleteError = L["請先確認操作影響。"].Value; return; }
         var deleted = false;
         try

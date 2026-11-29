@@ -1,4 +1,3 @@
-using System.Data.Common;
 using Vigiloom.Contracts.Resources;
 
 namespace Vigiloom.Contracts.Services;
@@ -14,7 +13,3 @@ public sealed record HealthTransitionDelivery(HealthTransition Transition, long 
     public const string Kind = "service.health-transition.v1";
 }
 
-public interface IHealthTransitionSink
-{
-    Task RecordAsync(HealthTransition transition, DbConnection connection, DbTransaction transaction, CancellationToken token);
-}

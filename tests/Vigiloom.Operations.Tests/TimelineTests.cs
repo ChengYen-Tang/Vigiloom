@@ -13,10 +13,10 @@ using Vigiloom.Contracts.Resources;
 using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Work;
-using Vigiloom.Modules.AlertingOperations.Application;
-using Vigiloom.Modules.AlertingOperations.Application.Timeline;
-using Vigiloom.Modules.AlertingOperations.Persistence;
-using Vigiloom.Modules.AlertingOperations.Domain;
+using Vigiloom.Operations.Application;
+using Vigiloom.Operations.Application.Timeline;
+using Vigiloom.Operations.Persistence;
+using Vigiloom.Operations.Domain;
 using Vigiloom.Operations.Work;
 using Vigiloom.Testing.SqlServer;
 

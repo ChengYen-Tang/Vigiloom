@@ -1,3 +1,5 @@
+extern alias IdentityHost;
+
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
@@ -7,8 +9,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Vigiloom.Contracts.Identity;
-using Vigiloom.Modules.IdentityAccess.Domain;
-using Vigiloom.Modules.IdentityAccess.Persistence;
+using Vigiloom.Identity.Domain;
+using Vigiloom.Identity.Persistence;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Identity.Tests;
@@ -24,7 +26,7 @@ public sealed class SessionValidationTests
     public Task Validate_UsesCurrentAccountRolesAndSecurityStamp() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using var factory = new WebApplicationFactory<IdentityHost::Program>().WithWebHostBuilder(builder =>
                 builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(
                     new Dictionary<string, string?> { ["ConnectionStrings:VigiloomIdentity"] = database.ConnectionString })));
             await using var scope = factory.Services.CreateAsyncScope();

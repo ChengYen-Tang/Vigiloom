@@ -1,23 +1,29 @@
+using Vigiloom.Infrastructure.Scheduling.Jobs;
 using Vigiloom.Infrastructure.Telemetry;
 using Hangfire;
 using Hangfire.SqlServer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Identity;
 using Vigiloom.BuildingBlocks.Operations;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Infrastructure.LogAdmission;
+using Vigiloom.Operations.LogAdmission;
 using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Infrastructure.Persistence;
+using Vigiloom.Operations.Retention;
 using Vigiloom.Infrastructure.Security;
+using Vigiloom.Infrastructure.Authentication;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Scheduling;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Work;
-using Vigiloom.Modules.AlertingOperations.Application;
-using Vigiloom.Modules.AlertingOperations.Application.Line;
-using Vigiloom.Modules.AlertingOperations.Application.Retention;
-using Vigiloom.Modules.AlertingOperations.Application.Timeline;
-using Vigiloom.Modules.AlertingOperations.Persistence;
+using Vigiloom.Operations.Application;
+using Vigiloom.Operations.Application.Line;
+using Vigiloom.Operations.Application.Retention;
+using Vigiloom.Operations.Application.Timeline;
+using Vigiloom.Operations.Persistence;
 using Vigiloom.Operations;
 using Vigiloom.Operations.HostLogs;
 using Vigiloom.Operations.ApplicationLogs;
@@ -25,8 +31,28 @@ using Vigiloom.Operations.Work;
 using QuotaContract = Vigiloom.Contracts.Operations.LogQuotaSettings;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddAntiforgery();
+builder.Services.AddOpenApi(options =>
+{
+    options.ShouldInclude = description => description.RelativePath?.StartsWith("api/v1/", StringComparison.OrdinalIgnoreCase) == true;
+    options.AddDocumentTransformer<PublicApiOpenApi>();
+    options.AddOperationTransformer<PublicApiOpenApiOperation>();
+});
 builder.AddVigiloomSelfTelemetry("Vigiloom.Operations");
 builder.Services.AddVigiloomDataProtection(builder.Configuration);
+builder.Services.AddOptions<IdentityOptions>();
+builder.Services.AddVigiloomIdentityCookieClient();
+builder.Services.AddVigiloomIdentityCredentialClient();
+builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
+builder.Services.AddAuthentication().AddVigiloomApiCredentials();
+builder.Services.Configure<CookieAuthenticationOptions>(IdentityConstants.ApplicationScheme, options =>
+{
+    options.Events.OnValidatePrincipal = context => context.HttpContext.RequestServices.GetRequiredService<IdentityCookieValidator>().ValidateAsync(context);
+    options.Events.OnRedirectToLogin = context => { context.Response.StatusCode = StatusCodes.Status401Unauthorized; return Task.CompletedTask; };
+    options.Events.OnRedirectToAccessDenied = context => { context.Response.StatusCode = StatusCodes.Status403Forbidden; return Task.CompletedTask; };
+});
+builder.Services.AddAuthorization(options => options.AddVigiloomAccessPolicies());
+builder.Services.AddVigiloomApiRateLimiting(builder.Configuration);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddModuleSqlServer<OperationsDbContext>(services =>
     services.GetRequiredService<IConfiguration>().GetConnectionString("Operations")
@@ -40,9 +66,13 @@ builder.Services.AddModuleSqlServer<LogAdmissionDbContext>(services =>
 builder.Services.AddModuleSqlServer<CentralLogsDbContext>(services =>
     services.GetRequiredService<IConfiguration>().GetConnectionString("Operations")
         ?? throw new InvalidOperationException("ConnectionStrings:Operations is required."), "logs", migrationHistory: "__EFMigrationsHistory_CentralLogs");
-builder.Services.AddScoped<PolicyAdministration>();
+builder.Services.AddScoped<LogQuotaAdministration>();
 builder.Services.AddScoped<IOperationAuditWriter<OperationAudit>, OperationAuditWriter>();
 builder.Services.AddScoped<SharedLogQuota>();
+builder.Services.AddScoped<HostLogRetention>();
+builder.Services.AddHttpClient("security-log-retention", (services, client) =>
+    client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Security:Url"] ?? "http://vigiloom-security").TrimEnd('/') + "/"))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddVigiloomTemporalClient(builder.Configuration["Temporal:Address"] ?? "localhost:7233",
     builder.Configuration["Temporal:Namespace"] ?? "default");
 builder.Services.AddScoped<NotificationWriter>();
@@ -51,6 +81,34 @@ builder.Services.AddScoped<TimelineWriter>();
 builder.Services.AddScoped<TimelineReader>();
 builder.Services.AddScoped<TimelineLogCleanup>();
 builder.Services.AddServiceDiscovery();
+if (!string.IsNullOrWhiteSpace(builder.Configuration["Services:Identity:Url"]))
+{
+    builder.Services.AddHttpClient<RemoteIdentityAuditRetention>((services, client) =>
+        client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Identity:Url"]!.TrimEnd('/') + "/"))
+        .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
+    builder.Services.AddScoped<IAuditRetentionSource>(services => services.GetRequiredService<RemoteIdentityAuditRetention>());
+}
+if (!string.IsNullOrWhiteSpace(builder.Configuration["Services:Resources:Url"]))
+{
+    builder.Services.AddHttpClient<RemoteResourcesAuditRetention>((services, client) =>
+        client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Resources:Url"]!.TrimEnd('/') + "/"))
+        .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
+    builder.Services.AddScoped<IAuditRetentionSource>(services => services.GetRequiredService<RemoteResourcesAuditRetention>());
+}
+if (!string.IsNullOrWhiteSpace(builder.Configuration["Services:HostMonitoring:Url"]))
+{
+    builder.Services.AddHttpClient<RemoteHostAuditRetention>((services, client) =>
+        client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]!.TrimEnd('/') + "/"))
+        .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
+    builder.Services.AddScoped<IAuditRetentionSource>(services => services.GetRequiredService<RemoteHostAuditRetention>());
+}
+if (!string.IsNullOrWhiteSpace(builder.Configuration["Services:Web:Url"]))
+{
+    builder.Services.AddHttpClient<RemoteDashboardAuditRetention>((services, client) =>
+        client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Web:Url"]!.TrimEnd('/') + "/"))
+        .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
+    builder.Services.AddScoped<IAuditRetentionSource>(services => services.GetRequiredService<RemoteDashboardAuditRetention>());
+}
 if (!string.IsNullOrWhiteSpace(builder.Configuration["Services:Security:Url"]))
 {
     builder.Services.AddHttpClient<RemoteSecurityRetention>((services, client) =>
@@ -78,6 +136,9 @@ builder.Services.AddHttpClient("Resources", (services, client) =>
 })
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
     .AddServiceDiscovery();
+builder.Services.AddHttpClient("Observability", (services, client) =>
+    client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Observability:Url"] ?? "http://vigiloom-observability").TrimEnd('/') + "/"))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 if (builder.Configuration.GetValue("Temporal:EnableOperationsWorker", true))
 {
     builder.Services.AddVigiloomTemporalWorker<OperationsWorkHandler>(builder.Configuration["Work:OperationsQueue"] ?? Vigiloom.Contracts.Operations.OperationsWork.Queue);
@@ -99,7 +160,6 @@ builder.Services.AddSingleton(services =>
 });
 builder.Services.AddScoped<SchedulingOverview>();
 builder.Services.AddSingleton<SchedulingHealth>();
-builder.Services.AddScoped<WorkerDiagnosticsStore>();
 builder.Services.AddScoped<NetworkDiagnosticsStore>();
 builder.Services.AddHealthChecks().AddCheck<OperationsDatabaseHealth>("database");
 builder.Services.AddScoped<AuditRetentionSettings>();
@@ -112,7 +172,8 @@ if (builder.Configuration.GetValue("Hangfire:Enabled", true))
             ?? services.GetRequiredService<IConfiguration>().GetConnectionString("Operations")
             ?? throw new InvalidOperationException("ConnectionStrings:Scheduling is required."),
             SchedulingRegistration.StorageOptions(prepareSchema: false)));
-    builder.Services.AddScoped<OperationsRetentionJob>();
+    builder.Services.AddScoped<OperationsRetentionJob>(); builder.Services.AddScoped<IOperationsRetentionJob>(services => services.GetRequiredService<OperationsRetentionJob>());
+    builder.Services.AddScoped<FailedJobRetention>();
     builder.Services.AddHostedService<OperationsRetentionSchedule>();
     builder.Services.AddHangfireServer(options =>
     {
@@ -133,7 +194,15 @@ builder.Services.AddScoped<ApplicationLogCleanup>();
 builder.Services.AddHostedService<WorkDispatcher>();
 builder.Services.AddHostedService<LineAggregationWorker>();
 var app = builder.Build();
+if (app.Environment.IsDevelopment()) app.MapOpenApi();
+var forwardedHeaders = TrustedProxyForwarding.Create(builder.Configuration);
+if (forwardedHeaders is not null) app.UseForwardedHeaders(forwardedHeaders);
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseRateLimiter();
+app.MapHostLogQuery();
 app.MapLineEndpoints();
+app.MapPublicLineSettings();
 app.MapHistoryEndpoints();
 app.MapAuditEndpoints();
 app.MapTimelineEndpoints();
@@ -156,6 +225,17 @@ app.MapPost("/internal/v1/diagnostics/workers", async (NetworkDiagnosticUpdate i
 // The deployment exposes this endpoint only to the trusted service network.
 app.MapGet("/internal/v1/log-quota", async (SharedLogQuota quota, CancellationToken token) =>
     Results.Ok(Map(await quota.GetAsync(token))));
+app.MapPost("/internal/v1/host-logs/security-work/{deliveryId:guid}/complete", async (Guid deliveryId, IDbContextFactory<CentralLogsDbContext> contexts, CancellationToken token) =>
+{
+    if (deliveryId.Version != 7) return Results.BadRequest();
+    await using var db = await contexts.CreateDbContextAsync(token);
+    await db.HostLogSecurityReferences.Where(x => x.DeliveryId == deliveryId).ExecuteDeleteAsync(token);
+    return Results.NoContent();
+});
+app.MapPost("/internal/v1/host-logs/retention/count", async (AuditRetentionRequest request, HostLogRetention retention, CancellationToken token) =>
+    request.Cutoff.Offset != TimeSpan.Zero ? Results.BadRequest() : Results.Ok(await retention.CountAsync(request.Cutoff, token)));
+app.MapPost("/internal/v1/host-logs/retention/delete", async (AuditRetentionRequest request, HostLogRetention retention, CancellationToken token) =>
+    request.Cutoff.Offset != TimeSpan.Zero || request.BatchSize is < 1 or > 500 ? Results.BadRequest() : Results.Ok(await retention.DeleteAsync(request.Cutoff, request.BatchSize, token)));
 app.MapPost("/internal/v1/host-logs", async (HostLogSubmission input, HostLogIngestion ingestion, CancellationToken token) =>
     MapReceipt(await ingestion.ReceiveAsync(input, token)))
     .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2 * 1024 * 1024));

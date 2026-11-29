@@ -1,0 +1,81 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using AngleSharp.Html.Parser;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Vigiloom.Contracts.Operations;
+using Vigiloom.Testing.SqlServer;
+using Vigiloom.Web.LogQuota;
+using Vigiloom.Web.Tests.Fixtures;
+
+namespace Vigiloom.Web.Tests;
+
+[TestClass]
+[TestCategory("Integration")]
+[TestCategory("Database")]
+public sealed class LogQuotaFormTests(TestContext context)
+{
+    [TestMethod]
+    public Task AdministratorCanSaveAndStaleVersionConflicts() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            var operations = new QuotaHandler();
+            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            {
+                builder.UseSetting("Services:Identity:Url", identity.Address);
+                builder.UseSetting("Services:Operations:Url", "http://operations");
+                builder.UseSetting("Services:Observability:Url", "http://observability");
+                builder.UseSetting("Hangfire:Enabled", "false");
+                builder.ConfigureTestServices(services => services.AddHttpClient<LogQuotaReader>().ConfigurePrimaryHttpMessageHandler(() => operations));
+            });
+            using var admin = PingTestSite.Client(web);
+            using var reader = PingTestSite.Client(web);
+            await PingTestSite.LoginAsync(admin, "admin", token);
+            await PingTestSite.LoginAsync(reader, "reader", token);
+            const string path = "/settings/log-quota";
+            using (var denied = await reader.GetAsync(path, token))
+            {
+                Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
+                Assert.Contains("/account/access-denied", denied.Headers.Location?.OriginalString ?? "");
+            }
+            using var page = await admin.GetAsync(path, token);
+            page.EnsureSuccessStatusCode();
+            var document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
+            var form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "log-quota");
+            var fields = form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
+            fields["Form.SourceRate"] = "20"; fields["Form.SourceBurst"] = "100";
+            fields["Form.GlobalRate"] = "200"; fields["Form.GlobalBurst"] = "1000";
+            using (var saved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
+            {
+                Assert.AreEqual(HttpStatusCode.OK, saved.StatusCode);
+                Assert.Contains("配額設定已儲存", WebUtility.HtmlDecode(await saved.Content.ReadAsStringAsync(token)));
+                Assert.AreEqual(20, operations.Current.SourceRate);
+            }
+            using (var stale = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
+            {
+                Assert.AreEqual(HttpStatusCode.OK, stale.StatusCode);
+                Assert.Contains("設定已被其他人修改", WebUtility.HtmlDecode(await stale.Content.ReadAsStringAsync(token)));
+            }
+        }, context.CancellationToken);
+
+    private sealed class QuotaHandler : HttpMessageHandler
+    {
+        public LogQuotaSettings Current { get; private set; } = new(10, 100, 100, 1000, "version-1");
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Assert.AreEqual("/internal/v1/log-quota", request.RequestUri!.AbsolutePath);
+            if (request.Method == HttpMethod.Get) return new(HttpStatusCode.OK) { Content = JsonContent.Create(Current) };
+            Assert.AreEqual(HttpMethod.Put, request.Method);
+            var body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken: token);
+            var input = body.GetProperty("settings");
+            if (input.GetProperty("version").GetString() != Current.Version) return new(HttpStatusCode.Conflict);
+            Current = new(input.GetProperty("sourceRate").GetInt32(), input.GetProperty("sourceBurst").GetInt32(),
+                input.GetProperty("globalRate").GetInt32(), input.GetProperty("globalBurst").GetInt32(), "version-2");
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(Current) };
+        }
+    }
+}

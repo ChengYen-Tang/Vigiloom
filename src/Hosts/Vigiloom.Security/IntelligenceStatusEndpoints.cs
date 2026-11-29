@@ -1,6 +1,6 @@
-using Vigiloom.Modules.SecurityAnalysis.Application.Intelligence;
+using Vigiloom.Security.Application.Intelligence;
 using Vigiloom.Contracts.Intelligence;
-using Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.Advisories;
+using Vigiloom.Security.Application.Intelligence.Advisories;
 
 namespace Vigiloom.Security;
 

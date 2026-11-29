@@ -20,9 +20,9 @@ using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Work;
-using Vigiloom.Modules.AlertingOperations.Persistence;
-using Vigiloom.Modules.AlertingOperations.Domain;
-using Vigiloom.Modules.AlertingOperations.Application.Timeline;
+using Vigiloom.Operations.Persistence;
+using Vigiloom.Operations.Domain;
+using Vigiloom.Operations.Application.Timeline;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Operations.Tests;
@@ -102,6 +102,9 @@ public sealed class HostLogTests(TestContext context)
                 Assert.AreEqual(HttpStatusCode.BadRequest, invalidBatch.StatusCode);
             Assert.AreEqual(1, await quota.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM logquota.Buckets WHERE Kind = 2 AND SourceId = {appLog.SourceId}").SingleAsync(token));
             await quota.Database.ExecuteSqlRawAsync("UPDATE logquota.Buckets SET Microtokens = 0, LastRefill = DATEADD(second, 30, SYSDATETIMEOFFSET()) WHERE Kind = 0", token);
+            var newHostBatch = batch with { BatchId = Guid.CreateVersion7(), Items = [item with { MessageId = Guid.CreateVersion7() }] };
+            using (var limitedHost = await client.PostAsJsonAsync("/internal/v1/host-logs", input with { Batch = newHostBatch }, token))
+                Assert.AreEqual(HttpStatusCode.TooManyRequests, limitedHost.StatusCode);
             using (var limited = await client.PostAsJsonAsync("/internal/v1/application-logs", appLog, token))
                 Assert.AreEqual(HttpStatusCode.TooManyRequests, limited.StatusCode);
             using (var limitedBatch = await client.PostAsJsonAsync("/internal/v1/application-logs/grouped", grouped, token))
@@ -153,7 +156,7 @@ public sealed class HostLogTests(TestContext context)
             Assert.IsTrue(events.Items.All(entry => entry.Summary.Contains("Application event", StringComparison.Ordinal)));
             var existingLog = await logs.LogRecords.FirstAsync(token);
             for (var i = 0; i < 25; i++)
-                logs.LogRecords.Add(new Vigiloom.Modules.AlertingOperations.Domain.Logs.LogRecord
+                logs.LogRecords.Add(new Vigiloom.Operations.Domain.Logs.LogRecord
                 {
                     ServiceId = appLog.ServiceId, ContextId = existingLog.ContextId, OccurredAt = existingLog.OccurredAt,
                     ReceivedAt = existingLog.ReceivedAt, RecordPayload = payload
@@ -177,9 +180,9 @@ public sealed class HostLogTests(TestContext context)
             Assert.IsNull(hostSecond.NextCursor);
             Assert.AreEqual(27, hostFirst.Items.Concat(hostSecond.Items).Select(x => x.MessageId).Distinct().Count());
             var oldTime = DateTimeOffset.UtcNow.AddDays(-30);
-            var oldContext = new Vigiloom.Modules.AlertingOperations.Domain.Logs.LogContext
+            var oldContext = new Vigiloom.Operations.Domain.Logs.LogContext
             { ServiceId = appLog.ServiceId, ResourcePayload = [], ScopePayload = [], ResourceSchemaUrl = "", ScopeSchemaUrl = "" };
-            logs.LogRecords.Add(new Vigiloom.Modules.AlertingOperations.Domain.Logs.LogRecord
+            logs.LogRecords.Add(new Vigiloom.Operations.Domain.Logs.LogRecord
             { ServiceId = appLog.ServiceId, Context = oldContext, OccurredAt = oldTime, ReceivedAt = oldTime, RecordPayload = payload });
             await logs.SaveChangesAsync(token);
             using (var invalidRetention = await client.PostAsJsonAsync("/internal/v1/application-logs/cleanup", new ApplicationLogCleanupRequest(0), token))
@@ -206,6 +209,17 @@ public sealed class HostLogTests(TestContext context)
             using var shared = await client.PostAsJsonAsync("/internal/v1/application-logs/grouped", sharedResource, token);
             Assert.AreEqual(HttpStatusCode.OK, shared.StatusCode);
             Assert.AreEqual(72, await logs.LogRecords.CountAsync(token));
+            var multiline = item with { MessageId = Guid.CreateVersion7(), Content = "start\n  continuation\n" };
+            var gap = item with { MessageId = Guid.CreateVersion7(), Content = "", Gap = new AgentLogGap(AgentLogGapReason.InvalidEncoding, 1) };
+            using (var structured = await client.PostAsJsonAsync("/internal/v1/host-logs",
+                input with { Batch = batch with { BatchId = Guid.CreateVersion7(), Items = [multiline, gap] } }, token))
+                Assert.AreEqual(HttpStatusCode.OK, structured.StatusCode);
+            var structuredHistory = await client.GetFromJsonAsync<HostLogPage>($"/internal/v1/host-logs/{input.DeviceId:D}?from={from}&until={until}", token);
+            var storedMultiline = structuredHistory!.Items.Single(x => x.MessageId == multiline.MessageId);
+            var storedGap = structuredHistory.Items.Single(x => x.MessageId == gap.MessageId);
+            Assert.AreEqual(multiline.Content, storedMultiline.Content);
+            Assert.AreEqual(AgentLogGapReason.InvalidEncoding, storedGap.Gap!.Reason);
+            Assert.AreEqual(1L, storedGap.Gap.AffectedCount);
         }, context.CancellationToken);
 
     private sealed class TestOutboxHandler : IOutboxHandler

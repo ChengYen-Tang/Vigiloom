@@ -1,5 +1,5 @@
 using Vigiloom.Contracts.SpeedTests;
-using Vigiloom.Modules.NetworkMonitoring.Application.SpeedTests;
+using Vigiloom.Network.Application.SpeedTests;
 using Vigiloom.Infrastructure.Authentication;
 
 namespace Vigiloom.Network;

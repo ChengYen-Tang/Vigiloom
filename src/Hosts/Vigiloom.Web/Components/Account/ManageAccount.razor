@@ -3,7 +3,6 @@
 @attribute [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("identity-login")]
 @attribute [ExcludeFromInteractiveRouting]
 @using System.ComponentModel.DataAnnotations
-@using Vigiloom.Modules.IdentityAccess.Domain
 @using Vigiloom.Web.Authentication
 @inject Microsoft.Extensions.Localization.IStringLocalizer<AccountAdminText> L
 @inject Microsoft.Extensions.Localization.IStringLocalizer<SetupText> IdentityText
@@ -35,7 +34,7 @@
         <section class="management-panel"><h2>@L["角色"]</h2>
             <EditForm Model="RoleInput" FormName="change-role" method="post" OnValidSubmit="ChangeRoleAsync">
                 <label for="account-role">@L["角色"]</label>
-                <InputSelect id="account-role" @bind-Value="RoleInput.Role"><option value="@BuiltInRoles.ReadOnly">@L["唯讀"]</option><option value="@BuiltInRoles.Administrator">@L["管理員"]</option></InputSelect>
+                <InputSelect id="account-role" @bind-Value="RoleInput.Role"><option value="@Vigiloom.Contracts.Workspace.WorkspaceAccess.ReadOnly">@L["唯讀"]</option><option value="@Vigiloom.Contracts.Workspace.WorkspaceAccess.Administrator">@L["管理員"]</option></InputSelect>
                 <button class="management-button" type="submit">@L["儲存角色"]</button>
             </EditForm>
         </section>
@@ -78,7 +77,7 @@
         if (HttpMethods.IsGet(HttpContext.Request.Method))
         {
             NameInput.UserName = account?.UserName ?? "";
-            RoleInput.Role = account?.Roles.FirstOrDefault() ?? BuiltInRoles.ReadOnly;
+            RoleInput.Role = account?.Roles.FirstOrDefault() ?? Vigiloom.Contracts.Workspace.WorkspaceAccess.ReadOnly;
         }
     }
     private async Task RenameAsync()
@@ -118,7 +117,7 @@
         message = isError ? (result.Status == AccountOperationStatus.ValidationFailed ? AccountOperationMessages.DescribeValidation(result, IdentityText) : L[AccountOperationMessages.Describe(result)].Value) : success;
     }
     private sealed class NameModel { [Required(ErrorMessageResourceType = typeof(LoginText), ErrorMessageResourceName = nameof(LoginText.RequiredUserName)), StringLength(256, ErrorMessageResourceType = typeof(LoginText), ErrorMessageResourceName = nameof(LoginText.UserNameLength))] public string UserName { get; set; } = ""; }
-    private sealed class RoleModel { [Required] public string Role { get; set; } = BuiltInRoles.ReadOnly; }
+    private sealed class RoleModel { [Required] public string Role { get; set; } = Vigiloom.Contracts.Workspace.WorkspaceAccess.ReadOnly; }
     private sealed class PasswordModel { [Required(ErrorMessageResourceType = typeof(LoginText), ErrorMessageResourceName = nameof(LoginText.RequiredPassword)), StringLength(1024, ErrorMessageResourceType = typeof(LoginText), ErrorMessageResourceName = nameof(LoginText.PasswordLength))] public string Password { get; set; } = ""; }
     private sealed class DeleteModel { public bool Confirmed { get; set; } }
 }

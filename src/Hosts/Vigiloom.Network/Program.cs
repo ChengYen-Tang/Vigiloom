@@ -1,3 +1,4 @@
+using Vigiloom.Infrastructure.Scheduling.Jobs;
 using Vigiloom.Infrastructure.Telemetry;
 using Hangfire;
 using Hangfire.SqlServer;
@@ -15,13 +16,19 @@ using Vigiloom.Infrastructure.Scheduling;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Work;
-using Vigiloom.Modules.NetworkMonitoring.Application;
-using Vigiloom.Modules.NetworkMonitoring.Application.SpeedTests;
-using Vigiloom.Modules.NetworkMonitoring.Application.PingHistory;
-using Vigiloom.Modules.NetworkMonitoring.Persistence;
+using Vigiloom.Network.Application;
+using Vigiloom.Network.Application.SpeedTests;
+using Vigiloom.Network.Application.PingHistory;
+using Vigiloom.Network.Persistence;
 using Vigiloom.Network;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddOpenApi(options =>
+{
+    options.ShouldInclude = description => description.RelativePath?.StartsWith("api/v1/", StringComparison.OrdinalIgnoreCase) == true;
+    options.AddDocumentTransformer<PublicApiOpenApi>();
+    options.AddOperationTransformer<PublicApiOpenApiOperation>();
+});
 builder.AddVigiloomSelfTelemetry("Vigiloom.Network");
 builder.Services.AddVigiloomDataProtection(builder.Configuration);
 builder.Services.AddOptions<IdentityOptions>();
@@ -106,15 +113,16 @@ if (builder.Configuration.GetValue("Hangfire:Enabled", true))
         .UseSimpleAssemblyNameTypeSerializer().UseRecommendedSerializerSettings()
         .UseSqlServerStorage(services.GetRequiredService<IConfiguration>().GetConnectionString("Scheduling")
             ?? throw new InvalidOperationException("ConnectionStrings:Scheduling is required."), SchedulingRegistration.StorageOptions(prepareSchema: false)));
-    builder.Services.AddScoped<NetworkAutomaticSpeedJob>();
-    builder.Services.AddScoped<NetworkPingRetentionJob>();
-    builder.Services.AddScoped<NetworkPingRollupJob>();
-    builder.Services.AddScoped<NetworkSpeedRetentionJob>();
+    builder.Services.AddScoped<NetworkAutomaticSpeedJob>(); builder.Services.AddScoped<INetworkAutomaticSpeedJob>(services => services.GetRequiredService<NetworkAutomaticSpeedJob>());
+    builder.Services.AddScoped<NetworkPingRetentionJob>(); builder.Services.AddScoped<INetworkPingRetentionJob>(services => services.GetRequiredService<NetworkPingRetentionJob>());
+    builder.Services.AddScoped<NetworkPingRollupJob>(); builder.Services.AddScoped<INetworkPingRollupJob>(services => services.GetRequiredService<NetworkPingRollupJob>());
+    builder.Services.AddScoped<NetworkSpeedRetentionJob>(); builder.Services.AddScoped<INetworkSpeedRetentionJob>(services => services.GetRequiredService<NetworkSpeedRetentionJob>());
     builder.Services.AddHostedService<NetworkMaintenanceSchedule>();
     builder.Services.AddHostedService<SpeedSchedule>();
     builder.Services.AddHangfireServer(options => { options.Queues = ["network"]; options.IsLightweightServer = true; });
 }
 var app = builder.Build();
+if (app.Environment.IsDevelopment()) app.MapOpenApi();
 app.MapWorkHistoryEndpoints();
 var forwardedHeaders = TrustedProxyForwarding.Create(builder.Configuration);
 if (forwardedHeaders is not null) app.UseForwardedHeaders(forwardedHeaders);

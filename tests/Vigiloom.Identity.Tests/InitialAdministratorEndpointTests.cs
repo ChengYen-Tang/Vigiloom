@@ -1,3 +1,5 @@
+extern alias IdentityHost;
+
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
@@ -6,8 +8,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Vigiloom.Contracts.Identity;
-using Vigiloom.Modules.IdentityAccess.Application;
-using Vigiloom.Modules.IdentityAccess.Persistence;
+using Vigiloom.Identity.Application;
+using Vigiloom.Identity.Persistence;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Identity.Tests;
@@ -24,7 +26,7 @@ public sealed class InitialAdministratorEndpointTests
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             const string setupToken = "test-only-bootstrap-secret-with-adequate-length";
-            using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using var factory = new WebApplicationFactory<IdentityHost::Program>().WithWebHostBuilder(builder =>
                 builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
                     ["ConnectionStrings:VigiloomIdentity"] = database.ConnectionString,

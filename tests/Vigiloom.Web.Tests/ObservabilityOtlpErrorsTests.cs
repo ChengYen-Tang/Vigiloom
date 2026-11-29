@@ -4,12 +4,14 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Data.Common;
 using Vigiloom.Contracts.Services;
+using Vigiloom.BuildingBlocks.Retention;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.BuildingBlocks.Operations;
-using Vigiloom.Modules.ServiceObservability.Application.Telemetry.Retention;
-using Vigiloom.Modules.ServiceObservability.Application;
-using Vigiloom.Modules.ServiceObservability.Application.Health;
-using Vigiloom.Modules.ServiceObservability.Domain;
+using ObservabilityHost::Vigiloom.Observability.Application.Telemetry.Retention;
+using ObservabilityHost::Vigiloom.Observability.Application;
+using ObservabilityHost::Vigiloom.Observability.Application.Health;
+using ObservabilityHost::Vigiloom.Observability.Application.Telemetry;
+using ObservabilityHost::Vigiloom.Observability.Domain;
 using System.Net.Http.Headers;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -22,7 +24,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Vigiloom.Infrastructure.LogAdmission;
 using Vigiloom.Infrastructure.LogAdmission.Persistence;
-using Vigiloom.Modules.ServiceObservability.Persistence;
+using ObservabilityHost::Vigiloom.Observability.Persistence;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Web.Tests;
@@ -121,6 +123,8 @@ public sealed class ObservabilityOtlpErrorsTests(TestContext context)
                         sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")));
                     services.RemoveAll<IApplicationLogRetentionCounter>();
                     services.AddSingleton<IApplicationLogRetentionCounter, LogCount>();
+                    services.RemoveAll<IHostLogRetention>();
+                    services.AddSingleton<IHostLogRetention, EmptyHostLogs>();
                     services.RemoveAll<IOperationAuditWriter<OperationAudit>>();
                     services.AddSingleton<IOperationAuditWriter<OperationAudit>>(audit);
                 });
@@ -221,6 +225,12 @@ public sealed class ObservabilityOtlpErrorsTests(TestContext context)
     private sealed class LogCount : IApplicationLogRetentionCounter
     {
         public Task<long> CountBeforeAsync(DateTimeOffset before, CancellationToken token) => Task.FromResult(23L);
+    }
+
+    private sealed class EmptyHostLogs : IHostLogRetention
+    {
+        public Task<long> CountAsync(DbConnection connection, DbTransaction transaction, DateTimeOffset now, int days, CancellationToken token) => Task.FromResult(0L);
+        public Task<int> DeleteBatchAsync(DbConnection connection, DbTransaction transaction, DateTimeOffset now, int days, int batchSize, CancellationToken token) => Task.FromResult(0);
     }
 
     private sealed class RecordingAudit : IOperationAuditWriter<OperationAudit>

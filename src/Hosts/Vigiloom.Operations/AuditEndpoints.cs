@@ -1,8 +1,8 @@
 using Vigiloom.Contracts.Operations;
-using Vigiloom.Modules.AlertingOperations.Application;
+using Vigiloom.Operations.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
-using Vigiloom.Modules.AlertingOperations.Persistence;
+using Vigiloom.Operations.Persistence;
 
 namespace Vigiloom.Operations;
 

@@ -1,3 +1,6 @@
+extern alias IdentityHost;
+extern alias SecurityHost;
+
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -13,13 +16,14 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Vigiloom.Contracts.Intelligence;
 using Vigiloom.Contracts.Operations;
-using Vigiloom.Modules.IdentityAccess.Domain;
-using Vigiloom.Modules.IdentityAccess.Persistence;
-using Vigiloom.Modules.SecurityAnalysis.Domain.Intelligence;
-using Vigiloom.Modules.SecurityAnalysis.Persistence;
+using Vigiloom.Infrastructure.Work;
+using IdentityHost::Vigiloom.Identity.Domain;
+using IdentityHost::Vigiloom.Identity.Persistence;
+using SecurityHost::Vigiloom.Security.Domain.Intelligence;
+using SecurityHost::Vigiloom.Security.Persistence;
 using Vigiloom.Web.Tests.Fixtures;
 
-using Vigiloom.Modules.SecurityAnalysis.Domain.Detection;
+using SecurityHost::Vigiloom.Security.Domain.Detection;
 
 namespace Vigiloom.Web.Tests;
 
@@ -30,15 +34,8 @@ public sealed class IntelligenceHttpTests(TestContext context)
 {
     [TestMethod]
     public Task SigmaSavedRule_AdministratorCanDisableWhenSourceIsUnavailable() =>
-        ReusableWebDatabase.ExecuteAsync(async (database, token) =>
+        IntelligenceTestSite.ExecuteAsync(async (factory, security, identity, token) =>
         {
-            using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-            {
-                builder.UseEnvironment("Development");
-                builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
-                    { ["ConnectionStrings:Vigiloom"] = database.ConnectionString }));
-            });
-            await PingTestSite.InitializeAsync(factory, token, schemaInitialized: true);
             var source = new IntelligenceSource { Key = "sigmahq-rules", Enabled = false };
             var revision = new IntelligenceRevision { SourceId = source.Id, UpstreamVersion = "test", RetrievedAt = DateTimeOffset.UtcNow,
                 Digest = new byte[32], Artifact = [], SchemaVersion = "test", MappingVersion = "test", LicenseEvidence = "test" };
@@ -47,7 +44,7 @@ public sealed class IntelligenceHttpTests(TestContext context)
                 Passed = true, ActorId = Guid.CreateVersion7(), TestedAt = DateTimeOffset.UtcNow };
             var activation = new SigmaRuleActivation { Id = Guid.CreateVersion7(), SourceId = source.Id, Path = tested.Path, TestId = tested.Id,
                 Enabled = true, UpdatedBy = Guid.CreateVersion7(), UpdatedAt = DateTimeOffset.UtcNow };
-            await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
+            await using (var db = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
             {
                 db.IntelligenceSources.Add(source); db.IntelligenceRevisions.Add(revision); db.SigmaRuleTests.Add(tested); db.SigmaRuleActivations.Add(activation);
                 await db.SaveChangesAsync(token);
@@ -93,21 +90,14 @@ public sealed class IntelligenceHttpTests(TestContext context)
             using var response = await admin.PostAsync(link, new FormUrlEncodedContent(fields), token);
             Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
             Assert.Contains("規則已停用", (await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token)).Body!.TextContent);
-            await using var verify = await factory.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token);
+            await using var verify = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token);
             Assert.IsFalse((await verify.SigmaRuleActivations.AsNoTracking().SingleAsync(token)).Enabled);
         }, context.CancellationToken);
 
     [TestMethod]
     public Task UbuntuVersion_CanBeActivatedFromManagementPage() =>
-        ReusableWebDatabase.ExecuteAsync(async (database, token) =>
+        IntelligenceTestSite.ExecuteAsync(async (factory, security, identity, token) =>
         {
-            using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-            {
-                builder.UseEnvironment("Development");
-                builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
-                    { ["ConnectionStrings:Vigiloom"] = database.ConnectionString }));
-            });
-            await PingTestSite.InitializeAsync(factory, token, schemaInitialized: true);
             var now = DateTimeOffset.UtcNow;
             var source = new IntelligenceSource { Key = "ubuntu-osv", Enabled = true, LastSuccessfulCheckAt = now };
             var revision = new IntelligenceRevision { SourceId = source.Id, UpstreamVersion = "ubuntu-test", RetrievedAt = now,
@@ -117,7 +107,7 @@ public sealed class IntelligenceHttpTests(TestContext context)
             source.LastObservedRevisionId = revision.Id;
             var digest = Enumerable.Repeat((byte)7, 32).ToArray();
             const string advisory = "UBUNTU-CVE-2025-0012";
-            await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
+            await using (var db = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
             {
                 db.IntelligenceSources.Add(source);
                 db.IntelligenceRevisions.Add(revision);
@@ -138,7 +128,7 @@ public sealed class IntelligenceHttpTests(TestContext context)
             using var response = await admin.PostAsync(url, new FormUrlEncodedContent(fields), token);
             var result = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
             Assert.Contains("版本已啟用", result.Body!.TextContent);
-            await using var verify = await factory.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token);
+            await using var verify = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token);
             Assert.AreEqual(revision.Id, (await verify.IntelligenceActivations.SingleAsync(x => x.SourceId == source.Id, token)).RevisionId);
             var newer = new IntelligenceRevision { SourceId = source.Id, UpstreamVersion = "ubuntu-newer", RetrievedAt = now,
                 Digest = Enumerable.Repeat((byte)9, 32).ToArray(), Artifact = [], SchemaVersion = revision.SchemaVersion,
@@ -154,17 +144,10 @@ public sealed class IntelligenceHttpTests(TestContext context)
 
     [TestMethod]
     public Task OfflineImport_RequiresAdministratorAndAntiforgery_AndShowsProvenance() =>
-        ReusableWebDatabase.ExecuteAsync(async (database, token) =>
+        IntelligenceTestSite.ExecuteAsync(async (factory, security, identity, token) =>
         {
-            using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-            {
-                builder.UseEnvironment("Development");
-                builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
-                    { ["ConnectionStrings:Vigiloom"] = database.ConnectionString }));
-            });
-            await PingTestSite.InitializeAsync(factory, token, schemaInitialized: true);
             var source = new IntelligenceSource { Key = "cisa-kev", Enabled = true };
-            await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
+            await using (var db = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
             { db.IntelligenceSources.Add(source); await db.SaveChangesAsync(token); }
             using var admin = PingTestSite.Client(factory);
             using var reader = PingTestSite.Client(factory);
@@ -190,7 +173,7 @@ public sealed class IntelligenceHttpTests(TestContext context)
             using (var content = Upload(csrf, false)) using (var response = await admin.PostAsync(uploadUrl, content, token)) Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
             using (var content = Upload(csrf)) using (var response = await reader.PostAsync(uploadUrl, content, token))
                 Assert.IsFalse(response.StatusCode == HttpStatusCode.Redirect && response.Headers.Location?.ToString().Contains("import=saved", StringComparison.Ordinal) == true);
-            await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
+            await using (var db = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
                 Assert.AreEqual(0, await db.OfflineImports.CountAsync(token));
             using (var content = Upload(csrf)) using (var response = await admin.PostAsync(uploadUrl, content, token))
             {
@@ -203,7 +186,7 @@ public sealed class IntelligenceHttpTests(TestContext context)
             Assert.Contains("管理員離線匯入", importedDoc.Body.TextContent);
             Assert.Contains("未驗證上游身分", importedDoc.Body.TextContent);
             Guid revisionId;
-            await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
+            await using (var db = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
                 revisionId = (await db.IntelligenceRevisions.SingleAsync(token)).Id;
             var activateForm = importedDoc.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "intelligence-activation");
             var activate = activateForm.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
@@ -214,23 +197,14 @@ public sealed class IntelligenceHttpTests(TestContext context)
             activate["ActivationInput.ConfirmOffline"] = "true";
             using (var confirmed = await admin.PostAsync(pageUrl, new FormUrlEncodedContent(activate), token))
                 Assert.Contains("版本已啟用", (await new HtmlParser().ParseDocumentAsync(await confirmed.Content.ReadAsStringAsync(token), token)).Body!.TextContent);
-            using var audit = await admin.GetAsync("/settings/audit?source=intelligence", token);
-            var auditText = (await new HtmlParser().ParseDocumentAsync(await audit.Content.ReadAsStringAsync(token), token)).Body!.TextContent;
-            Assert.Contains("離線匯入情報", auditText);
-            Assert.Contains("管理員已確認離線來源與使用條件", auditText);
+            var audit = await ReadAuditsAsync(security, token);
+            Assert.IsTrue(audit.Any(x => x.ResourceId == source.Id && x.Details is IntelligenceOfflineImported detail && detail.RevisionId == revisionId));
         }, context.CancellationToken);
 
     [TestMethod]
     public Task ManagementPage_ActivatesVersionAndProtectsCredential() =>
-        ReusableWebDatabase.ExecuteAsync(async (database, token) =>
+        IntelligenceTestSite.ExecuteAsync(async (factory, security, identity, token) =>
         {
-            using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-            {
-                builder.UseEnvironment("Development");
-                builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
-                    { ["ConnectionStrings:Vigiloom"] = database.ConnectionString }));
-            });
-            await PingTestSite.InitializeAsync(factory, token, schemaInitialized: true);
             var kev = new IntelligenceSource { Key = "cisa-kev", Enabled = true, LastSuccessfulCheckAt = DateTimeOffset.UtcNow };
             var gh = new IntelligenceSource { Key = "github-reviewed", Enabled = true };
             var sigma = new IntelligenceSource { Key = "sigmahq-rules", Enabled = true };
@@ -255,7 +229,7 @@ public sealed class IntelligenceHttpTests(TestContext context)
             var yaraBytes = System.Text.Encoding.UTF8.GetBytes("rule example {\n meta:\n author = \"<script>alert(1)</script>\"\n license = \"Example\"\n condition: true\n}");
             var yaraFile = new SignatureFile { RevisionId = signatureRevision.Id, Path = "yara/example.yar", Kind = 1,
                 Digest = SHA256.HashData(yaraBytes), Content = yaraBytes };
-            await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
+            await using (var db = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
             {
                 db.IntelligenceSources.AddRange(kev, gh, sigma, signature); db.IntelligenceRevisions.AddRange(revision, secondRevision, sigmaRevision, signatureRevision);
                 db.SigmaRules.Add(rule); db.SignatureFiles.AddRange(signatureFile, yaraFile); await db.SaveChangesAsync(token);
@@ -381,12 +355,8 @@ public sealed class IntelligenceHttpTests(TestContext context)
                 Assert.Contains("版本已啟用", restored.Body!.TextContent);
             }
             var ghUrl = $"/settings/intelligence?source={gh.Id:D}";
-            using (var auditPage = await admin.GetAsync("/settings/audit?source=intelligence", token))
-            {
-                var doc = await new HtmlParser().ParseDocumentAsync(await auditPage.Content.ReadAsStringAsync(token), token);
-                Assert.Contains("撤銷情報版本", doc.Body!.TextContent);
-                Assert.Contains(secondRevision.Id.ToString("D"), doc.Body.TextContent);
-            }
+            var revisionAudits = await ReadAuditsAsync(security, token);
+            Assert.IsTrue(revisionAudits.Any(x => x.ResourceId == kev.Id && x.Details is IntelligenceRevisionRevoked revoked && revoked.RevisionId == secondRevision.Id));
             var credentials = await Form(ghUrl, "intelligence-credential");
             credentials["CredentialInput.Clear"] = "false";
             credentials["CredentialInput.Value"] = "sensitive-test-token";
@@ -403,15 +373,10 @@ public sealed class IntelligenceHttpTests(TestContext context)
                 var clearedDocument = await new HtmlParser().ParseDocumentAsync(await cleared.Content.ReadAsStringAsync(token), token);
                 Assert.Contains("憑證設定已儲存", clearedDocument.Body!.TextContent);
             }
-            using (var auditPage = await admin.GetAsync("/settings/audit?source=intelligence", token))
-            {
-                var body = await auditPage.Content.ReadAsStringAsync(token);
-                var doc = await new HtmlParser().ParseDocumentAsync(body, token);
-                Assert.Contains("更新來源憑證", doc.Body!.TextContent);
-                Assert.Contains(gh.Id.ToString("D"), doc.Body.TextContent);
-                Assert.DoesNotContain("sensitive-test-token", body);
-            }
-            await using var check = await factory.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token);
+            var credentialAudits = await ReadAuditsAsync(security, token);
+            Assert.IsTrue(credentialAudits.Any(x => x.ResourceId == gh.Id && x.Details is AdvisoryCredentialChanged { Configured: true }));
+            Assert.DoesNotContain("sensitive-test-token", JsonSerializer.Serialize(credentialAudits));
+            await using var check = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token);
             Assert.AreEqual(revision.Id, (await check.IntelligenceActivations.SingleAsync(x => x.SourceId == kev.Id, token)).RevisionId);
             Assert.IsTrue((await check.IntelligenceRevisions.SingleAsync(x => x.Id == secondRevision.Id, token)).Revoked);
             Assert.IsNull((await check.IntelligenceSources.SingleAsync(x => x.Id == gh.Id, token)).ProtectedCredential);
@@ -419,17 +384,10 @@ public sealed class IntelligenceHttpTests(TestContext context)
 
     [TestMethod]
     public Task ManagementPage_ProtectsAccessAndSavesSourcePolicy() =>
-        ReusableWebDatabase.ExecuteAsync(async (database, token) =>
+        IntelligenceTestSite.ExecuteAsync(async (factory, security, identity, token) =>
         {
-            using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-            {
-                builder.UseEnvironment("Development");
-                builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
-                    { ["ConnectionStrings:Vigiloom"] = database.ConnectionString }));
-            });
-            await PingTestSite.InitializeAsync(factory, token, schemaInitialized: true);
             var source = new IntelligenceSource { Key = "cisa-kev", Enabled = true };
-            await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
+            await using (var db = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
             { db.IntelligenceSources.Add(source); await db.SaveChangesAsync(token); }
             using var anonymous = PingTestSite.Client(factory);
             using var reader = PingTestSite.Client(factory);
@@ -477,7 +435,7 @@ public sealed class IntelligenceHttpTests(TestContext context)
                 using var rejected = await admin.PostAsync(url, new FormUrlEncodedContent(malformed), token);
                 Assert.AreNotEqual(HttpStatusCode.InternalServerError, rejected.StatusCode);
             }
-            await using var check = await factory.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token);
+            await using var check = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token);
             var persisted = await check.IntelligenceSources.SingleAsync(x => x.Id == source.Id, token);
             Assert.AreEqual(21600, persisted.UpdateIntervalSeconds);
             Assert.IsTrue(persisted.Enabled);
@@ -493,23 +451,14 @@ public sealed class IntelligenceHttpTests(TestContext context)
             toggle["PolicyInput.MiB"] = "0.0009765625"; toggle["PolicyInput.Records"] = "50000";
             using var toggled = await admin.PostAsync(url, new FormUrlEncodedContent(toggle), token);
             Assert.Contains("設定已儲存", (await new HtmlParser().ParseDocumentAsync(await toggled.Content.ReadAsStringAsync(token), token)).Body!.TextContent);
-            using var audit = await admin.GetAsync("/settings/audit?source=intelligence", token);
-            var auditBody = (await new HtmlParser().ParseDocumentAsync(await audit.Content.ReadAsStringAsync(token), token)).Body!.TextContent;
-            Assert.Contains("啟用：啟用 → 停用", auditBody);
-            Assert.Contains(source.Id.ToString("D"), auditBody);
+            var audit = await ReadAuditsAsync(security, token);
+            Assert.IsTrue(audit.Any(x => x.ResourceId == source.Id && x.Details is IntelligencePolicyChanged changed && !changed.Current.Enabled));
         }, context.CancellationToken);
 
     [TestMethod]
     public Task Management_RequiresAdministratorAndAntiforgery_AndNeverReturnsArtifact() =>
-        ReusableWebDatabase.ExecuteAsync(async (database, token) =>
+        IntelligenceTestSite.ExecuteAsync(async (factory, security, identity, token) =>
         {
-            using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-            {
-                builder.UseEnvironment("Development");
-                builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
-                    { ["ConnectionStrings:Vigiloom"] = database.ConnectionString }));
-            });
-            await PingTestSite.InitializeAsync(factory, token, schemaInitialized: true);
             var source = new IntelligenceSource { Key = "cisa-kev", Enabled = true, LastSuccessfulCheckAt = DateTimeOffset.UtcNow };
             var advisorySource = new IntelligenceSource { Key = "github-reviewed", Enabled = true };
             var secret = "SECRET-ARTIFACT-MUST-NOT-BE-RETURNED";
@@ -520,7 +469,7 @@ public sealed class IntelligenceHttpTests(TestContext context)
                 SchemaVersion = "a795af4c4afc47df12906b4c04e656156cf06493", MappingVersion = "kev-cve-v1",
                 LicenseEvidence = "CISA KEV: CC0-1.0; cisagov/kev-data@a795af4c4afc47df12906b4c04e656156cf06493", RecordCount = 1, Normalized = true
             };
-            await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
+            await using (var db = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
             {
                 db.IntelligenceSources.Add(source);
                 db.IntelligenceSources.Add(advisorySource);
@@ -532,7 +481,7 @@ public sealed class IntelligenceHttpTests(TestContext context)
                 await db.SaveChangesAsync(token);
             }
             string apiCredential;
-            await using (var scope = factory.Services.CreateAsyncScope())
+            await using (var scope = identity.Services.CreateAsyncScope())
             {
                 var account = await scope.ServiceProvider.GetRequiredService<UserManager<Account>>().FindByNameAsync("admin");
                 Assert.IsNotNull(account);
@@ -627,18 +576,20 @@ public sealed class IntelligenceHttpTests(TestContext context)
             using (var result = await admin.PutAsJsonAsync($"{path}{source.Id:D}/policy", policy, token)) Assert.AreEqual(HttpStatusCode.Conflict, result.StatusCode);
             using (var result = await reader.PutAsJsonAsync($"{path}{source.Id:D}/policy", policy, token)) Assert.AreEqual(HttpStatusCode.Forbidden, result.StatusCode);
             using (var result = await api.PutAsJsonAsync($"{path}{source.Id:D}/policy", policy, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, result.StatusCode);
-            var now = DateTimeOffset.UtcNow;
-            var auditPath = $"/api/v1/operations/audit/intelligence?from={Uri.EscapeDataString(now.AddMinutes(-5).ToString("O"))}&to={Uri.EscapeDataString(now.AddMinutes(1).ToString("O"))}";
-            using (var result = await reader.GetAsync(auditPath, token)) Assert.AreEqual(HttpStatusCode.Forbidden, result.StatusCode);
-            using (var result = await admin.GetAsync(auditPath, token))
-            {
-                Assert.AreEqual(HttpStatusCode.OK, result.StatusCode);
-                var events = await result.Content.ReadFromJsonAsync<OperationAuditPage>(token);
-                Assert.IsNotNull(events);
-                Assert.IsTrue(events.Items.Any(x => x.IntelligenceRevision is not null));
-                Assert.IsTrue(events.Items.Any(x => x.IntelligencePolicy is not null));
-                Assert.IsTrue(events.Items.Any(x => x.AdvisoryImport?.ImportId == recovery.ImportId));
-                Assert.IsTrue(events.Items.Any(x => x.AdvisoryCredential?.Configured == true));
-            }
+            var audit = await ReadAuditsAsync(security, token);
+            Assert.IsTrue(audit.Any(x => x.Details is IntelligenceRevisionActivated));
+            Assert.IsTrue(audit.Any(x => x.Details is IntelligencePolicyChanged));
+            Assert.IsTrue(audit.Any(x => x.Details is AdvisoryImportAbandoned abandoned && abandoned.ImportId == recovery.ImportId));
+            Assert.IsTrue(audit.Any(x => x.Details is AdvisoryCredentialChanged { Configured: true }));
         }, context.CancellationToken);
+    private static async Task<OperationAudit[]> ReadAuditsAsync(WebApplicationFactory<SecurityHost::Program> security, CancellationToken token)
+    {
+        var contexts = security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>();
+        await using var db = await contexts.CreateDbContextAsync(token);
+        var payloads = await db.Database.SqlQueryRaw<string>("SELECT [Payload] AS [Value] FROM [scheduling].[Outbox]").ToArrayAsync(token);
+        return payloads.Select(payload => JsonSerializer.Deserialize<TemporalWorkRequest>(payload))
+            .Where(request => request?.Work.Kind == OperationAuditWork.Kind)
+            .Select(request => JsonSerializer.Deserialize<OperationAudit>(request!.Work.Payload)!).ToArray();
+    }
+
 }

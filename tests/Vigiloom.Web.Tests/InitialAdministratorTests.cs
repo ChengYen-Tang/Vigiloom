@@ -1,3 +1,5 @@
+extern alias IdentityHost;
+
 using System.Net;
 using AngleSharp.Html.Parser;
 using Microsoft.AspNetCore.Hosting;
@@ -7,9 +9,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Vigiloom.Modules.IdentityAccess.Persistence;
-using Vigiloom.Modules.IdentityAccess.Domain;
-using Vigiloom.Modules.IdentityAccess.Application.Retention;
+using IdentityHost::Vigiloom.Identity.Persistence;
+using IdentityHost::Vigiloom.Identity.Domain;
+using IdentityHost::Vigiloom.Identity.Application.Retention;
 using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Authentication;
 
@@ -24,27 +26,26 @@ public sealed class InitialAdministratorTests
     public TestContext TestContext { get; set; } = null!;
 
     [AssemblyCleanup]
-    public static async Task VerifyRunCleanup()
+    public static void VerifyRunCleanup()
     {
-        await Fixtures.ReusableWebDatabase.DisposeAsync();
         SqlTestDatabase.CompleteRun();
     }
 
     [TestMethod]
     public Task SetupAndLogin_RequireAntiforgeryAndRejectExternalRedirects() =>
-        Fixtures.ReusableWebDatabase.ExecuteAsync(async (database, token) =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
+            using var identity = await Fixtures.IdentityTestService.StartAsync(database.ConnectionString, token, seedAccounts: false);
             using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment("Development");
                 builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
-                    ["ConnectionStrings:Vigiloom"] = database.ConnectionString,
+                    ["Services:Identity:Url"] = identity.Address,
+                    ["Hangfire:Enabled"] = "false",
                     ["Vigiloom:SetupToken"] = Token
                 }));
             });
-            var contexts = factory.Services.GetRequiredService<IDbContextFactory<IdentityAccessDbContext>>();
-            await RoleInitializer.InitializeAsync(contexts, token);
             using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
             {
                 AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost")
@@ -102,7 +103,7 @@ public sealed class InitialAdministratorTests
             for (var attempt = 0; attempt < 5; attempt++)
                 Assert.Contains(genericError, await BadLogin("admin", "Wrong-password-123"));
             Assert.Contains(genericError, await BadLogin("admin", "Strong-Password-123"));
-            await using (var scope = factory.Services.CreateAsyncScope())
+            await using (var scope = identity.Services.CreateAsyncScope())
             {
                 var userManager = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
                 var account = await userManager.FindByNameAsync("admin");
@@ -140,22 +141,13 @@ public sealed class InitialAdministratorTests
 
     [TestMethod]
     public Task InitialSetup_RejectsInvalidInputsAndCreatesOnlyOneAdministratorConcurrently() =>
-        Fixtures.ReusableWebDatabase.ExecuteAsync(async (database, token) =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-            {
-                builder.UseEnvironment("Development");
-                builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
-                {
-                    ["ConnectionStrings:Vigiloom"] = database.ConnectionString,
-                    ["Vigiloom:SetupToken"] = Token
-                }));
-            });
-            var contexts = factory.Services.GetRequiredService<IDbContextFactory<IdentityAccessDbContext>>();
-            await RoleInitializer.InitializeAsync(contexts, token);
+            using var identity = await Fixtures.IdentityTestService.StartAsync(database.ConnectionString, token, seedAccounts: false);
+            var contexts = identity.Contexts;
             async Task<InitialAdministratorResult> Attempt(string? secret, string name, string password)
             {
-                await using var scope = factory.Services.CreateAsyncScope();
+                await using var scope = identity.Services.CreateAsyncScope();
                 return await scope.ServiceProvider.GetRequiredService<InitialAdministrator>().CreateAsync(secret, name, password, token);
             }
             var invalidSecret = await Attempt("incorrect", "alice", "Strong-Password-123");
@@ -173,7 +165,7 @@ public sealed class InitialAdministratorTests
             Assert.AreEqual(1, await check.UserRoles.CountAsync(token));
             var administrator = await check.Roles.SingleAsync(role => role.NormalizedName == "ADMINISTRATOR", token);
             Assert.AreEqual(administrator.Id, (await check.UserRoles.SingleAsync(token)).RoleId);
-            await using var updateScope = factory.Services.CreateAsyncScope();
+            await using var updateScope = identity.Services.CreateAsyncScope();
             var userManager = updateScope.ServiceProvider.GetRequiredService<UserManager<Account>>();
             var roleManager = updateScope.ServiceProvider.GetRequiredService<RoleManager<Role>>();
             var user = await userManager.FindByIdAsync((await check.Users.SingleAsync(token)).Id.ToString());

@@ -5,14 +5,11 @@
 @using System.ComponentModel.DataAnnotations
 @using Vigiloom.Contracts.Agent
 @using Vigiloom.Contracts.Agent.Inventory
-@using Vigiloom.Modules.AgentManagement.Application
-@using Vigiloom.Modules.Resources.Application
-@using Vigiloom.Modules.SecurityAnalysis.Application.Inventory
 @inject IAgentSettings Settings
 @inject IAgentQueueCapacitySettings CapacitySettings
 @inject IAgentMetricSettings MetricSettings
 @inject Vigiloom.Web.AgentVersions.InventorySettingsAccess InventorySettings
-@inject AgentInventorySettingsMonitoring InventoryMonitoring
+@inject Vigiloom.Web.HostMonitoring.RemoteInventoryStatus InventoryMonitoring
 @inject IAgentReplayPolicy ReplayPolicy
 @inject IDeviceManagement Devices
 @inject ILogger<AgentSettingsPage> Logger
@@ -293,7 +290,7 @@
         if (!Guid.TryParse(HttpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var actor)) return;
         var input = new AgentQueueCapacityUpdate(new(CapacityInput.PayloadMiB is { } mib ? (long)mib * 1024 * 1024 : null,
             CapacityInput.BatchCount), CapacityInput.Version ?? "");
-        if (!AgentQueueCapacityConfiguration.Valid(input.Overrides)) { capacityMessage = L["請檢查佇列容量的允許範圍。"].Value; return; }
+        if (!AgentOverridesValidation.Valid(input.Overrides)) { capacityMessage = L["請檢查佇列容量的允許範圍。"].Value; return; }
         try
         {
             if (await CapacitySettings.UpdateAsync(Id, input, actor, HttpContext.RequestAborted) is { } saved)
@@ -312,7 +309,7 @@
         if (!context.Validate() || metricCurrent is null) return;
         if (!Guid.TryParse(HttpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var actor)) return;
         var input = new AgentMetricSettingsUpdate(new(MetricInput.HostIntervalSeconds, MetricInput.ProcessIntervalSeconds, MetricInput.CpuMillisecondsPerMinute, MetricInput.WorkingSetLimitMiB, MetricInput.ProcessCollectionBudgetMs, MetricInput.IoLimitMiBPerMinute), MetricInput.Version ?? "");
-        if (!AgentMetricConfiguration.Valid(input.Overrides)) { metricMessage = L["請檢查採樣設定的允許範圍。"].Value; return; }
+        if (!AgentOverridesValidation.Valid(input.Overrides)) { metricMessage = L["請檢查採樣設定的允許範圍。"].Value; return; }
         try
         {
             if (await MetricSettings.UpdateAsync(Id, input, actor, HttpContext.RequestAborted) is { } saved)
@@ -331,7 +328,7 @@
         if (!context.Validate() || inventoryCurrent is null) return;
         if (!Guid.TryParse(HttpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var actor)) return;
         var input = new InventorySettingsUpdate(new(InventoryInput.ScanIntervalSeconds, InventoryInput.CollectCommandLine), InventoryInput.Version ?? "");
-        if (!InventoryConfiguration.Valid(input.Overrides)) { inventoryMessage = L["請檢查盤點間隔的允許範圍。"].Value; return; }
+        if (!AgentOverridesValidation.Valid(input.Overrides)) { inventoryMessage = L["請檢查盤點間隔的允許範圍。"].Value; return; }
         try
         {
             if (await InventorySettings.UpdateAsync(Id, input, actor, HttpContext.RequestAborted) is { } saved)
@@ -370,7 +367,7 @@
         if (!context.Validate() || current is null) return;
         if (!Guid.TryParse(HttpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var actor)) return;
         var input = new AgentSettingsUpdate(new(Input.HeartbeatSeconds, Input.SettingsPollSeconds, Input.BatchIntervalSeconds), Input.Version ?? "");
-        if (!AgentConfiguration.Valid(input.Overrides)) { message = L["請檢查各項設定的允許範圍。"].Value; return; }
+        if (!AgentOverridesValidation.Valid(input.Overrides)) { message = L["請檢查各項設定的允許範圍。"].Value; return; }
         try
         {
             if (await Settings.UpdateAsync(Id, input, actor, HttpContext.RequestAborted) is { } saved)

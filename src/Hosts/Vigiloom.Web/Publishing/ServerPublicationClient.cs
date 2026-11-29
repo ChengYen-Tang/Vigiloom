@@ -1,30 +1,26 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Components.Authorization;
+using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Publishing;
 using Vigiloom.Contracts.Workspace;
-using Vigiloom.Web.Api;
 using Vigiloom.Web.Authentication;
 
 namespace Vigiloom.Web.Publishing;
 
 internal sealed class ServerPublicationClient(AuthenticationStateProvider authentication, WorkspaceIdentityService identities,
-    PublicationAdministration administration, PublicationPreviewReader preview, PublicDeviceHistoryReader history, TemplateReader templates,
-    TemplateAdministration templateAdministration, TemplateUpdateWorkflow updates, TemplateRetirementWorkflow retirements,
-    IConfiguration configuration, IServiceProvider provider) : IPublicationClient
+    RemotePublicationManagement remote, PublicationPreviewReader preview, PublicDeviceHistoryReader history) : IPublicationClient
 {
-    private RemotePublicationManagement? Remote => string.IsNullOrWhiteSpace(configuration["Services:Resources:Url"]) ? null : provider.GetRequiredService<RemotePublicationManagement>();
     public async Task<PublicationSettings?> GetAsync(string kind, Guid id, CancellationToken token)
     {
         await ActorAsync(token);
-        if (!PublicationEndpoints.TryKind(kind, out var type)) return null;
-        if (Remote is { } remote) return await remote.GetAsync(kind, id, token);
-        return await administration.ReadAsync(type, id, token);
+        if (!TryKind(kind, out _)) return null;
+        return await remote.GetAsync(kind, id, token);
     }
 
     public async Task<PublicationPreview?> PreviewAsync(string kind, Guid id, CancellationToken token)
     {
         await ActorAsync(token);
-        return PublicationEndpoints.TryKind(kind, out var type) ? await preview.ReadAsync(type, id, token) : null;
+        return TryKind(kind, out var type) ? await preview.ReadAsync(type, id, token) : null;
     }
 
     public async Task<PublicDeviceHistory?> PublishedDeviceHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token)
@@ -34,46 +30,41 @@ internal sealed class ServerPublicationClient(AuthenticationStateProvider authen
     }
 
     public async Task<PublicationTemplatePage> TemplatesAsync(int page, CancellationToken token)
-    { await ActorAsync(token); return Remote is { } remote ? await remote.TemplatesAsync(page, token) : await templates.ListAsync(page, token); }
+    { await ActorAsync(token); return await remote.TemplatesAsync(page, token); }
     public async Task<PublicationTemplateItem?> TemplateAsync(Guid id, CancellationToken token)
-    { await ActorAsync(token); return Remote is { } remote ? await remote.TemplateAsync(id, token) : await templates.GetAsync(id, token); }
+    { await ActorAsync(token); return await remote.TemplateAsync(id, token); }
     public async Task<PublicationTemplateItem?> DefaultTemplateAsync(CancellationToken token)
-    { await ActorAsync(token); return Remote is { } remote ? await remote.DefaultAsync(token) : await templates.DefaultAsync(token); }
+    { await ActorAsync(token); return await remote.DefaultAsync(token); }
     public async Task<TemplateOperationResult<PublicationImpact>> TemplateImpactAsync(Guid id, int page, CancellationToken token)
     {
         await ActorAsync(token);
-        if (Remote is { } remote) return await remote.ImpactAsync(id, page, token);
-        if (page is < 1 or > (TemplateImpact.MaximumDevices + TemplateImpact.PageSize - 1) / TemplateImpact.PageSize) return new(TemplateOperationStatus.Invalid);
-        var result = await templates.ImpactAsync(id, page, token);
-        return result.Changed || result.TooMany ? new(TemplateOperationStatus.Conflict) : result.Impact is null ? new(TemplateOperationStatus.NotFound) : new(TemplateOperationStatus.Success, result.Impact);
+        return await remote.ImpactAsync(id, page, token);
     }
 
     public async Task<TemplateOperationResult<PublicationTemplateItem>> CreateTemplateAsync(CreatePublicationTemplate input, CancellationToken token)
-    { var actor = await ActorAsync(token); if (Remote is { } remote) return await remote.CreateAsync(input, actor, token); var result = await templateAdministration.CreateAsync(input, actor, token); return new(Status(result.Status), result.Template); }
+    { var actor = await ActorAsync(token); return await remote.CreateAsync(input, actor, token); }
     public async Task<TemplateOperationResult<PublicationTemplateItem>> SetDefaultTemplateAsync(Guid id, SetDefaultPublicationTemplate input, CancellationToken token)
-    { var actor = await ActorAsync(token); if (Remote is { } remote) return await remote.SetDefaultAsync(id, input, actor, token); var result = await templateAdministration.SetDefaultAsync(id, input, actor, token); return new(Status(result.Status), result.Template); }
+    { var actor = await ActorAsync(token); return await remote.SetDefaultAsync(id, input, actor, token); }
     public async Task<TemplateOperationResult<PublicationTemplateUpdatePreview>> PreviewTemplateUpdateAsync(Guid id, PublicationTemplateUpdate input, CancellationToken token)
-    { var actor = await ActorAsync(token); if (Remote is { } remote) return await remote.PreviewUpdateAsync(id, input, actor, token); var result = await updates.PreviewAsync(id, input, actor, token); return new(Status(result.Status), result.Preview); }
+    { var actor = await ActorAsync(token); return await remote.PreviewUpdateAsync(id, input, actor, token); }
     public async Task<TemplateOperationResult<PublicationTemplateItem>> ConfirmTemplateUpdateAsync(Guid id, ConfirmPublicationTemplateUpdate input, CancellationToken token)
-    { var actor = await ActorAsync(token); if (Remote is { } remote) return await remote.ConfirmUpdateAsync(id, input, actor, token); var result = await updates.ConfirmAsync(id, input, actor, token); return new(Status(result.Status), result.Template); }
+    { var actor = await ActorAsync(token); return await remote.ConfirmUpdateAsync(id, input, actor, token); }
     public async Task<TemplateOperationResult<PublicationTemplateRetirementPreview>> PreviewTemplateRetirementAsync(Guid id, PublicationTemplateRetirement input, CancellationToken token)
-    { var actor = await ActorAsync(token); if (Remote is { } remote) return await remote.PreviewRetireAsync(id, input, actor, token); var result = await retirements.PreviewAsync(id, input, actor, token); return new(Status(result.Status), result.Preview); }
+    { var actor = await ActorAsync(token); return await remote.PreviewRetireAsync(id, input, actor, token); }
     public async Task<TemplateOperationResult<bool>> ConfirmTemplateRetirementAsync(Guid id, ConfirmPublicationTemplateRetirement input, CancellationToken token)
-    { var actor = await ActorAsync(token); if (Remote is { } remote) return await remote.ConfirmRetireAsync(id, input, actor, token); var result = await retirements.ConfirmAsync(id, input, actor, token); return new(Status(result), result == TemplateChangeStatus.Updated); }
-
-    private static TemplateOperationStatus Status(TemplateChangeStatus status) => status switch
-    { TemplateChangeStatus.Created or TemplateChangeStatus.Updated => TemplateOperationStatus.Success,
-        TemplateChangeStatus.NotFound => TemplateOperationStatus.NotFound, TemplateChangeStatus.Invalid => TemplateOperationStatus.Invalid, _ => TemplateOperationStatus.Conflict };
+    { var actor = await ActorAsync(token); return await remote.ConfirmRetireAsync(id, input, actor, token); }
 
     public async Task<PublicationSaveResult> SaveAsync(string kind, Guid id, PublicationChange change, CancellationToken token)
     {
         var actor = await ActorAsync(token);
-        if (!PublicationEndpoints.TryKind(kind, out var type)) return new(PublicationSaveStatus.NotFound);
-        if (Remote is { } remote) return await remote.SaveAsync(kind, id, change, actor, token);
-        var result = await administration.SetAsync(type, id, change, actor, token);
-        return new(result.Status switch { PublicationChangeStatus.Updated => PublicationSaveStatus.Updated,
-            PublicationChangeStatus.NotFound => PublicationSaveStatus.NotFound, PublicationChangeStatus.Invalid => PublicationSaveStatus.Invalid,
-            _ => PublicationSaveStatus.Conflict }, result.Settings);
+        if (!TryKind(kind, out _)) return new(PublicationSaveStatus.NotFound);
+        return await remote.SaveAsync(kind, id, change, actor, token);
+    }
+
+    private static bool TryKind(string text, out PublicationResourceKind kind)
+    {
+        kind = text switch { "devices" => PublicationResourceKind.Device, "services" => PublicationResourceKind.Service, "groups" => PublicationResourceKind.Group, _ => 0 };
+        return kind != 0;
     }
 
     private async Task<Guid> ActorAsync(CancellationToken token)

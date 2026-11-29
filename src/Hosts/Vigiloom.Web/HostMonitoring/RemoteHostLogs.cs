@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.WebUtilities;
 using Vigiloom.Contracts.Agent;
-using Vigiloom.Modules.Resources.Application;
+using Vigiloom.Contracts.Devices;
 
 namespace Vigiloom.Web.HostMonitoring;
 

@@ -1,8 +1,6 @@
 @page "/settings/publication/{Kind}/{Id:guid}"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.Administrator)]
 @attribute [ExcludeFromInteractiveRouting]
-@using Vigiloom.Modules.Resources.Application
-@using Vigiloom.Modules.ServiceObservability.Application
 @inject IDeviceManagement Devices
 @inject IGroupManagement Groups
 @inject Vigiloom.Web.Services.IApplicationManagement Services

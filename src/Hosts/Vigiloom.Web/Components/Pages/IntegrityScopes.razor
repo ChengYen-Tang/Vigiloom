@@ -5,8 +5,6 @@
 @using System.Collections.Immutable
 @using System.Security.Claims
 @using Vigiloom.Contracts.Agent.Integrity
-@using Vigiloom.Modules.SecurityAnalysis.Application.Integrity
-@using Vigiloom.Modules.IdentityAccess.Domain
 @inject Vigiloom.Web.AgentVersions.IntegritySettingsAccess Configuration
 @inject NavigationManager Navigation
 @inject ILogger<IntegrityScopes> Logger
@@ -136,7 +134,7 @@
     private bool TryActor(out Guid actor)
     {
         actor = default;
-        return HttpContext.User.IsInRole(BuiltInRoles.Administrator) && Guid.TryParse(HttpContext.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out actor);
+        return HttpContext.User.IsInRole(Vigiloom.Contracts.Workspace.WorkspaceAccess.Administrator) && Guid.TryParse(HttpContext.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out actor);
     }
     private static bool ValidInteger(IFormCollection fields, string name) => fields[name].Count == 1 &&
         long.TryParse(fields[name][0], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _);

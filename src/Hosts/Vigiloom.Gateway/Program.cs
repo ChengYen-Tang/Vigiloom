@@ -24,7 +24,7 @@ builder.Services.AddAuthentication().AddVigiloomApiCredentials()
     .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, SourceAuthentication>(SourceAuthentication.SchemeName, _ => { });
 builder.Services.AddHttpClient(AgentAuthentication.SchemeName, (services, client) =>
 {
-    var address = services.GetRequiredService<IConfiguration>()["Vigiloom:Gateway:AgentIdentityAddress"] ?? "http://vigiloom-agent";
+    var address = services.GetRequiredService<IConfiguration>()["Vigiloom:Gateway:AgentIdentityAddress"] ?? "http://vigiloom-host-monitoring";
     client.BaseAddress = new Uri(address.TrimEnd('/') + "/");
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddHttpClient(SourceAuthentication.SchemeName, (services, client) =>
@@ -60,10 +60,20 @@ builder.Services.AddSingleton<AgentTransportLimits>();
 builder.Services.ConfigureHttpClientDefaults(client => client.AddServiceDiscovery());
 builder.Services.AddReverseProxy()
     .LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"))
-    .AddConfigFilter<AgentSecurityRoutes>()
     .AddServiceDiscoveryDestinationResolver();
 
 var app = builder.Build();
+if (app.Environment.IsDevelopment())
+    app.MapGet("/openapi", () => Results.Json(new[]
+    {
+        new { Service = "web", Document = "/openapi/v1.json" },
+        new { Service = "resources", Document = "/openapi/resources.json" },
+        new { Service = "network", Document = "/openapi/network.json" },
+        new { Service = "host", Document = "/openapi/host.json" },
+        new { Service = "operations", Document = "/openapi/operations.json" },
+        new { Service = "observability", Document = "/openapi/observability.json" },
+        new { Service = "security", Document = "/openapi/security.json" }
+    }));
 app.UseWebSockets();
 app.Use(async (context, next) =>
 {
@@ -90,20 +100,23 @@ app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/v1/otlp"), 
     }));
 app.UseAuthentication();
 app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/v1/agent/heartbeat") ||
+    context.Request.Path.Equals("/api/v1/agent/identity", StringComparison.OrdinalIgnoreCase) ||
     context.Request.Path.StartsWithSegments("/api/v1/agent/batches") ||
     context.Request.Path.StartsWithSegments("/api/v1/agent/queue-session") ||
     context.Request.Path.StartsWithSegments("/api/v1/agent/update-results") ||
+    context.Request.Path.StartsWithSegments("/api/v1/agent/version-assignment") ||
+    context.Request.Path.StartsWithSegments("/api/v1/agent/update/targets") ||
+    context.Request.Path.StartsWithSegments("/api/v1/agent/update/packages") ||
     context.Request.Path.StartsWithSegments("/api/v1/agent/settings") ||
     context.Request.Path.StartsWithSegments("/api/v1/agent/queue-capacity") ||
     context.Request.Path.StartsWithSegments("/api/v1/agent/metric-settings") ||
     context.Request.Path.StartsWithSegments("/api/v1/agent/log-settings") ||
-    builder.Configuration.GetValue("Vigiloom:Gateway:SecurityCutover", false) && (
-        context.Request.Path.StartsWithSegments("/api/v1/agent/inventory-settings") ||
-        context.Request.Path.StartsWithSegments("/api/v1/agent/inventory/status") ||
-        context.Request.Path.StartsWithSegments("/api/v1/agent/integrity-settings") ||
-        context.Request.Path.StartsWithSegments("/api/v1/agent/integrity-status") ||
-        context.Request.Path.StartsWithSegments("/api/v1/agent/baseline-settings") ||
-        context.Request.Path.StartsWithSegments("/api/v1/agent/yara-scans")),
+    context.Request.Path.StartsWithSegments("/api/v1/agent/inventory-settings") ||
+    context.Request.Path.StartsWithSegments("/api/v1/agent/inventory/status") ||
+    context.Request.Path.StartsWithSegments("/api/v1/agent/integrity-settings") ||
+    context.Request.Path.StartsWithSegments("/api/v1/agent/integrity-status") ||
+    context.Request.Path.StartsWithSegments("/api/v1/agent/baseline-settings") ||
+    context.Request.Path.StartsWithSegments("/api/v1/agent/yara-scans"),
     agent => agent.Use(async (context, next) => await context.RequestServices.GetRequiredService<AgentTransportLimits>().InvokeAsync(context, next)));
 app.UseAuthorization();
 app.MapReverseProxy();

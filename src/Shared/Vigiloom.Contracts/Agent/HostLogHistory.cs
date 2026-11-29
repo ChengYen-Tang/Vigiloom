@@ -10,7 +10,3 @@ public sealed record HostLogEntry(Guid AgentId, Guid MessageId, Guid SourceId, A
 public sealed record HostLogPage(IReadOnlyList<HostLogEntry> Items, string? NextCursor, int RetentionDays = 14);
 public sealed record HostLogEvidenceView(string SourceName, int ParserVersion, DateTimeOffset ReceivedAt, string Content);
 
-public interface IHostLogHistory
-{
-    Task<HostLogPage?> GetAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, Guid? sourceId, CancellationToken token);
-}

@@ -1,13 +1,8 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
   <ItemGroup>
     <ProjectReference Include="../../src/Updater/Vigiloom.Updater.Core/Vigiloom.Updater.Core.csproj" />
     <ProjectReference Include="../../src/Agent/Vigiloom.Agent.Core/Vigiloom.Agent.Core.csproj" />
-    <ProjectReference Include="../../src/Agent/Vigiloom.Agent/Vigiloom.Agent.csproj" />
   </ItemGroup>
-  <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
-  </ItemGroup>
-  <ItemGroup>
-    <None Update="Fixtures/manifest.json" CopyToOutputDirectory="PreserveNewest" />
-  </ItemGroup>
+
 </Project>

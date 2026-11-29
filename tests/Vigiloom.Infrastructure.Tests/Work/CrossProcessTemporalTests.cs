@@ -28,6 +28,7 @@ public sealed class CrossProcessTemporalTests
         var temporal = await TemporalClient.ConnectAsync(new(address));
         var queue = "vigiloom-test-" + Guid.CreateVersion7().ToString("N");
         var id = Guid.CreateVersion7();
+        var restartedId = Guid.CreateVersion7();
         await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (source, outerToken) =>
         await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (destination, token) =>
         {
@@ -75,6 +76,33 @@ public sealed class CrossProcessTemporalTests
                     verify.CommandText = "SELECT COUNT(*) FROM scheduling.ProbeEffects WHERE MessageId = @id";
                     verify.Parameters.AddWithValue("@id", id);
                     Assert.AreEqual(1, (int)(await verify.ExecuteScalarAsync(timeout.Token))!);
+                    await using (var sourceDb = new SqlConnection(source.ConnectionString))
+                    {
+                        await sourceDb.OpenAsync(timeout.Token);
+                        await using var transaction = (SqlTransaction)await sourceDb.BeginTransactionAsync(timeout.Token);
+                        var request = new TemporalWorkRequest(queue, new("probe", restartedId.ToString("D")));
+                        await new OutboxWriter([handler]).WriteAsync(new(restartedId, handler.MessageType, JsonSerializer.Serialize(request)), sourceDb, transaction, timeout.Token);
+                        await transaction.CommitAsync(timeout.Token);
+                    }
+                    await new OutboxDispatcher(source.ConnectionString, [handler], NullLogger<OutboxDispatcher>.Instance).DispatchAsync(timeout.Token);
+                    start.Environment["VIGILOOM_PROBE_MESSAGE"] = restartedId.ToString("D");
+                    using var restarted = Process.Start(start) ?? throw new InvalidOperationException("Could not restart the Temporal probe.");
+                    try
+                    {
+                        await restarted.WaitForExitAsync(timeout.Token);
+                        Assert.AreEqual(0, restarted.ExitCode);
+                    }
+                    finally
+                    {
+                        if (!restarted.HasExited)
+                        {
+                            restarted.Kill(entireProcessTree: true);
+                            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                            await restarted.WaitForExitAsync(stop.Token);
+                        }
+                    }
+                    verify.Parameters["@id"].Value = restartedId;
+                    Assert.AreEqual(1, (int)(await verify.ExecuteScalarAsync(timeout.Token))!);
                 }
                 finally
                 {
@@ -89,12 +117,13 @@ public sealed class CrossProcessTemporalTests
             finally
             {
                 using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                foreach (var workflowId in new[] { id, restartedId })
                 try
                 {
                     await temporal.WorkflowService.DeleteWorkflowExecutionAsync(new DeleteWorkflowExecutionRequest
                     {
                         Namespace = "default",
-                        WorkflowExecution = new Temporalio.Api.Common.V1.WorkflowExecution { WorkflowId = id.ToString("D") }
+                        WorkflowExecution = new Temporalio.Api.Common.V1.WorkflowExecution { WorkflowId = workflowId.ToString("D") }
                     }, new RpcOptions { CancellationToken = cleanup.Token });
                 }
                 catch (RpcException error) when (error.Code == RpcException.StatusCode.NotFound) { }

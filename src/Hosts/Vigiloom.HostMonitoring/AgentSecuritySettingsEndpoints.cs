@@ -40,7 +40,8 @@ internal static class AgentSecuritySettingsEndpoints
                 status = status.Where(x => x.Source <= InventorySource.HostVolumes).ToArray();
             }
             return Results.Ok(status);
-        });
+        }).Produces<InventorySourceStatus[]>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(429).ProducesProblem(503)
+          .WithSummary("Inspect this Agent's inventory source progress");
         app.MapGet("/api/v1/agent/integrity-status/{scopeId:guid}", async (Guid scopeId, HttpContext context, IHttpClientFactory clients, CancellationToken token) =>
         {
             if (scopeId.Version != 7) return Results.BadRequest();
@@ -52,7 +53,7 @@ internal static class AgentSecuritySettingsEndpoints
                 ?? throw new InvalidOperationException("Security service returned empty integrity status.");
             context.Response.Headers.CacheControl = "private, no-store";
             return Results.Ok(status);
-        });
+        }).Produces<IntegrityScopeStatus>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(429).ProducesProblem(503);
         app.MapGet("/api/v1/agent/baseline-settings", async (HttpContext context, IHttpClientFactory clients, CancellationToken token) =>
         {
             var identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;
@@ -61,7 +62,7 @@ internal static class AgentSecuritySettingsEndpoints
                 ?? throw new InvalidOperationException("Security service returned empty baseline settings.");
             context.Response.Headers.CacheControl = "private, no-store";
             return Results.Ok(snapshot);
-        });
+        }).Produces<BaselineSettingsSnapshot>().ProducesProblem(401).ProducesProblem(403).ProducesProblem(429);
         app.MapGet("/api/v1/agent/inventory-settings", async (int? contract, HttpContext context, IHttpClientFactory clients, CancellationToken token) =>
         {
             if (contract is not (null or 2)) return Results.BadRequest();
@@ -72,7 +73,7 @@ internal static class AgentSecuritySettingsEndpoints
             if (contract is null && snapshot.Settings.CollectCommandLine)
                 snapshot = InventorySettingsSnapshot.Create(new(snapshot.Settings.ScanIntervalSeconds));
             return Reply(context, snapshot.Revision, snapshot);
-        });
+        }).Produces<InventorySettingsSnapshot>().Produces(304).ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(429);
         app.MapGet("/api/v1/agent/integrity-settings", async (HttpContext context, IHttpClientFactory clients, CancellationToken token) =>
         {
             var identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;
@@ -80,7 +81,7 @@ internal static class AgentSecuritySettingsEndpoints
                 $"internal/v1/agent-settings/{identity.DeviceId:D}/integrity", token)
                 ?? throw new InvalidOperationException("Security service returned empty integrity settings.");
             return Reply(context, snapshot.Revision, snapshot);
-        });
+        }).Produces<IntegritySettingsSnapshot>().Produces(304).ProducesProblem(401).ProducesProblem(403).ProducesProblem(429);
     }
 
     private static IResult Reply<T>(HttpContext context, string revision, T snapshot)

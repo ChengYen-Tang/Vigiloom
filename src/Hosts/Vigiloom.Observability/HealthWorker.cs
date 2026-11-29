@@ -1,4 +1,4 @@
-using Vigiloom.Modules.ServiceObservability.Application.Health;
+using Vigiloom.Observability.Application.Health;
 
 namespace Vigiloom.Observability;
 

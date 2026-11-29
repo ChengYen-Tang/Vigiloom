@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Vigiloom.Contracts.Resources;
-using Vigiloom.Modules.ServiceObservability.Application;
+using Vigiloom.Observability.Application;
 
 namespace Vigiloom.Observability;
 

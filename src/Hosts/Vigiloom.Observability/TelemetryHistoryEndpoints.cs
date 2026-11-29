@@ -1,6 +1,6 @@
 using Vigiloom.Contracts.Services;
-using Vigiloom.Modules.ServiceObservability.Application.Telemetry;
-using Vigiloom.Modules.ServiceObservability.Application.Telemetry.Rollups;
+using Vigiloom.Observability.Application.Telemetry;
+using Vigiloom.Observability.Application.Telemetry.Rollups;
 
 namespace Vigiloom.Observability;
 

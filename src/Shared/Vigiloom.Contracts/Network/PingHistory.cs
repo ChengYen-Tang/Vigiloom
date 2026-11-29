@@ -14,3 +14,11 @@ public interface IPingHistoryClient
 {
     Task<PingHistoryPage?> QueryAsync(PingHistoryQuery query, CancellationToken token);
 }
+
+public static class PingHistoryValidation
+{
+    public static bool Valid(PingHistoryQuery q) => q.DeviceId.Version == 7 && q.From.Offset == TimeSpan.Zero && q.To.Offset == TimeSpan.Zero &&
+        q.To > q.From && q.To - q.From <= TimeSpan.FromDays(7) &&
+        q.From.Ticks % TimeSpan.FromMinutes(5).Ticks == 0 && q.To.Ticks % TimeSpan.FromMinutes(5).Ticks == 0 &&
+        q.Page is >= 1 and <= 10000 && q.Target?.Length is not > 253 && !string.IsNullOrWhiteSpace(q.Location) && q.Location.Length <= 256;
+}

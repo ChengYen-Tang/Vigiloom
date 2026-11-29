@@ -6,8 +6,8 @@ using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Work;
-using Vigiloom.Modules.ServiceObservability.Application.Health;
-using Vigiloom.Modules.ServiceObservability.Domain.Health;
+using Vigiloom.Observability.Application.Health;
+using Vigiloom.Observability.Domain.Health;
 
 namespace Vigiloom.Observability;
 

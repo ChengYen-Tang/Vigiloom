@@ -1,0 +1,55 @@
+using Microsoft.Data.SqlClient;
+using Vigiloom.Infrastructure.Persistence;
+
+namespace Vigiloom.Security.Persistence;
+
+public static class SecurityDataMigration
+{
+    private static readonly string[] Tables =
+    [
+        "IntelligenceSources", "IntelligenceRevisions", "UbuntuDocuments", "MsrcArtifacts",
+        "InventorySources", "InventorySnapshots", "InventoryChunks", "InventoryChanges",
+        "InventorySettings", "InventorySettingAudits", "IntegrityScopes", "IntegrityScopeAudits",
+        "IntegrityPolicyStates", "IntegrityScopeStates", "IntegrityScans", "IntegrityChunks", "IntegrityChanges", "BaselineObservations",
+        "IntelligenceActivations", "IntelligenceCaches", "IntelligenceActivationEvents", "KevRecords", "DebianAdvisories",
+        "UbuntuScopes", "UbuntuRevisionDocuments", "AdvisoryImports", "AdvisoryImportPages", "AdvisoryImportEntries",
+        "AdvisoryRevisionEntries", "SigmaRules", "SigmaManifests", "SignatureFiles", "IocEntries", "MsrcDocuments",
+        "MsrcCveIndexes", "MsrcProductIndexes", "EpssScores", "OfflineImports", "IocDetections",
+        "SigmaRuleTests", "SigmaRuleActivations", "SigmaDetectionResults", "SigmaCorrelationEvents", "SigmaCorrelationCoverage", "SigmaEventGaps",
+        "VulnerabilityFindings", "VulnerabilityEvaluations", "VulnerabilityCoverage", "VulnerabilityRuns", "VulnerabilityInventoryEvidence", "VulnerabilityUnknownPackages"
+    ];
+
+    public static Task CopyAsync(string source, string target, bool dedicatedSecuritySource, CancellationToken token = default)
+    {
+        var mappings = Tables.Select(name => new SqlTableDataMigration.TableMapping("security", name, "security", name)).ToList();
+        mappings.Add(new(dedicatedSecuritySource ? "security" : "agent", "YaraScans", "security", "YaraScans", OptionalSourceColumns: ["StartedAt"]));
+        if (dedicatedSecuritySource) mappings.Add(new("scheduling", "Outbox", "scheduling", "Outbox"));
+        return SqlTableDataMigration.CopyAsync(source, target, mappings, token,
+            (sourceDb, targetDb, transaction, ct) => CopyReceiptsAsync(sourceDb, targetDb, transaction, dedicatedSecuritySource, ct));
+    }
+
+    private static async Task CopyReceiptsAsync(SqlConnection source, SqlConnection target, SqlTransaction transaction, bool dedicated, CancellationToken token)
+    {
+        await using var check = new SqlCommand("SELECT CASE WHEN OBJECT_ID(N'[scheduling].[WorkReceipts]', N'U') IS NULL THEN 0 ELSE 1 END", source);
+        if (Convert.ToInt32(await check.ExecuteScalarAsync(token)) == 0) return;
+        if (!dedicated)
+        {
+            await using var unmatched = new SqlCommand("SELECT COUNT_BIG(*) FROM scheduling.WorkReceipts r WHERE NOT EXISTS (SELECT 1 FROM scheduling.Outbox o WHERE o.MessageId = r.MessageId)", source);
+            if (Convert.ToInt64(await unmatched.ExecuteScalarAsync(token)) > 0)
+                Console.Error.WriteLine("Some source work receipts have no outbox record; their service cannot be identified automatically. Verify the source before removing its data.");
+        }
+        var sql = dedicated ? "SELECT MessageId, PayloadHash, Result, CompletedAt FROM scheduling.WorkReceipts" : """
+            SELECT r.MessageId, r.PayloadHash, r.Result, r.CompletedAt
+            FROM scheduling.WorkReceipts AS r INNER JOIN scheduling.Outbox AS o ON o.MessageId = r.MessageId
+            CROSS APPLY OPENJSON(CASE WHEN ISJSON(o.Payload) = 1 THEN o.Payload ELSE N'{}' END)
+                WITH (kind nvarchar(128) '$.Work.Kind') AS w
+            WHERE o.MessageType = N'temporal.service-work' AND w.kind IN
+                (N'HostSecurityBatchReady', N'YaraScanStarted', N'agent.host-log.received.v1', N'agent.host-log.ioc.v1', N'agent.host-log.analysis.v2')
+            """;
+        await using var command = new SqlCommand(sql, source);
+        await using var rows = await command.ExecuteReaderAsync(token);
+        using var copy = new SqlBulkCopy(target, SqlBulkCopyOptions.Default, transaction) { DestinationTableName = "[scheduling].[WorkReceipts]" };
+        foreach (var name in new[] { "MessageId", "PayloadHash", "Result", "CompletedAt" }) copy.ColumnMappings.Add(name, name);
+        await copy.WriteToServerAsync(rows, token);
+    }
+}

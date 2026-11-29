@@ -1,43 +1,68 @@
+using Microsoft.EntityFrameworkCore;
+using Vigiloom.Infrastructure.Scheduling.Jobs;
 using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Infrastructure.Telemetry;
-using Vigiloom.Modules.SecurityAnalysis.Persistence;
+using Vigiloom.Security.Persistence;
 using Vigiloom.Infrastructure.Work;
 using Vigiloom.Security;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Agent.Security;
-using Vigiloom.Modules.SecurityAnalysis.Application.Detection;
+using Vigiloom.Security.Application.Detection;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Contracts.Notifications;
 using Vigiloom.Contracts.Intelligence;
-using Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.Sigma;
-using Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.Baselines;
+using Vigiloom.Security.Application.Intelligence.Sigma;
+using Vigiloom.Security.Application.Intelligence.Baselines;
 using Vigiloom.Contracts.Resources;
 using Vigiloom.Contracts.Agent.Inventory;
-using Vigiloom.Modules.SecurityAnalysis.Application.Inventory;
-using Vigiloom.Modules.SecurityAnalysis.Application.Integrity;
+using Vigiloom.Security.Application.Inventory;
+using Vigiloom.Security.Application.Integrity;
 using Vigiloom.Contracts.Agent.Integrity;
 using Vigiloom.Contracts.Agent.Baseline;
-using Vigiloom.Modules.SecurityAnalysis.Application.Baseline;
-using Vigiloom.Modules.SecurityAnalysis.Application.Vulnerabilities;
-using Vigiloom.Modules.SecurityAnalysis.Application.Intelligence;
-using Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.Advisories;
-using Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.SignatureBase;
+using Vigiloom.Security.Application.Baseline;
+using Vigiloom.Security.Application.Vulnerabilities;
+using Vigiloom.Security.Application.Intelligence;
+using Vigiloom.Security.Application.Intelligence.Advisories;
+using Vigiloom.Security.Application.Intelligence.SignatureBase;
 using Vigiloom.Security.Jobs;
 using Hangfire;
 using Hangfire.SqlServer;
 using Vigiloom.Infrastructure.Scheduling;
 using Vigiloom.Infrastructure.Security;
+using Vigiloom.Infrastructure.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Identity;
 using Vigiloom.BuildingBlocks.Operations;
 using Vigiloom.Contracts.Operations;
-using Vigiloom.Modules.SecurityAnalysis.Application.ScheduledJobs;
+using Vigiloom.Security.Application.ScheduledJobs;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddAntiforgery();
+builder.Services.AddOpenApi(options =>
+{
+    options.ShouldInclude = description => description.RelativePath?.StartsWith("api/v1/", StringComparison.OrdinalIgnoreCase) == true;
+    options.AddDocumentTransformer<PublicApiOpenApi>();
+    options.AddOperationTransformer<PublicApiOpenApiOperation>();
+});
 builder.AddVigiloomSelfTelemetry("Vigiloom.Security");
 builder.Services.AddModuleSqlServer<SecurityAnalysisDbContext>(services =>
     services.GetRequiredService<IConfiguration>().GetConnectionString("Security")
         ?? throw new InvalidOperationException("ConnectionStrings:Security is required."), "security", pooled: true);
 builder.Services.AddServiceDiscovery();
 builder.Services.AddVigiloomDataProtection(builder.Configuration);
+builder.Services.AddOptions<IdentityOptions>();
+builder.Services.AddVigiloomIdentityCookieClient();
+builder.Services.AddVigiloomIdentityCredentialClient();
+builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
+builder.Services.AddAuthentication().AddVigiloomApiCredentials();
+builder.Services.Configure<CookieAuthenticationOptions>(IdentityConstants.ApplicationScheme, options =>
+{
+    options.Events.OnValidatePrincipal = context => context.HttpContext.RequestServices.GetRequiredService<IdentityCookieValidator>().ValidateAsync(context);
+    options.Events.OnRedirectToLogin = context => { context.Response.StatusCode = StatusCodes.Status401Unauthorized; return Task.CompletedTask; };
+    options.Events.OnRedirectToAccessDenied = context => { context.Response.StatusCode = StatusCodes.Status403Forbidden; return Task.CompletedTask; };
+});
+builder.Services.AddAuthorization(options => options.AddVigiloomAccessPolicies());
+builder.Services.AddVigiloomApiRateLimiting(builder.Configuration);
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<YaraScans>();
 builder.Services.AddScoped<AgentSecuritySettings>();
@@ -69,6 +94,7 @@ if (builder.Configuration.GetValue("Hangfire:Enabled", false))
         .UseSqlServerStorage(services.GetRequiredService<IConfiguration>().GetConnectionString("Scheduling")
             ?? throw new InvalidOperationException("ConnectionStrings:Scheduling is required."), SchedulingRegistration.StorageOptions(prepareSchema: false)));
     builder.Services.AddHangfireServer(options => { options.Queues = ["security"]; options.IsLightweightServer = true; });
+    builder.Services.AddHostedService<RetiredSecuritySchedule>();
     builder.Services.AddScoped<IntelligenceRefresh>();
     builder.Services.AddScoped<DebianRefresh>();
     builder.Services.AddScoped<UbuntuRefresh>();
@@ -83,19 +109,19 @@ if (builder.Configuration.GetValue("Hangfire:Enabled", false))
     builder.Services.AddScoped<LinuxReassessment>();
     builder.Services.AddScoped<WindowsReassessment>();
     builder.Services.AddSingleton<MicrosoftCatalogCache>();
-    builder.Services.AddScoped<IntelligenceRefreshJob>(); builder.Services.AddHostedService<IntelligenceRefreshSchedule>();
-    builder.Services.AddScoped<DebianRefreshJob>(); builder.Services.AddHostedService<DebianRefreshSchedule>();
-    builder.Services.AddScoped<UbuntuRefreshJob>(); builder.Services.AddHostedService<UbuntuRefreshSchedule>();
-    builder.Services.AddScoped<MsrcRefreshJob>(); builder.Services.AddHostedService<MsrcRefreshSchedule>();
-    builder.Services.AddScoped<EpssRefreshJob>(); builder.Services.AddHostedService<EpssRefreshSchedule>();
-    builder.Services.AddScoped<SigmaRefreshJob>(); builder.Services.AddHostedService<SigmaRefreshSchedule>();
-    builder.Services.AddScoped<SignatureRefreshJob>(); builder.Services.AddHostedService<SignatureRefreshSchedule>();
-    builder.Services.AddScoped<BaselineRefreshJob>(); builder.Services.AddHostedService<BaselineRefreshSchedule>();
-    builder.Services.AddScoped<AdvisoryRefreshJob>(); builder.Services.AddHostedService<AdvisoryRefreshSchedule>();
-    builder.Services.AddScoped<InventoryExpiryJob>(); builder.Services.AddHostedService<InventoryExpirySchedule>();
-    builder.Services.AddScoped<IntegrityExpiryJob>(); builder.Services.AddHostedService<IntegrityExpirySchedule>();
-    builder.Services.AddScoped<LinuxReassessmentJob>(); builder.Services.AddHostedService<LinuxReassessmentSchedule>();
-    builder.Services.AddScoped<WindowsReassessmentJob>(); builder.Services.AddHostedService<WindowsReassessmentSchedule>();
+    builder.Services.AddScoped<IntelligenceRefreshJob>(); builder.Services.AddScoped<IIntelligenceRefreshJob>(services => services.GetRequiredService<IntelligenceRefreshJob>()); builder.Services.AddHostedService<IntelligenceRefreshSchedule>();
+    builder.Services.AddScoped<DebianRefreshJob>(); builder.Services.AddScoped<IDebianRefreshJob>(services => services.GetRequiredService<DebianRefreshJob>()); builder.Services.AddHostedService<DebianRefreshSchedule>();
+    builder.Services.AddScoped<UbuntuRefreshJob>(); builder.Services.AddScoped<IUbuntuRefreshJob>(services => services.GetRequiredService<UbuntuRefreshJob>()); builder.Services.AddHostedService<UbuntuRefreshSchedule>();
+    builder.Services.AddScoped<MsrcRefreshJob>(); builder.Services.AddScoped<IMsrcRefreshJob>(services => services.GetRequiredService<MsrcRefreshJob>()); builder.Services.AddHostedService<MsrcRefreshSchedule>();
+    builder.Services.AddScoped<EpssRefreshJob>(); builder.Services.AddScoped<IEpssRefreshJob>(services => services.GetRequiredService<EpssRefreshJob>()); builder.Services.AddHostedService<EpssRefreshSchedule>();
+    builder.Services.AddScoped<SigmaRefreshJob>(); builder.Services.AddScoped<ISigmaRefreshJob>(services => services.GetRequiredService<SigmaRefreshJob>()); builder.Services.AddHostedService<SigmaRefreshSchedule>();
+    builder.Services.AddScoped<SignatureRefreshJob>(); builder.Services.AddScoped<ISignatureRefreshJob>(services => services.GetRequiredService<SignatureRefreshJob>()); builder.Services.AddHostedService<SignatureRefreshSchedule>();
+    builder.Services.AddScoped<BaselineRefreshJob>(); builder.Services.AddScoped<IBaselineRefreshJob>(services => services.GetRequiredService<BaselineRefreshJob>()); builder.Services.AddHostedService<BaselineRefreshSchedule>();
+    builder.Services.AddScoped<AdvisoryRefreshJob>(); builder.Services.AddScoped<IAdvisoryRefreshJob>(services => services.GetRequiredService<AdvisoryRefreshJob>()); builder.Services.AddHostedService<AdvisoryRefreshSchedule>();
+    builder.Services.AddScoped<InventoryExpiryJob>(); builder.Services.AddScoped<IInventoryExpiryJob>(services => services.GetRequiredService<InventoryExpiryJob>()); builder.Services.AddHostedService<InventoryExpirySchedule>();
+    builder.Services.AddScoped<IntegrityExpiryJob>(); builder.Services.AddScoped<IIntegrityExpiryJob>(services => services.GetRequiredService<IntegrityExpiryJob>()); builder.Services.AddHostedService<IntegrityExpirySchedule>();
+    builder.Services.AddScoped<LinuxReassessmentJob>(); builder.Services.AddScoped<ILinuxReassessmentJob>(services => services.GetRequiredService<LinuxReassessmentJob>()); builder.Services.AddHostedService<LinuxReassessmentSchedule>();
+    builder.Services.AddScoped<WindowsReassessmentJob>(); builder.Services.AddScoped<IWindowsReassessmentJob>(services => services.GetRequiredService<WindowsReassessmentJob>()); builder.Services.AddHostedService<WindowsReassessmentSchedule>();
     builder.Services.AddHttpClient(IntelligenceHttp.KevClientName).ConfigurePrimaryHttpMessageHandler(IntelligenceHttp.CreateKevHandler);
     builder.Services.AddHttpClient(IntelligenceHttp.DebianClientName).ConfigurePrimaryHttpMessageHandler(IntelligenceHttp.CreateDebianHandler);
     builder.Services.AddHttpClient(IntelligenceHttp.UbuntuClientName).ConfigurePrimaryHttpMessageHandler(IntelligenceHttp.CreateKevHandler);
@@ -113,14 +139,17 @@ builder.Services.AddHttpClient<ResourceDevices>((services, client) =>
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<IDeviceAgentSource>(services => services.GetRequiredService<ResourceDevices>());
 builder.Services.AddScoped<IAgentOwnerResolver>(services => services.GetRequiredService<ResourceDevices>());
-builder.Services.AddScoped<IAgentOwnerFence>(services => services.GetRequiredService<ResourceDevices>());
-builder.Services.AddScoped<IDevicePingSource>(services => services.GetRequiredService<ResourceDevices>());
+builder.Services.AddScoped<IAgentOwnerVerifier>(services => services.GetRequiredService<ResourceDevices>());
+builder.Services.AddScoped<IDeviceContextSource>(services => services.GetRequiredService<ResourceDevices>());
 builder.Services.AddHttpClient("host", (services, client) =>
 {
     var address = services.GetRequiredService<IConfiguration>()["Services:Host:Url"] ?? "http://vigiloom-host-monitoring";
     client.BaseAddress = new Uri(address.TrimEnd('/') + "/");
     client.Timeout = TimeSpan.FromSeconds(30);
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
+builder.Services.AddHttpClient("observability", (services, client) =>
+    client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Observability:Url"] ?? "http://vigiloom-observability").TrimEnd('/') + "/"))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddHttpClient("operations", (services, client) =>
 {
     var address = services.GetRequiredService<IConfiguration>()["Services:Operations:Url"] ?? "http://vigiloom-operations";
@@ -166,6 +195,31 @@ if (builder.Configuration.GetValue("Temporal:Enabled", true))
 builder.Services.AddScoped(_ => new WorkHistoryRetention(builder.Configuration.GetConnectionString("Security")
     ?? throw new InvalidOperationException("ConnectionStrings:Security is required.")));
 var app = builder.Build();
+if (app.Environment.IsDevelopment()) app.MapOpenApi();
+app.MapPost("/internal/v1/host-log-work/completed", async (Guid[] deliveryIds, IDbContextFactory<SecurityAnalysisDbContext> contexts, CancellationToken token) =>
+{
+    if (deliveryIds.Length > 500 || deliveryIds.Any(id => id.Version != 7)) return Results.BadRequest();
+    if (deliveryIds.Length == 0) return Results.Ok(Array.Empty<Guid>());
+    await using var db = await contexts.CreateDbContextAsync(token);
+    var ids = System.Text.Json.JsonSerializer.Serialize(deliveryIds);
+    var completed = await db.Database.SqlQuery<Guid>($"SELECT r.[MessageId] AS [Value] FROM [scheduling].[WorkReceipts] AS r INNER JOIN OPENJSON({ids}) WITH ([id] uniqueidentifier '$') AS input ON input.[id] = r.[MessageId]").ToArrayAsync(token);
+    return Results.Ok(completed);
+});
+var forwardedHeaders = TrustedProxyForwarding.Create(builder.Configuration);
+if (forwardedHeaders is not null) app.UseForwardedHeaders(forwardedHeaders);
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseRateLimiter();
+app.MapPublicInventory();
+app.MapPublicIntelligenceEndpoints();
+app.MapPublicSigma();
+app.MapPublicInventorySettings();
+app.MapPublicIntegrity();
+app.MapPublicIntegrityScopes();
+app.MapPublicBaseline();
+app.MapPublicVulnerabilities();
+app.MapPublicDetections();
+app.MapPublicYara();
 app.MapWorkHistoryEndpoints();
 app.MapPost("/internal/v1/inventory-settings/audit", async (OperationAuditQuery query, InventoryAuditFeed audit, CancellationToken token) =>
     AuditFeedLimits.Valid(query) ? Results.Ok(await audit.QueryAsync(query, token)) : Results.BadRequest());

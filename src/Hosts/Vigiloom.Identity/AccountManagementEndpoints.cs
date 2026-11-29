@@ -1,5 +1,5 @@
 using Vigiloom.Contracts.Identity;
-using Vigiloom.Modules.IdentityAccess.Application;
+using Vigiloom.Identity.Application;
 
 namespace Vigiloom.Identity;
 

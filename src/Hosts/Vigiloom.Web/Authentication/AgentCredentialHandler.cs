@@ -1,8 +1,8 @@
+using Vigiloom.Web.AgentVersions;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Options;
-using Vigiloom.Modules.AgentManagement.Application;
 
 namespace Vigiloom.Web.Authentication;
 

@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Vigiloom.Contracts.Events;
 using Vigiloom.Contracts.Resources;
-using Vigiloom.Modules.AlertingOperations.Application.Timeline;
+using Vigiloom.Operations.Application.Timeline;
 
 namespace Vigiloom.Operations;
 

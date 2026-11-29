@@ -2,8 +2,8 @@ using System.Net.Http.Json;
 using System.Net;
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Resources;
-using Vigiloom.Modules.ServiceObservability.Application;
-using Vigiloom.Modules.ServiceObservability.Persistence;
+using Vigiloom.Observability.Application;
+using Vigiloom.Observability.Persistence;
 
 namespace Vigiloom.Observability;
 

@@ -14,10 +14,10 @@ using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Work;
-using Vigiloom.Modules.AlertingOperations.Application;
-using Vigiloom.Modules.AlertingOperations.Application.Timeline;
-using Vigiloom.Modules.AlertingOperations.Domain;
-using Vigiloom.Modules.AlertingOperations.Persistence;
+using Vigiloom.Operations.Application;
+using Vigiloom.Operations.Application.Timeline;
+using Vigiloom.Operations.Domain;
+using Vigiloom.Operations.Persistence;
 using Vigiloom.Operations.Work;
 using Vigiloom.Testing.SqlServer;
 
@@ -44,12 +44,20 @@ public sealed class NotificationWorkTests(TestContext context)
             var handler = new OperationsWorkHandler(config, new NotificationWriter(), new OperationAuditWriter(), new TimelineWriter());
             var target = Guid.CreateVersion7(); var service = Guid.CreateVersion7(); var now = DateTimeOffset.UtcNow;
             var down = new HealthTransition(target, service, null, 5, ServiceHealthState.Unhealthy, now, "Orders", "production");
+            var unknown = down with { Generation = 6, ObservedAt = now.AddSeconds(5), State = ServiceHealthState.Unknown };
             var up = down with { Generation = 7, ObservedAt = now.AddSeconds(10), State = ServiceHealthState.Healthy };
             var groups = new[] { new ResourceGroupSnapshot(Guid.CreateVersion7(), "Backend") };
             var downWork = new ServiceWork(HealthTransitionDelivery.Kind, JsonSerializer.Serialize(new HealthTransitionDelivery(down, 0, groups)), Guid.CreateVersion7().ToString("D"));
-            var upWork = new ServiceWork(HealthTransitionDelivery.Kind, JsonSerializer.Serialize(new HealthTransitionDelivery(up, 5, groups)), Guid.CreateVersion7().ToString("D"));
+            var unknownWork = new ServiceWork(HealthTransitionDelivery.Kind, JsonSerializer.Serialize(new HealthTransitionDelivery(unknown, 5, groups)), Guid.CreateVersion7().ToString("D"));
+            var upWork = new ServiceWork(HealthTransitionDelivery.Kind, JsonSerializer.Serialize(new HealthTransitionDelivery(up, 6, groups)), Guid.CreateVersion7().ToString("D"));
             await Assert.ThrowsAsync<InvalidOperationException>(() => handler.ExecuteAsync(upWork, token));
             await handler.ExecuteAsync(downWork, token);
+            await handler.ExecuteAsync(unknownWork, token);
+            await using (var pending = await factory.CreateDbContextAsync(token))
+            {
+                Assert.IsNull((await pending.Set<ServiceHealthAlert>().SingleAsync(token)).RecoveredAt);
+                Assert.AreEqual(1, await pending.Set<Notification>().CountAsync(token));
+            }
             await handler.ExecuteAsync(upWork, token);
             await handler.ExecuteAsync(downWork, token);
             await using var result = await factory.CreateDbContextAsync(token);

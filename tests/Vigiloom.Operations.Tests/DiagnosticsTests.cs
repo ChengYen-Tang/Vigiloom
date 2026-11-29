@@ -9,8 +9,8 @@ using Vigiloom.Contracts.Operations;
 using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Infrastructure.Scheduling;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
-using Vigiloom.Modules.AlertingOperations.Application;
-using Vigiloom.Modules.AlertingOperations.Persistence;
+using Vigiloom.Operations.Application;
+using Vigiloom.Operations.Persistence;
 using Microsoft.Data.SqlClient;
 using Vigiloom.Testing.SqlServer;
 

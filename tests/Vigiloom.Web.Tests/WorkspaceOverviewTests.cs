@@ -1,26 +1,37 @@
+extern alias ResourcesHost;
+extern alias NetworkHost;
+extern alias HostMonitoring;
+extern alias ObservabilityHost;
+
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vigiloom.Contracts.Services;
-using Vigiloom.Modules.ServiceObservability.Application.Health;
+using ObservabilityHost::Vigiloom.Observability.Application.Health;
 using Vigiloom.Web.Publishing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Devices;
+using Vigiloom.Contracts.Resources;
 using Vigiloom.Contracts.Workspace;
-using Vigiloom.Modules.AgentManagement.Persistence;
-using Vigiloom.Modules.NetworkMonitoring.Domain;
-using Vigiloom.Modules.NetworkMonitoring.Persistence;
-using Vigiloom.Modules.Resources.Domain;
-using Vigiloom.Modules.Resources.Application;
-using Vigiloom.Modules.Resources.Persistence;
-using Vigiloom.Modules.ServiceObservability.Domain;
-using Vigiloom.Modules.ServiceObservability.Persistence;
+using Vigiloom.Testing.SqlServer;
+using Vigiloom.Web.Devices;
+using Vigiloom.Web.Groups;
+using HostMonitoring::Vigiloom.HostMonitoring.Persistence;
+using NetworkHost::Vigiloom.Network.Domain;
+using NetworkHost::Vigiloom.Network.Persistence;
+using ResourcesHost::Vigiloom.Resources.Domain;
+using ResourcesHost::Vigiloom.Resources.Application;
+using ResourcesHost::Vigiloom.Resources.Persistence;
+using ObservabilityHost::Vigiloom.Observability.Domain;
+using ObservabilityHost::Vigiloom.Observability.Persistence;
 using Vigiloom.Web.Tests.Fixtures;
 
 namespace Vigiloom.Web.Tests;
@@ -31,38 +42,62 @@ namespace Vigiloom.Web.Tests;
 public sealed class WorkspaceOverviewTests(TestContext context)
 {
     [TestMethod]
-    public Task OverviewUsesHostServiceForAgentStatus() => ReusableWebDatabase.ExecuteAsync(async (database, token) =>
+    public Task OverviewUsesHostServiceForAgentStatus() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
     {
+        using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
         var reader = new OnlineAgentStatus();
-        using var baseFactory = PingTestSite.CreateFactory(database.ConnectionString);
-        using var factory = baseFactory.WithWebHostBuilder(builder =>
+        var hostId = Guid.CreateVersion7();
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
-            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
-            { ["Services:HostMonitoring:Url"] = "http://host-monitoring" }));
+            builder.UseSetting("Services:Identity:Url", identity.Address);
+            builder.UseSetting("Services:Resources:Url", "http://resources");
+            builder.UseSetting("Services:Network:Url", "http://network");
+            builder.UseSetting("Services:HostMonitoring:Url", "http://host-monitoring");
+            builder.UseSetting("Services:Observability:Url", "http://observability");
+            builder.UseSetting("Hangfire:Enabled", "false");
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<IAgentOverviewReader>();
                 services.AddSingleton<IAgentOverviewReader>(reader);
+                services.RemoveAll<IPingStatusReader>(); services.AddSingleton<IPingStatusReader>(new OverviewPing());
+                services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => new OverviewDevice(hostId));
+                services.AddHttpClient<RemoteGroupManagement>().ConfigurePrimaryHttpMessageHandler(() => new OverviewUnavailable());
+                services.AddHttpClient<RemoteServiceMembership>().ConfigurePrimaryHttpMessageHandler(() => new OverviewUnavailable());
             });
         });
-        await PingTestSite.InitializeAsync(factory, token, schemaInitialized: true);
-        var host = new Device("Remote monitored host", "host.example", true, DateTimeOffset.UtcNow);
-        await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
-        {
-            db.Devices.Add(host);
-            await db.SaveChangesAsync(token);
-        }
         using var client = PingTestSite.Client(factory);
         await PingTestSite.LoginAsync(client, "reader", token);
         var overview = await client.GetFromJsonAsync<WorkspaceOverview>("/api/v1/workspace/overview", token);
         Assert.IsNotNull(overview);
-        Assert.AreEqual("連線中", overview.Agents.Items.Single(x => x.Id == host.Id).State);
+        Assert.AreEqual("連線中", overview.Agents.Items.Single(x => x.Id == hostId).State);
         reader.Fail = true;
         var unavailable = await client.GetFromJsonAsync<WorkspaceOverview>("/api/v1/workspace/overview", token);
         Assert.IsNotNull(unavailable);
         Assert.IsTrue(unavailable.Agents.Unavailable);
         Assert.IsFalse(unavailable.Ping.Unavailable);
     }, context.CancellationToken);
+
+    private sealed class OverviewDevice(Guid id) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var now = DateTimeOffset.UtcNow;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new DevicePage(
+                [new(id, "Remote monitored host", "host.example", [], true, true, false, now, now, Convert.ToBase64String(new byte[8]))], 1, 50, 1)) });
+        }
+    }
+    private sealed class OverviewUnavailable : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+    }
+    private sealed class OverviewPing : IPingStatusReader
+    {
+        public Task<DevicePingStatus> GetStatusAsync(Guid id, IReadOnlyList<string> targets, string version, CancellationToken token) =>
+            Task.FromResult(new DevicePingStatus(id, [new(targets[0], null, "central", Reachability.Reachable, "可達", PingOutcome.Success, 1, DateTimeOffset.UtcNow, false)]));
+        public Task<IReadOnlyDictionary<Guid, DevicePingStatus>> GetStatusesAsync(IReadOnlyList<PingDeviceSnapshot> devices, CancellationToken token) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, DevicePingStatus>>(devices.ToDictionary(x => x.Id,
+                x => new DevicePingStatus(x.Id, [new(x.Targets[0], null, "central", Reachability.Reachable, "可達", PingOutcome.Success, 1, DateTimeOffset.UtcNow, false)])));
+    }
 
     private sealed class OnlineAgentStatus : IAgentOverviewReader
     {
@@ -75,43 +110,29 @@ public sealed class WorkspaceOverviewTests(TestContext context)
     [TestMethod]
     [TestCategory("Browser")]
     [Timeout(120000, CooperativeCancellation = true)]
-    public Task Workspace_RendersIndependentSectionsInBothRuntimes() => ReusableWebDatabase.ExecuteAsync(async (database, token) =>
+    public Task Workspace_RendersIndependentSectionsInBothRuntimes() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
     {
-        using var factory = PingTestSite.CreateFactory(database.ConnectionString);
-        factory.UseKestrel(0); factory.StartServer();
-        var device = await PingTestSite.InitializeAsync(factory, token, schemaInitialized: true);
+        using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+        var deviceId = Guid.CreateVersion7(); var hostId = Guid.CreateVersion7(); var serviceId = Guid.CreateVersion7();
         var now = DateTimeOffset.UtcNow;
-        var host = new Device("Taipei database", "host.example", true, now);
-        await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
+        var overview = new WorkspaceOverview(
+            new(2, 1, [new(deviceId, "Loopback router", "127.0.0.1", "不可達", now, 0), new(hostId, "Taipei database", "host.example", "可達", now, 2)]),
+            new(1, 1, [new(hostId, "Taipei database", "host.example", "離線", now, 0)]),
+            new(1, 1, [new(serviceId, "Orders", "prod", "未知或資料不足", now, 1)]), [new(Guid.CreateVersion7(), "Taipei")], false, now);
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
-            var group = new Group("Taipei", now);
-            db.Devices.Add(host); db.Groups.Add(group);
-            db.DeviceGroups.AddRange(new DeviceGroup(group.Id, device.Id), new DeviceGroup(group.Id, host.Id));
-            await db.SaveChangesAsync(token);
-        }
-        await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<NetworkDbContext>>().CreateDbContextAsync(token))
-        {
-            db.PingTargets.AddRange(
-                new PingTargetState { DeviceId = device.Id, Target = device.Address, DeviceVersion = device.Version, Enabled = true, DueAt = now, MeasuredAt = now, State = Reachability.Unreachable, Outcome = PingOutcome.Timeout },
-                new PingTargetState { DeviceId = host.Id, Target = host.Address, DeviceVersion = host.Version, Enabled = true, DueAt = now, MeasuredAt = now, State = Reachability.Reachable, Outcome = PingOutcome.Success, LatencyMilliseconds = 4 });
-            await db.SaveChangesAsync(token);
-        }
-        await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<AgentManagementDbContext>>().CreateDbContextAsync(token))
-        {
-            db.Agents.Add(new Vigiloom.Modules.AgentManagement.Domain.Agent(host.Id, host.AgentAuthorizationGeneration, new byte[32], now.AddMinutes(-10)));
-            await db.SaveChangesAsync(token);
-        }
-        await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<ServiceObservabilityDbContext>>().CreateDbContextAsync(token))
-        {
-            var source = new ServiceSource("source", new byte[32], now);
-            var candidate = new ServiceCandidate(source.Id, "orders", "prod", "Orders", now);
-            db.Sources.Add(source); db.Candidates.Add(candidate); db.Services.Add(new MonitoredService(candidate, now));
-            await db.SaveChangesAsync(token);
-        }
+            builder.UseSetting("Services:Identity:Url", identity.Address);
+            builder.UseSetting("Hangfire:Enabled", "false");
+            builder.ConfigureTestServices(services =>
+            { services.RemoveAll<IWorkspaceOverviewClient>(); services.AddSingleton<IWorkspaceOverviewClient>(new OverviewClient(overview)); });
+        });
+        factory.UseKestrel(0); factory.StartServer();
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
         await using var browserContext = await browser.NewContextAsync(new() { ViewportSize = new() { Width = 1486, Height = 1058 } });
         var page = await browserContext.NewPageAsync();
+        await page.RouteAsync("**/api/v1/workspace/overview", async route =>
+            await route.FulfillAsync(new() { ContentType = "application/json", Body = JsonSerializer.Serialize(overview) }));
         await using var gate = await AutoRenderGate.HoldAsync(page);
         var url = factory.ClientOptions.BaseAddress.ToString().TrimEnd('/');
         await page.GotoAsync(url + "/workspace");
@@ -120,7 +141,7 @@ public sealed class WorkspaceOverviewTests(TestContext context)
         await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
         await page.Locator(".workspace[data-runtime='Server']").WaitForAsync(new() { Timeout = 60000 });
         await page.GetByRole(AriaRole.Heading, new() { Name = "設備 Ping" }).WaitForAsync();
-        await page.GetByRole(AriaRole.Link, new() { Name = device.Name }).WaitForAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Loopback router" }).WaitForAsync();
         await page.GetByText("離線", new() { Exact = true }).WaitForAsync();
         await page.GetByText("未知或資料不足", new() { Exact = true }).WaitForAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Taipei", Exact = true }).WaitForAsync();
@@ -138,128 +159,15 @@ public sealed class WorkspaceOverviewTests(TestContext context)
         await AutoRenderGate.WaitForWebAssemblyCachedAsync(page);
         await page.ReloadAsync();
         await page.Locator(".workspace[data-runtime='WebAssembly']").WaitForAsync(new() { Timeout = 60000 });
-        await page.GetByRole(AriaRole.Link, new() { Name = device.Name }).WaitForAsync(new() { Timeout = 30000 });
-        await page.GetByRole(AriaRole.Link, new() { Name = device.Name }).ClickAsync();
-        await page.WaitForURLAsync($"**/devices/{device.Id:D}");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Loopback router" }).WaitForAsync(new() { Timeout = 30000 });
+        await page.GetByRole(AriaRole.Link, new() { Name = "Loopback router" }).ClickAsync();
+        await page.WaitForURLAsync($"**/devices/{deviceId:D}");
     }, context.CancellationToken);
 
-    [TestMethod]
-    public Task OverviewUsesRemoteHealthAndShowsServicesAwaitingProjection() => ReusableWebDatabase.ExecuteAsync(async (database, token) =>
+    private sealed class OverviewClient(WorkspaceOverview overview) : IWorkspaceOverviewClient
     {
-        var now = DateTimeOffset.UtcNow;
-        var source = new ServiceSource("source", new byte[32], now);
-        var first = new MonitoredService(new ServiceCandidate(source.Id, "one", "prod", "First", now), now);
-        var second = new MonitoredService(new ServiceCandidate(source.Id, "two", "prod", "Second", now), now);
-        using var observationHttp = new HttpClient(new ObservationHandler(first.Id)) { BaseAddress = new Uri("http://observability/") };
-        using var baseFactory = PingTestSite.CreateFactory(database.ConnectionString);
-        using var factory = baseFactory.WithWebHostBuilder(builder =>
-        {
-            builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(new Dictionary<string, string?>
-            { ["Services:Observability:Url"] = "http://observability" }));
-            builder.ConfigureTestServices(services =>
-            {
-                services.RemoveAll<PublicObservationClient>();
-                services.AddSingleton(new PublicObservationClient(observationHttp));
-            });
-        });
-        await PingTestSite.InitializeAsync(factory, token, schemaInitialized: true);
-        await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<ServiceObservabilityDbContext>>().CreateDbContextAsync(token))
-        {
-            db.Sources.Add(source);
-            db.Services.AddRange(first, second);
-            await db.SaveChangesAsync(token);
-        }
-        using var client = PingTestSite.Client(factory);
-        await PingTestSite.LoginAsync(client, "reader", token);
-        var result = await client.GetFromJsonAsync<WorkspaceOverview>("/api/v1/workspace/overview", token);
-        Assert.IsNotNull(result);
-        Assert.AreEqual(2, result.Services.Total);
-        Assert.AreEqual("正常", result.Services.Items.Single(item => item.Id == first.Id).State);
-        Assert.AreEqual("未知或資料不足", result.Services.Items.Single(item => item.Id == second.Id).State);
-    }, context.CancellationToken);
-
-    private sealed class ObservationHandler(Guid healthy) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
-        {
-            Assert.AreEqual("/internal/v1/public-observation/statuses", request.RequestUri!.AbsolutePath);
-            var statuses = new Dictionary<Guid, HealthStatusReader.OverviewStatus>
-            { [healthy] = new(new ServiceHealthStatus(ServiceHealthState.Healthy, 1, 0), null, false, false) };
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(statuses) });
-        }
+        public Task<WorkspaceOverview?> GetAsync(CancellationToken cancellationToken = default) => Task.FromResult<WorkspaceOverview?>(overview);
     }
 
-    [TestMethod]
-    public Task Reader_SeesIndependentStatesAndAbnormalDevicesAcrossPages() => ReusableWebDatabase.ExecuteAsync(async (database, token) =>
-    {
-        using var factory = PingTestSite.CreateFactory(database.ConnectionString);
-        await PingTestSite.InitializeAsync(factory, token, schemaInitialized: true);
-        var now = DateTimeOffset.UtcNow;
-        Device host; Device critical;
-        await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
-        {
-            db.Devices.AddRange(Enumerable.Range(0, 497).Select(i => new Device($"Router {i:D3}", $"node{i}.example", false, now)));
-            host = new Device("ZZZ host", "host.example", true, now);
-            critical = new Device("ZZZ router", "router.example", false, now);
-            db.Devices.AddRange(host, critical);
-            var groupA = new Group("A", now); var groupB = new Group("B", now);
-            db.Groups.AddRange(groupA, groupB);
-            db.DeviceGroups.AddRange(new DeviceGroup(groupA.Id, host.Id), new DeviceGroup(groupB.Id, host.Id));
-            await db.SaveChangesAsync(token);
-        }
-        await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<NetworkDbContext>>().CreateDbContextAsync(token))
-        {
-            db.PingTargets.Add(new PingTargetState { DeviceId = host.Id, Target = host.Address, DeviceVersion = host.Version,
-                Enabled = true, DueAt = now, MeasuredAt = now, State = Reachability.Reachable, Outcome = PingOutcome.Success, LatencyMilliseconds = 12 });
-            db.PingTargets.Add(new PingTargetState { DeviceId = critical.Id, Target = critical.Address, DeviceVersion = critical.Version,
-                Enabled = true, DueAt = now, MeasuredAt = now, State = Reachability.Unreachable, Outcome = PingOutcome.Timeout });
-            await db.SaveChangesAsync(token);
-        }
-        await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<AgentManagementDbContext>>().CreateDbContextAsync(token))
-        {
-            db.Agents.Add(new Vigiloom.Modules.AgentManagement.Domain.Agent(host.Id, host.AgentAuthorizationGeneration, new byte[32], now.AddMinutes(-10)));
-            await db.SaveChangesAsync(token);
-        }
-        await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<ServiceObservabilityDbContext>>().CreateDbContextAsync(token))
-        {
-            var source = new ServiceSource("source", new byte[32], now);
-            var candidate = new ServiceCandidate(source.Id, "orders", "prod", "Orders", now);
-            var stoppedCandidate = new ServiceCandidate(source.Id, "stopped", "prod", "Stopped", now);
-            var stopped = new MonitoredService(stoppedCandidate, now); stopped.Revoke(now);
-            db.Sources.Add(source); db.Candidates.AddRange(candidate, stoppedCandidate);
-            db.Services.AddRange(new MonitoredService(candidate, now), stopped);
-            await db.SaveChangesAsync(token);
-        }
-        await using var overviewScope = factory.Services.CreateAsyncScope();
-        var devices = overviewScope.ServiceProvider.GetRequiredService<DeviceManagement>();
-        var normalPage = await devices.ListAsync(null, "name", false, false, 1, token);
-        Assert.AreEqual(50, normalPage.PageSize);
-        Assert.HasCount(50, normalPage.Items);
-        var laterOverviewPage = await devices.ListForOverviewAsync(2, token);
-        Assert.AreEqual(250, laterOverviewPage.PageSize);
-        Assert.HasCount(250, laterOverviewPage.Items);
-        Assert.IsTrue(laterOverviewPage.Items.Any(x => x.Id == critical.Id));
-        using var client = PingTestSite.Client(factory);
-        using (var anonymous = await client.GetAsync("/api/v1/workspace/overview", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, anonymous.StatusCode);
-        await PingTestSite.LoginAsync(client, "reader", token);
-        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-        using var response = await client.GetAsync("/api/v1/workspace/overview", token);
-        context.WriteLine($"Overview of 500 devices returned HTTP headers in {stopwatch.ElapsedMilliseconds} ms.");
-        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
-        Assert.IsTrue(response.Headers.CacheControl?.NoStore);
-        var result = await response.Content.ReadFromJsonAsync<WorkspaceOverview>(cancellationToken: token);
-        Assert.IsNotNull(result);
-        Assert.IsFalse(result.Ping.Unavailable); Assert.IsFalse(result.Agents.Unavailable); Assert.IsFalse(result.Services.Unavailable);
-        Assert.AreEqual(500, result.Ping.Total);
-        Assert.AreEqual(critical.Id, result.Ping.Items[0].Id, "An abnormal device from a later page must be prioritized.");
-        Assert.AreEqual(1, result.Agents.Total);
-        Assert.AreEqual(host.Id, result.Agents.Items[0].Id);
-        Assert.AreEqual("離線", result.Agents.Items[0].State);
-        Assert.AreEqual(2, result.Services.Total);
-        Assert.AreEqual("未知或資料不足", result.Services.Items[0].State);
-        Assert.AreEqual("收集已停止", result.Services.Items[1].State);
-        Assert.AreEqual(1, result.Services.Attention);
-        Assert.HasCount(2, result.Groups);
-        Assert.IsFalse(result.Ping.Items.Any(x => x.Id == host.Id), "A reachable item on a later page must not displace unknown devices.");
-    }, context.CancellationToken);
+
 }

@@ -1,4 +1,4 @@
-using Vigiloom.Modules.Resources.Application.AgentPackages;
+using Vigiloom.Resources.Application.AgentPackages;
 using Vigiloom.Contracts.Agent;
 
 namespace Vigiloom.Resources.AgentPackages;

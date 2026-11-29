@@ -10,7 +10,7 @@ namespace Vigiloom.Testing.SqlServer;
 public sealed class SqlTestDatabase : IAsyncDisposable
 {
     private static readonly string RunId = Guid.CreateVersion7().ToString("N");
-    private static readonly string Root = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "VigiloomSqlTests"));
+    private static readonly string Root = Path.Combine(FindRepositoryRoot(), "artifacts", "sql-tests");
     private static readonly object RunGate = new();
     private static readonly SemaphoreSlim LocalDbDdlGate = new(1, 1);
     private static FileStream? runLease;
@@ -20,6 +20,16 @@ public sealed class SqlTestDatabase : IAsyncDisposable
     private FileStream? lease;
     private bool disposed;
     private bool createAttempted;
+
+    private static string FindRepositoryRoot()
+    {
+        foreach (var start in new[] { AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
+        {
+            for (var directory = new DirectoryInfo(start); directory is not null; directory = directory.Parent)
+                if (File.Exists(Path.Combine(directory.FullName, "Vigiloom.slnx"))) return directory.FullName;
+        }
+        throw new InvalidOperationException("The Vigiloom workspace is required for test database storage.");
+    }
 
     private SqlTestDatabase(TestDatabaseServer server, DatabaseManifest manifest, string manifestPath, FileStream lease)
     {

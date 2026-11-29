@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Agent;
-using Vigiloom.Modules.AlertingOperations.Persistence;
+using Vigiloom.Operations.Persistence;
 
 namespace Vigiloom.Operations.HostLogs;
 

@@ -1,5 +1,5 @@
 using System.Net.Http.Json;
-using Vigiloom.Modules.ServiceObservability.Application;
+using Vigiloom.Observability.Application;
 
 namespace Vigiloom.Observability;
 

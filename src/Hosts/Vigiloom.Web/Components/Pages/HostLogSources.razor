@@ -1,10 +1,9 @@
+@using Vigiloom.Web.HostMonitoring
 @page "/devices/{Id:guid}/log-sources"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.Administrator)]
 @attribute [ExcludeFromInteractiveRouting]
 @using System.Security.Claims
 @using Vigiloom.Contracts.Agent
-@using Vigiloom.Modules.AgentManagement.Application
-@using Vigiloom.Modules.Resources.Application
 @using Vigiloom.Infrastructure.LogAdmission
 @inject IDeviceManagement Devices
 @inject IHostLogConfiguration Sources

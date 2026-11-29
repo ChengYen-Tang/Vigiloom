@@ -17,10 +17,11 @@ using Vigiloom.Contracts.Operations;
 using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Work;
-using Vigiloom.Modules.AlertingOperations.Persistence;
-using Vigiloom.Modules.SecurityAnalysis.Application.Detection;
-using Vigiloom.Modules.SecurityAnalysis.Domain.Intelligence;
-using Vigiloom.Modules.SecurityAnalysis.Persistence;
+using Vigiloom.Operations.Persistence;
+using SecurityHost::Vigiloom.Security.Application.Detection;
+using SecurityHost::Vigiloom.Security.Application.Contracts;
+using SecurityHost::Vigiloom.Security.Domain.Intelligence;
+using SecurityHost::Vigiloom.Security.Persistence;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Operations.Tests;
@@ -117,6 +118,7 @@ public sealed class HostLogSecurityIntegrationTests(TestContext context)
                     services.RemoveAll<IIocSource>();
                     services.AddSingleton<IIocSource>(new Source(selection));
                     services.AddHttpClient(nameof(IHostLogReader)).ConfigurePrimaryHttpMessageHandler(() => operationsHost.Server.CreateHandler());
+                    services.AddHttpClient("operations").ConfigurePrimaryHttpMessageHandler(() => operationsHost.Server.CreateHandler());
                 });
             });
             using var securityClient = securityHost.CreateClient();

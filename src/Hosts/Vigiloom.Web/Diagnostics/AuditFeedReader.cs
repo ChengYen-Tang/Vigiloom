@@ -1,16 +1,12 @@
+using Vigiloom.Web.Scheduling;
 using Vigiloom.Contracts.Operations;
-using Vigiloom.Infrastructure.Scheduling;
-using Vigiloom.Modules.AgentManagement.Application;
-using Vigiloom.Modules.IdentityAccess.Application;
-using Vigiloom.Modules.Resources.Application;
-using Vigiloom.Modules.SecurityAnalysis.Application.Inventory;
 using System.Security.Claims;
 using System.Net.Http.Json;
 
 namespace Vigiloom.Web.Diagnostics;
 
 /// <summary>Routes one source at a time to its owning module; existing audit API stays unchanged.</summary>
-internal sealed class AuditFeedReader(IdentityAuditReader identity, DeviceAuditFeed devices, AgentAuditFeed agent, SchedulingAuditFeed scheduling, InventoryAuditFeed inventory, IConfiguration configuration, IServiceProvider services, IHttpClientFactory clients)
+internal sealed class AuditFeedReader(IdentityAuditReader identity, RemoteDeviceAuditFeed devices, AgentIdentityAuditFeed agent, RemoteHostAuditFeed host, SchedulingAuditFeed scheduling, IHttpClientFactory clients)
 {
     public static AuditFeedSource? Parse(string? value) => value switch
     {
@@ -34,17 +30,12 @@ internal sealed class AuditFeedReader(IdentityAuditReader identity, DeviceAuditF
         return source switch
         {
             AuditFeedSource.Accounts or AuditFeedSource.ApiCredentials => await identity.QueryAsync(principal, source, query, token),
-            AuditFeedSource.Devices => string.IsNullOrWhiteSpace(configuration["Services:Resources:Url"])
-                ? await devices.QueryAsync(query, token) : await services.GetRequiredService<RemoteDeviceAuditFeed>().QueryAsync(query, token),
-            AuditFeedSource.AgentIdentity => string.IsNullOrWhiteSpace(configuration["Services:Resources:Url"])
-                ? await agent.QueryAsync(source, query, token) : await services.GetRequiredService<AgentIdentityAuditFeed>().QueryAsync(query, token),
+            AuditFeedSource.Devices => await devices.QueryAsync(query, token),
+            AuditFeedSource.AgentIdentity => await agent.QueryAsync(query, token),
             AuditFeedSource.AgentSettings or AuditFeedSource.AgentQueueCapacity or AuditFeedSource.AgentMetricSettings or AuditFeedSource.HostMetricThresholds or AuditFeedSource.HostLogSources =>
-                string.IsNullOrWhiteSpace(configuration["Services:HostMonitoring:Url"])
-                    ? await agent.QueryAsync(source, query, token)
-                    : await services.GetRequiredService<RemoteHostAuditFeed>().QueryAsync(source, query, token),
+                await host.QueryAsync(source, query, token),
             AuditFeedSource.Scheduling => Map(await scheduling.QueryAsync(query.From, query.To, query.Page, token)),
-            AuditFeedSource.InventorySettings => string.IsNullOrWhiteSpace(configuration["Services:Security:Url"])
-                ? await inventory.QueryAsync(query, token) : await SecurityInventoryAsync(query, token),
+            AuditFeedSource.InventorySettings => await SecurityInventoryAsync(query, token),
             _ => throw new ArgumentException("Unsupported audit source.", nameof(source))
         };
     }

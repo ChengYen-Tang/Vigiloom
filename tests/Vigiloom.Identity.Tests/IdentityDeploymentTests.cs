@@ -1,10 +1,12 @@
+extern alias IdentityHost;
+
 using System.Diagnostics;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Vigiloom.Modules.IdentityAccess.Domain;
+using Vigiloom.Identity.Domain;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Identity.Tests;
@@ -43,8 +45,8 @@ public sealed class IdentityDeploymentTests
             Assert.AreNotEqual(0, await RunAsync("migrate-identity", source.ConnectionString, target.ConnectionString, token));
         }, outerToken), TestContext.CancellationToken);
 
-    private static WebApplicationFactory<Program> Host(string connection) =>
-        new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+    private static WebApplicationFactory<IdentityHost::Program> Host(string connection) =>
+        new WebApplicationFactory<IdentityHost::Program>().WithWebHostBuilder(builder =>
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ConnectionStrings:VigiloomIdentity"] = connection

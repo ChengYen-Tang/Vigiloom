@@ -19,7 +19,7 @@ public sealed class RemoteJobOverviewTests(TestContext context)
         Assert.IsTrue(await remote.DatabaseHealthyAsync(context.CancellationToken));
         Assert.HasCount(1, (await remote.SchedulerAsync(context.CancellationToken)).Values);
         var worker = Assert.ContainsSingle((await remote.WorkersAsync(context.CancellationToken)).Workers);
-        Assert.AreEqual(Vigiloom.Modules.AlertingOperations.Application.ScannerFailureKind.Timeout, worker.Observation.Speed.FailureKind);
+        Assert.AreEqual(ScannerDiagnosticFailure.Timeout, worker.Speed.FailureKind);
     }
 
     private sealed class Handler : HttpMessageHandler

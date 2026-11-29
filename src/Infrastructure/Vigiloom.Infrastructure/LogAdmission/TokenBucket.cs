@@ -1,15 +1,15 @@
 namespace Vigiloom.Infrastructure.LogAdmission;
 
 /// <summary>Pure token arithmetic shared by durable telemetry quota implementations.</summary>
-internal static class TokenBucket
+public static class TokenBucket
 {
-    internal const long Unit = 1_000_000;
-    internal sealed record State(long Tokens, DateTimeOffset LastRefill, byte[] PolicyVersion, bool Exists);
+    public const long Unit = 1_000_000;
+    public sealed record State(long Tokens, DateTimeOffset LastRefill, byte[] PolicyVersion, bool Exists);
 
-    internal static long RetryMicroseconds(long deficit, int rate, DateTimeOffset last, DateTimeOffset now) =>
+    public static long RetryMicroseconds(long deficit, int rate, DateTimeOffset last, DateTimeOffset now) =>
         deficit <= 0 ? 0 : WaitMicroseconds(deficit, rate) + (last > now ? ((last - now).Ticks + 9) / 10 : 0);
 
-    internal static State Refill(State? existing, int capacity, int rate, byte[] version, DateTimeOffset policyAt, DateTimeOffset now)
+    public static State Refill(State? existing, int capacity, int rate, byte[] version, DateTimeOffset policyAt, DateTimeOffset now)
     {
         var max = capacity * Unit;
         if (existing is null) return new(max, now, version, false);

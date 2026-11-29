@@ -1,6 +1,4 @@
 using Vigiloom.Contracts.Operations;
-using Vigiloom.Modules.AlertingOperations.Application;
-using Vigiloom.Modules.AlertingOperations.Application.Retention;
 using Vigiloom.Web.Diagnostics;
 using Vigiloom.Web.Authentication;
 
@@ -15,7 +13,7 @@ internal static class OperationAuditEndpoints
         {
             context.Response.Headers.CacheControl = "private, no-store";
             var query = new OperationAuditQuery(from, to, page);
-            return OperationAuditQueryService.Valid(query) ? Results.Ok(await audit.QueryEventTimelineAsync(query, token)) : Results.BadRequest();
+            return OperationAuditQueryValidation.Valid(query) ? Results.Ok(await audit.QueryEventTimelineAsync(query, token)) : Results.BadRequest();
         }).RequireAuthorization(AccessPolicies.Administrator).RequireRateLimiting("api-client")
             .Produces<OperationAuditPage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403)
             .WithSummary("Query event timeline access and export audit records");
@@ -24,7 +22,7 @@ internal static class OperationAuditEndpoints
         {
             context.Response.Headers.CacheControl = "private, no-store";
             var query = new OperationAuditQuery(from, to, page);
-            return OperationAuditQueryService.Valid(query) ? Results.Ok(await audit.QueryTelemetryRetentionAsync(query, token)) : Results.BadRequest();
+            return OperationAuditQueryValidation.Valid(query) ? Results.Ok(await audit.QueryTelemetryRetentionAsync(query, token)) : Results.BadRequest();
         }).RequireAuthorization(AccessPolicies.Administrator).Produces<OperationAuditPage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403)
             .WithSummary("Query application telemetry retention settings changes");
         app.MapGet("/api/v1/operations/audit/host-metric-retention", async (DateTimeOffset from, DateTimeOffset to,
@@ -32,14 +30,14 @@ internal static class OperationAuditEndpoints
         {
             context.Response.Headers.CacheControl = "private, no-store";
             var query = new OperationAuditQuery(from, to, page);
-            return OperationAuditQueryService.Valid(query) ? Results.Ok(await audit.QueryHostMetricRetentionAsync(query, token)) : Results.BadRequest();
+            return OperationAuditQueryValidation.Valid(query) ? Results.Ok(await audit.QueryHostMetricRetentionAsync(query, token)) : Results.BadRequest();
         }).RequireAuthorization(AccessPolicies.Administrator).Produces<OperationAuditPage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403)
             .WithSummary("Query host metric retention settings changes");
         app.MapGet("/api/v1/operations/audit/audit-retention", async (DateTimeOffset from, DateTimeOffset to,
             Vigiloom.Web.Operations.AuditQueryReader audit, CancellationToken token, int page = 1) =>
         {
             var query = new OperationAuditQuery(from, to, page);
-            return OperationAuditQueryService.Valid(query) ? Results.Ok(await audit.QueryAuditRetentionAsync(query, token)) : Results.ValidationProblem(new Dictionary<string, string[]> { ["range"] = ["Use a UTC range of at most 31 days and a valid page."] });
+            return OperationAuditQueryValidation.Valid(query) ? Results.Ok(await audit.QueryAuditRetentionAsync(query, token)) : Results.ValidationProblem(new Dictionary<string, string[]> { ["range"] = ["Use a UTC range of at most 31 days and a valid page."] });
         }).RequireAuthorization(AccessPolicies.Administrator).Produces<OperationAuditPage>().ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403)
             .WithSummary("Query audit retention settings changes");
         app.MapGet("/api/v1/settings/audit-retention", async (Vigiloom.Web.Operations.AuditRetentionAccess settings, CancellationToken token) => Results.Ok(await settings.GetAsync(token)))
@@ -67,7 +65,7 @@ internal static class OperationAuditEndpoints
         {
             context.Response.Headers.CacheControl = "private, no-store";
             var query = new OperationAuditQuery(from, to, page);
-            return OperationAuditQueryService.Valid(query) ? Results.Ok(await audit.QueryLineAsync(query, token)) : Results.BadRequest();
+            return OperationAuditQueryValidation.Valid(query) ? Results.Ok(await audit.QueryLineAsync(query, token)) : Results.BadRequest();
         }).RequireAuthorization(AccessPolicies.Administrator).RequireRateLimiting("api-client")
             .Produces<OperationAuditPage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403)
             .WithSummary("Query LINE notification setting changes");
@@ -76,7 +74,7 @@ internal static class OperationAuditEndpoints
         {
             context.Response.Headers.CacheControl = "private, no-store";
             var query = new OperationAuditQuery(from, to, page);
-            return OperationAuditQueryService.Valid(query) ? Results.Ok(await audit.QueryIntelligenceAsync(query, token)) : Results.BadRequest();
+            return OperationAuditQueryValidation.Valid(query) ? Results.Ok(await audit.QueryIntelligenceAsync(query, token)) : Results.BadRequest();
         }).RequireAuthorization(AccessPolicies.Administrator).RequireRateLimiting("api-client")
             .Produces<OperationAuditPage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403)
             .WithSummary("Query intelligence management audit events");
@@ -84,56 +82,56 @@ internal static class OperationAuditEndpoints
             Vigiloom.Web.Operations.AuditQueryReader audit, CancellationToken token, int page = 1) =>
         {
             var query = new OperationAuditQuery(from, to, page);
-            return OperationAuditQueryService.Valid(query) ? Results.Ok(await audit.QueryPublicationsAsync(query, token)) : Results.BadRequest();
+            return OperationAuditQueryValidation.Valid(query) ? Results.Ok(await audit.QueryPublicationsAsync(query, token)) : Results.BadRequest();
         }).RequireAuthorization(AccessPolicies.Administrator).Produces<OperationAuditPage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403)
             .WithSummary("Query publication changes");
         app.MapGet("/api/v1/operations/audit/agent-inbox", async (DateTimeOffset from, DateTimeOffset to,
             Vigiloom.Web.Operations.AuditQueryReader audit, CancellationToken token, int page = 1) =>
         {
             var query = new OperationAuditQuery(from, to, page);
-            return OperationAuditQueryService.Valid(query) ? Results.Ok(await audit.QueryAgentInboxAsync(query, token)) : Results.BadRequest();
+            return OperationAuditQueryValidation.Valid(query) ? Results.Ok(await audit.QueryAgentInboxAsync(query, token)) : Results.BadRequest();
         }).RequireAuthorization(AccessPolicies.Administrator).Produces<OperationAuditPage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403);
         app.MapGet("/api/v1/operations/audit/health-networks", async (DateTimeOffset from, DateTimeOffset to,
             Vigiloom.Web.Operations.AuditQueryReader audit, CancellationToken token, int page = 1) =>
         {
             var query = new OperationAuditQuery(from, to, page);
-            return OperationAuditQueryService.Valid(query) ? Results.Ok(await audit.QueryHealthNetworkPoliciesAsync(query, token)) : Results.BadRequest();
+            return OperationAuditQueryValidation.Valid(query) ? Results.Ok(await audit.QueryHealthNetworkPoliciesAsync(query, token)) : Results.BadRequest();
         }).RequireAuthorization(AccessPolicies.Administrator).Produces<OperationAuditPage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403);
         app.MapGet("/api/v1/operations/audit/health-targets", async (DateTimeOffset from, DateTimeOffset to,
             Vigiloom.Web.Operations.AuditQueryReader audit, CancellationToken token, int page = 1) =>
         {
             var query = new OperationAuditQuery(from, to, page);
-            return OperationAuditQueryService.Valid(query) ? Results.Ok(await audit.QueryHealthTargetsAsync(query, token)) : Results.BadRequest();
+            return OperationAuditQueryValidation.Valid(query) ? Results.Ok(await audit.QueryHealthTargetsAsync(query, token)) : Results.BadRequest();
         }).RequireAuthorization(AccessPolicies.Administrator).Produces<OperationAuditPage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403);
         app.MapGet("/api/v1/operations/audit/trace-quota", async (DateTimeOffset from, DateTimeOffset to,
             Vigiloom.Web.Operations.AuditQueryReader audit, CancellationToken token, int page = 1) =>
         {
             var query = new OperationAuditQuery(from, to, page);
-            return OperationAuditQueryService.Valid(query) ? Results.Ok(await audit.QueryTraceQuotaAsync(query, token)) : Results.BadRequest();
+            return OperationAuditQueryValidation.Valid(query) ? Results.Ok(await audit.QueryTraceQuotaAsync(query, token)) : Results.BadRequest();
         }).RequireAuthorization(AccessPolicies.Administrator).Produces<OperationAuditPage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403);
         app.MapGet("/api/v1/operations/audit/log-quota", async (DateTimeOffset from, DateTimeOffset to,
             Vigiloom.Web.Operations.AuditQueryReader audit, CancellationToken token, int page = 1) =>
         {
             var query = new OperationAuditQuery(from, to, page);
-            return OperationAuditQueryService.Valid(query) ? Results.Ok(await audit.QueryLogQuotaAsync(query, token)) : Results.BadRequest();
+            return OperationAuditQueryValidation.Valid(query) ? Results.Ok(await audit.QueryLogQuotaAsync(query, token)) : Results.BadRequest();
         }).RequireAuthorization(AccessPolicies.Administrator).Produces<OperationAuditPage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403);
         app.MapGet("/api/v1/operations/audit/service-collections", async (DateTimeOffset from, DateTimeOffset to,
             Vigiloom.Web.Operations.AuditQueryReader audit, CancellationToken token, int page = 1) =>
         {
             var query = new OperationAuditQuery(from, to, page);
-            return OperationAuditQueryService.Valid(query) ? Results.Ok(await audit.QueryServiceCollectionsAsync(query, token)) : Results.BadRequest();
+            return OperationAuditQueryValidation.Valid(query) ? Results.Ok(await audit.QueryServiceCollectionsAsync(query, token)) : Results.BadRequest();
         }).RequireAuthorization(AccessPolicies.Administrator).Produces<OperationAuditPage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403);
         app.MapGet("/api/v1/operations/audit/instance-policy", async (DateTimeOffset from, DateTimeOffset to,
             Vigiloom.Web.Operations.AuditQueryReader audit, CancellationToken token, int page = 1) =>
         {
             var query = new OperationAuditQuery(from, to, page);
-            return OperationAuditQueryService.Valid(query) ? Results.Ok(await audit.QueryInstancePoliciesAsync(query, token)) : Results.BadRequest();
+            return OperationAuditQueryValidation.Valid(query) ? Results.Ok(await audit.QueryInstancePoliciesAsync(query, token)) : Results.BadRequest();
         }).RequireAuthorization(AccessPolicies.Administrator).Produces<OperationAuditPage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403);
         app.MapGet("/api/v1/operations/audit/service-instances", async (DateTimeOffset from, DateTimeOffset to,
             Vigiloom.Web.Operations.AuditQueryReader audit, CancellationToken token, int page = 1) =>
         {
             var query = new OperationAuditQuery(from, to, page);
-            return OperationAuditQueryService.Valid(query) ? Results.Ok(await audit.QueryServiceInstancesAsync(query, token)) : Results.BadRequest();
+            return OperationAuditQueryValidation.Valid(query) ? Results.Ok(await audit.QueryServiceInstancesAsync(query, token)) : Results.BadRequest();
         }).RequireAuthorization(AccessPolicies.Administrator).Produces<OperationAuditPage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403);
         app.MapGet("/api/v1/operations/audit-feed/{source}", async (string source, DateTimeOffset from, DateTimeOffset to,
             AuditFeedReader feeds, HttpContext context, CancellationToken token, int page = 1) =>
@@ -150,7 +148,7 @@ internal static class OperationAuditEndpoints
             Vigiloom.Web.Operations.AuditQueryReader audit, CancellationToken token, int page = 1) =>
         {
             var query = new OperationAuditQuery(from, to, page);
-            return OperationAuditQueryService.Valid(query)
+            return OperationAuditQueryValidation.Valid(query)
                 ? Results.Ok(await audit.QueryPingAsync(query, token))
                 : Results.ValidationProblem(new Dictionary<string, string[]> { ["range"] = ["Use a UTC range of at most 31 days and a valid page."] });
         }).RequireAuthorization(AccessPolicies.Administrator)
@@ -160,7 +158,7 @@ internal static class OperationAuditEndpoints
             Vigiloom.Web.Operations.AuditQueryReader audit, CancellationToken token, int page = 1) =>
         {
             var query = new OperationAuditQuery(from, to, page);
-            return OperationAuditQueryService.Valid(query)
+            return OperationAuditQueryValidation.Valid(query)
                 ? Results.Ok(await audit.QueryAgentReplayAsync(query, token))
                 : Results.ValidationProblem(new Dictionary<string, string[]> { ["range"] = ["Use a UTC range of at most 31 days and a valid page."] });
         }).RequireAuthorization(AccessPolicies.Administrator)
@@ -170,7 +168,7 @@ internal static class OperationAuditEndpoints
             Vigiloom.Web.Operations.AuditQueryReader audit, CancellationToken token, int page = 1) =>
         {
             var query = new OperationAuditQuery(from, to, page);
-            return OperationAuditQueryService.Valid(query)
+            return OperationAuditQueryValidation.Valid(query)
                 ? Results.Ok(await audit.QueryServiceApprovalsAsync(query, token))
                 : Results.ValidationProblem(new Dictionary<string, string[]> { ["range"] = ["Use a UTC range of at most 31 days and a valid page."] });
         }).RequireAuthorization(AccessPolicies.Administrator)
@@ -180,7 +178,7 @@ internal static class OperationAuditEndpoints
             Vigiloom.Web.Operations.AuditQueryReader audit, CancellationToken token, int page = 1) =>
         {
             var query = new OperationAuditQuery(from, to, page);
-            return OperationAuditQueryService.Valid(query)
+            return OperationAuditQueryValidation.Valid(query)
                 ? Results.Ok(await audit.QueryServiceSourcesAsync(query, token))
                 : Results.ValidationProblem(new Dictionary<string, string[]> { ["range"] = ["Use a UTC range of at most 31 days and a valid page."] });
         }).RequireAuthorization(AccessPolicies.Administrator)
@@ -190,7 +188,7 @@ internal static class OperationAuditEndpoints
             Vigiloom.Web.Operations.AuditQueryReader audit, CancellationToken token, int page = 1) =>
         {
             var query = new OperationAuditQuery(from, to, page);
-            return OperationAuditQueryService.Valid(query)
+            return OperationAuditQueryValidation.Valid(query)
                 ? Results.Ok(await audit.QueryGroupsAsync(query, token))
                 : Results.ValidationProblem(new Dictionary<string, string[]> { ["range"] = ["Use a UTC range of at most 31 days and a valid page."] });
         }).RequireAuthorization(AccessPolicies.Administrator)
@@ -200,7 +198,7 @@ internal static class OperationAuditEndpoints
             Vigiloom.Web.Operations.AuditQueryReader audit, CancellationToken token, int page = 1) =>
         {
             var query = new OperationAuditQuery(from, to, page);
-            return OperationAuditQueryService.Valid(query)
+            return OperationAuditQueryValidation.Valid(query)
                 ? Results.Ok(await audit.QueryAsync(query, token))
                 : Results.ValidationProblem(new Dictionary<string, string[]> { ["range"] = ["Use a UTC range of at most 31 days and a valid page."] });
         }).RequireAuthorization(AccessPolicies.Administrator)

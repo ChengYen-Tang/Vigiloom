@@ -1,5 +1,6 @@
 using Vigiloom.Contracts.Agent;
 using Vigiloom.UpdateSecurity;
+using Vigiloom.Updater.Core.Packages;
 
 namespace Vigiloom.Updater.Core.Updates;
 

@@ -1,8 +1,9 @@
+using Vigiloom.Infrastructure.Scheduling.Jobs;
 using Hangfire;
 using Hangfire.SqlServer;
 using Vigiloom.Infrastructure.Scheduling;
-using Vigiloom.Modules.ServiceObservability.Application.Telemetry.Retention;
-using Vigiloom.Modules.ServiceObservability.Application.Telemetry.Rollups;
+using Vigiloom.Observability.Application.Telemetry.Retention;
+using Vigiloom.Observability.Application.Telemetry.Rollups;
 using Vigiloom.Infrastructure.Telemetry;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Contracts.Operations;
@@ -20,15 +21,21 @@ using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Work;
 using Vigiloom.Infrastructure.Authentication;
 using Vigiloom.Infrastructure.Security;
-using Vigiloom.Modules.ServiceObservability.Application;
-using Vigiloom.Modules.ServiceObservability.Application.Health;
-using Vigiloom.Modules.ServiceObservability.Application.Telemetry;
-using Vigiloom.Modules.ServiceObservability.Persistence;
+using Vigiloom.Observability.Application;
+using Vigiloom.Observability.Application.Health;
+using Vigiloom.Observability.Application.Telemetry;
+using Vigiloom.Observability.Persistence;
 using Vigiloom.Observability;
 using Vigiloom.Observability.Authentication;
 using Vigiloom.Observability.Telemetry;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddOpenApi(options =>
+{
+    options.ShouldInclude = description => description.RelativePath?.StartsWith("api/v1/", StringComparison.OrdinalIgnoreCase) == true;
+    options.AddDocumentTransformer<PublicApiOpenApi>();
+    options.AddOperationTransformer<PublicApiOpenApiOperation>();
+});
 builder.AddVigiloomSelfTelemetry("Vigiloom.Observability");
 builder.Services.AddVigiloomDataProtection(builder.Configuration);
 builder.Services.AddOptions<IdentityOptions>();
@@ -38,7 +45,7 @@ builder.Services.AddModuleSqlServer<ServiceObservabilityDbContext>(services => s
     ?? throw new InvalidOperationException("ConnectionStrings:Observability is required."), "service", pooled: true);
 builder.Services.AddModuleSqlServer<LogAdmissionDbContext>(services => services.GetRequiredService<IConfiguration>().GetConnectionString("Observability")
     ?? throw new InvalidOperationException("ConnectionStrings:Observability is required."), "logquota");
-builder.Services.AddScoped<TracePolicyAdministration>();
+builder.Services.AddScoped<TraceQuotaAdministration>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<SourceCredentials>();
 builder.Services.AddScoped<SourceAdministration>();
@@ -80,6 +87,10 @@ builder.Services.AddRateLimiter(options =>
         }));
 });
 builder.Services.AddServiceDiscovery();
+builder.Services.AddHttpClient<Vigiloom.Observability.Application.Telemetry.Retention.RemoteHostLogRetention>((services, client) =>
+    client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Operations:Url"] ?? "http://vigiloom-operations").TrimEnd('/') + "/"))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
+builder.Services.AddScoped<IHostLogRetention>(services => services.GetRequiredService<Vigiloom.Observability.Application.Telemetry.Retention.RemoteHostLogRetention>());
 if (!string.IsNullOrWhiteSpace(builder.Configuration["Services:Security:Url"]))
 {
     builder.Services.AddHttpClient<RemoteSecurityRetention>((services, client) =>
@@ -157,19 +168,17 @@ if (builder.Configuration.GetValue("Hangfire:Enabled", true))
     builder.Services.AddHttpClient("operations", (services, client) =>
         client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Operations:Url"] ?? "http://vigiloom-operations").TrimEnd('/') + "/"))
         .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-    builder.Services.AddHttpClient("legacy-web", (services, client) =>
-        client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Web:Url"] ?? "http://vigiloom-web").TrimEnd('/') + "/"))
-        .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
     builder.Services.AddScoped<TelemetryRetentionCleanup>();
     builder.Services.AddScoped<MetricRollupMaterializer>();
     builder.Services.AddScoped<MetricWindowBackfill>();
     builder.Services.AddScoped<MetricRollupCoordinator>();
-    builder.Services.AddScoped<ObservabilityRetentionJob>();
-    builder.Services.AddScoped<ObservabilityMetricRollupJob>();
+    builder.Services.AddScoped<ObservabilityRetentionJob>(); builder.Services.AddScoped<IObservabilityRetentionJob>(services => services.GetRequiredService<ObservabilityRetentionJob>());
+    builder.Services.AddScoped<ObservabilityMetricRollupJob>(); builder.Services.AddScoped<IObservabilityMetricRollupJob>(services => services.GetRequiredService<ObservabilityMetricRollupJob>());
     builder.Services.AddHostedService<ObservabilityMaintenanceSchedule>();
     builder.Services.AddHangfireServer(options => { options.Queues = ["observability"]; options.IsLightweightServer = true; });
 }
 var app = builder.Build();
+if (app.Environment.IsDevelopment()) app.MapOpenApi();
 app.MapWorkHistoryEndpoints();
 var forwarded = TrustedProxyForwarding.Create(builder.Configuration);
 if (forwarded is not null) app.UseForwardedHeaders(forwarded);
@@ -209,6 +218,8 @@ app.MapPost("/api/v1/service-discovery/observations", (HttpContext context, ICan
     ReceptionRejectionDiagnostics diagnostics, CancellationToken token) =>
     ServiceObservationEndpoint.ReceiveAsync(context, candidates, token, diagnostics))
     .RequireAuthorization("ServiceSource")
+    .Accepts<Vigiloom.Contracts.Services.ServiceObservation>("application/json")
+    .Produces(StatusCodes.Status413PayloadTooLarge)
     .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(ServiceObservationEndpoint.MaximumBytes));
 internalApi.MapGet("/observation-sources/{id:guid}/active", async (Guid id,
     IDbContextFactory<ServiceObservabilityDbContext> contexts, CancellationToken token) =>

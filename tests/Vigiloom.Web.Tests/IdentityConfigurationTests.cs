@@ -1,3 +1,5 @@
+extern alias IdentityHost;
+
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authentication;
@@ -8,7 +10,8 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using Vigiloom.Modules.IdentityAccess.Domain;
+using IdentityHost::Vigiloom.Identity.Domain;
+using Vigiloom.Infrastructure.Authentication;
 using Vigiloom.Web.Authentication;
 
 namespace Vigiloom.Web.Tests;
@@ -33,19 +36,27 @@ public sealed class IdentityConfigurationTests
     [TestMethod]
     public void Identity_UsesBuiltInStoresAndRestrictiveCookieSettings()
     {
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder.UseEnvironment("Development"));
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Development");
+            builder.UseSetting("Services:Identity:Url", "http://127.0.0.1:1");
+        });
         using var scope = factory.Services.CreateScope();
         var services = scope.ServiceProvider;
         var authentication = services.GetRequiredService<IOptions<AuthenticationOptions>>().Value;
         Assert.AreEqual(IdentityConstants.ApplicationScheme, authentication.DefaultScheme);
-        Assert.IsNotNull(services.GetRequiredService<UserManager<Account>>());
-        Assert.IsNotNull(services.GetRequiredService<RoleManager<Role>>());
+        using var identity = new WebApplicationFactory<IdentityHost::Program>().WithWebHostBuilder(builder =>
+            builder.UseSetting("ConnectionStrings:VigiloomIdentity", "Server=127.0.0.1;Database=identity-test;Integrated Security=true;TrustServerCertificate=true"));
+        using var identityScope = identity.Services.CreateScope();
+        Assert.IsNotNull(identityScope.ServiceProvider.GetRequiredService<UserManager<Account>>());
+        Assert.IsNotNull(identityScope.ServiceProvider.GetRequiredService<RoleManager<Role>>());
         var cookie = services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(IdentityConstants.ApplicationScheme);
         Assert.IsTrue(cookie.Cookie.HttpOnly);
         Assert.AreEqual(Microsoft.AspNetCore.Http.CookieSecurePolicy.Always, cookie.Cookie.SecurePolicy);
         Assert.AreEqual(Microsoft.AspNetCore.Http.SameSiteMode.Lax, cookie.Cookie.SameSite);
         Assert.AreEqual(TimeSpan.FromHours(8), cookie.ExpireTimeSpan);
-        Assert.AreEqual(TimeSpan.Zero, services.GetRequiredService<IOptions<SecurityStampValidatorOptions>>().Value.ValidationInterval);
+        Assert.IsNotNull(cookie.Events.OnValidatePrincipal);
+        Assert.IsNotNull(services.GetRequiredService<IdentityCookieValidator>());
         Assert.IsFalse(services.GetRequiredService<IOptions<AuthenticationStateSerializationOptions>>().Value.SerializeAllClaims);
     }
 }

@@ -1,8 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Resources;
-using Vigiloom.Modules.ServiceObservability.Application;
-using Vigiloom.Modules.ServiceObservability.Domain;
-using Vigiloom.Modules.ServiceObservability.Persistence;
+using Vigiloom.Observability.Application;
+using Vigiloom.Observability.Domain;
+using Vigiloom.Observability.Persistence;
 using System.Text.Json;
 using System.Net;
 using System.Net.Http.Json;

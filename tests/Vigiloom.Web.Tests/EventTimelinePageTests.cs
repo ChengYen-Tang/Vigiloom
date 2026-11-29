@@ -1,0 +1,60 @@
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Vigiloom.Contracts.Events;
+using Vigiloom.Contracts.Groups;
+using Vigiloom.Testing.SqlServer;
+using Vigiloom.Web.Events;
+using Vigiloom.Web.Groups;
+using Vigiloom.Web.Tests.Fixtures;
+
+namespace Vigiloom.Web.Tests;
+
+[TestClass]
+[TestCategory("Integration")]
+[TestCategory("Database")]
+public sealed class EventTimelinePageTests(TestContext context)
+{
+    [TestMethod]
+    public Task DisplaysEmptyResultsAndRejectsInvertedDates() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            {
+                builder.UseSetting("Services:Identity:Url", identity.Address);
+                builder.UseSetting("Services:Resources:Url", "http://resources");
+                builder.UseSetting("Services:Operations:Url", "http://operations");
+                builder.UseSetting("Hangfire:Enabled", "false");
+                builder.ConfigureTestServices(services =>
+                {
+                    services.AddHttpClient<RemoteGroupManagement>().ConfigurePrimaryHttpMessageHandler(() => new Groups());
+                    services.AddHttpClient<RemoteTimelineReader>().ConfigurePrimaryHttpMessageHandler(() => new Timeline());
+                });
+            });
+            using var reader = PingTestSite.Client(web);
+            await PingTestSite.LoginAsync(reader, "reader", token);
+            using (var response = await reader.GetAsync("/events", token))
+            {
+                response.EnsureSuccessStatusCode();
+                Assert.Contains("這段時間沒有符合條件的事件", WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token)));
+            }
+            using (var response = await reader.GetAsync("/events?from=2026-11-22&to=2026-11-21", token))
+                Assert.Contains("開始日期不能晚於結束日期", WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token)));
+        }, context.CancellationToken);
+
+    private sealed class Groups : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new GroupPage([], 1, 50, 0)) });
+    }
+    private sealed class Timeline : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(
+            request.Method == HttpMethod.Post ? new HttpResponseMessage(HttpStatusCode.NoContent) :
+                new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new EventTimelinePage([], 1, false, false)) });
+    }
+}

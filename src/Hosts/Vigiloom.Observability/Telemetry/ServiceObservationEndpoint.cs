@@ -2,7 +2,8 @@ using System.Buffers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Vigiloom.Contracts.Services;
-using Vigiloom.Modules.ServiceObservability.Application;
+using Vigiloom.Observability.Application;
+using Vigiloom.Observability.Application.Telemetry;
 using Vigiloom.Observability.Authentication;
 using Vigiloom.Observability.Telemetry;
 
@@ -46,11 +47,9 @@ internal static class ServiceObservationEndpoint
             try { observation = JsonSerializer.Deserialize<ServiceObservation>(buffer.AsSpan(0, count), Options); }
             catch (JsonException) { return Results.BadRequest(); }
             var source = ServiceSourceCredentialHandler.FromPrincipal(context.User);
-            if (observation is null || source is null)
+            if (observation is null || source is null || observation.ServiceNamespace is { Length: > 128 } ||
+                observation.ServiceNamespace is { } serviceNamespace && !ResourceIdentity.IsValidUnicode(serviceNamespace))
                 return Results.BadRequest();
-            // Remain compatible with older nodes until namespaced ingestion is deliberately enabled
-            // after all nodes have been upgraded. See the OTLP deployment guidance.
-            if (!string.IsNullOrEmpty(observation.ServiceNamespace)) return Results.BadRequest();
             try
             {
                 var result = await candidates.ObserveAsync(source, observation.ServiceKey, observation.Environment, observation.DisplayName, token, observation.ServiceNamespace);

@@ -2,13 +2,12 @@ using System.Security.Claims;
 using Hangfire.Dashboard;
 using Microsoft.AspNetCore.Antiforgery;
 using Vigiloom.Infrastructure.Scheduling;
-using Vigiloom.Modules.IdentityAccess.Domain;
 
 namespace Vigiloom.Web.Scheduling;
 
 internal sealed class AdministratorDashboardFilter : IDashboardAuthorizationFilter
 {
-    public bool Authorize(DashboardContext context) => context.GetHttpContext().User.IsInRole(BuiltInRoles.Administrator);
+    public bool Authorize(DashboardContext context) => context.GetHttpContext().User.IsInRole(Vigiloom.Contracts.Workspace.WorkspaceAccess.Administrator);
 }
 
 internal sealed class DashboardGuard(RequestDelegate next, ILogger<DashboardGuard> logger)
@@ -25,7 +24,7 @@ internal sealed class DashboardGuard(RequestDelegate next, ILogger<DashboardGuar
     {
         context.Response.Headers.CacheControl = "no-store";
         if (context.User.Identity?.IsAuthenticated != true) { context.Response.StatusCode = 401; return; }
-        if (!context.User.IsInRole(BuiltInRoles.Administrator)) { context.Response.StatusCode = 403; return; }
+        if (!context.User.IsInRole(Vigiloom.Contracts.Workspace.WorkspaceAccess.Administrator)) { context.Response.StatusCode = 403; return; }
         var path = context.Request.Path.Value ?? "";
         // Match Hangfire's own route normalization before classifying a request as read-only.
         if (path.Length > 1) path = path.TrimEnd('/');

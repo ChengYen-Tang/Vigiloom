@@ -2,7 +2,6 @@
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.Administrator)]
 @attribute [ExcludeFromInteractiveRouting]
 @using Vigiloom.Contracts.Services
-@using Vigiloom.Modules.ServiceObservability.Application.Telemetry
 @inject Vigiloom.Web.Services.ReceptionManagement Reception
 @inject ILogger<ServiceReception> Logger
 @inject Microsoft.Extensions.Localization.IStringLocalizer<ServiceAdminText> L

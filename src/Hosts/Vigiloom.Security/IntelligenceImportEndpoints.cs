@@ -1,5 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
-using Vigiloom.Modules.SecurityAnalysis.Application.Intelligence;
+using Vigiloom.Security.Application.Intelligence;
 
 namespace Vigiloom.Security;
 

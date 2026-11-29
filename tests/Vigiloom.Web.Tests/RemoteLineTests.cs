@@ -1,9 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Text;
-using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Vigiloom.Contracts.Operations;
-using Vigiloom.Modules.AlertingOperations.Application.Line;
 using Vigiloom.Web.Operations;
 
 namespace Vigiloom.Web.Tests;
@@ -12,7 +11,7 @@ namespace Vigiloom.Web.Tests;
 public sealed class RemoteLineTests(TestContext context)
 {
     [TestMethod]
-    public async Task PreservesWebhookAndAdministratorSettings()
+    public async Task PreservesAdministratorSettings()
     {
         var actor = Guid.CreateVersion7();
         using var client = new HttpClient(new Handler(actor)) { BaseAddress = new Uri("http://operations/") };
@@ -21,26 +20,22 @@ public sealed class RemoteLineTests(TestContext context)
         Assert.IsTrue(view.Enabled);
         Assert.AreEqual(10, view.AggregationSeconds);
         Assert.IsTrue(await remote.SaveAsync(new(true, "token", "secret", 15), actor, context.CancellationToken));
-        var request = new DefaultHttpContext().Request;
-        request.Body = new MemoryStream(Encoding.UTF8.GetBytes("{\"events\":[]}"));
-        request.ContentLength = request.Body.Length;
-        request.Headers["x-line-signature"] = "signed-value";
-        Assert.AreEqual(200, await remote.ReceiveAsync(request, context.CancellationToken));
     }
 
     [TestMethod]
-    public async Task WebhookTimeoutReturnsUnavailable()
+    public async Task RemoteSettingsDoNotRequireLocalOperationsServices()
     {
-        using var client = new HttpClient(new TimeoutHandler()) { BaseAddress = new Uri("http://operations/") };
-        var request = new DefaultHttpContext().Request;
-        request.Body = new MemoryStream();
-        Assert.AreEqual(503, await new RemoteLine(client).ReceiveAsync(request, context.CancellationToken));
-    }
-
-    private sealed class TimeoutHandler : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
-            throw new OperationCanceledException();
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        { ["Services:Operations:Url"] = "http://operations" }).Build();
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(config);
+        services.AddHttpClient<RemoteLine>(client => client.BaseAddress = new Uri("http://operations/"))
+            .ConfigurePrimaryHttpMessageHandler(() => new Handler(Guid.Empty));
+        services.AddScoped<LineManagement>();
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var view = await scope.ServiceProvider.GetRequiredService<LineManagement>().GetAsync(context.CancellationToken);
+        Assert.IsTrue(view.Enabled);
     }
 
     private sealed class Handler(Guid actor) : HttpMessageHandler
@@ -57,10 +52,7 @@ public sealed class RemoteLineTests(TestContext context)
                 Assert.AreEqual(15, input.AggregationSeconds);
                 return new(HttpStatusCode.NoContent);
             }
-            Assert.AreEqual("/internal/v1/line/webhook", request.RequestUri!.AbsolutePath);
-            Assert.AreEqual("signed-value", request.Headers.GetValues("x-line-signature").Single());
-            Assert.AreEqual("{\"events\":[]}", await request.Content!.ReadAsStringAsync(token));
-            return new(HttpStatusCode.OK);
+            throw new InvalidOperationException("Unexpected LINE request.");
         }
     }
 }

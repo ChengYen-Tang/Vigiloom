@@ -1,5 +1,4 @@
 using Vigiloom.Contracts.Services;
-using Vigiloom.Modules.ServiceObservability.Application.Telemetry.Retention;
 using Vigiloom.Web.Authentication;
 using Vigiloom.Web.ServiceDetails;
 

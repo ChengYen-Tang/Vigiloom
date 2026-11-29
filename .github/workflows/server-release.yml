@@ -53,7 +53,7 @@ jobs:
         run: |
           $package = Join-Path $env:RUNNER_TEMP "vigiloom-server-$env:RELEASE_RID"
           New-Item -ItemType Directory -Force $package | Out-Null
-          foreach ($name in @('Web', 'Worker', 'Migrator')) {
+          foreach ($name in @('Web', 'Migrator', 'Gateway', 'Identity', 'Resources', 'Network', 'HostMonitoring', 'Observability', 'Operations', 'Security')) {
             $project = "src/Hosts/Vigiloom.$name/Vigiloom.$name.csproj"
             $output = Join-Path $package ($name.ToLowerInvariant())
             dotnet publish $project -c Release -r $env:RELEASE_RID --self-contained true -o $output "-p:Version=$env:RELEASE_VERSION"
@@ -66,8 +66,10 @@ jobs:
           Copy-Item -Recurse packaging/temporal (Join-Path $package 'temporal')
           if (-not $IsWindows) {
             Copy-Item packaging/server/Dockerfile $package
-            Copy-Item packaging/server/compose.yaml $package
+            Copy-Item packaging/server/compose.microservices.yaml $package
             Copy-Item packaging/server/container.env.example $package
+            docker compose --env-file packaging/server/container.env.example -f packaging/server/compose.microservices.yaml --profile setup config --quiet
+            if ($LASTEXITCODE -ne 0) { throw 'Microservice Compose configuration is invalid.' }
             Copy-Item -Recurse packaging/server/systemd (Join-Path $package 'systemd')
           }
           $archive = Join-Path $env:RUNNER_TEMP "server-$env:RELEASE_VERSION-$env:RELEASE_RID"

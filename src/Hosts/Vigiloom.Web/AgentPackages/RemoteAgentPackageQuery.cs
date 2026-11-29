@@ -1,6 +1,5 @@
 using System.Net.Http.Json;
 using Vigiloom.Contracts.Agent;
-using Vigiloom.Modules.AgentManagement.Application;
 
 namespace Vigiloom.Web.AgentPackages;
 

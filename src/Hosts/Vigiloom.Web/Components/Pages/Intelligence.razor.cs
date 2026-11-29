@@ -3,8 +3,6 @@ using System.Globalization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 using Vigiloom.Contracts.Intelligence;
-using Vigiloom.Modules.SecurityAnalysis.Application.Intelligence;
-using Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.Advisories;
 
 namespace Vigiloom.Web.Components.Pages;
 
@@ -123,7 +121,7 @@ public partial class Intelligence
             iocEnabled = enabledIoc;
         }
         var input = new IntelligencePolicyUpdate(PolicyInput.Enabled, PolicyInput.Interval, PolicyInput.Stale, bytes, PolicyInput.Records, PolicyInput.Version ?? "", iocEnabled);
-        if (!IntelligencePolicy.Valid(input)) { message = L["設定超出允許範圍，請檢查數值。"].Value; return; }
+        if (!IntelligenceInputValidation.Valid(input)) { message = L["設定超出允許範圍，請檢查數值。"].Value; return; }
         try
         {
             var result = await Policy.UpdateAsync(PolicyInput.SourceId, input, actor, HttpContext.RequestAborted);
@@ -162,7 +160,7 @@ public partial class Intelligence
         CredentialInput.Clear = clear;
         var input = new AdvisoryCredentialUpdate(CredentialInput.Version ?? "", CredentialInput.Clear, CredentialInput.Clear ? null : CredentialInput.Value);
         CredentialInput.Value = null;
-        if (!AdvisoryCredentials.Valid(input)) { message = L["請輸入有效憑證，或勾選清除憑證。"].Value; return; }
+        if (!IntelligenceInputValidation.Valid(input)) { message = L["請輸入有效憑證，或勾選清除憑證。"].Value; return; }
         try
         {
             var result = await Credentials.UpdateAsync(CredentialInput.SourceId, input, actor, HttpContext.RequestAborted);

@@ -1,6 +1,7 @@
+using Vigiloom.Infrastructure.Scheduling.Jobs;
 using Hangfire;
 using Hangfire.Common;
-using Vigiloom.Modules.AgentManagement.Application;
+using Vigiloom.HostMonitoring.Application;
 
 namespace Vigiloom.HostMonitoring;
 
@@ -9,7 +10,7 @@ internal sealed class HostInboxRetentionSchedule(IRecurringJobManager jobs) : IH
     public Task StartAsync(CancellationToken token)
     {
         jobs.AddOrUpdate("vigiloom-host-inbox-retention",
-            Job.FromExpression<HostInboxRetentionJob>(job => job.RunAsync(CancellationToken.None), "host"),
+            Job.FromExpression<IHostInboxRetentionJob>(job => job.RunAsync(CancellationToken.None), "host"),
             Cron.Hourly(), new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
         return Task.CompletedTask;
     }

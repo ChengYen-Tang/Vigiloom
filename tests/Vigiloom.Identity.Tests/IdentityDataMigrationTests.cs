@@ -1,3 +1,5 @@
+extern alias IdentityHost;
+
 using System.Security.Cryptography;
 using Microsoft.Data.SqlClient;
 using Microsoft.AspNetCore.Hosting;
@@ -6,8 +8,8 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Vigiloom.Modules.IdentityAccess.Domain;
-using Vigiloom.Modules.IdentityAccess.Persistence;
+using Vigiloom.Identity.Domain;
+using Vigiloom.Identity.Persistence;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Identity.Tests;
@@ -82,8 +84,8 @@ public sealed class IdentityDataMigrationTests
             await Assert.ThrowsAsync<InvalidOperationException>(async () => await IdentityDataMigration.CopyAsync(source.ConnectionString, target.ConnectionString, token));
         }, outerToken), TestContext.CancellationToken);
 
-    private static WebApplicationFactory<Program> Host(string connection) =>
-        new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+    private static WebApplicationFactory<IdentityHost::Program> Host(string connection) =>
+        new WebApplicationFactory<IdentityHost::Program>().WithWebHostBuilder(builder =>
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ConnectionStrings:VigiloomIdentity"] = connection

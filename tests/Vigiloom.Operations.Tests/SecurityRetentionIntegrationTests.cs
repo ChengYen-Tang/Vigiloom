@@ -10,10 +10,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Infrastructure.Work;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
-using Vigiloom.Modules.AlertingOperations.Application.Retention;
-using Vigiloom.Modules.AlertingOperations.Persistence;
-using Vigiloom.Modules.SecurityAnalysis.Domain;
-using Vigiloom.Modules.SecurityAnalysis.Persistence;
+using Vigiloom.Operations.Application.Retention;
+using Vigiloom.Operations.Persistence;
+using SecurityHost::Vigiloom.Security.Domain;
+using SecurityHost::Vigiloom.Security.Persistence;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Operations.Tests;
@@ -62,6 +62,7 @@ public sealed class SecurityRetentionIntegrationTests(TestContext context)
             using var securityClient = security.CreateClient();
             using var operations = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
             {
+                web.UseEnvironment("Testing");
                 web.UseSetting("Hangfire:Enabled", "false");
                 web.UseSetting("Services:Security:Url", "http://security");
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Operations"] = operationsDb.ConnectionString }));

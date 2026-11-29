@@ -1,12 +1,15 @@
+extern alias ResourcesHost;
+extern alias ObservabilityHost;
+
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Vigiloom.Contracts.Publishing;
-using Vigiloom.Modules.Resources.Domain;
-using Vigiloom.Modules.Resources.Persistence;
-using Vigiloom.Modules.ServiceObservability.Domain;
-using Vigiloom.Modules.ServiceObservability.Persistence;
+using ResourcesHost::Vigiloom.Resources.Domain;
+using ResourcesHost::Vigiloom.Resources.Persistence;
+using ObservabilityHost::Vigiloom.Observability.Domain;
+using ObservabilityHost::Vigiloom.Observability.Persistence;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Web.Tests;
@@ -28,8 +31,10 @@ public sealed class PublicationMigrationTests(TestContext context)
         var privateId = Guid.CreateVersion7();
         await using var db = new ServiceObservabilityDbContext(options);
         await db.GetService<IMigrator>().MigrateAsync("20261113160900_ServicePublication", token);
-        db.Sources.Add(source);
-        await db.SaveChangesAsync(token);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO [service].[Sources] ([Id], [Name], [Verifier], [CreatedAt], [UpdatedAt])
+            VALUES ({source.Id}, {"source"}, {new byte[32]}, {oldTime}, {oldTime})
+            """, token);
         foreach (var (id, name, isPublic) in new[] { (publicId, "public", true), (privateId, "private", false) })
         {
             await db.Database.ExecuteSqlInterpolatedAsync($"""

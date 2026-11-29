@@ -1,7 +1,4 @@
 using Vigiloom.Contracts.Intelligence;
-using Vigiloom.Modules.SecurityAnalysis.Application.Intelligence;
-using Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.Advisories;
-using Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.Baselines;
 using Vigiloom.Web.Authentication;
 using Vigiloom.Web.HostMonitoring;
 
@@ -99,7 +96,7 @@ internal static class IntelligenceEndpoints
         admin.MapPut("/{sourceId:guid}/advisory-credential", async (Guid sourceId, AdvisoryCredentialUpdate input, IntelligenceSettingsAccess credentials, HttpContext context, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "private, no-store";
-            if (sourceId == Guid.Empty || !AdvisoryCredentials.Valid(input)) return Results.ValidationProblem(new Dictionary<string, string[]> { ["credential"] = ["Invalid credential settings."] });
+            if (sourceId == Guid.Empty || !IntelligenceInputValidation.Valid(input)) return Results.ValidationProblem(new Dictionary<string, string[]> { ["credential"] = ["Invalid credential settings."] });
             return await ApiMutation.ExecuteAsync(context, async actor => (await credentials.UpdateAsync(sourceId, input, actor, token)) switch
             {
                 AdvisoryCredentialResult.Updated or AdvisoryCredentialResult.Unchanged => Results.NoContent(),
@@ -111,7 +108,7 @@ internal static class IntelligenceEndpoints
         admin.MapPut("/{sourceId:guid}/policy", async (Guid sourceId, IntelligencePolicyUpdate input, IntelligenceSettingsAccess policy, HttpContext context, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "private, no-store";
-            if (sourceId == Guid.Empty || !IntelligencePolicy.Valid(input)) return Results.ValidationProblem(new Dictionary<string, string[]> { ["policy"] = ["Invalid source policy."] });
+            if (sourceId == Guid.Empty || !IntelligenceInputValidation.Valid(input)) return Results.ValidationProblem(new Dictionary<string, string[]> { ["policy"] = ["Invalid source policy."] });
             return await ApiMutation.ExecuteAsync(context, async actor => (await policy.UpdateAsync(sourceId, input, actor, token)) switch
             {
                 IntelligencePolicyResult.Updated or IntelligencePolicyResult.Unchanged => Results.NoContent(),

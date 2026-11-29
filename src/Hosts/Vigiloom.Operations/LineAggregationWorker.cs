@@ -1,4 +1,4 @@
-using Vigiloom.Modules.AlertingOperations.Application.Line;
+using Vigiloom.Operations.Application.Line;
 
 namespace Vigiloom.Operations;
 

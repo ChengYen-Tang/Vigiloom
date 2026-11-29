@@ -23,3 +23,9 @@ public interface ISpeedHistoryClient
     Task<SpeedHistoryPage> QueryAsync(SpeedHistoryQuery query, CancellationToken token);
     Task<SpeedRunDetails?> GetAsync(Guid id, CancellationToken token);
 }
+
+public static class SpeedHistoryValidation
+{
+    public static bool Valid(SpeedHistoryQuery query) => query.To > query.From && query.To - query.From <= TimeSpan.FromDays(31) &&
+        query.From.Offset == TimeSpan.Zero && query.To.Offset == TimeSpan.Zero && query.Search?.Length is not > 100 && query.Page is >= 1 and <= 10000 && query.Sort is "time" or "download" or "upload";
+}

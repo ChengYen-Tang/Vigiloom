@@ -1,0 +1,86 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Vigiloom.Contracts.Agent.Baseline;
+using Vigiloom.Contracts.Intelligence;
+using Vigiloom.Web.Components.Pages;
+using Vigiloom.Web.HostMonitoring;
+
+namespace Vigiloom.Web.Tests;
+
+[TestClass]
+public sealed class BaselinePanelTests
+{
+    [TestMethod]
+    public async Task UnavailableSecurityServiceShowsErrorInsteadOfBreakingPage()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging(); services.AddLocalization();
+        services.AddHttpClient("security", client => client.BaseAddress = new Uri("http://security/"))
+            .ConfigurePrimaryHttpMessageHandler(() => new UnavailableHandler());
+        services.AddScoped<BaselineAccess>();
+        await using var provider = services.BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
+        var html = await renderer.Dispatcher.InvokeAsync(async () =>
+            (await renderer.RenderComponentAsync<BaselinePanel>(ParameterView.FromDictionary(new Dictionary<string, object?> { ["DeviceId"] = Guid.CreateVersion7() }))).ToHtmlString());
+        Assert.Contains("role=\"alert\"", html);
+    }
+
+    [TestMethod]
+    [DataRow("en", "Security configuration baseline", "Password file permissions")]
+    [DataRow("zh-Hans", "安全设置基准", "密码文件权限")]
+    [DataRow("zh-Hant", "安全設定基準", "密碼檔案權限")]
+    public async Task ShowsLocalizedPrivateEvidence(string culture, string title, string checkTitle)
+    {
+        var previous = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(culture);
+            var device = Guid.CreateVersion7(); var revision = Guid.CreateVersion7(); var now = DateTimeOffset.UtcNow;
+            var source = Guid.CreateVersion7();
+            var check = new BaselineCheckView(BaselineSources.LinuxShadow, BaselineSources.LinuxShadowCheck, "check",
+                BaselineSourceAvailability.Ready, "version", new BaselineEvidence(revision, now, "linux", BaselineOutcome.Fail, "test evidence", true),
+                SourceId: source, ActiveRevisionId: revision,
+                Notes: [new(source, revision, BaselineSources.LinuxShadowCheck, "Temporary maintenance", Guid.CreateVersion7(), now)]);
+            var view = new DeviceBaselineView(device, Guid.CreateVersion7(), 300, [check]);
+            var services = new ServiceCollection();
+            services.AddLogging(); services.AddLocalization();
+            services.AddAuthorizationCore(options => options.AddPolicy("Administrator", policy => policy.RequireRole("Administrator")));
+            services.AddCascadingAuthenticationState();
+            services.AddSingleton<AuthenticationStateProvider, ReaderState>();
+            services.AddHttpClient("security", client => client.BaseAddress = new Uri("https://security.invalid/"))
+                .ConfigurePrimaryHttpMessageHandler(() => new ResponseHandler(view));
+            services.AddScoped<BaselineAccess>();
+            await using var provider = services.BuildServiceProvider();
+            await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
+            var html = await renderer.Dispatcher.InvokeAsync(async () =>
+                (await renderer.RenderComponentAsync<BaselinePanel>(ParameterView.FromDictionary(new Dictionary<string, object?> { ["DeviceId"] = device }))).ToHtmlString());
+            html = WebUtility.HtmlDecode(html);
+            Assert.Contains(title, html); Assert.Contains(checkTitle, html); Assert.Contains("test evidence", html); Assert.Contains("Temporary maintenance", html);
+            Assert.DoesNotContain("baseline-exception", html);
+        }
+        finally { CultureInfo.CurrentUICulture = previous; }
+    }
+
+    private sealed class ReaderState : AuthenticationStateProvider
+    {
+        public override Task<AuthenticationState> GetAuthenticationStateAsync() =>
+            Task.FromResult(new AuthenticationState(new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, "ReadOnly")], "test"))));
+    }
+    private sealed class ResponseHandler(DeviceBaselineView view) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(view) });
+    }
+    private sealed class UnavailableHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+    }
+}

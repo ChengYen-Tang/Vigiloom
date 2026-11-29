@@ -1,4 +1,5 @@
-using Vigiloom.Modules.ServiceObservability.Application.Health;
+using Vigiloom.Contracts.Services;
+using Vigiloom.Observability.Application.Health;
 
 namespace Vigiloom.Observability;
 
@@ -11,8 +12,8 @@ internal static class HealthReadEndpoints
         internalApi.MapGet("/history", HistoryAsync);
         var external = app.MapGroup("/api/v1/service-health/{id:guid}").RequireAuthorization("MonitoringApiRead")
             .RequireRateLimiting("api-client");
-        external.MapGet("/status", StatusAsync);
-        external.MapGet("/history", HistoryAsync);
+        external.MapGet("/status", StatusAsync).Produces<ServiceHealthStatus>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(429).WithSummary("Get current aggregate application health");
+        external.MapGet("/history", HistoryAsync).Produces<ServiceHealthHistory>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(422).ProducesProblem(429).ProducesProblem(503).WithSummary("Get duration-based application health history");
     }
 
     private static async Task<IResult> StatusAsync(Guid id, HealthStatusReader reader, HttpContext context, CancellationToken token)

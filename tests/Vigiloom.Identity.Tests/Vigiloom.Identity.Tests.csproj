@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
-    <ProjectReference Include="../../src/Hosts/Vigiloom.Identity/Vigiloom.Identity.csproj" />
+    <PackageReference Include="Otp.NET" />
+    <ProjectReference Include="../../src/Hosts/Vigiloom.Identity/Vigiloom.Identity.csproj" Aliases="global,IdentityHost" />
     <ProjectReference Include="../../src/Hosts/Vigiloom.Migrator/Vigiloom.Migrator.csproj" Aliases="MigratorHost" />
     <ProjectReference Include="../Vigiloom.Testing.SqlServer/Vigiloom.Testing.SqlServer.csproj" />
   </ItemGroup>

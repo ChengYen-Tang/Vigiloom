@@ -1,6 +1,7 @@
+using Vigiloom.Infrastructure.Scheduling.Jobs;
 using Hangfire;
 using Hangfire.Common;
-using Vigiloom.Modules.SecurityAnalysis.Application.ScheduledJobs;
+using Vigiloom.Security.Application.ScheduledJobs;
 
 namespace Vigiloom.Security.Jobs;
 
@@ -8,7 +9,7 @@ internal sealed class MsrcRefreshSchedule(IRecurringJobManager jobs) : IHostedSe
 {
     public Task StartAsync(CancellationToken token)
     {
-        jobs.AddOrUpdate("vigiloom-security-msrc-cvrf-refresh", Job.FromExpression<MsrcRefreshJob>(job => job.RunAsync(CancellationToken.None), "security"),
+        jobs.AddOrUpdate("vigiloom-security-msrc-cvrf-refresh", Job.FromExpression<IMsrcRefreshJob>(job => job.RunAsync(CancellationToken.None), "security"),
             "*/5 * * * *", new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
         return Task.CompletedTask;
     }

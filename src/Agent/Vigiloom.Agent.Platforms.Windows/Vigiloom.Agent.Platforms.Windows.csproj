@@ -1,4 +1,5 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
   <PropertyGroup>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
@@ -13,4 +14,5 @@
     <PackageReference Include="System.ServiceProcess.ServiceController" />
     <PackageReference Include="System.DirectoryServices.AccountManagement" />
   </ItemGroup>
+
 </Project>

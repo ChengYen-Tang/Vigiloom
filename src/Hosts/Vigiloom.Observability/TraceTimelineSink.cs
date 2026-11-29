@@ -6,7 +6,7 @@ using Vigiloom.Contracts.Events;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Work;
-using Vigiloom.Modules.ServiceObservability.Application.Telemetry;
+using Vigiloom.Observability.Application.Telemetry;
 
 namespace Vigiloom.Observability;
 

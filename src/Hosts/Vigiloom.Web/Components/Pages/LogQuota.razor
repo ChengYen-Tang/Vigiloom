@@ -13,7 +13,7 @@
 <PageTitle>@L["{0} 收集配額", Signal] - Vigiloom</PageTitle>
 <main class="device-page">
     <header class="device-heading"><div><h1>@L["{0} 收集配額", Signal]</h1><p>@L["設定各來源與平台共同使用的收集速率。"]</p></div></header>
-    <p class="management-notice">@L["{0} 接收功能尚未完成；設定會在接收功能啟用後套用。", Signal]</p>
+    <p class="management-notice">@L["此設定用於控制 {0} 資料的接收量。", Signal]</p>
     @if (error is not null) { <p class="device-alert" role="alert">@error</p> }
     @if (message is not null) { <p role="status">@message</p> }
     @if (!loadError)

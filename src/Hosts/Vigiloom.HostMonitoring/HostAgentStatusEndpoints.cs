@@ -1,9 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using Vigiloom.Contracts.Agent;
+using Vigiloom.Contracts.Agent.Integrity;
+using Vigiloom.Contracts.Agent.Inventory;
 using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Resources;
-using Vigiloom.Modules.AgentManagement.Application;
+using Vigiloom.HostMonitoring.Application;
 
 namespace Vigiloom.HostMonitoring;
 
@@ -12,6 +14,7 @@ internal static class HostAgentStatusEndpoints
     public static void MapHostAgentStatusEndpoints(this WebApplication app)
     {
         app.MapGet("/internal/v1/devices/{id:guid}/agent-status", ReadAsync);
+        app.MapGet("/internal/v1/devices/{id:guid}/inventory-settings-status", ReadInventorySettingsAsync);
         app.MapGet("/internal/v1/devices/{id:guid}/agent-settings-status", ReadSettingsAsync);
         app.MapGet("/internal/v1/devices/{id:guid}/agent-queue-capacity-status", ReadCapacityAsync);
         app.MapGet("/internal/v1/devices/{id:guid}/agent-security-observation", async (Guid id, IHttpClientFactory clients, HostAgentMonitoring monitoring, CancellationToken token) =>
@@ -34,15 +37,21 @@ internal static class HostAgentStatusEndpoints
                 ?? throw new InvalidOperationException("Resources returned an empty Agent overview.");
             return Results.Ok(await monitoring.GetConnectionsAsync(devices, token));
         });
-        app.MapGet("/api/v1/devices/{id:guid}/agent-status", ReadAsync).RequireAuthorization("MonitoringApiRead")
+        app.MapGet("/api/v1/devices/{id:guid}/agent-status", ReadAsync).RequireAuthorization("MonitoringApiRead").RequireRateLimiting("api-client")
             .Produces<AgentConnectionStatus>().ProducesProblem(401).ProducesProblem(403).ProducesProblem(404)
             .WithSummary("Get Agent connectivity independently of device Ping");
-        app.MapGet("/api/v1/devices/{id:guid}/agent-settings-status", ReadSettingsAsync).RequireAuthorization("MonitoringApiRead")
+        app.MapGet("/api/v1/devices/{id:guid}/agent-settings-status", ReadSettingsAsync).RequireAuthorization("MonitoringApiRead").RequireRateLimiting("api-client")
             .Produces<AgentSettingsStatus>().ProducesProblem(401).ProducesProblem(403).ProducesProblem(404)
             .WithSummary("Get the Agent's observed scheduling settings");
-        app.MapGet("/api/v1/devices/{id:guid}/agent-queue-capacity-status", ReadCapacityAsync).RequireAuthorization("MonitoringApiRead")
+        app.MapGet("/api/v1/devices/{id:guid}/agent-queue-capacity-status", ReadCapacityAsync).RequireAuthorization("MonitoringApiRead").RequireRateLimiting("api-client")
             .Produces<AgentQueueCapacityStatus>().ProducesProblem(401).ProducesProblem(403).ProducesProblem(404)
             .WithSummary("Get the Agent's observed queue capacity");
+        app.MapGet("/api/v1/devices/{id:guid}/integrity/settings-status", ReadIntegritySettingsAsync).RequireAuthorization("MonitoringApiRead").RequireRateLimiting("api-client")
+            .Produces<IntegritySettingsStatus>().ProducesProblem(401).ProducesProblem(403).ProducesProblem(404)
+            .WithSummary("Get the Agent's observed integrity settings");
+        app.MapGet("/api/v1/devices/{id:guid}/inventory-settings-status", ReadInventorySettingsAsync).RequireAuthorization("MonitoringApiRead").RequireRateLimiting("api-client")
+            .Produces<InventorySettingsStatus>().ProducesProblem(401).ProducesProblem(403).ProducesProblem(404)
+            .WithSummary("Get the Agent's observed inventory settings");
     }
 
     private static async Task<IResult> ReadAsync(Guid id, IHttpClientFactory clients, HostAgentMonitoring monitoring, HttpContext context, CancellationToken token)
@@ -67,6 +76,30 @@ internal static class HostAgentStatusEndpoints
         if (overview is null) return Results.NotFound();
         context.Response.Headers.CacheControl = "no-store";
         return Results.Ok(await monitoring.GetQueueCapacityStatusAsync(overview.Device, overview.Registration, token));
+    }
+
+    private static async Task<IResult> ReadIntegritySettingsAsync(Guid id, IHttpClientFactory clients, HostAgentMonitoring monitoring,
+        TimeProvider clock, HttpContext context, CancellationToken token)
+    {
+        var overview = await ReadDeviceAsync(id, clients, token);
+        if (overview is null) return Results.NotFound();
+        var observation = await monitoring.GetSecurityObservationAsync(overview.Device, overview.Registration, token);
+        var desired = await clients.CreateClient("security").GetFromJsonAsync<IntegritySettingsSnapshot>($"internal/v1/agent-settings/{id:D}/integrity", token)
+            ?? throw new InvalidOperationException("Security returned empty integrity settings.");
+        context.Response.Headers.CacheControl = "private, no-store";
+        return Results.Ok(AgentIntegritySettingsMonitoring.Evaluate(id, observation.Device, observation.Agent, desired, clock.GetUtcNow()));
+    }
+
+    private static async Task<IResult> ReadInventorySettingsAsync(Guid id, IHttpClientFactory clients, HostAgentMonitoring monitoring,
+        TimeProvider clock, HttpContext context, CancellationToken token)
+    {
+        var overview = await ReadDeviceAsync(id, clients, token);
+        if (overview is null) return Results.NotFound();
+        var observation = await monitoring.GetSecurityObservationAsync(overview.Device, overview.Registration, token);
+        var desired = await clients.CreateClient("security").GetFromJsonAsync<InventorySettingsSnapshot>($"internal/v1/agent-settings/{id:D}/inventory", token)
+            ?? throw new InvalidOperationException("Security returned empty inventory settings.");
+        context.Response.Headers.CacheControl = "private, no-store";
+        return Results.Ok(AgentInventorySettingsMonitoring.Evaluate(id, observation.Device, observation.Agent, desired, clock.GetUtcNow()));
     }
 
     private static async Task<DeviceAgentOverview?> ReadDeviceAsync(Guid id, IHttpClientFactory clients, CancellationToken token)

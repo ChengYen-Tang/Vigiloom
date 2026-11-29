@@ -4,23 +4,20 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 using Vigiloom.Contracts.Identity;
-using Vigiloom.Modules.IdentityAccess.Application;
 
 namespace Vigiloom.Web.Authentication;
 
-internal sealed class CredentialManagement(IServiceProvider services, IConfiguration configuration, IOptions<IdentityOptions> options)
+internal sealed class CredentialManagement(RemoteCredentialManagement client, IOptions<IdentityOptions> options)
 {
     public Task<ApiCredentialPage> ListAsync(ClaimsPrincipal principal, int page, CancellationToken token) =>
-        Remote ? Client().ListAsync(Actor(principal), page, token) : services.GetRequiredService<ApiCredentials>().ListAsync(principal, page, token);
+        client.ListAsync(Actor(principal), page, token);
 
     public Task<ApiCredentialIssueResult> IssueAsync(ClaimsPrincipal principal, string name, bool canWrite, int days, string password, CancellationToken token) =>
-        Remote ? Client().IssueAsync(Actor(principal), name, canWrite, days, password, token) : services.GetRequiredService<ApiCredentials>().IssueAsync(principal, name, canWrite, days, password, token);
+        client.IssueAsync(Actor(principal), name, canWrite, days, password, token);
 
     public Task<ApiCredentialStatus> RevokeAsync(ClaimsPrincipal principal, Guid id, string password, CancellationToken token) =>
-        Remote ? Client().RevokeAsync(Actor(principal), id, password, token) : services.GetRequiredService<ApiCredentials>().RevokeAsync(principal, id, password, token);
+        client.RevokeAsync(Actor(principal), id, password, token);
 
-    private bool Remote => !string.IsNullOrWhiteSpace(configuration["Services:Identity:Url"]);
-    private RemoteCredentialManagement Client() => services.GetRequiredService<RemoteCredentialManagement>();
     private IdentityActor Actor(ClaimsPrincipal principal) => IdentityActorFactory.Create(principal, options.Value);
 }
 

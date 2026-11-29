@@ -5,12 +5,8 @@
 @using Vigiloom.Contracts.Devices
 @using Vigiloom.Contracts.Agent
 @using DeviceDto = Vigiloom.Contracts.Devices.DeviceDetails
-@using Vigiloom.Modules.IdentityAccess.Domain
-@using Vigiloom.Modules.Resources.Application
 @using Vigiloom.Web.Client.Components
 @using Vigiloom.Contracts.Network
-@using Vigiloom.Modules.NetworkMonitoring.Application
-@using Vigiloom.Modules.AgentManagement.Application
 @inject IDeviceManagement DevicesService
 @inject IPingStatusReader Ping
 @inject IAgentStatusReader AgentMonitoring
@@ -257,7 +253,7 @@
     }
     private async Task ChangeArchiveAsync()
     {
-        if (!HttpContext.User.IsInRole(BuiltInRoles.Administrator) || device is null ||
+        if (!HttpContext.User.IsInRole(Vigiloom.Contracts.Workspace.WorkspaceAccess.Administrator) || device is null ||
             !Guid.TryParse(HttpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var actor)) return;
         if (!Action.Confirm) { actionError = L["請先確認操作影響。"].Value; return; }
         var succeeded = false;

@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Security.Principal;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.UpdateSecurity;
+using Vigiloom.Updater.Core.Packages;
 using Vigiloom.Updater.Core.Transport;
 using Vigiloom.Updater.Core.Updates;
 using NuGet.Versioning;

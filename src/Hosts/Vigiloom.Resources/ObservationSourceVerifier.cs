@@ -1,5 +1,5 @@
 using System.Net.Http.Json;
-using Vigiloom.Modules.Resources.Application;
+using Vigiloom.Resources.Application;
 using Vigiloom.Contracts.Resources;
 
 namespace Vigiloom.Resources;

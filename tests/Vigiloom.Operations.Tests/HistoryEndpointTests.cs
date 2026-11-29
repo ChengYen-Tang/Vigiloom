@@ -14,8 +14,8 @@ using Vigiloom.Contracts.Operations;
 using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Scheduling;
-using Vigiloom.Modules.AlertingOperations.Domain;
-using Vigiloom.Modules.AlertingOperations.Persistence;
+using Vigiloom.Operations.Domain;
+using Vigiloom.Operations.Persistence;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Operations.Tests;
@@ -23,12 +23,14 @@ namespace Vigiloom.Operations.Tests;
 [TestClass]
 [TestCategory("Integration")]
 [TestCategory("Database")]
+[DoNotParallelize]
 public sealed class HistoryEndpointTests(TestContext context)
 {
     [TestMethod]
     public Task HistoryCanBeQueriedAndRetentionKeepsOpenAlerts() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
+            GlobalConfiguration.Configuration.UseNoOpLogProvider();
             var services = new ServiceCollection();
             services.AddModuleSqlServer<OperationsDbContext>(database.ConnectionString, "operations");
             services.AddModuleSqlServer<SchedulingDbContext>(database.ConnectionString, "scheduling");
@@ -50,6 +52,7 @@ public sealed class HistoryEndpointTests(TestContext context)
             }
             using var host = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
             {
+                web.UseEnvironment("Testing");
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 { ["ConnectionStrings:Operations"] = database.ConnectionString }));
                 web.ConfigureTestServices(s =>
@@ -107,6 +110,7 @@ public sealed class HistoryEndpointTests(TestContext context)
                     UPDATE [hangfire].[Set] SET Score = 0 WHERE [Key] = 'recurring-jobs' AND Value = 'vigiloom-operations-retention';
                     """, token);
             }
+            GlobalConfiguration.Configuration.UseNoOpLogProvider();
             using var scheduler = new BackgroundJobServer(new BackgroundJobServerOptions
             { Queues = ["scheduler"], SchedulePollingInterval = TimeSpan.FromSeconds(1) }, host.Services.GetRequiredService<JobStorage>());
             var deadline = DateTimeOffset.UtcNow.AddSeconds(45);

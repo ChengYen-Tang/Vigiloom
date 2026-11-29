@@ -1,24 +1,21 @@
 using Microsoft.AspNetCore.Components.Authorization;
 using System.Net.Http.Json;
 using Vigiloom.Contracts.Network;
-using Vigiloom.Modules.NetworkMonitoring.Application.PingHistory;
-using Vigiloom.Modules.Resources.Application;
+using Vigiloom.Contracts.Devices;
 using Vigiloom.Web.Authentication;
 
 namespace Vigiloom.Web.Network;
 
 internal sealed class ServerPingHistoryClient(AuthenticationStateProvider authentication, WorkspaceIdentityService identities,
-    IDeviceManagement devices, PingHistoryReader history, IConfiguration configuration, IServiceProvider services) : IPingHistoryClient
+    IDeviceManagement devices, RemotePingHistory history) : IPingHistoryClient
 {
     public async Task<PingHistoryPage?> QueryAsync(PingHistoryQuery query, CancellationToken token)
     {
         var state = await authentication.GetAuthenticationStateAsync();
         if (!SessionLifetime.IsCurrent(state.User) || await identities.GetAsync(state.User, token) is null) throw new UnauthorizedAccessException();
-        if (!PingHistoryReader.Valid(query)) throw new ArgumentException("Invalid Ping history query.");
+        if (!PingHistoryValidation.Valid(query)) throw new ArgumentException("Invalid Ping history query.");
         if (await devices.GetAsync(query.DeviceId, token) is null) return null;
-        if (string.IsNullOrWhiteSpace(configuration["Services:Network:Url"])) return await history.QueryAsync(query, token);
-        var client = services.GetRequiredService<RemotePingHistory>();
-        return await client.QueryAsync(query, token);
+        return await history.QueryAsync(query, token);
     }
 }
 

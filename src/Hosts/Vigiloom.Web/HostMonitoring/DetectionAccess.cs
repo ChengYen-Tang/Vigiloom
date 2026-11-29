@@ -2,19 +2,17 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.WebUtilities;
 using Vigiloom.Contracts.Intelligence;
-using Vigiloom.Modules.SecurityAnalysis.Application.Detection;
 
 namespace Vigiloom.Web.HostMonitoring;
 
-internal sealed class DetectionAccess(SigmaDetectionHistory sigma, IocDetectionHistory ioc, IHttpClientFactory clients, IConfiguration configuration)
+internal sealed class DetectionAccess(IHttpClientFactory clients)
 {
-    private bool Remote => !string.IsNullOrWhiteSpace(configuration["Services:Security:Url"]);
-    public Task<SigmaDetectionEventPage?> GetEventsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token) => Remote
-        ? ReadAsync<SigmaDetectionEventPage>(deviceId, "sigma", from, until, cursor, null, token) : sigma.GetEventsAsync(deviceId, from, until, cursor, token);
-    public Task<SigmaDetectionGapPage?> GetGapsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token) => Remote
-        ? ReadAsync<SigmaDetectionGapPage>(deviceId, "sigma-gaps", from, until, cursor, null, token) : sigma.GetGapsAsync(deviceId, from, until, cursor, token);
-    public Task<IocDetectionPage?> GetIocAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, int page, CancellationToken token) => Remote
-        ? ReadAsync<IocDetectionPage>(deviceId, "ioc", from, until, null, page, token) : ioc.GetAsync(deviceId, from, until, page, token);
+    public Task<SigmaDetectionEventPage?> GetEventsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token) =>
+        ReadAsync<SigmaDetectionEventPage>(deviceId, "sigma", from, until, cursor, null, token);
+    public Task<SigmaDetectionGapPage?> GetGapsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token) =>
+        ReadAsync<SigmaDetectionGapPage>(deviceId, "sigma-gaps", from, until, cursor, null, token);
+    public Task<IocDetectionPage?> GetIocAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, int page, CancellationToken token) =>
+        ReadAsync<IocDetectionPage>(deviceId, "ioc", from, until, null, page, token);
 
     private async Task<T?> ReadAsync<T>(Guid deviceId, string kind, DateTimeOffset from, DateTimeOffset until, string? cursor, int? page, CancellationToken token)
     {

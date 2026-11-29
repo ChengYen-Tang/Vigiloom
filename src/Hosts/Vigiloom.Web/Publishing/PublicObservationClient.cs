@@ -3,7 +3,6 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.WebUtilities;
 using Vigiloom.Contracts.Services;
-using Vigiloom.Modules.ServiceObservability.Application.Health;
 
 namespace Vigiloom.Web.Publishing;
 
@@ -17,11 +16,11 @@ internal sealed class PublicObservationClient(HttpClient client)
             ?? throw new InvalidOperationException("Missing observation versions.");
         return rows.ToDictionary(row => row.Id);
     }
-    public async Task<IReadOnlyDictionary<Guid, HealthStatusReader.OverviewStatus>> StatusesAsync(Guid[] ids, CancellationToken token)
+    public async Task<IReadOnlyDictionary<Guid, PublicHealthOverview>> StatusesAsync(Guid[] ids, CancellationToken token)
     {
         using var response = await client.PostAsJsonAsync("internal/v1/public-observation/statuses", ids, token);
         response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<Dictionary<Guid, HealthStatusReader.OverviewStatus>>(cancellationToken: token)
+        return await response.Content.ReadFromJsonAsync<Dictionary<Guid, PublicHealthOverview>>(cancellationToken: token)
             ?? throw new InvalidOperationException("Missing observation status.");
     }
     public async Task<DateTimeOffset> TimeAsync(CancellationToken token) => await client.GetFromJsonAsync<DateTimeOffset>("internal/v1/public-observation/time", token);

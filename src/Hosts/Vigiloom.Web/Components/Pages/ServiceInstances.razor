@@ -3,7 +3,7 @@
 @attribute [ExcludeFromInteractiveRouting]
 @using System.Security.Claims
 @using Vigiloom.Contracts.Services
-@using Vigiloom.Modules.ServiceObservability.Application
+@using Vigiloom.Contracts.Resources
 @inject Vigiloom.Web.Services.InstanceManagement Policies
 @inject Vigiloom.Web.Services.InstanceManagement Instances
 @inject Vigiloom.Web.Services.IApplicationManagement Collections
@@ -13,7 +13,7 @@
 <PageTitle>@L["服務執行個體"] - Vigiloom</PageTitle>
 <main class="device-page instance-management">
     <header class="device-heading"><div><h1>@L["服務執行個體"]</h1><p>@L["管理已識別的服務執行個體與平台容量。"]</p></div></header>
-    <p class="management-notice">@L["正式遙測接收尚未完成；此處不代表服務健康狀態。"]</p>
+    <p class="management-notice">@L["此處顯示執行個體設定，不代表服務健康狀態。"]</p>
     @if (error is not null) { <p class="device-alert" role="alert">@error</p> }
     @if (message is not null) { <p role="status">@message</p> }
     @if (loadError) { <p class="device-alert" role="alert">@L["無法讀取資料，請重新整理後再試。"]</p> }
@@ -188,7 +188,7 @@
             try
             {
                 var result = await Collections.SetArchivedAsync(archiveId, form[$"archive-version-{archiveId:N}"].ToString(), archived, archiveActor, HttpContext.RequestAborted);
-                if (result == ServiceCollectionStatus.Updated) message = archived ? L["服務已封存並撤回公開。"].Value : L["服務已恢復，維持私人及停止收集。"].Value;
+                if (result == ApplicationStateChangeStatus.Updated) message = archived ? L["服務已封存並撤回公開。"].Value : L["服務已恢復，維持私人及停止收集。"].Value;
                 else error = L["服務已變更或無法操作，請重新整理後再試。"].Value;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -202,8 +202,8 @@
         try
         {
             var result = await Collections.SetStoppedAsync(id, form[$"service-version-{id:N}"].ToString(), stopped, actor, HttpContext.RequestAborted);
-            if (result == ServiceCollectionStatus.Updated) message = stopped ? L["服務已停收。"].Value : L["服務已恢復授權。"].Value;
-            else error = result == ServiceCollectionStatus.SourceUnavailable ? L["來源已撤銷，無法恢復收集。"].Value : L["服務已變更或無法操作，請重新整理後再試。"].Value;
+            if (result == ApplicationStateChangeStatus.Updated) message = stopped ? L["服務已停收。"].Value : L["服務已恢復授權。"].Value;
+            else error = result == ApplicationStateChangeStatus.SourceUnavailable ? L["來源已撤銷，無法恢復收集。"].Value : L["服務已變更或無法操作，請重新整理後再試。"].Value;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         { Logger.LogWarning("Cannot change service collection: {ExceptionType}", ex.GetType().Name); error = L["無法確認操作結果，請重新整理後檢查。"].Value; }

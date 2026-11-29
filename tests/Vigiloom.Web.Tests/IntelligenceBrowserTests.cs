@@ -1,10 +1,12 @@
+extern alias SecurityHost;
+
 using Microsoft.EntityFrameworkCore;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
-using Vigiloom.Modules.SecurityAnalysis.Domain.Intelligence;
-using Vigiloom.Modules.SecurityAnalysis.Persistence;
+using SecurityHost::Vigiloom.Security.Domain.Intelligence;
+using SecurityHost::Vigiloom.Security.Persistence;
 using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Tests.Fixtures;
 
@@ -19,12 +21,10 @@ public sealed class IntelligenceBrowserTests(TestContext context)
 {
     [TestMethod]
     [Timeout(120000, CooperativeCancellation = true)]
-    public Task SourceSettings_WorkAtDesktopAndMobileWidths() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+    public Task SourceSettings_WorkAtDesktopAndMobileWidths() => IntelligenceTestSite.ExecuteAsync(async (factory, security, identity, token) =>
     {
-        using var factory = PingTestSite.CreateFactory(database.ConnectionString);
         factory.UseKestrel(0);
         factory.StartServer();
-        await PingTestSite.InitializeAsync(factory, token);
         var source = new IntelligenceSource { Key = "cisa-kev", Enabled = true, LastSuccessfulCheckAt = DateTimeOffset.UtcNow,
             LastError = "KEV retrieval failed." };
         var advisorySource = new IntelligenceSource { Key = "github-reviewed", Enabled = true };
@@ -40,7 +40,7 @@ public sealed class IntelligenceBrowserTests(TestContext context)
         var signatureRevision = new IntelligenceRevision { SourceId = signatureSource.Id, UpstreamVersion = "signature-test", RetrievedAt = DateTimeOffset.UtcNow,
             Digest = new byte[32], Artifact = [], SchemaVersion = "signature-base-files-v1", MappingVersion = "signature-base-source-v2",
             LicenseEvidence = "Signature-Base repository terms and per-rule exceptions require review; Neo23x0/signature-base@eb8c53cb08ed103d031fe9c98d1d23e94904839d", RecordCount = 2, Normalized = true };
-        await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
+        await using (var db = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
         {
             await db.Database.MigrateAsync(token);
             db.IntelligenceSources.AddRange(source, advisorySource, sigmaSource, signatureSource, msrcSource);
@@ -72,9 +72,6 @@ public sealed class IntelligenceBrowserTests(TestContext context)
         await page.GetByLabel("更新間隔（秒）").FillAsync("43200");
         await page.GetByRole(AriaRole.Button, new() { Name = "儲存設定" }).ClickAsync();
         Assert.Contains("設定已儲存", await page.Locator("main").InnerTextAsync());
-        var evidence = Environment.GetEnvironmentVariable("VIGILOOM_INTELLIGENCE_EVIDENCE_DIR") ?? Path.Combine(context.TestRunDirectory!, "intelligence-ui");
-        Directory.CreateDirectory(evidence);
-        await page.ScreenshotAsync(new() { Path = Path.Combine(evidence, "desktop.png"), FullPage = true });
         await page.SetViewportSizeAsync(390, 844);
         await page.GotoAsync(url + "/settings/intelligence");
         Assert.IsTrue(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= innerWidth"));
@@ -86,7 +83,7 @@ public sealed class IntelligenceBrowserTests(TestContext context)
         await page.GetByLabel("啟用自動更新").UncheckAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "儲存設定" }).ClickAsync();
         Assert.Contains("設定已儲存", await page.Locator("main").InnerTextAsync());
-        await using (var disabledCheck = await factory.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
+        await using (var disabledCheck = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
             Assert.IsFalse((await disabledCheck.IntelligenceSources.SingleAsync(x => x.Id == source.Id, token)).Enabled);
         await page.GetByText("更新設定", new() { Exact = true }).ClickAsync();
         await page.GetByLabel("啟用自動更新").CheckAsync();
@@ -96,13 +93,11 @@ public sealed class IntelligenceBrowserTests(TestContext context)
         await page.GetByLabel("匯入容量上限（MiB）").FillAsync("1.5");
         await page.GetByRole(AriaRole.Button, new() { Name = "儲存設定" }).ClickAsync();
         Assert.Contains("設定已儲存", await page.Locator("main").InnerTextAsync());
-        await page.ScreenshotAsync(new() { Path = Path.Combine(evidence, "mobile.png"), FullPage = true });
         await page.Locator(".intelligence-source").Filter(new() { HasText = "SigmaHQ 規則" }).ClickAsync();
         await page.GetByRole(AriaRole.Heading, new() { Name = "規則來源資料" }).WaitForAsync();
         Assert.Contains("Example rule", await page.Locator("main").InnerTextAsync());
         Assert.Contains("不會部署規則或啟用偵測", await page.Locator("main").InnerTextAsync());
         Assert.IsTrue(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= innerWidth"));
-        await page.ScreenshotAsync(new() { Path = Path.Combine(evidence, "sigma-mobile.png"), FullPage = true });
         await page.Locator(".intelligence-source").Filter(new() { HasText = "Signature-Base" }).ClickAsync();
         await page.GetByRole(AriaRole.Heading, new() { Name = "IOC／YARA 來源檔案" }).WaitForAsync();
         Assert.Contains("iocs/hash-iocs.txt", await page.Locator("main").InnerTextAsync());
@@ -122,13 +117,12 @@ public sealed class IntelligenceBrowserTests(TestContext context)
         await page.GetByRole(AriaRole.Heading, new() { Name = "第 3 行的前後內容" }).WaitForAsync();
         Assert.Contains("rule sample", await page.Locator("main").InnerTextAsync());
         Assert.IsTrue(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= innerWidth"));
-        await page.ScreenshotAsync(new() { Path = Path.Combine(evidence, "signature-mobile.png"), FullPage = true });
         await page.GotoAsync(url + "/settings/intelligence");
         await page.Locator(".intelligence-source").Filter(new() { HasText = "Microsoft Security Update Guide" }).ClickAsync();
         await page.GetByText("啟用來源後，符合條件的新版本會自動選用", new() { Exact = false }).WaitForAsync();
         await page.GetByText("自動啟用尚未完成", new() { Exact = false }).WaitForAsync();
         Assert.IsEmpty(errors);
-        await using var check = await factory.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token);
+        await using var check = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token);
         var current = await check.IntelligenceSources.SingleAsync(x => x.Id == source.Id, token);
         Assert.IsTrue(current.Enabled);
         Assert.AreEqual(43200, current.UpdateIntervalSeconds);

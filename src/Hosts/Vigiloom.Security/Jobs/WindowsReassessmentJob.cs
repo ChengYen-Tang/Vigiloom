@@ -1,6 +1,7 @@
+using Vigiloom.Infrastructure.Scheduling.Jobs;
 using Hangfire;
 using Hangfire.Common;
-using Vigiloom.Modules.SecurityAnalysis.Application.ScheduledJobs;
+using Vigiloom.Security.Application.ScheduledJobs;
 
 namespace Vigiloom.Security.Jobs;
 
@@ -8,7 +9,7 @@ internal sealed class WindowsReassessmentSchedule(IRecurringJobManager jobs) : I
 {
     public Task StartAsync(CancellationToken token)
     {
-        jobs.AddOrUpdate("vigiloom-security-windows-reassessment", Job.FromExpression<WindowsReassessmentJob>(job => job.RunAsync(CancellationToken.None), "security"),
+        jobs.AddOrUpdate("vigiloom-security-windows-reassessment", Job.FromExpression<IWindowsReassessmentJob>(job => job.RunAsync(CancellationToken.None), "security"),
             "*/5 * * * *", new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
         return Task.CompletedTask;
     }

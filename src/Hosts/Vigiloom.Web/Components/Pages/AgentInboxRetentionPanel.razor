@@ -1,7 +1,5 @@
 @using System.Security.Claims
 @using Vigiloom.Contracts.Agent
-@using Vigiloom.Modules.AgentManagement.Application
-@using Vigiloom.Modules.AgentManagement.Domain
 @inject IAgentInboxSettings Settings
 @inject ILogger<AgentInboxRetentionPanel> Logger
 @inject Microsoft.Extensions.Localization.IStringLocalizer<ServiceAdminText> L
@@ -143,7 +141,6 @@
             else { Input.ConfirmationToken = null; message = L["設定已變更，請重新整理。"].Value; }
         }
         catch (ArgumentException) { Input.ConfirmationToken = null; message = L["預覽已過期或設定已變更，請重新預覽。"].Value; }
-        catch (AgentInboxNotReadyException) { Input.ConfirmationToken = null; message = L["清理尚未就緒或系統時間異常，請重新整理並檢查。"].Value; }
         catch (Exception ex) { Logger.LogWarning("Could not save inbox policy: {ExceptionType}", ex.GetType().Name); message = L["無法確認儲存結果，請重新整理後檢查。"].Value; }
     }
 

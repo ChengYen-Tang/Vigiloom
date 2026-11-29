@@ -20,14 +20,15 @@ using Vigiloom.Contracts.Agent.Baseline;
 using Vigiloom.Contracts.Resources;
 using Vigiloom.Contracts.Intelligence;
 using Vigiloom.Contracts.Operations;
+using SecurityHost::Vigiloom.Security;
 using Vigiloom.Contracts.Vulnerabilities;
-using Vigiloom.Modules.SecurityAnalysis.Application.Integrity;
-using Vigiloom.Modules.SecurityAnalysis.Application.Intelligence.Baselines;
-using Vigiloom.Modules.SecurityAnalysis.Persistence;
-using Vigiloom.Modules.SecurityAnalysis.Domain.Inventory;
-using Vigiloom.Modules.SecurityAnalysis.Application.Detection;
-using Vigiloom.Modules.SecurityAnalysis.Domain.Intelligence;
-using Vigiloom.Modules.SecurityAnalysis.Domain.Detection;
+using SecurityHost::Vigiloom.Security.Application.Integrity;
+using SecurityHost::Vigiloom.Security.Application.Intelligence.Baselines;
+using SecurityHost::Vigiloom.Security.Persistence;
+using SecurityHost::Vigiloom.Security.Domain.Inventory;
+using SecurityHost::Vigiloom.Security.Application.Detection;
+using SecurityHost::Vigiloom.Security.Domain.Intelligence;
+using SecurityHost::Vigiloom.Security.Domain.Detection;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Operations.Tests;
@@ -66,6 +67,7 @@ public sealed class YaraRoutingTests(TestContext context)
             }
             using var security = new WebApplicationFactory<SecurityHost::Program>().WithWebHostBuilder(web =>
             {
+                web.UseUrls("http://127.0.0.1:0");
                 web.UseSetting("Temporal:Enabled", "false");
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 { ["ConnectionStrings:Security"] = database.ConnectionString }));
@@ -170,30 +172,30 @@ public sealed class YaraRoutingTests(TestContext context)
             await using (var db = new SecurityAnalysisDbContext(options))
                 await db.InventorySettingAudits.ExecuteUpdateAsync(update => update.SetProperty(x => x.OccurredAt, DateTimeOffset.UtcNow.AddDays(-40)), token);
             var cutoff = DateTimeOffset.UtcNow.AddDays(-30);
-            using (var countAudit = await securityClient.PostAsJsonAsync("/internal/v1/retention/audit/count", new SecurityAuditRetentionRequest(cutoff), token))
+            using (var countAudit = await securityClient.PostAsJsonAsync("/internal/v1/retention/audit/count", new AuditRetentionRequest(cutoff), token))
             {
                 countAudit.EnsureSuccessStatusCode();
                 Assert.AreEqual(1L, await countAudit.Content.ReadFromJsonAsync<long>(cancellationToken: token));
             }
-            using (var deleteAudit = await securityClient.PostAsJsonAsync("/internal/v1/retention/audit/delete", new SecurityAuditRetentionRequest(cutoff, 500), token))
+            using (var deleteAudit = await securityClient.PostAsJsonAsync("/internal/v1/retention/audit/delete", new AuditRetentionRequest(cutoff, 500), token))
             {
                 deleteAudit.EnsureSuccessStatusCode();
                 Assert.AreEqual(1, await deleteAudit.Content.ReadFromJsonAsync<int>(cancellationToken: token));
             }
             await using (var db = new SecurityAnalysisDbContext(options))
             {
-                var old = new Vigiloom.Modules.SecurityAnalysis.Domain.YaraScan { Id = Guid.CreateVersion7(), AgentId = identity.AgentId, DeviceId = identity.DeviceId,
+                var old = new SecurityHost::Vigiloom.Security.Domain.YaraScan { Id = Guid.CreateVersion7(), AgentId = identity.AgentId, DeviceId = identity.DeviceId,
                     RequestedBy = actor, FilePath = "/tmp/old", Rules = "rule test { condition: true }", MaximumBytes = 1024, TimeoutSeconds = 30,
                     RequestedAt = cutoff.AddDays(-1), CompletedAt = cutoff.AddDays(-1) };
-                var pending = new Vigiloom.Modules.SecurityAnalysis.Domain.YaraScan { Id = Guid.CreateVersion7(), AgentId = identity.AgentId, DeviceId = identity.DeviceId,
+                var pending = new SecurityHost::Vigiloom.Security.Domain.YaraScan { Id = Guid.CreateVersion7(), AgentId = identity.AgentId, DeviceId = identity.DeviceId,
                     RequestedBy = actor, FilePath = "/tmp/pending", Rules = "rule test { condition: true }", MaximumBytes = 1024, TimeoutSeconds = 30,
                     RequestedAt = cutoff.AddDays(-1) };
                 db.YaraScans.AddRange(old, pending);
                 await db.SaveChangesAsync(token);
             }
-            using (var countYara = await securityClient.PostAsJsonAsync("/internal/v1/retention/audit/count", new SecurityAuditRetentionRequest(cutoff), token))
+            using (var countYara = await securityClient.PostAsJsonAsync("/internal/v1/retention/audit/count", new AuditRetentionRequest(cutoff), token))
                 Assert.AreEqual(1L, await countYara.Content.ReadFromJsonAsync<long>(cancellationToken: token));
-            using (var deleteYara = await securityClient.PostAsJsonAsync("/internal/v1/retention/audit/delete", new SecurityAuditRetentionRequest(cutoff, 500), token))
+            using (var deleteYara = await securityClient.PostAsJsonAsync("/internal/v1/retention/audit/delete", new AuditRetentionRequest(cutoff, 500), token))
                 Assert.AreEqual(1, await deleteYara.Content.ReadFromJsonAsync<int>(cancellationToken: token));
             await using (var db = new SecurityAnalysisDbContext(options))
             {
@@ -225,6 +227,12 @@ public sealed class YaraRoutingTests(TestContext context)
                     .ConfigurePrimaryHttpMessageHandler(() => new IdentityHandler(identity)));
             });
             using var agent = host.CreateClient();
+            using (var api = await agent.GetFromJsonAsync<System.Text.Json.JsonDocument>("/openapi/v1.json", token))
+            {
+                var statusOperation = api!.RootElement.GetProperty("paths").GetProperty("/api/v1/agent/inventory/status").GetProperty("get");
+                Assert.IsTrue(statusOperation.GetProperty("security")[0].TryGetProperty("AgentBearer", out _));
+                Assert.IsTrue(statusOperation.GetProperty("responses").TryGetProperty("503", out _));
+            }
             using (var noCredential = await agent.GetAsync("/api/v1/agent/yara-scans/next", token))
                 Assert.AreEqual(HttpStatusCode.Unauthorized, noCredential.StatusCode);
             agent.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "valid");
@@ -237,6 +245,48 @@ public sealed class YaraRoutingTests(TestContext context)
             }
             using (var unsupportedInventory = await agent.GetAsync("/api/v1/agent/inventory/status?contract=4", token))
                 Assert.AreEqual(HttpStatusCode.BadRequest, unsupportedInventory.StatusCode);
+            await using (var db = new SecurityAnalysisDbContext(options))
+            {
+                foreach (var source in new[] { InventorySource.HostProcesses, InventorySource.WindowsUpdate })
+                {
+                    var state = new InventorySourceState(new(identity.AgentId, identity.DeviceId, 1), source);
+                    db.InventorySources.Add(state);
+                    db.Entry(state).Property(nameof(InventorySourceState.ActiveGeneration)).CurrentValue = 1L;
+                }
+                await db.SaveChangesAsync(token);
+            }
+            using (var legacyBusy = await agent.GetAsync("/api/v1/agent/inventory/status", token))
+                Assert.AreEqual(HttpStatusCode.ServiceUnavailable, legacyBusy.StatusCode);
+            using (var updateBusy = await agent.GetAsync("/api/v1/agent/inventory/status?contract=5", token))
+                Assert.AreEqual(HttpStatusCode.ServiceUnavailable, updateBusy.StatusCode);
+            using (var supported = new HttpRequestMessage(HttpMethod.Get, "/api/v1/agent/inventory/status?contract=5"))
+            {
+                supported.Headers.Add("Vigiloom-Windows-Update-Contract", "9");
+                using var response = await agent.SendAsync(supported, token);
+                Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+                Assert.AreEqual("9", response.Headers.GetValues("Vigiloom-Windows-Update-Contract").Single());
+                var sources = await response.Content.ReadFromJsonAsync<InventorySourceStatus[]>(cancellationToken: token);
+                Assert.IsTrue(sources!.Any(x => x.Source == InventorySource.WindowsUpdate && x.ActiveGeneration == 1));
+            }
+            await using (var db = new SecurityAnalysisDbContext(options))
+            {
+                var states = await db.InventorySources.Where(x => x.AgentId == identity.AgentId && x.Source > InventorySource.HostVolumes).ToListAsync(token);
+                foreach (var state in states) db.Entry(state).Property(nameof(InventorySourceState.ActiveGeneration)).CurrentValue = null;
+                await db.SaveChangesAsync(token);
+            }
+            using (var legacy = await agent.GetAsync("/api/v1/agent/inventory/status", token))
+            {
+                Assert.AreEqual(HttpStatusCode.OK, legacy.StatusCode);
+                var sources = await legacy.Content.ReadFromJsonAsync<InventorySourceStatus[]>(cancellationToken: token);
+                Assert.IsTrue(sources!.All(x => x.Source <= InventorySource.HostVolumes));
+            }
+            using (var compatible = await agent.GetAsync("/api/v1/agent/inventory/status?contract=5", token))
+            {
+                Assert.AreEqual(HttpStatusCode.OK, compatible.StatusCode);
+                var sources = await compatible.Content.ReadFromJsonAsync<InventorySourceStatus[]>(cancellationToken: token);
+                Assert.IsTrue(sources!.Any(x => x.Source == InventorySource.HostProcesses));
+                Assert.IsFalse(sources!.Any(x => x.Source == InventorySource.WindowsUpdate));
+            }
             using (var inventory = await agent.GetAsync("/api/v1/agent/inventory-settings?contract=2", token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, inventory.StatusCode);
@@ -329,8 +379,6 @@ public sealed class YaraRoutingTests(TestContext context)
     {
         public Task<DeviceAgentState?> GetAsync(Guid id, CancellationToken token) =>
             Task.FromResult<DeviceAgentState?>(id == deviceId ? new(id, 1, true) : null);
-        public Task<bool> IsCurrentAsync(Guid id, long generation, DbConnection connection, DbTransaction transaction, CancellationToken token) =>
-            throw new NotSupportedException();
     }
     private sealed class NoAgentOwner : IAgentOwnerResolver
     {

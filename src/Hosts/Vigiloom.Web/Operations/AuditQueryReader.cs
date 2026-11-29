@@ -2,45 +2,42 @@ using System.Globalization;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.WebUtilities;
 using Vigiloom.Contracts.Operations;
-using Vigiloom.Modules.AlertingOperations.Application;
 
 namespace Vigiloom.Web.Operations;
 
-internal sealed class AuditQueryReader(OperationAuditQueryService local, IConfiguration configuration, IServiceProvider services)
+internal sealed class AuditQueryReader(RemoteAuditQuery remote)
 {
     private Task<OperationAuditPage> ReadAsync(string category, OperationAuditQuery query,
-        Func<OperationAuditQuery, CancellationToken, Task<OperationAuditPage>> fallback, CancellationToken token)
+        CancellationToken token)
     {
-        if (!OperationAuditQueryService.Valid(query)) throw new ArgumentException("Invalid audit query.");
-        return string.IsNullOrWhiteSpace(configuration["Services:Operations:Url"])
-            ? fallback(query, token)
-            : services.GetRequiredService<RemoteAuditQuery>().ReadAsync(category, query, token);
+        if (!OperationAuditQueryValidation.Valid(query)) throw new ArgumentException("Invalid audit query.");
+        return remote.ReadAsync(category, query, token);
     }
 
-    public Task<OperationAuditPage> QueryAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("general", query, local.QueryAsync, token);
-    public Task<OperationAuditPage> QueryPingAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("ping-settings", query, local.QueryPingAsync, token);
-    public Task<OperationAuditPage> QueryAuditRetentionAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("audit-retention", query, local.QueryAuditRetentionAsync, token);
-    public Task<OperationAuditPage> QueryHostMetricRetentionAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("host-retention", query, local.QueryHostMetricRetentionAsync, token);
-    public Task<OperationAuditPage> QueryTelemetryRetentionAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("telemetry-retention", query, local.QueryTelemetryRetentionAsync, token);
-    public Task<OperationAuditPage> QueryAgentReplayAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("agent-replay", query, local.QueryAgentReplayAsync, token);
-    public Task<OperationAuditPage> QueryAgentInboxAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("agent-inbox", query, local.QueryAgentInboxAsync, token);
-    public Task<OperationAuditPage> QueryAgentPackagesAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("agent-packages", query, local.QueryAgentPackagesAsync, token);
-    public Task<OperationAuditPage> QueryAgentRegistrationAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("agent-registration", query, local.QueryAgentRegistrationAsync, token);
-    public Task<OperationAuditPage> QueryServiceApprovalsAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("service-approvals", query, local.QueryServiceApprovalsAsync, token);
-    public Task<OperationAuditPage> QueryServiceSourcesAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("service-sources", query, local.QueryServiceSourcesAsync, token);
-    public Task<OperationAuditPage> QueryGroupsAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("groups", query, local.QueryGroupsAsync, token);
-    public Task<OperationAuditPage> QueryPublicationsAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("publication", query, local.QueryPublicationsAsync, token);
-    public Task<OperationAuditPage> QueryInstancePoliciesAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("instance-policies", query, local.QueryInstancePoliciesAsync, token);
-    public Task<OperationAuditPage> QueryServiceInstancesAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("service-instances", query, local.QueryServiceInstancesAsync, token);
-    public Task<OperationAuditPage> QueryServiceCollectionsAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("service-collections", query, local.QueryServiceCollectionsAsync, token);
-    public Task<OperationAuditPage> QueryLogQuotaAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("log-quota", query, local.QueryLogQuotaAsync, token);
-    public Task<OperationAuditPage> QueryTraceQuotaAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("trace-quota", query, local.QueryTraceQuotaAsync, token);
-    public Task<OperationAuditPage> QueryCollectorsAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("collectors", query, local.QueryCollectorsAsync, token);
-    public Task<OperationAuditPage> QueryHealthTargetsAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("health-targets", query, local.QueryHealthTargetsAsync, token);
-    public Task<OperationAuditPage> QueryHealthNetworkPoliciesAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("health-network-policies", query, local.QueryHealthNetworkPoliciesAsync, token);
-    public Task<OperationAuditPage> QueryIntelligenceAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("intelligence", query, local.QueryIntelligenceAsync, token);
-    public Task<OperationAuditPage> QueryLineAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("line", query, local.QueryLineAsync, token);
-    public Task<OperationAuditPage> QueryEventTimelineAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("event-timeline", query, local.QueryEventTimelineAsync, token);
+    public Task<OperationAuditPage> QueryAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("general", query, token);
+    public Task<OperationAuditPage> QueryPingAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("ping-settings", query, token);
+    public Task<OperationAuditPage> QueryAuditRetentionAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("audit-retention", query, token);
+    public Task<OperationAuditPage> QueryHostMetricRetentionAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("host-retention", query, token);
+    public Task<OperationAuditPage> QueryTelemetryRetentionAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("telemetry-retention", query, token);
+    public Task<OperationAuditPage> QueryAgentReplayAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("agent-replay", query, token);
+    public Task<OperationAuditPage> QueryAgentInboxAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("agent-inbox", query, token);
+    public Task<OperationAuditPage> QueryAgentPackagesAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("agent-packages", query, token);
+    public Task<OperationAuditPage> QueryAgentRegistrationAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("agent-registration", query, token);
+    public Task<OperationAuditPage> QueryServiceApprovalsAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("service-approvals", query, token);
+    public Task<OperationAuditPage> QueryServiceSourcesAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("service-sources", query, token);
+    public Task<OperationAuditPage> QueryGroupsAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("groups", query, token);
+    public Task<OperationAuditPage> QueryPublicationsAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("publication", query, token);
+    public Task<OperationAuditPage> QueryInstancePoliciesAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("instance-policies", query, token);
+    public Task<OperationAuditPage> QueryServiceInstancesAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("service-instances", query, token);
+    public Task<OperationAuditPage> QueryServiceCollectionsAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("service-collections", query, token);
+    public Task<OperationAuditPage> QueryLogQuotaAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("log-quota", query, token);
+    public Task<OperationAuditPage> QueryTraceQuotaAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("trace-quota", query, token);
+    public Task<OperationAuditPage> QueryCollectorsAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("collectors", query, token);
+    public Task<OperationAuditPage> QueryHealthTargetsAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("health-targets", query, token);
+    public Task<OperationAuditPage> QueryHealthNetworkPoliciesAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("health-network-policies", query, token);
+    public Task<OperationAuditPage> QueryIntelligenceAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("intelligence", query, token);
+    public Task<OperationAuditPage> QueryLineAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("line", query, token);
+    public Task<OperationAuditPage> QueryEventTimelineAsync(OperationAuditQuery query, CancellationToken token) => ReadAsync("event-timeline", query, token);
 }
 
 internal sealed class RemoteAuditQuery(HttpClient client)

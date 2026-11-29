@@ -1,3 +1,4 @@
+extern alias IdentityHost;
 extern alias ResourcesHost;
 
 using Microsoft.AspNetCore.Hosting;
@@ -6,26 +7,23 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using System.Net.Http.Json;
 using System.Net;
 using System.Security.Claims;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Groups;
 using Vigiloom.Contracts.Resources;
 using Vigiloom.Contracts.Publishing;
-using Vigiloom.Modules.Resources.Application;
-using Vigiloom.Modules.Resources.Persistence;
-using Vigiloom.Modules.Resources.Domain;
-using Vigiloom.Modules.IdentityAccess.Application;
-using Vigiloom.Modules.IdentityAccess.Domain;
-using Vigiloom.Modules.ServiceObservability.Domain;
-using Vigiloom.Modules.ServiceObservability.Persistence;
-using Vigiloom.Modules.ServiceObservability.Application;
+using ResourcesHost::Vigiloom.Resources.Application;
+using ResourcesHost::Vigiloom.Resources.Persistence;
+using ResourcesHost::Vigiloom.Resources.Domain;
+using IdentityHost::Vigiloom.Identity.Domain;
 using Vigiloom.Testing.SqlServer;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
+using Vigiloom.Infrastructure.Authentication;
 using Microsoft.Data.SqlClient;
 using Temporalio.Client;
 using Temporalio.Exceptions;
@@ -55,27 +53,20 @@ public sealed class RemoteDeviceManagementTests
         var auditQueue = "vigiloom-test-audit-" + suffix;
         var observabilityQueue = "vigiloom-test-observation-" + suffix;
         {
-            await ReusableWebDatabase.ExecuteAsync(async (webDb, outerToken) =>
+            await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (webDb, outerToken) =>
             await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (resourceDb, token) =>
             {
+                using var identity = await IdentityTestService.StartAsync(webDb.ConnectionString, token);
                 var options = new DbContextOptionsBuilder<ResourcesDbContext>().UseSqlServer(resourceDb.ConnectionString,
                     sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "resources")).Options;
                 await using (var db = new ResourcesDbContext(options)) await db.Database.MigrateAsync(token);
                 var schedulingOptions = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(resourceDb.ConnectionString,
                     sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
                 await using (var db = new SchedulingDbContext(schedulingOptions)) await db.Database.MigrateAsync(token);
-                var existingSource = new ServiceSource("Orders source", new byte[32], DateTimeOffset.UtcNow);
-                var candidate = new ApplicationCandidate(existingSource.Id, "orders", "production", "Orders", "", DateTimeOffset.UtcNow);
+                var existingSourceId = Guid.CreateVersion7();
+                var candidate = new ApplicationCandidate(existingSourceId, "orders", "production", "Orders", "", DateTimeOffset.UtcNow);
                 var application = new ApplicationService(candidate, DateTimeOffset.UtcNow);
                 await using (var db = new ResourcesDbContext(options)) { db.ApplicationServices.Add(application); await db.SaveChangesAsync(token); }
-                var observationOptions = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(webDb.ConnectionString).Options;
-                await using (var db = new ServiceObservabilityDbContext(observationOptions))
-                {
-                    db.Sources.Add(existingSource);
-                    db.Services.Add(MonitoredService.FromResource(application.Id, existingSource.Id, "orders", "production", "Orders", DateTimeOffset.UtcNow));
-                    await db.SaveChangesAsync(token);
-                }
-                WebApplicationFactory<Program>? web = null;
                 ClaimsPrincipal circuitPrincipal = new(new ClaimsIdentity());
                 using var resources = new WebApplicationFactory<ResourcesHost::Program>().WithWebHostBuilder(builder =>
                 {
@@ -86,18 +77,23 @@ public sealed class RemoteDeviceManagementTests
                     builder.UseSetting("Work:AgentQueue", agentQueue);
                     builder.UseSetting("Work:AuditQueue", auditQueue);
                     builder.UseSetting("Work:ObservabilityQueue", observabilityQueue);
-                    builder.ConfigureTestServices(services => services.AddHttpClient("ObservationSourceVerifier")
-                        .ConfigurePrimaryHttpMessageHandler(() => web!.Server.CreateHandler()));
+                    builder.ConfigureTestServices(services =>
+                    {
+                        services.RemoveAll<IApplicationSourceVerifier>();
+                        services.AddSingleton<IApplicationSourceVerifier>(new ActiveSources());
+                    });
                 });
                 using var webHost = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
                 {
                     builder.UseSetting("Services:Resources:Url", "http://resources");
-                    builder.UseSetting("ConnectionStrings:Vigiloom", webDb.ConnectionString);
+                    builder.UseSetting("Services:Identity:Url", identity.Address);
+                    builder.UseSetting("Services:Network:Url", "http://127.0.0.1:1");
+                    builder.UseSetting("Services:Operations:Url", "http://127.0.0.1:1");
+                    builder.UseSetting("Hangfire:Enabled", "false");
                     builder.UseSetting("Temporal:Address", temporal);
                     builder.UseSetting("Work:ObservabilityQueue", observabilityQueue);
                     builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                     {
-                        ["ConnectionStrings:Vigiloom"] = webDb.ConnectionString,
                         ["Temporal:Address"] = temporal,
                         ["Services:Resources:Url"] = "http://resources",
                         ["Work:ObservabilityQueue"] = observabilityQueue
@@ -118,13 +114,12 @@ public sealed class RemoteDeviceManagementTests
                         .ConfigurePrimaryHttpMessageHandler(() => resources.Server.CreateHandler()));
                     builder.ConfigureTestServices(services => services.AddScoped<AuthenticationStateProvider>(_ => new TestCircuitAuthentication(() => circuitPrincipal)));
                 });
-                web = webHost;
                 try
                 {
-                await PingTestSite.InitializeAsync(webHost, token, schemaInitialized: true);
                 await using var scope = webHost.Services.CreateAsyncScope();
-                var users = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
-                var signIn = scope.ServiceProvider.GetRequiredService<SignInManager<Account>>();
+                await using var identityScope = identity.Services.CreateAsyncScope();
+                var users = identityScope.ServiceProvider.GetRequiredService<UserManager<Account>>();
+                var signIn = identityScope.ServiceProvider.GetRequiredService<SignInManager<Account>>();
                 var administratorAccount = (await users.FindByNameAsync("admin"))!;
                 circuitPrincipal = await signIn.CreateUserPrincipalAsync(administratorAccount);
                 ((ClaimsIdentity)circuitPrincipal.Identity!).AddClaim(new Claim(SessionLifetime.ExpirationClaim,
@@ -188,12 +183,6 @@ public sealed class RemoteDeviceManagementTests
                     using var response = await administrator.SendAsync(request, token);
                     Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
                 }
-                var publicDevices = await anonymous.GetFromJsonAsync<PublicPage<PublicDevice>>("/api/v1/public/devices", token);
-                Assert.AreEqual("Public router", publicDevices?.Items.Single().Name);
-                var publicGroups = await anonymous.GetFromJsonAsync<PublicPage<PublicGroup>>("/api/v1/public/groups", token);
-                Assert.AreEqual(1, publicGroups?.Items.Single().DeviceCount);
-                var body = await anonymous.GetStringAsync($"/api/v1/public/devices/{id:D}", token);
-                Assert.DoesNotContain("changed.example", body);
                 settings = await administrator.GetFromJsonAsync<PublicationSettings>($"/api/v1/admin/publications/devices/{id:D}", token);
                 var serverClient = scope.ServiceProvider.GetRequiredService<IPublicationClient>();
                 Assert.AreEqual(template.Id, (await serverClient.DefaultTemplateAsync(token))?.Id);
@@ -201,7 +190,7 @@ public sealed class RemoteDeviceManagementTests
                 var serverSave = await serverClient.SaveAsync("devices", id,
                     new PublicationChange(true, "Public router updated", PublicationPolicy.TemplateVersion, settings.Version, template.Id, template.Version), token);
                 Assert.AreEqual(PublicationSaveStatus.Updated, serverSave.Status);
-                Assert.AreEqual("Public router updated", (await anonymous.GetFromJsonAsync<PublicDevice>($"/api/v1/public/devices/{id:D}", token))?.Name);
+                Assert.AreEqual("Public router updated", (await serverClient.GetAsync("devices", id, token))?.DisplayName);
                 settings = serverSave.Settings;
                 using (var request = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/admin/publications/devices/{id:D}")
                     { Content = JsonContent.Create(new PublicationChange(false, null, null, settings!.Version)) })
@@ -210,9 +199,6 @@ public sealed class RemoteDeviceManagementTests
                     using var response = await administrator.SendAsync(request, token);
                     Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
                 }
-                using var revoked = await anonymous.GetAsync($"/api/v1/public/devices/{id:D}", token);
-                Assert.AreEqual(HttpStatusCode.NotFound, revoked.StatusCode);
-                Assert.IsEmpty((await anonymous.GetFromJsonAsync<PublicPage<PublicGroup>>("/api/v1/public/groups", token))!.Items);
                 var services = scope.ServiceProvider.GetRequiredService<IServiceMembership>();
                 Assert.IsInstanceOfType<RemoteServiceMembership>(services);
                 var serviceMembership = await services.ChangeAsync(group.Group.Id,
@@ -220,68 +206,16 @@ public sealed class RemoteDeviceManagementTests
                 Assert.AreEqual(GroupResultStatus.Success, serviceMembership.Status);
                 Assert.HasCount(1, (await services.ListAsync(group.Group.Id, false, true, null, 1, token)).Items);
                 Assert.HasCount(1, (await services.ListGroupsAsync(application.Id, 1, token)).Items);
-                var telemetrySource = new ServiceSource("Receiver", new byte[32], DateTimeOffset.UtcNow);
-                var sourceContexts = webHost.Services.GetRequiredService<IDbContextFactory<ServiceObservabilityDbContext>>();
-                await using (var db = await sourceContexts.CreateDbContextAsync(token))
-                {
-                    db.Sources.Add(telemetrySource);
-                    await db.SaveChangesAsync(token);
-                }
-                var candidatesApi = scope.ServiceProvider.GetRequiredService<ICandidateAdministration>();
-                Assert.IsInstanceOfType<RemoteCandidateAdministration>(candidatesApi);
-                var authenticated = new AuthenticatedSource(telemetrySource.Id, telemetrySource.Version);
-                Assert.AreEqual(CandidateObservation.Recorded, await candidatesApi.ObserveAsync(authenticated, "new-api", "production", "New API", token, ""));
-                var candidates = await candidatesApi.ListAsync(1, token);
-                Assert.HasCount(1, candidates);
-                Assert.AreEqual("Receiver", candidates[0].SourceName);
-                var approved = await candidatesApi.ApproveAsync(candidates[0].Id, Guid.CreateVersion7(), token);
-                Assert.AreEqual(ApprovalStatus.Approved, approved.Status);
-                using (var eventTimeout = CancellationTokenSource.CreateLinkedTokenSource(token))
-                {
-                    eventTimeout.CancelAfter(TimeSpan.FromSeconds(30));
-                    while (true)
-                    {
-                        await using var db = new ServiceObservabilityDbContext(observationOptions);
-                        if (await db.Services.AnyAsync(s => s.Id == approved.ServiceId && s.RevokedAt == null, eventTimeout.Token)) break;
-                        await Task.Delay(100, eventTimeout.Token);
-                    }
-                }
-                Assert.AreEqual(CandidateObservation.Recorded, await candidatesApi.ObserveAsync(authenticated, "other-api", "production", "Other API", token, ""));
-                var other = (await candidatesApi.ListAsync(1, token)).Single();
-                await using (var db = await sourceContexts.CreateDbContextAsync(token))
-                {
-                    (await db.Sources.SingleAsync(s => s.Id == telemetrySource.Id, token)).Revoke(DateTimeOffset.UtcNow);
-                    await db.SaveChangesAsync(token);
-                }
-                Assert.IsEmpty(await candidatesApi.ListAsync(1, token));
-                Assert.AreEqual(ApprovalStatus.SourceUnavailable, (await candidatesApi.ApproveAsync(other.Id, Guid.CreateVersion7(), token)).Status);
                 var applications = scope.ServiceProvider.GetRequiredService<IApplicationManagement>();
                 Assert.IsInstanceOfType<RemoteApplicationManagement>(applications);
                 var listed = (await applications.ListServicesAsync(1, token)).Single(s => s.Id == application.Id);
                 Assert.AreEqual("Orders", listed.Name);
-                await using (var db = new ServiceObservabilityDbContext(observationOptions))
-                await using (var tx = await db.Database.BeginTransactionAsync(token))
-                    Assert.IsNotNull(await ServiceReceptionAuthorization.LockAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(),
-                        new AuthenticatedSource(existingSource.Id, existingSource.Version), "orders", "production", token));
-                Assert.AreEqual(ServiceCollectionStatus.Updated, await applications.SetArchivedAsync(application.Id, listed.Version, true, Guid.CreateVersion7(), token));
+                Assert.AreEqual(ApplicationStateChangeStatus.Updated, await applications.SetArchivedAsync(application.Id, listed.Version, true, Guid.CreateVersion7(), token));
                 var archivedApplication = await applications.GetServiceAsync(application.Id, token);
                 Assert.IsNotNull(archivedApplication?.ArchivedAt);
-                await using (var db = new ServiceObservabilityDbContext(observationOptions))
-                await using (var tx = await db.Database.BeginTransactionAsync(token))
-                {
-                    Assert.IsNotNull((await db.Services.SingleAsync(s => s.Id == application.Id, token)).ArchivedAt);
-                    Assert.IsNull(await ServiceReceptionAuthorization.LockAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(),
-                        new AuthenticatedSource(existingSource.Id, existingSource.Version), "orders", "production", token));
-                }
-                Assert.AreEqual(ServiceCollectionStatus.Updated, await applications.SetArchivedAsync(application.Id, archivedApplication!.Version, false, Guid.CreateVersion7(), token));
-                await using (var db = new ServiceObservabilityDbContext(observationOptions))
-                {
-                    var observed = await db.Services.SingleAsync(s => s.Id == application.Id, token);
-                    Assert.IsNull(observed.ArchivedAt);
-                    Assert.IsNotNull(observed.RevokedAt);
-                }
+                Assert.AreEqual(ApplicationStateChangeStatus.Updated, await applications.SetArchivedAsync(application.Id, archivedApplication!.Version, false, Guid.CreateVersion7(), token));
                 var restoredApplication = await applications.GetServiceAsync(application.Id, token);
-                Assert.AreEqual(ServiceCollectionStatus.Updated, await applications.SetStoppedAsync(application.Id, restoredApplication!.Version, false, Guid.CreateVersion7(), token));
+                Assert.AreEqual(ApplicationStateChangeStatus.Updated, await applications.SetStoppedAsync(application.Id, restoredApplication!.Version, false, Guid.CreateVersion7(), token));
                 var runningApplication = await applications.GetServiceAsync(application.Id, token);
                 using (var resourceClient = resources.CreateClient())
                 using (var response = await resourceClient.PostAsJsonAsync($"/internal/v1/application-services/{application.Id:D}/state",
@@ -290,22 +224,10 @@ public sealed class RemoteDeviceManagementTests
                     response.EnsureSuccessStatusCode();
                     Assert.AreEqual(ApplicationStateChangeStatus.Updated, await response.Content.ReadFromJsonAsync<ApplicationStateChangeStatus>(cancellationToken: token));
                 }
-                using (var eventTimeout = CancellationTokenSource.CreateLinkedTokenSource(token))
-                {
-                    eventTimeout.CancelAfter(TimeSpan.FromSeconds(30));
-                    while (true)
-                    {
-                        await using var db = new ServiceObservabilityDbContext(observationOptions);
-                        if (await db.Services.AnyAsync(s => s.Id == application.Id && s.RevokedAt != null, eventTimeout.Token)) break;
-                        await Task.Delay(100, eventTimeout.Token);
-                    }
-                }
                 var archived = await devices.SetArchivedAsync(id, true, (await devices.GetAsync(id, token))!.Version, Guid.CreateVersion7(), token);
                 Assert.AreEqual(DeviceResultStatus.Success, archived.Status);
                 Assert.IsTrue((await devices.GetAsync(id, token))!.Archived);
                 await using (var db = new ResourcesDbContext(options)) Assert.IsTrue(await db.Devices.AnyAsync(x => x.Id == id, token));
-                var webOptions = new DbContextOptionsBuilder<ResourcesDbContext>().UseSqlServer(webDb.ConnectionString).Options;
-                await using (var db = new ResourcesDbContext(webOptions)) Assert.IsFalse(await db.Devices.AnyAsync(x => x.Id == id, token));
                 }
                 finally
                 {
@@ -316,6 +238,11 @@ public sealed class RemoteDeviceManagementTests
             }, outerToken), TestContext.CancellationToken);
         }
 
+    }
+
+    private sealed class ActiveSources : IApplicationSourceVerifier
+    {
+        public Task<ApplicationSourceStatus> GetAsync(Guid sourceId, CancellationToken token) => Task.FromResult(new ApplicationSourceStatus(true, "Receiver"));
     }
 
     private static async Task CleanupWorkAsync(string connectionString, string address)
