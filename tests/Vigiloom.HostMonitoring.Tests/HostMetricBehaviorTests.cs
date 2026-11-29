@@ -73,6 +73,37 @@ public sealed class HostMetricBehaviorTests(TestContext context)
             Assert.AreEqual(2L, result.Buckets[1].Samples);
         }, context.CancellationToken);
 
+    [TestMethod]
+    public Task RetentionRemovesExpiredMetricsAndKeepsRecentMetrics() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            await HostTestDatabase.InitializeAsync(database.ConnectionString, token);
+            var factory = new PooledDbContextFactory<HostMonitoringDbContext>(Options(database.ConnectionString));
+            var now = DateTimeOffset.UtcNow;
+            var agent = Guid.CreateVersion7();
+            var device = Guid.CreateVersion7();
+            var batch = Guid.CreateVersion7();
+            var oldId = Guid.CreateVersion7();
+            var recentId = Guid.CreateVersion7();
+            await using (var db = await factory.CreateDbContextAsync(token))
+            {
+                db.InboxStates.Add(new HostInboxState { Id = agent, DeviceId = device, DeviceGeneration = 1 });
+                db.HostMetrics.Add(new HostMetric(agent, batch, 0,
+                    new(oldId, now.AddDays(-400), AgentMetricKind.CpuCorePercent, "cpu", null, 10), now));
+                db.HostMetrics.Add(new HostMetric(agent, batch, 1,
+                    new(recentId, now.AddDays(-1), AgentMetricKind.CpuCorePercent, "cpu", null, 20), now));
+                await db.SaveChangesAsync(token);
+            }
+            var maintenance = new HostMetricMaintenance(factory, NullLogger<HostMetricMaintenance>.Instance);
+            await maintenance.RollupAsync(token);
+            await maintenance.RetainAsync(token);
+            await using var result = await factory.CreateDbContextAsync(token);
+            Assert.IsFalse(await result.HostMetrics.AnyAsync(x => x.MessageId == oldId, token));
+            Assert.IsTrue(await result.HostMetrics.AnyAsync(x => x.MessageId == recentId, token));
+            var rollup = Assert.ContainsSingle(await result.HostMetricRollups.ToListAsync(token));
+            Assert.AreEqual(20d, rollup.Sum / rollup.Count);
+        }, context.CancellationToken);
+
     private static DbContextOptions<HostMonitoringDbContext> Options(string connection) =>
         new DbContextOptionsBuilder<HostMonitoringDbContext>().UseSqlServer(connection,
             sql => sql.MigrationsHistoryTable(HostMonitoringDbContext.MigrationHistory, "agent")).Options;
