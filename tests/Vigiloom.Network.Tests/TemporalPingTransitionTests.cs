@@ -25,7 +25,7 @@ public sealed class TemporalPingTransitionTests(TestContext context)
         await using (var db = new SchedulingDbContext(options)) await db.Database.MigrateAsync(token);
         var sink = new TemporalPingTransitionSink(new OutboxWriter([new Handler()]), new ConfigurationBuilder().Build());
         var transition = new PingTransition(Guid.CreateVersion7(), "example.org", 12, DateTimeOffset.UtcNow,
-            Reachability.Reachable, Reachability.Unreachable, new PingDeviceContext("Server", []), 7);
+            Reachability.Reachable, Reachability.Unreachable, new DeviceMonitoringContext("Server", []), 7);
         await using var connection = new SqlConnection(database.ConnectionString);
         await connection.OpenAsync(token);
         await using (var transaction = (SqlTransaction)await connection.BeginTransactionAsync(token))

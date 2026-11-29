@@ -26,13 +26,13 @@ using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Groups;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Infrastructure.Authentication;
-using Vigiloom.Modules.Resources.Application.AgentIdentity;
-using Vigiloom.Modules.IdentityAccess.Application;
-using Vigiloom.Modules.IdentityAccess.Domain;
-using Vigiloom.Modules.IdentityAccess.Persistence;
-using Vigiloom.Modules.Resources.Persistence;
-using Vigiloom.Modules.AgentManagement.Persistence;
-using Vigiloom.UpdateSecurity.AgentPackages;
+using ResourcesHost::Vigiloom.Resources.Application.AgentIdentity;
+using IdentityHost::Vigiloom.Identity.Application;
+using IdentityHost::Vigiloom.Identity.Domain;
+using IdentityHost::Vigiloom.Identity.Persistence;
+using ResourcesHost::Vigiloom.Resources.Persistence;
+using HostMonitoring::Vigiloom.HostMonitoring.Persistence;
+using ResourcesHost::Vigiloom.Resources.AgentPackages;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Authentication;
@@ -55,9 +55,10 @@ public sealed class RemoteIdentityHttpTestsGateway(TestContext context)
         ExecuteGatewayScenarioAsync(true);
 
     private Task ExecuteGatewayScenarioAsync(bool verifyBrowser) =>
-        ReusableWebDatabase.ExecuteAsync(async (webDb, outerToken) =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (webDb, outerToken) =>
         await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (identityDb, innerToken) =>
-        await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (resourceDb, token) =>
+        await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (resourceDb, resourceToken) =>
+        await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (hostDb, token) =>
         {
             var keys = new EphemeralDataProtectionProvider();
             using var identity = new WebApplicationFactory<IdentityHost::Program>().WithWebHostBuilder(builder =>
@@ -108,13 +109,13 @@ public sealed class RemoteIdentityHttpTestsGateway(TestContext context)
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
             await using (var db = new SchedulingDbContext(scheduleOptions)) await db.Database.MigrateAsync(token);
 
-            var hostOptions = new DbContextOptionsBuilder<HostMonitoringDbContext>().UseSqlServer(resourceDb.ConnectionString,
+            var hostOptions = new DbContextOptionsBuilder<HostMonitoringDbContext>().UseSqlServer(hostDb.ConnectionString,
                 sql => sql.MigrationsHistoryTable(HostMonitoringDbContext.MigrationHistory, "agent")).Options;
             await using (var db = new HostMonitoringDbContext(hostOptions)) await db.Database.MigrateAsync(token);
             using var host = new WebApplicationFactory<HostMonitoring::Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseUrls("http://127.0.0.1:0");
-                builder.UseSetting("ConnectionStrings:HostMonitoring", resourceDb.ConnectionString);
+                builder.UseSetting("ConnectionStrings:HostMonitoring", hostDb.ConnectionString);
                 builder.UseSetting("Services:Resources:Url", resourcesAddress);
                 builder.UseSetting("Hangfire:Enabled", "false");
                 builder.UseSetting("Temporal:Enabled", "false");
@@ -128,9 +129,9 @@ public sealed class RemoteIdentityHttpTestsGateway(TestContext context)
             {
                 builder.UseUrls("http://127.0.0.1:0");
                 builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
-                { ["ConnectionStrings:Vigiloom"] = webDb.ConnectionString, ["Services:Identity:Url"] = identityAddress, ["Services:Resources:Url"] = resourcesAddress,
-                  ["Services:HostMonitoring:Url"] = hostAddress }));
-                builder.ConfigureTestServices(services => { services.RemoveAll<IDataProtectionProvider>(); services.AddSingleton<IDataProtectionProvider>(keys); });
+                { ["ConnectionStrings:Vigiloom"] = webDb.ConnectionString, ["Hangfire:Enabled"] = "false", ["Services:Identity:Url"] = identityAddress, ["Services:Resources:Url"] = resourcesAddress,
+                  ["Services:HostMonitoring:Url"] = hostAddress, ["Services:Operations:Url"] = "http://127.0.0.1:1" }));
+                builder.ConfigureTestServices(services => { services.RemoveAll<IDataProtectionProvider>(); services.AddSingleton<IDataProtectionProvider>(keys); services.AddHttpClient("security").ConfigurePrimaryHttpMessageHandler(() => new SecurityNotFound()); });
             });
             web.UseKestrel(0);
             web.StartServer();
@@ -204,7 +205,7 @@ public sealed class RemoteIdentityHttpTestsGateway(TestContext context)
                 var packageId = Guid.CreateVersion7();
                 await using (var db = await resources.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
                 {
-                    db.AgentPackages.Add(new Vigiloom.Modules.Resources.Domain.AgentPackage
+                    db.AgentPackages.Add(new ResourcesHost::Vigiloom.Resources.Domain.AgentPackage
                     {
                         Id = packageId, Version = "1.2.3", RuntimeIdentifier = "win-x64", Size = 1,
                         Sha256 = new string('a', 64), ManifestSha256 = new string('b', 64)
@@ -290,9 +291,13 @@ public sealed class RemoteIdentityHttpTestsGateway(TestContext context)
             using (var revokedAgent = await anonymous.GetAsync("/api/v1/agent/identity", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, revokedAgent.StatusCode);
             await using (var db = await resources.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
                 Assert.IsTrue(await db.Devices.AnyAsync(device => device.Name == "gateway device", token));
-            var webResourcesOptions = new DbContextOptionsBuilder<ResourcesDbContext>().UseSqlServer(webDb.ConnectionString).Options;
-            await using (var db = new ResourcesDbContext(webResourcesOptions))
-                Assert.IsFalse(await db.Devices.AnyAsync(device => device.Name == "gateway device", token));
+            await using (var connection = new Microsoft.Data.SqlClient.SqlConnection(webDb.ConnectionString))
+            {
+                await connection.OpenAsync(token);
+                await using var command = connection.CreateCommand();
+                command.CommandText = "SELECT OBJECT_ID(N'[resources].[Devices]', N'U')";
+                Assert.AreEqual(DBNull.Value, await command.ExecuteScalarAsync(token));
+            }
             using var api = gateway.CreateClient(options);
             api.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", $"vlg_{credential.Id:D}.{WebEncoders.Base64UrlEncode(secret)}");
             using (var deniedAgent = await api.GetAsync("/api/v1/agent/identity", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, deniedAgent.StatusCode);
@@ -306,7 +311,7 @@ public sealed class RemoteIdentityHttpTestsGateway(TestContext context)
             Assert.IsTrue((await users.UpdateSecurityStampAsync(reader)).Succeeded);
             using (var revoked = await readClient.GetAsync("/api/v1/devices/", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, revoked.StatusCode);
             using (var revoked = await secondInstance.GetAsync("/api/v1/devices/", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, revoked.StatusCode);
-        }, innerToken), outerToken), context.CancellationToken);
+        }, resourceToken), innerToken), outerToken), context.CancellationToken);
 
     private static string Address(IServiceProvider services) => services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
 
@@ -321,4 +326,10 @@ public sealed class RemoteIdentityHttpTestsGateway(TestContext context)
         Assert.AreEqual(HttpStatusCode.Redirect, login.StatusCode);
         return string.Join("; ", login.Headers.GetValues("Set-Cookie").Select(value => value.Split(';', 2)[0]));
     }
+    private sealed class SecurityNotFound : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+    }
+
 }

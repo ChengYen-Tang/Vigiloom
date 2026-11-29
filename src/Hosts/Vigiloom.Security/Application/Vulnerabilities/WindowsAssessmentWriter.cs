@@ -18,8 +18,8 @@ namespace Vigiloom.Security.Application.Vulnerabilities;
 internal enum WindowsWriteResult { Written, AlreadyWritten, Conflict, Changed }
 
 /// <summary>Publishes product candidates and their observed update evidence atomically.</summary>
-internal sealed class WindowsAssessmentWriter(IDbContextFactory<SecurityAnalysisDbContext> contexts, IAgentOwnerFence owners, TimeProvider clock,
-    INotificationWriter? notifications = null, IDevicePingSource? devices = null, IDetectionTimelineWriter? timeline = null)
+internal sealed class WindowsAssessmentWriter(IDbContextFactory<SecurityAnalysisDbContext> contexts, IAgentOwnerVerifier owners, TimeProvider clock,
+    INotificationWriter? notifications = null, IDeviceContextSource? devices = null, IDetectionTimelineWriter? timeline = null)
 {
     internal const string MatcherVersion = "windows-msrc-v5";
 
@@ -114,7 +114,7 @@ internal sealed class WindowsAssessmentWriter(IDbContextFactory<SecurityAnalysis
         if (!await WindowsAssessmentFence.LockCurrentAsync(db, contexts, owners, owner, assessment, clock, maximumAge, token)) return WindowsWriteResult.Changed;
         if (notifications is not null && alertSummary is { HasChanges: true })
         {
-            var context = devices is null ? null : await devices.GetContextAsync(owner.DeviceId, db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
+            var context = devices is null ? null : await devices.GetContextAsync(owner.DeviceId, token);
             await notifications.WriteAsync(alertSummary.Create(runId, owner.DeviceId, revisionId, now, context), db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
         }
         await transaction.CommitAsync(token);

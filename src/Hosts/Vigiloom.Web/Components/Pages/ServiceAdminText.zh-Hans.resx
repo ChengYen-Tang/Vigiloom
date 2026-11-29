@@ -6,7 +6,7 @@
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
   <data name="服務執行個體" xml:space="preserve"><value>服务实例</value></data>
   <data name="管理已識別的服務執行個體與平台容量。" xml:space="preserve"><value>管理已识别的服务实例与平台容量。</value></data>
-  <data name="正式遙測接收尚未完成；此處不代表服務健康狀態。" xml:space="preserve"><value>正式遥测接收尚未完成；此处不代表服务健康状态。</value></data>
+  <data name="此處顯示執行個體設定，不代表服務健康狀態。" xml:space="preserve"><value>此处显示实例设置，不代表服务健康状态。</value></data>
   <data name="無法讀取資料，請重新整理後再試。" xml:space="preserve"><value>无法读取数据，请刷新后再试。</value></data>
   <data name="執行個體容量" xml:space="preserve"><value>实例容量</value></data>
   <data name="包含已退役的執行個體。降低上限不會刪除既有資料；達到上限時不再新增身分，既有身分仍可辨識。" xml:space="preserve"><value>包含已退役的实例。降低上限不会删除既有数据；达到上限时不再新增身份，既有身份仍可识别。</value></data>
@@ -238,7 +238,7 @@
   <data name="服務未核准或已停收" xml:space="preserve"><value>服务未核准或已停止收集</value></data>
   <data name="服務發現" xml:space="preserve"><value>服务发现</value></data>
   <data name="查看最近三分鐘仍有回報的服務；應用服務不需要綁定設備。" xml:space="preserve"><value>查看最近三分钟仍有回报的服务；应用服务不需要绑定设备。</value></data>
-  <data name="加入後預設為私人。正式遙測接收管線尚未完成，加入不代表已開始收集或服務正常。" xml:space="preserve"><value>加入后默认为私有。正式遥测接收管线尚未完成，加入不代表已开始收集或服务正常。</value></data>
+  <data name="加入後預設為私人；加入不代表已開始收集或服務正常。" xml:space="preserve"><value>加入后默认为私有；加入不代表已开始收集或服务正常。</value></data>
   <data name="立即保存來源憑證" xml:space="preserve"><value>立即保存来源凭证</value></data>
   <data name="憑證只顯示這一次。請安全保存，不要貼到網址或公開紀錄；遺失時可再次更換憑證。" xml:space="preserve"><value>凭证只显示这一次。请安全保存，不要贴到网址或公开记录；丢失时可再次更换凭证。</value></data>
   <data name="來源憑證" xml:space="preserve"><value>来源凭证</value></data>
@@ -249,7 +249,7 @@
   <data name="、" xml:space="preserve"><value>、</value></data>
   <data name=" 及 " xml:space="preserve"><value> 及 </value></data>
   <data name="。只傳送服務識別資料，不要傳送 Log、Metric 或 Trace。" xml:space="preserve"><value>。只传送服务标识数据，不要传送 Log、Metric 或 Trace。</value></data>
-  <data name="這個入口只建立待加入候選，並非 OpenTelemetry 接收端；完整應用接入指引與正式遙測收集尚未完成。" xml:space="preserve"><value>这个入口只建立待加入候选，并非 OpenTelemetry 接收端；完整应用接入指南与正式遥测收集尚未完成。</value></data>
+  <data name="這個入口只建立待加入候選，並非 OpenTelemetry 接收端。" xml:space="preserve"><value>这个入口只建立待加入候选，并非 OpenTelemetry 接收端。</value></data>
   <data name="來源憑證可向該來源下所有仍獲授權收集的已加入服務寫入資料。互不信任的應用請使用不同來源；不要將中央來源憑證交給共用 Collector 的應用端。" xml:space="preserve"><value>来源凭证可向该来源下所有仍获授权收集的已加入服务写入数据。互不信任的应用请使用不同来源；不要将中央来源凭证交给共用 Collector 的应用端。</value></data>
   <data name="服務候選清單" xml:space="preserve"><value>服务候选清单</value></data>
   <data name="請先確認服務名稱、環境與來源，再加入。停止回報超過三分鐘便不再顯示；核准前不保存完整遙測。" xml:space="preserve"><value>请先确认服务名称、环境与来源，再加入。停止回报超过三分钟便不再显示；核准前不保存完整遥测。</value></data>
@@ -283,7 +283,7 @@
   <data name="請輸入 1 至 128 字的來源名稱。" xml:space="preserve"><value>请输入 1 至 128 字的来源名称。</value></data>
   <data name="無法確認建立結果，請重新整理並檢查來源。" xml:space="preserve"><value>无法确认建立结果，请刷新并检查来源。</value></data>
   <data name="請確認服務來源及環境。" xml:space="preserve"><value>请确认服务来源及环境。</value></data>
-  <data name="服務已加入，預設為私人；正式遙測接收尚未完成。服務識別碼：{0}" xml:space="preserve"><value>服务已加入，默认为私有；正式遥测接收尚未完成。服务标识符：{0}</value></data>
+  <data name="服務已加入，預設為私人。服務識別碼：{0}" xml:space="preserve"><value>服务已加入，默认为私有。服务标识符：{0}</value></data>
   <data name="服務已過期或無法加入，請重新整理後確認。" xml:space="preserve"><value>服务已过期或无法加入，请刷新后确认。</value></data>
   <data name="無法確認加入結果，請重新整理後檢查。" xml:space="preserve"><value>无法确认加入结果，请刷新后检查。</value></data>
   <data name="請確認撤銷來源的影響。" xml:space="preserve"><value>请确认撤销来源的影响。</value></data>
@@ -439,7 +439,7 @@
   <data name="預覽已過期或天數已變更，請重新預覽。" xml:space="preserve"><value>预览已过期或天数已变更，请重新预览。</value></data>
   <data name="{0} 收集配額" xml:space="preserve"><value>{0} 收集配额</value></data>
   <data name="設定各來源與平台共同使用的收集速率。" xml:space="preserve"><value>设置各来源与平台共同使用的收集速率。</value></data>
-  <data name="{0} 接收功能尚未完成；設定會在接收功能啟用後套用。" xml:space="preserve"><value>{0} 接收功能尚未完成；设置会在接收功能启用后应用。</value></data>
+  <data name="此設定用於控制 {0} 資料的接收量。" xml:space="preserve"><value>此设置用于控制 {0} 数据的接收量。</value></data>
   <data name="收集上限" xml:space="preserve"><value>收集上限</value></data>
   <data name="每來源指經認證的應用來源與服務組合；" xml:space="preserve"><value>每来源指经认证的应用来源与服务组合；</value></data>
   <data name="來源是經認證的主機或應用來源；" xml:space="preserve"><value>来源是经认证的主机或应用来源；</value></data>

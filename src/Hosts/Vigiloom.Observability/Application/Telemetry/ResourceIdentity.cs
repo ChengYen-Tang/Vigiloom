@@ -52,7 +52,7 @@ internal sealed record ResourceIdentity(string ServiceKey, string Environment, s
         return value is not null;
     }
 
-    private static bool IsValidUnicode(string value)
+    internal static bool IsValidUnicode(string value)
     {
         for (var i = 0; i < value.Length; i++)
         {

@@ -102,6 +102,9 @@ public sealed class HostLogTests(TestContext context)
                 Assert.AreEqual(HttpStatusCode.BadRequest, invalidBatch.StatusCode);
             Assert.AreEqual(1, await quota.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM logquota.Buckets WHERE Kind = 2 AND SourceId = {appLog.SourceId}").SingleAsync(token));
             await quota.Database.ExecuteSqlRawAsync("UPDATE logquota.Buckets SET Microtokens = 0, LastRefill = DATEADD(second, 30, SYSDATETIMEOFFSET()) WHERE Kind = 0", token);
+            var newHostBatch = batch with { BatchId = Guid.CreateVersion7(), Items = [item with { MessageId = Guid.CreateVersion7() }] };
+            using (var limitedHost = await client.PostAsJsonAsync("/internal/v1/host-logs", input with { Batch = newHostBatch }, token))
+                Assert.AreEqual(HttpStatusCode.TooManyRequests, limitedHost.StatusCode);
             using (var limited = await client.PostAsJsonAsync("/internal/v1/application-logs", appLog, token))
                 Assert.AreEqual(HttpStatusCode.TooManyRequests, limited.StatusCode);
             using (var limitedBatch = await client.PostAsJsonAsync("/internal/v1/application-logs/grouped", grouped, token))

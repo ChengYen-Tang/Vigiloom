@@ -12,8 +12,8 @@ namespace Vigiloom.Security.Application.Vulnerabilities;
 
 /// <summary>Reassesses supported Windows hosts when inventory or selected MSRC evidence changes.</summary>
 public sealed class WindowsReassessment(IDbContextFactory<SecurityAnalysisDbContext> contexts, IAgentOwnerResolver resolver,
-    IAgentOwnerFence owners, TimeProvider clock, ILogger<WindowsReassessment> logger, MicrosoftCatalogCache? catalog = null,
-    INotificationWriter? notifications = null, IDevicePingSource? devices = null, IDetectionTimelineWriter? timeline = null)
+    IAgentOwnerVerifier owners, TimeProvider clock, ILogger<WindowsReassessment> logger, MicrosoftCatalogCache? catalog = null,
+    INotificationWriter? notifications = null, IDeviceContextSource? devices = null, IDetectionTimelineWriter? timeline = null)
 {
     private const int PageSize = 100;
     private static readonly TimeSpan MaximumAge = TimeSpan.FromDays(14);

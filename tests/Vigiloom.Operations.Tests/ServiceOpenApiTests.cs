@@ -56,6 +56,20 @@ public sealed class ServiceOpenApiTests(TestContext context)
             Assert.AreEqual(2, security.GetArrayLength());
             Assert.IsTrue(security.EnumerateArray().Any(item => item.TryGetProperty("BrowserSession", out _)));
         }
+        if (typeof(TProgram) == typeof(NetworkHost::Program))
+        {
+            var retention = paths.GetProperty("/api/v1/settings/ping/retention");
+            Assert.IsTrue(retention.GetProperty("get").GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
+            Assert.IsTrue(retention.GetProperty("put").GetProperty("security")[0].TryGetProperty("Antiforgery", out _));
+            Assert.IsTrue(paths.GetProperty("/api/v1/settings/ping/retention/preview").GetProperty("post").GetProperty("security")[0].TryGetProperty("Antiforgery", out _));
+        }
+        if (typeof(TProgram) == typeof(ObservabilityHost::Program))
+        {
+            var observation = paths.GetProperty("/api/v1/service-discovery/observations").GetProperty("post");
+            Assert.IsTrue(observation.GetProperty("security")[0].TryGetProperty("ServiceSourceBearer", out _));
+            Assert.IsTrue(observation.GetProperty("responses").TryGetProperty("413", out _));
+            Assert.IsTrue(observation.GetProperty("requestBody").GetProperty("content").TryGetProperty("application/json", out _));
+        }
         if (scheme != "ServiceSourceBearer")
         {
             var schemaPath = scheme == "AgentBearer" ? "/api/v1/devices/{deviceId}/host-metrics" : path;

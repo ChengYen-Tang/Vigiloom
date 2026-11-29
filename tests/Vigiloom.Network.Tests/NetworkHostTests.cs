@@ -2,7 +2,6 @@ extern alias NetworkHost;
 extern alias GatewayHost;
 extern alias OperationsHost;
 
-using System.Data.Common;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -132,11 +131,13 @@ public sealed class NetworkHostTests(TestContext context)
         var version = new byte[8];
         var published = true;
         var withdrawDuringRead = false;
+        var narrowDuringRead = false;
         var policyReads = 0;
         var now = DateTimeOffset.UtcNow;
         var bucket = TimeSpan.FromMinutes(5);
         var allowedBucket = now.AddTicks(-(now.UtcTicks % bucket.Ticks)).AddMinutes(-10);
-        var publishedSince = allowedBucket.AddMinutes(-2);
+        var publishedSince = allowedBucket.AddMinutes(-12);
+        var historySince = allowedBucket.AddMinutes(-2);
         var resourceBuilder = WebApplication.CreateSlimBuilder();
         resourceBuilder.WebHost.UseUrls("http://127.0.0.1:0");
         await using var resources = resourceBuilder.Build();
@@ -145,9 +146,10 @@ public sealed class NetworkHostTests(TestContext context)
                 DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, Convert.ToBase64String(version))) : Results.NotFound());
         resources.MapGet("/internal/v1/publications/devices/{deviceId:guid}", (Guid deviceId) =>
         {
-            if (withdrawDuringRead && Interlocked.Increment(ref policyReads) == 2) published = false;
+            var read = Interlocked.Increment(ref policyReads);
+            if (withdrawDuringRead && read == 2) published = false;
             return deviceId == id && published ? Results.Ok(new PublishedDevicePolicy(id, "Public Example", "example.org", true, false, false,
-                publishedSince, 1, publishedSince, Convert.ToBase64String(version), "template")) : Results.NotFound();
+                publishedSince, narrowDuringRead && read == 2 ? 0 : 1, historySince, Convert.ToBase64String(version), "template")) : Results.NotFound();
         });
         await resources.StartAsync(token);
         var resourceAddress = resources.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
@@ -208,6 +210,8 @@ public sealed class NetworkHostTests(TestContext context)
         using (var response = await client.GetAsync($"/api/v1/devices/{id:D}/ping", token))
             Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "vlg_valid");
+        using (var response = await client.PostAsJsonAsync("/api/v1/speed-tests", new { }, token))
+            Assert.AreEqual(HttpStatusCode.MethodNotAllowed, response.StatusCode);
         using (var response = await client.GetAsync("/api/v1/speed-tests?from=2026-01-01T00%3A00%3A00Z&to=2026-01-02T00%3A00%3A00Z", token))
             Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
         using (var response = await client.GetAsync("/api/v1/settings/speed-tests", token))
@@ -331,6 +335,25 @@ public sealed class NetworkHostTests(TestContext context)
             Assert.IsNotNull(history);
             Assert.AreEqual(allowedBucket, Assert.ContainsSingle(history.Points).From);
         }
+        publishedSince = allowedBucket.AddMinutes(-2);
+        historySince = allowedBucket.AddMinutes(-12);
+        using (var response = await client.GetAsync($"/api/v1/public/devices/{id:D}/ping/history?from={from}&to={to}", token))
+        {
+            Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+            var history = await response.Content.ReadFromJsonAsync<PublicDeviceHistory>(cancellationToken: token);
+            Assert.AreEqual(allowedBucket, Assert.ContainsSingle(history!.Points).From);
+        }
+        var laterFrom = Uri.EscapeDataString(allowedBucket.AddMinutes(1).ToString("O"));
+        using (var response = await client.GetAsync($"/api/v1/public/devices/{id:D}/ping/history?from={laterFrom}&to={to}", token))
+        {
+            Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+            Assert.IsEmpty((await response.Content.ReadFromJsonAsync<PublicDeviceHistory>(cancellationToken: token))!.Points);
+        }
+        narrowDuringRead = true;
+        policyReads = 0;
+        using (var response = await client.GetAsync($"/api/v1/public/devices/{id:D}/ping/history?from={from}&to={to}", token))
+            Assert.AreEqual(HttpStatusCode.NotFound, response.StatusCode);
+        narrowDuringRead = false;
         using (var response = await client.GetAsync($"/internal/v1/ping/{id:D}/publication-preview", token))
         {
             Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
@@ -349,7 +372,13 @@ public sealed class NetworkHostTests(TestContext context)
         policyReads = 0;
         using (var response = await client.GetAsync($"/api/v1/public/devices/{id:D}/ping", token))
             Assert.AreEqual(HttpStatusCode.NotFound, response.StatusCode);
+        published = true;
+        policyReads = 0;
         using (var response = await client.GetAsync($"/api/v1/public/devices/{id:D}/ping/history?from={from}&to={to}", token))
+            Assert.AreEqual(HttpStatusCode.NotFound, response.StatusCode);
+        published = true;
+        policyReads = 0;
+        using (var response = await client.GetAsync($"/internal/v1/ping/{id:D}/publication-preview", token))
             Assert.AreEqual(HttpStatusCode.NotFound, response.StatusCode);
     }, context.CancellationToken);
 
@@ -357,8 +386,8 @@ public sealed class NetworkHostTests(TestContext context)
     {
         public async IAsyncEnumerable<PingDeviceSnapshot> ReadEnabledAsync([EnumeratorCancellation] CancellationToken token)
         { yield return new(id, version, ["example.org"]); await Task.CompletedTask; }
-        public Task<bool> IsCurrentAsync(Guid id, byte[] version, string target, DbConnection connection, DbTransaction transaction, CancellationToken token) => Task.FromResult(true);
-        public Task<PingDeviceContext> GetContextAsync(Guid id, DbConnection connection, DbTransaction transaction, CancellationToken token) => Task.FromResult(new PingDeviceContext("Example", []));
+        public Task<bool> IsCurrentAsync(Guid id, byte[] version, string target, CancellationToken token) => Task.FromResult(true);
+        public Task<DeviceMonitoringContext> GetContextAsync(Guid id, CancellationToken token) => Task.FromResult(new DeviceMonitoringContext("Example", []));
     }
     private sealed class Probe : IPingProbe
     {

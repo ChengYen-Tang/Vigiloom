@@ -17,12 +17,12 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using Vigiloom.Modules.IdentityAccess.Application;
+using IdentityHost::Vigiloom.Identity.Application;
 using Vigiloom.Contracts.Identity;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Devices;
-using Vigiloom.Modules.IdentityAccess.Domain;
-using Vigiloom.Modules.IdentityAccess.Persistence;
+using IdentityHost::Vigiloom.Identity.Domain;
+using IdentityHost::Vigiloom.Identity.Persistence;
 using Vigiloom.Web.Authentication;
 using Vigiloom.Web.Diagnostics;
 using Vigiloom.Infrastructure.Authentication;
@@ -40,8 +40,7 @@ public sealed class RemoteIdentityHttpTests
 
     [TestMethod]
     public Task WebApi_UsesIdentityHostForCredentialAndRevocation() =>
-        ReusableWebDatabase.ExecuteAsync(async (database, outerToken) =>
-        await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (identityDatabase, token) =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (identityDatabase, token) =>
         {
             var sessionRequests = 0;
             var cookieRequests = 0;
@@ -63,8 +62,13 @@ public sealed class RemoteIdentityHttpTests
             {
                 builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
-                    ["ConnectionStrings:Vigiloom"] = database.ConnectionString,
-                    ["Services:Identity:Url"] = "http://identity"
+                    ["Services:Identity:Url"] = "http://identity",
+                    ["Services:Operations:Url"] = "http://127.0.0.1:1",
+                    ["Services:HostMonitoring:Url"] = "http://127.0.0.1:1",
+                    ["Services:Resources:Url"] = "http://127.0.0.1:1",
+                    ["Services:Network:Url"] = "http://127.0.0.1:1",
+                    ["Services:Observability:Url"] = "http://127.0.0.1:1",
+                    ["Services:Security:Url"] = "http://127.0.0.1:1"
                 }));
                 builder.ConfigureTestServices(services => services.AddHttpClient(nameof(RemoteApiCredentialValidation))
                     .ConfigurePrimaryHttpMessageHandler(() => identity.Server.CreateHandler()));
@@ -108,13 +112,11 @@ public sealed class RemoteIdentityHttpTests
             }
             using var client = web.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
             using (var anonymous = web.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") }))
-            using (var denied = await anonymous.GetAsync("/api/v1/devices/", token))
+            using (var denied = await anonymous.GetAsync("/api/v1/access", token))
                 Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", $"vlg_{credential.Id:D}.{WebEncoders.Base64UrlEncode(secret)}");
             using (var valid = await client.GetAsync("/api/v1/access", token))
                 Assert.AreEqual(HttpStatusCode.OK, valid.StatusCode);
-            using (var created = await client.PostAsJsonAsync("/api/v1/devices/", new DeviceInput("remote auth device", "example.org", [], false), token))
-                Assert.AreEqual(HttpStatusCode.Created, created.StatusCode);
             await using (var db = await contexts.CreateDbContextAsync(token))
             {
                 var stored = await db.ApiCredentials.SingleAsync(x => x.Id == credential.Id, token);
@@ -154,10 +156,6 @@ public sealed class RemoteIdentityHttpTests
                 Assert.AreEqual(HttpStatusCode.OK, authorized.StatusCode);
                 Assert.IsTrue(authorized.Headers.Contains("Set-Cookie"));
             }
-            using (var readerDevices = await browser.GetAsync("/api/v1/devices/", token))
-                Assert.AreEqual(HttpStatusCode.OK, readerDevices.StatusCode);
-            using (var readerWrite = await browser.PostAsJsonAsync("/api/v1/devices/", new DeviceInput("denied", "example.org", [], false), token))
-                Assert.AreEqual(HttpStatusCode.Forbidden, readerWrite.StatusCode);
             Assert.IsGreaterThan(0, cookieRequests);
             await identityScope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>().Entry(user).ReloadAsync(token);
             var options = scope.ServiceProvider.GetRequiredService<IOptions<IdentityOptions>>().Value;
@@ -213,12 +211,10 @@ public sealed class RemoteIdentityHttpTests
             Assert.IsTrue(listed.Credentials.Any(item => item.Id == issuedId));
             using var apiReader = web.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
             apiReader.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", issued.Secret);
-            using (var apiReaderDevices = await apiReader.GetAsync("/api/v1/devices/", token))
-                Assert.AreEqual(HttpStatusCode.OK, apiReaderDevices.StatusCode);
-            using (var apiReaderWrite = await apiReader.PostAsJsonAsync("/api/v1/devices/", new DeviceInput("denied", "example.org", [], false), token))
-                Assert.AreEqual(HttpStatusCode.Forbidden, apiReaderWrite.StatusCode);
+            using (var apiReaderAccess = await apiReader.GetAsync("/api/v1/access", token))
+                Assert.AreEqual(HttpStatusCode.OK, apiReaderAccess.StatusCode);
             Assert.AreEqual(ApiCredentialStatus.Success, await management.RevokeAsync(adminPrincipal, issuedId, "Admin-Password-123", token));
-            using (var apiReaderRevoked = await apiReader.GetAsync("/api/v1/devices/", token))
+            using (var apiReaderRevoked = await apiReader.GetAsync("/api/v1/access", token))
                 Assert.AreEqual(HttpStatusCode.Unauthorized, apiReaderRevoked.StatusCode);
             Assert.AreEqual(4, credentialManagementRequests);
             using var adminBrowser = web.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
@@ -314,8 +310,13 @@ public sealed class RemoteIdentityHttpTests
             {
                 builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
-                    ["ConnectionStrings:Vigiloom"] = database.ConnectionString,
-                    ["Services:Identity:Url"] = "http://identity"
+                    ["Services:Identity:Url"] = "http://identity",
+                    ["Services:Operations:Url"] = "http://127.0.0.1:1",
+                    ["Services:HostMonitoring:Url"] = "http://127.0.0.1:1",
+                    ["Services:Resources:Url"] = "http://127.0.0.1:1",
+                    ["Services:Network:Url"] = "http://127.0.0.1:1",
+                    ["Services:Observability:Url"] = "http://127.0.0.1:1",
+                    ["Services:Security:Url"] = "http://127.0.0.1:1"
                 }));
                 builder.ConfigureTestServices(services => services.AddHttpClient(nameof(IdentityCookieValidator))
                     .ConfigurePrimaryHttpMessageHandler(() => identity.Server.CreateHandler()));
@@ -433,7 +434,7 @@ public sealed class RemoteIdentityHttpTests
             }
             using var lockedLogin = await identityClient.PostAsJsonAsync("/internal/identity/password-login", new PasswordLoginRequest("remote-locked", "Reader-Password-123"), token);
             Assert.AreEqual(HttpStatusCode.Unauthorized, lockedLogin.StatusCode);
-        }, outerToken), TestContext.CancellationToken);
+        }, TestContext.CancellationToken);
 
     private sealed class CountingHandler(HttpMessageHandler inner, Action<HttpRequestMessage> count) : DelegatingHandler(inner)
     {

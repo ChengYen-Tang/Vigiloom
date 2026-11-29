@@ -6,10 +6,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Services;
-using Vigiloom.Modules.ServiceObservability.Application.Telemetry.Retention;
-using Vigiloom.Modules.ServiceObservability.Application.Telemetry;
-using Vigiloom.Modules.ServiceObservability.Persistence;
-using Vigiloom.Modules.ServiceObservability.Domain.Telemetry;
+using ObservabilityHost::Vigiloom.Observability.Application.Telemetry.Retention;
+using ObservabilityHost::Vigiloom.Observability.Application.Telemetry;
+using ObservabilityHost::Vigiloom.Observability.Persistence;
+using ObservabilityHost::Vigiloom.Observability.Domain.Telemetry;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Web.Tests;
@@ -35,7 +35,7 @@ public sealed class ObservabilityMaintenanceTests(TestContext context)
             var handler = new CleanupHandler();
             using var client = new HttpClient(handler) { BaseAddress = new Uri("http://operations/") };
             var job = new ObservabilityRetentionJob(
-                new TelemetryRetentionCleanup(factory), factory, new ClientFactory(client),
+                new TelemetryRetentionCleanup(factory, new RemoteHostLogRetention(client)), factory, new ClientFactory(client),
                 NullLogger<ObservabilityRetentionJob>.Instance);
             await job.RunAsync(token);
             Assert.AreEqual(2, handler.Count);
@@ -57,7 +57,15 @@ public sealed class ObservabilityMaintenanceTests(TestContext context)
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             var path = request.RequestUri!.AbsolutePath;
-            Assert.IsTrue(path is "/internal/v1/application-logs/cleanup" or "/internal/v1/legacy-host-logs/cleanup" or "/internal/v1/timeline/health-cleanup" or "/internal/v1/timeline/trace-cleanup");
+            Assert.IsTrue(path is "/internal/v1/application-logs/cleanup" or "/internal/v1/host-logs/retention/delete" or "/internal/v1/timeline/health-cleanup" or "/internal/v1/timeline/trace-cleanup");
+            if (path.EndsWith("host-logs/retention/delete", StringComparison.Ordinal))
+            {
+                var retention = await request.Content!.ReadFromJsonAsync<AuditRetentionRequest>(cancellationToken: token);
+                Assert.IsNotNull(retention);
+                Assert.IsLessThan(TimeSpan.FromMinutes(1), (DateTimeOffset.UtcNow.AddDays(-45) - retention.Cutoff).Duration());
+                HostCount++;
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(1) };
+            }
             var input = await request.Content!.ReadFromJsonAsync<ApplicationLogCleanupRequest>(cancellationToken: token);
             if (path.EndsWith("timeline/trace-cleanup", StringComparison.Ordinal))
             {
@@ -70,11 +78,6 @@ public sealed class ObservabilityMaintenanceTests(TestContext context)
                 return new(HttpStatusCode.OK) { Content = JsonContent.Create(0) };
             }
             Assert.AreEqual(45, input!.RetentionDays);
-            if (path.EndsWith("legacy-host-logs/cleanup", StringComparison.Ordinal))
-            {
-                HostCount++;
-                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new HostLogCleanupBatch(1, false)) };
-            }
             Count++;
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new ApplicationLogCleanupResult(Count == 1 ? 500 : 1, 0, Count == 1)) };
         }

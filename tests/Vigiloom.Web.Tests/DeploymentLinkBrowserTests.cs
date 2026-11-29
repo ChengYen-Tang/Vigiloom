@@ -1,10 +1,17 @@
-using Microsoft.EntityFrameworkCore;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Playwright;
 using Vigiloom.Contracts.Services;
-using Vigiloom.Modules.ServiceObservability.Domain;
-using Vigiloom.Modules.ServiceObservability.Persistence;
+using Vigiloom.Testing.SqlServer;
+using Vigiloom.Web.Devices;
 using Vigiloom.Web.ServiceDetails;
+using Vigiloom.Web.Services;
 using Vigiloom.Web.Tests.Fixtures;
 
 namespace Vigiloom.Web.Tests;
@@ -18,40 +25,48 @@ public sealed class DeploymentLinkBrowserTests(TestContext context)
 {
     [TestMethod]
     [Timeout(120000, CooperativeCancellation = true)]
-    public Task Reader_SeesAttestedHostInBothRenderModes_AdministratorCanUseMobileSettings() => ReusableWebDatabase.ExecuteAsync(async (database, token) =>
+    public Task Reader_SeesAttestedHostInBothRenderModes_AdministratorCanUseMobileSettings() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
     {
-        using var host = PingTestSite.CreateFactory(database.ConnectionString);
+        using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+        var deviceId = Guid.CreateVersion7(); var serviceId = Guid.CreateVersion7(); var instanceId = Guid.CreateVersion7();
+        var links = new DeploymentLinkPageTests.Links(serviceId, deviceId, instanceId);
+        await links.CreateAsync(serviceId, new CreateDeploymentLink(deviceId, instanceId, "Verified configuration"), Guid.CreateVersion7(), token);
+        using var host = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Services:Identity:Url", identity.Address);
+            builder.UseSetting("Services:Resources:Url", "http://resources");
+            builder.UseSetting("Services:Observability:Url", "http://observability");
+            builder.UseSetting("Hangfire:Enabled", "false");
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IDeploymentLinks>(); services.AddSingleton<IDeploymentLinks>(links);
+                services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => new DeploymentLinkPageTests.DeviceHandler(deviceId));
+                services.AddHttpClient<RemoteApplicationManagement>().ConfigurePrimaryHttpMessageHandler(() => new DeploymentLinkPageTests.ServiceHandler(serviceId));
+                services.AddHttpClient<InstanceManagement>().ConfigurePrimaryHttpMessageHandler(() => new DeploymentLinkPageTests.InstanceHandler(serviceId, instanceId));
+                services.AddHttpClient<ServiceQueries>().ConfigurePrimaryHttpMessageHandler(() => new DetailsHandler(serviceId));
+            });
+        });
         host.UseKestrel(0); host.StartServer();
-        var device = await PingTestSite.InitializeAsync(host, token, schemaInitialized: true);
-        var now = DateTimeOffset.UtcNow;
-        var source = new ServiceSource("browser", new byte[32], now);
-        var candidate = new ServiceCandidate(source.Id, "orders", "test", "Orders", now);
-        var service = new MonitoredService(candidate, now);
-        var instanceId = Guid.CreateVersion7();
-        await using (var db = await host.Services.GetRequiredService<IDbContextFactory<ServiceObservabilityDbContext>>().CreateDbContextAsync(token))
-        {
-            db.Sources.Add(source); db.Candidates.Add(candidate); db.Services.Add(service); await db.SaveChangesAsync(token);
-            await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[SourceScopeId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({instanceId},{service.Id},{source.Id},{"node"},{now},{now})", token);
-        }
-        await using (var scope = host.Services.CreateAsyncScope())
-        {
-            var result = await scope.ServiceProvider.GetRequiredService<DeploymentLinks>().CreateAsync(service.Id,
-                new CreateDeploymentLink(device.Id, instanceId, "Verified configuration"), Guid.CreateVersion7(), token);
-            Assert.AreEqual(DeploymentLinkStatus.Saved, result.Status);
-        }
         var url = host.ClientOptions.BaseAddress.ToString().TrimEnd('/');
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
         await using var readerContext = await browser.NewContextAsync(new() { ViewportSize = new() { Width = 390, Height = 844 } });
         var page = await readerContext.NewPageAsync();
+        // In deployment the Gateway routes this read to Observability; retain the real Web deployments endpoint.
+        await page.RouteAsync($"**/api/v1/service-details/{serviceId:D}/", async route =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            await route.FulfillAsync(new() { ContentType = "application/json", Body = JsonSerializer.Serialize(
+                new Vigiloom.Contracts.Services.ServiceDetails(serviceId, "Orders", "orders", "test", "test", now, false, false, null, null, null, now)) });
+        });
         await using var gate = await AutoRenderGate.HoldAsync(page);
-        await page.GotoAsync($"{url}/services/{service.Id:D}");
+        await page.GotoAsync($"{url}/services/{serviceId:D}");
         await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
         await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
         await page.Locator(".service-overview[data-runtime='Server'][data-interactive='true']").WaitForAsync(new() { Timeout = 60000 });
         await page.GetByRole(AriaRole.Button, new() { Name = "查看關聯主機" }).ClickAsync();
-        await page.GetByRole(AriaRole.Link, new() { Name = device.Name, Exact = true }).WaitForAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Host", Exact = true }).WaitForAsync();
         await page.GetByText("Verified configuration", new() { Exact = true }).WaitForAsync();
         Assert.AreEqual(0, await page.GetByRole(AriaRole.Link, new() { Name = "管理部署關聯" }).CountAsync());
         await gate.ReleaseAsync();
@@ -59,12 +74,12 @@ public sealed class DeploymentLinkBrowserTests(TestContext context)
         await page.ReloadAsync();
         await page.Locator(".service-overview[data-runtime='WebAssembly'][data-interactive='true']").WaitForAsync(new() { Timeout = 60000 });
         await page.GetByRole(AriaRole.Button, new() { Name = "查看關聯主機" }).ClickAsync();
-        await page.GetByRole(AriaRole.Link, new() { Name = device.Name, Exact = true }).WaitForAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Host", Exact = true }).WaitForAsync();
         Assert.IsTrue(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= innerWidth"));
 
         await using var adminContext = await browser.NewContextAsync(new() { ViewportSize = new() { Width = 390, Height = 844 } });
         var admin = await adminContext.NewPageAsync();
-        await admin.GotoAsync($"{url}/settings/service-deployments?service={service.Id:D}");
+        await admin.GotoAsync($"{url}/settings/service-deployments?service={serviceId:D}");
         await admin.GetByLabel("帳號", new() { Exact = true }).FillAsync("admin");
         await admin.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
         await admin.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
@@ -96,4 +111,20 @@ public sealed class DeploymentLinkBrowserTests(TestContext context)
             await admin.ScreenshotAsync(new() { Path = Path.Combine(evidence, "deployment-desktop.png"), FullPage = true });
         }
     }, context.CancellationToken);
+
+    private sealed class DetailsHandler(Guid serviceId) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            if (request.RequestUri?.AbsolutePath == $"/internal/v1/services/{serviceId:D}")
+            {
+                var now = DateTimeOffset.UtcNow;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new Vigiloom.Contracts.Services.ServiceDetails(serviceId, "Orders", "orders", "test", "test", now, false, false, null, null, null, now))
+                });
+            }
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
+    }
 }

@@ -8,8 +8,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Vigiloom.Contracts.Operations;
-using Vigiloom.Modules.Resources.Domain;
-using Vigiloom.Modules.Resources.Persistence;
+using ResourcesHost::Vigiloom.Resources.Domain;
+using ResourcesHost::Vigiloom.Resources.Persistence;
 using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Diagnostics;
 
@@ -50,7 +50,7 @@ public sealed class RemoteDeviceAuditTests(TestContext context)
             using var webHost = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
             {
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
-                { ["ConnectionStrings:Vigiloom"] = legacy.ConnectionString, ["Services:Resources:Url"] = "http://resources", ["Services:Observability:Url"] = "http://observability" }));
+                { ["ConnectionStrings:Vigiloom"] = legacy.ConnectionString, ["Services:Resources:Url"] = "http://resources", ["Services:Observability:Url"] = "http://observability", ["Services:Identity:Url"] = "http://127.0.0.1:1", ["Services:HostMonitoring:Url"] = "http://127.0.0.1:1", ["Services:Operations:Url"] = "http://127.0.0.1:1" }));
                 web.ConfigureTestServices(services => services.AddHttpClient(nameof(RemoteDeviceAuditFeed))
                     .ConfigurePrimaryHttpMessageHandler(() => resourceHost.Server.CreateHandler()));
             });

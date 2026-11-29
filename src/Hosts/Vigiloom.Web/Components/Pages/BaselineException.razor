@@ -44,9 +44,17 @@
     {
         Input ??= new();
         if (string.IsNullOrWhiteSpace(SourceKey) || RevisionId is null) { message = L["請從設備頁選擇基準版本。"].Value; return; }
-        var view = await Query.GetAsync(DeviceId, HttpContext.RequestAborted);
-        check = view?.Checks.SingleOrDefault(x => x.SourceKey == SourceKey && x.ActiveRevisionId == RevisionId);
-        if (check is null) message = L["基準版本已變更或無法使用，請回設備頁重新選擇。"].Value;
+        try
+        {
+            var view = await Query.GetAsync(DeviceId, HttpContext.RequestAborted);
+            check = view?.Checks.SingleOrDefault(x => x.SourceKey == SourceKey && x.ActiveRevisionId == RevisionId);
+            if (check is null) message = L["基準版本已變更或無法使用，請回設備頁重新選擇。"].Value;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException || ex is OperationCanceledException && !HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            Logger.LogWarning("Unable to load baseline explanation: {ErrorType}", ex.GetType().Name);
+            message = L["無法載入基準檢查結果，請稍後重新整理。"].Value;
+        }
     }
 
     private async Task SaveAsync()
@@ -59,7 +67,7 @@
             if (result == BaselineExceptionStatus.Recorded) { Navigation.NavigateTo($"/devices/{DeviceId:D}"); return; }
             message = result == BaselineExceptionStatus.VersionChanged ? L["基準版本已變更，請回設備頁重新選擇。"].Value : L["無法儲存說明，請檢查內容後再試。"].Value;
         }
-        catch (Exception ex) when (ex is System.Data.Common.DbException or InvalidOperationException)
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException || ex is OperationCanceledException && !HttpContext.RequestAborted.IsCancellationRequested)
         {
             Logger.LogWarning("Unable to record baseline explanation: {ErrorType}", ex.GetType().Name);
             message = L["無法儲存說明，請稍後再試。"].Value;

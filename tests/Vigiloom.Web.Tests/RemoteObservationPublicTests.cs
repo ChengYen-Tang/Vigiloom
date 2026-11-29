@@ -17,6 +17,9 @@ public sealed class RemoteObservationPublicTests(TestContext context)
         var visible = true;
         var revokeOnStatus = false;
         var revokeOnHistory = false;
+        var changeSourceOnHistory = false;
+        var tightenPolicyOnHistory = false;
+        byte[] sourceVersion = [2];
         var policy = new PublishedServicePolicy(id, "Public app", PublicationPolicy.ServiceHistoryDetailsVersion, now.AddDays(-1), "version");
         using var resources = new HttpClient(new Handler(request => visible
             ? new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(policy) }
@@ -25,7 +28,7 @@ public sealed class RemoteObservationPublicTests(TestContext context)
         {
             object body = request.RequestUri!.AbsolutePath switch
             {
-                "/internal/v1/public-observation/versions" => new[] { new PublicObservationVersions(id, [1], [2]) },
+                "/internal/v1/public-observation/versions" => new[] { new PublicObservationVersions(id, [1], sourceVersion) },
                 "/internal/v1/public-observation/statuses" => Status(),
                 "/internal/v1/public-observation/time" => now,
                 _ when request.RequestUri.AbsolutePath.EndsWith("/history", StringComparison.Ordinal) => History(),
@@ -42,6 +45,8 @@ public sealed class RemoteObservationPublicTests(TestContext context)
         object History()
         {
             if (revokeOnHistory) visible = false;
+            if (changeSourceOnHistory) sourceVersion = [3];
+            if (tightenPolicyOnHistory) policy = policy with { PolicyVersion = PublicationPolicy.BaselineVersion };
             return new ServiceHealthHistory([new(now.AddHours(-1), now, ServiceHealthState.Healthy, 0)], 1, 1);
         }
         using var network = new HttpClient(new Handler(_ => throw new InvalidOperationException("Unexpected network request."))) { BaseAddress = new Uri("http://network/") };
@@ -55,6 +60,13 @@ public sealed class RemoteObservationPublicTests(TestContext context)
         visible = true;
         revokeOnStatus = false;
         revokeOnHistory = true;
+        Assert.IsNull(await history.ReadAsync(id, now.AddHours(-1), now, context.CancellationToken));
+        visible = true;
+        revokeOnHistory = false;
+        changeSourceOnHistory = true;
+        Assert.IsNull(await history.ReadAsync(id, now.AddHours(-1), now, context.CancellationToken));
+        changeSourceOnHistory = false;
+        tightenPolicyOnHistory = true;
         Assert.IsNull(await history.ReadAsync(id, now.AddHours(-1), now, context.CancellationToken));
     }
 

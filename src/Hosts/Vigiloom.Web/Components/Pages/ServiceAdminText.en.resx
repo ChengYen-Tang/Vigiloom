@@ -6,7 +6,7 @@
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
   <data name="服務執行個體" xml:space="preserve"><value>Service instances</value></data>
   <data name="管理已識別的服務執行個體與平台容量。" xml:space="preserve"><value>Manage identified service instances and platform capacity.</value></data>
-  <data name="正式遙測接收尚未完成；此處不代表服務健康狀態。" xml:space="preserve"><value>Production telemetry reception is not yet complete; this page does not indicate service health.</value></data>
+  <data name="此處顯示執行個體設定，不代表服務健康狀態。" xml:space="preserve"><value>This page shows instance settings, not service health.</value></data>
   <data name="無法讀取資料，請重新整理後再試。" xml:space="preserve"><value>Unable to load data. Refresh and try again.</value></data>
   <data name="執行個體容量" xml:space="preserve"><value>Instance capacity</value></data>
   <data name="包含已退役的執行個體。降低上限不會刪除既有資料；達到上限時不再新增身分，既有身分仍可辨識。" xml:space="preserve"><value>Retired instances are included. Lowering the limit does not delete existing data. At the limit, no new identities are added, but existing identities remain recognizable.</value></data>
@@ -238,7 +238,7 @@
   <data name="服務未核准或已停收" xml:space="preserve"><value>Service unapproved or collection stopped</value></data>
   <data name="服務發現" xml:space="preserve"><value>Service discovery</value></data>
   <data name="查看最近三分鐘仍有回報的服務；應用服務不需要綁定設備。" xml:space="preserve"><value>View services that have reported in the last three minutes; application services do not need to be bound to devices.</value></data>
-  <data name="加入後預設為私人。正式遙測接收管線尚未完成，加入不代表已開始收集或服務正常。" xml:space="preserve"><value>Added services are private by default. Production telemetry ingestion is not yet complete; adding a service does not mean collection has started or that it is healthy.</value></data>
+  <data name="加入後預設為私人；加入不代表已開始收集或服務正常。" xml:space="preserve"><value>Added services are private by default. Adding a service does not mean collection has started or that it is healthy.</value></data>
   <data name="立即保存來源憑證" xml:space="preserve"><value>Save the source credential now</value></data>
   <data name="憑證只顯示這一次。請安全保存，不要貼到網址或公開紀錄；遺失時可再次更換憑證。" xml:space="preserve"><value>The credential is shown only once. Store it securely; do not put it in URLs or public records. If lost, rotate it again.</value></data>
   <data name="來源憑證" xml:space="preserve"><value>Source credential</value></data>
@@ -249,7 +249,7 @@
   <data name="、" xml:space="preserve"><value>, </value></data>
   <data name=" 及 " xml:space="preserve"><value> and </value></data>
   <data name="。只傳送服務識別資料，不要傳送 Log、Metric 或 Trace。" xml:space="preserve"><value> to the platform. Send service identity data only, not logs, metrics or traces.</value></data>
-  <data name="這個入口只建立待加入候選，並非 OpenTelemetry 接收端；完整應用接入指引與正式遙測收集尚未完成。" xml:space="preserve"><value>This endpoint only creates pending candidates; it is not an OpenTelemetry receiver. Full application onboarding guidance and production telemetry collection are not yet complete.</value></data>
+  <data name="這個入口只建立待加入候選，並非 OpenTelemetry 接收端。" xml:space="preserve"><value>This endpoint only creates pending candidates; it is not an OpenTelemetry receiver.</value></data>
   <data name="來源憑證可向該來源下所有仍獲授權收集的已加入服務寫入資料。互不信任的應用請使用不同來源；不要將中央來源憑證交給共用 Collector 的應用端。" xml:space="preserve"><value>The source credential can write data to all enrolled services under that source that are still authorized for collection. Use separate sources for mutually untrusted applications; do not give central source credentials to applications using a shared Collector.</value></data>
   <data name="服務候選清單" xml:space="preserve"><value>Service candidates</value></data>
   <data name="請先確認服務名稱、環境與來源，再加入。停止回報超過三分鐘便不再顯示；核准前不保存完整遙測。" xml:space="preserve"><value>Confirm the service name, environment and source before adding. Services stop appearing after three minutes without reports; full telemetry is not retained before approval.</value></data>
@@ -283,7 +283,7 @@
   <data name="請輸入 1 至 128 字的來源名稱。" xml:space="preserve"><value>Enter a source name of 1 to 128 characters.</value></data>
   <data name="無法確認建立結果，請重新整理並檢查來源。" xml:space="preserve"><value>Unable to confirm creation. Refresh and check the source.</value></data>
   <data name="請確認服務來源及環境。" xml:space="preserve"><value>Confirm the service source and environment.</value></data>
-  <data name="服務已加入，預設為私人；正式遙測接收尚未完成。服務識別碼：{0}" xml:space="preserve"><value>Service added as private by default; production telemetry ingestion is not yet complete. Service ID: {0}</value></data>
+  <data name="服務已加入，預設為私人。服務識別碼：{0}" xml:space="preserve"><value>Service added as private by default. Service ID: {0}</value></data>
   <data name="服務已過期或無法加入，請重新整理後確認。" xml:space="preserve"><value>The service expired or could not be added. Refresh and check.</value></data>
   <data name="無法確認加入結果，請重新整理後檢查。" xml:space="preserve"><value>Unable to confirm the addition. Refresh and check.</value></data>
   <data name="請確認撤銷來源的影響。" xml:space="preserve"><value>Confirm the effects of revoking the source.</value></data>
@@ -439,7 +439,7 @@
   <data name="預覽已過期或天數已變更，請重新預覽。" xml:space="preserve"><value>The preview expired or the periods changed. Preview again.</value></data>
   <data name="{0} 收集配額" xml:space="preserve"><value>{0} ingestion quota</value></data>
   <data name="設定各來源與平台共同使用的收集速率。" xml:space="preserve"><value>Set shared ingestion rates for sources and the platform.</value></data>
-  <data name="{0} 接收功能尚未完成；設定會在接收功能啟用後套用。" xml:space="preserve"><value>{0} ingestion is not yet complete; settings apply when ingestion is enabled.</value></data>
+  <data name="此設定用於控制 {0} 資料的接收量。" xml:space="preserve"><value>These settings control the volume of incoming {0} data.</value></data>
   <data name="收集上限" xml:space="preserve"><value>Ingestion limits</value></data>
   <data name="每來源指經認證的應用來源與服務組合；" xml:space="preserve"><value>Each source means an authenticated application source and service pair; </value></data>
   <data name="來源是經認證的主機或應用來源；" xml:space="preserve"><value>A source is an authenticated host or application source; </value></data>

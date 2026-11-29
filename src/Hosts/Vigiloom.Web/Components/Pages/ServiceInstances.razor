@@ -13,7 +13,7 @@
 <PageTitle>@L["服務執行個體"] - Vigiloom</PageTitle>
 <main class="device-page instance-management">
     <header class="device-heading"><div><h1>@L["服務執行個體"]</h1><p>@L["管理已識別的服務執行個體與平台容量。"]</p></div></header>
-    <p class="management-notice">@L["正式遙測接收尚未完成；此處不代表服務健康狀態。"]</p>
+    <p class="management-notice">@L["此處顯示執行個體設定，不代表服務健康狀態。"]</p>
     @if (error is not null) { <p class="device-alert" role="alert">@error</p> }
     @if (message is not null) { <p role="status">@message</p> }
     @if (loadError) { <p class="device-alert" role="alert">@L["無法讀取資料，請重新整理後再試。"]</p> }

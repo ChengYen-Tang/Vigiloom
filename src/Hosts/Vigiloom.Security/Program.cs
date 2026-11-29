@@ -139,8 +139,8 @@ builder.Services.AddHttpClient<ResourceDevices>((services, client) =>
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<IDeviceAgentSource>(services => services.GetRequiredService<ResourceDevices>());
 builder.Services.AddScoped<IAgentOwnerResolver>(services => services.GetRequiredService<ResourceDevices>());
-builder.Services.AddScoped<IAgentOwnerFence>(services => services.GetRequiredService<ResourceDevices>());
-builder.Services.AddScoped<IDevicePingSource>(services => services.GetRequiredService<ResourceDevices>());
+builder.Services.AddScoped<IAgentOwnerVerifier>(services => services.GetRequiredService<ResourceDevices>());
+builder.Services.AddScoped<IDeviceContextSource>(services => services.GetRequiredService<ResourceDevices>());
 builder.Services.AddHttpClient("host", (services, client) =>
 {
     var address = services.GetRequiredService<IConfiguration>()["Services:Host:Url"] ?? "http://vigiloom-host-monitoring";

@@ -37,11 +37,11 @@ public sealed class PublishedPolicies(IDbContextFactory<ResourcesDbContext> cont
         {
             Group = g,
             DeviceCount = db.DeviceGroups.Count(m => m.GroupId == g.Id && db.Devices.Any(d => d.Id == m.DeviceId && d.IsPublic && !d.IsArchived &&
-                d.PublicDisplayName != null && ((d.PublicTemplateId == null && d.PublicPolicyVersion == PublicationPolicy.BaselineVersion) ||
-                (d.PublicPolicyVersion == PublicationPolicy.TemplateVersion && db.PublicTemplates.Any(t => t.Id == d.PublicTemplateId && !t.IsRetired))))),
+                d.PublicDisplayName != null && ((d.PublicTemplateId == null && EF.Functions.Collate(d.PublicPolicyVersion + "!", "Latin1_General_100_BIN2") == PublicationPolicy.BaselineVersion + "!") ||
+                (EF.Functions.Collate(d.PublicPolicyVersion + "!", "Latin1_General_100_BIN2") == PublicationPolicy.TemplateVersion + "!" && db.PublicTemplates.Any(t => t.Id == d.PublicTemplateId && !t.IsRetired))))),
             ServiceCount = db.ServiceGroups.Count(m => m.GroupId == g.Id && db.ApplicationServices.Any(s => s.Id == m.ServiceId && s.IsPublic &&
-                s.ArchivedAt == null && s.PublicDisplayName != null && (s.PublicPolicyVersion == PublicationPolicy.BaselineVersion ||
-                s.PublicPolicyVersion == PublicationPolicy.ServiceHistoryVersion || s.PublicPolicyVersion == PublicationPolicy.ServiceHistoryDetailsVersion)))
+                s.ArchivedAt == null && s.PublicDisplayName != null && (EF.Functions.Collate(s.PublicPolicyVersion + "!", "Latin1_General_100_BIN2") == PublicationPolicy.BaselineVersion + "!" ||
+                EF.Functions.Collate(s.PublicPolicyVersion + "!", "Latin1_General_100_BIN2") == PublicationPolicy.ServiceHistoryVersion + "!" || EF.Functions.Collate(s.PublicPolicyVersion + "!", "Latin1_General_100_BIN2") == PublicationPolicy.ServiceHistoryDetailsVersion + "!")))
         }).Where(x => x.DeviceCount > 0 || x.ServiceCount > 0);
 
     private static PublishedGroupSummary? MapGroup(GroupSummaryRow row) =>
@@ -68,8 +68,8 @@ public sealed class PublishedPolicies(IDbContextFactory<ResourcesDbContext> cont
         var query = from d in devices
             join item in db.PublicTemplates.AsNoTracking().Where(t => !t.IsRetired) on d.PublicTemplateId equals (Guid?)item.Id into templates
             from t in templates.DefaultIfEmpty()
-            where (d.PublicTemplateId == null && d.PublicPolicyVersion == PublicationPolicy.BaselineVersion) ||
-                (t != null && d.PublicPolicyVersion == PublicationPolicy.TemplateVersion)
+            where (d.PublicTemplateId == null && EF.Functions.Collate(d.PublicPolicyVersion + "!", "Latin1_General_100_BIN2") == PublicationPolicy.BaselineVersion + "!") ||
+                (t != null && EF.Functions.Collate(d.PublicPolicyVersion + "!", "Latin1_General_100_BIN2") == PublicationPolicy.TemplateVersion + "!")
             orderby d.PublicDisplayName, d.RowId
             select new { Device = d, Template = t };
         var rows = await query.Skip((page - 1) * PageSize).Take(PageSize + 1).ToArrayAsync(token);
@@ -83,8 +83,8 @@ public sealed class PublishedPolicies(IDbContextFactory<ResourcesDbContext> cont
         if (groupId is { } requestedGroup && await GroupAsync(requestedGroup, token) is null) return new([], page, false);
         await using var db = await contexts.CreateDbContextAsync(token);
         var services = db.ApplicationServices.AsNoTracking().Where(s => s.IsPublic && s.ArchivedAt == null && s.PublicDisplayName != null &&
-            (s.PublicPolicyVersion == PublicationPolicy.BaselineVersion || s.PublicPolicyVersion == PublicationPolicy.ServiceHistoryVersion ||
-             s.PublicPolicyVersion == PublicationPolicy.ServiceHistoryDetailsVersion));
+            (EF.Functions.Collate(s.PublicPolicyVersion + "!", "Latin1_General_100_BIN2") == PublicationPolicy.BaselineVersion + "!" || EF.Functions.Collate(s.PublicPolicyVersion + "!", "Latin1_General_100_BIN2") == PublicationPolicy.ServiceHistoryVersion + "!" ||
+             EF.Functions.Collate(s.PublicPolicyVersion + "!", "Latin1_General_100_BIN2") == PublicationPolicy.ServiceHistoryDetailsVersion + "!"));
         if (groupId is { } group)
             services = services.Where(s => db.ServiceGroups.Any(m => m.ServiceId == s.Id && m.GroupId == group) &&
                 db.Groups.Any(g => g.Id == group && g.IsPublic && g.PublicPolicyVersion == PublicationPolicy.BaselineVersion && g.PublicDisplayName != null));

@@ -47,7 +47,7 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
         var targets = await db.PingTargets.Where(item => item.DeviceId == deviceId && item.Enabled).ToListAsync(token);
         if (targets.Count == 0) return;
         var now = clock.GetUtcNow();
-        PingDeviceContext? context = null;
+        DeviceMonitoringContext? context = null;
         foreach (var state in targets)
         {
             if (state.DeviceVersion.AsSpan().SequenceCompareTo(version) > 0) continue;
@@ -57,7 +57,7 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
             db.PingStateEvents.Add(new PingStateEvent { DeviceId = state.DeviceId, Target = state.Target, Generation = state.Generation,
                 OccurredAt = now, Previous = previous, Current = Reachability.Unknown });
             if (transitionSinks is null || !transitionSinks.Any()) continue;
-            context ??= await devices.GetContextAsync(deviceId, db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
+            context ??= await devices.GetContextAsync(deviceId, token);
             var transition = new PingTransition(deviceId, state.Target, state.Generation, now, previous, Reachability.Unknown, context, state.LastTransitionGeneration);
             foreach (var sink in transitionSinks)
                 await sink.RecordAsync(transition, db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
@@ -113,7 +113,7 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
                     OccurredAt = now, Previous = previous, Current = Reachability.Unknown });
                 if (transitionSinks is not null && transitionSinks.Any())
                 {
-                    var context = await devices.GetContextAsync(state.DeviceId, db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
+                    var context = await devices.GetContextAsync(state.DeviceId, token);
                     var transition = new PingTransition(state.DeviceId, state.Target, state.Generation, now, previous, Reachability.Unknown, context, state.LastTransitionGeneration);
                     foreach (var sink in transitionSinks)
                         await sink.RecordAsync(transition, db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
@@ -171,9 +171,8 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
     public async Task<bool> IsCurrentAsync(PingLease lease, CancellationToken token)
     {
         await using var db = await contexts.CreateDbContextAsync(token);
-        await using var tx = await db.Database.BeginTransactionAsync(token);
         if (!await db.PingTargets.FromSqlInterpolated($"SELECT * FROM [network].[PingTargets] WHERE [DeviceId] = {lease.DeviceId} AND [Target] = {lease.Target} AND [Generation] = {lease.Generation} AND [Enabled] = 1 AND [LeaseUntil] > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')").AsNoTracking().AnyAsync(token)) return false;
-        return await devices.IsCurrentAsync(lease.DeviceId, lease.DeviceVersion, lease.Target, db.Database.GetDbConnection(), tx.GetDbTransaction(), token);
+        return await devices.IsCurrentAsync(lease.DeviceId, lease.DeviceVersion, lease.Target, token);
     }
 
     public async Task<bool> CommitAsync(PingLease lease, PingSettingsSnapshot settings, PingMeasurement measurement,
@@ -209,7 +208,7 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
         if (Convert.ToBase64String(current.Version) != settings.Version) return false;
         var state = await db.PingTargets.FromSqlInterpolated($"SELECT * FROM [network].[PingTargets] WITH (UPDLOCK, HOLDLOCK) WHERE [DeviceId] = {lease.DeviceId} AND [Target] = {lease.Target} AND [Generation] = {lease.Generation} AND [Enabled] = 1 AND [LeaseUntil] > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')").SingleOrDefaultAsync(token);
         if (state is null) return false;
-        if (!await devices.IsCurrentAsync(lease.DeviceId, lease.DeviceVersion, lease.Target, db.Database.GetDbConnection(), tx.GetDbTransaction(), token)) return false;
+        if (!await devices.IsCurrentAsync(lease.DeviceId, lease.DeviceVersion, lease.Target, token)) return false;
         var previous = state.State;
         if (IsStale(state.MeasuredAt, measuredAt, settings.IntervalSeconds))
         {
@@ -230,7 +229,7 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
                 OccurredAt = measuredAt.ToUniversalTime(), Previous = previous, Current = state.State });
             if (transitionSinks is not null && transitionSinks.Any())
             {
-                var context = await devices.GetContextAsync(lease.DeviceId, db.Database.GetDbConnection(), tx.GetDbTransaction(), token);
+                var context = await devices.GetContextAsync(lease.DeviceId, token);
                 var transition = new PingTransition(lease.DeviceId, lease.Target, lease.Generation, measuredAt.ToUniversalTime(), previous, state.State, context, state.LastTransitionGeneration);
                 foreach (var sink in transitionSinks)
                     await sink.RecordAsync(transition, db.Database.GetDbConnection(), tx.GetDbTransaction(), token);

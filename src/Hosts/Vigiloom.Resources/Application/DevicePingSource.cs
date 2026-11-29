@@ -9,16 +9,16 @@ using Vigiloom.Infrastructure.Persistence;
 
 namespace Vigiloom.Resources.Application;
 
-public sealed class DevicePingSource(IDbContextFactory<ResourcesDbContext> contexts) : IDevicePingSource
+public sealed class DevicePingSource(IDbContextFactory<ResourcesDbContext> contexts)
 {
-    public async Task<PingDeviceContext> GetContextAsync(Guid id, CancellationToken token)
+    public async Task<DeviceMonitoringContext> GetContextAsync(Guid id, CancellationToken token)
     {
         await using var db = await contexts.CreateDbContextAsync(token);
         await using var transaction = await db.Database.BeginTransactionAsync(token);
         return await GetContextAsync(id, db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
     }
 
-    public async Task<PingDeviceContext?> VerifyAsync(PingTargetVerification target, CancellationToken token)
+    public async Task<DeviceMonitoringContext?> VerifyAsync(PingTargetVerification target, CancellationToken token)
     {
         await using var db = await contexts.CreateDbContextAsync(token);
         await using var transaction = await db.Database.BeginTransactionAsync(token);
@@ -62,7 +62,7 @@ public sealed class DevicePingSource(IDbContextFactory<ResourcesDbContext> conte
         return Convert.ToInt32(await command.ExecuteScalarAsync(token)) == 1;
     }
 
-    public async Task<PingDeviceContext> GetContextAsync(Guid id, DbConnection connection, DbTransaction transaction, CancellationToken token)
+    public async Task<DeviceMonitoringContext> GetContextAsync(Guid id, DbConnection connection, DbTransaction transaction, CancellationToken token)
     {
         var options = new DbContextOptionsBuilder<ResourcesDbContext>()
             .UseSqlServer(connection, sql => sql.UseCompatibilityLevel(SqlServerRegistration.CompatibilityLevel)

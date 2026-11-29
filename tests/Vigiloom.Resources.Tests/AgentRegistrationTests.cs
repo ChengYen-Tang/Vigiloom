@@ -63,6 +63,15 @@ public sealed class AgentRegistrationTests
                         result = await scope.ServiceProvider.GetRequiredService<AgentRegistration>().RedeemAsync(issue.Secret, verifier, token);
                     Assert.AreEqual(AgentRegistrationStatus.Success, result.Status);
                     Assert.IsNotNull(result.AgentId);
+                    await using (var scope = host.Services.CreateAsyncScope())
+                    {
+                        var agents = scope.ServiceProvider.GetRequiredService<AgentRegistration>();
+                        Assert.IsNull(await agents.AuthenticateAsync(null, token));
+                        Assert.IsNull(await agents.AuthenticateAsync("vlg_not-an-agent-credential", token));
+                        Assert.AreEqual(result.AgentId, (await agents.RedeemAsync(issue.Secret, verifier, token)).AgentId);
+                        Assert.AreEqual(AgentRegistrationStatus.Invalid, (await agents.RedeemAsync(issue.Secret, new byte[32], token)).Status);
+                        Assert.AreEqual(AgentRegistrationStatus.Invalid, (await agents.RecoverAsync(issue.Secret, null, token)).Status);
+                    }
                     var credential = AgentCredentials.Encode("vla", result.AgentId.Value, machineSecret);
                     Assert.IsTrue(AgentCredentials.TryDecode(issue.Secret, "vle", out var enrollmentId, out var enrollmentBytes));
                     CryptographicOperations.ZeroMemory(enrollmentBytes);
@@ -72,13 +81,20 @@ public sealed class AgentRegistrationTests
                     var replacementSecret = RandomNumberGenerator.GetBytes(32);
                     var replacement = AgentCredentials.Encode("vla", result.AgentId.Value, replacementSecret);
                     await using (var scope = host.Services.CreateAsyncScope())
-                        Assert.AreEqual(AgentRegistrationStatus.Success, await scope.ServiceProvider.GetRequiredService<AgentRegistration>()
-                            .BeginRotationAsync(credential, SHA256.HashData(replacementSecret), token));
+                    {
+                        var agents = scope.ServiceProvider.GetRequiredService<AgentRegistration>();
+                        var replacementVerifier = SHA256.HashData(replacementSecret);
+                        Assert.AreEqual(AgentRegistrationStatus.Success, await agents.BeginRotationAsync(credential, replacementVerifier, token));
+                        Assert.AreEqual(AgentRegistrationStatus.Success, await agents.BeginRotationAsync(credential, replacementVerifier, token));
+                        Assert.IsNotNull(await agents.AuthenticateAsync(credential, token));
+                        Assert.IsNull(await agents.AuthenticateAsync(replacement, token));
+                    }
                     await using (var scope = host.Services.CreateAsyncScope())
                         Assert.AreEqual(AgentRegistrationStatus.Success, await scope.ServiceProvider.GetRequiredService<AgentRegistration>().FinishRotationAsync(replacement, token));
                     await using (var scope = host.Services.CreateAsyncScope())
                     {
                         var agents = scope.ServiceProvider.GetRequiredService<AgentRegistration>();
+                        Assert.AreEqual(AgentRegistrationStatus.Success, await agents.FinishRotationAsync(replacement, token));
                         Assert.IsNull(await agents.AuthenticateAsync(credential, token));
                         Assert.AreEqual(device.Id, (await agents.AuthenticateAsync(replacement, token))?.DeviceId);
                         Assert.AreEqual(AgentRegistrationStatus.Success, await agents.RevokeAsync(result.AgentId.Value, Guid.CreateVersion7(), token));

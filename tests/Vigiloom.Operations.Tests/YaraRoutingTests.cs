@@ -20,6 +20,7 @@ using Vigiloom.Contracts.Agent.Baseline;
 using Vigiloom.Contracts.Resources;
 using Vigiloom.Contracts.Intelligence;
 using Vigiloom.Contracts.Operations;
+using SecurityHost::Vigiloom.Security;
 using Vigiloom.Contracts.Vulnerabilities;
 using SecurityHost::Vigiloom.Security.Application.Integrity;
 using SecurityHost::Vigiloom.Security.Application.Intelligence.Baselines;
@@ -66,6 +67,7 @@ public sealed class YaraRoutingTests(TestContext context)
             }
             using var security = new WebApplicationFactory<SecurityHost::Program>().WithWebHostBuilder(web =>
             {
+                web.UseUrls("http://127.0.0.1:0");
                 web.UseSetting("Temporal:Enabled", "false");
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 { ["ConnectionStrings:Security"] = database.ConnectionString }));
@@ -377,8 +379,6 @@ public sealed class YaraRoutingTests(TestContext context)
     {
         public Task<DeviceAgentState?> GetAsync(Guid id, CancellationToken token) =>
             Task.FromResult<DeviceAgentState?>(id == deviceId ? new(id, 1, true) : null);
-        public Task<bool> IsCurrentAsync(Guid id, long generation, DbConnection connection, DbTransaction transaction, CancellationToken token) =>
-            throw new NotSupportedException();
     }
     private sealed class NoAgentOwner : IAgentOwnerResolver
     {

@@ -1,3 +1,5 @@
+extern alias IdentityHost;
+
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -28,7 +30,7 @@ public sealed class ApiCredentialValidationTests
     public Task Validate_ReflectsCredentialRevocation() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using var factory = new WebApplicationFactory<IdentityHost::Program>().WithWebHostBuilder(builder =>
                 builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(
                     new Dictionary<string, string?> { ["ConnectionStrings:VigiloomIdentity"] = database.ConnectionString })));
             var contexts = factory.Services.GetRequiredService<IDbContextFactory<IdentityAccessDbContext>>();

@@ -1,7 +1,10 @@
-using Vigiloom.UpdateSecurity.AgentPackages;
+extern alias ResourcesHost;
+extern alias HostMonitoring;
+
+using ResourcesHost::Vigiloom.Resources.AgentPackages;
 using System.Net;
 using System.Text;
-using Vigiloom.Modules.AgentManagement.Application;
+using HostMonitoring::Vigiloom.HostMonitoring.Application;
 
 namespace Vigiloom.Web.Tests;
 

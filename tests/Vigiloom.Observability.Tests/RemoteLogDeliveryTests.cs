@@ -25,6 +25,72 @@ namespace Vigiloom.Observability.Tests;
 public sealed class RemoteLogDeliveryTests(TestContext context)
 {
     [TestMethod]
+    public Task ExportChecksSourceAndTimesAndPreservesOriginalLog() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            var options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
+                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
+            var now = DateTimeOffset.UtcNow;
+            var source = new ServiceSource("source", new byte[32], now);
+            var other = new ServiceSource("other", new byte[32], now);
+            var service = new MonitoredService(new ServiceCandidate(source.Id, "orders", "prod", "Orders", now), now.AddMinutes(-1));
+            await using (var db = new ServiceObservabilityDbContext(options))
+            {
+                await db.Database.MigrateAsync(token);
+                db.Sources.AddRange(source, other);
+                db.Services.Add(service);
+                await db.SaveChangesAsync(token);
+            }
+            var trace = Enumerable.Range(1, 16).Select(i => (byte)i).ToArray();
+            var span = Enumerable.Range(1, 8).Select(i => (byte)i).ToArray();
+            var log = new OtlpLogRecord { SeverityNumber = SeverityNumber.Error, SeverityText = "ERROR",
+                TraceId = ByteString.CopyFrom(trace), SpanId = ByteString.CopyFrom(span), Body = new AnyValue { StringValue = "accepted" } };
+            var resource = new ResourceLogs { Resource = new Resource(), SchemaUrl = "https://example.test/resource" };
+            resource.Resource.Attributes.Add(new KeyValue { Key = "service.name", Value = new AnyValue { StringValue = "orders" } });
+            resource.Resource.Attributes.Add(new KeyValue { Key = "deployment.environment.name", Value = new AnyValue { StringValue = "prod" } });
+            resource.Resource.Attributes.Add(new KeyValue { Key = "service.instance.id", Value = new AnyValue { StringValue = "node" } });
+            var scope = new ScopeLogs { SchemaUrl = "https://example.test/scope", LogRecords = { log } };
+            resource.ScopeLogs.Add(scope);
+            var request = new ExportLogsServiceRequest { ResourceLogs = { resource } };
+            var delivery = new RecordingDelivery { Status = LogReceiptStatus.Accepted };
+            var export = new LogExport(new PooledDbContextFactory<ServiceObservabilityDbContext>(options), new Fixtures.RecordingCandidateObserver(), delivery);
+            Assert.AreEqual(ExportStatus.Partial, (await export.WriteAsync(other.Id, request, token)).Status);
+            log.TimeUnixNano = (ulong)now.AddMinutes(-2).ToUnixTimeMilliseconds() * 1_000_000;
+            Assert.AreEqual(ExportStatus.Partial, (await export.WriteAsync(source.Id, request, token)).Status);
+            log.TimeUnixNano = 0;
+            log.ObservedTimeUnixNano = (ulong)now.AddMinutes(-2).ToUnixTimeMilliseconds() * 1_000_000;
+            Assert.AreEqual(ExportStatus.Partial, (await export.WriteAsync(source.Id, request, token)).Status);
+            log.ObservedTimeUnixNano = (ulong)now.AddHours(1).ToUnixTimeMilliseconds() * 1_000_000;
+            Assert.AreEqual(ExportStatus.Partial, (await export.WriteAsync(source.Id, request, token)).Status);
+            Assert.AreEqual(0, delivery.Count);
+            log.ObservedTimeUnixNano = (ulong)now.ToUnixTimeMilliseconds() * 1_000_000;
+            Assert.AreEqual(ExportStatus.Complete, (await export.WriteAsync(source.Id, request, token)).Status);
+            var sentResource = Assert.ContainsSingle(delivery.Batch!.Resources);
+            var sentScope = Assert.ContainsSingle(sentResource.Scopes);
+            var item = Assert.ContainsSingle(sentScope.Items);
+            Assert.AreEqual(service.Id, sentScope.ServiceId);
+            Assert.IsNotNull(sentScope.InstanceId);
+            Assert.IsTrue(item.UsedObservedTime);
+            Assert.IsFalse(item.UsedReceivedTime);
+            Assert.AreEqual(DateTimeOffset.FromUnixTimeMilliseconds(now.ToUnixTimeMilliseconds()), item.OccurredAt);
+            CollectionAssert.AreEqual(trace, item.TraceId);
+            CollectionAssert.AreEqual(span, item.SpanId);
+            Assert.AreEqual(resource.SchemaUrl, sentResource.ResourceSchemaUrl);
+            Assert.AreEqual(scope.SchemaUrl, sentScope.ScopeSchemaUrl);
+            var parsed = OtlpLogRecord.Parser.ParseFrom(item.RecordPayload);
+            Assert.AreEqual("accepted", parsed.Body.StringValue);
+            Assert.AreEqual(SeverityNumber.Error, parsed.SeverityNumber);
+            Assert.AreEqual("ERROR", parsed.SeverityText);
+            Assert.AreEqual(ExportStatus.Complete, (await export.WriteAsync(source.Id, request, token)).Status);
+            Assert.AreEqual(2, delivery.Count);
+            log.ObservedTimeUnixNano = 0;
+            Assert.AreEqual(ExportStatus.Complete, (await export.WriteAsync(source.Id, request, token)).Status);
+            item = Assert.ContainsSingle(Assert.ContainsSingle(Assert.ContainsSingle(delivery.Batch!.Resources).Scopes).Items);
+            Assert.IsTrue(item.UsedReceivedTime);
+            Assert.IsFalse(item.UsedObservedTime);
+        }, context.CancellationToken);
+
+    [TestMethod]
     public Task Export_ForwardsOnlyApprovedServicesAndReportsPartialSuccess() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
@@ -104,8 +170,10 @@ public sealed class RemoteLogDeliveryTests(TestContext context)
     {
         public LogReceiptStatus Status { get; set; } = LogReceiptStatus.Busy;
         public ApplicationLogBatch? Batch { get; private set; }
+        public int Count { get; private set; }
         public Task<LogReceipt> SendAsync(ApplicationLogBatch batch, CancellationToken token)
         {
+            Count++;
             Batch = batch;
             return Task.FromResult(new LogReceipt(Status));
         }

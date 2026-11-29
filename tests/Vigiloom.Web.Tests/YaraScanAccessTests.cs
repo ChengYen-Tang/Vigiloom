@@ -14,7 +14,7 @@ public sealed class YaraScanAccessTests
         using var http = new HttpClient(new BadRequestHandler()) { BaseAddress = new Uri("http://security/") };
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Services:Security:Url"] = "http://security" }).Build();
         using var services = new ServiceCollection().BuildServiceProvider();
-        var scans = new YaraScanAccess(services, new Clients(http), config);
+        var scans = new YaraScanAccess(services, new Clients(http));
         var device = Guid.CreateVersion7();
         var scan = Guid.CreateVersion7();
         await Assert.ThrowsAsync<ArgumentException>(() => scans.ListAsync(device, CancellationToken.None));

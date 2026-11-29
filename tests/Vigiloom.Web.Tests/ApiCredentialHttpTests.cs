@@ -1,3 +1,5 @@
+extern alias IdentityHost;
+
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -11,8 +13,8 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Vigiloom.Modules.IdentityAccess.Persistence;
-using Vigiloom.Modules.IdentityAccess.Domain;
+using IdentityHost::Vigiloom.Identity.Persistence;
+using IdentityHost::Vigiloom.Identity.Domain;
 using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Tests.Fixtures;
 
@@ -27,21 +29,23 @@ public sealed class ApiCredentialHttpTests
 
     [TestMethod]
     public Task CredentialLifecycle_IsAuthorizedAuditedAndImmediatelyRevoked() =>
-        ReusableWebDatabase.ExecuteAsync(async (database, token) =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            const string setupSecret = "test-only-bootstrap-secret-with-adequate-length";
+            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment("Development");
                 builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
-                    ["ConnectionStrings:Vigiloom"] = database.ConnectionString,
-                    ["Vigiloom:SetupToken"] = setupSecret,
+                    ["Services:Identity:Url"] = identity.Address,
+                    ["Services:Resources:Url"] = "http://127.0.0.1:1",
+                    ["Services:HostMonitoring:Url"] = "http://127.0.0.1:1",
+                    ["Services:Operations:Url"] = "http://127.0.0.1:1",
+                    ["Hangfire:Enabled"] = "false",
                     ["Vigiloom:Authentication:RequestsPerMinute"] = "100"
                 }));
             });
-            var contexts = factory.Services.GetRequiredService<IDbContextFactory<IdentityAccessDbContext>>();
-            await RoleInitializer.InitializeAsync(contexts, token);
+            var contexts = identity.Contexts;
             var settings = new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") };
             using var admin = factory.CreateClient(settings);
             using var client = factory.CreateClient(settings);
@@ -61,23 +65,14 @@ public sealed class ApiCredentialHttpTests
             }
             using (var denied = await client.GetAsync("/account/api-credentials", token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
             using (var anonymousApi = await client.GetAsync("/api/v1/access", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, anonymousApi.StatusCode);
-            using (var setup = await Post("/account/setup", "setup", ("Input.SetupToken", setupSecret), ("Input.UserName", "admin"),
-                ("Input.Password", "Strong-Password-123"), ("Input.ConfirmPassword", "Strong-Password-123"))) Assert.AreEqual(HttpStatusCode.Redirect, setup.StatusCode);
             using (var login = await Post("/account/login", "login", ("Input.UserName", "admin"), ("Input.Password", "Strong-Password-123"))) Assert.AreEqual(HttpStatusCode.Redirect, login.StatusCode);
-            await using (var scope = factory.Services.CreateAsyncScope())
-            {
-                var manager = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
-                var readerAccount = new Account { UserName = "reader" };
-                Assert.IsTrue((await manager.CreateAsync(readerAccount, "Reader-Password-123")).Succeeded);
-                Assert.IsTrue((await manager.AddToRoleAsync(readerAccount, BuiltInRoles.ReadOnly)).Succeeded);
-            }
             using (var reader = factory.CreateClient(settings))
             {
                 using var loginPage = await reader.GetAsync("/account/login", token);
                 var doc = await new HtmlParser().ParseDocumentAsync(await loginPage.Content.ReadAsStringAsync(token), token);
                 var form = doc.QuerySelectorAll("form").Single(e => e.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "login");
                 var fields = form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(e => e.GetAttribute("name")!, e => e.GetAttribute("value") ?? "");
-                fields["Input.UserName"] = "reader"; fields["Input.Password"] = "Reader-Password-123";
+                fields["Input.UserName"] = "reader"; fields["Input.Password"] = "Strong-Password-123";
                 using var loggedIn = await reader.PostAsync("/account/login", new FormUrlEncodedContent(fields), token);
                 Assert.AreEqual(HttpStatusCode.Redirect, loggedIn.StatusCode);
                 using var denied = await reader.GetAsync("/account/api-credentials", token);

@@ -44,6 +44,7 @@ public sealed class IdentityRetentionIntegrationTests(TestContext context)
                 db.AccountAuditEvents.AddRange(new AccountAuditEvent(null, account, "Updated", now.AddDays(-40)),
                     new AccountAuditEvent(null, account, "Updated", now.AddDays(-5)),
                     new AccountAuditEvent(null, account, "InitialAdministratorCreated", now.AddDays(-40)));
+                db.ApiCredentialAuditEvents.Add(new ApiCredentialAuditEvent(account, Guid.CreateVersion7(), "ApiCredentialIssued", now.AddDays(-40)));
                 await db.SaveChangesAsync(token);
             }
             using var identity = new WebApplicationFactory<IdentityHost::Program>().WithWebHostBuilder(web =>
@@ -69,7 +70,7 @@ public sealed class IdentityRetentionIntegrationTests(TestContext context)
             using var previewResponse = await client.PostAsJsonAsync("/internal/v1/history/retention/preview", new RetentionPreviewChange(actor, new(30, settings!.Version)), token);
             previewResponse.EnsureSuccessStatusCode();
             var preview = await previewResponse.Content.ReadFromJsonAsync<AuditRetentionPreview>(cancellationToken: token);
-            Assert.AreEqual(1L, preview!.AffectedRecords);
+            Assert.AreEqual(2L, preview!.AffectedRecords);
             using var updated = await client.PutAsJsonAsync("/internal/v1/history/retention", new RetentionChange(actor, new(30, settings.Version, preview.ConfirmationToken)), token);
             updated.EnsureSuccessStatusCode();
             await using (var scope = operations.Services.CreateAsyncScope())
@@ -79,5 +80,6 @@ public sealed class IdentityRetentionIntegrationTests(TestContext context)
             Assert.HasCount(2, remaining);
             Assert.IsTrue(remaining.Any(item => item.Action == "InitialAdministratorCreated"));
             Assert.IsTrue(remaining.Any(item => item.Action == "Updated"));
+            Assert.AreEqual(0, await check.ApiCredentialAuditEvents.CountAsync(token));
         }, outerToken), context.CancellationToken);
 }

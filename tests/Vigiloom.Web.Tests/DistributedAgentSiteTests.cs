@@ -1,23 +1,29 @@
+extern alias ResourcesHost;
+extern alias HostMonitoring;
+extern alias OperationsHost;
+
 using System.Net;
+using System.Net.Security;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Vigiloom.Agent.Core.Configuration;
 using Vigiloom.Agent.Core.Identity;
 using Vigiloom.Agent.Core.Transport;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Infrastructure.Authentication;
-using Vigiloom.Modules.AgentManagement.Application;
-using Vigiloom.Modules.AlertingOperations.Persistence;
-using Vigiloom.Modules.Resources.Application.AgentIdentity;
-using Vigiloom.Modules.Resources.Domain;
-using Vigiloom.Modules.Resources.Persistence;
-using Vigiloom.Modules.AgentManagement.Persistence;
+using HostMonitoring::Vigiloom.HostMonitoring.Application;
+using OperationsHost::Vigiloom.Operations.Persistence;
+using ResourcesHost::Vigiloom.Resources.Application.AgentIdentity;
+using ResourcesHost::Vigiloom.Resources.Domain;
+using ResourcesHost::Vigiloom.Resources.Persistence;
+using HostMonitoring::Vigiloom.HostMonitoring.Persistence;
 using Vigiloom.Testing.SqlServer;
-using Vigiloom.UpdateSecurity.AgentPackages;
+using ResourcesHost::Vigiloom.Resources.AgentPackages;
 using Vigiloom.Web.Tests.Fixtures;
 
 namespace Vigiloom.Web.Tests;
@@ -34,15 +40,19 @@ public sealed class DistributedAgentSiteTests(TestContext context)
         await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (operationsDatabase, token) =>
         {
             using var key = RSA.Create(2048);
-            var request = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            var request = new CertificateRequest("CN=127.0.0.1", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
             var names = new SubjectAlternativeNameBuilder();
             names.AddIpAddress(IPAddress.Loopback);
             request.CertificateExtensions.Add(names.Build());
+            request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+            request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyCertSign, true));
             using var generated = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddHours(1));
             using var certificate = X509CertificateLoader.LoadPkcs12(generated.Export(X509ContentType.Pfx), null, X509KeyStorageFlags.UserKeySet);
             using var releases = new HttpClient();
+            var gate = new AgentTransportGate();
+            gate.Allow();
             using var site = await DistributedAgentSite.StartAsync(resourcesDatabase.ConnectionString, hostDatabase.ConnectionString,
-                operationsDatabase.ConnectionString, certificate, new AgentTransportGate(),
+                operationsDatabase.ConnectionString, certificate, gate,
                 new PackageLibraryTransport(Path.Combine(AppContext.BaseDirectory, "unused-test-cache")), new GitHubAgentReleases(releases), token);
             var device = new Device("test", "127.0.0.1", true, DateTimeOffset.UtcNow);
             await using (var db = await site.Resources.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
@@ -53,8 +63,25 @@ public sealed class DistributedAgentSiteTests(TestContext context)
             await using var scope = site.Resources.Services.CreateAsyncScope();
             var issued = await scope.ServiceProvider.GetRequiredService<AgentRegistration>().IssueAsync(device.Id, Guid.CreateVersion7(), token);
             Assert.AreEqual(AgentRegistrationStatus.Success, issued.Status);
-            using var client = new HttpClient(new HttpClientHandler { UseProxy = false, ServerCertificateCustomValidationCallback = (_, _, _, _) => true })
+            bool sawNameMismatch = false;
+            bool AcceptServer(HttpRequestMessage _, X509Certificate2? peer, X509Chain? chain, SslPolicyErrors errors)
+            {
+                if ((errors & SslPolicyErrors.RemoteCertificateNameMismatch) != 0) sawNameMismatch = true;
+                if (peer is null || (errors & (SslPolicyErrors.RemoteCertificateNameMismatch | SslPolicyErrors.RemoteCertificateNotAvailable)) != 0) return false;
+                using var custom = new X509Chain();
+                custom.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+                custom.ChainPolicy.CustomTrustStore.Add(certificate);
+                custom.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+                custom.ChainPolicy.ApplicationPolicy.Add(new Oid("1.3.6.1.5.5.7.3.1"));
+                return custom.Build(peer);
+            }
+            using (var untrusted = new HttpClient(new HttpClientHandler { UseProxy = false }))
+                await Assert.ThrowsAsync<HttpRequestException>(() => untrusted.GetAsync(new Uri(site.GatewayAddress, "/health/live"), token));
+            using var client = new HttpClient(new HttpClientHandler { UseProxy = false, ServerCertificateCustomValidationCallback = AcceptServer })
             { BaseAddress = site.GatewayAddress };
+            var wrongName = new UriBuilder(site.GatewayAddress) { Host = "localhost" }.Uri;
+            await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync(new Uri(wrongName, "/health/live"), token));
+            Assert.IsTrue(sawNameMismatch);
             var statePath = Path.Combine(AppContext.BaseDirectory, $"agent-session-{Guid.CreateVersion7():N}");
             try
             {
@@ -66,7 +93,7 @@ public sealed class DistributedAgentSiteTests(TestContext context)
                     Assert.IsNotNull(identity);
                     client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", $"vla_{agentId:D}.{identity.MachineSecret}");
                 }
-                using (var transport = new DropFirstSessionResponse(new HttpClientHandler { UseProxy = false, ServerCertificateCustomValidationCallback = (_, _, _, _) => true }))
+                using (var transport = new DropFirstSessionResponse(new HttpClientHandler { UseProxy = false, ServerCertificateCustomValidationCallback = AcceptServer }))
                 using (var heartbeatHttp = new HttpClient(transport))
                 {
                     var heartbeat = new AgentHeartbeatClient(heartbeatHttp);
@@ -88,6 +115,51 @@ public sealed class DistributedAgentSiteTests(TestContext context)
                     Assert.AreEqual(loss.LedgerId, status.MetricLossLedgerId);
                     Assert.AreEqual(7L, status.MetricLossRecords);
                     await ledger.CompleteAsync(token);
+                }
+                ulong total;
+                if (OperatingSystem.IsWindows()) total = Vigiloom.Agent.Platforms.Windows.Metrics.MemoryReader.Read().TotalBytes;
+                else if (OperatingSystem.IsLinux()) total = (await Vigiloom.Agent.Platforms.Linux.Metrics.MemoryReader.ReadAsync(token))!.Value.TotalBytes;
+                else throw new PlatformNotSupportedException();
+                Assert.IsGreaterThan(0UL, total);
+                var metricTime = DateTimeOffset.UtcNow;
+                var metric = new AgentMetricPoint(Guid.CreateVersion7(), metricTime, AgentMetricKind.MemoryTotalBytes, "test.host.memory", null, total);
+                var metricBatch = new AgentMetricBatch(2, Guid.CreateVersion7(), metricTime, [metric]);
+                var queue = new DurableBatchQueue(vault, agentId);
+                Assert.AreEqual(EnqueueResult.Queued, await queue.EnqueueAsync(metricBatch.BatchId, metricTime, 1, AgentMetricBatchCodec.Serialize(metricBatch), token));
+                Assert.AreEqual(BatchSendResult.Delivered, (await new AgentBatchClient(client, TimeProvider.System).SendNextAsync(vault, site.GatewayAddress, token)).Status);
+                Assert.IsNull(await queue.PeekAsync(token));
+                using (var metricClient = site.Host.CreateClient())
+                {
+                    var from = Uri.EscapeDataString(metricTime.AddMinutes(-1).ToString("O"));
+                    var until = Uri.EscapeDataString(metricTime.AddMinutes(1).ToString("O"));
+                    var history = await metricClient.GetFromJsonAsync<HostMetricPage>($"/internal/v1/devices/{device.Id:D}/host-metrics?from={from}&until={until}", token);
+                    Assert.IsNotNull(history);
+                    Assert.AreEqual((double)total, history.Items.Single(x => x.Kind == AgentMetricKind.MemoryTotalBytes).Value);
+                }
+                await using (var db = await site.Host.Services.GetRequiredService<IDbContextFactory<HostMonitoringDbContext>>().CreateDbContextAsync(token))
+                    await db.Database.ExecuteSqlRawAsync("DECLARE @now datetimeoffset = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'); UPDATE [agent].[ReplayPolicies] SET [Phase] = 2, [FreshInstallation] = 1, [ActivatedAt] = DATEADD(hour, -1, @now), [EnforcedAt] = DATEADD(hour, -1, @now) WHERE [Scope] = 1", token);
+                var expiredAt = DateTimeOffset.UtcNow.AddDays(-2);
+                var expired = new AgentBatch(1, Guid.CreateVersion7(), expiredAt,
+                    [new AgentRuntimeMessage(Guid.CreateVersion7(), AgentBatchCodec.RuntimeKind, DateTimeOffset.UtcNow, "test", "X64", ".NET 10")]);
+                var expiredPayload = AgentBatchCodec.Serialize(expired);
+                Assert.AreEqual(EnqueueResult.Queued, await queue.EnqueueAsync(expired.BatchId, expiredAt, 1, expiredPayload, token));
+                using (var capture = new CaptureBatchStatus(new HttpClientHandler { UseProxy = false, ServerCertificateCustomValidationCallback = AcceptServer }))
+                using (var replayClient = new HttpClient(capture))
+                {
+                    Assert.AreEqual(BatchSendResult.Rejected, (await new AgentBatchClient(replayClient, TimeProvider.System).SendNextAsync(vault, site.GatewayAddress, token)).Status);
+                    Assert.AreEqual(HttpStatusCode.Gone, capture.Status);
+                }
+                Assert.AreEqual(1L, (await queue.GetStatusAsync(token)).QuarantinedBatches);
+                await using (var sqlite = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = Path.Combine(statePath, "transport.db"), Pooling = false }.ToString()))
+                {
+                    await sqlite.OpenAsync(token);
+                    await using var command = sqlite.CreateCommand();
+                    command.CommandText = "SELECT payload, rejection FROM batches WHERE batch_id = $id";
+                    command.Parameters.AddWithValue("$id", expired.BatchId.ToString("D"));
+                    await using var row = await command.ExecuteReaderAsync(token);
+                    Assert.IsTrue(await row.ReadAsync(token));
+                    CollectionAssert.AreEqual(expiredPayload, (byte[])row[0]);
+                    Assert.AreEqual((int)QueueRejection.Expired, row.GetInt32(1));
                 }
                 using var settings = await client.GetAsync("/api/v1/agent/settings", token);
                 Assert.AreEqual(HttpStatusCode.OK, settings.StatusCode);
@@ -133,6 +205,17 @@ public sealed class DistributedAgentSiteTests(TestContext context)
                 response.Dispose();
                 throw new HttpRequestException("Simulated connection loss after the queue session committed.");
             }
+            return response;
+        }
+    }
+
+    private sealed class CaptureBatchStatus(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        public HttpStatusCode? Status { get; private set; }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var response = await base.SendAsync(request, token);
+            if (request.RequestUri?.AbsolutePath == "/api/v1/agent/batches") Status = response.StatusCode;
             return response;
         }
     }

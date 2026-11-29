@@ -1,3 +1,5 @@
+extern alias IdentityHost;
+
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -5,8 +7,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
-using Vigiloom.Modules.IdentityAccess.Domain;
-using Vigiloom.Modules.IdentityAccess.Persistence;
+using IdentityHost::Vigiloom.Identity.Domain;
+using IdentityHost::Vigiloom.Identity.Persistence;
 using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Authentication;
 using Vigiloom.Web.Tests.Fixtures;
@@ -27,13 +29,11 @@ public sealed class WorkspaceBrowserTests
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             const string setupSecret = "test-only-bootstrap-secret-with-adequate-length";
-            using var factory = new BrowserFactory(database.ConnectionString, setupSecret);
+            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token, seedAccounts: false);
+            using var factory = new BrowserFactory(database.ConnectionString, setupSecret, identityAddress: identity.Address);
             factory.UseKestrel(0);
             factory.StartServer();
-            var contexts = factory.Services.GetRequiredService<IDbContextFactory<IdentityAccessDbContext>>();
-            await using (var db = await contexts.CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
-            await RoleInitializer.InitializeAsync(contexts, token);
-            await using (var scope = factory.Services.CreateAsyncScope())
+            await using (var scope = identity.Services.CreateAsyncScope())
             {
                 Assert.AreEqual(InitialAdministratorStatus.Created, (await scope.ServiceProvider.GetRequiredService<InitialAdministrator>()
                     .CreateAsync(setupSecret, "admin", "Strong-Password-123", token)).Status);
@@ -77,7 +77,7 @@ public sealed class WorkspaceBrowserTests
             await page.Locator("#components-reconnect-modal[open]").WaitForAsync(new() { State = WaitForSelectorState.Hidden, Timeout = 60000 });
             await page.GetByRole(AriaRole.Button, new() { Name = "重新確認登入狀態" }).ClickAsync();
             await page.Locator("#workspace-user").WaitForAsync();
-            await using (var scope = factory.Services.CreateAsyncScope())
+            await using (var scope = identity.Services.CreateAsyncScope())
             {
                 var users = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
                 var reader = await users.FindByNameAsync("browser-reader");
@@ -126,7 +126,7 @@ public sealed class WorkspaceBrowserTests
             await context.SetOfflineAsync(false);
             await page.GetByRole(AriaRole.Button, new() { Name = "重新嘗試" }).ClickAsync();
             await page.Locator("#workspace-user").WaitForAsync();
-            await using (var scope = factory.Services.CreateAsyncScope())
+            await using (var scope = identity.Services.CreateAsyncScope())
             {
                 var users = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
                 var reader = await users.FindByNameAsync("browser-reader");
@@ -142,13 +142,11 @@ public sealed class WorkspaceBrowserTests
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             const string setupSecret = "test-only-bootstrap-secret-with-adequate-length";
-            using var factory = new BrowserFactory(database.ConnectionString, setupSecret, TimeSpan.FromSeconds(15));
+            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token, seedAccounts: false);
+            using var factory = new BrowserFactory(database.ConnectionString, setupSecret, TimeSpan.FromSeconds(15), identity.Address);
             factory.UseKestrel(0);
             factory.StartServer();
-            var contexts = factory.Services.GetRequiredService<IDbContextFactory<IdentityAccessDbContext>>();
-            await using (var db = await contexts.CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
-            await RoleInitializer.InitializeAsync(contexts, token);
-            await using (var scope = factory.Services.CreateAsyncScope())
+            await using (var scope = identity.Services.CreateAsyncScope())
                 Assert.AreEqual(InitialAdministratorStatus.Created, (await scope.ServiceProvider.GetRequiredService<InitialAdministrator>()
                     .CreateAsync(setupSecret, "admin", "Strong-Password-123", token)).Status);
             var baseAddress = factory.ClientOptions.BaseAddress.ToString().TrimEnd('/');
@@ -223,7 +221,7 @@ public sealed class WorkspaceBrowserTests
         Assert.AreEqual(System.Text.Json.JsonValueKind.Null, data[1][1].ValueKind);
     }
 
-    private sealed class BrowserFactory(string connectionString, string setupSecret, TimeSpan? cookieLifetime = null) : WebApplicationFactory<Program>
+    private sealed class BrowserFactory(string connectionString, string setupSecret, TimeSpan? cookieLifetime = null, string? identityAddress = null) : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -231,6 +229,13 @@ public sealed class WorkspaceBrowserTests
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ConnectionStrings:Vigiloom"] = connectionString,
+                ["Services:Identity:Url"] = identityAddress ?? "http://127.0.0.1:1",
+                ["Services:Resources:Url"] = "http://127.0.0.1:1",
+                ["Services:Network:Url"] = "http://127.0.0.1:1",
+                ["Services:Operations:Url"] = "http://127.0.0.1:1",
+                ["Services:HostMonitoring:Url"] = "http://127.0.0.1:1",
+                ["Services:Observability:Url"] = "http://127.0.0.1:1",
+                ["Services:Security:Url"] = "http://127.0.0.1:1",
                 ["Vigiloom:SetupToken"] = setupSecret,
                 ["Vigiloom:Authentication:RequestsPerMinute"] = "100",
                 ["Logging:LogLevel:Microsoft.EntityFrameworkCore.Database.Command"] = "Warning"

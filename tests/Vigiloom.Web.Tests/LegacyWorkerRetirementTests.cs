@@ -1,7 +1,10 @@
+extern alias NetworkHost;
+
 using Hangfire;
 using Hangfire.Common;
 using Hangfire.States;
 using Hangfire.Storage;
+using Hangfire.SqlServer;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,7 +15,8 @@ using System.Net.Sockets;
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Scheduling;
-using Vigiloom.Modules.NetworkMonitoring.Application.PingHistory;
+using Vigiloom.Infrastructure.Scheduling.Jobs;
+using NetworkHost::Vigiloom.Network.Application.PingHistory;
 using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Scheduling;
 
@@ -35,7 +39,7 @@ public sealed class LegacyWorkerRetirementTests(TestContext context)
             var services = new ServiceCollection();
             services.AddSingleton<IConfiguration>(config);
             services.AddLogging();
-            services.AddVigiloomScheduling(config);
+            services.AddHangfire((_, options) => options.UseSqlServerStorage(database.ConnectionString, SchedulingRegistration.StorageOptions(prepareSchema: false)));
             using var provider = services.BuildServiceProvider();
             var jobs = provider.GetRequiredService<IBackgroundJobClient>();
             var scheduled = jobs.Create(Job.FromExpression(() => Probe(CancellationToken.None)), new ScheduledState(TimeSpan.FromHours(1)));
@@ -57,7 +61,7 @@ public sealed class LegacyWorkerRetirementTests(TestContext context)
             var retirement = new LegacyWorkerRetirement(config, storage, jobs);
             Assert.IsFalse(await retirement.RunAsync(token));
             provider.GetRequiredService<IRecurringJobManager>().AddOrUpdate("vigiloom-ping-retention",
-                Job.FromExpression<NetworkPingRetentionJob>(job => job.RunAsync(CancellationToken.None), "network"),
+                Job.FromExpression<INetworkPingRetentionJob>(job => job.RunAsync(CancellationToken.None), "network"),
                 Cron.Hourly(), new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
             Assert.IsFalse(await retirement.RunAsync(token));
             config["Services:Network:Url"] = "http://network";
@@ -97,7 +101,7 @@ public sealed class LegacyWorkerRetirementTests(TestContext context)
             var services = new ServiceCollection();
             services.AddSingleton<IConfiguration>(config);
             services.AddLogging();
-            services.AddVigiloomScheduling(config);
+            services.AddHangfire((_, options) => options.UseSqlServerStorage(database.ConnectionString, SchedulingRegistration.StorageOptions(prepareSchema: false)));
             using var provider = services.BuildServiceProvider();
             var jobs = provider.GetRequiredService<IBackgroundJobClient>();
             var legacy = jobs.Create(Job.FromExpression(() => Probe(CancellationToken.None)), new ScheduledState(TimeSpan.FromHours(1)));
@@ -113,7 +117,7 @@ public sealed class LegacyWorkerRetirementTests(TestContext context)
                 Assert.AreEqual(1, await command.ExecuteNonQueryAsync(token));
             }
             provider.GetRequiredService<IRecurringJobManager>().AddOrUpdate("vigiloom-ping-retention",
-                Job.FromExpression<NetworkPingRetentionJob>(job => job.RunAsync(CancellationToken.None), "network"),
+                Job.FromExpression<INetworkPingRetentionJob>(job => job.RunAsync(CancellationToken.None), "network"),
                 Cron.Minutely(), new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
             var root = new DirectoryInfo(AppContext.BaseDirectory);
             while (root is not null && !File.Exists(Path.Combine(root.FullName, "Vigiloom.slnx"))) root = root.Parent;

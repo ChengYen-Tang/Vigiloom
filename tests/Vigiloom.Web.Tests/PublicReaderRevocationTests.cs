@@ -36,6 +36,39 @@ public sealed class PublicReaderRevocationTests
         else { Assert.IsNotNull(result); Assert.AreEqual("Public device", result.Name); }
     }
 
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task GroupMembersAreHiddenWhenPolicyChangesDuringStatusRead(bool revokeGroup)
+    {
+        var id = Guid.CreateVersion7(); var group = Guid.CreateVersion7();
+        var original = new PublishedDevicePolicy(id, "Public device", "private.example", true, true, false, null, 0, null, "v1", null);
+        var stricter = original with { ShowLatency = false, Version = "v2" };
+        var groupPolicy = new PublishedGroupPolicy(group, "Public group", "v1");
+        var pageCalls = 0; var groupCalls = 0;
+        using var resources = Client(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path == $"/internal/v1/publications/groups/{group:D}")
+            {
+                groupCalls++;
+                return revokeGroup && groupCalls == 2 ? new(HttpStatusCode.NotFound) :
+                    new(HttpStatusCode.OK) { Content = JsonContent.Create(groupPolicy) };
+            }
+            Assert.AreEqual("/internal/v1/publications/devices", path);
+            pageCalls++;
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(new PublicPage<PublishedDevicePolicy>([pageCalls == 1 || revokeGroup ? original : stricter], 1, false)) };
+        });
+        using var network = Client(_ => new(HttpStatusCode.OK)
+            { Content = JsonContent.Create(new[] { new PublicDevice(id, "Public device", "Operational", 12, null) }) });
+        using var observability = Client(_ => throw new AssertFailedException("Unexpected observability request."));
+        var reader = new PublicReader(new RemotePublicReader(resources, new RemoteNetworkPublicClient(network), new PublicObservationClient(observability)));
+        var result = await reader.DevicesAsync(null, 1, group, TestContext.CancellationToken);
+        Assert.AreEqual(2, pageCalls);
+        Assert.AreEqual(2, groupCalls);
+        Assert.IsEmpty(result.Items);
+    }
+
     public TestContext TestContext { get; set; } = null!;
     private static HttpClient Client(Func<HttpRequestMessage, HttpResponseMessage> send) =>
         new(new Handler(send)) { BaseAddress = new Uri("https://example.invalid/") };

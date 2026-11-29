@@ -23,8 +23,17 @@ public sealed class ResourceOpenApiTests(TestContext context)
         using var document = await client.GetFromJsonAsync<JsonDocument>("/openapi/v1.json", context.CancellationToken);
         var paths = document!.RootElement.GetProperty("paths");
         Assert.IsFalse(paths.EnumerateObject().Any(path => path.Name.StartsWith("/internal/", StringComparison.Ordinal)));
+        var read = paths.GetProperty("/api/v1/devices").GetProperty("get");
+        Assert.Contains("monitoring.read", read.GetProperty("description").GetString()!);
+        Assert.IsTrue(read.GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
+        Assert.IsTrue(read.GetProperty("security")[1].TryGetProperty("ApiBearer", out _));
+        Assert.IsFalse(read.GetProperty("security")[0].TryGetProperty("Antiforgery", out _));
+        var addressMatches = paths.GetProperty("/api/v1/devices/address-matches").GetProperty("get");
+        Assert.Contains("monitoring.write", addressMatches.GetProperty("description").GetString()!);
+        Assert.IsFalse(addressMatches.GetProperty("security")[0].TryGetProperty("Antiforgery", out _));
         var createOperation = paths.GetProperty("/api/v1/devices").GetProperty("post");
         Assert.Contains("monitoring.write", createOperation.GetProperty("description").GetString()!);
+        Assert.IsTrue(createOperation.GetProperty("responses").TryGetProperty("429", out _));
         Assert.IsTrue(createOperation.GetProperty("responses").GetProperty("201").GetProperty("content").GetProperty("application/json").TryGetProperty("schema", out _));
         var create = createOperation.GetProperty("security");
         Assert.AreEqual(2, create.GetArrayLength());

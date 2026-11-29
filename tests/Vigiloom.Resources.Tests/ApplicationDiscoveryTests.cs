@@ -16,6 +16,30 @@ public sealed class ApplicationDiscoveryTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
+    public Task NamespacesRemainDistinctWhenServiceIsApproved() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            var options = new DbContextOptionsBuilder<ResourcesDbContext>().UseSqlServer(database.ConnectionString,
+                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "resources")).Options;
+            await using (var db = new ResourcesDbContext(options)) await db.Database.MigrateAsync(token);
+            var factory = new PooledDbContextFactory<ResourcesDbContext>(options);
+            var discovery = new ApplicationDiscovery(factory, new ActiveSources());
+            var observation = new ApplicationObservation(Guid.CreateVersion7(), "api", "prod", "API", "A");
+            Assert.AreEqual(ApplicationObservationStatus.Recorded, await discovery.ObserveAsync(observation, token));
+            Assert.AreEqual(ApplicationObservationStatus.Recorded, await discovery.ObserveAsync(observation with { ServiceNamespace = "B" }, token));
+            await using (var db = new ResourcesDbContext(options))
+            {
+                var candidate = await db.ApplicationCandidates.SingleAsync(x => x.ServiceNamespace == "A", token);
+                db.ApplicationServices.Add(new ApplicationService(candidate, DateTimeOffset.UtcNow));
+                db.ApplicationCandidates.Remove(candidate);
+                await db.SaveChangesAsync(token);
+            }
+            Assert.AreEqual(ApplicationObservationStatus.AlreadyApproved, await discovery.ObserveAsync(observation, token));
+            Assert.AreEqual(ApplicationObservationStatus.Recorded, await discovery.ObserveAsync(observation with { ServiceNamespace = "B" }, token));
+            Assert.AreEqual("B", Assert.ContainsSingle(await discovery.ListAsync(1, token)).ServiceNamespace);
+        }, TestContext.CancellationToken);
+
+    [TestMethod]
     public Task CandidateRemainsVisibleWhileReportingAndDisappearsAfterThreeMinutes() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {

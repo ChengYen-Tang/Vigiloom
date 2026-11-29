@@ -16,8 +16,8 @@ namespace Vigiloom.Security.Application.Vulnerabilities;
 internal enum LinuxWriteResult { Written, AlreadyWritten, Conflict, Changed }
 
 /// <summary>Writes one complete assessment atomically after revalidating all source and inventory fences.</summary>
-internal sealed class LinuxAssessmentWriter(IDbContextFactory<SecurityAnalysisDbContext> contexts, IAgentOwnerFence owners, TimeProvider clock,
-    INotificationWriter? notifications = null, IDevicePingSource? devices = null, IDetectionTimelineWriter? timeline = null)
+internal sealed class LinuxAssessmentWriter(IDbContextFactory<SecurityAnalysisDbContext> contexts, IAgentOwnerVerifier owners, TimeProvider clock,
+    INotificationWriter? notifications = null, IDeviceContextSource? devices = null, IDetectionTimelineWriter? timeline = null)
 {
     internal const string MatcherVersion = "ubuntu-osv-v4";
     internal const string DebianMatcherVersion = "debian-tracker-v1";
@@ -132,7 +132,7 @@ internal sealed class LinuxAssessmentWriter(IDbContextFactory<SecurityAnalysisDb
         if (!await LinuxAssessmentFence.LockCurrentAsync(db, owners, owner, assessment, clock, maximumAge, token)) return LinuxWriteResult.Changed;
         if (notifications is not null && alertSummary is { HasChanges: true })
         {
-            var context = devices is null ? null : await devices.GetContextAsync(owner.DeviceId, db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
+            var context = devices is null ? null : await devices.GetContextAsync(owner.DeviceId, token);
             await notifications.WriteAsync(alertSummary.Create(runId, owner.DeviceId, revisionId, now, context), db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
         }
         await transaction.CommitAsync(token);

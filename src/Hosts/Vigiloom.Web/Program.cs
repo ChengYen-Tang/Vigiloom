@@ -31,9 +31,6 @@ using Vigiloom.Web.Groups;
 using Vigiloom.Contracts.Resources;
 using Hangfire;
 using Hangfire.Dashboard;
-using Vigiloom.Infrastructure.LogAdmission;
-using Vigiloom.Infrastructure.LogAdmission.Persistence;
-using Vigiloom.Web.LogQuota;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddVigiloomSelfTelemetry("Vigiloom.Web");

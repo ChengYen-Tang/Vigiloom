@@ -12,7 +12,7 @@ namespace Vigiloom.Security.Application.Vulnerabilities;
 
 /// <summary>Reassesses Linux devices when their inventory or selected vendor revision changes.</summary>
 public sealed class LinuxReassessment(IDbContextFactory<SecurityAnalysisDbContext> contexts, IAgentOwnerResolver resolver,
-    IAgentOwnerFence owners, TimeProvider clock, ILogger<LinuxReassessment> logger, INotificationWriter? notifications = null, IDevicePingSource? devices = null, IDetectionTimelineWriter? timeline = null)
+    IAgentOwnerVerifier owners, TimeProvider clock, ILogger<LinuxReassessment> logger, INotificationWriter? notifications = null, IDeviceContextSource? devices = null, IDetectionTimelineWriter? timeline = null)
 {
     private const int PageSize = 100;
     private static readonly TimeSpan InventoryMaximumAge = TimeSpan.FromDays(14);

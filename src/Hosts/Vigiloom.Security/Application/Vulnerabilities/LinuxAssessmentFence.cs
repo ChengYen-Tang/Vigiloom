@@ -11,7 +11,7 @@ namespace Vigiloom.Security.Application.Vulnerabilities;
 /// <summary>Revalidates assessment evidence in the caller's transaction, retaining locks until commit.</summary>
 internal static class LinuxAssessmentFence
 {
-    internal static async Task<bool> LockCurrentAsync(SecurityAnalysisDbContext db, IAgentOwnerFence owners, InventoryOwner owner,
+    internal static async Task<bool> LockCurrentAsync(SecurityAnalysisDbContext db, IAgentOwnerVerifier owners, InventoryOwner owner,
         LinuxPackageAssessment assessment, TimeProvider clock, TimeSpan maximumAge, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(db);
@@ -41,7 +41,7 @@ internal static class LinuxAssessmentFence
                 await UbuntuRevisionEligibility.IsPublishableAsync(db, sourceId, revisionId, now, token))) return false;
         var connection = db.Database.GetDbConnection();
         var sqlTransaction = transaction.GetDbTransaction();
-        if (!await owners.LockCurrentAsync(connection, sqlTransaction, owner, token) ||
+        if (!await owners.IsCurrentAsync(owner, token) ||
             !await InventoryAgentLock.TryAcquireAsync(connection, sqlTransaction, owner.AgentId, 5000, token)) return false;
         now = clock.GetUtcNow();
         if (checkedAt > now || checkedAt < now.AddSeconds(-source.StaleAfterSeconds)) return false;

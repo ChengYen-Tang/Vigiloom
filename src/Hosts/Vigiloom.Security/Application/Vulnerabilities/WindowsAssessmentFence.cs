@@ -10,7 +10,7 @@ namespace Vigiloom.Security.Application.Vulnerabilities;
 /// <summary>Revalidates all Windows assessment inputs while the caller holds the publication transaction.</summary>
 internal static class WindowsAssessmentFence
 {
-    internal static async Task<bool> LockCurrentAsync(SecurityAnalysisDbContext db, IDbContextFactory<SecurityAnalysisDbContext> contexts, IAgentOwnerFence owners, InventoryOwner owner,
+    internal static async Task<bool> LockCurrentAsync(SecurityAnalysisDbContext db, IDbContextFactory<SecurityAnalysisDbContext> contexts, IAgentOwnerVerifier owners, InventoryOwner owner,
         WindowsProductAssessment assessment, TimeProvider clock, TimeSpan maximumAge, CancellationToken token)
     {
         var transaction = db.Database.CurrentTransaction ?? throw new InvalidOperationException("Assessment publication requires a transaction.");
@@ -23,7 +23,7 @@ internal static class WindowsAssessmentFence
             !await MsrcRevisionEligibility.HasProductIndexAsync(db, revisionId, token)) return false;
         var connection = db.Database.GetDbConnection();
         var sqlTransaction = transaction.GetDbTransaction();
-        if (!await owners.LockCurrentAsync(connection, sqlTransaction, owner, token) ||
+        if (!await owners.IsCurrentAsync(owner, token) ||
             !await InventoryAgentLock.TryAcquireAsync(connection, sqlTransaction, owner.AgentId, 5000, token)) return false;
         var now = clock.GetUtcNow();
         if ((assessment.CatalogComplete is null) != (assessment.CatalogCheckedAt is null) ||

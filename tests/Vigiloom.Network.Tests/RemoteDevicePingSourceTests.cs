@@ -26,16 +26,17 @@ public sealed class RemoteDevicePingSourceTests
                 CollectionAssert.AreEqual(version, target.Version);
                 return new HttpResponseMessage(target.Target == "example.org" ? HttpStatusCode.OK : HttpStatusCode.NotFound);
             }
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new PingDeviceContext("Example", [])) };
+            Assert.AreEqual($"/internal/v1/devices/{id:D}/monitoring-context", request.RequestUri!.AbsolutePath);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new DeviceMonitoringContext("Example", [])) };
         });
         using var client = new HttpClient(handler) { BaseAddress = new Uri("http://resources/") };
         var source = new RemoteDevicePingSource(client);
         var found = new List<PingDeviceSnapshot>();
         await foreach (var item in source.ReadEnabledAsync(TestContext.CancellationToken)) found.Add(item);
         Assert.AreEqual(id, Assert.ContainsSingle(found).Id);
-        Assert.IsTrue(await source.IsCurrentAsync(id, version, "example.org", null!, null!, TestContext.CancellationToken));
-        Assert.IsFalse(await source.IsCurrentAsync(id, version, "old.example.org", null!, null!, TestContext.CancellationToken));
-        Assert.AreEqual("Example", (await source.GetContextAsync(id, null!, null!, TestContext.CancellationToken)).Name);
+        Assert.IsTrue(await source.IsCurrentAsync(id, version, "example.org", TestContext.CancellationToken));
+        Assert.IsFalse(await source.IsCurrentAsync(id, version, "old.example.org", TestContext.CancellationToken));
+        Assert.AreEqual("Example", (await source.GetContextAsync(id, TestContext.CancellationToken)).Name);
     }
 
     private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> send) : HttpMessageHandler

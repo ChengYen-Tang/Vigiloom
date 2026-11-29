@@ -42,7 +42,14 @@ public sealed class LocalizationTests(TestContext context)
             builder.UseEnvironment("Development");
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:Vigiloom"] = "Server=localhost;Database=unused;Integrated Security=true;TrustServerCertificate=true"
+                ["Services:Identity:Url"] = "http://127.0.0.1:1",
+                ["Services:Resources:Url"] = "http://127.0.0.1:1",
+                ["Services:Network:Url"] = "http://127.0.0.1:1",
+                ["Services:Observability:Url"] = "http://127.0.0.1:1",
+                ["Services:HostMonitoring:Url"] = "http://127.0.0.1:1",
+                ["Services:Security:Url"] = "http://127.0.0.1:1",
+                ["Services:Operations:Url"] = "http://127.0.0.1:1",
+                ["Hangfire:Enabled"] = "false"
             }));
         });
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
@@ -75,7 +82,14 @@ public sealed class LocalizationTests(TestContext context)
             builder.UseEnvironment("Development");
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:Vigiloom"] = "Server=localhost;Database=unused;Integrated Security=true;TrustServerCertificate=true"
+                ["Services:Identity:Url"] = "http://127.0.0.1:1",
+                ["Services:Resources:Url"] = "http://127.0.0.1:1",
+                ["Services:Network:Url"] = "http://127.0.0.1:1",
+                ["Services:Observability:Url"] = "http://127.0.0.1:1",
+                ["Services:HostMonitoring:Url"] = "http://127.0.0.1:1",
+                ["Services:Security:Url"] = "http://127.0.0.1:1",
+                ["Services:Operations:Url"] = "http://127.0.0.1:1",
+                ["Hangfire:Enabled"] = "false"
             }));
         });
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
@@ -102,7 +116,14 @@ public sealed class LocalizationTests(TestContext context)
             builder.UseEnvironment("Development");
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:Vigiloom"] = "Server=localhost;Database=unused;Integrated Security=true;TrustServerCertificate=true"
+                ["Services:Identity:Url"] = "http://127.0.0.1:1",
+                ["Services:Resources:Url"] = "http://127.0.0.1:1",
+                ["Services:Network:Url"] = "http://127.0.0.1:1",
+                ["Services:Observability:Url"] = "http://127.0.0.1:1",
+                ["Services:HostMonitoring:Url"] = "http://127.0.0.1:1",
+                ["Services:Security:Url"] = "http://127.0.0.1:1",
+                ["Services:Operations:Url"] = "http://127.0.0.1:1",
+                ["Hangfire:Enabled"] = "false"
             }));
         });
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
@@ -127,7 +148,14 @@ public sealed class LocalizationTests(TestContext context)
             builder.UseEnvironment("Development");
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:Vigiloom"] = "Server=localhost;Database=unused;Integrated Security=true;TrustServerCertificate=true"
+                ["Services:Identity:Url"] = "http://127.0.0.1:1",
+                ["Services:Resources:Url"] = "http://127.0.0.1:1",
+                ["Services:Network:Url"] = "http://127.0.0.1:1",
+                ["Services:Observability:Url"] = "http://127.0.0.1:1",
+                ["Services:HostMonitoring:Url"] = "http://127.0.0.1:1",
+                ["Services:Security:Url"] = "http://127.0.0.1:1",
+                ["Services:Operations:Url"] = "http://127.0.0.1:1",
+                ["Hangfire:Enabled"] = "false"
             }));
         });
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
@@ -157,7 +185,14 @@ public sealed class LocalizationTests(TestContext context)
             builder.UseEnvironment("Development");
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:Vigiloom"] = "Server=localhost;Database=unused;Integrated Security=true;TrustServerCertificate=true"
+                ["Services:Identity:Url"] = "http://127.0.0.1:1",
+                ["Services:Resources:Url"] = "http://127.0.0.1:1",
+                ["Services:Network:Url"] = "http://127.0.0.1:1",
+                ["Services:Observability:Url"] = "http://127.0.0.1:1",
+                ["Services:HostMonitoring:Url"] = "http://127.0.0.1:1",
+                ["Services:Security:Url"] = "http://127.0.0.1:1",
+                ["Services:Operations:Url"] = "http://127.0.0.1:1",
+                ["Hangfire:Enabled"] = "false"
             }));
         });
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
@@ -189,7 +224,14 @@ public sealed class LocalizationTests(TestContext context)
             builder.UseEnvironment("Development");
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:Vigiloom"] = "Server=localhost;Database=unused;Integrated Security=true;TrustServerCertificate=true"
+                ["Services:Identity:Url"] = "http://127.0.0.1:1",
+                ["Services:Resources:Url"] = "http://127.0.0.1:1",
+                ["Services:Network:Url"] = "http://127.0.0.1:1",
+                ["Services:Observability:Url"] = "http://127.0.0.1:1",
+                ["Services:HostMonitoring:Url"] = "http://127.0.0.1:1",
+                ["Services:Security:Url"] = "http://127.0.0.1:1",
+                ["Services:Operations:Url"] = "http://127.0.0.1:1",
+                ["Hangfire:Enabled"] = "false"
             }));
         });
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });

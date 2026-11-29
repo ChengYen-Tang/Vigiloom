@@ -1,3 +1,5 @@
+extern alias IdentityHost;
+
 using System.Net;
 using System.Text.Json;
 using AngleSharp.Dom;
@@ -8,9 +10,10 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Vigiloom.Modules.IdentityAccess.Domain;
-using Vigiloom.Modules.IdentityAccess.Persistence;
+using IdentityHost::Vigiloom.Identity.Domain;
+using IdentityHost::Vigiloom.Identity.Persistence;
 using Vigiloom.Testing.SqlServer;
+using Vigiloom.Web.Tests.Fixtures;
 using Vigiloom.Web.Authentication;
 
 namespace Vigiloom.Web.Tests;
@@ -26,28 +29,21 @@ public sealed class WorkspaceIdentityHttpTests
     public Task Workspace_UsesCurrentIdentityAndRejectsRevokedSession() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            const string setupSecret = "test-only-bootstrap-secret-with-adequate-length";
+            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment("Development");
                 builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
-                    ["ConnectionStrings:Vigiloom"] = database.ConnectionString,
-                    ["Vigiloom:SetupToken"] = setupSecret
+                    ["Services:Identity:Url"] = identity.Address,
+                    ["Services:Resources:Url"] = "http://127.0.0.1:1",
+                ["Services:Network:Url"] = "http://127.0.0.1:1",
+                ["Services:Operations:Url"] = "http://127.0.0.1:1",
+                ["Services:HostMonitoring:Url"] = "http://127.0.0.1:1",
+                ["Services:Observability:Url"] = "http://127.0.0.1:1",
+                ["Services:Security:Url"] = "http://127.0.0.1:1"
                 }));
             });
-            var contexts = factory.Services.GetRequiredService<IDbContextFactory<IdentityAccessDbContext>>();
-            await using (var db = await contexts.CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
-            await RoleInitializer.InitializeAsync(contexts, token);
-            await using (var scope = factory.Services.CreateAsyncScope())
-            {
-                var setup = scope.ServiceProvider.GetRequiredService<InitialAdministrator>();
-                Assert.AreEqual(InitialAdministratorStatus.Created, (await setup.CreateAsync(setupSecret, "admin", "Strong-Password-123", token)).Status);
-                var users = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
-                var reader = new Account { UserName = "reader" };
-                Assert.IsTrue((await users.CreateAsync(reader, "Reader-Password-123")).Succeeded);
-                Assert.IsTrue((await users.AddToRoleAsync(reader, BuiltInRoles.ReadOnly)).Succeeded);
-            }
             using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") });
             using (var anonymous = await client.GetAsync("/api/v1/workspace/identity", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, anonymous.StatusCode);
             using (var anonymousPage = await client.GetAsync("/workspace", token)) Assert.AreEqual(HttpStatusCode.Redirect, anonymousPage.StatusCode);
@@ -61,7 +57,7 @@ public sealed class WorkspaceIdentityHttpTests
                 using var result = await client.PostAsync("/account/login", new FormUrlEncodedContent(fields), token);
                 Assert.AreEqual(HttpStatusCode.Redirect, result.StatusCode);
             }
-            await Login("Reader-Password-123");
+            await Login("Strong-Password-123");
             using (var page = await client.GetAsync("/workspace", token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, page.StatusCode);
@@ -70,7 +66,7 @@ public sealed class WorkspaceIdentityHttpTests
                 Assert.Contains("reader", html);
                 Assert.Contains("Read only", html);
                 Assert.Contains("data-runtime=\"Static\"", html);
-                Assert.DoesNotContain("Reader-Password-123", html);
+                Assert.DoesNotContain("Strong-Password-123", html);
             }
             using (var response = await client.GetAsync("/api/v1/workspace/identity", token))
             {
@@ -81,7 +77,7 @@ public sealed class WorkspaceIdentityHttpTests
                 Assert.AreEqual("Read only", json.RootElement.GetProperty("roles")[0].GetString());
             }
             using (var denied = await client.GetAsync("/api/v1/accounts", token)) Assert.AreEqual(HttpStatusCode.Forbidden, denied.StatusCode);
-            await using (var scope = factory.Services.CreateAsyncScope())
+            await using (var scope = identity.Services.CreateAsyncScope())
             {
                 var users = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
                 var reader = await users.FindByNameAsync("reader");
@@ -92,7 +88,7 @@ public sealed class WorkspaceIdentityHttpTests
             }
             using (var stale = await client.GetAsync("/api/v1/workspace/identity", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, stale.StatusCode);
             using (var stalePage = await client.GetAsync("/workspace", token)) Assert.AreEqual(HttpStatusCode.Redirect, stalePage.StatusCode);
-            await Login("Reader-Password-123");
+            await Login("Strong-Password-123");
             using var refreshed = await client.GetAsync("/api/v1/workspace/identity", token);
             using var refreshedJson = JsonDocument.Parse(await refreshed.Content.ReadAsStringAsync(token));
             Assert.AreEqual("Administrator", refreshedJson.RootElement.GetProperty("roles")[0].GetString());

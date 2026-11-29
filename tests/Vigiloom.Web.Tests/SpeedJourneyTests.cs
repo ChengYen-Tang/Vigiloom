@@ -12,8 +12,8 @@ using Microsoft.Playwright;
 using Vigiloom.Contracts.SpeedTests;
 using Vigiloom.Infrastructure.Scheduling;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
-using Vigiloom.Modules.NetworkMonitoring.Application.SpeedTests;
-using Vigiloom.Modules.NetworkMonitoring.Persistence;
+using NetworkHost::Vigiloom.Network.Application.SpeedTests;
+using NetworkHost::Vigiloom.Network.Persistence;
 using Vigiloom.Testing.SpeedTests;
 using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Tests.Fixtures;
@@ -31,8 +31,10 @@ public sealed class SpeedJourneyTests
 
     [TestMethod]
     [Timeout(180000, CooperativeCancellation = true)]
-    public Task ScheduledMeasurementAppearsInHistory() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+    public Task ScheduledMeasurementAppearsInHistory() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, outerToken) =>
+        await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (identityDatabase, token) =>
     {
+        using var identity = await IdentityTestService.StartAsync(identityDatabase.ConnectionString, token);
         GlobalConfiguration.Configuration.UseNoOpLogProvider();
         await HangfireSchemaInstaller.InstallAsync(database.ConnectionString, token);
         var scheduling = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(database.ConnectionString,
@@ -60,15 +62,16 @@ public sealed class SpeedJourneyTests
         });
         network.UseKestrel(0);
         using var networkClient = network.CreateClient();
-        using var web = PingTestSite.CreateFactory(database.ConnectionString).WithWebHostBuilder(builder =>
+        using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
+            builder.UseSetting("Services:Identity:Url", identity.Address);
             builder.UseSetting("Services:Network:Url", networkClient.BaseAddress!.ToString());
             builder.UseSetting("Services:Resources:Url", "http://127.0.0.1:1");
             builder.UseSetting("Services:Observability:Url", "http://127.0.0.1:1");
+            builder.UseSetting("Hangfire:Enabled", "false");
         });
         web.UseKestrel(0);
         web.StartServer();
-        await PingTestSite.InitializeAsync(web, token);
 
         {
             using var playwright = await Playwright.CreateAsync();
@@ -81,7 +84,7 @@ public sealed class SpeedJourneyTests
             await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
             await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
             await page.GetByRole(AriaRole.Heading, new() { Name = "網路測速設定", Exact = true }).WaitForAsync();
-            var contexts = web.Services.GetRequiredService<IDbContextFactory<NetworkDbContext>>();
+            var contexts = network.Services.GetRequiredService<IDbContextFactory<NetworkDbContext>>();
             await using (var db = await contexts.CreateDbContextAsync(token))
                 await db.Database.ExecuteSqlRawAsync("UPDATE network.SpeedSettings SET NextAutomaticAt = DATEADD(minute,-1,TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')) WHERE Name=N'central'", token);
             await using var scope = network.Services.CreateAsyncScope();
@@ -114,5 +117,5 @@ public sealed class SpeedJourneyTests
             Assert.Contains("Example (#1) · speedtest.example.com", await row.InnerTextAsync());
             Assert.Contains(id.ToString("D"), (await row.GetByRole(AriaRole.Link, new() { Name = "查看結果" }).GetAttributeAsync("href"))!);
         }
-    }, TestContext.CancellationToken);
+    }, outerToken), TestContext.CancellationToken);
 }

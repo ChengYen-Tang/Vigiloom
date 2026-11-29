@@ -17,11 +17,11 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
-using Vigiloom.Modules.AgentManagement.Domain;
-using Vigiloom.Modules.AgentManagement.Persistence;
-using Vigiloom.Modules.AlertingOperations.Persistence;
-using Vigiloom.Modules.Resources.Persistence;
-using Vigiloom.UpdateSecurity.AgentPackages;
+using HostMonitoring::Vigiloom.HostMonitoring.Domain;
+using HostMonitoring::Vigiloom.HostMonitoring.Persistence;
+using OperationsHost::Vigiloom.Operations.Persistence;
+using ResourcesHost::Vigiloom.Resources.Persistence;
+using ResourcesHost::Vigiloom.Resources.AgentPackages;
 
 namespace Vigiloom.Web.Tests.Fixtures;
 

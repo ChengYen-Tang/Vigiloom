@@ -11,6 +11,9 @@ using System.IO.Compression;
 using System.Text.Json;
 using System.Security.Claims;
 using System.Collections.Immutable;
+using Vigiloom.Agent.Core.Identity;
+using Vigiloom.Agent.Core.Inventory;
+using Vigiloom.Agent.Core.Transport;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Hosting;
@@ -64,6 +67,14 @@ namespace Vigiloom.Operations.Tests;
 [TestCategory("Database")]
 public sealed class HostBatchIntegrationTests(TestContext context)
 {
+    [TestMethod]
+    public void AgentHostEnablesStrictCompressedStreamValidation()
+    {
+        using var runtime = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Vigiloom.HostMonitoring.runtimeconfig.json")));
+        Assert.IsTrue(runtime.RootElement.GetProperty("runtimeOptions").GetProperty("configProperties")
+            .GetProperty("System.IO.Compression.UseStrictValidation").GetBoolean());
+    }
+
     [TestMethod]
     public Task GatewayHostAndSecurityShareInventoryProgress() => RunInventoryPipelineAsync(null);
 
@@ -260,6 +271,41 @@ public sealed class HostBatchIntegrationTests(TestContext context)
             var process = new InventoryChunk(5, Guid.CreateVersion7(), nowUtc, Guid.CreateVersion7(), 1, InventorySource.HostProcesses,
                 nowUtc, InventoryOutcome.Complete, 0, 1, 1, processMeasured.Bytes, InventoryDigest.Combine([processMeasured.Digest]), processItems);
             await PublishInventoryAsync(process);
+            var agentStatePath = Path.Combine(AppContext.BaseDirectory, "inventory-cycle-" + Guid.CreateVersion7().ToString("N"));
+            try
+            {
+                var machineSecret = Convert.ToBase64String(new byte[32]).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+                var server = new Uri("https://localhost/");
+                var vault = new IdentityVault(agentStatePath);
+                await using (var session = vault.Acquire())
+                    await session.WriteAsync(new IdentityState { AgentId = identity.AgentId, Server = server.AbsoluteUri, MachineSecret = machineSecret }, token);
+                var cycle = new InventoryCycle(new InventoryStatusClient(client, TimeProvider.System), TimeProvider.System);
+                Task<InventoryReadResult<InventoryEntry>> Collect(InventorySource source, CancellationToken cancellation) =>
+                    Task.FromResult(new InventoryReadResult<InventoryEntry>(InventoryReadStatus.Complete, [new("network-1", "Adapter", ResourceType: "interface")]));
+                Assert.AreEqual(InventoryCycleKind.Queued, (await cycle.RunAsync(vault, server, InventorySource.HostNetwork, Collect, token)).Kind);
+                var pending = new DurableBatchQueue(vault, identity.AgentId);
+                Assert.AreEqual(BatchSendResult.Delivered, (await new AgentBatchClient(client, TimeProvider.System).SendNextAsync(vault, server, token)).Status);
+                if (temporalAddress is null)
+                {
+                    var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Security"] = securityDb.ConnectionString }).Build();
+                    var worker = new SecurityHost::Vigiloom.Security.SecurityWorkHandler(config, new SingleHttpClientFactory(hostClient));
+                    await worker.ExecuteAsync(new ServiceWork(nameof(HostSecurityBatchReady), JsonSerializer.Serialize(writer.Batches[^1]), Guid.CreateVersion7().ToString()), token);
+                }
+                else
+                {
+                    var deadline = DateTime.UtcNow.AddSeconds(45);
+                    while (true)
+                    {
+                        await using var db = new SecurityAnalysisDbContext(securityOptions);
+                        if (await db.InventorySources.AnyAsync(x => x.AgentId == identity.AgentId && x.Source == InventorySource.HostNetwork && x.CurrentGeneration == 1, token)) break;
+                        if (DateTime.UtcNow >= deadline) Assert.Fail("Temporal did not deliver the Agent inventory cycle.");
+                        await Task.Delay(250, token);
+                    }
+                }
+                Assert.AreEqual(InventoryCycleKind.Complete, (await cycle.RunAsync(vault, server, InventorySource.HostNetwork, Collect, token)).Kind);
+                Assert.IsNull(await pending.PeekAsync(token));
+            }
+            finally { if (Directory.Exists(agentStatePath)) Directory.Delete(agentStatePath, recursive: true); }
             const string baselineCommit = "033b1b8672802ffa6bd555c373e2c73c32d25f5d";
             const string baselinePath = "linux_os/guide/system/permissions/files/permissions_important_account_files/file_permissions_etc_shadow/rule.yml";
             var baselineCheck = new BaselineCheck(BaselineSources.LinuxShadowCheck, "/etc/shadow permissions", "linux",
@@ -293,6 +339,37 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                 db.IntelligenceActivationEvents.Add(new IntelligenceActivationEvent { SourceId = baselineSource.Id, RevisionId = baselineRevision.Id, OccurredAt = nowUtc, Scheduled = true });
                 await db.SaveChangesAsync(token);
             }
+            var baselinePolicy = await client.GetFromJsonAsync<BaselineSettingsSnapshot>("/api/v1/agent/baseline-settings", token);
+            Assert.IsNotNull(baselinePolicy);
+            Assert.IsTrue(baselinePolicy.Checks.Any(x => x.RevisionId == baselineRevision.Id));
+            var customCheck = new BaselineCheck("draft", "SSH permissions", "linux", ["ubuntu:24.04"], BaselineSources.LinuxShadowOperation,
+                "/etc/ssh/sshd_config", "0600", "https://example.test/policy", "local");
+            using (var staged = await securityClient.PostAsJsonAsync("/internal/v1/intelligence/custom-baselines/stage",
+                new { SourceId = (Guid?)null, ExpectedVersion = (string?)null, Check = customCheck, ActorId = Guid.CreateVersion7() }, token))
+            {
+                staged.EnsureSuccessStatusCode();
+                var draft = await staged.Content.ReadFromJsonAsync<CustomBaselineStageResult>(cancellationToken: token);
+                Assert.AreEqual(CustomBaselineStageStatus.Staged, draft!.Status);
+                var before = await client.GetFromJsonAsync<BaselineSettingsSnapshot>("/api/v1/agent/baseline-settings", token);
+                Assert.IsFalse(before!.Checks.Any(x => x.SourceId == draft.SourceId));
+                if (temporalAddress is not null)
+                {
+                    using var activate = await securityClient.PostAsJsonAsync($"/internal/v1/intelligence/sources/{draft.SourceId:D}/activation",
+                        new { Input = new IntelligenceActivationRequest(draft.RevisionId!.Value, null, "", false), ActorId = Guid.CreateVersion7() }, token);
+                    activate.EnsureSuccessStatusCode();
+                    Assert.AreEqual(IntelligencePublicationResult.Published, await activate.Content.ReadFromJsonAsync<IntelligencePublicationResult>(cancellationToken: token));
+                    var after = await client.GetFromJsonAsync<BaselineSettingsSnapshot>("/api/v1/agent/baseline-settings", token);
+                    var selected = after!.Checks.Single(x => x.SourceId == draft.SourceId);
+                    Assert.AreEqual(draft.RevisionId, selected.RevisionId); Assert.AreEqual("0600", selected.Check.Expected);
+                    baselinePolicy = after;
+                }
+            }
+            var baselineEpoch = Guid.CreateVersion7();
+            using (var session = await client.PostAsJsonAsync("/api/v1/agent/queue-session", new AgentQueueSessionRequest(null, baselineEpoch), token))
+                Assert.AreEqual(HttpStatusCode.NoContent, session.StatusCode);
+            var baselineReport = new BaselineSettingsReport(baselinePolicy.Revision, nowUtc, nowUtc, null);
+            using (var heartbeat = await client.PostAsJsonAsync("/api/v1/agent/heartbeat", new AgentHeartbeatReport(1, baselineEpoch, 1, null, BaselineConfiguration: baselineReport), token))
+                Assert.AreEqual(HttpStatusCode.NoContent, heartbeat.StatusCode);
             using (var securityApi = security.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") }))
             {
                 using (var denied = await securityApi.GetAsync($"/api/v1/devices/{identity.DeviceId:D}/inventory", token))
@@ -308,6 +385,9 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                 using (var denied = await securityApi.GetAsync($"/api/v1/devices/{identity.DeviceId:D}/inventory/{(int)process.Source}/snapshots/{process.SnapshotId:D}/chunks/0", token))
                     Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
                 securityApi.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "vlg_valid");
+                var baselineView = await securityApi.GetFromJsonAsync<DeviceBaselineView>($"/api/v1/devices/{identity.DeviceId:D}/baseline", token);
+                Assert.AreEqual(BaselineSyncState.Applied, baselineView?.Sync?.State);
+                Assert.AreEqual(baselinePolicy.Revision, baselineView?.Sync?.AppliedRevision);
                 var exceptionPath = $"/api/v1/admin/devices/{identity.DeviceId:D}/baseline-exceptions";
                 var exceptionInput = new BaselineExceptionInput(BaselineSources.LinuxShadow, baselineRevision.Id, "reason");
                 using (var denied = await securityApi.PostAsJsonAsync(exceptionPath, exceptionInput, token))
@@ -1268,7 +1348,9 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                 return new(HttpStatusCode.OK) { Content = payload };
             }
             var command = await request.Content!.ReadFromJsonAsync<AgentCredentialCommand>(cancellationToken: token);
-            return command?.Credential == "valid" ? new(HttpStatusCode.OK) { Content = JsonContent.Create(identity) } : new(HttpStatusCode.Unauthorized);
+            var machineSecret = Convert.ToBase64String(new byte[32]).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+            return command?.Credential == "valid" || command?.Credential == $"vla_{identity.AgentId:D}.{machineSecret}"
+                ? new(HttpStatusCode.OK) { Content = JsonContent.Create(identity) } : new(HttpStatusCode.Unauthorized);
         }
     }
 

@@ -140,7 +140,7 @@ internalApi.MapPost("/application-services/{id:guid}/deployments/{linkId:guid}/e
 internalApi.MapGet("/ping-targets", (DevicePingSource source, CancellationToken token) => source.ReadEnabledAsync(token));
 internalApi.MapPost("/ping-targets/verify", async (PingTargetVerification target, DevicePingSource source, CancellationToken token) =>
     await source.VerifyAsync(target, token) is { } context ? Results.Ok(context) : Results.NotFound());
-internalApi.MapGet("/ping-targets/{id:guid}/context", (Guid id, DevicePingSource source, CancellationToken token) => source.GetContextAsync(id, token));
+internalApi.MapGet("/devices/{id:guid}/monitoring-context", (Guid id, DevicePingSource source, CancellationToken token) => source.GetContextAsync(id, token));
 internalApi.MapGet("/devices/{id:guid}/agent", async (Guid id, DeviceAgentSource source, CancellationToken token) =>
     await source.GetAsync(id, token) is { } device ? Results.Ok(device) : Results.NotFound());
 internalApi.MapGet("/groups/{id:guid}/members", async (Guid id, GroupMembersReader source, CancellationToken token) =>

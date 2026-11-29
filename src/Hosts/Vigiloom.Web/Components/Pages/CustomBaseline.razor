@@ -18,6 +18,8 @@
     <div class="custom-baseline-layout">
         <section class="device-panel" aria-labelledby="custom-baseline-form-title">
             <h2 id="custom-baseline-form-title">@(Input.SourceId is null ? L["建立檢查草稿"].Value : L["編輯檢查草稿"].Value)</h2>
+            @if (!loadError)
+            {
             <EditForm Model="Input" FormName="custom-baseline" method="post" OnValidSubmit="SaveAsync" class="custom-baseline-form">
                 <DataAnnotationsValidator /><ValidationSummary />
                 <input type="hidden" name="Input.SourceId" value="@Input.SourceId" />
@@ -43,6 +45,7 @@
                 <label for="baseline-guidance">@L["處理建議（選填）"]</label><InputTextArea id="baseline-guidance" @bind-Value="Input.Guidance" rows="3" />
                 <div><button type="submit">@L["儲存草稿"]</button></div>
             </EditForm>
+            }
         </section>
         <aside class="device-panel"><h2>@L["審核與啟用"]</h2>
             @if (preview is { } check && Approval is not null)
@@ -81,6 +84,7 @@
     [SupplyParameterFromForm(FormName = "custom-baseline-approval")] private ApprovalForm? Approval { get; set; }
     private string? message;
     private bool success;
+    private bool loadError;
     private BaselineCheck? preview;
     private Guid? activeRevision;
     private BaselineSourceAvailability sourceAvailability;
@@ -106,21 +110,32 @@
         var submitted = Input is not null;
         Input ??= new();
         if (SourceId is not { } source || RevisionId is not { } revision) return;
-        var draft = await Stage.ReadDraftAsync(source, revision, HttpContext.RequestAborted);
-        if (draft is null) { message = L["找不到此檢查版本。"].Value; return; }
-        preview = draft.Check;
-        if (!submitted) Input = new DraftForm { SourceId = source, ExpectedVersion = draft.SourceVersion, Title = draft.Check.Title,
-            Platform = PlatformOption(draft.Check.Versions), Target = draft.Check.Target,
-            Expected = draft.Check.Expected, Reference = draft.Check.SourceUrl, License = draft.Check.License, Guidance = draft.Check.Guidance };
-        var current = await Stage.GetActiveAsync(source, HttpContext.RequestAborted);
-        sourceAvailability = current.Availability;
-        activeRevision = current.RevisionId;
-        Approval ??= new() { SourceId = source, RevisionId = revision, ExpectedActiveId = current.RevisionId, ExpectedVersion = current.ActivationVersion ?? "" };
-        IntelligenceUrl = $"/settings/intelligence?source={source:D}&sourcePage={await Stage.SourcePageAsync(source, HttpContext.RequestAborted)}";
+        try
+        {
+            var draft = await Stage.ReadDraftAsync(source, revision, HttpContext.RequestAborted);
+            if (draft is null) { loadError = true; message = L["找不到此檢查版本。"].Value; return; }
+            preview = draft.Check;
+            if (!submitted) Input = new DraftForm { SourceId = source, ExpectedVersion = draft.SourceVersion, Title = draft.Check.Title,
+                Platform = PlatformOption(draft.Check.Versions), Target = draft.Check.Target,
+                Expected = draft.Check.Expected, Reference = draft.Check.SourceUrl, License = draft.Check.License, Guidance = draft.Check.Guidance };
+            var current = await Stage.GetActiveAsync(source, HttpContext.RequestAborted);
+            sourceAvailability = current.Availability;
+            activeRevision = current.RevisionId;
+            Approval ??= new() { SourceId = source, RevisionId = revision, ExpectedActiveId = current.RevisionId, ExpectedVersion = current.ActivationVersion ?? "" };
+            IntelligenceUrl = $"/settings/intelligence?source={source:D}&sourcePage={await Stage.SourcePageAsync(source, HttpContext.RequestAborted)}";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException || ex is OperationCanceledException && !HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            Logger.LogWarning("Unable to load baseline check: {ErrorType}", ex.GetType().Name);
+            loadError = true;
+            preview = null;
+            message = L["無法載入基準檢查結果，請稍後重新整理。"].Value;
+        }
     }
 
     private async Task SaveAsync()
     {
+        if (loadError) return;
         if (!Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor)) { message = L["登入已失效，請重新登入。"].Value; return; }
         var versions = Input.Platform switch
         {
@@ -147,7 +162,7 @@
                 CustomBaselineStageStatus.Conflict => L["檢查已被其他人修改，請重新載入。"].Value, CustomBaselineStageStatus.LimitReached => L["自訂檢查已達數量上限。"].Value,
                 CustomBaselineStageStatus.Revoked => L["此內容已撤銷，請修改後重新送審。"].Value, _ => L["無法儲存此草稿，請重新整理後再試。"].Value };
         }
-        catch (Exception ex) when (ex is System.Data.Common.DbException or InvalidOperationException)
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException || ex is OperationCanceledException && !HttpContext.RequestAborted.IsCancellationRequested)
         {
             Logger.LogWarning("Unable to stage baseline check: {ErrorType}", ex.GetType().Name);
             message = L["無法儲存草稿，請稍後再試。"].Value;
@@ -156,6 +171,7 @@
 
     private async Task ApproveAsync()
     {
+        if (loadError) return;
         if (Approval is null || Approval.SourceId != SourceId || Approval.RevisionId != RevisionId ||
             !Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor))
         { message = L["無法核對此版本，請重新整理。"].Value; return; }
@@ -167,7 +183,7 @@
             message = success ? L["版本已啟用。"].Value : L["無法啟用版本，請確認檢查狀態並重新整理。"].Value;
             if (success) activeRevision = Approval.RevisionId;
         }
-        catch (Exception ex) when (ex is System.Data.Common.DbException or InvalidOperationException)
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException || ex is OperationCanceledException && !HttpContext.RequestAborted.IsCancellationRequested)
         {
             Logger.LogWarning("Unable to publish baseline check: {ErrorType}", ex.GetType().Name);
             message = L["無法啟用版本，請稍後再試。"].Value;

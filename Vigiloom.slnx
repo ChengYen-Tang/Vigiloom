@@ -48,22 +48,16 @@
     <Project Path="tests/Vigiloom.Agent.Platforms.Windows.Tests/Vigiloom.Agent.Platforms.Windows.Tests.csproj" />
     <Project Path="tests/Vigiloom.Agent.Tests/Vigiloom.Agent.Tests.csproj" />
     <Project Path="tests/Vigiloom.Architecture.Tests/Vigiloom.Architecture.Tests.csproj" />
-    <Project Path="tests/Vigiloom.BuildingBlocks.Tests/Vigiloom.BuildingBlocks.Tests.csproj" />
     <Project Path="tests/Vigiloom.Contracts.Tests/Vigiloom.Contracts.Tests.csproj" />
     <Project Path="tests/Vigiloom.Infrastructure.Tests/Vigiloom.Infrastructure.Tests.csproj" />
     <Project Path="tests/Vigiloom.Identity.Tests/Vigiloom.Identity.Tests.csproj" />
     <Project Path="tests/Vigiloom.MessagingProbe/Vigiloom.MessagingProbe.csproj" />
-    <Project Path="tests/Vigiloom.Modules.AgentManagement.Tests/Vigiloom.Modules.AgentManagement.Tests.csproj" />
-    <Project Path="tests/Vigiloom.Modules.AlertingOperations.Tests/Vigiloom.Modules.AlertingOperations.Tests.csproj" />
-    <Project Path="tests/Vigiloom.Modules.IdentityAccess.Tests/Vigiloom.Modules.IdentityAccess.Tests.csproj" />
     <Project Path="tests/Vigiloom.Network.Tests/Vigiloom.Network.Tests.csproj" />
     <Project Path="tests/Vigiloom.Resources.Tests/Vigiloom.Resources.Tests.csproj" />
-    <Project Path="tests/Vigiloom.Modules.SecurityAnalysis.Tests/Vigiloom.Modules.SecurityAnalysis.Tests.csproj" />
     <Project Path="tests/Vigiloom.Observability.Tests/Vigiloom.Observability.Tests.csproj" />
     <Project Path="tests/Vigiloom.Testing.SqlServer/Vigiloom.Testing.SqlServer.csproj" />
     <Project Path="tests/Vigiloom.Updater.Core.Tests/Vigiloom.Updater.Core.Tests.csproj" />
     <Project Path="tests/Vigiloom.Updater.Tests/Vigiloom.Updater.Tests.csproj" />
-    <Project Path="tests/Vigiloom.UpdateSecurity.Tests/Vigiloom.UpdateSecurity.Tests.csproj" />
     <Project Path="tests/Vigiloom.Web.Tests/Vigiloom.Web.Tests.csproj" />
   </Folder>
 </Solution>

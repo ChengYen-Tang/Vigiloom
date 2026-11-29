@@ -26,6 +26,7 @@ using Vigiloom.Resources.Persistence;
 using Vigiloom.Testing.SqlServer;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Resources.AgentPackages;
+using Vigiloom.Resources.Application.AgentIdentity;
 
 namespace Vigiloom.Resources.Tests;
 

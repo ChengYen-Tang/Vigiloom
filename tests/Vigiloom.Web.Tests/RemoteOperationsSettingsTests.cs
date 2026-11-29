@@ -6,11 +6,13 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Vigiloom.BuildingBlocks.Operations;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Infrastructure.LogAdmission;
 using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
-using Vigiloom.Modules.AlertingOperations.Persistence;
+using OperationsHost::Vigiloom.Operations.Persistence;
 using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.LogQuota;
 using Vigiloom.Web.Operations;
@@ -44,6 +46,8 @@ public sealed class RemoteOperationsSettingsTests(TestContext context)
                 { ["ConnectionStrings:Operations"] = operations.ConnectionString }));
                 web.ConfigureTestServices(services =>
                 {
+                    services.RemoveAll<IAuditRetentionSource>();
+                    services.RemoveAll<IBackgroundHistorySource>();
                     foreach (var item in services.Where(x => x.ImplementationType?.Name is "WorkDispatcher" or "LineAggregationWorker").ToArray()) services.Remove(item);
                 });
             });

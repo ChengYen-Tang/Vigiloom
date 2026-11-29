@@ -84,7 +84,7 @@
     {
         error = false;
         try { view = await Query.GetAsync(DeviceId, CancellationToken.None); }
-        catch (Exception ex) when (ex is System.Data.Common.DbException or InvalidOperationException)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
         {
             Logger.LogWarning("Unable to load baseline results: {ErrorType}.", ex.GetType().Name);
             error = true;

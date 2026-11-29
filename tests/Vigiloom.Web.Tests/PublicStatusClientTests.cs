@@ -1,43 +1,48 @@
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
+using System.Net;
+using System.Net.Http.Json;
 using Vigiloom.Contracts.Publishing;
-using Vigiloom.Modules.Resources.Persistence;
 using Vigiloom.Web.Publishing;
-using Vigiloom.Web.Tests.Fixtures;
 
 namespace Vigiloom.Web.Tests;
 
 [TestClass]
-[TestCategory("Integration")]
-[TestCategory("Database")]
-[DoNotParallelize]
 public sealed class PublicStatusClientTests(TestContext context)
 {
     [TestMethod]
-    [Timeout(120000, CooperativeCancellation = true)]
-    public Task ServerFacade_UsesPublishedProjectionAndBoundsConcurrentReads() => ReusableWebDatabase.ExecuteAsync(async (database, token) =>
+    public async Task ServerFacadeUsesPublishedProjectionAndBoundsConcurrentReads()
     {
-        using var host = PingTestSite.CreateFactory(database.ConnectionString);
-        var device = await PingTestSite.InitializeAsync(host, token, schemaInitialized: true);
-        using var scope = host.Services.CreateScope();
-        var client = scope.ServiceProvider.GetRequiredService<IPublicStatusClient>();
-        Assert.IsNull(await client.DeviceAsync(device.Id, token));
-        await using (var db = await host.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
-        {
-            (await db.Devices.SingleAsync(x => x.Id == device.Id, token)).SetPublication(true, "Public network", PublicationPolicy.BaselineVersion, DateTimeOffset.UtcNow);
-            await db.SaveChangesAsync(token);
-        }
-        var published = await client.DeviceAsync(device.Id, token);
-        Assert.IsNotNull(published);
-        Assert.AreEqual("Public network", published.Name);
-        Assert.DoesNotContain(device.Address, System.Text.Json.JsonSerializer.Serialize(published));
-        Assert.IsNull(await client.DeviceHistoryAsync(device.Id, DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow, token));
-
-        var admission = host.Services.GetRequiredService<PublicStatusAdmission>();
-        for (var i = 0; i < 32; i++) await admission.Gate.WaitAsync(token);
-        try { await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => client.DeviceAsync(device.Id, token)); }
-        finally { admission.Gate.Release(32); }
-        Assert.IsNotNull(await client.DeviceAsync(device.Id, token));
+        var id = Guid.CreateVersion7();
+        var visible = false;
+        var now = DateTimeOffset.UtcNow;
+        var policy = new PublishedDevicePolicy(id, "Public network", "private.example", true, true, true,
+            now, 0, null, "version", "template");
+        using var resources = new HttpClient(new Handler(_ => visible ? Json(policy) : new(HttpStatusCode.NotFound))) { BaseAddress = new Uri("http://resources/") };
+        using var network = new HttpClient(new Handler(request => request.RequestUri!.AbsolutePath.EndsWith("/history", StringComparison.Ordinal)
+            ? new(HttpStatusCode.NotFound) : Json(new PublicDevice(id, "Public network", "Operational", 2, now)))) { BaseAddress = new Uri("http://network/") };
+        var networkClient = new RemoteNetworkPublicClient(network);
+        var observation = new PublicObservationClient(network);
+        var remote = new RemotePublicReader(resources, networkClient, observation);
+        using var admission = new PublicHistoryAdmission();
+        using var statusAdmission = new PublicStatusAdmission();
+        IPublicStatusClient client = new ServerPublicStatusClient(new PublicReader(remote), new PublicDeviceHistoryReader(networkClient),
+            new PublicServiceHistoryReader(remote, observation), admission, statusAdmission);
+        var token = context.CancellationToken;
+        Assert.IsNull(await client.DeviceAsync(id, token));
+        visible = true;
+        var published = await client.DeviceAsync(id, token);
+        Assert.AreEqual("Public network", published!.Name);
+        Assert.DoesNotContain("private.example", System.Text.Json.JsonSerializer.Serialize(published));
+        Assert.IsNull(await client.DeviceHistoryAsync(id, now.AddHours(-1), now, token));
+        for (var i = 0; i < 32; i++) await statusAdmission.Gate.WaitAsync(token);
+        try { await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => client.DeviceAsync(id, token)); }
+        finally { statusAdmission.Gate.Release(32); }
+        Assert.IsNotNull(await client.DeviceAsync(id, token));
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => client.DevicesAsync(null, 0, null, token));
-    }, context.CancellationToken);
+    }
+
+    private static HttpResponseMessage Json<T>(T value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
+    private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> send) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(send(request));
+    }
 }

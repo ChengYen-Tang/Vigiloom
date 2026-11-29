@@ -18,8 +18,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/windows-test-setup
-      - name: Test migrated service integration
-        run: dotnet test tests/Vigiloom.Web.Tests/Vigiloom.Web.Tests.csproj --configuration Release --no-build --no-restore -m:1 --filter "FullyQualifiedName~RemoteIdentityHttpTests.|FullyQualifiedName~GatewayUsesRealIdentityAndResourcesForAuthorization|FullyQualifiedName~RemoteDeviceManagementTests|FullyQualifiedName~IndependentIdentityRetentionTests|FullyQualifiedName~RemoteApiCredentialValidationTests|FullyQualifiedName~RemoteNetworkPublicTests|FullyQualifiedName~RemotePingAdministrationTests|FullyQualifiedName~RemotePingStatusTests|FullyQualifiedName~RemoteSpeedAdministrationTests|FullyQualifiedName~RemoteSpeedHistoryTests|FullyQualifiedName~RemoteTimelineReaderTests|FullyQualifiedName~RemoteJobOverviewTests|FullyQualifiedName~RemoteAuditQueryTests|FullyQualifiedName~RemoteNotificationReaderTests|FullyQualifiedName~RemoteLineTests|FullyQualifiedName~RemoteLineIntegrationTests|FullyQualifiedName~ObservabilityOtlpErrorsTests|FullyQualifiedName~SelfTelemetryIntegrationTests|FullyQualifiedName~SelfTelemetryTests|FullyQualifiedName~ObservabilityMaintenanceTests|FullyQualifiedName~RemoteObservationPublicTests|FullyQualifiedName~RemoteReceptionTests|FullyQualifiedName~RemoteServiceHealthTests|FullyQualifiedName~OverviewUsesRemoteHealthAndShowsServicesAwaitingProjection|FullyQualifiedName~ServiceDiscoveryRoutingTests"
+      - name: Install browser for Web tests
+        shell: pwsh
+        run: ./tests/Vigiloom.Web.Tests/bin/Release/net10.0/playwright.ps1 install chromium
+      - name: Test Web
+        run: dotnet test tests/Vigiloom.Web.Tests/Vigiloom.Web.Tests.csproj --configuration Release --no-build --no-restore -m:1
 
   windows_remaining:
     name: Windows remaining tests
@@ -187,7 +190,7 @@ jobs:
   ubuntu:
     name: Ubuntu tests
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -242,8 +245,11 @@ jobs:
       - name: Test current services and Agent
         shell: pwsh
         run: ./tools/ci/test-current.ps1
-      - name: Test migrated service integration
-        run: dotnet test tests/Vigiloom.Web.Tests/Vigiloom.Web.Tests.csproj --configuration Release --no-build --no-restore --filter 'FullyQualifiedName~RemoteIdentityHttpTests.|FullyQualifiedName~RemoteDeviceManagementTests|FullyQualifiedName~IndependentIdentityRetentionTests|FullyQualifiedName~RemoteApiCredentialValidationTests|FullyQualifiedName~TemporalPublicationTests|FullyQualifiedName~GatewayUsesRealIdentityAndResourcesForAuthorization|FullyQualifiedName~GatewaySourceIntegrationTests|FullyQualifiedName~TrustedProxyForwardingTests|FullyQualifiedName~RemoteNetworkPublicTests|FullyQualifiedName~RemotePingAdministrationTests|FullyQualifiedName~RemotePingStatusTests|FullyQualifiedName~RemoteSpeedAdministrationTests|FullyQualifiedName~RemoteSpeedHistoryTests|FullyQualifiedName~RemoteTimelineReaderTests|FullyQualifiedName~RemoteJobOverviewTests|FullyQualifiedName~RemoteAuditQueryTests|FullyQualifiedName~RemoteNotificationReaderTests|FullyQualifiedName~RemoteLineTests|FullyQualifiedName~RemoteLineIntegrationTests|FullyQualifiedName~ObservabilityOtlpErrorsTests|FullyQualifiedName~SelfTelemetryIntegrationTests|FullyQualifiedName~SelfTelemetryTests|FullyQualifiedName~ObservabilityMaintenanceTests|FullyQualifiedName~RemoteObservationPublicTests|FullyQualifiedName~RemoteReceptionTests|FullyQualifiedName~RemoteServiceHealthTests|FullyQualifiedName~OverviewUsesRemoteHealthAndShowsServicesAwaitingProjection|FullyQualifiedName~ServiceDiscoveryRoutingTests'
+      - name: Install browser for Web tests
+        shell: pwsh
+        run: ./tests/Vigiloom.Web.Tests/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
+      - name: Test Web
+        run: dotnet test tests/Vigiloom.Web.Tests/Vigiloom.Web.Tests.csproj --configuration Release --no-build --no-restore -m:1
       - name: Verify recovery requires local administrator privileges
         shell: bash
         run: |

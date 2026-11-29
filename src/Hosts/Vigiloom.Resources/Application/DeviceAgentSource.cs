@@ -1,12 +1,10 @@
-using System.Data;
-using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Resources;
 using Vigiloom.Resources.Persistence;
 
 namespace Vigiloom.Resources.Application;
 
-public sealed class DeviceAgentSource(IDbContextFactory<ResourcesDbContext> contexts) : IDeviceAgentSource
+public sealed class DeviceAgentSource(IDbContextFactory<ResourcesDbContext> contexts)
 {
     public async Task<DeviceAgentState?> GetAsync(Guid deviceId, CancellationToken token)
     {
@@ -16,17 +14,4 @@ public sealed class DeviceAgentSource(IDbContextFactory<ResourcesDbContext> cont
             .SingleOrDefaultAsync(token);
     }
 
-    public async Task<bool> IsCurrentAsync(Guid deviceId, long generation, DbConnection connection, DbTransaction transaction, CancellationToken token)
-    {
-        await using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = """
-            SELECT COUNT(*) FROM resources.Devices d WITH (HOLDLOCK)
-            WHERE d.Id = @id AND d.AgentAuthorizationGeneration = @generation
-              AND d.HasAgent = 1 AND d.IsEnabled = 1 AND d.IsArchived = 0
-            """;
-        var id = command.CreateParameter(); id.ParameterName = "@id"; id.DbType = DbType.Guid; id.Value = deviceId; command.Parameters.Add(id);
-        var version = command.CreateParameter(); version.ParameterName = "@generation"; version.DbType = DbType.Int64; version.Value = generation; command.Parameters.Add(version);
-        return Convert.ToInt32(await command.ExecuteScalarAsync(token)) == 1;
-    }
 }

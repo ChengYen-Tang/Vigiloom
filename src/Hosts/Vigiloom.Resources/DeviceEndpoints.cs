@@ -13,13 +13,13 @@ internal static class DeviceEndpoints
         devices.MapGet("/", async (string? search, string? sort, bool? descending, bool? archived, int? page, DeviceManagement service, CancellationToken token) =>
             search?.Length > 256 || page is < 1 or > 42949672 || sort is not (null or "name" or "address" or "created")
                 ? Results.BadRequest() : Results.Ok(await service.ListAsync(search, sort, descending ?? false, archived ?? false, page ?? 1, token)))
-            .RequireAuthorization("MonitoringApiRead").Produces<DevicePage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403);
+            .RequireAuthorization("MonitoringApiRead").WithDescription("Requires monitoring.read for API credentials.").Produces<DevicePage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403);
         devices.MapGet("/{id:guid}", async (Guid id, DeviceManagement service, CancellationToken token) =>
             await service.GetAsync(id, token) is { } device ? Results.Ok(device) : Results.NotFound())
             .RequireAuthorization("MonitoringApiRead").Produces<DeviceDetails>().ProducesProblem(401).ProducesProblem(403).ProducesProblem(404);
         devices.MapGet("/address-matches", async (string address, Guid? excludeId, DeviceManagement service, CancellationToken token) =>
             address.Length > 253 ? Results.BadRequest() : Results.Ok(await service.FindAddressMatchesAsync(address, excludeId, token)))
-            .RequireAuthorization("DeviceWrite").Produces<IReadOnlyList<DeviceDetails>>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403);
+            .RequireAuthorization("DeviceWrite").WithDescription("Requires monitoring.write for API credentials.").Produces<IReadOnlyList<DeviceDetails>>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403);
         devices.MapPost("/", async (DeviceInput input, HttpContext context, DeviceManagement service, CancellationToken token) =>
             input.Public && !context.User.IsInRole("Administrator") ? Results.Forbid() :
             await ApiMutation.ExecuteAsync(context, async actor => Response(await service.CreateAsync(input, actor, token), created: true), allowApiCredential: !input.Public))

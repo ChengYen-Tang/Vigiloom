@@ -13,7 +13,7 @@
 <PageTitle>@L["待加入服務"] - Vigiloom</PageTitle>
 <main class="device-page service-discovery">
     <header class="device-heading"><div><h1>@L["待加入服務"]</h1><p>@L["查看最近三分鐘仍有回報的服務；應用服務不需要綁定設備。"]</p></div></header>
-    <p class="management-notice">@L["加入後預設為私人。正式遙測接收管線尚未完成，加入不代表已開始收集或服務正常。"]</p>
+    <p class="management-notice">@L["加入後預設為私人；加入不代表已開始收集或服務正常。"]</p>
     @if (error is not null) { <p class="device-alert" role="alert">@error</p> }
     @if (message is not null) { <p role="status">@message</p> }
     @if (secret is not null)
@@ -23,7 +23,7 @@
             <p>@L["請將憑證安全交給負責設定應用來源的人員。來源開始回報後，最近三分鐘內有回報的服務會出現在下方清單，供管理員確認加入。"]</p>
             <details><summary>@L["目前可用的來源回報資訊"]</summary>
                 <p>@L["使用 HTTPS 將來源憑證放在 Authorization: Bearer 標頭，向此平台的 "]<code>POST /api/v1/service-discovery/observations</code>@L[" 傳送 JSON 欄位 "]<code>serviceKey</code>@L["、"]<code>environment</code>@L[" 及 "]<code>displayName</code>@L["。只傳送服務識別資料，不要傳送 Log、Metric 或 Trace。"]</p>
-                <p>@L["這個入口只建立待加入候選，並非 OpenTelemetry 接收端；完整應用接入指引與正式遙測收集尚未完成。"]</p>
+                <p>@L["這個入口只建立待加入候選，並非 OpenTelemetry 接收端。"]</p>
                 <p>@L["來源憑證可向該來源下所有仍獲授權收集的已加入服務寫入資料。互不信任的應用請使用不同來源；不要將中央來源憑證交給共用 Collector 的應用端。"]</p>
             </details>
         </section>
@@ -157,7 +157,7 @@
         {
             var result = await Approval.ApproveAsync(id, actor, HttpContext.RequestAborted);
             message = result.Status is ApprovalStatus.Approved or ApprovalStatus.AlreadyApproved && result.ServiceId is not null
-                ? L["服務已加入，預設為私人；正式遙測接收尚未完成。服務識別碼：{0}", result.ServiceId!.Value.ToString("D")].Value : null;
+                ? L["服務已加入，預設為私人。服務識別碼：{0}", result.ServiceId!.Value.ToString("D")].Value : null;
             if (message is null) error = L["服務已過期或無法加入，請重新整理後確認。"].Value;
             await LoadAsync();
         }

@@ -1,3 +1,4 @@
+extern alias NetworkHost;
 using Hangfire;
 using Hangfire.Common;
 using Hangfire.States;
@@ -13,7 +14,7 @@ using System.Net.Sockets;
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Scheduling;
-using Vigiloom.Network.Application.PingHistory;
+using NetworkHost::Vigiloom.Network.Application.PingHistory;
 using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Scheduling;
 

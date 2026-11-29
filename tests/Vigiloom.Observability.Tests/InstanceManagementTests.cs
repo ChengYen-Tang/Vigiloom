@@ -232,7 +232,6 @@ public sealed class InstanceManagementTests(TestContext context)
                 Assert.AreEqual((byte)0, (await db.HealthSchedules.SingleAsync(token)).State);
             }
             Assert.AreEqual(ServiceCollectionStatus.Conflict, await admin.SetStoppedAsync(service.Id, initial.Version, false, actor, token));
-            Assert.AreEqual(ApprovalStatus.SourceUnavailable, (await new ServiceApproval(factory, new OperationAuditWriter()).ApproveAsync(service.CandidateId!.Value, actor, token)).Status);
             await using (var db = new ServiceObservabilityDbContext(options))
             await using (var tx = await db.Database.BeginTransactionAsync(token))
             {

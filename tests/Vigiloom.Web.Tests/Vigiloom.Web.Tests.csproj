@@ -5,7 +5,6 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../Fixtures/SpeedTests/ControlledPhaseTransport.cs" Link="Fixtures/ControlledPhaseTransport.cs" />
-    <Compile Include="../Fixtures/AgentPackages/AvailablePackageTransport.cs" Link="Fixtures/AvailablePackageTransport.cs" />
     <ProjectReference Include="../../src/Hosts/Vigiloom.Web/Vigiloom.Web.csproj" />
     <ProjectReference Include="../../src/Hosts/Vigiloom.Resources/Vigiloom.Resources.csproj" Aliases="ResourcesHost" />
     <ProjectReference Include="../../src/Hosts/Vigiloom.HostMonitoring/Vigiloom.HostMonitoring.csproj" Aliases="HostMonitoring" />

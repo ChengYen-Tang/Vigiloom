@@ -218,6 +218,8 @@ app.MapPost("/api/v1/service-discovery/observations", (HttpContext context, ICan
     ReceptionRejectionDiagnostics diagnostics, CancellationToken token) =>
     ServiceObservationEndpoint.ReceiveAsync(context, candidates, token, diagnostics))
     .RequireAuthorization("ServiceSource")
+    .Accepts<Vigiloom.Contracts.Services.ServiceObservation>("application/json")
+    .Produces(StatusCodes.Status413PayloadTooLarge)
     .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(ServiceObservationEndpoint.MaximumBytes));
 internalApi.MapGet("/observation-sources/{id:guid}/active", async (Guid id,
     IDbContextFactory<ServiceObservabilityDbContext> contexts, CancellationToken token) =>

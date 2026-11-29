@@ -11,8 +11,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
-using Vigiloom.Modules.AlertingOperations.Application.Line;
-using Vigiloom.Modules.AlertingOperations.Persistence;
+using OperationsHost::Vigiloom.Operations.Application.Line;
+using OperationsHost::Vigiloom.Operations.Persistence;
 using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Operations;
 
@@ -48,7 +48,7 @@ public sealed class RemoteLineIntegrationTests(TestContext context)
             });
             using var client = host.CreateClient();
             var remote = new RemoteLine(client);
-            Assert.IsTrue(await remote.SaveAsync(new LineChannelUpdate(true, "token", "secret", 25), Guid.CreateVersion7(), token));
+            Assert.IsTrue(await remote.SaveAsync(new Vigiloom.Web.Operations.LineChannelUpdate(true, "token", "secret", 25), Guid.CreateVersion7(), token));
             var payload = Encoding.UTF8.GetBytes("{\"destination\":\"Utest\",\"events\":[{\"type\":\"join\",\"source\":{\"type\":\"group\",\"groupId\":\"Cnew\"}}]}");
             using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/line/webhook");
             request.Content = new ByteArrayContent(payload);

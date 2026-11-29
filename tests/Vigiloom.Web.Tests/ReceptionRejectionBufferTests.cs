@@ -1,7 +1,9 @@
+extern alias ObservabilityHost;
+
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using Vigiloom.Modules.ServiceObservability.Persistence;
-using Vigiloom.Web.Telemetry;
+using ObservabilityHost::Vigiloom.Observability.Persistence;
+using ObservabilityHost::Vigiloom.Observability.Telemetry;
 
 namespace Vigiloom.Web.Tests;
 

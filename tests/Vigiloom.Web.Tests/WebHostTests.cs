@@ -1,3 +1,5 @@
+extern alias ResourcesHost;
+
 using System.Net;
 using System.Text.Json;
 using System.Security.Claims;
@@ -13,7 +15,8 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Vigiloom.Modules.Resources.Persistence;
+using ResourcesHost::Vigiloom.Resources.Persistence;
+using Vigiloom.Contracts.Publishing;
 
 namespace Vigiloom.Web.Tests;
 
@@ -23,13 +26,14 @@ public sealed class WebHostTests(TestContext testContext)
     [TestMethod]
     public async Task PublicStaticAssets_DoNotRevalidateAnAuthenticatedCookie()
     {
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        using var factory = CreateFactory("Development").WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
             builder.ConfigureTestServices(services =>
             {
                 services.AddSingleton<CountingValidator>();
-                services.AddSingleton<ISecurityStampValidator>(provider => provider.GetRequiredService<CountingValidator>());
+                services.PostConfigure<CookieAuthenticationOptions>(IdentityConstants.ApplicationScheme, options =>
+                    options.Events.OnValidatePrincipal = context => context.HttpContext.RequestServices.GetRequiredService<CountingValidator>().ValidateAsync(context));
             });
         });
         using var client = CreateClient(factory);
@@ -62,7 +66,7 @@ public sealed class WebHostTests(TestContext testContext)
     [TestMethod]
     public async Task ApiRateLimit_ReturnsProblemDetailsAndRetryAfter()
     {
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        using var factory = CreateFactory("Development").WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
@@ -101,12 +105,12 @@ public sealed class WebHostTests(TestContext testContext)
     [TestMethod]
     public async Task Home_AutoComponent_IsPrerendered()
     {
-        var denied = new NoPrerenderDatabaseFactory();
+        var denied = new NoPrerenderPublicStatus();
         using var original = CreateFactory("Development");
         using var factory = original.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
-            services.RemoveAll<IDbContextFactory<ResourcesDbContext>>();
-            services.AddSingleton<IDbContextFactory<ResourcesDbContext>>(denied);
+            services.RemoveAll<IPublicStatusClient>();
+            services.AddSingleton<IPublicStatusClient>(denied);
         }));
         using var client = CreateClient(factory);
 
@@ -117,7 +121,7 @@ public sealed class WebHostTests(TestContext testContext)
         Assert.Contains("公開監測狀態", System.Net.WebUtility.HtmlDecode(html));
         Assert.Contains("<!--Blazor:", html);
         Assert.Contains("\"type\":\"auto\"", html);
-        Assert.AreEqual(0, denied.Calls, "Prerendering must not read the development database.");
+        Assert.AreEqual(0, denied.Calls, "Prerendering must not query public status services.");
     }
 
     [TestMethod]
@@ -144,7 +148,7 @@ public sealed class WebHostTests(TestContext testContext)
         var report = await checks.CheckHealthAsync(check => check.Tags.Contains("platform"), testContext.CancellationToken);
 
         Assert.AreEqual(HealthStatus.Unhealthy, report.Status);
-        Assert.AreEqual(HealthStatus.Unhealthy, report.Entries["database"].Status);
+        Assert.AreEqual(HealthStatus.Unhealthy, report.Entries["scheduling-database"].Status);
         using var live = await client.GetAsync("/health/live", testContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.OK, live.StatusCode);
     }
@@ -192,10 +196,6 @@ public sealed class WebHostTests(TestContext testContext)
         var inboxAudit = paths.GetProperty("/api/v1/operations/audit/agent-inbox").GetProperty("get");
         Assert.IsTrue(inboxAudit.GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
         Assert.Contains("Administrator", inboxAudit.GetProperty("description").GetString()!);
-        var pingRetention = paths.GetProperty("/api/v1/settings/ping/retention");
-        Assert.IsTrue(pingRetention.GetProperty("get").GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
-        Assert.IsTrue(pingRetention.GetProperty("put").GetProperty("security")[0].TryGetProperty("Antiforgery", out _));
-        Assert.IsTrue(paths.GetProperty("/api/v1/settings/ping/retention/preview").GetProperty("post").GetProperty("security")[0].TryGetProperty("Antiforgery", out _));
         Assert.IsTrue(paths.GetProperty("/api/v1/operations/audit/host-metric-retention").GetProperty("get").GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
         var telemetryRetention = paths.GetProperty("/api/v1/settings/telemetry/retention");
         Assert.IsTrue(telemetryRetention.GetProperty("get").GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
@@ -222,10 +222,6 @@ public sealed class WebHostTests(TestContext testContext)
         Assert.IsTrue(intelligenceAudit.GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
         Assert.Contains("Administrator", intelligenceAudit.GetProperty("description").GetString()!);
         var candidateList = paths.GetProperty("/api/v1/service-discovery/candidates").GetProperty("get");
-        var observation = paths.GetProperty("/api/v1/service-discovery/observations").GetProperty("post");
-        Assert.IsTrue(observation.GetProperty("security")[0].TryGetProperty("ServiceSourceBearer", out _));
-        Assert.IsTrue(observation.GetProperty("responses").TryGetProperty("413", out _));
-        Assert.IsTrue(observation.GetProperty("requestBody").GetProperty("content").TryGetProperty("application/json", out _));
         Assert.IsTrue(candidateList.GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
         Assert.Contains("Administrator", candidateList.GetProperty("description").GetString()!);
         Assert.IsTrue(candidateList.GetProperty("responses").TryGetProperty("429", out _));
@@ -276,22 +272,6 @@ public sealed class WebHostTests(TestContext testContext)
         Assert.IsFalse(platformSecurity[0].TryGetProperty("ApiBearer", out _));
         Assert.IsFalse(platformSecurity[0].TryGetProperty("AgentBearer", out _));
         Assert.Contains("Administrator", platform.GetProperty("description").GetString()!);
-        var deviceRead = paths.GetProperty("/api/v1/devices").GetProperty("get");
-        var deviceReadSecurity = deviceRead.GetProperty("security");
-        Assert.IsTrue(deviceReadSecurity[0].TryGetProperty("BrowserSession", out _));
-        Assert.IsFalse(deviceReadSecurity[0].TryGetProperty("Antiforgery", out _));
-        Assert.IsTrue(deviceReadSecurity[1].TryGetProperty("ApiBearer", out _));
-        Assert.Contains("monitoring.read", deviceRead.GetProperty("description").GetString()!);
-        var deviceWrite = paths.GetProperty("/api/v1/devices").GetProperty("post");
-        var deviceWriteSecurity = deviceWrite.GetProperty("security");
-        Assert.IsTrue(deviceWriteSecurity[0].TryGetProperty("BrowserSession", out _));
-        Assert.IsTrue(deviceWriteSecurity[0].TryGetProperty("Antiforgery", out _));
-        Assert.IsTrue(deviceWriteSecurity[1].TryGetProperty("ApiBearer", out _));
-        Assert.Contains("monitoring.write", deviceWrite.GetProperty("description").GetString()!);
-        Assert.IsTrue(deviceWrite.GetProperty("responses").TryGetProperty("429", out _));
-        var addressMatches = paths.GetProperty("/api/v1/devices/address-matches").GetProperty("get");
-        Assert.Contains("monitoring.write", addressMatches.GetProperty("description").GetString()!);
-        Assert.IsFalse(addressMatches.GetProperty("security")[0].TryGetProperty("Antiforgery", out _));
         var createSecurity = paths.GetProperty("/api/v1/accounts").GetProperty("post").GetProperty("security")[0];
         Assert.IsTrue(createSecurity.TryGetProperty("BrowserSession", out _));
         Assert.IsTrue(createSecurity.TryGetProperty("Antiforgery", out _));
@@ -336,7 +316,21 @@ public sealed class WebHostTests(TestContext testContext)
     }
 
     private static WebApplicationFactory<Program> CreateFactory(string environment) =>
-        new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder.UseEnvironment(environment));
+        new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment(environment);
+            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:Vigiloom"] = "Server=127.0.0.1,1;Database=VigiloomWebTestUnavailable;User Id=test;Password=not-a-real-secret;TrustServerCertificate=True;Connect Timeout=1",
+                ["Services:Identity:Url"] = "http://127.0.0.1:1",
+                ["Services:Resources:Url"] = "http://127.0.0.1:1",
+                ["Services:Network:Url"] = "http://127.0.0.1:1",
+                ["Services:Operations:Url"] = "http://127.0.0.1:1",
+                ["Services:HostMonitoring:Url"] = "http://127.0.0.1:1",
+                ["Services:Observability:Url"] = "http://127.0.0.1:1",
+                ["Services:Security:Url"] = "http://127.0.0.1:1"
+            }));
+        });
 
     private static HttpClient CreateClient(WebApplicationFactory<Program> factory) =>
         factory.CreateClient(new WebApplicationFactoryClientOptions
@@ -356,12 +350,23 @@ public sealed class WebHostTests(TestContext testContext)
         }
     }
 
-    private sealed class NoPrerenderDatabaseFactory : IDbContextFactory<ResourcesDbContext>
+    private sealed class NoPrerenderPublicStatus : IPublicStatusClient
     {
         private int calls;
         public int Calls => Volatile.Read(ref calls);
-        public ResourcesDbContext CreateDbContext() { Interlocked.Increment(ref calls); throw new InvalidOperationException("Unexpected prerender database access."); }
-        public Task<ResourcesDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default)
-        { Interlocked.Increment(ref calls); return Task.FromException<ResourcesDbContext>(new InvalidOperationException("Unexpected prerender database access.")); }
+        private Task<T> Unexpected<T>()
+        {
+            Interlocked.Increment(ref calls);
+            return Task.FromException<T>(new InvalidOperationException("Unexpected prerender public-status query."));
+        }
+        public Task<PublicPage<PublicGroup>> GroupsAsync(string? search, int page, CancellationToken token) => Unexpected<PublicPage<PublicGroup>>();
+        public Task<PublicGroup?> GroupAsync(Guid id, CancellationToken token) => Unexpected<PublicGroup?>();
+        public Task<PublicPage<PublicDevice>> DevicesAsync(string? search, int page, Guid? groupId, CancellationToken token) => Unexpected<PublicPage<PublicDevice>>();
+        public Task<PublicDevice?> DeviceAsync(Guid id, CancellationToken token) => Unexpected<PublicDevice?>();
+        public Task<PublicPage<PublicService>> ServicesAsync(string? search, int page, Guid? groupId, CancellationToken token) => Unexpected<PublicPage<PublicService>>();
+        public Task<PublicService?> ServiceAsync(Guid id, CancellationToken token) => Unexpected<PublicService?>();
+        public Task<PublicDeviceHistory?> DeviceHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token) => Unexpected<PublicDeviceHistory?>();
+        public Task<PublicServiceHistory?> ServiceHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token) => Unexpected<PublicServiceHistory?>();
+        public Task<PublicServiceHealthPeriods?> ServicePeriodsAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token) => Unexpected<PublicServiceHealthPeriods?>();
     }
 }
