@@ -177,7 +177,7 @@ public sealed class ProxyTests
         Assert.AreEqual(HttpStatusCode.OK, next.StatusCode);
     }
     [TestMethod]
-    public async Task RoutesAgentChannelOnlyOverHttps()
+    public async Task RoutesAgentChannelOverHttpAndHttps()
     {
         await using var host = await StartUpstreamAsync("host-monitoring", TestContext.CancellationToken);
         var address = host.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
@@ -189,8 +189,7 @@ public sealed class ProxyTests
         using var https = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
         Assert.AreEqual("host-monitoring", await https.GetStringAsync("/api/v1/agent/channel", TestContext.CancellationToken));
         using var http = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("http://localhost") });
-        using var denied = await http.GetAsync("/api/v1/agent/channel", TestContext.CancellationToken);
-        Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
+        Assert.AreEqual("host-monitoring", await http.GetStringAsync("/api/v1/agent/channel", TestContext.CancellationToken));
     }
     [TestMethod]
     public async Task RoutesNetworkReadsWithoutExposingInternalOrAdministrativeEndpoints()
@@ -651,7 +650,7 @@ public sealed class ProxyTests
         using var insecure = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("http://localhost"), AllowAutoRedirect = false });
         insecure.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "valid-source");
         using var insecureResult = await insecure.PostAsync("/api/v1/otlp/v1/metrics", null, TestContext.CancellationToken);
-        Assert.AreEqual(HttpStatusCode.Unauthorized, insecureResult.StatusCode);
+        Assert.AreEqual(HttpStatusCode.OK, insecureResult.StatusCode);
     }
 
     [TestMethod]

@@ -29,6 +29,7 @@ internal sealed class AgentConnectionWorker(IConfiguration configuration, AgentW
                                 options.Transports = HttpTransportType.WebSockets;
                                 options.SkipNegotiation = true;
                                 options.AccessTokenProvider = () => Task.FromResult<string?>(credential);
+                                options.WebSocketConfiguration = socket => socket.RemoteCertificateValidationCallback = Vigiloom.BuildingBlocks.Networking.ServerConnection.AcceptCertificate;
                             })
                             .Build();
                         connection.On("UpdateAvailable", notifications.NotifyUpdate);

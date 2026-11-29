@@ -20,9 +20,9 @@ public sealed class PackageArchiveDownloader
     internal PackageArchiveDownloader(Uri packageBase, HttpClient client, string? agentCredential = null)
     {
         ArgumentNullException.ThrowIfNull(packageBase);
-        if (!packageBase.IsAbsoluteUri || packageBase.Scheme != Uri.UriSchemeHttps || packageBase.UserInfo.Length != 0 ||
+        if (!packageBase.IsAbsoluteUri || !Vigiloom.BuildingBlocks.Networking.ServerConnection.IsHttp(packageBase) || packageBase.UserInfo.Length != 0 ||
             packageBase.Query.Length != 0 || packageBase.Fragment.Length != 0 || !packageBase.AbsolutePath.EndsWith('/'))
-            throw new ArgumentException("An HTTPS package base URI ending in a slash is required.", nameof(packageBase));
+            throw new ArgumentException("An HTTP or HTTPS package base URI ending in a slash is required.", nameof(packageBase));
         this.packageBase = packageBase;
         this.client = client ?? throw new ArgumentNullException(nameof(client));
         if (agentCredential is not null)

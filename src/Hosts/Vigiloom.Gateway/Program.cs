@@ -9,6 +9,50 @@ using Vigiloom.Gateway.Telemetry;
 using Vigiloom.Gateway;
 
 var builder = WebApplication.CreateBuilder(args);
+if (builder.Configuration.GetValue<bool>("Vigiloom:Gateway:AutoCertificate"))
+{
+    var endpoints = builder.Configuration.GetSection("Kestrel:Endpoints").GetChildren().ToArray();
+    var addHttpsEndpoint = endpoints.Length > 0 && !endpoints.Any(endpoint =>
+        endpoint["Url"]?.StartsWith("https://", StringComparison.OrdinalIgnoreCase) == true);
+    var urls = builder.Configuration["urls"];
+    if (endpoints.Length == 0 && string.IsNullOrWhiteSpace(urls))
+        builder.WebHost.UseUrls("http://localhost:5044", "https://localhost:7044");
+    else if (endpoints.Length == 0 && !urls!.Split(';', StringSplitOptions.RemoveEmptyEntries).Any(url => url.TrimStart().StartsWith("https://", StringComparison.OrdinalIgnoreCase)))
+        builder.WebHost.UseUrls(urls + ";https://+:7043");
+    var path = builder.Configuration["Vigiloom:Gateway:CertificatePath"]
+        ?? builder.Configuration["Kestrel:Certificates:Default:Path"]
+        ?? Path.Combine(builder.Environment.ContentRootPath, "data", "gateway.pfx");
+    path = Path.GetFullPath(path, builder.Environment.ContentRootPath);
+    var password = builder.Configuration["Vigiloom:Gateway:CertificatePassword"]
+        ?? builder.Configuration["Kestrel:Certificates:Default:Password"];
+    var certificate = new Vigiloom.Gateway.Certificates.AutomaticCertificate(path, password);
+    certificate.Get();
+    builder.Services.AddSingleton(certificate);
+    var endpointCertificates = new Dictionary<string, Vigiloom.Gateway.Certificates.AutomaticCertificate>();
+    foreach (var endpoint in endpoints)
+    {
+        var endpointPath = endpoint["Certificate:Path"];
+        if (endpointPath is null || !endpointPath.EndsWith(".pfx", StringComparison.OrdinalIgnoreCase)) continue;
+        endpointPath = Path.GetFullPath(endpointPath, builder.Environment.ContentRootPath);
+        var endpointCertificate = new Vigiloom.Gateway.Certificates.AutomaticCertificate(endpointPath, endpoint["Certificate:Password"]);
+        endpointCertificate.Get();
+        endpointCertificates.Add(endpoint.Key, endpointCertificate);
+        builder.Services.AddSingleton(endpointCertificate);
+    }
+    builder.WebHost.ConfigureKestrel(options =>
+    {
+        options.ConfigureHttpsDefaults(https => https.ServerCertificateSelector = (_, _) => certificate.Get());
+        var loader = options.Configure(builder.Configuration.GetSection("Kestrel"));
+        foreach (var endpoint in endpoints)
+        {
+            if (endpointCertificates.TryGetValue(endpoint.Key, out var endpointCertificate))
+                loader.Endpoint(endpoint.Key, config => config.HttpsOptions.ServerCertificateSelector = (_, _) => endpointCertificate.Get());
+            else if (endpoint.GetSection("Certificate").Exists() || endpoint.GetSection("Sni").Exists())
+                loader.Endpoint(endpoint.Key, config => config.HttpsOptions.ServerCertificateSelector = null);
+        }
+        if (addHttpsEndpoint) options.ListenAnyIP(7043, listener => listener.UseHttps());
+    });
+}
 builder.AddVigiloomSelfTelemetry("Vigiloom.Gateway");
 builder.Services.AddVigiloomDataProtection(builder.Configuration);
 builder.Services.AddVigiloomIdentityCredentialClient();
@@ -50,7 +94,6 @@ builder.Services.AddAuthorization(options =>
     options.AddVigiloomAccessPolicies();
     options.AddPolicy("GatewaySource", policy => policy.AddAuthenticationSchemes(SourceAuthentication.SchemeName).RequireAuthenticatedUser());
     options.AddPolicy("GatewayAgent", policy => policy.AddAuthenticationSchemes(AgentAuthentication.SchemeName).RequireAuthenticatedUser());
-    options.AddPolicy("AgentChannelHttps", policy => policy.RequireAssertion(context => context.Resource is HttpContext http && http.Request.IsHttps));
     options.AddPolicy("GatewayAdministrator", policy => policy.AddAuthenticationSchemes(IdentityConstants.ApplicationScheme)
         .RequireAuthenticatedUser().RequireRole(WorkspaceAccess.Administrator));
     options.AddPolicy("DenyUnmappedDeviceMethod", policy => policy.RequireAssertion(_ => false));

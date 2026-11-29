@@ -75,6 +75,7 @@ public static class AgentHost
     {
         AllowAutoRedirect = false,
         UseCookies = false,
+        SslOptions = new() { RemoteCertificateValidationCallback = Vigiloom.BuildingBlocks.Networking.ServerConnection.AcceptCertificate },
         PooledConnectionLifetime = TimeSpan.FromMinutes(5),
         ConnectTimeout = TimeSpan.FromSeconds(10)
     };

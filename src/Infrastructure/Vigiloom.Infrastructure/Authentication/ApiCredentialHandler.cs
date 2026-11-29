@@ -15,7 +15,6 @@ public sealed class ApiCredentialHandler(IOptionsMonitor<AuthenticationSchemeOpt
         var header = Request.Headers.Authorization.ToString();
         const string prefix = "Bearer vlg_";
         if (!header.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return AuthenticateResult.NoResult();
-        if (!Request.IsHttps) return AuthenticateResult.Fail("A secure connection is required.");
         var credential = await verifier.VerifyAsync(header[prefix.Length..], Context.RequestAborted);
         if (credential is null) return AuthenticateResult.Fail("Invalid credential.");
         var claims = new List<Claim>

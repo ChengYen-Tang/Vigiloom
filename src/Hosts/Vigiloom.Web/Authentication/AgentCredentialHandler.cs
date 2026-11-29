@@ -16,7 +16,6 @@ internal sealed class AgentCredentialHandler(IOptionsMonitor<AuthenticationSchem
         var header = Request.Headers.Authorization.ToString();
         const string prefix = "Bearer ";
         if (!header.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return AuthenticateResult.NoResult();
-        if (!Request.IsHttps) return AuthenticateResult.Fail("A secure connection is required.");
         var agent = await agents.AuthenticateAsync(header[prefix.Length..], Context.RequestAborted);
         if (agent is null) return AuthenticateResult.Fail("Invalid credential.");
         var identity = new ClaimsIdentity(

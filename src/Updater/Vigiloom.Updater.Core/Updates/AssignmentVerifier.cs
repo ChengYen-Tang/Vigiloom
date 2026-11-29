@@ -26,9 +26,9 @@ public sealed class AssignmentVerifier
         ArgumentException.ThrowIfNullOrWhiteSpace(credential);
         ArgumentNullException.ThrowIfNull(expected);
         ArgumentNullException.ThrowIfNull(manifest);
-        if (!server.IsAbsoluteUri || server.Scheme != Uri.UriSchemeHttps || server.UserInfo.Length != 0 ||
+        if (!server.IsAbsoluteUri || !Vigiloom.BuildingBlocks.Networking.ServerConnection.IsHttp(server) || server.UserInfo.Length != 0 ||
             server.Query.Length != 0 || server.Fragment.Length != 0)
-            throw new ArgumentException("An HTTPS Agent server without credentials, query or fragment is required.", nameof(server));
+            throw new ArgumentException("An HTTP or HTTPS Agent server without credentials, query or fragment is required.", nameof(server));
         if (!expected.IsValid() || expected.PackageVersion != manifest.Version || expected.RuntimeIdentifier != manifest.RuntimeIdentifier ||
             expected.ManifestSha256 != manifest.ManifestSha256)
             throw new ArgumentException("The expected assignment does not match the verified manifest.", nameof(expected));

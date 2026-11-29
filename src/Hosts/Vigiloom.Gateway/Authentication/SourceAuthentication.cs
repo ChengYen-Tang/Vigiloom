@@ -16,7 +16,6 @@ internal sealed class SourceAuthentication(IOptionsMonitor<AuthenticationSchemeO
     protected override void ConfigureRequest(HttpRequestMessage request)
     {
         request.Headers.TryAddWithoutValidation("X-Vigiloom-Telemetry-Ingress", Request.Path.StartsWithSegments("/api/v1/otlp") ? "otlp" : "discovery");
-        request.Headers.TryAddWithoutValidation("X-Vigiloom-Telemetry-Secure", Request.IsHttps ? "true" : "false");
     }
 
     protected override async Task<Claim[]?> ReadIdentityAsync(HttpResponseMessage response, CancellationToken token)

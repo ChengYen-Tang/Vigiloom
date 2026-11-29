@@ -11,7 +11,6 @@ internal static class AgentEnrollmentEndpoints
         var agent = app.MapGroup("/api/v1/agent").RequireRateLimiting("api-client");
         agent.MapPost("/enroll", async (EnrollmentRequest request, HttpContext context, AgentRegistration registrations, CancellationToken token) =>
         {
-            if (!context.Request.IsHttps) return Results.BadRequest();
             var result = await registrations.RedeemAsync(request.EnrollmentSecret, request.MachineVerifier, token);
             return result.Status == AgentRegistrationStatus.Success ? Results.Ok(new EnrollmentResponse(result.AgentId!.Value)) : Results.Unauthorized();
         }).AllowAnonymous().WithMetadata(new RequestSizeLimitAttribute(2048));
@@ -35,7 +34,7 @@ internal static class AgentEnrollmentEndpoints
     private static string? Bearer(HttpContext context)
     {
         var header = context.Request.Headers.Authorization.ToString();
-        return context.Request.IsHttps && header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? header[7..] : null;
+        return header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? header[7..] : null;
     }
 
 }

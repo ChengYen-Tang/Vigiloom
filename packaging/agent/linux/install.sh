@@ -60,8 +60,8 @@ for executable in "$agent_source/Vigiloom.Agent" "$updater_source/Vigiloom.Updat
     fi
 done
 
-read -r -p 'Vigiloom server HTTPS URL: ' server
-[[ $server == https://?* && $server != *[!a-zA-Z0-9._~:/%\[\]-]* ]] || fail 'Enter an HTTPS URL without credentials, query, fragment, or whitespace.'
+read -r -p 'Vigiloom server URL: ' server
+[[ ( $server == http://?* || $server == https://?* ) && $server != *[!a-zA-Z0-9._~:/%\[\]-]* ]] || fail 'Enter an HTTP or HTTPS URL without credentials, query, fragment, or whitespace.'
 read -r -p 'Device ID: ' device
 [[ $device =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-7[[:xdigit:]]{3}-[89aAbB][[:xdigit:]]{3}-[[:xdigit:]]{12}$ ]] || fail 'Enter the device UUID shown in Vigiloom.'
 read -r -s -p 'One-time Agent enrollment value: ' enrollment

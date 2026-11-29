@@ -20,7 +20,7 @@ internal static class ServiceDiscoveryEndpoints
         sources.MapPost("/", async (ServiceSourceRequest request, HttpContext context, SourceManagement administration, CancellationToken token) =>
             await ApiMutation.ExecuteAsync(context, async actor =>
             {
-                if (!context.Request.IsHttps || string.IsNullOrWhiteSpace(request.Name) || request.Name.Length > 128) return Results.BadRequest();
+                if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Length > 128) return Results.BadRequest();
                 var issued = await administration.IssueAsync(request.Name, actor, token);
                 context.Response.Headers.CacheControl = "no-store";
                 return Results.Ok(new ServiceSourceCredential(issued.SourceId, issued.Secret));

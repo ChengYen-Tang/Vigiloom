@@ -49,10 +49,10 @@ foreach ($executable in @((Join-Path $agentSource 'Vigiloom.Agent.exe'), (Join-P
     if ($LASTEXITCODE -ne 0) { throw 'The bundled Agent or Updater could not start. Check the Windows runtime dependencies.' }
 }
 
-$serverText = Read-Host 'Vigiloom server HTTPS URL'
+$serverText = Read-Host 'Vigiloom server URL'
 $server = $null
-if (-not [Uri]::TryCreate($serverText, [UriKind]::Absolute, [ref]$server) -or $server.Scheme -ne 'https' -or
-    $server.UserInfo -or $server.Query -or $server.Fragment) { throw 'Enter an HTTPS URL without credentials, query or fragment.' }
+if (-not [Uri]::TryCreate($serverText, [UriKind]::Absolute, [ref]$server) -or $server.Scheme -notin @('http', 'https') -or
+    $server.UserInfo -or $server.Query -or $server.Fragment) { throw 'Enter an HTTP or HTTPS URL without credentials, query or fragment.' }
 $serverText = $server.AbsoluteUri.TrimEnd('/') + '/'
 $device = Read-Host 'Device ID'
 if ($device -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$') {

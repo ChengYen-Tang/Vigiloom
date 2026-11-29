@@ -14,9 +14,9 @@ public sealed class UpdateResultDelivery(HttpClient http, UpdateJournal journal,
     /// <summary>Reports a recent intermediate journal step on a best-effort basis; terminal outcomes use the durable outbox.</summary>
     public async Task ReportProgressAsync(Uri server, string credential, CancellationToken token)
     {
-        if (!server.IsAbsoluteUri || server.Scheme != Uri.UriSchemeHttps || server.UserInfo.Length != 0 ||
+        if (!server.IsAbsoluteUri || !Vigiloom.BuildingBlocks.Networking.ServerConnection.IsHttp(server) || server.UserInfo.Length != 0 ||
             server.Query.Length != 0 || server.Fragment.Length != 0 || !UpdateHandoff.TryGetAgentId(credential, out var agentId))
-            throw new ArgumentException("An HTTPS server and valid Agent credential are required.");
+            throw new ArgumentException("An HTTP or HTTPS server and valid Agent credential are required.");
         var state = await journal.ReadAsync(token);
         if (state?.Provenance is not { } target || target.AgentId != agentId || state.Steps.Count == 0) return;
         var step = state.Steps[^1];
@@ -48,9 +48,9 @@ public sealed class UpdateResultDelivery(HttpClient http, UpdateJournal journal,
     public async Task<int> FlushAsync(Uri server, string credential, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(server);
-        if (!server.IsAbsoluteUri || server.Scheme != Uri.UriSchemeHttps || server.UserInfo.Length != 0 ||
+        if (!server.IsAbsoluteUri || !Vigiloom.BuildingBlocks.Networking.ServerConnection.IsHttp(server) || server.UserInfo.Length != 0 ||
             server.Query.Length != 0 || server.Fragment.Length != 0 || !UpdateHandoff.TryGetAgentId(credential, out var agentId))
-            throw new ArgumentException("An HTTPS server and valid Agent credential are required.");
+            throw new ArgumentException("An HTTP or HTTPS server and valid Agent credential are required.");
         var endpoint = new Uri(new Uri(server.AbsoluteUri.TrimEnd('/') + "/", UriKind.Absolute), "api/v1/agent/update-results");
         var pending = await journal.ReadPendingAsync(agentId, MaximumPerSync, token);
         var acknowledged = 0;

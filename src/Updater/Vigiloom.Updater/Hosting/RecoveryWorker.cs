@@ -66,6 +66,7 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
                 using var http = new HttpClient(new SocketsHttpHandler
                 {
                     AllowAutoRedirect = false, UseCookies = false,
+                    SslOptions = new() { RemoteCertificateValidationCallback = Vigiloom.BuildingBlocks.Networking.ServerConnection.AcceptCertificate },
                     ConnectTimeout = TimeSpan.FromSeconds(10), PooledConnectionLifetime = TimeSpan.FromMinutes(5)
                 }) { Timeout = Timeout.InfiniteTimeSpan };
                 var clock = TimeProvider.System;
@@ -300,7 +301,7 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
     {
         settings = null;
         var baseUrl = configuration["Vigiloom:Updater:Server"];
-        if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var server) || server.Scheme != Uri.UriSchemeHttps ||
+        if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var server) || !Vigiloom.BuildingBlocks.Networking.ServerConnection.IsHttp(server) ||
             server.UserInfo.Length != 0 || server.Query.Length != 0 || server.Fragment.Length != 0 ||
             !Guid.TryParse(configuration["Vigiloom:Updater:DeviceId"], out var deviceId) || deviceId.Version != 7)
             return false;

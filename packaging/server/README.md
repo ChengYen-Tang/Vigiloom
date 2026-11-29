@@ -9,10 +9,15 @@ runtime but still require operating-system dependencies such as ICU on Linux.
 ## Container deployment
 
 Copy `container.env.example` to `.env` and configure the platform and service
-SQL connections, TLS certificate and password, setup token, and Temporal
+SQL connections, Gateway options, setup token, and Temporal
 database password. Protect `.env`, certificates and the persistent data folder.
 The Web and Resources services share the Agent package directory; all service
 instances share the Data Protection key ring and application name.
+
+Set `VIGILOOM_GATEWAY_AUTO_CERTIFICATE=true` to enable HTTPS with a certificate
+that Gateway creates when missing and renews when expired. Set it to `false`
+for HTTP. To reuse a certificate from an earlier deployment, copy its PFX to
+`data/keys/gateway.pfx` and retain its `VIGILOOM_TLS_CERT_PASSWORD`.
 
 For a new installation, create empty databases and run:
 
@@ -37,7 +42,7 @@ If `VIGILOOM_DATA_PATH` or `VIGILOOM_SERVER_IMAGE` is customized, use those
 values instead of `data` or `vigiloom-server:local` when preparing permissions.
 Restrict access to the persistent directories and preserve them during updates.
 
-Open Gateway's HTTPS `/account/setup` and create the first administrator using
+Open Gateway's `/account/setup` and create the first administrator using
 the setup token. Remove the token from `.env` and recreate both `vigiloom-web`
 and `vigiloom-identity`. Gateway is the only service with a published port.
 

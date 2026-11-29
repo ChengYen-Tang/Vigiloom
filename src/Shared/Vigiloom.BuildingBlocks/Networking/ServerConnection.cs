@@ -1,0 +1,25 @@
+using System.Net.Security;
+using System.Security.Cryptography.X509Certificates;
+
+namespace Vigiloom.BuildingBlocks.Networking;
+
+/// <summary>Connection policy for the administrator-configured central platform.</summary>
+public static class ServerConnection
+{
+    public static bool IsHttp(Uri uri) => uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps;
+
+    public static bool AcceptCertificate(object sender, X509Certificate? certificate, X509Chain? chain, SslPolicyErrors errors)
+    {
+        if (errors == SslPolicyErrors.None) return true;
+        if (certificate is null) return false;
+        using var leaf = X509CertificateLoader.LoadCertificate(certificate.GetRawCertData());
+        if (!leaf.SubjectName.RawData.AsSpan().SequenceEqual(leaf.IssuerName.RawData)) return false;
+        using var validation = new X509Chain();
+        validation.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+        validation.ChainPolicy.CustomTrustStore.Add(leaf);
+        validation.ChainPolicy.ApplicationPolicy.Add(new System.Security.Cryptography.Oid("1.3.6.1.5.5.7.3.1"));
+        validation.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+        validation.ChainPolicy.DisableCertificateDownloads = true;
+        return validation.Build(leaf);
+    }
+}

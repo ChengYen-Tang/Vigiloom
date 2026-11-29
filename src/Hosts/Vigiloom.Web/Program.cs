@@ -437,7 +437,6 @@ app.UseWhen(context => !context.Request.Path.StartsWithSegments("/api") && !cont
     !context.Request.Path.Equals("/settings/agent-packages/trust", StringComparison.OrdinalIgnoreCase) &&
     !(context.Request.Path.StartsWithSegments("/settings/intelligence") && context.Request.Path.Value?.EndsWith("/offline-import", StringComparison.OrdinalIgnoreCase) == true), web =>
     web.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true));
-app.UseHttpsRedirection();
 app.UseRouting();
 app.UseRequestLocalization(new RequestLocalizationOptions()
     .SetDefaultCulture("zh-Hant")

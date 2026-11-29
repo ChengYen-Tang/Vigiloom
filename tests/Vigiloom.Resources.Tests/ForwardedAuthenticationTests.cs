@@ -19,8 +19,8 @@ public sealed class ForwardedAuthenticationTests
 
     [TestMethod]
     [DataRow(true, HttpStatusCode.BadRequest)]
-    [DataRow(false, HttpStatusCode.Unauthorized)]
-    public async Task OnlyTrustedProxyCanForwardHttpsForApiCredentials(bool trusted, HttpStatusCode expected)
+    [DataRow(false, HttpStatusCode.BadRequest)]
+    public async Task ApiCredentialsWorkOverHttpWithOrWithoutTrustedProxy(bool trusted, HttpStatusCode expected)
     {
         using var app = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
         {
