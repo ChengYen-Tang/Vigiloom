@@ -56,7 +56,14 @@ docker compose up -d
 
 Windows Docker Desktop 直接掛載 Windows 磁碟目錄時，SQL Server 可能無法啟動；這種部署方式尚未通過驗證，請使用 Linux 檔案系統中的資料目錄。
 
-此設定供預覽使用，包含預設密碼及設定代碼；可透過 `VIGILOOM_SQL_PASSWORD`、`VIGILOOM_TEMPORAL_PASSWORD` 和 `VIGILOOM_SETUP_TOKEN` 環境變數或根目錄 `.env` 修改。初始化資料庫後，不能只修改環境變數就更改既有資料庫密碼。預設使用 HTTP；如需自動產生 HTTPS 憑證，可將 `VIGILOOM_GATEWAY_AUTO_CERTIFICATE` 設為 `true`，並透過 7043 埠連線。
+此設定供預覽使用，SQL Server 與 PostgreSQL 的預設密碼皆為 `P@ssw0rd`。可透過 `VIGILOOM_SQL_PASSWORD`、`VIGILOOM_TEMPORAL_PASSWORD` 和 `VIGILOOM_SETUP_TOKEN` 環境變數或根目錄 `.env` 修改密碼及設定代碼。初始化資料庫後，不能只修改環境變數就更改既有資料庫密碼。預設使用 HTTP；如需自動產生 HTTPS 憑證，可將 `VIGILOOM_GATEWAY_AUTO_CERTIFICATE` 設為 `true`，並透過 7043 埠連線。
+
+若沿用舊版 Preview 的資料，請先備份資料庫；SQL Server 升至 2025 後不能直接換回 2022。原先未自訂密碼的使用者，需在 `.env` 保留舊密碼，才能繼續使用既有資料：
+
+```dotenv
+VIGILOOM_SQL_PASSWORD=VigiloomPreview!2026
+VIGILOOM_TEMPORAL_PASSWORD=VigiloomTemporalPreview
+```
 
 ## 建置專案
 

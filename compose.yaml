@@ -10,7 +10,7 @@ x-platform-env: &platform-env
   Services__Security__Url: http://vigiloom-security:8080
   Services__Web__Url: http://vigiloom-web:8080
   Temporal__Address: temporal:7233
-  ConnectionStrings__Scheduling: "Server=sqlserver;Database=Vigiloom;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
+  ConnectionStrings__Scheduling: "Server=sqlserver;Database=Vigiloom;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-P@ssw0rd};TrustServerCertificate=True"
   Vigiloom__DataProtection__KeyRingPath: /data/keys
   Vigiloom__Gateway__TrustedProxies__0: ${VIGILOOM_GATEWAY_IP:-172.29.81.10}
 
@@ -25,24 +25,24 @@ x-platform: &platform
 
 services:
   sqlserver:
-    image: mcr.microsoft.com/mssql/server:2022-latest
+    image: mcr.microsoft.com/mssql/server:2025-latest
     user: "0:0"
     restart: unless-stopped
     environment:
       ACCEPT_EULA: "Y"
       MSSQL_PID: Developer
-      MSSQL_SA_PASSWORD: ${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026}
+      MSSQL_SA_PASSWORD: ${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}
     volumes:
       - ${VIGILOOM_DATA_PATH:-./data}/sqlserver:/var/opt/mssql
 
   sql-init:
-    image: mcr.microsoft.com/mssql/server:2022-latest
+    image: mcr.microsoft.com/mssql/server:2025-latest
     user: "0:0"
     restart: on-failure
     depends_on:
       - sqlserver
     environment:
-      SQLCMDPASSWORD: ${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026}
+      SQLCMDPASSWORD: ${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}
     entrypoint: ["/bin/bash", "-ec"]
     command:
       - |
@@ -56,7 +56,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: temporal
-      POSTGRES_PASSWORD: ${VIGILOOM_TEMPORAL_PASSWORD:-VigiloomTemporalPreview}
+      POSTGRES_PASSWORD: ${VIGILOOM_TEMPORAL_PASSWORD:-P@ssw0rd}
     volumes:
       - ${VIGILOOM_DATA_PATH:-./data}/postgres:/var/lib/postgresql/data
     healthcheck:
@@ -73,7 +73,7 @@ services:
       DB_PORT: 5432
       POSTGRES_SEEDS: postgres
       POSTGRES_USER: temporal
-      POSTGRES_PWD: ${VIGILOOM_TEMPORAL_PASSWORD:-VigiloomTemporalPreview}
+      POSTGRES_PWD: ${VIGILOOM_TEMPORAL_PASSWORD:-P@ssw0rd}
     depends_on:
       postgres: { condition: service_healthy }
     healthcheck:
@@ -91,14 +91,14 @@ services:
       sql-init: { condition: service_completed_successfully }
     command: ["fresh-install"]
     environment:
-      VIGILOOM_IDENTITY_SQL_CONNECTION: "Server=sqlserver;Database=VigiloomIdentity;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
-      VIGILOOM_RESOURCES_SQL_CONNECTION: "Server=sqlserver;Database=VigiloomResources;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
-      VIGILOOM_NETWORK_SQL_CONNECTION: "Server=sqlserver;Database=VigiloomNetwork;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
-      VIGILOOM_HOST_SQL_CONNECTION: "Server=sqlserver;Database=VigiloomHost;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
-      VIGILOOM_OBSERVABILITY_SQL_CONNECTION: "Server=sqlserver;Database=VigiloomObservability;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
-      VIGILOOM_OPERATIONS_SQL_CONNECTION: "Server=sqlserver;Database=VigiloomOperations;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
-      VIGILOOM_SECURITY_SQL_CONNECTION: "Server=sqlserver;Database=VigiloomSecurity;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
-      VIGILOOM_SCHEDULING_SQL_CONNECTION: "Server=sqlserver;Database=Vigiloom;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
+      VIGILOOM_IDENTITY_SQL_CONNECTION: "Server=sqlserver;Database=VigiloomIdentity;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-P@ssw0rd};TrustServerCertificate=True"
+      VIGILOOM_RESOURCES_SQL_CONNECTION: "Server=sqlserver;Database=VigiloomResources;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-P@ssw0rd};TrustServerCertificate=True"
+      VIGILOOM_NETWORK_SQL_CONNECTION: "Server=sqlserver;Database=VigiloomNetwork;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-P@ssw0rd};TrustServerCertificate=True"
+      VIGILOOM_HOST_SQL_CONNECTION: "Server=sqlserver;Database=VigiloomHost;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-P@ssw0rd};TrustServerCertificate=True"
+      VIGILOOM_OBSERVABILITY_SQL_CONNECTION: "Server=sqlserver;Database=VigiloomObservability;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-P@ssw0rd};TrustServerCertificate=True"
+      VIGILOOM_OPERATIONS_SQL_CONNECTION: "Server=sqlserver;Database=VigiloomOperations;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-P@ssw0rd};TrustServerCertificate=True"
+      VIGILOOM_SECURITY_SQL_CONNECTION: "Server=sqlserver;Database=VigiloomSecurity;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-P@ssw0rd};TrustServerCertificate=True"
+      VIGILOOM_SCHEDULING_SQL_CONNECTION: "Server=sqlserver;Database=Vigiloom;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-P@ssw0rd};TrustServerCertificate=True"
 
   gateway:
     <<: *platform
@@ -135,7 +135,7 @@ services:
       dockerfile: src/Hosts/Vigiloom.Web/Dockerfile
     environment:
       <<: *platform-env
-      ConnectionStrings__Vigiloom: "Server=sqlserver;Database=Vigiloom;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
+      ConnectionStrings__Vigiloom: "Server=sqlserver;Database=Vigiloom;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-P@ssw0rd};TrustServerCertificate=True"
       Vigiloom__SetupToken: ${VIGILOOM_SETUP_TOKEN:-VigiloomPreviewSetupToken-ChangeMe-2026}
       Vigiloom__AgentPackages__CachePath: /data/packages
     volumes:
@@ -150,7 +150,7 @@ services:
       dockerfile: src/Hosts/Vigiloom.Identity/Dockerfile
     environment:
       <<: *platform-env
-      ConnectionStrings__VigiloomIdentity: "Server=sqlserver;Database=VigiloomIdentity;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
+      ConnectionStrings__VigiloomIdentity: "Server=sqlserver;Database=VigiloomIdentity;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-P@ssw0rd};TrustServerCertificate=True"
       Vigiloom__SetupToken: ${VIGILOOM_SETUP_TOKEN:-VigiloomPreviewSetupToken-ChangeMe-2026}
 
   vigiloom-resources:
@@ -161,7 +161,7 @@ services:
       dockerfile: src/Hosts/Vigiloom.Resources/Dockerfile
     environment:
       <<: *platform-env
-      ConnectionStrings__Resources: "Server=sqlserver;Database=VigiloomResources;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
+      ConnectionStrings__Resources: "Server=sqlserver;Database=VigiloomResources;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-P@ssw0rd};TrustServerCertificate=True"
       Vigiloom__AgentPackages__CachePath: /data/packages
     volumes:
       - ${VIGILOOM_DATA_PATH:-./data}/keys:/data/keys
@@ -175,7 +175,7 @@ services:
       dockerfile: src/Hosts/Vigiloom.Network/Dockerfile
     environment:
       <<: *platform-env
-      ConnectionStrings__Network: "Server=sqlserver;Database=VigiloomNetwork;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
+      ConnectionStrings__Network: "Server=sqlserver;Database=VigiloomNetwork;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-P@ssw0rd};TrustServerCertificate=True"
 
   vigiloom-host-monitoring:
     <<: *platform
@@ -185,7 +185,7 @@ services:
       dockerfile: src/Hosts/Vigiloom.HostMonitoring/Dockerfile
     environment:
       <<: *platform-env
-      ConnectionStrings__HostMonitoring: "Server=sqlserver;Database=VigiloomHost;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
+      ConnectionStrings__HostMonitoring: "Server=sqlserver;Database=VigiloomHost;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-P@ssw0rd};TrustServerCertificate=True"
 
   vigiloom-observability:
     <<: *platform
@@ -195,7 +195,7 @@ services:
       dockerfile: src/Hosts/Vigiloom.Observability/Dockerfile
     environment:
       <<: *platform-env
-      ConnectionStrings__Observability: "Server=sqlserver;Database=VigiloomObservability;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
+      ConnectionStrings__Observability: "Server=sqlserver;Database=VigiloomObservability;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-P@ssw0rd};TrustServerCertificate=True"
 
   vigiloom-operations:
     <<: *platform
@@ -205,7 +205,7 @@ services:
       dockerfile: src/Hosts/Vigiloom.Operations/Dockerfile
     environment:
       <<: *platform-env
-      ConnectionStrings__Operations: "Server=sqlserver;Database=VigiloomOperations;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
+      ConnectionStrings__Operations: "Server=sqlserver;Database=VigiloomOperations;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-P@ssw0rd};TrustServerCertificate=True"
 
   vigiloom-security:
     <<: *platform
@@ -215,7 +215,7 @@ services:
       dockerfile: src/Hosts/Vigiloom.Security/Dockerfile
     environment:
       <<: *platform-env
-      ConnectionStrings__Security: "Server=sqlserver;Database=VigiloomSecurity;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-VigiloomPreview!2026};TrustServerCertificate=True"
+      ConnectionStrings__Security: "Server=sqlserver;Database=VigiloomSecurity;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-P@ssw0rd};TrustServerCertificate=True"
       Hangfire__Enabled: "true"
 
 networks:
