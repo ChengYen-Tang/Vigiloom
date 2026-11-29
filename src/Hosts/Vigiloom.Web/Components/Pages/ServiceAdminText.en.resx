@@ -752,7 +752,7 @@
   <data name="在設備上解壓安裝包。Windows 請以系統管理員身分開啟 Windows PowerShell 5.1 並執行 " xml:space="preserve"><value>Extract the installer on the device. On Windows, open Windows PowerShell 5.1 as administrator and run </value></data>
   <data name="；Linux 請以 root 執行 " xml:space="preserve"><value>; on Linux, run as root </value></data>
   <data name="。" xml:space="preserve"><value>.</value></data>
-  <data name="依安裝程式提示輸入平台 HTTPS 網址、上述設備 ID、由可信管道獨立確認的發布者信任根 SHA-256 指紋及加入資料。安裝完成後回到設備詳情查看 Agent 狀態。" xml:space="preserve"><value>Enter the platform HTTPS URL, device ID, publisher root SHA-256 fingerprint independently verified through a trusted channel, and enrollment information when prompted. Return to device details to view Agent status after installation.</value></data>
+  <data name="依安裝程式提示輸入平台網址、上述設備 ID 及加入資料。安裝完成後回到設備詳情查看 Agent 狀態。" xml:space="preserve"><value>Enter the platform URL, device ID, and enrollment information when prompted. Return to device details to view Agent status after installation.</value></data>
   <data name="如需修復已安裝的 Updater，請使用可信的同架構安裝包：Windows 以系統管理員執行 " xml:space="preserve"><value>To repair an installed Updater, use a trusted installer for the same architecture. On Windows, run as administrator </value></data>
   <data name="；Linux 以 root 執行 " xml:space="preserve"><value>; on Linux, run as root </value></data>
   <data name="。此操作保留 Agent 身分及待傳資料。" xml:space="preserve"><value>. This preserves the Agent identity and pending data.</value></data>

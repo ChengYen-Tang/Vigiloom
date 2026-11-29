@@ -36,7 +36,7 @@
                 <li>@L["前往 "]<a href="https://github.com/ChengYen-Tang/Vigiloom/releases" target="_blank" rel="noopener noreferrer">@L["Vigiloom 官方版本下載頁"]</a>@L["，下載符合設備的安裝包：Windows x64、Windows x86 或 Linux x64。若尚無對應檔案，表示該版本尚未發布。"]</li>
                 <li>@L["建立下方的短效加入資料，並以安全方式交給設備管理員。"]</li>
                 <li>@L["在設備上解壓安裝包。Windows 請以系統管理員身分開啟 Windows PowerShell 5.1 並執行 "]<code>.\install.ps1</code>@L["；Linux 請以 root 執行 "]<code>bash ./install.sh</code>@L["。"]</li>
-                <li>@L["依安裝程式提示輸入平台 HTTPS 網址、上述設備 ID、由可信管道獨立確認的發布者信任根 SHA-256 指紋及加入資料。安裝完成後回到設備詳情查看 Agent 狀態。"]</li>
+                <li>@L["依安裝程式提示輸入平台網址、上述設備 ID 及加入資料。安裝完成後回到設備詳情查看 Agent 狀態。"]</li>
             </ol>
             <p>@L["如需修復已安裝的 Updater，請使用可信的同架構安裝包：Windows 以系統管理員執行 "]<code>.\repair-updater.ps1</code>@L["；Linux 以 root 執行 "]<code>bash ./repair-updater.sh</code>@L["。此操作保留 Agent 身分及待傳資料。"]</p>
             @if (!device.DeepMonitoring || !device.Enabled || device.Archived) { <p>@L["請先將設備設定為已啟用的深入監控模式。"]</p> }
