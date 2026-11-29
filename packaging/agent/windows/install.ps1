@@ -1,4 +1,5 @@
 # Requires Windows PowerShell 5.1 started as Administrator.
+param([string]$Server)
 $ErrorActionPreference = 'Stop'
 
 $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -49,22 +50,17 @@ foreach ($executable in @((Join-Path $agentSource 'Vigiloom.Agent.exe'), (Join-P
     if ($LASTEXITCODE -ne 0) { throw 'The bundled Agent or Updater could not start. Check the Windows runtime dependencies.' }
 }
 
-$serverText = Read-Host 'Vigiloom server HTTPS URL'
-$server = $null
-if (-not [Uri]::TryCreate($serverText, [UriKind]::Absolute, [ref]$server) -or $server.Scheme -ne 'https' -or
-    $server.UserInfo -or $server.Query -or $server.Fragment) { throw 'Enter an HTTPS URL without credentials, query or fragment.' }
-$serverText = $server.AbsoluteUri.TrimEnd('/') + '/'
-$device = Read-Host 'Device ID'
-if ($device -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$') {
-    throw 'Enter the device UUID shown in Vigiloom.'
-}
-$secureEnrollment = Read-Host 'One-time Agent enrollment value' -AsSecureString
-$address = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureEnrollment)
-try { $enrollment = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($address) }
-finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($address); $secureEnrollment.Dispose() }
-if ($enrollment -cnotmatch '^vle_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}\.[a-zA-Z0-9_-]{43}$') {
-    throw 'Enter a valid one-time Agent enrollment value.'
-}
+$serverText = if ($Server) { $Server } else { Read-Host 'Vigiloom server URL' }
+$parsedServer = $null
+if (-not [Uri]::TryCreate($serverText, [UriKind]::Absolute, [ref]$parsedServer) -or $parsedServer.Scheme -notin @('http', 'https') -or
+    $parsedServer.UserInfo -or $parsedServer.Query -or $parsedServer.Fragment) { throw 'Enter an HTTP or HTTPS URL without credentials, query or fragment.' }
+$serverText = $parsedServer.AbsoluteUri.TrimEnd('/') + '/'
+$registration = & (Join-Path $agentSource 'Vigiloom.Agent.exe') install-register $serverText
+if ($LASTEXITCODE -ne 0) { throw 'Could not register this computer with Vigiloom.' }
+$parts = "$registration".Trim() -split ' ', 2
+if ($parts.Count -ne 2) { throw 'The platform returned invalid registration information.' }
+$device, $enrollment = $parts
+$registration = $null
 
 . (Join-Path $bundle 'native.ps1')
 

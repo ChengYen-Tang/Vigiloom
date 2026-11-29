@@ -1,8 +1,14 @@
 using Vigiloom.Agent.Hosting;
 using Vigiloom.Agent.Core.Identity;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Vigiloom.Agent.Core.Updates;
 using Vigiloom.Contracts.Agent;
+using System.Net;
+using System.Net.Http.Json;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Security.Cryptography;
 
 if (args is ["check-runtime"])
 {
@@ -12,7 +18,46 @@ if (args is ["check-runtime"])
 }
 
 var builder = AgentHost.CreateBuilder(args);
+if (args is ["install-register", _]) builder.Logging.ClearProviders();
 using var host = builder.Build();
+if (args is ["install-register", var serverUrl])
+{
+    var server = IdentityClient.NormalizeServer(new Uri(serverUrl, UriKind.Absolute));
+    Console.Error.Write("Vigiloom administrator username: ");
+    var userName = Console.ReadLine() ?? "";
+    Console.Error.Write("Vigiloom administrator password: ");
+    var password = ReadSecret() ?? "";
+    Console.Error.WriteLine();
+    var name = Dns.GetHostName();
+    var address = NetworkInterface.GetAllNetworkInterfaces()
+        .Where(adapter => adapter.OperationalStatus == OperationalStatus.Up && adapter.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+        .SelectMany(adapter => adapter.GetIPProperties().UnicastAddresses)
+        .Select(item => item.Address).FirstOrDefault(ip => ip.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(ip))?.ToString() ?? name;
+    var client = host.Services.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(IdentityClient));
+    var request = new AgentInstallationRequest(userName, password, null, name, address, Guid.CreateVersion7(), RandomNumberGenerator.GetBytes(32));
+    async Task<HttpResponseMessage> SendAsync(AgentInstallationRequest data)
+    {
+        try { return await client.PostAsJsonAsync(new Uri(server, "api/v1/agent/install"), data); }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException)
+        { return await client.PostAsJsonAsync(new Uri(server, "api/v1/agent/install"), data); }
+    }
+    using var first = await SendAsync(request);
+    HttpResponseMessage response = first;
+    if (first.StatusCode == HttpStatusCode.Unauthorized && (await first.Content.ReadAsStringAsync()).Contains("two-factor-required", StringComparison.Ordinal))
+    {
+        Console.Error.Write("Two-factor code: ");
+        var code = Console.ReadLine();
+        response = await SendAsync(request with { TwoFactorCode = code });
+    }
+    try
+    {
+        if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"Agent registration failed (HTTP {(int)response.StatusCode}).");
+        var result = await response.Content.ReadFromJsonAsync<AgentInstallationResponse>() ?? throw new InvalidOperationException("Invalid registration response.");
+        Console.WriteLine($"{result.DeviceId:D} {result.EnrollmentSecret}");
+    }
+    finally { CryptographicOperations.ZeroMemory(request.EnrollmentSecret); if (!ReferenceEquals(response, first)) response.Dispose(); }
+    return;
+}
 if (args.Length == 1 && args[0] is "enroll" or "reset-pending-enrollment" or "rotate-credential")
 {
     var url = builder.Configuration["Vigiloom:Agent:Server"];

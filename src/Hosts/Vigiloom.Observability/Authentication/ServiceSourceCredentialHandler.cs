@@ -35,8 +35,6 @@ internal sealed class ServiceSourceCredentialHandler(IOptionsMonitor<Authenticat
             (internalCheck && Request.Headers["X-Vigiloom-Telemetry-Ingress"] == "otlp")
             ? ReceptionIngress.Otlp : ReceptionIngress.Discovery;
         if (!header.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) { diagnostics.Record(ReceptionRejectionKind.CredentialRejected, ingress); return AuthenticateResult.NoResult(); }
-        if ((!internalCheck && !Request.IsHttps) || (internalCheck && Request.Headers["X-Vigiloom-Telemetry-Secure"] != "true"))
-        { diagnostics.Record(ReceptionRejectionKind.CredentialRejected, ingress); return AuthenticateResult.Fail("A secure connection is required."); }
         var source = await sources.AuthenticateVersionedAsync(header[prefix.Length..], Context.RequestAborted);
         if (source is null || source.Version.Length != 8) { diagnostics.Record(ReceptionRejectionKind.CredentialRejected, ingress); return AuthenticateResult.Fail("Invalid credential."); }
         var identity = new ClaimsIdentity(

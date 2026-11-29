@@ -6,8 +6,8 @@ if [[ ${GITHUB_ACTIONS:-} != true || ${RUNNER_ENVIRONMENT:-} != github-hosted ||
     echo 'This test requires a disposable GitHub-hosted runner and root.' >&2
     exit 1
 fi
-if (( $# != 2 )); then
-    echo 'Usage: linux-systemd-agent.sh <unpacked-bundle> <test-ca.pem>' >&2
+if (( $# != 3 )); then
+    echo 'Usage: linux-systemd-agent.sh <unpacked-bundle> <test-ca.pem> <server>' >&2
     exit 2
 fi
 bundle=$(realpath -- "$1")
@@ -74,11 +74,11 @@ for unit in vigiloom-agent vigiloom-updater; do
 done
 
 # Inputs arrive over the parent's private stdin and are never written to the log.
-read -r server
-read -r device
-read -r enrollment
-printf '%s\n' "$server" "$device" "$enrollment" | bash "$bundle/install.sh" >&2
-unset enrollment
+server=$3
+read -r user_name
+read -r password
+printf '%s\n' "$user_name" "$password" | SSL_CERT_FILE=/etc/vigiloom-systemd-test-ca.pem bash "$bundle/install.sh" --server "$server" >&2
+unset password
 cleanup_allowed=0
 echo READY
 command=''

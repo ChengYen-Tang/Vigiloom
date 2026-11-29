@@ -4,7 +4,10 @@ extern alias OperationsHost;
 extern alias ResourcesHost;
 
 using System.Net;
+using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Security.Cryptography.X509Certificates;
+using Vigiloom.Contracts.Identity;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
@@ -68,6 +71,7 @@ internal sealed class DistributedAgentSite : IDisposable
             {
                 web.UseUrls("http://127.0.0.1:0");
                 web.UseSetting("ConnectionStrings:Resources", resourcesConnection);
+                web.UseSetting("Services:Identity:Url", "http://identity.test");
                 web.UseSetting("Vigiloom:Gateway:TrustedProxies:0", "127.0.0.1");
                 web.ConfigureTestServices(services =>
                 {
@@ -76,6 +80,7 @@ internal sealed class DistributedAgentSite : IDisposable
                     services.AddSingleton(packages);
                     services.RemoveAll<GitHubAgentReleases>();
                     services.AddSingleton(releases);
+                    services.AddHttpClient("agent-installation-identity").ConfigurePrimaryHttpMessageHandler(() => new InstallationIdentityHandler());
                 });
             });
             site.owned.Add(site.Resources);
@@ -126,6 +131,17 @@ internal sealed class DistributedAgentSite : IDisposable
             return site;
         }
         catch { site.Dispose(); throw; }
+    }
+
+    private sealed class InstallationIdentityHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var login = await request.Content!.ReadFromJsonAsync<PasswordLoginRequest>(cancellationToken: cancellationToken);
+            if (login is not { Password: "test-password" } || login.UserName is not ("test-admin" or "test-reader")) return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+            var claims = new[] { new IdentityClaim(ClaimTypes.Role, login.UserName == "test-admin" ? "Administrator" : "ReadOnly", ClaimValueTypes.String, "LOCAL", "LOCAL") };
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new PasswordLoginResponse(Guid.CreateVersion7(), "test", false, claims)) };
+        }
     }
 
     private static async Task MigrateAsync(DbContext db, CancellationToken token)

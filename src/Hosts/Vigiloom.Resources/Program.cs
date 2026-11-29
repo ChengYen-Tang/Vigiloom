@@ -61,6 +61,9 @@ builder.Services.AddModuleSqlServer<ResourceDeploymentLinksDbContext>(
         ?? throw new InvalidOperationException("ConnectionStrings:Resources is required."), "resources", pooled: true,
     migrationHistory: ResourceDeploymentLinksDbContext.MigrationHistory);
 builder.Services.AddServiceDiscovery();
+builder.Services.AddHttpClient("agent-installation-identity", (services, client) =>
+    client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Identity:Url"]!.TrimEnd('/') + "/"))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddHttpClient<ResourceDeploymentLinks>((services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Observability:Url"]
         ?? "http://vigiloom-observability").TrimEnd('/') + "/"))
@@ -84,6 +87,7 @@ builder.Services.AddScoped<SelfServiceRegistration>();
 builder.Services.AddScoped<ApplicationLifecycle>();
 builder.Services.AddScoped<ApplicationCatalog>();
 builder.Services.AddScoped<PackageCatalog>();
+builder.Services.AddScoped<AgentInstallerStore>();
 builder.Services.AddHttpClient<IPackageRuntimeUsage, PackageRuntimeUsage>().ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddHttpClient<IHostAgentVersion, HostAgentVersion>().ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<AgentAssignments>();

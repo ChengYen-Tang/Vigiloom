@@ -1,0 +1,20 @@
+.agent-install-option summary {
+    cursor: pointer;
+    font-weight: 600;
+    line-height: 1.5;
+}
+
+.agent-install-option[open] summary {
+    margin-bottom: 20px;
+}
+
+.agent-install-download {
+    display: inline-block;
+    margin-bottom: 8px;
+    text-decoration: none;
+}
+
+.agent-install-option textarea {
+    min-height: 112px;
+    font-family: ui-monospace, Consolas, monospace;
+}

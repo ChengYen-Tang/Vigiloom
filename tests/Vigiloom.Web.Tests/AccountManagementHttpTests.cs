@@ -46,6 +46,12 @@ public sealed class AccountManagementHttpTests
             var contexts = identity.Contexts;
             using var admin = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") });
             using var reader = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") });
+            using (var httpAdmin = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("http://localhost") }))
+            {
+                await PingTestSite.LoginAsync(httpAdmin, "admin", token);
+                using var authenticated = await httpAdmin.GetAsync("/api/v1/session/antiforgery", token);
+                Assert.AreEqual(HttpStatusCode.OK, authenticated.StatusCode);
+            }
 
             async Task<(IDocument Document, Dictionary<string, string> Fields)> Form(HttpClient client, string url, string formName)
             {

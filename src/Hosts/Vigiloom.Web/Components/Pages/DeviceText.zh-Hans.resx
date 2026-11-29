@@ -684,4 +684,8 @@
   <data xml:space="preserve" name="其他或未知原因：{0} 批">
     <value>其他或未知原因：{0} 批</value>
   </data>
+  <data name="安裝 Agent" xml:space="preserve"><value>安装 Agent</value></data>
+  <data name="新增 Ping 設備" xml:space="preserve"><value>添加 Ping 设备</value></data>
+  <data name="待加入服務" xml:space="preserve"><value>待加入服务</value></data>
+  <data name="設定設備的 Ping 目標；設備預設為私人。" xml:space="preserve"><value>设置设备的 Ping 目标；设备默认为私有。</value></data>
 </root>

@@ -22,9 +22,9 @@ public sealed class CentralPackageAcquirer
     internal CentralPackageAcquirer(Uri server, string cacheDirectory, TimeProvider clock, HttpClient http)
     {
         ArgumentNullException.ThrowIfNull(server);
-        if (!server.IsAbsoluteUri || server.Scheme != Uri.UriSchemeHttps || server.UserInfo.Length != 0 ||
+        if (!server.IsAbsoluteUri || !Vigiloom.BuildingBlocks.Networking.ServerConnection.IsHttp(server) || server.UserInfo.Length != 0 ||
             server.Query.Length != 0 || server.Fragment.Length != 0)
-            throw new ArgumentException("An HTTPS Agent server without credentials, query or fragment is required.", nameof(server));
+            throw new ArgumentException("An HTTP or HTTPS Agent server without credentials, query or fragment is required.", nameof(server));
         var origin = new Uri(server.AbsoluteUri.TrimEnd('/') + "/", UriKind.Absolute);
         targetsBase = new(origin, "api/v1/agent/update/targets/");
         packageBase = new(origin, "api/v1/agent/update/packages/");

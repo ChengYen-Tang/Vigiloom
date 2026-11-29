@@ -52,7 +52,7 @@ public sealed class IdentityConfigurationTests
         Assert.IsNotNull(identityScope.ServiceProvider.GetRequiredService<RoleManager<Role>>());
         var cookie = services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(IdentityConstants.ApplicationScheme);
         Assert.IsTrue(cookie.Cookie.HttpOnly);
-        Assert.AreEqual(Microsoft.AspNetCore.Http.CookieSecurePolicy.Always, cookie.Cookie.SecurePolicy);
+        Assert.AreEqual(Microsoft.AspNetCore.Http.CookieSecurePolicy.SameAsRequest, cookie.Cookie.SecurePolicy);
         Assert.AreEqual(Microsoft.AspNetCore.Http.SameSiteMode.Lax, cookie.Cookie.SameSite);
         Assert.AreEqual(TimeSpan.FromHours(8), cookie.ExpireTimeSpan);
         Assert.IsNotNull(cookie.Events.OnValidatePrincipal);

@@ -29,9 +29,10 @@ services:
     working_dir: /app/gateway
     environment:
       <<: *platform-env
-      ASPNETCORE_URLS: https://+:7043
-      ASPNETCORE_Kestrel__Certificates__Default__Path: /run/vigiloom/tls.pfx
-      ASPNETCORE_Kestrel__Certificates__Default__Password: ${VIGILOOM_TLS_CERT_PASSWORD:?Set the TLS certificate password}
+      ASPNETCORE_URLS: ${VIGILOOM_GATEWAY_URLS:-http://+:8080}
+      Vigiloom__Gateway__AutoCertificate: ${VIGILOOM_GATEWAY_AUTO_CERTIFICATE:-false}
+      Vigiloom__Gateway__CertificatePath: /data/keys/gateway.pfx
+      Vigiloom__Gateway__CertificatePassword: ${VIGILOOM_TLS_CERT_PASSWORD:-}
       Services__vigiloom-web__http__0: vigiloom-web:8080
       Services__vigiloom-agent__http__0: vigiloom-web:8080
       Services__vigiloom-resources__http__0: vigiloom-resources:8080
@@ -40,10 +41,9 @@ services:
       Services__vigiloom-security__http__0: vigiloom-security:8080
       Services__vigiloom-host-monitoring__http__0: vigiloom-host-monitoring:8080
       Services__vigiloom-observability__http__0: vigiloom-observability:8080
-    ports: ["${VIGILOOM_HTTPS_BIND:-127.0.0.1:7043}:7043"]
+    ports: ["${VIGILOOM_HTTP_BIND:-127.0.0.1:5044}:8080", "${VIGILOOM_HTTPS_BIND:-127.0.0.1:7043}:7043"]
     volumes:
       - ${VIGILOOM_DATA_PATH:-./data}/keys:/data/keys
-      - ${VIGILOOM_TLS_CERT_PATH:?Set the TLS certificate path}:/run/vigiloom/tls.pfx:ro
     networks:
       default: { ipv4_address: "${VIGILOOM_GATEWAY_IP:-172.29.81.10}" }
   vigiloom-web:

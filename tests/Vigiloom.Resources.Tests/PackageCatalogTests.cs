@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Configuration;
 using Vigiloom.Resources.AgentPackages;
 using Vigiloom.Resources.Application.AgentPackages;
 using Vigiloom.Resources.Persistence;
@@ -18,6 +19,51 @@ namespace Vigiloom.Resources.Tests;
 public sealed class PackageCatalogTests
 {
     public TestContext TestContext { get; set; } = null!;
+
+    [TestMethod]
+    public async Task InstallerCanBeDownloadedOfflineAndRemoved()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "vigiloom-installer-" + Guid.CreateVersion7().ToString("N"));
+        try
+        {
+            var contents = Encoding.UTF8.GetBytes("agent package");
+            var sha = Convert.ToHexStringLower(SHA256.HashData(contents));
+            var source = new ReleaseHandler(contents, sha);
+            using var client = new HttpClient(source) { BaseAddress = new Uri("https://api.github.com/") };
+            var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Vigiloom:AgentPackages:CachePath"] = path }).Build();
+            var store = new AgentInstallerStore(configuration, new GitHubAgentReleases(client));
+            store.Remove("1.2.3", "win-x64");
+            Assert.IsTrue(await store.CacheAsync("1.2.3", "win-x64", TestContext.CancellationToken));
+            source.Offline = true;
+            await using (var stream = await store.OpenAsync("1.2.3", "win-x64", TestContext.CancellationToken))
+            {
+                Assert.IsNotNull(stream);
+                using var copy = new MemoryStream();
+                await stream.CopyToAsync(copy, TestContext.CancellationToken);
+                CollectionAssert.AreEqual(contents, copy.ToArray());
+            }
+            store.Remove("1.2.3", "win-x64");
+            Assert.IsNull(await store.OpenAsync("1.2.3", "win-x64", TestContext.CancellationToken));
+        }
+        finally { if (Directory.Exists(path)) Directory.Delete(path, recursive: true); }
+    }
+
+    [TestMethod]
+    public async Task LegacyInstallerIsNotOfferedAsAutomaticRegistration()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "vigiloom-installer-" + Guid.CreateVersion7().ToString("N"));
+        try
+        {
+            var contents = Encoding.UTF8.GetBytes("legacy package");
+            var source = new ReleaseHandler(contents, Convert.ToHexStringLower(SHA256.HashData(contents))) { SupportsRegistration = false };
+            using var client = new HttpClient(source) { BaseAddress = new Uri("https://api.github.com/") };
+            var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Vigiloom:AgentPackages:CachePath"] = path }).Build();
+            var store = new AgentInstallerStore(configuration, new GitHubAgentReleases(client));
+            Assert.IsFalse(await store.CacheAsync("1.2.3", "win-x64", TestContext.CancellationToken));
+            Assert.IsFalse(store.IsCached("1.2.3", "win-x64"));
+        }
+        finally { if (Directory.Exists(path)) Directory.Delete(path, recursive: true); }
+    }
 
     [TestMethod]
     public Task DownloadsAndListsPackageFromResourceDatabase() =>
@@ -117,12 +163,18 @@ public sealed class PackageCatalogTests
     private sealed class ReleaseHandler(byte[] contents, string hash) : HttpMessageHandler
     {
         public bool Offline { get; set; }
+        public bool SupportsRegistration { get; set; } = true;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (Offline) throw new HttpRequestException("GitHub is unavailable.");
             if (request.RequestUri!.Host == "api.github.com")
             {
-                var json = $$"""{"tag_name":"agent-v1.2.3","assets":[{"name":"agent-win-x64.zip","size":{{contents.Length}},"digest":"sha256:{{hash}}"}]}""";
+                if (request.RequestUri.AbsolutePath.Contains("/contents/", StringComparison.Ordinal))
+                {
+                    var script = Convert.ToBase64String(Encoding.UTF8.GetBytes(SupportsRegistration ? "install-register" : "legacy installer"));
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent($"{{\"encoding\":\"base64\",\"content\":\"{script}\"}}", Encoding.UTF8, "application/json") });
+                }
+                var json = $$"""{"tag_name":"agent-v1.2.3","assets":[{"name":"agent-win-x64.zip","size":{{contents.Length}},"digest":"sha256:{{hash}}"},{"name":"vigiloom-agent-win-x64.zip","size":{{contents.Length}},"digest":"sha256:{{hash}}"}]}""";
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") });
             }
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(contents) });

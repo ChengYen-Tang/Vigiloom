@@ -10,7 +10,9 @@ namespace Vigiloom.Updater.Core.Tests;
 public sealed class PackageCacheTests(TestContext context)
 {
     [TestMethod]
-    public async Task CacheReusesOnlyHashVerifiedPackage()
+    [DataRow("http")]
+    [DataRow("https")]
+    public async Task CacheReusesOnlyHashVerifiedPackage(string scheme)
     {
         var directory = Path.Combine(AppContext.BaseDirectory, "package-test-" + Guid.NewGuid().ToString("N"));
         var content = "package"u8.ToArray();
@@ -21,7 +23,7 @@ public sealed class PackageCacheTests(TestContext context)
         {
             using var handler = new PackageHandler(content);
             using var http = new HttpClient(handler);
-            var downloader = new PackageArchiveDownloader(new Uri("https://updates.example.test/"), http);
+            var downloader = new PackageArchiveDownloader(new Uri($"{scheme}://updates.example.test/"), http);
             var cache = new LocalPackageCache(directory, downloader, TimeProvider.System);
             await using (var first = await cache.OpenManifestAsync(manifest, context.CancellationToken)) Assert.AreEqual(content.Length, first.Length);
             await using (var second = await cache.OpenManifestAsync(manifest, context.CancellationToken)) Assert.AreEqual(content.Length, second.Length);

@@ -10,7 +10,7 @@ namespace Vigiloom.Resources.Application.AgentPackages;
 
 /// <summary>Maintains the resource service's offline Agent package catalogue.</summary>
 public sealed class PackageCatalog(IDbContextFactory<ResourcesDbContext> contexts, GitHubAgentReleases releases,
-    IPackageLibraryTransport files, IPackageRuntimeUsage runtime)
+    IPackageLibraryTransport files, IPackageRuntimeUsage runtime, AgentInstallerStore? installers = null, ILogger<PackageCatalog>? logger = null)
 {
     public async Task<bool> DownloadAsync(string version, string runtimeIdentifier, CancellationToken token)
     {
@@ -39,6 +39,12 @@ public sealed class PackageCatalog(IDbContextFactory<ResourcesDbContext> context
             }
         }
         await files.SaveAsync(version, asset, manifestHash, manifest, releases, token);
+        if (installers is not null && !installers.IsCached(version, runtimeIdentifier))
+        {
+            try { await installers.CacheAsync(version, runtimeIdentifier, token); }
+            catch (Exception error) when (error is HttpRequestException or IOException || (error is TaskCanceledException && !token.IsCancellationRequested))
+            { logger?.LogWarning(error, "Could not cache the installer for Agent version {Version} and platform {Platform}.", version, runtimeIdentifier); }
+        }
         if (package is null)
         {
             db.AgentPackages.Add(new AgentPackage { Id = Guid.CreateVersion7(), Version = version, RuntimeIdentifier = runtimeIdentifier,
@@ -57,7 +63,7 @@ public sealed class PackageCatalog(IDbContextFactory<ResourcesDbContext> context
             .Skip((page - 1) * pageSize).Take(pageSize + 1)
             .Select(p => new { p.Id, p.Version, p.RuntimeIdentifier, p.Size, p.Sha256, p.ManifestSha256 }).ToArrayAsync(token);
         var items = rows.Take(pageSize).Select(p => new AgentPackageView(p.Id, p.Version, p.RuntimeIdentifier, p.Size, p.Sha256)
-            { Cached = files.IsCached(p.Sha256, p.ManifestSha256) }).ToArray();
+            { Cached = files.IsCached(p.Sha256, p.ManifestSha256), InstallerCached = installers?.IsCached(p.Version, p.RuntimeIdentifier) == true }).ToArray();
         return new AgentPackagePage(items, page, rows.Length > pageSize);
     }
 
@@ -84,6 +90,7 @@ public sealed class PackageCatalog(IDbContextFactory<ResourcesDbContext> context
             await runtime.IsInstalledAsync(selected.Version, selected.RuntimeIdentifier, token)) return AgentPackageRemovalResult.InUse;
         await files.RemoveCachedAsync(selected.Sha256, selected.ManifestSha256,
             related.Where(p => p.Id != packageId).Select(p => p.ManifestSha256).ToArray(), token);
+        installers?.Remove(selected.Version, selected.RuntimeIdentifier);
         await transaction.CommitAsync(token);
         return AgentPackageRemovalResult.Removed;
     }

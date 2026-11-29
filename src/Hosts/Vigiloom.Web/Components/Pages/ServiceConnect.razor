@@ -30,7 +30,6 @@
     <section class="device-panel"><h2><span class="step-number">2</span>@L["設定應用程式與傳送路徑"]</h2>
         <p>@L["應用程式需加入 OpenTelemetry SDK 或適用的 instrumentation，並由應用或部署管理者設定；安裝主機 Agent 不會自動產生應用 Trace。服務不必綁定設備或 IP。"]</p>
         <p>@L["直接傳送時，OTLP HTTP/protobuf 的平台基本位址為 "]<code>@OtlpEndpoint</code>@L["。應用端以受保護的設定提供來源憑證；不要將憑證放在原始碼、命令歷史或截圖中。"]</p>
-        @if (new Uri(Navigation.BaseUri).Scheme != Uri.UriSchemeHttps) { <p class="device-alert" role="alert">@L["目前使用 HTTP 開啟平台；來源憑證需要安全連線。請改用平台的 HTTPS 位址設定傳送。"]</p> }
         <p>@L["也可以透過共用 Collector：應用使用該信任範圍的 Collector 入口憑證，Collector 再以對應的 Vigiloom 來源憑證傳送。這兩種憑證不同，不能互換。"]</p>
         <p>@L["服務識別名稱、命名空間與環境必須與來源回報一致；每個執行個體使用穩定且互不重複的 "]<code>service.instance.id</code>@L["，不要用 IP 推定身分。"]</p>
     </section>

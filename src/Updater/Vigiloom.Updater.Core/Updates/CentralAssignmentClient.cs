@@ -27,9 +27,9 @@ public sealed class CentralAssignmentClient(HttpClient http, TimeProvider clock)
     public async Task<CurrentAssignment> GetCurrentAsync(Uri server, Guid expectedDeviceId, string credential, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(server);
-        if (!server.IsAbsoluteUri || server.Scheme != Uri.UriSchemeHttps || server.UserInfo.Length != 0 ||
+        if (!server.IsAbsoluteUri || !Vigiloom.BuildingBlocks.Networking.ServerConnection.IsHttp(server) || server.UserInfo.Length != 0 ||
             server.Query.Length != 0 || server.Fragment.Length != 0)
-            throw new ArgumentException("An HTTPS Agent server without credentials, query or fragment is required.", nameof(server));
+            throw new ArgumentException("An HTTP or HTTPS Agent server without credentials, query or fragment is required.", nameof(server));
         if (expectedDeviceId.Version != 7 || !UpdateHandoff.TryGetAgentId(credential, out var agentId))
             return new(CurrentAssignmentStatus.Unauthorized);
         var origin = new Uri(server.AbsoluteUri.TrimEnd('/') + "/", UriKind.Absolute);

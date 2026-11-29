@@ -63,7 +63,9 @@ public sealed class AgentChannelTests
     }
 
     [TestMethod]
-    public async Task GatewayForwardsAgentNotificationsAfterReconnect()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task GatewayForwardsAgentNotificationsAfterReconnect(bool useHttps)
     {
         var agent = Guid.CreateVersion7();
         using var host = new WebApplicationFactory<HostMonitoring::Program>().WithWebHostBuilder(web =>
@@ -91,7 +93,10 @@ public sealed class AgentChannelTests
         using var gateway = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
             web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             { ["ReverseProxy:Clusters:host-monitoring:Destinations:host-monitoring:Address"] = hostClient.BaseAddress!.ToString() })));
-        gateway.UseKestrel(options => options.Listen(IPAddress.Loopback, 0, listen => listen.UseHttps(certificate)));
+        gateway.UseKestrel(options => options.Listen(IPAddress.Loopback, 0, listen =>
+        {
+            if (useHttps) listen.UseHttps(certificate);
+        }));
         using var gatewayClient = gateway.CreateClient();
         var gatewayAddress = new Uri(gateway.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single());
         using var probe = new HttpClient(new HttpClientHandler
@@ -116,9 +121,7 @@ public sealed class AgentChannelTests
             options.WebSocketConfiguration = socket =>
             {
                 socket.Proxy = null;
-                socket.RemoteCertificateValidationCallback = (_, peer, _, errors) =>
-                    peer is not null && (errors & System.Net.Security.SslPolicyErrors.RemoteCertificateNameMismatch) == 0 &&
-                    CryptographicOperations.FixedTimeEquals(peer.GetCertHash(HashAlgorithmName.SHA256), certificate.GetCertHash(HashAlgorithmName.SHA256));
+                socket.RemoteCertificateValidationCallback = Vigiloom.BuildingBlocks.Networking.ServerConnection.AcceptCertificate;
             };
         }).Build();
         connection.On("UpdateAvailable", () => receipt.TrySetResult());

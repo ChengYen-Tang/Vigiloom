@@ -13,7 +13,7 @@
 <PageTitle>@(isNew ? L["新增設備"].Value : L["編輯設備"].Value) - Vigiloom</PageTitle>
 <main class="device-page device-form-page">
     <a href="@(isNew ? "/devices" : $"/devices/{Id:D}")">@L["← 返回"]</a>
-    <header class="device-heading"><div><h1>@(isNew ? L["新增設備"].Value : L["編輯設備"].Value)</h1><p>@L["設定設備目標與監控模式；設備預設為私人。"]</p></div></header>
+    <header class="device-heading"><div><h1>@(isNew ? L["新增設備"].Value : L["編輯設備"].Value)</h1><p>@L["設定設備的 Ping 目標；設備預設為私人。"]</p></div></header>
     @if (loadError) { <section class="device-panel"><p role="alert">@L["無法載入設備，請確認設備存在且未封存。"]</p></section> }
     else
     {
@@ -27,7 +27,6 @@
                 @if (errors.TryGetValue("address", out var addressErrors)) { <p class="device-field-error">@string.Join(" ", addressErrors)</p> }
                 <label for="device-targets">@L["額外 Ping 目標（選填，每行一個）"]</label><InputTextArea id="device-targets" @bind-Value="Input.AdditionalTargets" rows="4" />
                 @if (errors.TryGetValue("additionalTargets", out var targetErrors)) { <p class="device-field-error">@string.Join(" ", targetErrors)</p> }
-                <fieldset><legend>@L["監控模式"]</legend><InputRadioGroup @bind-Value="Input.DeepMonitoring"><label><InputRadio Value="false" /> @L["僅 Ping"]</label><label><InputRadio Value="true" /> @L["深入監控"]</label></InputRadioGroup><p>@L["兩種模式都會 Ping；深入監控需要另外註冊 Agent。"]</p></fieldset>
                 <label class="device-checkbox"><InputCheckbox @bind-Value="Input.Enabled" /> @L["啟用監控"]</label>
                 @if (isNew) { <label class="device-checkbox"><InputCheckbox @bind-Value="Input.ConfigurePublication" /> @L["儲存後設定公開資訊"]</label><p>@L["設備先以 Private 建立；下一步可確認公開名稱與範本。"]</p> }
                 @if (duplicateNames.Count != 0)
@@ -92,7 +91,7 @@
             current = await DevicesService.GetAsync(Id, HttpContext.RequestAborted);
             if (current is null || current.Archived) { loadError = true; return; }
             if (HttpMethods.IsGet(HttpContext.Request.Method))
-                Input = new DeviceForm { Name = current.Name, Address = current.Address, AdditionalTargets = string.Join("\n", current.AdditionalTargets), DeepMonitoring = current.DeepMonitoring, Enabled = current.Enabled, Version = current.Version };
+                Input = new DeviceForm { Name = current.Name, Address = current.Address, AdditionalTargets = string.Join("\n", current.AdditionalTargets), Enabled = current.Enabled, Version = current.Version };
         }
         catch (Exception exception) { Logger.LogWarning("Could not load a device for editing: {ExceptionType}", exception.GetType().Name); loadError = true; }
         if (!loadError)
@@ -106,7 +105,7 @@
     {
         if (!Guid.TryParse(HttpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var actor) || actor == Guid.Empty) return;
         var targets = (Input.AdditionalTargets ?? "").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        var request = new DeviceInput(Input.Name, Input.Address, targets, Input.DeepMonitoring, Input.Enabled, Input.Version);
+        var request = new DeviceInput(Input.Name, Input.Address, targets, current?.DeepMonitoring ?? false, Input.Enabled, Input.Version);
         Guid? savedId = null;
         try
         {
@@ -133,7 +132,6 @@
         public string? Name { get; set; }
         public string? Address { get; set; }
         public string? AdditionalTargets { get; set; }
-        public bool DeepMonitoring { get; set; }
         public bool Enabled { get; set; } = true;
         public string? Version { get; set; }
         public bool ConfirmDuplicates { get; set; }

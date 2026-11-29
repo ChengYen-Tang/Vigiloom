@@ -24,7 +24,6 @@ internal abstract class RemoteBearerAuthentication(IOptionsMonitor<Authenticatio
             string.Equals(authorization.Scheme, "Bearer", StringComparison.OrdinalIgnoreCase) &&
             !string.IsNullOrWhiteSpace(authorization.Parameter);
         if (!hasBearer && !VerifyRejectedRequests) return AuthenticateResult.NoResult();
-        if (!Request.IsHttps && !VerifyRejectedRequests) return AuthenticateResult.Fail("A secure connection is required.");
         using var request = new HttpRequestMessage(HttpMethod.Get, IdentityPath);
         if (hasBearer) request.Headers.Authorization = authorization;
         ConfigureRequest(request);
@@ -41,7 +40,7 @@ internal abstract class RemoteBearerAuthentication(IOptionsMonitor<Authenticatio
             return AuthenticateResult.Fail("Identity service rate limit exceeded.");
         }
         response.EnsureSuccessStatusCode();
-        if (!Request.IsHttps || !hasBearer) return AuthenticateResult.Fail("A secure connection and bearer credential are required.");
+        if (!hasBearer) return AuthenticateResult.Fail("A bearer credential is required.");
         var claims = await ReadIdentityAsync(response, Context.RequestAborted);
         if (claims is null) return AuthenticateResult.Fail("Invalid identity response.");
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, ClientName));

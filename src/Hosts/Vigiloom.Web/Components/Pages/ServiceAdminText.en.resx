@@ -752,7 +752,7 @@
   <data name="在設備上解壓安裝包。Windows 請以系統管理員身分開啟 Windows PowerShell 5.1 並執行 " xml:space="preserve"><value>Extract the installer on the device. On Windows, open Windows PowerShell 5.1 as administrator and run </value></data>
   <data name="；Linux 請以 root 執行 " xml:space="preserve"><value>; on Linux, run as root </value></data>
   <data name="。" xml:space="preserve"><value>.</value></data>
-  <data name="依安裝程式提示輸入平台 HTTPS 網址、上述設備 ID、由可信管道獨立確認的發布者信任根 SHA-256 指紋及加入資料。安裝完成後回到設備詳情查看 Agent 狀態。" xml:space="preserve"><value>Enter the platform HTTPS URL, device ID, publisher root SHA-256 fingerprint independently verified through a trusted channel, and enrollment information when prompted. Return to device details to view Agent status after installation.</value></data>
+  <data name="依安裝程式提示輸入平台網址、上述設備 ID 及加入資料。安裝完成後回到設備詳情查看 Agent 狀態。" xml:space="preserve"><value>Enter the platform URL, device ID, and enrollment information when prompted. Return to device details to view Agent status after installation.</value></data>
   <data name="如需修復已安裝的 Updater，請使用可信的同架構安裝包：Windows 以系統管理員執行 " xml:space="preserve"><value>To repair an installed Updater, use a trusted installer for the same architecture. On Windows, run as administrator </value></data>
   <data name="；Linux 以 root 執行 " xml:space="preserve"><value>; on Linux, run as root </value></data>
   <data name="。此操作保留 Agent 身分及待傳資料。" xml:space="preserve"><value>. This preserves the Agent identity and pending data.</value></data>
@@ -1098,4 +1098,20 @@
   <data name="設定已變更或找不到範圍，請重新整理後再試。" xml:space="preserve"><value>Settings changed or the scope was not found. Refresh and try again.</value></data>
   <data name="無法確認移除結果，請重新整理並檢查設定。" xml:space="preserve"><value>Unable to confirm removal. Refresh and check settings.</value></data>
   <data name="掃描執行中，開始時間（UTC）：{0}" xml:space="preserve"><value>Scan in progress, started (UTC): {0}</value></data>
+  <data name="安裝 Agent" xml:space="preserve"><value>Install Agent</value></data>
+  <data name="選擇版本與平台，下載安裝包並依指引執行。" xml:space="preserve"><value>Choose a version and platform, download the installer, and follow the instructions.</value></data>
+  <data name="載入中" xml:space="preserve"><value>Loading</value></data>
+  <data name="將安裝包下載至平台" xml:space="preserve"><value>Download installer to platform</value></data>
+  <data name="下載安裝包" xml:space="preserve"><value>Download installer</value></data>
+  <data name="以系統管理員或 root 執行以下指令，然後依提示輸入平台管理員帳密。" xml:space="preserve"><value>Run these commands as administrator or root, then enter your platform administrator credentials.</value></data>
+  <data name="安裝指令" xml:space="preserve"><value>Installation commands</value></data>
+  <data name="複製指令" xml:space="preserve"><value>Copy commands</value></data>
+  <data name="安裝包已下載至平台。" xml:space="preserve"><value>Installer downloaded to the platform.</value></data>
+  <data name="無法下載安裝包，請稍後再試。" xml:space="preserve"><value>Unable to download the installer. Please try again later.</value></data>
+  <data name="此版本沒有支援帳密自動註冊的安裝包，請選擇較新的版本。" xml:space="preserve"><value>This version has no installer supporting automatic registration. Choose a newer version.</value></data>
+  <data name="指令使用目前瀏覽器的網址；請確認目標電腦可以連線。" xml:space="preserve"><value>The commands use the address in this browser. Make sure the target computer can reach it.</value></data>
+  <data name="移除 Agent" xml:space="preserve"><value>Remove Agent</value></data>
+  <data name="預設移除服務並保留本機資料；加入完整移除參數會清除本機 Agent 與 Updater 資料，不會刪除平台資料。" xml:space="preserve"><value>By default, removal keeps local data. The purge option removes local Agent and Updater data without deleting platform data.</value></data>
+  <data name="Windows 完整移除指令" xml:space="preserve"><value>Windows purge command</value></data>
+  <data name="Linux 完整移除指令" xml:space="preserve"><value>Linux purge command</value></data>
 </root>

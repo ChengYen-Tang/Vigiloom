@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Resources;
+using Vigiloom.Contracts.Devices;
 using Vigiloom.Resources.Domain;
 using Vigiloom.Resources.Persistence;
 using static Vigiloom.Resources.Application.AgentIdentity.AgentCredentials;
@@ -13,6 +14,31 @@ namespace Vigiloom.Resources.Application.AgentIdentity;
 /// <summary>Owns device-bound Agent registration and credentials.</summary>
 public sealed class AgentRegistration(IDbContextFactory<ResourcesDbContext> contexts, TimeProvider clock, ResourceWork outbox)
 {
+    public async Task<AgentInstallationResponse?> InstallAsync(string? name, string? address, Guid actorId, Guid installationId, byte[]? secret, CancellationToken token)
+    {
+        name = name?.Trim();
+        if (actorId == Guid.Empty || installationId.Version != 7 || secret is not { Length: 32 } || name is null || name.Length is 0 or > 256 || !TargetAddress.TryNormalize(address, out var normalized)) return null;
+        var now = clock.GetUtcNow();
+        await using var db = await contexts.CreateDbContextAsync(token);
+        var existing = await db.AgentEnrollments.AsNoTracking().SingleOrDefaultAsync(item => item.Id == installationId, token);
+        if (existing is not null)
+            return existing.RevokedAt is null && existing.ExpiresAt > now && CryptographicOperations.FixedTimeEquals(existing.Verifier, SHA256.HashData(secret))
+                ? new AgentInstallationResponse(existing.DeviceId, Encode("vle", existing.Id, secret)) : null;
+            var device = new Device(name, normalized, true, now);
+            var enrollment = new AgentEnrollment { Id = installationId, DeviceId = device.Id, DeviceGeneration = device.AgentAuthorizationGeneration,
+                Verifier = SHA256.HashData(secret), CreatedAt = now, ExpiresAt = now.AddMinutes(15) };
+            await using var transaction = await db.Database.BeginTransactionAsync(token);
+            db.Devices.Add(device);
+            db.DeviceAudits.Add(new DeviceAudit(device.Id, actorId, "created", now));
+            db.AgentEnrollments.Add(enrollment);
+            await db.SaveChangesAsync(token);
+            await outbox.PublishAsync(db, new NetworkDeviceChanged(device.Id, device.Version), token);
+            await outbox.PublishAsync(db, new AgentDeviceChanged(device.Id, device.Version), token);
+            await outbox.PublishAsync(db, new AgentRegistrationAudit(device.Id, null, actorId, "EnrollmentIssued", now), token);
+            await transaction.CommitAsync(token);
+            return new AgentInstallationResponse(device.Id, Encode("vle", enrollment.Id, secret));
+    }
+
     public async Task<Guid[]> ActiveAsync(IReadOnlyList<Guid> agentIds, CancellationToken token)
     {
         await using var db = await contexts.CreateDbContextAsync(token);

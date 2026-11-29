@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Bundle, [Parameter(Mandatory)][string]$TestCertificate)
+param([Parameter(Mandatory)][string]$Bundle, [Parameter(Mandatory)][string]$TestCertificate, [Parameter(Mandatory)][string]$Server)
 $ErrorActionPreference = 'Stop'
 
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
@@ -36,14 +36,7 @@ try {
     }
     $store.Add($certificate)
     $addedCertificate = $true
-    function Read-Host {
-        param([string]$Prompt, [switch]$AsSecureString)
-        $value = [Console]::In.ReadLine()
-        if ($null -eq $value) { throw 'Installer input ended unexpectedly.' }
-        if ($AsSecureString) { return ConvertTo-SecureString $value -AsPlainText -Force }
-        return $value
-    }
-    & (Join-Path $bundlePath 'install.ps1') *>&1 | Out-Null
+    & (Join-Path $bundlePath 'install.ps1') -Server $Server 1>$null 6>$null
     $cleanupAllowed = $false
     [Console]::Out.WriteLine('READY')
     [Console]::Out.Flush()

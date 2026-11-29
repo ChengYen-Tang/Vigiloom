@@ -137,11 +137,11 @@ public sealed class IdentityClient(HttpClient http)
         return id;
     }
 
-    internal static Uri NormalizeServer(Uri server)
+    public static Uri NormalizeServer(Uri server)
     {
-        if (!server.IsAbsoluteUri || server.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(server.UserInfo) ||
+        if (!server.IsAbsoluteUri || !Vigiloom.BuildingBlocks.Networking.ServerConnection.IsHttp(server) || !string.IsNullOrEmpty(server.UserInfo) ||
             !string.IsNullOrEmpty(server.Query) || !string.IsNullOrEmpty(server.Fragment))
-            throw new ArgumentException("Agent server must be an absolute HTTPS URL without credentials, query or fragment.", nameof(server));
+            throw new ArgumentException("Agent server must be an absolute HTTP or HTTPS URL without credentials, query or fragment.", nameof(server));
         return new Uri(server.AbsoluteUri.TrimEnd('/') + "/", UriKind.Absolute);
     }
 

@@ -1,3 +1,4 @@
+param([switch]$Purge)
 $ErrorActionPreference = 'Stop'
 $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Run as Administrator.' }
@@ -13,9 +14,6 @@ $agentName = 'Vigiloom Agent'
 $updaterName = 'Vigiloom Updater'
 $agentRegistry = "HKLM:\SYSTEM\CurrentControlSet\Services\$agentName"
 $updaterRegistry = "HKLM:\SYSTEM\CurrentControlSet\Services\$updaterName"
-if (-not (Test-Path -LiteralPath $agentRegistry) -or -not (Test-Path -LiteralPath $updaterRegistry)) {
-    throw 'Both Vigiloom services are required; no services were removed.'
-}
 $expectedUpdater = '"' + (Join-Path $programRoot 'Updater\Vigiloom.Updater.exe') + '"'
 $prefix = '"' + $agentRoot.TrimEnd('\') + '\'
 function Get-ServiceConfiguration {
@@ -27,18 +25,46 @@ function Get-ServiceConfiguration {
         $updater.ObjectName -ne 'LocalSystem') { throw 'Unexpected service configuration; no services were removed.' }
     return @{ AgentImage = $agent.ImagePath; AgentEnvironment = @($agent.Environment); UpdaterEnvironment = @($updater.Environment) }
 }
-[void](Get-ServiceConfiguration)
-
-Stop-VigiloomService $updaterName
-$lock = [IO.File]::Open((Join-Path $agentRoot 'updater.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
-try {
-    $data = Get-ServiceConfiguration
-    $data | ConvertTo-Json | Set-Content -LiteralPath $backup -Encoding UTF8
-    Stop-VigiloomService $agentName
-    [Vigiloom.Setup.Native]::Delete($agentName)
-    [Vigiloom.Setup.Native]::Delete($updaterName)
-} finally { $lock.Dispose() }
-Write-Host 'Vigiloom services were removed. Identity, queued data, settings and installed versions were retained.'
-Write-Host 'Run restore.ps1 from the installed Tools directory to restore this installation.'
-Write-Host 'Removing local services does not revoke the Agent credential in the central platform.'
+$agentExists = Test-Path -LiteralPath $agentRegistry
+$updaterExists = Test-Path -LiteralPath $updaterRegistry
+if ($Purge -and -not $agentExists -and -not $updaterExists) {
+    if (-not (Test-Path -LiteralPath $backup -PathType Leaf)) { throw 'No saved Vigiloom installation was found.' }
+    $saved = Get-Content -LiteralPath $backup -Raw | ConvertFrom-Json
+    if (-not $saved.AgentImage.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) -or
+        -not $saved.AgentImage.EndsWith('\Vigiloom.Agent.exe"', [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Unexpected saved service configuration; no files were removed.'
+    }
+} else {
+    if (-not $agentExists -or -not $updaterExists) { throw 'Both Vigiloom services are required; no services were removed.' }
+    [void](Get-ServiceConfiguration)
+    Stop-VigiloomService $updaterName
+    $lock = [IO.File]::Open((Join-Path $agentRoot 'updater.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    try {
+        $data = Get-ServiceConfiguration
+        $data | ConvertTo-Json | Set-Content -LiteralPath $backup -Encoding UTF8
+        Stop-VigiloomService $agentName
+        [Vigiloom.Setup.Native]::Delete($agentName)
+        [Vigiloom.Setup.Native]::Delete($updaterName)
+    } finally { $lock.Dispose() }
+}
 } finally { $maintenance.Dispose() }
+if ($Purge) {
+    foreach ($task in @(Get-ScheduledTask -TaskName 'Vigiloom-Updater-*' -ErrorAction SilentlyContinue)) {
+        if ($task.TaskName -cmatch '^Vigiloom-Updater-[0-9a-fA-F]{32}$') {
+            Unregister-ScheduledTask -InputObject $task -Confirm:$false
+        }
+    }
+    foreach ($path in @($programRoot, $stateRoot)) {
+        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
+    }
+    foreach ($source in @('Vigiloom.Agent', 'Vigiloom.Updater')) {
+        if ([Diagnostics.EventLog]::SourceExists($source) -and [Diagnostics.EventLog]::LogNameFromSourceName($source, '.') -eq 'Application') {
+            [Diagnostics.EventLog]::DeleteEventSource($source)
+        }
+    }
+    Write-Host 'Vigiloom Agent and Updater were removed from this computer.'
+} else {
+    Write-Host 'Vigiloom services were removed. Identity, queued data, settings and installed versions were retained.'
+    Write-Host 'Run restore.ps1 from the installed Tools directory to restore this installation.'
+}
+Write-Host 'Removing locally does not delete or revoke the Agent on the central platform.'

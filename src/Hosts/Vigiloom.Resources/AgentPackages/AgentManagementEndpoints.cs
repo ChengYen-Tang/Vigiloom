@@ -50,6 +50,23 @@ internal static class AgentManagementEndpoints
         }).RequireAuthorization("MonitoringApiRead").RequireRateLimiting("api-client")
             .Produces<AgentPackagePage>().ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403).ProducesProblem(429)
             .WithSummary("List downloaded Agent package versions");
+        app.MapPost("/api/v1/agent-installers/{version}/{rid}", async (string version, string rid, HttpContext context, AgentInstallerStore installers, CancellationToken token) =>
+            await ApiMutation.ExecuteAsync(context, async _ =>
+            {
+                try { return Results.Redirect(await installers.CacheAsync(version, rid, token) ? "/devices/agent-install?cached=1" : "/devices/agent-install?cached=unavailable"); }
+                catch (ArgumentException) { return Results.BadRequest(); }
+                catch (Exception error) when (error is HttpRequestException or IOException || (error is TaskCanceledException && !token.IsCancellationRequested))
+                { return Results.Redirect("/devices/agent-install?cached=error"); }
+            }, allowApiCredential: false)).RequireAuthorization(WorkspaceAccess.Administrator).RequireRateLimiting("api-client");
+        app.MapGet("/api/v1/agent-installers/{version}/{rid}", async (string version, string rid, AgentInstallerStore installers, CancellationToken token) =>
+        {
+            try
+            {
+                var stream = await installers.OpenAsync(version, rid, token);
+                return stream is null ? Results.NotFound() : Results.File(stream, "application/octet-stream", GitHubAgentReleases.InstallerName(rid));
+            }
+            catch (ArgumentException) { return Results.BadRequest(); }
+        }).RequireAuthorization(WorkspaceAccess.Administrator).RequireRateLimiting("api-client");
         app.MapPost("/api/v1/agent-packages/cache", async (PackageDownload request, HttpContext context, PackageCatalog catalog, CancellationToken token) =>
             await ApiMutation.ExecuteAsync(context, async _ =>
             {

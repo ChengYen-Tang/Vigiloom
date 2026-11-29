@@ -77,19 +77,27 @@ public sealed class RemoteIdentityHttpTestsGateway(TestContext context)
             var users = identityScope.ServiceProvider.GetRequiredService<UserManager<Account>>();
             var reader = new Account { UserName = "gateway-reader" };
             var admin = new Account { UserName = "gateway-admin" };
+            var twoFactorAdmin = new Account { UserName = "gateway-agent-2fa" };
             Assert.IsTrue((await users.CreateAsync(reader, "Reader-Password-123")).Succeeded);
             Assert.IsTrue((await users.AddToRoleAsync(reader, BuiltInRoles.ReadOnly)).Succeeded);
             Assert.IsTrue((await users.CreateAsync(admin, "Admin-Password-123")).Succeeded);
             Assert.IsTrue((await users.AddToRoleAsync(admin, BuiltInRoles.Administrator)).Succeeded);
+            Assert.IsTrue((await users.CreateAsync(twoFactorAdmin, "Agent-Password-123")).Succeeded);
+            Assert.IsTrue((await users.AddToRoleAsync(twoFactorAdmin, BuiltInRoles.Administrator)).Succeeded);
+            Assert.IsTrue((await users.ResetAuthenticatorKeyAsync(twoFactorAdmin)).Succeeded);
+            var authenticatorKey = await users.GetAuthenticatorKeyAsync(twoFactorAdmin);
+            Assert.IsNotNull(authenticatorKey);
+            Assert.IsTrue((await users.SetTwoFactorEnabledAsync(twoFactorAdmin, true)).Succeeded);
             var secret = RandomNumberGenerator.GetBytes(32);
             var credential = new ApiCredential("gateway", SHA256.HashData(secret), true, DateTimeOffset.UtcNow.AddDays(1), admin.Id);
             await using (var db = await identityFactory.CreateDbContextAsync(token)) { db.ApiCredentials.Add(credential); await db.SaveChangesAsync(token); }
 
+            var installerCache = Path.Combine(Path.GetTempPath(), "vigiloom-installer-route-" + Guid.CreateVersion7().ToString("N"));
             using var resources = new WebApplicationFactory<ResourcesHost::Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseUrls("http://127.0.0.1:0");
                 builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
-                { ["ConnectionStrings:Resources"] = resourceDb.ConnectionString, ["Services:Identity:Url"] = identityAddress,
+                { ["ConnectionStrings:Resources"] = resourceDb.ConnectionString, ["Services:Identity:Url"] = identityAddress, ["Vigiloom:AgentPackages:CachePath"] = installerCache,
                   ["Vigiloom:Gateway:TrustedProxies:0"] = "127.0.0.1" }));
                 builder.ConfigureTestServices(services =>
                 {
@@ -148,6 +156,23 @@ public sealed class RemoteIdentityHttpTestsGateway(TestContext context)
             using var anonymous = gateway.CreateClient(options);
             using (var denied = await anonymous.GetAsync("/api/v1/devices/", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
             using (var denied = await anonymous.GetAsync("/api/v1/groups/", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
+            var install = new AgentInstallationRequest("gateway-admin", "Admin-Password-123", null, "automatic agent", "127.0.0.1", Guid.CreateVersion7(), RandomNumberGenerator.GetBytes(32));
+            using (var denied = await anonymous.PostAsJsonAsync("/api/v1/agent/install", install with { UserName = "gateway-reader", Password = "Reader-Password-123" }, token))
+                Assert.AreEqual(HttpStatusCode.Forbidden, denied.StatusCode);
+            using (var accepted = await anonymous.PostAsJsonAsync("/api/v1/agent/install", install, token))
+            {
+                Assert.AreEqual(HttpStatusCode.OK, accepted.StatusCode);
+                var installation = await accepted.Content.ReadFromJsonAsync<AgentInstallationResponse>(cancellationToken: token);
+                Assert.IsNotNull(installation);
+                await using var db = await resources.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token);
+                Assert.IsTrue(await db.Devices.AnyAsync(device => device.Id == installation.DeviceId && device.DeepMonitoring, token));
+            }
+            var twoFactorInstall = install with { UserName = "gateway-agent-2fa", Password = "Agent-Password-123", Name = "two-factor agent", InstallationId = Guid.CreateVersion7(), EnrollmentSecret = RandomNumberGenerator.GetBytes(32) };
+            using (var challenge = await anonymous.PostAsJsonAsync("/api/v1/agent/install", twoFactorInstall, token))
+                Assert.AreEqual(HttpStatusCode.Unauthorized, challenge.StatusCode);
+            var code = new OtpNet.Totp(OtpNet.Base32Encoding.ToBytes(authenticatorKey)).ComputeTotp();
+            using (var accepted = await anonymous.PostAsJsonAsync("/api/v1/agent/install", twoFactorInstall with { TwoFactorCode = code }, token))
+                Assert.AreEqual(HttpStatusCode.OK, accepted.StatusCode);
             using var readClient = gateway.CreateClient(options);
             var readerCookie = await LoginAsync(readClient, "gateway-reader", "Reader-Password-123", token);
             using (var read = await readClient.GetAsync("/api/v1/devices/", token)) Assert.AreEqual(HttpStatusCode.OK, read.StatusCode);
@@ -177,6 +202,26 @@ public sealed class RemoteIdentityHttpTestsGateway(TestContext context)
             using (var forbidden = await readClient.PostAsJsonAsync("/api/v1/devices/", new DeviceInput("denied", "example.org", [], false), token)) Assert.AreEqual(HttpStatusCode.Forbidden, forbidden.StatusCode);
             using var adminClient = gateway.CreateClient(options);
             await LoginAsync(adminClient, "gateway-admin", "Admin-Password-123", token);
+            var installPage = await adminClient.GetStringAsync("/devices/agent-install", token);
+            var installDocument = await new HtmlParser().ParseDocumentAsync(installPage, token);
+            Assert.Contains("安裝 Agent", installDocument.QuerySelector("h1")?.TextContent ?? "");
+            Assert.IsNotNull(installDocument.QuerySelector("a[href='/settings/agent-packages']"));
+            var installerDirectory = Path.Combine(installerCache, "installers");
+            Directory.CreateDirectory(installerDirectory);
+            try
+            {
+                var bytes = System.Text.Encoding.UTF8.GetBytes("offline installer");
+                var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
+                var path = Path.Combine(installerDirectory, "1.2.3-vigiloom-agent-win-x64.zip");
+                await File.WriteAllBytesAsync(path, bytes, token);
+                await File.WriteAllTextAsync(path + ".json", JsonSerializer.Serialize(new AgentReleaseAsset("win-x64", bytes.Length, hash)), token);
+                using var denied = await readClient.GetAsync("/api/v1/agent-installers/1.2.3/win-x64", token);
+                Assert.AreEqual(HttpStatusCode.Forbidden, denied.StatusCode);
+                using var download = await adminClient.GetAsync("/api/v1/agent-installers/1.2.3/win-x64", token);
+                Assert.AreEqual(HttpStatusCode.OK, download.StatusCode);
+                CollectionAssert.AreEqual(bytes, await download.Content.ReadAsByteArrayAsync(token));
+            }
+            finally { Directory.Delete(installerCache, recursive: true); }
             using (var missingDevice = await adminClient.GetAsync($"/api/v1/agent-management/devices/{Guid.CreateVersion7():D}", token)) Assert.AreEqual(HttpStatusCode.NotFound, missingDevice.StatusCode);
             using (var anti = await adminClient.GetAsync("/api/v1/session/antiforgery", token))
             {
@@ -257,6 +302,26 @@ public sealed class RemoteIdentityHttpTestsGateway(TestContext context)
                         Assert.IsNull(assignment.PackageId);
                         Assert.IsNull(assignment.UpdateId);
                     }
+                    var cachedInstaller = Path.Combine(installerCache, "installers", "1.2.3-vigiloom-agent-win-x64.zip");
+                    Directory.CreateDirectory(Path.GetDirectoryName(cachedInstaller)!);
+                    try
+                    {
+                        var payload = System.Text.Encoding.UTF8.GetBytes("installer");
+                        await File.WriteAllBytesAsync(cachedInstaller, payload, token);
+                        await File.WriteAllTextAsync(cachedInstaller + ".json", JsonSerializer.Serialize(new AgentReleaseAsset("win-x64", payload.Length, Convert.ToHexStringLower(SHA256.HashData(payload)))), token);
+                        await page.GotoAsync(Address(browserGateway.Services) + "/devices/agent-install");
+                        await page.GetByRole(AriaRole.Heading, new() { Name = "安裝 Agent" }).WaitForAsync();
+                        await page.GetByText("1.2.3 · win-x64", new() { Exact = true }).ClickAsync();
+                        await page.GetByRole(AriaRole.Link, new() { Name = "下載安裝包" }).WaitForAsync();
+                        await page.GetByRole(AriaRole.Button, new() { Name = "複製指令" }).WaitForAsync();
+                        await page.Context.GrantPermissionsAsync(["clipboard-read", "clipboard-write"]);
+                        await page.GetByRole(AriaRole.Button, new() { Name = "複製指令" }).ClickAsync();
+                        var copied = await page.EvaluateAsync<string>("navigator.clipboard.readText()");
+                        Assert.Contains("install.ps1 -Server", copied);
+                        if (Environment.GetEnvironmentVariable("VIGILOOM_AGENT_UI_SCREENSHOT") is { Length: > 0 } screenshot)
+                            await page.ScreenshotAsync(new() { Path = screenshot, FullPage = true });
+                    }
+                    finally { Directory.Delete(installerCache, recursive: true); }
                 }
             }
             Assert.IsTrue(AgentCredentials.TryDecode(issued.Secret, "vle", out var enrollmentId, out var enrollmentSecret));
