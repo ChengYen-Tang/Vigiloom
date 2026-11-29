@@ -81,27 +81,33 @@ public sealed class SharedComponentsTests
     [DataRow("2026-01-01T12:00:00+00:00", 2160, "2026-04-01T00:00:00+00:00", 91, 91)]
     public async Task ServiceHistory_AlignsPublishedDaysToTheUtcQueryWindow(string startText, int hours, string dayText, int columns, int position)
     {
-        var start = DateTimeOffset.Parse(startText, System.Globalization.CultureInfo.InvariantCulture);
-        var day = DateTimeOffset.Parse(dayText, System.Globalization.CultureInfo.InvariantCulture);
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddLocalization();
-        await using var provider = services.BuildServiceProvider();
-        await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
-        await renderer.Dispatcher.InvokeAsync(async () =>
+        var previous = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture = new("zh-Hant");
+        try
         {
-            var rendered = await renderer.RenderComponentAsync<ServiceHistoryStrip>(ParameterView.FromDictionary(new Dictionary<string, object?>
+            var start = DateTimeOffset.Parse(startText, System.Globalization.CultureInfo.InvariantCulture);
+            var day = DateTimeOffset.Parse(dayText, System.Globalization.CultureInfo.InvariantCulture);
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddLocalization();
+            await using var provider = services.BuildServiceProvider();
+            await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
+            await renderer.Dispatcher.InvokeAsync(async () =>
             {
-                [nameof(ServiceHistoryStrip.From)] = start,
-                [nameof(ServiceHistoryStrip.To)] = start.AddHours(hours),
-                [nameof(ServiceHistoryStrip.Days)] = new[] { new PublicHealthDay(day, day.AddMinutes(30), "Unknown", null, 0) }
-            }));
-            var html = System.Net.WebUtility.HtmlDecode(rendered.ToHtmlString());
-            Assert.Contains($"grid-template-columns: repeat({columns}, minmax(24px, 1fr))", html);
-            Assert.Contains($"grid-column: {position}", html);
-            Assert.Contains("未知或無資料", html);
-            Assert.Contains("資料涵蓋率", html);
-        });
+                var rendered = await renderer.RenderComponentAsync<ServiceHistoryStrip>(ParameterView.FromDictionary(new Dictionary<string, object?>
+                {
+                    [nameof(ServiceHistoryStrip.From)] = start,
+                    [nameof(ServiceHistoryStrip.To)] = start.AddHours(hours),
+                    [nameof(ServiceHistoryStrip.Days)] = new[] { new PublicHealthDay(day, day.AddMinutes(30), "Unknown", null, 0) }
+                }));
+                var html = System.Net.WebUtility.HtmlDecode(rendered.ToHtmlString());
+                Assert.Contains($"grid-template-columns: repeat({columns}, minmax(24px, 1fr))", html);
+                Assert.Contains($"grid-column: {position}", html);
+                Assert.Contains("未知或無資料", html);
+                Assert.Contains("資料涵蓋率", html);
+            });
+        }
+        finally { System.Globalization.CultureInfo.CurrentUICulture = previous; }
     }
 
     [TestMethod]
@@ -186,32 +192,38 @@ public sealed class SharedComponentsTests
     [TestMethod]
     public async Task Components_PrerenderWithoutJavaScript_AndPreserveMissingSamples()
     {
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddMudServices();
-        services.AddLocalization();
-        services.AddSingleton<IJSRuntime, UnavailableJavaScript>();
-        services.AddSingleton<NavigationManager, TestNavigationManager>();
-        await using var provider = services.BuildServiceProvider();
-        await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
-        await renderer.Dispatcher.InvokeAsync(async () =>
+        var previous = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture = new("zh-Hant");
+        try
         {
-            var badge = await renderer.RenderComponentAsync<StatusBadge>(ParameterView.FromDictionary(new Dictionary<string, object?>
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddMudServices();
+            services.AddLocalization();
+            services.AddSingleton<IJSRuntime, UnavailableJavaScript>();
+            services.AddSingleton<NavigationManager, TestNavigationManager>();
+            await using var provider = services.BuildServiceProvider();
+            await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
+            await renderer.Dispatcher.InvokeAsync(async () =>
             {
-                [nameof(StatusBadge.Text)] = "資料過期", [nameof(StatusBadge.Tone)] = StatusTone.Warning
-            }));
-            Assert.Contains("資料過期", System.Net.WebUtility.HtmlDecode(badge.ToHtmlString()));
-            var timestamp = new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
-            var chart = await renderer.RenderComponentAsync<TimeSeriesChart>(ParameterView.FromDictionary(new Dictionary<string, object?>
-            {
-                [nameof(TimeSeriesChart.Title)] = "延遲", [nameof(TimeSeriesChart.Unit)] = "ms",
-                [nameof(TimeSeriesChart.Points)] = new[] { new TimeSeriesPoint(timestamp, 12), new TimeSeriesPoint(timestamp.AddMinutes(1), null) }
-            }));
-            var html = System.Net.WebUtility.HtmlDecode(chart.ToHtmlString());
-            Assert.Contains("以表格查看資料", html);
-            Assert.Contains("無資料", html);
-            Assert.Contains("2026-11-01", html);
-        });
+                var badge = await renderer.RenderComponentAsync<StatusBadge>(ParameterView.FromDictionary(new Dictionary<string, object?>
+                {
+                    [nameof(StatusBadge.Text)] = "資料過期", [nameof(StatusBadge.Tone)] = StatusTone.Warning
+                }));
+                Assert.Contains("資料過期", System.Net.WebUtility.HtmlDecode(badge.ToHtmlString()));
+                var timestamp = new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
+                var chart = await renderer.RenderComponentAsync<TimeSeriesChart>(ParameterView.FromDictionary(new Dictionary<string, object?>
+                {
+                    [nameof(TimeSeriesChart.Title)] = "延遲", [nameof(TimeSeriesChart.Unit)] = "ms",
+                    [nameof(TimeSeriesChart.Points)] = new[] { new TimeSeriesPoint(timestamp, 12), new TimeSeriesPoint(timestamp.AddMinutes(1), null) }
+                }));
+                var html = System.Net.WebUtility.HtmlDecode(chart.ToHtmlString());
+                Assert.Contains("以表格查看資料", html);
+                Assert.Contains("無資料", html);
+                Assert.Contains("2026-11-01", html);
+            });
+        }
+        finally { System.Globalization.CultureInfo.CurrentUICulture = previous; }
     }
 
     private sealed class UnavailableJavaScript : IJSRuntime
