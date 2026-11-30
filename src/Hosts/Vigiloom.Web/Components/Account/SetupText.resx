@@ -30,9 +30,6 @@
   <data xml:space="preserve" name="Password">
     <value>密碼</value>
   </data>
-  <data xml:space="preserve" name="PasswordHint">
-    <value>至少 12 個字元，包含大小寫英文字母、數字及符號。</value>
-  </data>
   <data xml:space="preserve" name="ConfirmPassword">
     <value>確認密碼</value>
   </data>

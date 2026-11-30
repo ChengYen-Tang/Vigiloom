@@ -65,24 +65,11 @@ public sealed class InitialAdministratorTests
                 return document.QuerySelectorAll("form input[type=hidden][name]")
                     .ToDictionary(element => element.GetAttribute("name")!, element => element.GetAttribute("value") ?? "");
             }
-            client.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en");
-            var weakSetup = await HiddenFields("/account/setup");
-            weakSetup["Input.SetupToken"] = Token;
-            weakSetup["Input.UserName"] = "admin";
-            weakSetup["Input.Password"] = "short";
-            weakSetup["Input.ConfirmPassword"] = "short";
-            using (var weak = await client.PostAsync("/account/setup", new FormUrlEncodedContent(weakSetup), token))
-            {
-                Assert.AreEqual(HttpStatusCode.OK, weak.StatusCode);
-                var document = await new HtmlParser().ParseDocumentAsync(await weak.Content.ReadAsStringAsync(token), token);
-                Assert.Contains("The password is too short. Check the password requirements.", document.Body!.TextContent);
-            }
-            client.DefaultRequestHeaders.AcceptLanguage.Clear();
             var setup = await HiddenFields("/account/setup");
             setup["Input.SetupToken"] = Token;
             setup["Input.UserName"] = "admin";
-            setup["Input.Password"] = "Strong-Password-123";
-            setup["Input.ConfirmPassword"] = "Strong-Password-123";
+            setup["Input.Password"] = "short";
+            setup["Input.ConfirmPassword"] = "short";
             using var setupResponse = await client.PostAsync("/account/setup", new FormUrlEncodedContent(setup), token);
             Assert.AreEqual(HttpStatusCode.Redirect, setupResponse.StatusCode, await setupResponse.Content.ReadAsStringAsync(token));
             Assert.AreEqual("/account/login?setup=complete", setupResponse.Headers.Location?.PathAndQuery);
@@ -102,7 +89,7 @@ public sealed class InitialAdministratorTests
             Assert.Contains(genericError, await BadLogin("missing-user", "Wrong-password-123"));
             for (var attempt = 0; attempt < 5; attempt++)
                 Assert.Contains(genericError, await BadLogin("admin", "Wrong-password-123"));
-            Assert.Contains(genericError, await BadLogin("admin", "Strong-Password-123"));
+            Assert.Contains(genericError, await BadLogin("admin", "short"));
             await using (var scope = identity.Services.CreateAsyncScope())
             {
                 var userManager = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
@@ -113,7 +100,7 @@ public sealed class InitialAdministratorTests
             }
             var login = await HiddenFields(loginUrl);
             login["Input.UserName"] = "admin";
-            login["Input.Password"] = "Strong-Password-123";
+            login["Input.Password"] = "short";
             using var loginResponse = await client.PostAsync(loginUrl, new FormUrlEncodedContent(login), token);
             Assert.AreEqual(HttpStatusCode.Redirect, loginResponse.StatusCode, await loginResponse.Content.ReadAsStringAsync(token));
             Assert.AreEqual("/", loginResponse.Headers.Location?.PathAndQuery);
@@ -152,7 +139,7 @@ public sealed class InitialAdministratorTests
             }
             var invalidSecret = await Attempt("incorrect", "alice", "Strong-Password-123");
             Assert.AreEqual(InitialAdministratorStatus.InvalidSetupToken, invalidSecret.Status);
-            var invalidPassword = await Attempt(Token, "alice", "short");
+            var invalidPassword = await Attempt(Token, "alice", "");
             Assert.AreEqual(InitialAdministratorStatus.ValidationFailed, invalidPassword.Status);
             Assert.IsNotNull(invalidPassword.ErrorCodes);
             Assert.Contains("PasswordTooShort", invalidPassword.ErrorCodes);
