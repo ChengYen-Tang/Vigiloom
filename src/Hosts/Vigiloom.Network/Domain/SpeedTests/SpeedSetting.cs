@@ -7,7 +7,7 @@ public sealed class SpeedSetting
     public long RowId { get; private set; }
     public string Name { get; set; } = "central";
     public bool Automatic { get; set; } = true;
-    public int IntervalHours { get; set; } = 6;
+    public int IntervalHours { get; set; } = 1;
     public int MaxMiB { get; set; } = 2048;
     public int TimeoutSeconds { get; set; } = 60;
     public int RetentionDays { get; set; } = 365;

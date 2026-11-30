@@ -25,6 +25,15 @@ public sealed class SpeedSqlTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
+    public Task NewSettings_DefaultToHourlyAutomaticSpeedTests() => WithDatabase(async (factory, token) =>
+    {
+        var settings = await new SpeedSettings(factory, new OperationAuditWriter()).GetAsync(token);
+        Assert.IsTrue(settings.Automatic);
+        Assert.AreEqual(1, settings.IntervalHours);
+        Assert.IsNotNull(settings.NextAutomaticAt);
+    });
+
+    [TestMethod]
     public Task UpgradeTimeout_AdjustsSettingsAndQueuedRunsOnly() => WithIsolatedDatabase(async (factory, token) =>
     {
         await new SpeedSettings(factory, new OperationAuditWriter()).GetAsync(token);
