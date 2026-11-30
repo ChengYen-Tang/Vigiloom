@@ -91,6 +91,20 @@ public sealed class ServiceDiscoveryFormTests(TestContext context)
                 Assert.AreEqual(3, health.Attempts);
             }
             resource.Approved = false;
+            health.Fail = true;
+            using (var page = await admin.GetAsync(path, token))
+            {
+                var fields = await HiddenFields(page, "service-approve", token);
+                fields["ConfirmApproval.Id"] = candidate.ToString("D");
+                fields[$"approve-{candidate:N}"] = "true";
+                fields[$"health-{candidate:N}"] = "https://orders.example.com/health";
+                using var approved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
+                var html = await approved.Content.ReadAsStringAsync(token);
+                Assert.IsTrue(resource.Approved);
+                Assert.Contains("/settings/service-health?service=", html);
+                Assert.Contains("https://orders.example.com/health", html);
+            }
+            resource.Approved = false;
             using (var page = await admin.GetAsync(path, token))
             {
                 var fields = await HiddenFields(page, "service-approve", token);
@@ -100,7 +114,7 @@ public sealed class ServiceDiscoveryFormTests(TestContext context)
                 Assert.AreEqual(HttpStatusCode.OK, approved.StatusCode);
                 Assert.Contains(service.ToString("D"), await approved.Content.ReadAsStringAsync(token));
                 Assert.IsTrue(resource.Approved);
-                Assert.AreEqual(3, health.Attempts);
+                Assert.AreEqual(4, health.Attempts);
             }
             using (var page = await admin.GetAsync(path, token))
             {
@@ -186,6 +200,7 @@ public sealed class ServiceDiscoveryFormTests(TestContext context)
     private sealed class HealthHandler(Guid service) : HttpMessageHandler
     {
         public int Attempts { get; private set; }
+        public bool Fail { get; set; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             Assert.AreEqual("/internal/v1/health-admin/targets", request.RequestUri!.AbsolutePath);
@@ -194,6 +209,7 @@ public sealed class ServiceDiscoveryFormTests(TestContext context)
             Assert.AreEqual(service, input.GetProperty("serviceId").GetGuid());
             Assert.AreEqual("https://orders.example.com/health", input.GetProperty("settings").GetProperty("endpoint").GetString());
             Attempts++;
+            if (Fail) return new(HttpStatusCode.InternalServerError);
             var status = Attempts switch { 1 => HealthTargetStatus.NotFound, 2 => HealthTargetStatus.Unavailable, _ => HealthTargetStatus.Saved };
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new HealthTargetResult(status)) };
         }
