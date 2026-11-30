@@ -7,6 +7,7 @@
 @inject ICandidateAdministration Discovery
 @inject ICandidateAdministration Approval
 @inject Vigiloom.Web.Services.HealthAdmin Health
+@inject NavigationManager Navigation
 @inject Vigiloom.Web.Services.SourceManagement Sources
 @inject ILogger<ServiceDiscovery> Logger
 @inject Microsoft.Extensions.Localization.IStringLocalizer<ServiceAdminText> L
@@ -206,9 +207,14 @@
                     error = L["服務已加入，但無法確認健康檢查設定結果；請先到健康檢查設定頁確認，再視需要新增。"].Value;
                 }
             }
+            if (error is null && result.ServiceId is { } approvedId)
+            {
+                Navigation.NavigateTo($"/services/{approvedId:D}?joining=true");
+                return;
+            }
             await LoadAsync();
         }
-        catch (Exception ex) { Logger.LogWarning("Cannot approve service: {ExceptionType}", ex.GetType().Name); error = L["無法確認加入結果，請重新整理後檢查。"].Value; }
+        catch (Exception ex) when (ex is not Microsoft.AspNetCore.Components.NavigationException) { Logger.LogWarning("Cannot approve service: {ExceptionType}", ex.GetType().Name); error = L["無法確認加入結果，請重新整理後檢查。"].Value; }
     }
 
     private async Task RevokeAsync()

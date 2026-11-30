@@ -17,7 +17,7 @@ else if (error is not null)
 }
 else if (service is null)
 {
-    <section class="service-card"><h1>@L["找不到服務"]</h1><p>@L["服務不存在或已無法存取。"]</p></section>
+    <section class="service-card"><h1>@(Joining ? L["等待服務資料同步"].Value : L["找不到服務"].Value)</h1><p>@(Joining ? L["服務已加入，資料可能仍在同步中，請稍後重新載入。"].Value : L["服務不存在或已無法存取。"].Value)</p><button type="button" @onclick="LoadAsync">@L["重新載入"]</button></section>
 }
 else
 {
@@ -28,7 +28,7 @@ else
         <p class="service-state">@L["目前狀態："]<strong class="@HealthClass(health?.State)">@(healthError ? L["無法讀取"].Value : HealthName(health?.State))</strong></p>
         @if (health is { UnknownReasons: not ServiceHealthUnknownReason.None }) { <p>@HealthReasons(health.UnknownReasons)</p> }
         <p>@L["健康狀態依已設定的檢查判斷，不代表主機或網路狀態。"]@(health is { UnknownParticipants: > 0 } ? L["有 {0} 個檢查資料不足。", health.UnknownParticipants].Value : "")</p>
-        <AuthorizeView Roles="Administrator"><Authorized><p><a href="@($"/settings/service-health?service={ServiceId:D}")">@L["管理健康檢查"]</a></p></Authorized></AuthorizeView>
+        <AuthorizeView Roles="Administrator"><Authorized><p><a href="@($"/settings/service-health?service={ServiceId:D}&returnToService=true")">@L["管理健康檢查"]</a></p></Authorized></AuthorizeView>
         <button type="button" class="health-evidence-button" disabled="@(!interactive || healthEvidenceLoading)" @onclick="() => LoadHealthEvidenceAsync(1)">@L["查看健康檢查依據"]</button>
         @if (healthEvidenceLoading) { <p role="status">@L["正在載入健康檢查依據…"]</p> }
         @if (healthEvidenceError) { <p role="alert">@L["無法讀取健康檢查依據，請稍後再試。"]</p> }

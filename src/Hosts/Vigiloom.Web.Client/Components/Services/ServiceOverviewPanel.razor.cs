@@ -7,6 +7,7 @@ namespace Vigiloom.Web.Client.Components.Services;
 public partial class ServiceOverviewPanel
 {
     [Parameter] public Guid ServiceId { get; set; }
+    [Parameter] public bool Joining { get; set; }
     private readonly CancellationTokenSource lifetime = new();
     private ServiceDetails? service;
     private ServiceInstancePage? instances;

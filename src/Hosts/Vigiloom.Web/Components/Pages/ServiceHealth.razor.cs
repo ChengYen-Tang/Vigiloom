@@ -8,6 +8,7 @@ public partial class ServiceHealth
 {
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     [SupplyParameterFromQuery(Name = "service")] public Guid? SelectedService { get; set; }
+    [SupplyParameterFromQuery(Name = "returnToService")] public bool ReturnToService { get; set; }
     [SupplyParameterFromQuery(Name = "target")] public Guid? SelectedTarget { get; set; }
     [SupplyParameterFromQuery(Name = "services")] public int? ServicePage { get; set; }
     [SupplyParameterFromQuery(Name = "page")] public int? TargetPage { get; set; }
@@ -107,6 +108,11 @@ public partial class ServiceHealth
             {
                 TargetForm.Version = result.Target!.Version;
                 message = L["健康檢查設定已儲存；結果會在下次檢查後顯示。"].Value;
+                if (ReturnToService)
+                {
+                    Navigation.NavigateTo($"/services/{selected:D}");
+                    return;
+                }
                 if (TargetForm.Id is null) TargetForm = new();
             }
             else error = result.Status switch
@@ -118,16 +124,16 @@ public partial class ServiceHealth
                 _ => L["找不到服務或執行個體，請重新整理後再試。"].Value
             };
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not (OperationCanceledException or NavigationException))
         { Logger.LogWarning("Could not save health target: {ExceptionType}", ex.GetType().Name); error = L["無法確認儲存結果，請重新整理後檢查。"].Value; }
         await LoadAsync();
     }
 
     private Guid? Actor() => Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) ? actor : null;
-    private static string ServiceUrl(Guid? service, int services, int page, int instances) =>
-        $"/settings/service-health?service={service:D}&services={services}&page={page}&instances={instances}";
-    private static string TargetUrl(Guid service, Guid target, int services, int page, int instances) =>
-        $"/settings/service-health?service={service:D}&target={target:D}&services={services}&page={page}&instances={instances}";
+    private string ServiceUrl(Guid? service, int services, int page, int instances) =>
+        $"/settings/service-health?service={service:D}&services={services}&page={page}&instances={instances}&returnToService={ReturnToService.ToString().ToLowerInvariant()}";
+    private string TargetUrl(Guid service, Guid target, int services, int page, int instances) =>
+        $"/settings/service-health?service={service:D}&target={target:D}&services={services}&page={page}&instances={instances}&returnToService={ReturnToService.ToString().ToLowerInvariant()}";
     private string ObservationText(HealthCheckObservationKind kind) => kind switch
     {
         HealthCheckObservationKind.Healthy => L["回報正常"].Value, HealthCheckObservationKind.Degraded => L["回報降級"].Value,

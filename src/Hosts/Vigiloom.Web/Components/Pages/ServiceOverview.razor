@@ -13,7 +13,7 @@
 <main class="device-page">
     <a href="/groups">@L["查看所有群組"]</a>
     <AuthorizeView Policy="Administrator"><Authorized><p><a href="@($"/settings/publication/services/{Id:D}")">@L["公開設定"]</a></p></Authorized></AuthorizeView>
-    <Vigiloom.Web.Client.Components.Services.ServiceOverviewPanel ServiceId="Id" @rendermode="InteractiveAuto" />
+    <Vigiloom.Web.Client.Components.Services.ServiceOverviewPanel ServiceId="Id" Joining="Joining" @rendermode="InteractiveAuto" />
     @if (groupError) { <section class="device-panel"><h2>@L["所屬群組"]</h2><p role="alert">@L["無法載入所屬群組，請稍後再試。"]</p></section> }
     else if (groups is not null)
     {
@@ -32,6 +32,7 @@
 
 @code {
     [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromQuery(Name = "joining")] public bool Joining { get; set; }
     [SupplyParameterFromQuery(Name = "groupPage")] public int? GroupPage { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private ServiceGroupLinkPage? groups;

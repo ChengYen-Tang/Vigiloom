@@ -85,8 +85,8 @@ public sealed class ServiceDiscoveryFormTests(TestContext context)
                 }
                 fields[$"health-{candidate:N}"] = "https://orders.example.com/health";
                 using var approved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
-                Assert.AreEqual(HttpStatusCode.OK, approved.StatusCode);
-                Assert.Contains("/settings/service-health?service=", await approved.Content.ReadAsStringAsync(token));
+                Assert.AreEqual(HttpStatusCode.Redirect, approved.StatusCode);
+                Assert.Contains($"/services/{service:D}?joining=true", approved.Headers.Location?.OriginalString ?? "");
                 Assert.IsTrue(resource.Approved);
                 Assert.AreEqual(3, health.Attempts);
             }
@@ -111,8 +111,8 @@ public sealed class ServiceDiscoveryFormTests(TestContext context)
                 fields["ConfirmApproval.Id"] = candidate.ToString("D");
                 fields[$"approve-{candidate:N}"] = "true";
                 using var approved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
-                Assert.AreEqual(HttpStatusCode.OK, approved.StatusCode);
-                Assert.Contains(service.ToString("D"), await approved.Content.ReadAsStringAsync(token));
+                Assert.AreEqual(HttpStatusCode.Redirect, approved.StatusCode);
+                Assert.Contains($"/services/{service:D}?joining=true", approved.Headers.Location?.OriginalString ?? "");
                 Assert.IsTrue(resource.Approved);
                 Assert.AreEqual(4, health.Attempts);
             }
