@@ -26,6 +26,7 @@ public sealed class ServiceDiscoveryFormTests(TestContext context)
             var source = Guid.CreateVersion7(); var candidate = Guid.CreateVersion7(); var service = Guid.CreateVersion7();
             var resource = new CandidateHandler(source, candidate, service);
             var sources = new SourcesHandler(source);
+            var health = new HealthHandler(service);
             using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
@@ -36,6 +37,7 @@ public sealed class ServiceDiscoveryFormTests(TestContext context)
                 {
                     services.AddHttpClient<RemoteCandidateAdministration>().ConfigurePrimaryHttpMessageHandler(() => resource);
                     services.AddHttpClient<SourceManagement>().ConfigurePrimaryHttpMessageHandler(() => sources);
+                    services.AddHttpClient<HealthAdmin>().ConfigurePrimaryHttpMessageHandler(() => health);
                 });
             });
             using var admin = PingTestSite.Client(web);
@@ -75,10 +77,30 @@ public sealed class ServiceDiscoveryFormTests(TestContext context)
                 var fields = form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
                 fields["ConfirmApproval.Id"] = candidate.ToString("D");
                 fields[$"approve-{candidate:N}"] = "true";
+                fields[$"health-{candidate:N}"] = "https://user:password@example.com/health";
+                using (var invalid = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
+                {
+                    Assert.AreEqual(HttpStatusCode.OK, invalid.StatusCode);
+                    Assert.IsFalse(resource.Approved);
+                }
+                fields[$"health-{candidate:N}"] = "https://orders.example.com/health";
+                using var approved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
+                Assert.AreEqual(HttpStatusCode.OK, approved.StatusCode);
+                Assert.Contains("/settings/service-health?service=", await approved.Content.ReadAsStringAsync(token));
+                Assert.IsTrue(resource.Approved);
+                Assert.AreEqual(3, health.Attempts);
+            }
+            resource.Approved = false;
+            using (var page = await admin.GetAsync(path, token))
+            {
+                var fields = await HiddenFields(page, "service-approve", token);
+                fields["ConfirmApproval.Id"] = candidate.ToString("D");
+                fields[$"approve-{candidate:N}"] = "true";
                 using var approved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
                 Assert.AreEqual(HttpStatusCode.OK, approved.StatusCode);
                 Assert.Contains(service.ToString("D"), await approved.Content.ReadAsStringAsync(token));
                 Assert.IsTrue(resource.Approved);
+                Assert.AreEqual(3, health.Attempts);
             }
             using (var page = await admin.GetAsync(path, token))
             {
@@ -147,7 +169,7 @@ public sealed class ServiceDiscoveryFormTests(TestContext context)
     }
     private sealed class CandidateHandler(Guid source, Guid candidate, Guid service) : HttpMessageHandler
     {
-        public bool Approved { get; private set; }
+        public bool Approved { get; set; }
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             if (request.Method == HttpMethod.Get)
@@ -158,6 +180,22 @@ public sealed class ServiceDiscoveryFormTests(TestContext context)
             Assert.AreEqual($"/internal/v1/application-candidates/{candidate:D}/approve", request.RequestUri!.AbsolutePath);
             Approved = true;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new ApplicationApprovalResult(ApplicationApprovalStatus.Approved, service)) });
+        }
+    }
+
+    private sealed class HealthHandler(Guid service) : HttpMessageHandler
+    {
+        public int Attempts { get; private set; }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Assert.AreEqual("/internal/v1/health-admin/targets", request.RequestUri!.AbsolutePath);
+            var command = await request.Content!.ReadFromJsonAsync<System.Text.Json.JsonElement>(cancellationToken: token);
+            var input = command.GetProperty("input");
+            Assert.AreEqual(service, input.GetProperty("serviceId").GetGuid());
+            Assert.AreEqual("https://orders.example.com/health", input.GetProperty("settings").GetProperty("endpoint").GetString());
+            Attempts++;
+            var status = Attempts switch { 1 => HealthTargetStatus.NotFound, 2 => HealthTargetStatus.Unavailable, _ => HealthTargetStatus.Saved };
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(new HealthTargetResult(status)) };
         }
     }
 }

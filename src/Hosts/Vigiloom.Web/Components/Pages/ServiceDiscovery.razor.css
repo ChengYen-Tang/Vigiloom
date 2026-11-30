@@ -5,6 +5,8 @@ th, td { padding: 12px; border-bottom: 1px solid #e2e9f1; vertical-align: top; }
 td small { color: #536987; overflow-wrap: anywhere; }
 td details[open] { min-width: 200px; }
 td details label { display: block; margin-bottom: 8px; }
+td details input[type="url"] { box-sizing: border-box; width: 100%; margin-bottom: 6px; }
+td details small { display: block; margin-bottom: 10px; }
 td details > summary { cursor: pointer; color: #075ee8; }
 td details[open] > summary { margin-bottom: 8px; }
 .environment, .timestamp { white-space: nowrap; }

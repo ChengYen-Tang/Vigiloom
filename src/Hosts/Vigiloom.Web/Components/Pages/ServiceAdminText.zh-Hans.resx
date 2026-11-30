@@ -1114,4 +1114,12 @@
   <data name="預設移除服務並保留本機資料；加入完整移除參數會清除本機 Agent 與 Updater 資料，不會刪除平台資料。" xml:space="preserve"><value>默认移除服务并保留本机数据；添加完全移除参数会清除本机 Agent 与 Updater 数据，不会删除平台数据。</value></data>
   <data name="Windows 完整移除指令" xml:space="preserve"><value>Windows 完全移除命令</value></data>
   <data name="Linux 完整移除指令" xml:space="preserve"><value>Linux 完全移除命令</value></data>
+  <data name="HTTP 健康檢查網址（選填）" xml:space="preserve"><value>HTTP 健康检查网址（选填）</value></data>
+  <data name="留空可先加入並收集遙測；網址必須能從 Vigiloom 連線，且位址須在允許的網段內。" xml:space="preserve"><value>留空可先加入并收集遥测；Vigiloom 必须能够访问该网址，且地址须在允许的网段内。</value></data>
+  <data name="請輸入有效的 HTTP 或 HTTPS 健康檢查網址，不可包含帳號密碼或片段。" xml:space="preserve"><value>请输入有效的 HTTP 或 HTTPS 健康检查网址，不可包含账号密码或片段。</value></data>
+  <data name="服務已加入，健康檢查已儲存。請確認健康檢查允許的網段設定。" xml:space="preserve"><value>服务已加入，健康检查已保存。请确认健康检查允许的网段设置。</value></data>
+  <data name="服務已加入，但健康檢查未儲存；請到健康檢查設定頁再次新增。" xml:space="preserve"><value>服务已加入，但健康检查未保存；请到健康检查设置页重新添加。</value></data>
+  <data name="服務已加入，但無法確認健康檢查設定結果；請先到健康檢查設定頁確認，再視需要新增。" xml:space="preserve"><value>服务已加入，但无法确认健康检查设置结果；请先到健康检查设置页确认，再按需添加。</value></data>
+  <data name="開啟此服務的健康檢查設定" xml:space="preserve"><value>打开此服务的健康检查设置</value></data>
+  <data name="原先輸入的健康檢查網址" xml:space="preserve"><value>之前输入的健康检查网址</value></data>
 </root>

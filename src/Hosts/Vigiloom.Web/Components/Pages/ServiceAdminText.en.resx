@@ -1114,4 +1114,12 @@
   <data name="預設移除服務並保留本機資料；加入完整移除參數會清除本機 Agent 與 Updater 資料，不會刪除平台資料。" xml:space="preserve"><value>By default, removal keeps local data. The purge option removes local Agent and Updater data without deleting platform data.</value></data>
   <data name="Windows 完整移除指令" xml:space="preserve"><value>Windows purge command</value></data>
   <data name="Linux 完整移除指令" xml:space="preserve"><value>Linux purge command</value></data>
+  <data name="HTTP 健康檢查網址（選填）" xml:space="preserve"><value>HTTP health check URL (optional)</value></data>
+  <data name="留空可先加入並收集遙測；網址必須能從 Vigiloom 連線，且位址須在允許的網段內。" xml:space="preserve"><value>Leave blank to join and collect telemetry. Vigiloom must be able to reach this URL, and the address must be in an allowed network.</value></data>
+  <data name="請輸入有效的 HTTP 或 HTTPS 健康檢查網址，不可包含帳號密碼或片段。" xml:space="preserve"><value>Enter a valid HTTP or HTTPS health check URL without credentials or a fragment.</value></data>
+  <data name="服務已加入，健康檢查已儲存。請確認健康檢查允許的網段設定。" xml:space="preserve"><value>The service has been added and its health check saved. Check the allowed health check networks.</value></data>
+  <data name="服務已加入，但健康檢查未儲存；請到健康檢查設定頁再次新增。" xml:space="preserve"><value>The service was added, but the health check was not saved. Add it on the health check settings page.</value></data>
+  <data name="服務已加入，但無法確認健康檢查設定結果；請先到健康檢查設定頁確認，再視需要新增。" xml:space="preserve"><value>The service was added, but the health check result could not be confirmed. Check the health settings before adding it again.</value></data>
+  <data name="開啟此服務的健康檢查設定" xml:space="preserve"><value>Open health check settings for this service</value></data>
+  <data name="原先輸入的健康檢查網址" xml:space="preserve"><value>Health check URL entered</value></data>
 </root>

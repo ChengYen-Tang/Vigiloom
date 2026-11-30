@@ -6,6 +6,7 @@
 @using Vigiloom.Web.Services
 @inject ICandidateAdministration Discovery
 @inject ICandidateAdministration Approval
+@inject Vigiloom.Web.Services.HealthAdmin Health
 @inject Vigiloom.Web.Services.SourceManagement Sources
 @inject ILogger<ServiceDiscovery> Logger
 @inject Microsoft.Extensions.Localization.IStringLocalizer<ServiceAdminText> L
@@ -16,6 +17,11 @@
     <p class="management-notice">@L["加入後預設為私人；加入不代表已開始收集或服務正常。"]</p>
     @if (error is not null) { <p class="device-alert" role="alert">@error</p> }
     @if (message is not null) { <p role="status">@message</p> }
+    @if (healthSettingsService is { } healthService)
+    {
+        <p><a href="@($"/settings/service-health?service={healthService:D}")">@L["開啟此服務的健康檢查設定"]</a></p>
+        @if (pendingHealthEndpoint is not null) { <label>@L["原先輸入的健康檢查網址"] <input readonly value="@pendingHealthEndpoint" /></label> }
+    }
     @if (secret is not null)
     {
         <section class="device-panel"><h2>@L["立即保存來源憑證"]</h2><p>@L["憑證只顯示這一次。請安全保存，不要貼到網址或公開紀錄；遺失時可再次更換憑證。"]</p>
@@ -43,6 +49,9 @@
                 <tr @key="candidate.Id"><td><strong>@candidate.DisplayName</strong><br /><small>@L["服務識別："]@candidate.ServiceKey</small>@if (!string.IsNullOrEmpty(candidate.ServiceNamespace)) { <br /><small>@L["命名空間："]@candidate.ServiceNamespace</small> }</td><td class="environment">@candidate.Environment</td>
                 <td>@candidate.SourceName<details><summary>@L["來源識別碼"]</summary><small>@candidate.SourceId</small></details></td><td class="timestamp">@candidate.LastSeen.ToUniversalTime().ToString("yyyy-MM-dd HH:mm")</td><td>
                     <details><summary>@L["加入服務"]</summary>
+                        <label for="@($"health-{candidate.Id:N}")">@L["HTTP 健康檢查網址（選填）"]</label>
+                        <input id="@($"health-{candidate.Id:N}")" name="@($"health-{candidate.Id:N}")" type="url" maxlength="2048" placeholder="https://example.com/health" />
+                        <small>@L["留空可先加入並收集遙測；網址必須能從 Vigiloom 連線，且位址須在允許的網段內。"]</small>
                         <label><input type="checkbox" name="@($"approve-{candidate.Id:N}")" value="true" /> @L["我已確認來源及環境，並了解服務預設為私人"]</label>
                         <button type="submit" name="ConfirmApproval.Id" value="@candidate.Id">@L["加入服務"]</button>
                     </details>
@@ -121,6 +130,8 @@
     private IReadOnlyList<CandidateSummary> candidates = [];
     private IReadOnlyList<ServiceSourceSummary> sources = [];
     private string? error, message, secret;
+    private string? pendingHealthEndpoint;
+    private Guid? healthSettingsService;
     private bool loadError;
     private int candidatePage, sourcePage;
 
@@ -152,12 +163,49 @@
     {
         var form = await HttpContext.Request.ReadFormAsync(HttpContext.RequestAborted);
         if (!Guid.TryParse(form["ConfirmApproval.Id"], out var id) || form[$"approve-{id:N}"] != "true" || Actor() is not { } actor) { error = L["請確認服務來源及環境。"].Value; return; }
+        var endpoint = form[$"health-{id:N}"].ToString().Trim();
+        if (endpoint.Length > 0 && (endpoint.Length > 2048 || !Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) ||
+            uri.Scheme is not ("http" or "https") || string.IsNullOrEmpty(uri.Host) ||
+            !string.IsNullOrEmpty(uri.UserInfo) || !string.IsNullOrEmpty(uri.Fragment) || uri.AbsoluteUri.Length > 2048))
+        { error = L["請輸入有效的 HTTP 或 HTTPS 健康檢查網址，不可包含帳號密碼或片段。"].Value; return; }
         try
         {
             var result = await Approval.ApproveAsync(id, actor, HttpContext.RequestAborted);
             message = result.Status is ApprovalStatus.Approved or ApprovalStatus.AlreadyApproved && result.ServiceId is not null
                 ? L["服務已加入，預設為私人。服務識別碼：{0}", result.ServiceId!.Value.ToString("D")].Value : null;
             if (message is null) error = L["服務已過期或無法加入，請重新整理後確認。"].Value;
+            else if (endpoint.Length > 0 && result.ServiceId is { } serviceId)
+            {
+                healthSettingsService = serviceId;
+                pendingHealthEndpoint = endpoint;
+                if (result.Status == ApprovalStatus.AlreadyApproved)
+                {
+                    error = L["服務已加入，但無法確認健康檢查設定結果；請先到健康檢查設定頁確認，再視需要新增。"].Value;
+                    await LoadAsync();
+                    return;
+                }
+                try
+                {
+                    HealthTargetResult target = new(HealthTargetStatus.NotFound);
+                    for (var attempt = 0; attempt < 5; attempt++)
+                    {
+                        target = await Health.CreateAsync(new(serviceId, null, new(endpoint, 30, 5, 3, 2, true, "")), actor, HttpContext.RequestAborted);
+                        if (target.Status is not (HealthTargetStatus.NotFound or HealthTargetStatus.Unavailable)) break;
+                        if (attempt < 4) await Task.Delay(TimeSpan.FromSeconds(1), HttpContext.RequestAborted);
+                    }
+                    if (target.Status == HealthTargetStatus.Saved)
+                    {
+                        pendingHealthEndpoint = null;
+                        message = L["服務已加入，健康檢查已儲存。請確認健康檢查允許的網段設定。"].Value;
+                    }
+                    else error = L["服務已加入，但健康檢查未儲存；請到健康檢查設定頁再次新增。"].Value;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    Logger.LogWarning("Could not configure health target after approval: {ExceptionType}", ex.GetType().Name);
+                    error = L["服務已加入，但無法確認健康檢查設定結果；請先到健康檢查設定頁確認，再視需要新增。"].Value;
+                }
+            }
             await LoadAsync();
         }
         catch (Exception ex) { Logger.LogWarning("Cannot approve service: {ExceptionType}", ex.GetType().Name); error = L["無法確認加入結果，請重新整理後檢查。"].Value; }
