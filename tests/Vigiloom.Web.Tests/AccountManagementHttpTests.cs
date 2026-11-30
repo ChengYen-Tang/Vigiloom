@@ -79,9 +79,9 @@ public sealed class AccountManagementHttpTests
             Assert.IsTrue(created.Headers.CacheControl?.NoStore);
 
             using (var reset = await Post(reader, "/account/reset-password", "reset-password", ("Input.UserName", "managed-reader"),
-                ("Input.Code", code!), ("Input.Password", "Reader-Password-123"), ("Input.ConfirmPassword", "Reader-Password-123")))
+                ("Input.Code", code!), ("Input.Password", "123"), ("Input.ConfirmPassword", "123")))
                 Assert.AreEqual(HttpStatusCode.Redirect, reset.StatusCode);
-            using (var login = await Post(reader, "/account/login", "login", ("Input.UserName", "managed-reader"), ("Input.Password", "Reader-Password-123")))
+            using (var login = await Post(reader, "/account/login", "login", ("Input.UserName", "managed-reader"), ("Input.Password", "123")))
                 Assert.AreEqual(HttpStatusCode.Redirect, login.StatusCode);
             using (var anonymous = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") }))
             using (var denied = await anonymous.GetAsync("/api/v1/accounts/", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
@@ -125,11 +125,11 @@ public sealed class AccountManagementHttpTests
                 Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
                 Assert.Contains("/account/access-denied", denied.Headers.Location?.OriginalString ?? "");
             }
-            using (var changed = await Post(reader, "/account/change-password", "change-password", ("Input.CurrentPassword", "Reader-Password-123"),
-                ("Input.NewPassword", "Reader-New-Password-456"), ("Input.ConfirmPassword", "Reader-New-Password-456")))
+            using (var changed = await Post(reader, "/account/change-password", "change-password", ("Input.CurrentPassword", "123"),
+                ("Input.NewPassword", "新密碼"), ("Input.ConfirmPassword", "新密碼")))
                 Assert.AreEqual(HttpStatusCode.Redirect, changed.StatusCode);
             using (var signedOut = await reader.GetAsync("/account/change-password", token)) Assert.AreEqual(HttpStatusCode.Redirect, signedOut.StatusCode);
-            using (var newLogin = await Post(reader, "/account/login", "login", ("Input.UserName", "managed-reader"), ("Input.Password", "Reader-New-Password-456")))
+            using (var newLogin = await Post(reader, "/account/login", "login", ("Input.UserName", "managed-reader"), ("Input.Password", "新密碼")))
                 Assert.AreEqual(HttpStatusCode.Redirect, newLogin.StatusCode);
 
             Guid readerId;
@@ -145,7 +145,7 @@ public sealed class AccountManagementHttpTests
                 Assert.AreEqual(HttpStatusCode.OK, rename.StatusCode);
             using (var afterRename = await reader.GetAsync("/account/change-password", token))
                 Assert.AreEqual(HttpStatusCode.Redirect, afterRename.StatusCode);
-            using (var renamedLogin = await Post(reader, "/account/login", "login", ("Input.UserName", "reader2"), ("Input.Password", "Reader-New-Password-456")))
+            using (var renamedLogin = await Post(reader, "/account/login", "login", ("Input.UserName", "reader2"), ("Input.Password", "新密碼")))
                 Assert.AreEqual(HttpStatusCode.Redirect, renamedLogin.StatusCode);
             using (var forged = await reader.PostAsync(detailUrl, new FormUrlEncodedContent(new Dictionary<string, string>
             {

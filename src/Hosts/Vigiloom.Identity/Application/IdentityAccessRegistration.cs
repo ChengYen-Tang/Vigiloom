@@ -19,7 +19,11 @@ public static class IdentityAccessRegistration
         services.AddScoped<AccountSessionRevocation>();
         services.AddIdentityCore<Account>(options =>
         {
-            options.Password.RequiredLength = 12;
+            options.Password.RequiredLength = 1;
+            options.Password.RequireDigit = false;
+            options.Password.RequireLowercase = false;
+            options.Password.RequireUppercase = false;
+            options.Password.RequireNonAlphanumeric = false;
             options.Lockout.AllowedForNewUsers = true;
             options.Lockout.MaxFailedAccessAttempts = 5;
             options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
