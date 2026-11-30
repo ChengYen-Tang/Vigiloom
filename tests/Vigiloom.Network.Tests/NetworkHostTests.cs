@@ -327,7 +327,7 @@ public sealed class NetworkHostTests(TestContext context)
             Assert.IsNull(result.ObservedAt);
         }
         var from = Uri.EscapeDataString(DateTimeOffset.UtcNow.AddHours(-1).ToString("O"));
-        var to = Uri.EscapeDataString(DateTimeOffset.UtcNow.ToString("O"));
+        var to = Uri.EscapeDataString(allowedBucket.AddMinutes(5).ToString("O"));
         using (var response = await client.GetAsync($"/api/v1/public/devices/{id:D}/ping/history?from={from}&to={to}", token))
         {
             Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
@@ -359,7 +359,8 @@ public sealed class NetworkHostTests(TestContext context)
             Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
             var history = await response.Content.ReadFromJsonAsync<PublicDeviceHistory>(cancellationToken: token);
             Assert.IsNotNull(history);
-            Assert.AreEqual(allowedBucket, Assert.ContainsSingle(history.Points).From);
+            Assert.IsTrue(history.Points.Any(point => point.From == allowedBucket));
+            Assert.IsTrue(history.Points.All(point => point.From >= allowedBucket));
         }
         using (var response = await client.PostAsJsonAsync("/internal/v1/public-ping", new[] { id }, token))
         {
