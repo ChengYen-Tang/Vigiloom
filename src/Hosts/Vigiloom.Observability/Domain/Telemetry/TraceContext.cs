@@ -7,6 +7,7 @@ public sealed class TraceContext
     public Guid ServiceId { get; set; }
     public required byte[] ResourcePayload { get; set; }
     public required byte[] ScopePayload { get; set; }
+    public byte[]? ContentHash { get; set; }
     public required string ResourceSchemaUrl { get; set; }
     public required string ScopeSchemaUrl { get; set; }
 }

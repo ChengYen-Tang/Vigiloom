@@ -1278,6 +1278,9 @@ namespace Vigiloom.Observability.Persistence.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("RowId"));
 
+                    b.Property<byte[]>("ContentHash")
+                        .HasColumnType("binary(32)");
+
                     b.Property<byte[]>("ResourcePayload")
                         .IsRequired()
                         .HasColumnType("varbinary(max)");
@@ -1303,7 +1306,8 @@ namespace Vigiloom.Observability.Persistence.Migrations
 
                     SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("RowId"));
 
-                    b.HasIndex("ServiceId");
+                    b.HasIndex("ServiceId", "ContentHash")
+                        .HasFilter("[ContentHash] IS NOT NULL");
 
                     b.ToTable("TraceContexts", "service", t =>
                         {

@@ -1,7 +1,4 @@
 using Google.Protobuf;
-using System.Buffers.Binary;
-using System.Security.Cryptography;
-using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using OpenTelemetry.Proto.Metrics.V1;
@@ -98,7 +95,8 @@ internal sealed class MetricIngestion(IDbContextFactory<ServiceObservabilityDbCo
             ScopePayload = scope.Scope?.ToByteArray() ?? [], MetricPayload = data.Metadata.ToByteArray(),
             MetricName = data.Metadata.Name.Length <= 256 ? data.Metadata.Name : null,
             ResourceSchemaUrl = resource.SchemaUrl, ScopeSchemaUrl = scope.SchemaUrl, WindowsTracked = true };
-        proposed.ContentHash = ComputeHash(proposed);
+        proposed.ContentHash = TelemetryContextHash.Compute(proposed.ResourcePayload, proposed.ScopePayload,
+            proposed.ResourceSchemaUrl, proposed.ScopeSchemaUrl, proposed.MetricPayload);
         var shared = db.MetricContexts.Local.FirstOrDefault(item => Matches(item, proposed));
         if (shared is null)
         {
@@ -124,20 +122,6 @@ internal sealed class MetricIngestion(IDbContextFactory<ServiceObservabilityDbCo
         left.ScopePayload.AsSpan().SequenceEqual(right.ScopePayload) &&
         left.MetricPayload.AsSpan().SequenceEqual(right.MetricPayload) &&
         left.ResourceSchemaUrl == right.ResourceSchemaUrl && left.ScopeSchemaUrl == right.ScopeSchemaUrl;
-
-    private static byte[] ComputeHash(MetricContext context)
-    {
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        Span<byte> length = stackalloc byte[sizeof(int)];
-        foreach (var value in new[] { context.ResourcePayload, context.ScopePayload, context.MetricPayload,
-                     Encoding.UTF8.GetBytes(context.ResourceSchemaUrl), Encoding.UTF8.GetBytes(context.ScopeSchemaUrl) })
-        {
-            BinaryPrimitives.WriteInt32LittleEndian(length, value.Length);
-            hash.AppendData(length);
-            hash.AppendData(value);
-        }
-        return hash.GetHashAndReset();
-    }
 
     private static MetricGroup? Extract(Metric metric)
     {

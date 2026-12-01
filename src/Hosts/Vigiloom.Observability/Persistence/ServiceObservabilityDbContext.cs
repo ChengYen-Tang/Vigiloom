@@ -266,6 +266,8 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
         traceContext.HasAlternateKey(x => new { x.RowId, x.ServiceId });
         traceContext.Property(x => x.ResourcePayload).HasColumnType("varbinary(max)").IsRequired();
         traceContext.Property(x => x.ScopePayload).HasColumnType("varbinary(max)").IsRequired();
+        traceContext.Property(x => x.ContentHash).HasColumnType("binary(32)");
+        traceContext.HasIndex(x => new { x.ServiceId, x.ContentHash }).HasFilter("[ContentHash] IS NOT NULL");
         traceContext.Property(x => x.ResourceSchemaUrl).HasMaxLength(2048).IsRequired();
         traceContext.Property(x => x.ScopeSchemaUrl).HasMaxLength(2048).IsRequired();
         traceContext.HasOne<MonitoredService>().WithMany().HasForeignKey(x => x.ServiceId).OnDelete(DeleteBehavior.Restrict);
