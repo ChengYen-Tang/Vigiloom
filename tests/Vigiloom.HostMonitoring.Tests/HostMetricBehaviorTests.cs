@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Logging.Abstractions;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.HostMonitoring.Application;
@@ -56,6 +57,16 @@ public sealed class HostMetricBehaviorTests(TestContext context)
                     new(Guid.CreateVersion7(), start.AddMinutes(minute), AgentMetricKind.CpuCorePercent, source, null, value), start));
                 Add(0, 1, "cpu", 10); Add(1, 2, "cpu", 20); Add(2, 6, "cpu", 30); Add(3, 6, "CPU", 99);
                 await db.SaveChangesAsync(token);
+                var previous = (await db.Database.GetAppliedMigrationsAsync(token))
+                    .Last(x => !x.EndsWith("_CompressHostMetrics", StringComparison.Ordinal));
+                var migrator = db.GetService<IMigrator>();
+                await migrator.MigrateAsync(previous, token);
+                Assert.AreEqual(0, await db.Database.SqlQueryRaw<int>(
+                    "SELECT COUNT(*) AS [Value] FROM sys.partitions WHERE object_id = OBJECT_ID('agent.HostMetrics') AND index_id > 0 AND data_compression_desc <> 'NONE'").SingleAsync(token));
+                await migrator.MigrateAsync(null, token);
+                Assert.AreEqual(0, await db.Database.SqlQueryRaw<int>(
+                    "SELECT COUNT(*) AS [Value] FROM sys.partitions WHERE object_id = OBJECT_ID('agent.HostMetrics') AND index_id > 0 AND data_compression_desc <> 'PAGE'").SingleAsync(token));
+                Assert.AreEqual(4, await db.HostMetrics.CountAsync(token));
             }
             await new HostMetricMaintenance(factory, NullLogger<HostMetricMaintenance>.Instance).RollupAsync(token);
             await using (var db = await factory.CreateDbContextAsync(token))
