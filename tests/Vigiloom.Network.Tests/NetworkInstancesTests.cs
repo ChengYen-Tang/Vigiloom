@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -20,6 +21,10 @@ using Vigiloom.Infrastructure.Work;
 using Vigiloom.Network.Application;
 using Vigiloom.Network.Domain;
 using Vigiloom.Network.Persistence;
+using Vigiloom.Network.Tests.Fixtures;
+using Vigiloom.Resources.Application;
+using Vigiloom.Resources.Domain;
+using Vigiloom.Resources.Persistence;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Network.Tests;
@@ -39,17 +44,24 @@ public sealed class NetworkInstancesTests(TestContext context)
             var options = new DbContextOptionsBuilder<NetworkDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "network")).Options;
             await using (var db = new NetworkDbContext(options)) await db.Database.MigrateAsync(token);
-            var device = new PingDeviceSnapshot(Guid.CreateVersion7(), new byte[8], ["router.example"]);
+            var resourceOptions = new DbContextOptionsBuilder<ResourcesDbContext>().UseSqlServer(database.ConnectionString,
+                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "resources")).Options;
+            await using (var db = new ResourcesDbContext(resourceOptions)) await db.Database.MigrateAsync(token);
+            var schedulingOptions = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(database.ConnectionString,
+                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
+            await using (var db = new SchedulingDbContext(schedulingOptions)) await db.Database.MigrateAsync(token);
+            var device = new Device("Router", "router.example", false, DateTimeOffset.UtcNow);
             var suffix = Guid.CreateVersion7().ToString("N");
             var subscription = new EventSubscription("test.network." + suffix, [nameof(NetworkDeviceChanged)]);
-            var topology = new EventTopology("test.network.exchange." + suffix, [subscription]);
+            var agent = new EventSubscription("test.agent." + suffix, [nameof(AgentDeviceChanged)]);
+            var topology = new EventTopology("test.network.exchange." + suffix, [subscription, agent]);
             var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             { ["RabbitMQ:HostName"] = "127.0.0.1", ["RabbitMQ:Port"] = port }).Build();
             var services = new ServiceCollection();
             services.AddSingleton<IConfiguration>(config);
             services.AddSingleton(TimeProvider.System);
             services.AddPooledDbContextFactory<NetworkDbContext>(builder => builder.UseSqlServer(database.ConnectionString));
-            services.AddSingleton<IDevicePingSource>(new Source([device]));
+            services.AddSingleton<IDevicePingSource>(new TestDevicePingSource(new PooledDbContextFactory<ResourcesDbContext>(resourceOptions)));
             services.AddScoped<IOperationAuditWriter<OperationAudit>>(_ => new EventAuditWriter(new OutboxWriter([])));
             services.AddScoped<PingSettings>();
             services.AddScoped<PingStore>();
@@ -63,8 +75,15 @@ public sealed class NetworkInstancesTests(TestContext context)
             {
                 await receiver.StartAsync(token);
                 var publisher = new RabbitEventPublisher(connection, topology);
-                await publisher.PublishAsync(new(Guid.CreateVersion7(), nameof(NetworkDeviceChanged),
-                    System.Text.Json.JsonSerializer.Serialize(new NetworkDeviceChanged(device.Id, device.Version))), token);
+                var handler = new EventOutboxHandler(publisher);
+                await using (var db = new ResourcesDbContext(resourceOptions))
+                await using (var tx = await db.Database.BeginTransactionAsync(token))
+                {
+                    db.Devices.Add(device);
+                    await new DeviceChangeOutbox(new ResourceWork(new EventOutbox(new OutboxWriter([handler]))))
+                        .CommitAsync(db, device, token);
+                }
+                await new OutboxDispatcher(database.ConnectionString, [handler], NullLogger<OutboxDispatcher>.Instance).DispatchAsync(token);
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                 timeout.CancelAfter(TimeSpan.FromSeconds(20));
                 while (true)
@@ -80,6 +99,7 @@ public sealed class NetworkInstancesTests(TestContext context)
                 var broker = await connection.GetAsync(CancellationToken.None);
                 await using var channel = await broker.CreateChannelAsync(cancellationToken: CancellationToken.None);
                 await channel.QueueDeleteAsync(subscription.Queue, ifUnused: false, ifEmpty: false, noWait: false, CancellationToken.None);
+                await channel.QueueDeleteAsync(agent.Queue, ifUnused: false, ifEmpty: false, noWait: false, CancellationToken.None);
                 await channel.ExchangeDeleteAsync(topology.Exchange, cancellationToken: CancellationToken.None);
             }
         }, context.CancellationToken);
