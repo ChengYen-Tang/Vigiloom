@@ -365,4 +365,5 @@
   <data name="返回群組設備" xml:space="preserve"><value>Back to group devices</value></data>
   <data name="勾選要加入的設備，再按「加入所選設備」。" xml:space="preserve"><value>Select the devices to add, then choose “Add selected devices”.</value></data>
   <data name="目前沒有可加入此群組的設備。" xml:space="preserve"><value>There are no devices available to add to this group.</value></data>
+  <data name="Self 是系統保留的群組名稱。" xml:space="preserve"><value>Self is a reserved system group name.</value></data>
 </root>

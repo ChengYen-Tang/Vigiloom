@@ -115,17 +115,20 @@
                 </nav> }
             }
         </section>
-        <AuthorizeView Policy="Administrator"><Authorized Context="administrator">
-            <section class="device-panel"><h2>@L["刪除群組"]</h2>
-                <p>@L["將移除 {0} 台設備、{1} 個服務的群組歸屬。", group.DeviceCount, group.ServiceCount] @if (group.ArchivedDeviceCount > 0) { <span>@L["另有 {0} 台已封存設備的歸屬也會移除。", group.ArchivedDeviceCount]</span> } @L["不會刪除資源或歷史，也不會變更監控或公開設定。"]</p>
-                @if (deleteError is not null) { <p class="device-alert" role="alert">@deleteError</p> }
-                <EditForm Model="Deletion" FormName="group-delete" method="post" OnSubmit="DeleteAsync">
-                    <InputHidden @bind-Value="Deletion.Version" />
-                    <label><InputCheckbox @bind-Value="Deletion.Confirm" /> @L["我了解以上影響"]</label>
-                    <button type="submit" class="device-danger">@L["確認刪除群組"]</button>
-                </EditForm>
-            </section>
-        </Authorized></AuthorizeView>
+        @if (!group.IsSelf)
+        {
+            <AuthorizeView Policy="Administrator"><Authorized Context="administrator">
+                <section class="device-panel"><h2>@L["刪除群組"]</h2>
+                    <p>@L["將移除 {0} 台設備、{1} 個服務的群組歸屬。", group.DeviceCount, group.ServiceCount] @if (group.ArchivedDeviceCount > 0) { <span>@L["另有 {0} 台已封存設備的歸屬也會移除。", group.ArchivedDeviceCount]</span> } @L["不會刪除資源或歷史，也不會變更監控或公開設定。"]</p>
+                    @if (deleteError is not null) { <p class="device-alert" role="alert">@deleteError</p> }
+                    <EditForm Model="Deletion" FormName="group-delete" method="post" OnSubmit="DeleteAsync">
+                        <InputHidden @bind-Value="Deletion.Version" />
+                        <label><InputCheckbox @bind-Value="Deletion.Confirm" /> @L["我了解以上影響"]</label>
+                        <button type="submit" class="device-danger">@L["確認刪除群組"]</button>
+                    </EditForm>
+                </section>
+            </Authorized></AuthorizeView>
+        }
     }
 </main>
 @code {

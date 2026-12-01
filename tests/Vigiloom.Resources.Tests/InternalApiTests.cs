@@ -88,13 +88,14 @@ public sealed class InternalApiTests
             var active = new Device("Active", "active.example", true, now);
             var disabled = new Device("Disabled", "disabled.example", true, now);
             var group = new Group("Servers", now);
+            var self = new Group("Self", now);
             var serviceId = Guid.CreateVersion7();
             disabled.Update("Disabled", "disabled.example", true, false, now);
             await using (var db = await contexts.CreateDbContextAsync(token))
             {
                 await db.Database.MigrateAsync(token);
                 db.Devices.AddRange(active, disabled);
-                db.Groups.Add(group);
+                db.Groups.AddRange(group, self);
                 db.DeviceGroups.Add(new DeviceGroup(group.Id, active.Id));
                 db.ServiceGroups.Add(new ServiceGroup(group.Id, serviceId));
                 db.DeviceTargets.Add(new DeviceTarget(active.Id, "extra.example"));
@@ -192,6 +193,15 @@ public sealed class InternalApiTests
             using (var reader = await client.PostAsJsonAsync("/api/v1/devices/", new DeviceInput("Denied", "denied.example", [], true), token))
                 Assert.AreEqual(HttpStatusCode.Forbidden, reader.StatusCode);
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "vlg_write");
+            using (var deleteSelf = new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/groups/{self.Id:D}")
+            {
+                Content = JsonContent.Create(new Vigiloom.Contracts.Groups.GroupVersionRequest(Convert.ToBase64String(self.Version)))
+            })
+            using (var refused = await client.SendAsync(deleteSelf, token))
+            {
+                Assert.AreEqual(HttpStatusCode.Conflict, refused.StatusCode);
+                Assert.Contains("protected_group", await refused.Content.ReadAsStringAsync(token));
+            }
             using var create = await client.PostAsJsonAsync("/api/v1/devices/",
                 new DeviceInput("Managed", "managed.example", [], true), token);
             Assert.AreEqual(HttpStatusCode.Created, create.StatusCode);

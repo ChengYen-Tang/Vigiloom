@@ -36,6 +36,15 @@ public sealed class GroupManagement(IDbContextFactory<ResourcesDbContext> contex
         return row is null ? null : Map(row);
     }
 
+    public async Task<DeviceGroupOption[]> GetDeviceGroupOptionsAsync(Guid deviceId, CancellationToken token)
+    {
+        await using var db = await contexts.CreateDbContextAsync(token);
+        return await db.Groups.OrderBy(group => group.Name).ThenBy(group => group.Id)
+            .Select(group => new DeviceGroupOption(group.Id, group.Name,
+                db.DeviceGroups.Any(link => link.DeviceId == deviceId && link.GroupId == group.Id)))
+            .ToArrayAsync(token);
+    }
+
     public async Task<DeviceGroupPage> ListForDeviceAsync(Guid deviceId, int page, CancellationToken token)
     {
         page = Math.Clamp(page, 1, int.MaxValue / PageSize);
@@ -70,6 +79,7 @@ public sealed class GroupManagement(IDbContextFactory<ResourcesDbContext> contex
     {
         ArgumentOutOfRangeException.ThrowIfEqual(actor, Guid.Empty);
         var (name, description, errors) = Validate(input, requireVersion: false);
+        if (string.Equals(name, SelfServiceRegistration.GroupName, StringComparison.OrdinalIgnoreCase)) return ReservedName();
         if (errors.Count != 0) return new(GroupResultStatus.Invalid, Errors: errors);
         await using var db = await contexts.CreateDbContextAsync(token);
         await using var transaction = await db.Database.BeginTransactionAsync(token);
@@ -79,7 +89,7 @@ public sealed class GroupManagement(IDbContextFactory<ResourcesDbContext> contex
         try { await db.SaveChangesAsync(token); }
         catch (DbUpdateException ex) when (IsDuplicate(ex)) { return DuplicateName(); }
         await CommitAsync(db, transaction, new OperationAudit(actor, group.Id, now, new GroupChanged(GroupAction.Created, 0, 0)), token);
-        return new(GroupResultStatus.Success, Map(new(group, 0, 0, 0)));
+        return new(GroupResultStatus.Success, Map(new(group, 0, 0, 0, false)));
     }
 
     public async Task<GroupResult> UpdateAsync(Guid id, GroupInput input, Guid actor, CancellationToken token)
@@ -89,8 +99,12 @@ public sealed class GroupManagement(IDbContextFactory<ResourcesDbContext> contex
         if (errors.Count != 0) return new(GroupResultStatus.Invalid, Errors: errors);
         await using var db = await contexts.CreateDbContextAsync(token);
         await using var transaction = await db.Database.BeginTransactionAsync(token);
-        var group = await db.Groups.SingleOrDefaultAsync(x => x.Id == id, token);
-        if (group is null) return new(GroupResultStatus.NotFound);
+        var row = await db.Groups.Where(g => g.Id == id)
+            .Select(g => new { Group = g, IsSelf = g.Name == SelfServiceRegistration.GroupName }).SingleOrDefaultAsync(token);
+        if (row is null) return new(GroupResultStatus.NotFound);
+        var group = row.Group;
+        if (row.IsSelf && name != group.Name ||
+            !row.IsSelf && string.Equals(name, SelfServiceRegistration.GroupName, StringComparison.OrdinalIgnoreCase)) return ReservedName();
         db.Entry(group).Property(x => x.Version).OriginalValue = Convert.FromBase64String(input.Version!);
         var now = clock.GetUtcNow().ToUniversalTime();
         group.Update(name, description, now);
@@ -145,6 +159,8 @@ public sealed class GroupManagement(IDbContextFactory<ResourcesDbContext> contex
         var group = await db.Groups.FromSqlInterpolated($"SELECT * FROM [resources].[Groups] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}").SingleOrDefaultAsync(token);
         if (group is null) return new(GroupResultStatus.NotFound);
         if (!group.Version.AsSpan().SequenceEqual(version)) return new(GroupResultStatus.Conflict);
+        if (await db.Groups.AnyAsync(g => g.Id == id && g.Name == SelfServiceRegistration.GroupName, token))
+            return new(GroupResultStatus.Protected);
         await db.DeviceGroups.Where(x => x.GroupId == id).ExecuteDeleteAsync(token);
         await db.ServiceGroups.Where(x => x.GroupId == id).ExecuteDeleteAsync(token);
         db.Groups.Remove(group);
@@ -167,10 +183,10 @@ public sealed class GroupManagement(IDbContextFactory<ResourcesDbContext> contex
     private static IQueryable<GroupRow> Project(ResourcesDbContext db, IQueryable<Group> query) => query.Select(g => new GroupRow(g,
         db.DeviceGroups.Count(m => m.GroupId == g.Id && db.Devices.Any(d => d.Id == m.DeviceId && !d.IsArchived)),
         db.DeviceGroups.Count(m => m.GroupId == g.Id && db.Devices.Any(d => d.Id == m.DeviceId && d.IsArchived)),
-        db.ServiceGroups.Count(m => m.GroupId == g.Id)));
+        db.ServiceGroups.Count(m => m.GroupId == g.Id), g.Name == SelfServiceRegistration.GroupName));
     private static GroupDetails Map(GroupRow x) => new(x.Group.Id, x.Group.Name, x.Group.Description, x.ActiveCount, x.ArchivedCount,
-        x.ServiceCount, x.Group.CreatedAt, x.Group.UpdatedAt, Convert.ToBase64String(x.Group.Version));
-    private sealed record GroupRow(Group Group, int ActiveCount, int ArchivedCount, int ServiceCount);
+        x.ServiceCount, x.Group.CreatedAt, x.Group.UpdatedAt, Convert.ToBase64String(x.Group.Version), x.IsSelf);
+    private sealed record GroupRow(Group Group, int ActiveCount, int ArchivedCount, int ServiceCount, bool IsSelf);
 
     private static (string Name, string? Description, Dictionary<string, string[]> Errors) Validate(GroupInput input, bool requireVersion)
     {
@@ -193,6 +209,7 @@ public sealed class GroupManagement(IDbContextFactory<ResourcesDbContext> contex
     }
 
     private static bool IsDuplicate(DbUpdateException exception) => exception.InnerException is SqlException { Number: 2601 or 2627 };
+    private static GroupResult ReservedName() => Invalid("name", "Self 是系統保留的群組名稱。");
     private static GroupResult DuplicateName() => Invalid("name", "已有相同名稱的群組，請使用其他名稱。");
     private static GroupResult Invalid(string field, string message) => new(GroupResultStatus.Invalid, Errors: new Dictionary<string, string[]> { [field] = [message] });
 }

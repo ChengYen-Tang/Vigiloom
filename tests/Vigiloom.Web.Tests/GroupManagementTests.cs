@@ -92,7 +92,7 @@ public sealed class GroupManagementTests(TestContext context)
             var other = await new HtmlParser().ParseDocumentAsync(await switched.Content.ReadAsStringAsync(token), token);
             Assert.AreEqual(alternate.Name, other.QuerySelector("main h1")?.TextContent);
             Assert.IsNull(other.QuerySelector($"main a[href*='{device.Device.Id:D}']"));
-            await VerifyGroupNavigationAsync(groupWeb, group.Id, group.Name, alternate.Id);
+            await VerifyGroupNavigationAsync(groupWeb, group.Id, group.Name, alternate.Id, device.Device.Id);
             Assert.AreEqual(1, (await groups.GetAsync(alternate.Id, token))!.DeviceCount);
             Assert.AreEqual(1, (await groups.GetAsync(group.Id, token))!.DeviceCount);
         }
@@ -142,9 +142,22 @@ public sealed class GroupManagementTests(TestContext context)
             Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode, await response.Content.ReadAsStringAsync(token));
         }
         Assert.IsNull(await groups.GetAsync(group.Id, token));
+        await using var selfDb = await resources.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token);
+        var self = new Group("Self", DateTimeOffset.UtcNow);
+        selfDb.Groups.Add(self);
+        await selfDb.SaveChangesAsync(token);
+        var selfGroup = await groups.GetAsync(self.Id, token);
+        Assert.IsTrue(selfGroup!.IsSelf);
+        using var selfPage = await client.GetAsync($"/groups/{self.Id:D}", token);
+        selfPage.EnsureSuccessStatusCode();
+        var selfDocument = await new HtmlParser().ParseDocumentAsync(await selfPage.Content.ReadAsStringAsync(token), token);
+        Assert.IsNull(selfDocument.QuerySelector("input[value='group-delete']"));
+        Assert.AreEqual(GroupResultStatus.Protected, (await groups.DeleteAsync(self.Id, selfGroup.Version, actor, token)).Status);
+        Assert.AreEqual(GroupResultStatus.Invalid, (await groups.UpdateAsync(self.Id, new("Renamed", null, selfGroup.Version), actor, token)).Status);
+        Assert.IsNotNull(await groups.GetAsync(self.Id, token));
     }, context.CancellationToken);
 
-    private static async Task VerifyGroupNavigationAsync(WebApplicationFactory<Program> groupWeb, Guid groupId, string groupName, Guid emptyGroupId)
+    private static async Task VerifyGroupNavigationAsync(WebApplicationFactory<Program> groupWeb, Guid groupId, string groupName, Guid emptyGroupId, Guid deviceId)
     {
         using var preview = groupWeb.WithWebHostBuilder(builder => builder.UseUrls("http://127.0.0.1:0"));
         preview.UseKestrel(0);
@@ -190,6 +203,27 @@ public sealed class GroupManagementTests(TestContext context)
         await Assertions.Expect(picker.GetByRole(AriaRole.Link, new() { Name = "Router", Exact = true })).ToBeVisibleAsync();
         await picker.GetByRole(AriaRole.Link, new() { Name = "加入設備", Exact = true }).ClickAsync();
         await Assertions.Expect(picker.GetByText("目前沒有可加入此群組的設備。")).ToBeVisibleAsync();
+
+        var editUrl = new Uri(preview.ClientOptions.BaseAddress, $"/devices/{deviceId:D}/edit").ToString();
+        await page.GotoAsync(editUrl);
+        var office = page.GetByRole(AriaRole.Checkbox, new() { Name = groupName, Exact = true });
+        var remote = page.GetByRole(AriaRole.Checkbox, new() { Name = "Remote site", Exact = true });
+        await Assertions.Expect(office).ToBeCheckedAsync();
+        await Assertions.Expect(remote).ToBeCheckedAsync();
+        await remote.UncheckAsync();
+        await office.UncheckAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "儲存設備" }).ClickAsync();
+        await page.WaitForURLAsync($"**/devices/{deviceId:D}");
+        await page.GotoAsync(editUrl);
+        await Assertions.Expect(office).Not.ToBeCheckedAsync();
+        await Assertions.Expect(remote).Not.ToBeCheckedAsync();
+        await office.CheckAsync();
+        await remote.CheckAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "儲存設備" }).ClickAsync();
+        await page.WaitForURLAsync($"**/devices/{deviceId:D}");
+        await page.GotoAsync(editUrl);
+        await Assertions.Expect(office).ToBeCheckedAsync();
+        await Assertions.Expect(remote).ToBeCheckedAsync();
     }
 
     private static async Task<Dictionary<string, string>> FieldsAsync(HttpResponseMessage response, string name, CancellationToken token) =>

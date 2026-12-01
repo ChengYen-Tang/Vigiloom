@@ -72,6 +72,8 @@ internal static class GroupEndpoints
         GroupResultStatus.Success => Results.Ok(result.Group),
         GroupResultStatus.Invalid => Results.ValidationProblem(result.Errors!.ToDictionary(x => x.Key, x => x.Value)),
         GroupResultStatus.NotFound => Results.NotFound(),
+        GroupResultStatus.Protected => Results.Problem(statusCode: 409, title: "The Self system group cannot be deleted.",
+            extensions: new Dictionary<string, object?> { ["code"] = "protected_group" }),
         _ => Results.Problem(statusCode: 409, title: "The group has changed; reload and try again.",
             extensions: new Dictionary<string, object?> { ["code"] = "group_conflict" })
     };

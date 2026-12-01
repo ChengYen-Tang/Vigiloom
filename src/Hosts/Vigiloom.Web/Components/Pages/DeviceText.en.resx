@@ -156,9 +156,6 @@
   <data xml:space="preserve" name="所屬群組">
     <value>Groups</value>
   </data>
-  <data xml:space="preserve" name="加入或移出設備請到群組頁操作；離開前請先儲存設備的變更。">
-    <value>Manage group membership on the group page. Save device changes before leaving.</value>
-  </data>
   <data xml:space="preserve" name="無法載入所屬群組，請重新整理後再試。">
     <value>Unable to load groups. Refresh and try again.</value>
   </data>
@@ -688,4 +685,5 @@
   <data name="新增 Ping 設備" xml:space="preserve"><value>Add Ping device</value></data>
   <data name="待加入服務" xml:space="preserve"><value>Pending services</value></data>
   <data name="設定設備的 Ping 目標；設備預設為私人。" xml:space="preserve"><value>Set the device's Ping targets. Devices are private by default.</value></data>
+  <data name="目前沒有群組。" xml:space="preserve"><value>No groups have been created.</value></data>
 </root>
