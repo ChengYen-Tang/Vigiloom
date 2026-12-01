@@ -53,7 +53,9 @@ internal sealed class AdvisoryImportRunner(IDbContextFactory<SecurityAnalysisDbC
                 continue;
             }
             if (import.Phase == 3 && import.ReconciliationPhase == 3) return new(AdvisoryRunResult.Reconciled, importId);
-            if (import.Phase == 3 && import.ReconciliationPhase == 4) return new(AdvisoryRunResult.Inconsistent, importId);
+            if (import.Phase == 3 && import.ReconciliationPhase == 4)
+                return new(await store.AcceptNewerReconciliationAsync(sourceId, importId, import.Version, token)
+                    ? AdvisoryRunResult.Reconciled : AdvisoryRunResult.Inconsistent, importId);
             if (import.Phase == 3 && !reconcile) return new(AdvisoryRunResult.AwaitingReconciliation, importId);
             if (import.Phase is not (1 or 2 or 3)) return new(AdvisoryRunResult.Conflict, importId);
             if (import.FailureCode is "invalid-response" or "cursor-rejected" or "limit-exceeded") return new(AdvisoryRunResult.Failed, importId);

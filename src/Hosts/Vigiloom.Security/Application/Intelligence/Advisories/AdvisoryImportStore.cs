@@ -129,6 +129,46 @@ internal sealed class AdvisoryImportStore(IDbContextFactory<SecurityAnalysisDbCo
         return AdvisoryStageResult.Stored;
     }
 
+    internal async Task<bool> AcceptNewerReconciliationAsync(Guid sourceId, Guid importId, byte[] expectedVersion, CancellationToken token)
+    {
+        await using var db = await contexts.CreateDbContextAsync(token);
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        var source = await LockSourceAsync(db, sourceId, token);
+        if (source is null || !source.Enabled || source.Key != "github-reviewed") return false;
+        var import = await db.AdvisoryImports
+            .FromSqlInterpolated($"SELECT * FROM [security].[AdvisoryImports] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {importId} AND [SourceId] = {sourceId}")
+            .SingleOrDefaultAsync(token);
+        if (import is null || import.Phase != 3 || import.ReconciliationPhase != 4 ||
+            !import.Version.AsSpan().SequenceEqual(expectedVersion) || !import.SourceVersion.AsSpan().SequenceEqual(source.Version))
+            return false;
+        var active = await db.IntelligenceActivations.AsNoTracking().Where(x => x.SourceId == sourceId)
+            .Select(x => new { x.RevisionId, x.Version }).SingleOrDefaultAsync(token);
+        if (active?.RevisionId != import.BaseRevisionId ||
+            (active is null ? import.BaseActivationVersion is not null : !active.Version.AsSpan().SequenceEqual(import.BaseActivationVersion)))
+            return false;
+
+        var original = db.AdvisoryImportEntries.Where(x => x.ImportId == importId && !x.Reconciliation);
+        var verified = db.AdvisoryImportEntries.Where(x => x.ImportId == importId && x.Reconciliation);
+        if (import.RecordCount != import.ReconciliationRecordCount || await original.AnyAsync(a =>
+            !verified.Any(b => b.AdvisoryId == a.AdvisoryId && b.UpdatedAt >= a.UpdatedAt &&
+                (b.UpdatedAt > a.UpdatedAt || b.Digest == a.Digest && b.WithdrawnAt == a.WithdrawnAt)), token))
+            return false;
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE original SET [PageRowId] = verified.[PageRowId], [Ordinal] = verified.[Ordinal],
+                [Digest] = verified.[Digest], [UpdatedAt] = verified.[UpdatedAt], [WithdrawnAt] = verified.[WithdrawnAt]
+            FROM [security].[AdvisoryImportEntries] AS original
+            JOIN [security].[AdvisoryImportEntries] AS verified
+                ON verified.[ImportId] = original.[ImportId] AND verified.[AdvisoryId] = original.[AdvisoryId]
+                AND verified.[Reconciliation] = 1
+            WHERE original.[ImportId] = {importId} AND original.[Reconciliation] = 0
+                AND verified.[UpdatedAt] > original.[UpdatedAt]
+            """, token);
+        import.ReconciliationPhase = 3;
+        await db.SaveChangesAsync(token);
+        await transaction.CommitAsync(token);
+        return true;
+    }
+
     internal async Task<bool> DeferAsync(Guid sourceId, Guid importId, DateTimeOffset? retryAt, CancellationToken token)
     {
         if (sourceId == Guid.Empty || importId == Guid.Empty) return false;
