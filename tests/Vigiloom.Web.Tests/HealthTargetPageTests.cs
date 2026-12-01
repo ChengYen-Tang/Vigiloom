@@ -69,6 +69,11 @@ public sealed class HealthTargetPageTests(TestContext context)
         using (var saved = await admin.PostAsync(url, new FormUrlEncodedContent(target), token))
             Assert.Contains("健康檢查設定已儲存", WebUtility.HtmlDecode(await saved.Content.ReadAsStringAsync(token)));
         Assert.AreEqual("https://example.test/health", state.Target?.Endpoint);
+        using (var saved = await admin.PostAsync(url + "&returnToService=true", new FormUrlEncodedContent(target), token))
+        {
+            Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
+            Assert.Contains($"/services/{serviceId:D}", saved.Headers.Location?.OriginalString ?? "");
+        }
     }, context.CancellationToken);
 
     private sealed class Applications(Guid id) : IApplicationManagement

@@ -71,8 +71,13 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         var overview = page.Locator(".service-overview[data-runtime='Server'][data-interactive='true']");
         await overview.WaitForAsync(new() { Timeout = 60000 });
         await page.GetByRole(AriaRole.Link, new() { Name = "Associated group", Exact = true }).WaitForAsync();
+        await overview.Locator(".health-timeline button").First.ClickAsync();
+        await overview.GetByText("correlated log", new() { Exact = true }).WaitForAsync();
+        var intervalRange = (data.LastLogFrom, data.LastLogTo);
+        Assert.AreEqual(TimeSpan.FromMinutes(1), intervalRange.LastLogTo - intervalRange.LastLogFrom);
         await overview.GetByRole(AriaRole.Button, new() { Name = "查看 Traces" }).ClickAsync();
         await overview.GetByText("order request", new() { Exact = true }).WaitForAsync();
+        Assert.AreEqual(intervalRange, (data.LastTraceFrom, data.LastTraceTo));
         await overview.GetByRole(AriaRole.Button, new() { Name = "下一頁", Exact = true }).Last.ClickAsync();
         await Assertions.Expect(overview.GetByText("第 2 頁", new() { Exact = true })).ToBeVisibleAsync();
         var traceRange = (data.LastTraceFrom, data.LastTraceTo);
@@ -135,6 +140,8 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         public int LastTracePage { get; private set; }
         public DateTimeOffset LastTraceFrom { get; private set; }
         public DateTimeOffset LastTraceTo { get; private set; }
+        public DateTimeOffset LastLogFrom { get; private set; }
+        public DateTimeOffset LastLogTo { get; private set; }
         public DateTimeOffset LastMetricFrom { get; private set; }
         public DateTimeOffset LastMetricTo { get; private set; }
         public Task<ServiceDetailsDto?> GetServiceAsync(Guid id, CancellationToken token) { var now = DateTimeOffset.UtcNow; return Task.FromResult<ServiceDetailsDto?>(new(service, "Orders", "orders", "test", "prod", now, false, false, null, null, null, now)); }
@@ -142,7 +149,8 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         public Task<DeploymentLinkPage?> GetDeploymentsAsync(Guid id, int page, CancellationToken token) => Task.FromResult<DeploymentLinkPage?>(new([], false));
         public Task<ServiceHealthStatus?> GetHealthAsync(Guid id, CancellationToken token) => Task.FromResult<ServiceHealthStatus?>(new(ServiceHealthState.Unknown, 0, 0));
         public Task<HealthObservationPage> GetHealthEvidenceAsync(Guid id, int page, CancellationToken token) => Task.FromResult(new HealthObservationPage([], false));
-        public Task<ServiceHealthHistory?> GetHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token) => Task.FromResult<ServiceHealthHistory?>(new([], null, 0));
+        public Task<ServiceHealthHistory?> GetHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token) =>
+            Task.FromResult<ServiceHealthHistory?>(new([new(from.AddMinutes(1), from.AddMinutes(2), ServiceHealthState.Unhealthy, 0)], null, 1));
         public Task<ServiceHttpMetrics> GetHttpMetricsAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token)
         {
             LastMetricFrom = from; LastMetricTo = to;
@@ -150,7 +158,7 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         }
         public Task<ServiceEvidencePage<ServiceLogEvidence>> GetLogsAsync(Guid id, DateTimeOffset from, DateTimeOffset to, int page, string? traceId, CancellationToken token)
         {
-            LastTraceId = traceId; var now = DateTimeOffset.UtcNow;
+            LastTraceId = traceId; LastLogFrom = from; LastLogTo = to; var now = DateTimeOffset.UtcNow;
             return Task.FromResult(new ServiceEvidencePage<ServiceLogEvidence>([new(now, now, false, false, null, "info", "correlated log", false, TraceId, "0202020202020202")], false, false));
         }
         public Task<ServiceEvidencePage<ServiceTraceEvidence>> GetTracesAsync(Guid id, DateTimeOffset from, DateTimeOffset to, int page, CancellationToken token)

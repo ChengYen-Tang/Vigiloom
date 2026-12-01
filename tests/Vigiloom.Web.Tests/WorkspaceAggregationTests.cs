@@ -42,7 +42,7 @@ public sealed class WorkspaceAggregationTests(TestContext context)
                     services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => devices);
                     services.AddHttpClient<RemoteGroupManagement>().ConfigurePrimaryHttpMessageHandler(() => new Groups());
                     services.AddHttpClient<RemoteServiceMembership>().ConfigurePrimaryHttpMessageHandler(() => new Membership(healthyService, waitingService, stoppedService));
-                    services.AddHttpClient<PublicObservationClient>().ConfigurePrimaryHttpMessageHandler(() => new Observations(healthyService, stoppedService));
+                    services.AddHttpClient<PublicObservationClient>().ConfigurePrimaryHttpMessageHandler(() => new Observations(healthyService, waitingService, stoppedService));
                     services.AddHttpClient<Vigiloom.Web.ServiceDetails.ServiceQueries>().ConfigurePrimaryHttpMessageHandler(() => new Details());
                     services.RemoveAll<IPingStatusReader>(); services.AddSingleton<IPingStatusReader>(new Ping(critical, host));
                     services.RemoveAll<IAgentOverviewReader>(); services.AddSingleton<IAgentOverviewReader>(new Agents());
@@ -61,7 +61,8 @@ public sealed class WorkspaceAggregationTests(TestContext context)
             Assert.AreEqual(host, Assert.ContainsSingle(result.Agents.Items).Id); Assert.AreEqual("離線", result.Agents.Items[0].State);
             Assert.AreEqual(3, result.Services.Total);
             Assert.AreEqual("正常", result.Services.Items.Single(x => x.Id == healthyService).State);
-            Assert.AreEqual("等待足夠的健康資料", result.Services.Items.Single(x => x.Id == waitingService).State);
+            Assert.AreEqual("尚未設定健康檢查", result.Services.Items.Single(x => x.Id == waitingService).State);
+            Assert.IsNotNull(result.Services.Items.Single(x => x.Id == waitingService).LastTelemetryAt);
             Assert.IsNotNull(result.Services.Items.Single(x => x.Id == healthyService).LastTelemetryAt);
             Assert.AreEqual("收集已停止", result.Services.Items.Single(x => x.Id == stoppedService).State);
             Assert.AreEqual(1, result.Services.Attention);
@@ -111,11 +112,12 @@ public sealed class WorkspaceAggregationTests(TestContext context)
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Json(new GroupServicePage(
             [new(healthy, "Healthy", "prod", false), new(waiting, "Waiting", "prod", false), new(stopped, "Stopped", "prod", false)], 1, 50, 3));
     }
-    private sealed class Observations(Guid healthy, Guid stopped) : HttpMessageHandler
+    private sealed class Observations(Guid healthy, Guid waiting, Guid stopped) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Json(new Dictionary<Guid, PublicHealthOverview>
         {
             [healthy] = new(new(ServiceHealthState.Healthy, 1, 0), null, false, false),
+            [waiting] = new(new(ServiceHealthState.Unknown, 0, 0, ServiceHealthUnknownReason.NotConfigured), null, false, false),
             [stopped] = new(new(ServiceHealthState.Unknown, 0, 0), null, true, false)
         });
     }
