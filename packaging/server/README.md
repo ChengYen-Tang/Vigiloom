@@ -9,8 +9,10 @@ runtime but still require operating-system dependencies such as ICU on Linux.
 ## Container deployment
 
 Copy `container.env.example` to `.env` and configure the platform and service
-SQL connections, Gateway options, setup token, and Temporal
-database password. Protect `.env`, certificates and the persistent data folder.
+SQL connections, Gateway options, setup token, Temporal database password, and
+`VIGILOOM_RABBITMQ_PASSWORD`. Preserve the RabbitMQ volume during updates.
+After initialization, change RabbitMQ credentials in the broker before updating `.env`.
+Protect `.env`, certificates and the persistent data folder.
 The Web and Resources services share the Agent package directory; all service
 instances share the Data Protection key ring and application name.
 
