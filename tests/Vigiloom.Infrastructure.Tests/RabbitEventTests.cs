@@ -1,0 +1,93 @@
+using System.Collections.Concurrent;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Vigiloom.Infrastructure.Messaging;
+
+namespace Vigiloom.Infrastructure.Tests;
+
+[TestClass]
+[TestCategory("Integration")]
+public sealed class RabbitEventTests(TestContext context)
+{
+    [TestMethod]
+    public async Task PublishesToEachServiceAndSharesWorkBetweenInstances()
+    {
+        var port = Environment.GetEnvironmentVariable("VIGILOOM_TEST_RABBITMQ_PORT");
+        if (string.IsNullOrWhiteSpace(port)) Assert.Inconclusive("Set VIGILOOM_TEST_RABBITMQ_PORT to an isolated test broker.");
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        { ["RabbitMQ:Port"] = port, ["RabbitMQ:HostName"] = "127.0.0.1" }).Build();
+        var suffix = Guid.CreateVersion7().ToString("N");
+        var first = new EventSubscription("test.first." + suffix, ["device.changed"]);
+        var second = new EventSubscription("test.second." + suffix, ["device.changed"]);
+        var topology = new EventTopology("test.exchange." + suffix, [first, second]);
+        await using var connection = new RabbitConnection(config);
+        var receivedFirst = new Collector(8);
+        var receivedSecond = new Collector(8);
+        var firstWorker = new InstanceCollector(receivedFirst);
+        var secondWorker = new InstanceCollector(receivedFirst);
+        using var firstServices = new ServiceCollection().AddSingleton<IServiceEventHandler>(firstWorker).BuildServiceProvider();
+        using var otherServices = new ServiceCollection().AddSingleton<IServiceEventHandler>(secondWorker).BuildServiceProvider();
+        using var secondServices = new ServiceCollection().AddSingleton<IServiceEventHandler>(receivedSecond).BuildServiceProvider();
+        using var a = new RabbitEventReceiver(connection, topology, first, firstServices.GetRequiredService<IServiceScopeFactory>(), NullLogger<RabbitEventReceiver>.Instance);
+        using var b = new RabbitEventReceiver(connection, topology, first, otherServices.GetRequiredService<IServiceScopeFactory>(), NullLogger<RabbitEventReceiver>.Instance);
+        using var c = new RabbitEventReceiver(connection, topology, second, secondServices.GetRequiredService<IServiceScopeFactory>(), NullLogger<RabbitEventReceiver>.Instance);
+        var token = context.CancellationToken;
+        try
+        {
+            await a.StartAsync(token); await b.StartAsync(token); await c.StartAsync(token);
+            var broker = await connection.GetAsync(token);
+            await using (var channel = await broker.CreateChannelAsync(cancellationToken: token))
+            {
+                await topology.DeclareAsync(channel, token);
+                using var ready = CancellationTokenSource.CreateLinkedTokenSource(token);
+                ready.CancelAfter(TimeSpan.FromSeconds(10));
+                while ((await channel.QueueDeclarePassiveAsync(first.Queue, ready.Token)).ConsumerCount < 2 ||
+                       (await channel.QueueDeclarePassiveAsync(second.Queue, ready.Token)).ConsumerCount < 1)
+                    await Task.Delay(50, ready.Token);
+            }
+            var publisher = new RabbitEventPublisher(connection, topology);
+            var ids = Enumerable.Range(0, 8).Select(_ => Guid.CreateVersion7()).ToArray();
+            foreach (var id in ids) await publisher.PublishAsync(new(id, "device.changed", "{}"), token);
+            await Task.WhenAll(receivedFirst.Completed.Task, receivedSecond.Completed.Task).WaitAsync(TimeSpan.FromSeconds(20), token);
+            CollectionAssert.AreEquivalent(ids, receivedFirst.Events.ToArray());
+            CollectionAssert.AreEquivalent(ids, receivedSecond.Events.ToArray());
+            Assert.IsGreaterThan(0, firstWorker.Count);
+            Assert.IsGreaterThan(0, secondWorker.Count);
+        }
+        finally
+        {
+            await a.StopAsync(CancellationToken.None); await b.StopAsync(CancellationToken.None); await c.StopAsync(CancellationToken.None);
+            var broker = await connection.GetAsync(CancellationToken.None);
+            await using var channel = await broker.CreateChannelAsync(cancellationToken: CancellationToken.None);
+            await channel.QueueDeleteAsync(first.Queue, ifUnused: false, ifEmpty: false, noWait: false, CancellationToken.None);
+            await channel.QueueDeleteAsync(second.Queue, ifUnused: false, ifEmpty: false, noWait: false, CancellationToken.None);
+            await channel.ExchangeDeleteAsync(topology.Exchange, cancellationToken: CancellationToken.None);
+        }
+    }
+
+    private sealed class InstanceCollector(Collector collector) : IServiceEventHandler
+    {
+        private int count;
+        public int Count => count;
+        public async Task HandleAsync(ServiceEvent message, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref count);
+            await Task.Delay(25, cancellationToken);
+            await collector.HandleAsync(message, cancellationToken);
+        }
+    }
+
+    private sealed class Collector(int count) : IServiceEventHandler
+    {
+        private readonly ConcurrentQueue<Guid> events = new();
+        public IReadOnlyCollection<Guid> Events => events.ToArray();
+        public TaskCompletionSource Completed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task HandleAsync(ServiceEvent message, CancellationToken cancellationToken)
+        {
+            events.Enqueue(message.Id);
+            if (events.Count >= count) Completed.TrySetResult();
+            return Task.CompletedTask;
+        }
+    }
+}
