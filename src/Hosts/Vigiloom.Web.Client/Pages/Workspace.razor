@@ -3,6 +3,7 @@
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = WorkspaceAccess.MonitoringRead)]
 @implements IAsyncDisposable
 @using Vigiloom.Contracts.Workspace
+@using Microsoft.AspNetCore.Components.Authorization
 @using Vigiloom.Web.Client.Components
 @using Vigiloom.Web.Client.Components.Workspace
 @inject IWorkspaceIdentityClient IdentityClient
@@ -48,6 +49,7 @@
                 else if (overview.Groups.Count == 0) { <p>@L["尚無群組。"]</p> }
                 else { <ul class="workspace-groups">@foreach (var group in overview.Groups) { <li @key="group.Id"><a href="@($"/groups/{group.Id:D}")">@group.Name</a></li> }</ul> }
             </section>
+            <AuthorizeView Roles="Administrator"><Authorized><p><a href="/settings/service-discovery">@L["待加入服務"] @(overview.PendingServices is { } pending ? $"({pending})" : "")</a></p></Authorized></AuthorizeView>
             <div class="workspace-overview">
                 <WorkspaceSectionPanel Section="overview.Ping" HeadingId="overview-ping" Title="@L["設備 Ping"]" Description="@L["每台設備顯示最需要留意的監測目標。"]" EmptyText="@L["尚無設備。"]" TimeLabel="@L["最後量測"]" ItemPath="/devices" AllHref="/devices" AllLabel="@L["查看設備"]" />
                 <WorkspaceSectionPanel Section="overview.Agents" HeadingId="overview-agents" Title="@L["主機 Agent"]" Description="@L["依各 Agent 的心跳與時限判斷連線。"]" EmptyText="@L["尚無深入監控設備。"]" TimeLabel="@L["最後心跳"]" ItemPath="/devices" AllHref="/devices" AllLabel="@L["查看設備"]" />

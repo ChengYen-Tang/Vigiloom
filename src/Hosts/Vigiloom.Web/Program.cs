@@ -510,7 +510,7 @@ app.MapGet("/api/v1/workspace/identity", async (HttpContext context, WorkspaceId
 app.MapGet("/api/v1/workspace/overview", async (HttpContext context, Vigiloom.Web.Workspace.WorkspaceOverviewReader overview, CancellationToken token) =>
     {
         context.Response.Headers.CacheControl = "no-store";
-        return Results.Ok(await overview.ReadAsync(token));
+        return Results.Ok(await overview.ReadAsync(token, context.User.IsInRole("Administrator")));
     }).RequireAuthorization(AccessPolicies.MonitoringRead).RequireRateLimiting("api-client").Produces<WorkspaceOverview>().ProducesProblem(401).ProducesProblem(403).ProducesProblem(429)
     .WithSummary("Get the monitoring workspace overview");
 app.MapGet("/api/v1/access", (HttpContext context) => TypedResults.Ok(new ApiClientAccessResponse(

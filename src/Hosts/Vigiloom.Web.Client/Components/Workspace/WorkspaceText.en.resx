@@ -192,4 +192,11 @@
   <data xml:space="preserve" name="待確認">
     <value>Pending</value>
   </data>
+  <data name="最後接收遙測" xml:space="preserve"><value>Last telemetry received</value></data>
+  <data name="等待首次回報" xml:space="preserve"><value>Waiting for first report</value></data>
+  <data name="無法讀取" xml:space="preserve"><value>Unavailable</value></data>
+  <data name="尚未設定健康檢查" xml:space="preserve"><value>Health check not configured</value></data>
+  <data name="待加入服務" xml:space="preserve"><value>Pending services</value></data>
+  <data name="尚無資料或目前無法取得" xml:space="preserve"><value>No data or temporarily unavailable</value></data>
+  <data name="等待足夠的健康資料" xml:space="preserve"><value>Waiting for sufficient health data</value></data>
 </root>

@@ -9,11 +9,11 @@ namespace Vigiloom.Web.Workspace;
 
 /// <summary>Combines independent source states without transferring an unbounded inventory to the browser.</summary>
 internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingStatusReader ping, IAgentOverviewReader agents, IGroupManagement groups, IServiceMembership services,
-    Vigiloom.Web.Publishing.PublicObservationClient observation, TimeProvider clock, ILogger<WorkspaceOverviewReader> logger)
+    Vigiloom.Web.Publishing.PublicObservationClient observation, Vigiloom.Web.ServiceDetails.ServiceQueries details, Vigiloom.Web.Services.ICandidateAdministration candidates, TimeProvider clock, ILogger<WorkspaceOverviewReader> logger)
 {
     private const int DisplayLimit = 10;
 
-    public async Task<WorkspaceOverview> ReadAsync(CancellationToken token)
+    public async Task<WorkspaceOverview> ReadAsync(CancellationToken token, bool administrator = false)
     {
         var pingSection = Empty();
         var agentSection = Empty();
@@ -33,7 +33,23 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception ex) { logger.LogWarning(ex, "Unable to load workspace groups"); groupError = true; }
-        return new(pingSection, agentSection, serviceSection, groupItems, groupError, clock.GetUtcNow());
+        int? pending = null;
+        if (administrator)
+        {
+            try
+            {
+                pending = 0;
+                for (var page = 1; page <= 200; page++)
+                {
+                    var batch = await candidates.ListAsync(page, token);
+                    pending += batch.Count;
+                    if (batch.Count < 50) break;
+                }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch (Exception ex) { logger.LogWarning(ex, "Unable to load pending services"); pending = null; }
+        }
+        return new(pingSection, agentSection, serviceSection, groupItems, groupError, clock.GetUtcNow()) { PendingServices = pending };
     }
 
     private async Task<(WorkspaceSection Ping, WorkspaceSection Agents)> ReadDevicesAsync(CancellationToken token)
@@ -99,13 +115,28 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
                 var inactive = state.CollectionStopped || state.SourceRevoked || state.Status.UnknownReasons == ServiceHealthUnknownReason.Disabled;
                 var priority = inactive ? 3 : state.Status.State switch { ServiceHealthState.Unhealthy => 0, ServiceHealthState.Degraded => 0, ServiceHealthState.Unknown => 1, _ => 2 };
                 if (priority < 2) attention++;
-                var name = state.CollectionStopped ? "收集已停止" : state.SourceRevoked ? "來源已撤銷" : state.Status.UnknownReasons == ServiceHealthUnknownReason.Disabled ? "健康檢查已停用" :
+                var name = state.CollectionStopped ? "收集已停止" : state.SourceRevoked ? "來源已撤銷" : state.Status.UnknownReasons == ServiceHealthUnknownReason.Disabled ? "健康檢查已停用" : state.Status.UnknownReasons.HasFlag(ServiceHealthUnknownReason.NotConfigured) ? "尚未設定健康檢查" : state.Status.UnknownReasons == ServiceHealthUnknownReason.Waiting ? "等待足夠的健康資料" :
                     state.Status.State switch { ServiceHealthState.Healthy => "正常", ServiceHealthState.Degraded => "降級", ServiceHealthState.Unhealthy => "異常", _ => "未知或資料不足" };
                 Keep(items, new(service.Id, service.Name, service.Environment, name, state.LastEvaluatedAt, priority));
             }
             if ((long)page * batch.PageSize >= batch.Total) break;
         }
-        return new(count, attention, items);
+        var enriched = await Task.WhenAll(items.Select(async item =>
+        {
+            try
+            {
+                var detail = await details.DetailAsync(item.Id, token);
+                var last = new[] { detail?.LastLogReceivedAt, detail?.LastMetricReceivedAt, detail?.LastTraceReceivedAt }.Max();
+                return item with { LastTelemetryAt = last, TelemetryUnavailable = detail is null };
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Unable to load service telemetry reception time");
+                return item with { TelemetryUnavailable = true };
+            }
+        }));
+        return new(count, attention, enriched);
     }
 
     private static int PingPriority(PingTargetStatus state) => state.State switch { Reachability.Unreachable => 0, Reachability.Unknown => 1, _ => 2 };

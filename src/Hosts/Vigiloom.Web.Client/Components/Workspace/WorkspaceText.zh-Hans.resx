@@ -192,4 +192,11 @@
   <data xml:space="preserve" name="待確認">
     <value>待确认</value>
   </data>
+  <data name="最後接收遙測" xml:space="preserve"><value>最后接收遥测</value></data>
+  <data name="等待首次回報" xml:space="preserve"><value>等待首次上报</value></data>
+  <data name="無法讀取" xml:space="preserve"><value>无法读取</value></data>
+  <data name="尚未設定健康檢查" xml:space="preserve"><value>尚未设置健康检查</value></data>
+  <data name="待加入服務" xml:space="preserve"><value>待加入服务</value></data>
+  <data name="尚無資料或目前無法取得" xml:space="preserve"><value>暂无数据或目前无法获取</value></data>
+  <data name="等待足夠的健康資料" xml:space="preserve"><value>等待足够的健康数据</value></data>
 </root>

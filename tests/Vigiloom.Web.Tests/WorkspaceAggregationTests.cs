@@ -43,6 +43,7 @@ public sealed class WorkspaceAggregationTests(TestContext context)
                     services.AddHttpClient<RemoteGroupManagement>().ConfigurePrimaryHttpMessageHandler(() => new Groups());
                     services.AddHttpClient<RemoteServiceMembership>().ConfigurePrimaryHttpMessageHandler(() => new Membership(healthyService, waitingService, stoppedService));
                     services.AddHttpClient<PublicObservationClient>().ConfigurePrimaryHttpMessageHandler(() => new Observations(healthyService, stoppedService));
+                    services.AddHttpClient<Vigiloom.Web.ServiceDetails.ServiceQueries>().ConfigurePrimaryHttpMessageHandler(() => new Details());
                     services.RemoveAll<IPingStatusReader>(); services.AddSingleton<IPingStatusReader>(new Ping(critical, host));
                     services.RemoveAll<IAgentOverviewReader>(); services.AddSingleton<IAgentOverviewReader>(new Agents());
                 });
@@ -60,7 +61,9 @@ public sealed class WorkspaceAggregationTests(TestContext context)
             Assert.AreEqual(host, Assert.ContainsSingle(result.Agents.Items).Id); Assert.AreEqual("離線", result.Agents.Items[0].State);
             Assert.AreEqual(3, result.Services.Total);
             Assert.AreEqual("正常", result.Services.Items.Single(x => x.Id == healthyService).State);
-            Assert.AreEqual("未知或資料不足", result.Services.Items.Single(x => x.Id == waitingService).State);
+            Assert.AreEqual("等待足夠的健康資料", result.Services.Items.Single(x => x.Id == waitingService).State);
+            Assert.IsNotNull(result.Services.Items.Single(x => x.Id == healthyService).LastTelemetryAt);
+            Assert.IsNull(result.PendingServices);
             Assert.AreEqual("收集已停止", result.Services.Items.Single(x => x.Id == stoppedService).State);
             Assert.AreEqual(1, result.Services.Attention);
             Assert.HasCount(2, result.Groups);
@@ -116,6 +119,15 @@ public sealed class WorkspaceAggregationTests(TestContext context)
             [healthy] = new(new(ServiceHealthState.Healthy, 1, 0), null, false, false),
             [stopped] = new(new(ServiceHealthState.Unknown, 0, 0), null, true, false)
         });
+    }
+    private sealed class Details : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var id = Guid.Parse(request.RequestUri!.Segments[^1]);
+            var now = DateTimeOffset.UtcNow;
+            return Json(new Vigiloom.Contracts.Services.ServiceDetails(id, "Service", "service", "", "prod", now, false, false, null, now, null, now));
+        }
     }
     private static Task<HttpResponseMessage> Json<T>(T value) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(value) });
 }
