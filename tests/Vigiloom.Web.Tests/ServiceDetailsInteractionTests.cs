@@ -70,9 +70,18 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         await page.GetByRole(AriaRole.Link, new() { Name = "Associated group", Exact = true }).WaitForAsync();
         await overview.GetByRole(AriaRole.Button, new() { Name = "查看 Traces" }).ClickAsync();
         await overview.GetByText("order request", new() { Exact = true }).WaitForAsync();
+        await overview.GetByRole(AriaRole.Button, new() { Name = "下一頁", Exact = true }).Last.ClickAsync();
+        await Assertions.Expect(overview.GetByText("第 2 頁", new() { Exact = true })).ToBeVisibleAsync();
+        var traceRange = (data.LastTraceFrom, data.LastTraceTo);
         await overview.GetByRole(AriaRole.Button, new() { Name = "查看相關 Logs" }).ClickAsync();
         await overview.GetByText("correlated log", new() { Exact = true }).WaitForAsync();
         Assert.AreEqual(Details.TraceId, data.LastTraceId);
+        await overview.GetByRole(AriaRole.Button, new() { Name = "返回追蹤" }).ClickAsync();
+        await overview.GetByText("order request", new() { Exact = true }).WaitForAsync();
+        Assert.AreEqual(2, data.LastTracePage);
+        Assert.AreEqual(traceRange, (data.LastTraceFrom, data.LastTraceTo));
+        await overview.GetByRole(AriaRole.Button, new() { Name = "查看相關 Logs" }).ClickAsync();
+        await overview.GetByText("correlated log", new() { Exact = true }).WaitForAsync();
         await overview.GetByRole(AriaRole.Button, new() { Name = "清除篩選" }).ClickAsync();
         await overview.GetByRole(AriaRole.Button, new() { Name = "清除篩選" }).WaitForAsync(new() { State = WaitForSelectorState.Hidden });
         Assert.IsNull(data.LastTraceId);
@@ -112,6 +121,9 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
     {
         public const string TraceId = "01010101010101010101010101010101";
         public string? LastTraceId { get; private set; }
+        public int LastTracePage { get; private set; }
+        public DateTimeOffset LastTraceFrom { get; private set; }
+        public DateTimeOffset LastTraceTo { get; private set; }
         public Task<ServiceDetailsDto?> GetServiceAsync(Guid id, CancellationToken token) { var now = DateTimeOffset.UtcNow; return Task.FromResult<ServiceDetailsDto?>(new(service, "Orders", "orders", "test", "prod", now, false, false, null, null, null, now)); }
         public Task<ServiceInstancePage?> GetInstancesAsync(Guid id, int page, CancellationToken token) => Task.FromResult<ServiceInstancePage?>(new([], false));
         public Task<DeploymentLinkPage?> GetDeploymentsAsync(Guid id, int page, CancellationToken token) => Task.FromResult<DeploymentLinkPage?>(new([], false));
@@ -126,8 +138,9 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         }
         public Task<ServiceEvidencePage<ServiceTraceEvidence>> GetTracesAsync(Guid id, DateTimeOffset from, DateTimeOffset to, int page, CancellationToken token)
         {
+            LastTracePage = page; LastTraceFrom = from; LastTraceTo = to;
             var now = DateTimeOffset.UtcNow;
-            return Task.FromResult(new ServiceEvidencePage<ServiceTraceEvidence>([new(now, now, now, null, "order request", "ok", TraceId, "0202020202020202", null)], false, false));
+            return Task.FromResult(new ServiceEvidencePage<ServiceTraceEvidence>([new(now, now, now, null, "order request", "ok", TraceId, "0202020202020202", null)], page == 1, false));
         }
     }
 }
