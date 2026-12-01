@@ -49,8 +49,8 @@ and `vigiloom-identity`. Gateway is the only service with a published port.
 For the first migration from a single-database installation, stop writers,
 back up the database and persistent files, then use the corresponding
 `migrate-*` commands with empty destination databases. For later upgrades of
-an already split deployment, run the Migrator without arguments for the
-platform database and `initialize-*` for each existing service database;
+an already split deployment, run the Migrator with `fresh-install` to apply
+migrations to the platform and each existing service database;
 these commands apply migrations without copying the old data again. Preserve
 the platform database. Before upgrading from a release that included the
 legacy Worker, stop the existing deployment and its orphaned containers with
