@@ -76,7 +76,7 @@ internal sealed class AdvisoryImportStore(IDbContextFactory<SecurityAnalysisDbCo
         var storedPage = new AdvisoryImportPage
         {
             ImportId = importId, Number = import.PageCount + 1, Phase = withdrawn ? 2 : 1, Reconciliation = reconciliation,
-            Digest = SHA256.HashData(page.RawBytes), Payload = page.RawBytes, NextCursor = page.NextCursor
+            Digest = SHA256.HashData(page.RawBytes), Payload = AdvisoryPageStorage.Encode(page.RawBytes), NextCursor = page.NextCursor
         };
         db.AdvisoryImportPages.Add(storedPage);
         await db.SaveChangesAsync(token);

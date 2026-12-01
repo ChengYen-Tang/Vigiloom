@@ -76,7 +76,7 @@ public sealed class AdvisoryCatalog(IDbContextFactory<SecurityAnalysisDbContext>
         {
             await foreach (var row in rows.AsAsyncEnumerable().WithCancellation(token))
             {
-                var parsed = AdvisoryPageValidator.Validate(row.Payload);
+                var parsed = AdvisoryPageValidator.Validate(AdvisoryPageStorage.Decode(row.Payload));
                 if ((uint)row.Ordinal >= (uint)parsed.Count) return Result(AdvisoryAvailability.Unavailable);
                 var record = parsed[row.Ordinal];
                 if (record.Id != row.AdvisoryId || !SHA256.HashData(Encoding.UTF8.GetBytes(record.OriginalJson)).AsSpan().SequenceEqual(row.Digest))
