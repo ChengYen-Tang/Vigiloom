@@ -45,6 +45,7 @@ builder.Services.AddOpenApi(options =>
     options.AddOperationTransformer<PublicApiOpenApiOperation>();
 });
 builder.AddVigiloomSelfTelemetry("Vigiloom.Security");
+builder.Services.AddHealthChecks().AddCheck<DatabaseReadiness<SecurityAnalysisDbContext>>("database");
 builder.Services.AddModuleSqlServer<SecurityAnalysisDbContext>(services =>
     services.GetRequiredService<IConfiguration>().GetConnectionString("Security")
         ?? throw new InvalidOperationException("ConnectionStrings:Security is required."), "security", pooled: true);
@@ -195,6 +196,7 @@ if (builder.Configuration.GetValue("Temporal:Enabled", true))
 builder.Services.AddScoped(_ => new WorkHistoryRetention(builder.Configuration.GetConnectionString("Security")
     ?? throw new InvalidOperationException("ConnectionStrings:Security is required.")));
 var app = builder.Build();
+app.MapHealthChecks("/health/ready").AllowAnonymous();
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
 app.MapPost("/internal/v1/host-log-work/completed", async (Guid[] deliveryIds, IDbContextFactory<SecurityAnalysisDbContext> contexts, CancellationToken token) =>
 {

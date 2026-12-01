@@ -29,6 +29,7 @@ builder.Services.AddOpenApi(options =>
     options.AddOperationTransformer<PublicApiOpenApiOperation>();
 });
 builder.AddVigiloomSelfTelemetry("Vigiloom.Resources");
+builder.Services.AddHealthChecks().AddCheck<DatabaseReadiness<ResourcesDbContext>>("database");
 builder.Services.AddVigiloomDataProtection(builder.Configuration);
 builder.Services.AddOptions<IdentityOptions>();
 builder.Services.AddAntiforgery();
@@ -120,6 +121,7 @@ builder.Services.AddHttpClient<ObservationSourceVerifier>((services, client) =>
 builder.Services.AddScoped<IApplicationSourceVerifier>(services => services.GetRequiredService<ObservationSourceVerifier>());
 
 var app = builder.Build();
+app.MapHealthChecks("/health/ready").AllowAnonymous();
 app.MapPost("/internal/v1/audit/retention/count", async (AuditRetentionRequest request, ResourcesAuditRetention retention, CancellationToken token) =>
     request.Cutoff.Offset != TimeSpan.Zero ? Results.BadRequest() : Results.Ok(await retention.CountAsync(request, token)));
 app.MapPost("/internal/v1/audit/retention/delete", async (AuditRetentionRequest request, ResourcesAuditRetention retention, CancellationToken token) =>

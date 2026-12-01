@@ -481,6 +481,7 @@ app.MapHealthChecks("/health/live", new Microsoft.AspNetCore.Diagnostics.HealthC
 {
     Predicate = _ => false
 }).AllowAnonymous();
+app.MapHealthChecks("/health/ready").AllowAnonymous();
 app.MapAccountEndpoints();
 app.MapPublicationEndpoints();
 app.MapAgentEndpoints();

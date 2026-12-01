@@ -1,6 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Vigiloom.Infrastructure.Persistence;
+using Vigiloom.Infrastructure.Telemetry;
+using Vigiloom.Testing.SqlServer;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace Vigiloom.Infrastructure.Tests;
 
@@ -8,6 +11,18 @@ namespace Vigiloom.Infrastructure.Tests;
 public sealed class SqlServerRegistrationTests
 {
     public TestContext TestContext { get; set; } = null!;
+
+    [TestMethod]
+    public Task DatabaseReadiness_ReportsAccessibleDatabase() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            var services = new ServiceCollection();
+            services.AddModuleSqlServer<FactoryTestContext>(database.ConnectionString);
+            using var provider = services.BuildServiceProvider();
+            var check = new DatabaseReadiness<FactoryTestContext>(provider.GetRequiredService<IDbContextFactory<FactoryTestContext>>());
+            var result = await check.CheckHealthAsync(new HealthCheckContext(), token);
+            Assert.AreEqual(HealthStatus.Healthy, result.Status);
+        }, TestContext.CancellationToken);
 
     [TestMethod]
     public async Task PooledFactory_ConcurrentLeasesKeepTrackingIndependent()

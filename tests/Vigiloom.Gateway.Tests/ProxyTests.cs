@@ -24,6 +24,16 @@ namespace Vigiloom.Gateway.Tests;
 [TestClass]
 public sealed class ProxyTests
 {
+    [TestMethod]
+    public async Task ReadinessIsServedByGatewayInsteadOfProxy()
+    {
+        using var factory = new WebApplicationFactory<Program>();
+        using var client = factory.CreateClient();
+        using var response = await client.GetAsync("/health/ready", TestContext.CancellationToken);
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+        Assert.AreEqual("Healthy", await response.Content.ReadAsStringAsync(TestContext.CancellationToken));
+        Assert.AreEqual("text/plain", response.Content.Headers.ContentType?.MediaType);
+    }
     public TestContext TestContext { get; set; } = null!;
     [TestMethod]
     public async Task RoutesAgentSecurityEndpointsToHostMonitoring()

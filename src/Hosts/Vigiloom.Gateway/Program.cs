@@ -54,6 +54,7 @@ if (builder.Configuration.GetValue<bool>("Vigiloom:Gateway:AutoCertificate"))
     });
 }
 builder.AddVigiloomSelfTelemetry("Vigiloom.Gateway");
+builder.Services.AddHealthChecks();
 builder.Services.AddVigiloomDataProtection(builder.Configuration);
 builder.Services.AddVigiloomIdentityCredentialClient();
 builder.Services.AddVigiloomIdentityCookieClient();
@@ -162,6 +163,7 @@ app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/v1/agent/he
     context.Request.Path.StartsWithSegments("/api/v1/agent/yara-scans"),
     agent => agent.Use(async (context, next) => await context.RequestServices.GetRequiredService<AgentTransportLimits>().InvokeAsync(context, next)));
 app.UseAuthorization();
+app.MapHealthChecks("/health/ready").AllowAnonymous();
 app.MapReverseProxy();
 app.Run();
 
