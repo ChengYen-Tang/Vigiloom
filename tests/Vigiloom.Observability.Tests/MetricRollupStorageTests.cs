@@ -66,13 +66,14 @@ public sealed class MetricRollupStorageTests(TestContext context)
             var window = new MetricRollupWindow { ServiceId = service.Id, WindowStart = start, InputRevision = 1,
                 ProjectedRevision = 1, ProjectionVersion = 2, ProjectedAt = now, IsComplete = true, RawPruned = true };
             var raw = Enumerable.Repeat((byte)42, 2048).ToArray();
+            var encoded = MetricRollupStorage.Encode(raw);
             await using (var db = new ServiceObservabilityDbContext(options))
             {
                 db.Sources.Add(source); db.Services.Add(service); db.MetricRollupWindows.Add(window);
                 await db.SaveChangesAsync(token);
                 db.MetricRollupSeries.AddRange(
                     Series(window.RowId, service.Id, 0, 1, raw, null),
-                    Series(window.RowId, service.Id, 1, 2, Compress(raw), raw.Length),
+                    Series(window.RowId, service.Id, 1, encoded.Version, encoded.Payload, encoded.OriginalLength),
                     Series(window.RowId, service.Id, 2, 2, [1, 2], null));
                 await db.SaveChangesAsync(token);
             }
