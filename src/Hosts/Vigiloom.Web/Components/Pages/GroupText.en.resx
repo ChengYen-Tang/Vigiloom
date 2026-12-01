@@ -360,4 +360,9 @@
   <data name="重新整理" xml:space="preserve"><value>Refresh</value></data>
   <data name="查看全部事件" xml:space="preserve"><value>All events</value></data>
   <data name="最近 24 小時沒有群組事件。" xml:space="preserve"><value>No group events in the past 24 hours.</value></data>
+  <data name="加入設備" xml:space="preserve"><value>Add devices</value></data>
+  <data name="將設備加入「{0}」" xml:space="preserve"><value>Add devices to {0}</value></data>
+  <data name="返回群組設備" xml:space="preserve"><value>Back to group devices</value></data>
+  <data name="勾選要加入的設備，再按「加入所選設備」。" xml:space="preserve"><value>Select the devices to add, then choose “Add selected devices”.</value></data>
+  <data name="目前沒有可加入此群組的設備。" xml:space="preserve"><value>There are no devices available to add to this group.</value></data>
 </root>

@@ -30,13 +30,26 @@
             <a data-enhance-nav="false" href="@(PagePathAndQuery + "#services")">@L["群組服務"]</a>
             <a href="@($"/events?group={Id:D}")">@L["群組事件"]</a>
         </nav>
-        <section id="devices" class="device-panel"><h2>@L["設備"]</h2><p>@L["群組中有 {0} 台設備。", group.DeviceCount] @if (group.ArchivedDeviceCount > 0) { <span>@L["另有 {0} 台已封存。", group.ArchivedDeviceCount]</span> }</p>
-            <form method="get" action="@($"/groups/{Id:D}")" class="device-filters">
+        <section id="devices" class="device-panel">
+            <div class="section-title">
+                <h2>@(AddingDevices ? L["將設備加入「{0}」", group.Name] : L["設備"])</h2>
+                <AuthorizeView Policy="Administrator">
+                    @if (AddingDevices) { <a href="@($"/groups/{Id:D}#devices")">@L["返回群組設備"]</a> }
+                    else { <a class="device-primary" href="@($"/groups/{Id:D}?filter=available#devices")">@L["加入設備"]</a> }
+                </AuthorizeView>
+            </div>
+            @if (AddingDevices) { <p>@L["勾選要加入的設備，再按「加入所選設備」。"]</p> }
+            <p>@L["群組中有 {0} 台設備。", group.DeviceCount] @if (group.ArchivedDeviceCount > 0) { <span>@L["另有 {0} 台已封存。", group.ArchivedDeviceCount]</span> }</p>
+            <form method="get" action="@($"/groups/{Id:D}#devices")" class="device-filters">
                 <input type="hidden" name="serviceSearch" value="@ServiceSearch" />
                 <input type="hidden" name="serviceFilter" value="@ServiceFilter" />
                 <input type="hidden" name="servicePage" value="@Math.Max(1, ServicePage)" />
                 <label>@L["搜尋名稱或目標"] <input name="search" value="@Search" maxlength="256" /></label>
-                <label>@L["範圍"] <select name="filter"><option value="members" selected="@(Filter is null or "members")">@L["群組設備"]</option><option value="available" selected="@(Filter == "available")">@L["可加入設備"]</option><option value="all" selected="@(Filter == "all")">@L["全部設備"]</option></select></label>
+                @if (AddingDevices) { <input type="hidden" name="filter" value="available" /> }
+                else
+                {
+                    <label>@L["範圍"] <select name="filter"><option value="members" selected="@(Filter is null or "members")">@L["群組設備"]</option><option value="available" selected="@(Filter == "available")">@L["可加入設備"]</option><option value="all" selected="@(Filter == "all")">@L["全部設備"]</option></select></label>
+                }
                 <button type="submit">@L["搜尋"]</button>
             </form>
             @if (message is not null) { <p class="device-alert" role="alert">@message</p> }
@@ -44,7 +57,7 @@
             {
                 <EditForm Model="Selection" FormName="group-members" method="post" OnSubmit="ChangeMembersAsync">
                     <InputHidden @bind-Value="Selection.Version" />
-                    @if (devices.Items.Count == 0) { <p class="device-empty">@L["沒有符合條件的設備。"]</p> }
+                    @if (devices.Items.Count == 0) { <p class="device-empty">@(AddingDevices && string.IsNullOrWhiteSpace(Search) ? L["目前沒有可加入此群組的設備。"] : L["沒有符合條件的設備。"])</p> }
                     else {
                     <p class="group-scroll-hint">@L["左右滑動查看完整表格。"]</p>
                     <div class="device-table-wrap"><table><thead><tr><AuthorizeView Policy="Administrator"><Authorized Context="administrator"><th scope="col">@L["選取"]</th></Authorized></AuthorizeView><th>@L["名稱"]</th><th>@L["主要目標"]</th><th>@L["監控模式"]</th><th>@L["群組歸屬"]</th></tr></thead><tbody>
@@ -217,7 +230,7 @@
             else message = result.Status == GroupResultStatus.Invalid ? string.Join(" ", result.Errors!.Values.SelectMany(x => x).Select(text => L[text].Value)) : L["群組已變更或不存在，請重新整理後再試。"].Value;
         }
         catch (Exception exception) { Logger.LogWarning("Could not change group members: {ExceptionType}", exception.GetType().Name); message = L["無法確認操作結果，請重新整理並檢查。"].Value; }
-        if (changed) Navigation.NavigateTo($"/groups/{Id:D}", forceLoad: true);
+        if (changed) Navigation.NavigateTo($"/groups/{Id:D}#devices", forceLoad: true);
     }
     private async Task DeleteAsync()
     {
@@ -233,8 +246,9 @@
         catch (Exception exception) { Logger.LogWarning("Could not delete group: {ExceptionType}", exception.GetType().Name); deleteError = L["無法確認操作結果，請重新整理並檢查。"].Value; }
         if (deleted) Navigation.NavigateTo("/groups", forceLoad: true);
     }
+    private bool AddingDevices => Filter == "available" && HttpContext.User.IsInRole(Vigiloom.Contracts.Workspace.WorkspaceAccess.Administrator);
     private string PagePathAndQuery => new Uri(Navigation.Uri).PathAndQuery;
-    private string PageUrl(int page) => QueryUrl(page, Math.Max(1, ServicePage));
+    private string PageUrl(int page) => QueryUrl(page, Math.Max(1, ServicePage)) + "#devices";
     private string ServicePageUrl(int page) => QueryUrl(Math.Max(1, Page), page);
     private string QueryUrl(int page, int servicePage) => Navigation.GetUriWithQueryParameters($"/groups/{Id:D}", new Dictionary<string, object?>
         { ["search"] = Search, ["filter"] = Filter, ["page"] = page, ["serviceSearch"] = ServiceSearch, ["serviceFilter"] = ServiceFilter, ["servicePage"] = servicePage });

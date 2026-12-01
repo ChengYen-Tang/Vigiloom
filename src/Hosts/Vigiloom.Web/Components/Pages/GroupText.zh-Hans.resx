@@ -360,4 +360,9 @@
   <data name="重新整理" xml:space="preserve"><value>刷新</value></data>
   <data name="查看全部事件" xml:space="preserve"><value>查看全部事件</value></data>
   <data name="最近 24 小時沒有群組事件。" xml:space="preserve"><value>最近 24 小时没有群组事件。</value></data>
+  <data name="加入設備" xml:space="preserve"><value>加入设备</value></data>
+  <data name="將設備加入「{0}」" xml:space="preserve"><value>将设备加入“{0}”</value></data>
+  <data name="返回群組設備" xml:space="preserve"><value>返回群组设备</value></data>
+  <data name="勾選要加入的設備，再按「加入所選設備」。" xml:space="preserve"><value>勾选要加入的设备，再按“加入所选设备”。</value></data>
+  <data name="目前沒有可加入此群組的設備。" xml:space="preserve"><value>目前没有可加入此群组的设备。</value></data>
 </root>

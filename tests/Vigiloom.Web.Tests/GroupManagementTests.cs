@@ -92,7 +92,9 @@ public sealed class GroupManagementTests(TestContext context)
             var other = await new HtmlParser().ParseDocumentAsync(await switched.Content.ReadAsStringAsync(token), token);
             Assert.AreEqual(alternate.Name, other.QuerySelector("main h1")?.TextContent);
             Assert.IsNull(other.QuerySelector($"main a[href*='{device.Device.Id:D}']"));
-            await VerifyGroupNavigationAsync(groupWeb, group.Id, group.Name);
+            await VerifyGroupNavigationAsync(groupWeb, group.Id, group.Name, alternate.Id);
+            Assert.AreEqual(1, (await groups.GetAsync(alternate.Id, token))!.DeviceCount);
+            Assert.AreEqual(1, (await groups.GetAsync(group.Id, token))!.DeviceCount);
         }
         using (var members = await client.GetAsync($"/groups/{group.Id:D}", token))
         {
@@ -142,7 +144,7 @@ public sealed class GroupManagementTests(TestContext context)
         Assert.IsNull(await groups.GetAsync(group.Id, token));
     }, context.CancellationToken);
 
-    private static async Task VerifyGroupNavigationAsync(WebApplicationFactory<Program> groupWeb, Guid groupId, string groupName)
+    private static async Task VerifyGroupNavigationAsync(WebApplicationFactory<Program> groupWeb, Guid groupId, string groupName, Guid emptyGroupId)
     {
         using var preview = groupWeb.WithWebHostBuilder(builder => builder.UseUrls("http://127.0.0.1:0"));
         preview.UseKestrel(0);
@@ -169,15 +171,25 @@ public sealed class GroupManagementTests(TestContext context)
         var sections = page.Locator(".scope-tabs");
         await sections.GetByRole(AriaRole.Link, new() { Name = "群組設備" }).ClickAsync();
         await page.WaitForURLAsync($"**/groups/{groupId:D}#devices");
-        await Assertions.Expect(page.Locator("section#devices > h2")).ToBeInViewportAsync();
+        await Assertions.Expect(page.Locator("section#devices h2")).ToBeInViewportAsync();
         await page.GotoAsync(new Uri(preview.ClientOptions.BaseAddress, $"/groups/{groupId:D}?filter=available#devices").ToString());
         foreach (var (label, anchor) in new[] { ("群組服務", "services"), ("群組設備", "devices") })
         {
             await sections.GetByRole(AriaRole.Link, new() { Name = label }).ClickAsync();
             var current = new Uri(page.Url);
             Assert.AreEqual($"/groups/{groupId:D}?filter=available#{anchor}", current.PathAndQuery + current.Fragment);
-            await Assertions.Expect(page.Locator($"section#{anchor} > h2")).ToBeInViewportAsync();
+            await Assertions.Expect(page.Locator($"section#{anchor} h2")).ToBeInViewportAsync();
         }
+        await page.GotoAsync(new Uri(preview.ClientOptions.BaseAddress, $"/groups/{emptyGroupId:D}/monitor").ToString());
+        await page.GetByRole(AriaRole.Link, new() { Name = "加入設備", Exact = true }).ClickAsync();
+        var picker = page.Locator("#devices");
+        await picker.GetByRole(AriaRole.Heading, new() { Name = "將設備加入「Remote site」" }).WaitForAsync();
+        await picker.GetByRole(AriaRole.Checkbox, new() { Name = "選取 Router" }).CheckAsync();
+        await picker.GetByRole(AriaRole.Button, new() { Name = "加入所選設備" }).ClickAsync();
+        await page.WaitForURLAsync($"**/groups/{emptyGroupId:D}#devices");
+        await Assertions.Expect(picker.GetByRole(AriaRole.Link, new() { Name = "Router", Exact = true })).ToBeVisibleAsync();
+        await picker.GetByRole(AriaRole.Link, new() { Name = "加入設備", Exact = true }).ClickAsync();
+        await Assertions.Expect(picker.GetByText("目前沒有可加入此群組的設備。")).ToBeVisibleAsync();
     }
 
     private static async Task<Dictionary<string, string>> FieldsAsync(HttpResponseMessage response, string name, CancellationToken token) =>
