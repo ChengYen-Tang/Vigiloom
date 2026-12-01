@@ -152,6 +152,7 @@ builder.Services.AddSingleton<IHealthTransitionSink, HealthTransitionDispatcher>
 builder.Services.AddSingleton<IHealthObservationSink, HealthTimelineSink>();
 builder.Services.AddSingleton<HealthRunner>();
 builder.Services.AddScoped<HealthStore>();
+builder.Services.AddScoped<SelfHealthRegistration>();
 builder.Services.AddScoped<HealthStatusReader>();
 builder.Services.AddScoped<HealthHistoryReader>();
 builder.Services.AddScoped<ServiceDetailsReader>();
@@ -218,6 +219,22 @@ app.MapGet("/internal/telemetry/source/identity", (HttpContext context) =>
 var internalApi = app.MapGroup("/internal/v1");
 app.MapOtlpHttpEndpoints();
 app.MapSelfOtlpEndpoints();
+app.MapPost("/internal/v1/self-health", async (SelfHealthReport report, SelfSourceProvider selfSource,
+    SelfCandidateObserver services, SelfHealthRegistration registration, HealthStore store, CancellationToken token) =>
+{
+    if (report.ReportId.Version != 7 || report.ObservedAt == default ||
+        report.State is < HealthCheckObservationKind.Healthy or > HealthCheckObservationKind.Unhealthy) return Results.BadRequest();
+    var source = await selfSource.GetAsync(token);
+    var observation = await services.ObserveAsync(source, report.ServiceName, report.Environment, report.ServiceName, token);
+    if (observation != CandidateObservation.AlreadyApproved) return Results.BadRequest();
+    var target = await registration.GetTargetAsync(source, report, token);
+    if (target is null) return Results.NotFound();
+    var at = report.ObservedAt.ToUniversalTime();
+    if (target.Value.CreatedAt is { } created && at < created) at = created;
+    return await store.CommitPushAsync(target.Value.Id, source, report.ReportId, at,
+        (Vigiloom.Observability.Domain.Health.HealthObservationKind)report.State, token)
+        ? Results.NoContent() : Results.Conflict();
+}).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4096));
 app.MapPost("/api/v1/health-reports/{targetId:guid}", async (Guid targetId, PushHealthReport report, HttpContext context,
     HealthStore store, CancellationToken token) =>
 {

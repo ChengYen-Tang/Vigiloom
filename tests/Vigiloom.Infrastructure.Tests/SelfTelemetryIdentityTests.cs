@@ -1,6 +1,10 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using System.Net;
+using System.Net.Http.Json;
+using Vigiloom.Contracts.Services;
 using Vigiloom.Infrastructure.Telemetry;
 
 namespace Vigiloom.Infrastructure.Tests;
@@ -8,6 +12,33 @@ namespace Vigiloom.Infrastructure.Tests;
 [TestClass]
 public sealed class SelfTelemetryIdentityTests
 {
+    public TestContext TestContext { get; set; } = null!;
+    [TestMethod]
+    public async Task ReporterSendsItsOwnReadinessAndInstanceIdentity()
+    {
+        var received = new TaskCompletionSource<SelfHealthReport>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var builder = Host.CreateApplicationBuilder();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Vigiloom:SelfTelemetry:Enabled"] = "true",
+            ["Vigiloom:SelfTelemetry:InstanceId"] = "network-slot-1",
+            ["Services:Observability:Url"] = "http://localhost:5057"
+        });
+        builder.AddVigiloomSelfTelemetry("Vigiloom.Network");
+        builder.Services.AddHealthChecks().AddCheck("test", () => HealthCheckResult.Unhealthy());
+        builder.Services.AddHttpClient("Vigiloom.SelfHealth").ConfigurePrimaryHttpMessageHandler(() => new ReportHandler(received));
+        using var host = builder.Build();
+        await host.StartAsync(TestContext.CancellationToken);
+        try
+        {
+            var report = await received.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.CancellationToken);
+            Assert.AreEqual("Vigiloom.Network", report.ServiceName);
+            Assert.AreEqual("network-slot-1", report.InstanceId);
+            Assert.AreEqual(HealthCheckObservationKind.Unhealthy, report.State);
+            Assert.AreEqual(7, report.ReportId.Version);
+        }
+        finally { await host.StopAsync(TestContext.CancellationToken); }
+    }
     [TestMethod]
     public void ConfiguredIdentityIsStableAcrossRestarts()
     {
@@ -36,5 +67,15 @@ public sealed class SelfTelemetryIdentityTests
         builder.AddVigiloomSelfTelemetry("Vigiloom.Network");
         using var services = builder.Services.BuildServiceProvider();
         return services.GetRequiredService<SelfTelemetryIdentity>();
+    }
+
+    private sealed class ReportHandler(TaskCompletionSource<SelfHealthReport> received) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var report = await request.Content!.ReadFromJsonAsync<SelfHealthReport>(cancellationToken: token);
+            received.TrySetResult(report!);
+            return new(HttpStatusCode.NoContent);
+        }
     }
 }

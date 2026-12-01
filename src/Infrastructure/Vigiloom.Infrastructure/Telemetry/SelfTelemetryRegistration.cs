@@ -37,6 +37,10 @@ public static class SelfTelemetryRegistration
             : inContainer ? Environment.MachineName : $"{Environment.MachineName}-{Guid.CreateVersion7():N}";
         if (instance.Length > 256) throw new ArgumentException("The self telemetry instance ID must not exceed 256 characters.");
         builder.Services.AddSingleton(new SelfTelemetryIdentity(serviceName, builder.Environment.EnvironmentName, instance, new Uri(address.TrimEnd('/') + "/")));
+        builder.Services.AddHealthChecks();
+        builder.Services.AddServiceDiscovery();
+        builder.Services.AddHttpClient("Vigiloom.SelfHealth").AddServiceDiscovery();
+        builder.Services.AddHostedService<SelfHealthReporter>();
         builder.Logging.AddFilter<OpenTelemetryLoggerProvider>("Microsoft", LogLevel.None);
         builder.Logging.AddFilter<OpenTelemetryLoggerProvider>("System", LogLevel.None);
         builder.Logging.AddFilter<OpenTelemetryLoggerProvider>("OpenTelemetry", LogLevel.None);

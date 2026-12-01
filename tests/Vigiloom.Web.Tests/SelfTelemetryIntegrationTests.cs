@@ -475,6 +475,24 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 await ProjectAsync(workerServiceId);
                 Assert.IsTrue(await Task.Run(() => metrics.ForceFlush(10000), token));
                 Assert.IsTrue(await verify.MetricContexts.AnyAsync(row => row.ServiceId == workerServiceId && row.MetricName == "vigiloom.service.running", token));
+                var identity = idleHost.Services.GetRequiredService<SelfTelemetryIdentity>();
+                var selfHealth = new SelfHealthReport(identity.ServiceName, identity.Environment, identity.InstanceId,
+                    Guid.CreateVersion7(), DateTimeOffset.UtcNow, HealthCheckObservationKind.Healthy);
+                using (var denied = await gatewayClient.PostAsJsonAsync("/internal/v1/self-health", selfHealth, token))
+                    Assert.AreEqual(HttpStatusCode.NotFound, denied.StatusCode);
+                using (var sent = await client.PostAsJsonAsync("/internal/v1/self-health", selfHealth, token))
+                    Assert.AreEqual(HttpStatusCode.NoContent, sent.StatusCode);
+                var workerHealth = await client.GetFromJsonAsync<ServiceHealthStatus>($"/internal/v1/health/{workerServiceId:D}/status", token);
+                Assert.AreEqual(ServiceHealthState.Healthy, workerHealth!.State);
+                var targets = await client.GetFromJsonAsync<HealthTargetSnapshot[]>($"/internal/v1/health-admin/targets?serviceId={workerServiceId:D}", token);
+                var selfTarget = Assert.ContainsSingle(targets!);
+                using (var changed = await client.PutAsJsonAsync($"/internal/v1/health-admin/targets/{selfTarget.Id:D}",
+                    new UpdateHealthTargetCommand(new("http://127.0.0.1:8080/health/ready", 30, 5, 1, 1, true, selfTarget.Version), Guid.CreateVersion7()), token))
+                    Assert.AreEqual(HealthTargetStatus.Saved, (await changed.Content.ReadFromJsonAsync<HealthTargetResult>(cancellationToken: token))!.Status);
+                using (var again = await client.PostAsJsonAsync("/internal/v1/self-health", selfHealth with { ReportId = Guid.CreateVersion7() }, token))
+                    Assert.AreEqual(HttpStatusCode.NotFound, again.StatusCode);
+                var afterChange = await client.GetFromJsonAsync<HealthTargetSnapshot[]>($"/internal/v1/health-admin/targets?serviceId={workerServiceId:D}", token);
+                Assert.HasCount(1, afterChange!);
                 await idleHost.StopAsync(token);
             }
             using var versionResponse = await client.PostAsJsonAsync("/internal/v1/public-observation/versions", new[] { serviceId }, token);
