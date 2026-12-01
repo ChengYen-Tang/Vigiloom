@@ -10,18 +10,21 @@
     else
     {
         <div role="img" aria-label="@Title"><EChart @key="options" Options="options" Width="auto" Height="280px" /></div>
-        <details>
-            <summary>@L["以表格查看資料"]</summary>
-            <table><thead><tr><th scope="col">@L["時間（UTC）"]</th><th scope="col">@(ValueLabel ?? L["數值"].Value) @Unit</th>
-                @if (ComparisonLabel is not null) { <th scope="col">@ComparisonLabel @Unit</th> }</tr></thead><tbody>
-                @foreach (var point in Points)
-                {
-                    <tr><td>@point.Time.ToUniversalTime().ToString("u")</td><td>@(point.Value?.ToString("G") ?? L["無資料"].Value)</td>
-                        @if (ComparisonLabel is not null) { <td>@(point.ComparisonValue?.ToString("G") ?? L["無資料"].Value)</td> }
-                    </tr>
-                }
-            </tbody></table>
-        </details>
+        @if (ShowDataTable)
+        {
+            <details>
+                <summary>@L["以表格查看資料"]</summary>
+                <table><thead><tr><th scope="col">@L["時間（UTC）"]</th><th scope="col">@(ValueLabel ?? L["數值"].Value) @Unit</th>
+                    @if (ComparisonLabel is not null) { <th scope="col">@ComparisonLabel @Unit</th> }</tr></thead><tbody>
+                    @foreach (var point in Points)
+                    {
+                        <tr><td>@point.Time.ToUniversalTime().ToString("u")</td><td>@(point.Value?.ToString("G") ?? L["無資料"].Value)</td>
+                            @if (ComparisonLabel is not null) { <td>@(point.ComparisonValue?.ToString("G") ?? L["無資料"].Value)</td> }
+                        </tr>
+                    }
+                </tbody></table>
+            </details>
+        }
     }
 </figure>
 
@@ -29,6 +32,7 @@
     [Parameter, EditorRequired] public string Title { get; set; } = "";
     [Parameter] public string Unit { get; set; } = "";
     [Parameter] public IReadOnlyList<TimeSeriesPoint> Points { get; set; } = [];
+    [Parameter] public bool ShowDataTable { get; set; } = true;
     [Parameter] public string? ValueLabel { get; set; }
     [Parameter] public string? ComparisonLabel { get; set; }
     private ChartOptions options = new();

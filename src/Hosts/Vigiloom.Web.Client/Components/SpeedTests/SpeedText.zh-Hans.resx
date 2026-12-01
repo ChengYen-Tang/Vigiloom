@@ -95,4 +95,6 @@
   <data name="取消這筆測試" xml:space="preserve"><value>取消这笔测试</value></data>
   <data name="請先確認取消影響。" xml:space="preserve"><value>请先确认取消影响。</value></data>
   <data name="無法確認取消結果，請重新整理檢查。" xml:space="preserve"><value>无法确认取消结果，请刷新检查。</value></data>
+  <data name="下載速度" xml:space="preserve"><value>下载速度</value></data>
+  <data name="上傳速度" xml:space="preserve"><value>上传速度</value></data>
 </root>

@@ -1,6 +1,6 @@
 @inject Microsoft.Extensions.Localization.IStringLocalizer<Vigiloom.Web.Client.Components.SpeedTests.SpeedText> L
 @using Vigiloom.Contracts.SpeedTests
-<TimeSeriesChart Title="@L["上下傳趨勢"].Value" Unit="Mbps" Points="points"
+<TimeSeriesChart Title="@L["上下傳趨勢"].Value" Unit="Mbps" Points="points" ShowDataTable="false"
                  ValueLabel="@L["下載"].Value" ComparisonLabel="@L["上傳"].Value" />
 <p>@L["時間為 UTC、速率為十進位 Mbps；只有完成的測試連入趨勢，失敗／取消／部分結果留空，不補成 0。"]</p>
 @if (Truncated) { <p role="status">@L["目前顯示篩選範圍內最早 1,000 筆趨勢，請縮小日期範圍查看其餘資料。"]</p> }

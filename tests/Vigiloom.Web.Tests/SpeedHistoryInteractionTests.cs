@@ -74,6 +74,11 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
 
     private static async Task AssertSpeedChartAsync(IPage page)
     {
+        await Assertions.Expect(page.Locator("main table")).ToHaveCountAsync(1);
+        var table = page.GetByRole(AriaRole.Table);
+        await Assertions.Expect(table.GetByRole(AriaRole.Columnheader)).ToHaveTextAsync(new[] { "時間（UTC）", "下載速度", "上傳速度" });
+        await Assertions.Expect(table.Locator("tbody tr").First.Locator("td").Nth(1)).ToHaveTextAsync("80 Mbps");
+        await Assertions.Expect(table.Locator("tbody tr").First.Locator("td").Nth(2)).ToHaveTextAsync("20 Mbps");
         await Assertions.Expect(page.Locator(".time-series-chart")).ToHaveCountAsync(1);
         await page.WaitForFunctionAsync("""
             () => {
@@ -97,7 +102,8 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
         {
             SpeedRunSummary[] items = [new(Guid.CreateVersion7(), now, now, now, true, SpeedTestState.Success, "central", "speedtest.example", 80, 20, 4, 1024, false),
                 new(Guid.CreateVersion7(), now.AddMinutes(1), now, now, true, SpeedTestState.NoServer, "central", "speedtest.example", null, null, null, null, false),
-                new(Guid.CreateVersion7(), now.AddMinutes(2), now, now, true, SpeedTestState.Success, "central", "speedtest.example", 50, 10, 4, 1024, false)];
+                new(Guid.CreateVersion7(), now.AddMinutes(2), now, now, true, SpeedTestState.Success, "central", "speedtest.example", 50, 10, 4, 1024, false),
+                new(Guid.CreateVersion7(), now.AddMinutes(3), now, now, true, SpeedTestState.Success, "central", "speedtest.example", 70, 30, 4, 1024, false)];
             var selected = items.Where(item => string.IsNullOrWhiteSpace(query.Search) || item.Server!.Contains(query.Search, StringComparison.OrdinalIgnoreCase)).ToArray();
             return Task.FromResult(new SpeedHistoryPage(selected.Skip((query.Page - 1) * 2).Take(2).ToArray(), selected.Length, query.Page, 2, selected, false, now));
         }
