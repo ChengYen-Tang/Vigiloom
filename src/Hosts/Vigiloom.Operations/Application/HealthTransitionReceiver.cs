@@ -15,7 +15,8 @@ public sealed class HealthTransitionReceiver
     {
         var transition = delivery.Transition;
         if (transition is null || transition.TargetId.Version != 7 || transition.ServiceId.Version != 7 ||
-            transition.InstanceId is { Version: not 7 } || transition.Generation <= delivery.PreviousTransitionGeneration ||
+            transition.InstanceId is { Version: not 7 } || (transition.InstanceRetired && transition.InstanceId is null) ||
+            transition.Generation <= delivery.PreviousTransitionGeneration ||
             delivery.PreviousTransitionGeneration < 0 || transition.ObservedAt == default || !Enum.IsDefined(transition.State) ||
             string.IsNullOrWhiteSpace(transition.ServiceName) || transition.Environment is null || delivery.Groups is null)
             throw new ArgumentException("Invalid health transition.");

@@ -65,6 +65,16 @@ public sealed class NotificationWorkTests(TestContext context)
             Assert.AreEqual(2, await result.Set<Notification>().CountAsync(token));
             Assert.IsTrue((await result.Set<Notification>().ToListAsync(token)).All(x => x.Detail.Contains("Backend")));
             Assert.AreEqual(7L, (await result.Set<HealthTransitionCursor>().SingleAsync(token)).Generation);
+
+            var instance = Guid.CreateVersion7();
+            var again = down with { Generation = 8, InstanceId = instance, ObservedAt = now.AddSeconds(15) };
+            var retired = again with { Generation = 9, ObservedAt = now.AddSeconds(20), State = ServiceHealthState.Unknown, InstanceRetired = true };
+            await handler.ExecuteAsync(new(HealthTransitionDelivery.Kind, JsonSerializer.Serialize(new HealthTransitionDelivery(again, 7, groups)), Guid.CreateVersion7().ToString("D")), token);
+            await handler.ExecuteAsync(new(HealthTransitionDelivery.Kind, JsonSerializer.Serialize(new HealthTransitionDelivery(retired, 8, groups)), Guid.CreateVersion7().ToString("D")), token);
+            await using var retiredResult = await factory.CreateDbContextAsync(token);
+            var closed = await retiredResult.Set<ServiceHealthAlert>().SingleAsync(x => x.State == -1, token);
+            Assert.IsNotNull(closed.RecoveredAt);
+            Assert.AreEqual(3, await retiredResult.Set<Notification>().CountAsync(token));
         }, context.CancellationToken);
 
     [TestMethod]

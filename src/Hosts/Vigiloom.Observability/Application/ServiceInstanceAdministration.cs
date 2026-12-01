@@ -6,6 +6,7 @@ using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Observability.Persistence;
 using Vigiloom.Observability.Application.Health;
+using Vigiloom.Observability.Domain.Health;
 
 namespace Vigiloom.Observability.Application;
 
@@ -92,9 +93,38 @@ public sealed class ServiceInstanceAdministration(IDbContextFactory<ServiceObser
         if (affected == 0) return InstanceChangeStatus.Conflict;
         await HealthInvalidation.InstanceAsync(db, serviceId.Value, instanceId, now, token, transitions);
         await db.SaveChangesAsync(token);
+        var service = db.Services.Local.Single(x => x.Id == serviceId.Value);
+        var source = db.Sources.Local.Single(x => x.Id == service.SourceId);
+        if (source.IsSelf) await MarkSelfInstanceAsync(db, service, instanceId, retired, now, token);
         await audit.AppendAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(),
             new OperationAudit(actor, instanceId, now, new ServiceInstanceChanged(retired ? ServiceInstanceAction.Retired : ServiceInstanceAction.Restored, serviceId.Value)), token);
         await tx.CommitAsync(token);
         return InstanceChangeStatus.Updated;
+    }
+
+    private async Task MarkSelfInstanceAsync(ServiceObservabilityDbContext db, Domain.MonitoredService service,
+        Guid instanceId, bool retired, DateTimeOffset at, CancellationToken token)
+    {
+        var targets = await db.HealthTargets.Where(x => x.ServiceId == service.Id && x.InstanceId == instanceId).ToArrayAsync(token);
+        foreach (var target in targets)
+        {
+            var boundary = at;
+            if (target.Enabled)
+            {
+                var interval = await db.HealthStateIntervals.SingleAsync(x => x.TargetId == target.Id && x.EndedAt == null, token);
+                boundary = at < interval.StartedAt ? interval.StartedAt : at;
+                interval.Close(boundary);
+                db.HealthStateIntervals.Add(new HealthStateInterval(target.Id, retired ? (byte)4 : (byte)0, 9, boundary));
+            }
+            if (!retired || transitions is null) continue;
+            var schedule = await db.HealthSchedules.SingleAsync(x => x.TargetId == target.Id, token);
+            schedule.AdvanceGeneration();
+            var transition = new HealthTransition(target.Id, service.Id, instanceId, schedule.Generation,
+                ServiceHealthState.Unknown, boundary, service.DisplayName, service.Environment, schedule.LastTransitionGeneration, InstanceRetired: true);
+            foreach (var sink in transitions)
+                await sink.RecordAsync(transition, db.Database.GetDbConnection(), db.Database.CurrentTransaction!.GetDbTransaction(), token);
+            schedule.LastTransitionGeneration = schedule.Generation;
+        }
+        await db.SaveChangesAsync(token);
     }
 }

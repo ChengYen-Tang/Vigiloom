@@ -41,7 +41,8 @@ public sealed class HealthStatusReader(IDbContextFactory<ServiceObservabilityDbC
                           join instance in db.Instances.AsNoTracking() on target.InstanceId equals (Guid?)instance.Id into instances
                           from instance in instances.DefaultIfEmpty()
                           from policy in db.HealthNetworkPolicies.AsNoTracking().Where(x => x.Name == "central").DefaultIfEmpty()
-                          where ids.Contains(target.ServiceId) && target.Enabled
+                          where ids.Contains(target.ServiceId) && target.Enabled &&
+                              (!source.IsSelf || target.InstanceId == null || instance == null || instance.RetiredAt == null)
                           select new HealthRow(target.ServiceId, target.IntervalSeconds, target.TimeoutSeconds, target.Version, target.Mode,
                               service.Version, service.RevokedAt, source.Version, source.RevokedAt,
                               target.InstanceId, instance == null ? null : instance.Version,

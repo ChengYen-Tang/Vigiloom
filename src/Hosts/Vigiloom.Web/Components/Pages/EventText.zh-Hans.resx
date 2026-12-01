@@ -108,4 +108,5 @@
   <data name="版本 {0}；事件 {1}/{2}" xml:space="preserve"><value>版本 {0}；事件 {1}/{2}</value></data>
   <data name="情報版本 {0}；狀態 {1}" xml:space="preserve"><value>情报版本 {0}；状态 {1}</value></data>
   <data name="版本 {0}；結果 {1}" xml:space="preserve"><value>版本 {0}；结果 {1}</value></data>
+  <data name="已移除" xml:space="preserve"><value>已移除</value></data>
 </root>

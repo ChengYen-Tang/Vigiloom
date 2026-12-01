@@ -141,4 +141,5 @@
   <data name="等待服務資料同步" xml:space="preserve"><value>Waiting for service data</value></data>
   <data name="服務已加入，資料可能仍在同步中，請稍後重新載入。" xml:space="preserve"><value>The service was added. Its data may still be synchronizing. Please reload shortly.</value></data>
   <data name="返回追蹤" xml:space="preserve"><value>Back to traces</value></data>
+  <data name="管理執行個體" xml:space="preserve"><value>Manage instances</value></data>
 </root>

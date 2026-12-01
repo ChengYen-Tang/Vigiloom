@@ -60,7 +60,7 @@ public partial class Notifications
         "ping" => "Ping", "service-health" => "服務健康", "sigma" => "行為規則", "ioc" => "IOC 比對", "vulnerability" => "漏洞評估", _ => source
     };
 
-    private static string EpisodeState(AlertEpisode episode) => episode.RecoveredAt is not null ? "已恢復" : episode.Source switch
+    private static string EpisodeState(AlertEpisode episode) => episode.Source == "service-health" && episode.State == -1 ? "已移除" : episode.RecoveredAt is not null ? "已恢復" : episode.Source switch
     {
         "ping" => "不可達",
         "service-health" when episode.State == (int)ServiceHealthState.Degraded => "降級",

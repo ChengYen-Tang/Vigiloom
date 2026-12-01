@@ -103,6 +103,7 @@ else
     </section>
     <section class="service-card" aria-labelledby="instances-heading">
         <h2 id="instances-heading">@L["服務執行個體"]</h2>
+        <AuthorizeView Roles="Administrator"><Authorized><p><a href="@($"/settings/service-instances?service={ServiceId:D}")">@L["管理執行個體"]</a></p></Authorized></AuthorizeView>
         @if (instancesError) { <p role="alert">@L["無法讀取執行個體，請重新載入。"]</p> }
         else if (instances is null || instances.Items.Count == 0) { <p>@L["目前沒有已識別的執行個體。"]</p> }
         else { <p class="scroll-hint">@L["表格可左右滑動查看完整內容。"]</p><div class="service-table" tabindex="0" role="region" aria-label="@L["服務執行個體表格，可左右滑動"]"><table><thead><tr><th>@L["來源識別"]</th><th>@L["狀態"]</th><th>@L["建立時間（UTC）"]</th></tr></thead><tbody>
