@@ -1139,4 +1139,10 @@
   <data name="尚未設定允許網段，平台不會執行 HTTP 健康檢查。" xml:space="preserve"><value>尚未设置允许网段，平台不会执行 HTTP 健康检查。</value></data>
   <data name="應用主動回報時，使用來源憑證在 Authorization 標頭傳送 Bearer 權杖，以 POST 將 JSON 傳至下方路徑；state 1、2、3 分別代表正常、降級、異常。每次檢查產生新的 UUID v7 作為 reportId，重送同一結果時保留原值，observedAt 使用 UTC。" xml:space="preserve"><value>应用主动上报时，使用来源凭证在 Authorization 标头发送 Bearer 令牌，以 POST 将 JSON 发送至下方路径；state 1、2、3 分别代表正常、降级、异常。每次检查生成新的 UUID v7 作为 reportId，重发同一结果时保留原值，observedAt 使用 UTC。</value></data>
   <data name="選擇 HTTP 時可留空稍後設定；填寫的網址須能從 Vigiloom 連線，且位址須在允許網段內。應用主動回報不需網址。" xml:space="preserve"><value>选择 HTTP 时可留空稍后设置；填写的网址须能从 Vigiloom 连接，且地址须在允许网段内。应用主动上报不需要网址。</value></data>
+  <data name="健康狀態供判斷參考；資料不足不代表實例已移除。" xml:space="preserve"><value>健康状态仅供参考；数据不足不代表实例已移除。</value></data>
+  <data name="健康狀態" xml:space="preserve"><value>健康状态</value></data>
+  <data name="正常" xml:space="preserve"><value>正常</value></data>
+  <data name="降級" xml:space="preserve"><value>降级</value></data>
+  <data name="異常" xml:space="preserve"><value>异常</value></data>
+  <data name="未知或資料不足" xml:space="preserve"><value>未知或数据不足</value></data>
 </root>

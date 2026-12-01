@@ -1139,4 +1139,10 @@
   <data name="尚未設定允許網段，平台不會執行 HTTP 健康檢查。" xml:space="preserve"><value>No networks are allowed; the platform will not run HTTP health checks.</value></data>
   <data name="應用主動回報時，使用來源憑證在 Authorization 標頭傳送 Bearer 權杖，以 POST 將 JSON 傳至下方路徑；state 1、2、3 分別代表正常、降級、異常。每次檢查產生新的 UUID v7 作為 reportId，重送同一結果時保留原值，observedAt 使用 UTC。" xml:space="preserve"><value>For application reports, POST JSON to the path below using the source credential as a Bearer token. State 1, 2 and 3 mean healthy, degraded and unhealthy. Generate a UUID v7 reportId for each check; retain it on retry. Use UTC for observedAt.</value></data>
   <data name="選擇 HTTP 時可留空稍後設定；填寫的網址須能從 Vigiloom 連線，且位址須在允許網段內。應用主動回報不需網址。" xml:space="preserve"><value>For HTTP, leave the URL empty to configure it later; a supplied URL must be reachable by Vigiloom and within an allowed network. Application reports need no URL.</value></data>
+  <data name="健康狀態供判斷參考；資料不足不代表實例已移除。" xml:space="preserve"><value>Use health status as a guide; missing data does not mean an instance was removed.</value></data>
+  <data name="健康狀態" xml:space="preserve"><value>Health</value></data>
+  <data name="正常" xml:space="preserve"><value>Healthy</value></data>
+  <data name="降級" xml:space="preserve"><value>Degraded</value></data>
+  <data name="異常" xml:space="preserve"><value>Unhealthy</value></data>
+  <data name="未知或資料不足" xml:space="preserve"><value>Unknown or insufficient data</value></data>
 </root>

@@ -63,8 +63,10 @@ public sealed class ServiceInstanceAdministration(IDbContextFactory<ServiceObser
         var rows = await db.Instances.AsNoTracking().Where(x => x.ServiceId == serviceId)
             .OrderBy(x => x.RowId).Skip((page - 1) * 50).Take(50)
             .Select(x => new { x.Id, x.ServiceId, x.ExternalInstanceId, x.CreatedAt, x.RetiredAt, x.Version }).ToArrayAsync(token);
+        var states = (await new HealthStatusReader(contexts).ReadManyAsync([serviceId], token)).GetValueOrDefault(serviceId)?.InstanceStates;
         return rows.Select(x => new ServiceInstanceSummary(x.Id, x.ServiceId, x.ExternalInstanceId,
-            x.CreatedAt, x.RetiredAt, Convert.ToBase64String(x.Version))).ToArray();
+            x.CreatedAt, x.RetiredAt, Convert.ToBase64String(x.Version),
+            states is not null && states.TryGetValue(x.Id, out var state) ? state : null)).ToArray();
     }
 
     public async Task<InstanceChangeStatus> SetRetiredAsync(Guid instanceId, string version, bool retired, Guid actor, CancellationToken token)

@@ -51,6 +51,9 @@ public sealed class ServiceInstanceFormTests(TestContext context)
             }
             using (var page = await admin.GetAsync(path, token))
             {
+                var document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
+                var row = document.QuerySelectorAll("tr").Single(x => x.TextContent.Contains("node-1", StringComparison.Ordinal));
+                Assert.Contains("異常", row.TextContent);
                 var fields = await HiddenFields(page, "instance-policy", token);
                 fields["PolicyForm.PerService"] = "20";
                 fields["PolicyForm.Total"] = "500";
@@ -139,7 +142,7 @@ public sealed class ServiceInstanceFormTests(TestContext context)
             if (request.Method == HttpMethod.Get)
             {
                 Assert.AreEqual($"/internal/v1/instance-admin/services/{service:D}", path);
-                return Json(new[] { new ServiceInstanceSummary(instance, service, "node-1", DateTimeOffset.UtcNow, Retired ? DateTimeOffset.UtcNow : null, "instance-version") });
+                return Json(new[] { new ServiceInstanceSummary(instance, service, "node-1", DateTimeOffset.UtcNow, Retired ? DateTimeOffset.UtcNow : null, "instance-version", ServiceHealthState.Unhealthy) });
             }
             var body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken: token);
             if (request.Method == HttpMethod.Put)

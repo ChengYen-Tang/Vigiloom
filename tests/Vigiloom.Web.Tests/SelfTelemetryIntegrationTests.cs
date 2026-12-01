@@ -488,6 +488,12 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 using (var sent = await client.PostAsJsonAsync("/internal/v1/self-health", second, token)) Assert.AreEqual(HttpStatusCode.NoContent, sent.StatusCode);
                 workerHealth = await client.GetFromJsonAsync<ServiceHealthStatus>($"/internal/v1/health/{workerServiceId:D}/status", token);
                 Assert.AreEqual(ServiceHealthState.Degraded, workerHealth!.State);
+                await using (var scope = observation.Services.CreateAsyncScope())
+                {
+                    var instances = await scope.ServiceProvider.GetRequiredService<ServiceInstanceAdministration>().ListAsync(workerServiceId, 1, token);
+                    Assert.AreEqual(ServiceHealthState.Healthy, instances.Single(x => x.ExternalInstanceId == identity.InstanceId).Health);
+                    Assert.AreEqual(ServiceHealthState.Unhealthy, instances.Single(x => x.ExternalInstanceId == "second-instance").Health);
+                }
                 Guid secondTarget;
                 var oldEvidence = DateTimeOffset.UtcNow.AddMinutes(-2);
                 await using (var db = await observationContexts.CreateDbContextAsync(token))

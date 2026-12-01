@@ -13,7 +13,7 @@
 <PageTitle>@L["服務執行個體"] - Vigiloom</PageTitle>
 <main class="device-page instance-management">
     <header class="device-heading"><div><h1>@L["服務執行個體"]</h1><p>@L["管理已識別的服務執行個體與平台容量。"]</p></div></header>
-    <p class="management-notice">@L["此處顯示執行個體設定，不代表服務健康狀態。"]</p>
+    <p class="management-notice">@L["健康狀態供判斷參考；資料不足不代表實例已移除。"]</p>
     @if (error is not null) { <p class="device-alert" role="alert">@error</p> }
     @if (message is not null) { <p role="status">@message</p> }
     @if (loadError) { <p class="device-alert" role="alert">@L["無法讀取資料，請重新整理後再試。"]</p> }
@@ -80,11 +80,11 @@
                 {
                     <p class="scroll-hint">@L["表格可左右滑動以查看完整資訊。"]</p>
                     <div class="table-scroll" tabindex="0" role="region" aria-label="@L["服務執行個體清單，可左右滑動"]">
-                    <table><thead><tr><th>@L["來源識別值"]</th><th>@L["狀態"]</th><th>@L["建立時間（UTC）"]</th><th>@L["操作"]</th></tr></thead><tbody>
+                    <table><thead><tr><th>@L["來源識別值"]</th><th>@L["狀態"]</th><th>@L["健康狀態"]</th><th>@L["建立時間（UTC）"]</th><th>@L["操作"]</th></tr></thead><tbody>
                     @foreach (var instance in instances)
                     {
                         <tr @key="instance.Id"><td>@instance.ExternalInstanceId<details><summary>@L["平台識別碼"]</summary><small>@instance.Id</small></details></td>
-                            <td>@(instance.RetiredAt is null ? L["未退役"].Value : L["已退役"].Value)</td><td class="timestamp">@instance.CreatedAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm")</td><td>
+                            <td>@(instance.RetiredAt is null ? L["未退役"].Value : L["已退役"].Value)</td><td>@HealthName(instance.Health)</td><td class="timestamp">@instance.CreatedAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm")</td><td>
                             <details><summary>@(instance.RetiredAt is null ? L["退役"].Value : L["恢復"].Value)</summary>
                                 <p>@(instance.RetiredAt is null ? L["退役後不會自動恢復，也不會停止整個服務的收集。"].Value : L["恢復原本的身分；來源仍須通過授權。"].Value)</p>
                                 <label><input type="checkbox" name="@($"confirm-{instance.Id:N}")" value="true" /> @L["我已確認影響"]</label>
@@ -119,6 +119,15 @@
     private string? error, message;
     private bool loadError;
     private int servicePage, instancePage;
+
+    private string HealthName(ServiceHealthState? state) => state switch
+    {
+        ServiceHealthState.Healthy => L["正常"].Value,
+        ServiceHealthState.Degraded => L["降級"].Value,
+        ServiceHealthState.Unhealthy => L["異常"].Value,
+        ServiceHealthState.Unknown => L["未知或資料不足"].Value,
+        _ => "—"
+    };
 
     protected override async Task OnInitializedAsync()
     {
