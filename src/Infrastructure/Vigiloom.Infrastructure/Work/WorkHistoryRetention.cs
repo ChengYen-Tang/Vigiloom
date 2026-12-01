@@ -1,9 +1,10 @@
 using System.Data;
 using Microsoft.Data.SqlClient;
+using Vigiloom.Infrastructure.Messaging;
 
 namespace Vigiloom.Infrastructure.Work;
 
-/// <summary>Removes expired terminal Temporal dispatch records owned by one service.</summary>
+/// <summary>Removes expired terminal service dispatch records owned by one service.</summary>
 public sealed class WorkHistoryRetention(string connectionString)
 {
     public async Task<string> DatabaseAsync(CancellationToken token)
@@ -22,10 +23,11 @@ public sealed class WorkHistoryRetention(string connectionString)
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT COUNT_BIG(*) FROM scheduling.Outbox
-            WHERE MessageType = @type AND ((State = 2 AND CompletedAt < @cutoff) OR
+            WHERE MessageType IN (@type, @eventType) AND ((State = 2 AND CompletedAt < @cutoff) OR
                 (State = 3 AND COALESCE(LastAttemptAt, CreatedAt) < @cutoff));
             """;
         command.Parameters.Add("@type", SqlDbType.NVarChar, 128).Value = TemporalOutboxHandler.Type;
+        command.Parameters.Add("@eventType", SqlDbType.NVarChar, 128).Value = EventOutboxHandler.Type;
         command.Parameters.Add("@cutoff", SqlDbType.DateTimeOffset).Value = cutoff;
         return (long)(await command.ExecuteScalarAsync(token))!;
     }
@@ -38,13 +40,14 @@ public sealed class WorkHistoryRetention(string connectionString)
         command.CommandText = """
             ;WITH expired AS (
                 SELECT TOP (@batch) * FROM scheduling.Outbox
-                WHERE MessageType = @type AND ((State = 2 AND CompletedAt < @cutoff) OR
+                WHERE MessageType IN (@type, @eventType) AND ((State = 2 AND CompletedAt < @cutoff) OR
                     (State = 3 AND COALESCE(LastAttemptAt, CreatedAt) < @cutoff))
                 ORDER BY COALESCE(CompletedAt, LastAttemptAt, CreatedAt), RowId
             )
             DELETE FROM expired;
             """;
         command.Parameters.Add("@type", SqlDbType.NVarChar, 128).Value = TemporalOutboxHandler.Type;
+        command.Parameters.Add("@eventType", SqlDbType.NVarChar, 128).Value = EventOutboxHandler.Type;
         command.Parameters.Add("@cutoff", SqlDbType.DateTimeOffset).Value = cutoff;
         command.Parameters.Add("@batch", SqlDbType.Int).Value = batchSize;
         return await command.ExecuteNonQueryAsync(token);
