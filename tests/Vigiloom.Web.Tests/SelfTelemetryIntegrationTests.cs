@@ -500,7 +500,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                     await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[HealthStateIntervals] SET [StartedAt] = {oldEvidence} WHERE [TargetId] = {secondTarget} AND [EndedAt] IS NULL", token);
                 }
                 var recording = new RecordingSelfHealthSink();
-                await new HealthStore(observationContexts, [recording]).ExpireDueAsync(token);
+                await new HealthStore(observationContexts, observation.Services.GetServices<IHealthTransitionSink>().Append(recording)).ExpireDueAsync(token);
                 Assert.IsTrue(recording.Transitions.Any(x => x.TargetId == secondTarget && x.State == ServiceHealthState.Unhealthy));
                 var history = await new HealthHistoryReader(observationContexts).ReadAsync(workerServiceId, oldEvidence.AddSeconds(1), DateTimeOffset.UtcNow.AddSeconds(-1), token);
                 var afterExpiry = oldEvidence.AddSeconds(66);
@@ -562,7 +562,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 Assert.AreEqual(HealthTargetStatus.Saved, target.Status);
                 var store = new HealthStore(observationContexts, observation.Services.GetServices<IHealthTransitionSink>(),
                     observation.Services.GetRequiredService<IHealthObservationSink>());
-                var lease = Assert.ContainsSingle(await store.ClaimAsync(1, token));
+                var lease = (await store.ClaimAsync(32, token)).Single(x => x.TargetId == target.Target!.Id);
                 var work = await store.LoadAsync(lease, token);
                 var network = await store.NetworkAsync(token);
                 Assert.IsNotNull(work);
@@ -574,9 +574,14 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 {
                     await connection.OpenAsync(token);
                     await using var command = connection.CreateCommand();
-                    command.CommandText = "SELECT MessageId FROM scheduling.Outbox";
+                    command.CommandText = "SELECT MessageId, Payload FROM scheduling.Outbox WHERE MessageType = @type";
+                    command.Parameters.AddWithValue("@type", TemporalOutboxHandler.Type);
                     await using var records = await command.ExecuteReaderAsync(token);
-                    while (await records.ReadAsync(token)) ids.Add(records.GetGuid(0));
+                    while (await records.ReadAsync(token))
+                    {
+                        var request = JsonSerializer.Deserialize<TemporalWorkRequest>(records.GetString(1));
+                        if (request?.TaskQueue == taskQueue + "-operations") ids.Add(records.GetGuid(0));
+                    }
                 }
                 foreach (var id in ids) dispatchedIds.Add(id);
                 temporal ??= await TemporalClient.ConnectAsync(new(temporalAddress));
