@@ -688,4 +688,5 @@
   <data name="新增 Ping 設備" xml:space="preserve"><value>Add Ping device</value></data>
   <data name="待加入服務" xml:space="preserve"><value>Pending services</value></data>
   <data name="設定設備的 Ping 目標；設備預設為私人。" xml:space="preserve"><value>Set the device's Ping targets. Devices are private by default.</value></data>
+  <data name="新增應用服務" xml:space="preserve"><value>Add application</value></data>
 </root>

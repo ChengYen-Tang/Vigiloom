@@ -162,10 +162,9 @@ builder.Services.AddHttpClient<Vigiloom.Web.Services.ReceptionManagement>((servi
 builder.Services.AddHttpClient<Vigiloom.Web.Services.CollectorManagement>((services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Observability:Url"] ?? "http://localhost").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddHttpClient<Vigiloom.Web.Services.RemoteCandidateAdministration>((services, client) =>
+builder.Services.AddHttpClient<Vigiloom.Web.Services.ApplicationRegistrationClient>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Resources:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<Vigiloom.Web.Services.ICandidateAdministration>(services => services.GetRequiredService<Vigiloom.Web.Services.RemoteCandidateAdministration>());
 builder.Services.AddHttpClient<Vigiloom.Web.Services.HealthAdmin>((services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Observability:Url"] ?? "http://localhost").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();

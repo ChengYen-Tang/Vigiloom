@@ -41,7 +41,7 @@
     <section class="device-panel" aria-labelledby="choose-service">
         <h2 id="choose-service">@L["選擇監控服務"]</h2>
         @if (loadError) { <p class="device-alert" role="alert">@L["無法讀取監控資料，請重新整理後再試。"]</p> }
-        else if (services.Count == 0) { <p>@L["此頁沒有已加入的服務。請先到"]<a href="/settings/service-discovery">@L["待加入服務"]</a>@L["確認來源並加入。"]</p> }
+        else if (services.Count == 0) { <p>@L["此頁沒有已加入的服務。請先到"]<a href="/settings/service-discovery">@L["新增應用服務"]</a>@L["建立服務。"]</p> }
         else
         {
             <form method="get" action="/settings/collector-reports">

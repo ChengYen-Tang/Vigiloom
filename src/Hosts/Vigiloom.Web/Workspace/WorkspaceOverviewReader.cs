@@ -9,7 +9,7 @@ namespace Vigiloom.Web.Workspace;
 
 /// <summary>Combines independent source states without transferring an unbounded inventory to the browser.</summary>
 internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingStatusReader ping, IAgentOverviewReader agents, IGroupManagement groups, IServiceMembership services,
-    Vigiloom.Web.Publishing.PublicObservationClient observation, Vigiloom.Web.ServiceDetails.ServiceQueries details, Vigiloom.Web.Services.ICandidateAdministration candidates, TimeProvider clock, ILogger<WorkspaceOverviewReader> logger)
+    Vigiloom.Web.Publishing.PublicObservationClient observation, Vigiloom.Web.ServiceDetails.ServiceQueries details, TimeProvider clock, ILogger<WorkspaceOverviewReader> logger)
 {
     private const int DisplayLimit = 10;
 
@@ -33,23 +33,7 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception ex) { logger.LogWarning(ex, "Unable to load workspace groups"); groupError = true; }
-        int? pending = null;
-        if (administrator)
-        {
-            try
-            {
-                pending = 0;
-                for (var page = 1; page <= 200; page++)
-                {
-                    var batch = await candidates.ListAsync(page, token);
-                    pending += batch.Count;
-                    if (batch.Count < 50) break;
-                }
-            }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-            catch (Exception ex) { logger.LogWarning(ex, "Unable to load pending services"); pending = null; }
-        }
-        return new(pingSection, agentSection, serviceSection, groupItems, groupError, clock.GetUtcNow()) { PendingServices = pending };
+        return new(pingSection, agentSection, serviceSection, groupItems, groupError, clock.GetUtcNow());
     }
 
     private async Task<(WorkspaceSection Ping, WorkspaceSection Agents)> ReadDevicesAsync(CancellationToken token)

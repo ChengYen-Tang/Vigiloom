@@ -82,7 +82,7 @@ builder.Services.AddScoped<GroupManagement>();
 builder.Services.AddScoped<GroupAuditOutbox>();
 builder.Services.AddScoped<ServiceGroupManagement>();
 builder.Services.AddScoped<ApplicationDiscovery>();
-builder.Services.AddScoped<ApplicationApproval>();
+builder.Services.AddScoped<ApplicationRegistration>();
 builder.Services.AddScoped<SelfServiceRegistration>();
 builder.Services.AddScoped<ApplicationLifecycle>();
 builder.Services.AddScoped<ApplicationCatalog>();
@@ -181,12 +181,14 @@ internalApi.MapPost("/application-services/{id:guid}/state", async (Guid id, App
     Results.Ok(await lifecycle.ChangeAsync(id, request, token)));
 internalApi.MapGet("/application-services", async (int? page, ApplicationCatalog catalog, CancellationToken token) =>
     page is < 1 or > 1000 ? Results.BadRequest() : Results.Ok(await catalog.ListAsync(page ?? 1, token)));
+internalApi.MapPost("/application-services", async (RegisterApplicationRequest request, ApplicationRegistration registration, CancellationToken token) =>
+{
+    try { return await registration.RegisterAsync(request, token) is { } result ? Results.Ok(result) : Results.Conflict(); }
+    catch (ArgumentException) { return Results.BadRequest(); }
+    catch (ApplicationDiscoveryBusyException) { return Results.StatusCode(StatusCodes.Status503ServiceUnavailable); }
+});
 internalApi.MapGet("/application-services/{id:guid}", async (Guid id, ApplicationCatalog catalog, CancellationToken token) =>
     await catalog.GetAsync(id, token) is { } service ? Results.Ok(service) : Results.NotFound());
-internalApi.MapGet("/application-candidates", async (int? page, ApplicationDiscovery discovery, CancellationToken token) =>
-    page is < 1 ? Results.BadRequest() : Results.Ok(await discovery.ListAsync(page ?? 1, token)));
-internalApi.MapPost("/application-candidates/{id:guid}/approve", async (Guid id, ApplicationApprovalRequest request, ApplicationApproval approval, CancellationToken token) =>
-    Results.Ok(await approval.ApproveAsync(id, request.ActorId, token)));
 app.MapDeviceManagement();
 app.MapGroupManagement();
 app.MapAgentEnrollment();

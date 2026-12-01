@@ -309,10 +309,10 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
             using (var invalidNamespace = await gatewayClient.PostAsJsonAsync("/api/v1/service-discovery/observations", discovered with { ServiceNamespace = new string('x', 129) }, token))
                 Assert.AreEqual(HttpStatusCode.BadRequest, invalidNamespace.StatusCode);
             await using (var db = await resourceContexts.CreateDbContextAsync(token))
-                Assert.IsTrue(await db.ApplicationCandidates.AnyAsync(x => x.SourceId == externalSource.SourceId && x.ServiceKey == "gateway-discovery" && x.ServiceNamespace == "payments", token));
+                Assert.IsFalse(await db.ApplicationCandidates.AnyAsync(x => x.SourceId == externalSource.SourceId && x.ServiceKey == "gateway-discovery", token));
             gatewayClient.DefaultRequestHeaders.Authorization = null;
             await using (var db = await resourceContexts.CreateDbContextAsync(token))
-                Assert.IsTrue(await db.ApplicationCandidates.AnyAsync(x => x.SourceId == externalSource.SourceId && x.ServiceKey == "gateway-discovery", token));
+                Assert.IsFalse(await db.ApplicationCandidates.AnyAsync(x => x.SourceId == externalSource.SourceId && x.ServiceKey == "gateway-discovery", token));
             using (var spoofed = await PostExternalMetricsAsync(gatewayClient, externalSource.Secret, token, "Vigiloom.Web"))
             {
                 Assert.AreEqual(HttpStatusCode.OK, spoofed.StatusCode);
@@ -328,21 +328,16 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 Assert.AreEqual(HttpStatusCode.OK, namespaced.StatusCode);
                 Assert.AreEqual(1L, ExportMetricsServiceResponse.Parser.ParseFrom(await namespaced.Content.ReadAsByteArrayAsync(token)).PartialSuccess.RejectedDataPoints);
             }
-            Guid candidateId;
             await using (var db = await resourceContexts.CreateDbContextAsync(token))
-            {
-                Assert.IsTrue(await db.ApplicationCandidates.AnyAsync(x => x.SourceId == externalSource.SourceId && x.ServiceKey == "Vigiloom.Web", token));
-                Assert.IsTrue(await db.ApplicationCandidates.AnyAsync(x => x.SourceId == externalSource.SourceId && x.ServiceKey == "External.App" && x.ServiceNamespace == "payments", token));
-                var candidate = await db.ApplicationCandidates.SingleAsync(x => x.SourceId == externalSource.SourceId && x.ServiceKey == "External.App" && x.ServiceNamespace == "", token);
-                candidateId = candidate.Id;
-            }
+                Assert.IsFalse(await db.ApplicationCandidates.AnyAsync(x => x.SourceId == externalSource.SourceId, token));
             Assert.AreEqual(1, await verify.MetricPoints.CountAsync(token));
-            using var approveResponse = await resourcesClient.PostAsJsonAsync($"/internal/v1/application-candidates/{candidateId:D}/approve",
-                new ApplicationApprovalRequest(Guid.CreateVersion7()), token);
-            approveResponse.EnsureSuccessStatusCode();
-            var approval = await approveResponse.Content.ReadFromJsonAsync<ApplicationApprovalResult>(cancellationToken: token);
-            Assert.AreEqual(ApplicationApprovalStatus.Approved, approval!.Status);
-            await ProjectAsync(approval.ServiceId!.Value);
+            using var registerResponse = await resourcesClient.PostAsJsonAsync("/internal/v1/application-services",
+                new RegisterApplicationRequest(externalSource.SourceId, "External.App", "Production", "External.App", "", Guid.CreateVersion7()), token);
+            registerResponse.EnsureSuccessStatusCode();
+            var registration = await registerResponse.Content.ReadFromJsonAsync<RegisterApplicationResult>(cancellationToken: token);
+            Assert.IsNotNull(registration);
+            Assert.IsTrue(registration.Created);
+            await ProjectAsync(registration.ServiceId);
             using (var accepted = await PostExternalMetricsAsync(gatewayClient, externalSource.Secret, token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, accepted.StatusCode);
@@ -351,19 +346,19 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
             Assert.AreEqual(2, await verify.MetricPoints.CountAsync(token));
             var start = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 300 * 300).AddMinutes(-10);
             await using (var db = await observationContexts.CreateDbContextAsync(token))
-                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[Services] SET [ApprovedAt] = {start.AddMinutes(-1)} WHERE [Id] = {approval.ServiceId!.Value}", token);
+                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[Services] SET [ApprovedAt] = {start.AddMinutes(-1)} WHERE [Id] = {registration.ServiceId}", token);
             var timestamp = (ulong)start.AddSeconds(10).ToUnixTimeMilliseconds() * 1_000_000;
             var gauge = new Metric { Name = "load", Gauge = new Gauge { DataPoints = { new NumberDataPoint { TimeUnixNano = timestamp, AsDouble = 3.5 } } } };
             var payload = new ExportMetricsServiceRequest { ResourceMetrics = { new ResourceMetrics { Resource = ExternalResource(), SchemaUrl = "resource-v1",
                 ScopeMetrics = { new ScopeMetrics { Scope = new InstrumentationScope { Name = "meter" }, SchemaUrl = "scope-v1", Metrics = { gauge } } } } } };
             using (var ingested = await PostExternalPayloadAsync(gatewayClient, "metrics", externalSource.Secret, payload.ToByteArray(), token))
                 Assert.AreEqual(HttpStatusCode.OK, ingested.StatusCode);
-            Assert.AreEqual(MetricRollupStatus.Complete, await new MetricRollupMaterializer(observationContexts).MaterializeAsync(approval.ServiceId.Value, start, token));
+            Assert.AreEqual(MetricRollupStatus.Complete, await new MetricRollupMaterializer(observationContexts).MaterializeAsync(registration.ServiceId, start, token));
             using (var reader = observation.CreateClient())
             {
                 reader.DefaultRequestHeaders.Add("X-Forwarded-Proto", "https");
                 reader.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "vlg_valid");
-                var prefix = $"/api/v1/service-telemetry/{approval.ServiceId.Value:D}/metrics/windows";
+                var prefix = $"/api/v1/service-telemetry/{registration.ServiceId:D}/metrics/windows";
                 var from = Uri.EscapeDataString(start.ToString("O"));
                 var until = Uri.EscapeDataString(start.AddMinutes(5).ToString("O"));
                 var windows = await reader.GetFromJsonAsync<MetricRollupWindowPage>($"{prefix}?from={from}&to={until}", token);
@@ -414,16 +409,16 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
             await using (var logs = await logContexts.CreateDbContextAsync(token)) Assert.AreEqual(2, await logs.LogRecords.CountAsync(token));
             foreach (var action in new[] { "archive", "restore", "resume" })
             {
-                var current = await resourcesClient.GetFromJsonAsync<ManagedServiceSummary>($"/internal/v1/application-services/{approval.ServiceId:D}", token);
+                var current = await resourcesClient.GetFromJsonAsync<ManagedServiceSummary>($"/internal/v1/application-services/{registration.ServiceId:D}", token);
                 Assert.IsNotNull(current);
-                using var changed = await resourcesClient.PostAsJsonAsync($"/internal/v1/application-services/{approval.ServiceId:D}/state",
+                using var changed = await resourcesClient.PostAsJsonAsync($"/internal/v1/application-services/{registration.ServiceId:D}/state",
                     new ApplicationStateChange(current.Version, action, Guid.CreateVersion7()), token);
                 changed.EnsureSuccessStatusCode();
                 Assert.AreEqual(ApplicationStateChangeStatus.Updated, await changed.Content.ReadFromJsonAsync<ApplicationStateChangeStatus>(cancellationToken: token));
-                await ProjectAsync(approval.ServiceId.Value, nameof(ApplicationStateChanged));
+                await ProjectAsync(registration.ServiceId, nameof(ApplicationStateChanged));
                 await using (var db = await observationContexts.CreateDbContextAsync(token))
                 {
-                    var row = await db.Services.AsNoTracking().SingleAsync(x => x.Id == approval.ServiceId.Value, token);
+                    var row = await db.Services.AsNoTracking().SingleAsync(x => x.Id == registration.ServiceId, token);
                     Assert.AreEqual(action == "archive", row.ArchivedAt is not null);
                     Assert.AreEqual(action != "resume", row.RevokedAt is not null);
                 }
@@ -521,9 +516,9 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 Assert.IsTrue(await saved.Set<ServiceHealthAlert>().AnyAsync(row => row.ServiceId == serviceId && row.RecoveredAt == null, token));
                 Assert.IsTrue(await saved.Set<TimelineRecord>().AnyAsync(row => row.ResourceId == serviceId && row.Source == "service-health", token));
                 Assert.IsTrue(await saved.Set<TimelineRecord>().AnyAsync(row => row.ResourceId == serviceId && row.Source == "service-trace", token));
-                Assert.IsTrue(await saved.Set<TimelineRecord>().AnyAsync(row => row.ResourceId == approval.ServiceId && row.Source == "service-trace", token));
+                Assert.IsTrue(await saved.Set<TimelineRecord>().AnyAsync(row => row.ResourceId == registration.ServiceId && row.Source == "service-trace", token));
                 Assert.AreEqual(33, await saved.Set<TimelineRecord>().CountAsync(row => row.ResourceId == serviceId && row.Source == "service-trace", token));
-                Assert.AreEqual(33, await saved.Set<TimelineRecord>().CountAsync(row => row.ResourceId == approval.ServiceId && row.Source == "service-trace", token));
+                Assert.AreEqual(33, await saved.Set<TimelineRecord>().CountAsync(row => row.ResourceId == registration.ServiceId && row.Source == "service-trace", token));
             }
             async Task ProjectAsync(Guid id, string kind = nameof(ApplicationApproved))
             {

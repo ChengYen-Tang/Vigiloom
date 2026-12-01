@@ -120,4 +120,5 @@
   <data name="伺服器已暫停此工作階段。" xml:space="preserve"><value>The server paused this session.</value></data>
   <data name="無法恢復工作階段。" xml:space="preserve"><value>Unable to resume the session.</value></data>
   <data name="恢復" xml:space="preserve"><value>Resume</value></data>
+  <data name="新增應用服務" xml:space="preserve"><value>Add application</value></data>
 </root>

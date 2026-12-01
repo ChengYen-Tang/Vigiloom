@@ -104,8 +104,6 @@ public sealed class RemoteDeviceManagementTests
                         .ConfigurePrimaryHttpMessageHandler(() => resources.Server.CreateHandler()));
                     builder.ConfigureTestServices(services => services.AddHttpClient(nameof(RemoteServiceMembership))
                         .ConfigurePrimaryHttpMessageHandler(() => resources.Server.CreateHandler()));
-                    builder.ConfigureTestServices(services => services.AddHttpClient(nameof(RemoteCandidateAdministration))
-                        .ConfigurePrimaryHttpMessageHandler(() => resources.Server.CreateHandler()));
                     builder.ConfigureTestServices(services => services.AddHttpClient(nameof(RemotePublicReader))
                         .ConfigurePrimaryHttpMessageHandler(() => resources.Server.CreateHandler()));
                     builder.ConfigureTestServices(services => services.AddHttpClient(nameof(RemotePublicationManagement))

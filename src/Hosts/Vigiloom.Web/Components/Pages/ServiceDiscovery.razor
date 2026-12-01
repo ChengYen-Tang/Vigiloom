@@ -4,17 +4,16 @@
 @using System.Security.Claims
 @using Vigiloom.Contracts.Services
 @using Vigiloom.Web.Services
-@inject ICandidateAdministration Discovery
-@inject ICandidateAdministration Approval
+@inject Vigiloom.Web.Services.ApplicationRegistrationClient Registration
 @inject Vigiloom.Web.Services.HealthAdmin Health
 @inject NavigationManager Navigation
 @inject Vigiloom.Web.Services.SourceManagement Sources
 @inject ILogger<ServiceDiscovery> Logger
 @inject Microsoft.Extensions.Localization.IStringLocalizer<ServiceAdminText> L
 
-<PageTitle>@L["待加入服務"] - Vigiloom</PageTitle>
+<PageTitle>@L["新增應用服務"] - Vigiloom</PageTitle>
 <main class="device-page service-discovery">
-    <header class="device-heading"><div><h1>@L["待加入服務"]</h1><p>@L["查看最近三分鐘仍有回報的服務；應用服務不需要綁定設備。"]</p></div></header>
+    <header class="device-heading"><div><h1>@L["新增應用服務"]</h1><p>@L["建立應用服務並設定健康檢查與遙測來源；應用服務不需要綁定設備。"]</p></div></header>
     <p class="management-notice">@L["加入後預設為私人；加入不代表已開始收集或服務正常。"]</p>
     @if (error is not null) { <p class="device-alert" role="alert">@error</p> }
     @if (message is not null) { <p role="status">@message</p> }
@@ -27,47 +26,27 @@
     {
         <section class="device-panel"><h2>@L["立即保存來源憑證"]</h2><p>@L["憑證只顯示這一次。請安全保存，不要貼到網址或公開紀錄；遺失時可再次更換憑證。"]</p>
             <textarea readonly rows="3" aria-label="@L["來源憑證"]">@secret</textarea>
-            <p>@L["請將憑證安全交給負責設定應用來源的人員。來源開始回報後，最近三分鐘內有回報的服務會出現在下方清單，供管理員確認加入。"]</p>
-            <details><summary>@L["目前可用的來源回報資訊"]</summary>
-                <p>@L["使用 HTTPS 將來源憑證放在 Authorization: Bearer 標頭，向此平台的 "]<code>POST /api/v1/service-discovery/observations</code>@L[" 傳送 JSON 欄位 "]<code>serviceKey</code>@L["、"]<code>environment</code>@L[" 及 "]<code>displayName</code>@L["。只傳送服務識別資料，不要傳送 Log、Metric 或 Trace。"]</p>
-                <p>@L["這個入口只建立待加入候選，並非 OpenTelemetry 接收端。"]</p>
-                <p>@L["來源憑證可向該來源下所有仍獲授權收集的已加入服務寫入資料。互不信任的應用請使用不同來源；不要將中央來源憑證交給共用 Collector 的應用端。"]</p>
-            </details>
+            <p>@L["請將憑證安全交給負責設定應用來源的人員。建立應用服務時選擇此來源。"]</p>
+
         </section>
     }
-    <section class="device-panel"><h2>@L["服務候選清單"]</h2>
-        <p>@L["請先確認服務名稱、環境與來源，再加入。停止回報超過三分鐘便不再顯示；核准前不保存完整遙測。"]</p>
-        <EditForm Model="ConfirmApproval" FormName="service-approve" method="post" OnValidSubmit="ApproveAsync">
-        @if (loadError) { <p role="alert">@L["無法讀取清單，請重新整理後再試。"]</p> }
-        else if (candidates.Count == 0) { <p>@L["此頁沒有待加入的服務。"]</p> }
-        else
-        {
-            <p class="scroll-hint">@L["表格可左右滑動以查看完整資訊。"]</p>
-            <div class="table-scroll" tabindex="0" role="region" aria-label="@L["服務候選清單，可左右滑動"]">
-            <table><thead><tr><th>@L["服務名稱"]</th><th>@L["環境"]</th><th>@L["來源"]</th><th>@L["最後回報（UTC）"]</th><th>@L["操作"]</th></tr></thead><tbody>
-            @foreach (var candidate in candidates)
-            {
-                <tr @key="candidate.Id"><td><strong>@candidate.DisplayName</strong><br /><small>@L["服務識別："]@candidate.ServiceKey</small>@if (!string.IsNullOrEmpty(candidate.ServiceNamespace)) { <br /><small>@L["命名空間："]@candidate.ServiceNamespace</small> }</td><td class="environment">@candidate.Environment</td>
-                <td>@candidate.SourceName<details><summary>@L["來源識別碼"]</summary><small>@candidate.SourceId</small></details></td><td class="timestamp">@candidate.LastSeen.ToUniversalTime().ToString("yyyy-MM-dd HH:mm")</td><td>
-                    <details><summary>@L["加入服務"]</summary>
-                        <label for="@($"health-{candidate.Id:N}")">@L["HTTP 健康檢查網址（選填）"]</label>
-                        <input id="@($"health-{candidate.Id:N}")" name="@($"health-{candidate.Id:N}")" type="url" maxlength="2048" placeholder="https://example.com/health" />
-                        <small>@L["留空可先加入並收集遙測；網址必須能從 Vigiloom 連線，且位址須在允許的網段內。"]</small>
-                        <label><input type="checkbox" name="@($"approve-{candidate.Id:N}")" value="true" /> @L["我已確認來源及環境，並了解服務預設為私人"]</label>
-                        <button type="submit" name="ConfirmApproval.Id" value="@candidate.Id">@L["加入服務"]</button>
-                    </details>
-                </td></tr>
-            }
-            </tbody></table></div>
-        }
+    <section class="device-panel"><h2>@L["新增應用服務"]</h2>
+        <EditForm Model="Register" FormName="service-register" method="post" OnValidSubmit="RegisterAsync">
+            <label for="service-name">@L["顯示名稱"]</label><InputText id="service-name" @bind-Value="Register.DisplayName" maxlength="128" required />
+            <label for="service-key">@L["服務識別"]</label><InputText id="service-key" @bind-Value="Register.ServiceKey" maxlength="128" required />
+            <label for="service-namespace">@L["命名空間（選填）"]</label><InputText id="service-namespace" @bind-Value="Register.ServiceNamespace" maxlength="128" />
+            <label for="service-environment">@L["環境"]</label><InputText id="service-environment" @bind-Value="Register.Environment" maxlength="64" required />
+            <label for="service-source">@L["遙測來源"]</label><select id="service-source" name="Register.SourceId" required>
+                <option value="">@L["請選擇來源"]</option>
+                @foreach (var source in sources.Where(x => x.RevokedAt is null)) { <option value="@source.Id">@source.Name</option> }
+            </select>
+            <label for="service-health">@L["HTTP 健康檢查網址（選填）"]</label><InputText id="service-health" @bind-Value="Register.HealthEndpoint" maxlength="2048" />
+            <small>@L["留空可先加入並收集遙測；網址必須能從 Vigiloom 連線，且位址須在允許的網段內。"]</small>
+            <button type="submit">@L["新增應用服務"]</button>
         </EditForm>
-        <nav aria-label="@L["候選清單分頁"]"><span>@L["第 {0} 頁", candidatePage]</span>
-            @if (candidatePage > 1) { <a href="@PageUrl(candidatePage - 1, sourcePage)">@L["上一頁"]</a> }
-            @if (candidates.Count == 50 && candidatePage < 200) { <a href="@PageUrl(candidatePage + 1, sourcePage)">@L["下一頁"]</a> }
-        </nav>
     </section>
     <section class="device-panel"><h2>@L["來源憑證管理"]</h2>
-        <p>@L["來源憑證可讓應用來源回報待加入服務的基本資訊。撤銷後，該來源會立即失去回報授權。"]</p>
+        <p>@L["來源憑證用於接收應用遙測；撤銷後，該來源會立即失去回報授權。"]</p>
         <EditForm Model="CreateSource" FormName="source-create" method="post" OnValidSubmit="CreateAsync">
             <label for="source-name">@L["來源名稱"]</label><InputText id="source-name" @bind-Value="CreateSource.Name" maxlength="128" required />
             <button type="submit">@L["建立來源"]</button>
@@ -114,44 +93,42 @@
             }
         </EditForm>
         <nav aria-label="@L["來源清單分頁"]"><span>@L["第 {0} 頁", sourcePage]</span>
-            @if (sourcePage > 1) { <a href="@PageUrl(candidatePage, sourcePage - 1)">@L["上一頁"]</a> }
-            @if (sources.Count == 50 && sourcePage < 200) { <a href="@PageUrl(candidatePage, sourcePage + 1)">@L["下一頁"]</a> }
+            @if (sourcePage > 1) { <a href="@PageUrl(sourcePage - 1)">@L["上一頁"]</a> }
+            @if (sources.Count == 50 && sourcePage < 200) { <a href="@PageUrl(sourcePage + 1)">@L["下一頁"]</a> }
         </nav>
     </section>
 </main>
 
 @code {
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
-    [SupplyParameterFromQuery(Name = "candidates")] public int? CandidatePage { get; set; }
     [SupplyParameterFromQuery(Name = "sources")] public int? SourcePage { get; set; }
     [SupplyParameterFromForm(FormName = "source-create")] private SourceForm CreateSource { get; set; } = default!;
     [SupplyParameterFromForm(FormName = "source-rotate")] private ConfirmForm RotateSource { get; set; } = default!;
     [SupplyParameterFromForm] private ConfirmForm ConfirmRevocation { get; set; } = default!;
-    [SupplyParameterFromForm] private ConfirmForm ConfirmApproval { get; set; } = default!;
-    private IReadOnlyList<CandidateSummary> candidates = [];
+    [SupplyParameterFromForm(FormName = "service-register")] private RegisterForm Register { get; set; } = default!;
     private IReadOnlyList<ServiceSourceSummary> sources = [];
     private string? error, message, secret;
     private string? pendingHealthEndpoint;
     private Guid? healthSettingsService;
     private bool loadError;
-    private int candidatePage, sourcePage;
+    private int sourcePage;
 
     protected override async Task OnInitializedAsync()
     {
-        CreateSource ??= new(); RotateSource ??= new(); ConfirmRevocation ??= new(); ConfirmApproval ??= new();
-        candidatePage = Math.Clamp(CandidatePage ?? 1, 1, 200); sourcePage = Math.Clamp(SourcePage ?? 1, 1, 200);
+        CreateSource ??= new(); RotateSource ??= new(); ConfirmRevocation ??= new(); Register ??= new();
+        sourcePage = Math.Clamp(SourcePage ?? 1, 1, 200);
         HttpContext.Response.Headers.CacheControl = "no-store";
         await LoadAsync();
     }
 
     private async Task LoadAsync()
     {
-        try { candidates = await Discovery.ListAsync(candidatePage, HttpContext.RequestAborted); sources = await Sources.ListAsync(sourcePage, HttpContext.RequestAborted); }
+        try { sources = await Sources.ListAsync(sourcePage, HttpContext.RequestAborted); }
         catch (Exception ex) { Logger.LogWarning("Cannot load service discovery: {ExceptionType}", ex.GetType().Name); loadError = true; }
     }
 
     private Guid? Actor() => Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) ? actor : null;
-    private static string PageUrl(int candidates, int sources) => $"/settings/service-discovery?candidates={candidates}&sources={sources}";
+    private static string PageUrl(int sources) => $"/settings/service-discovery?sources={sources}";
 
     private async Task CreateAsync()
     {
@@ -160,26 +137,24 @@
         catch (Exception ex) { Logger.LogWarning("Cannot issue source: {ExceptionType}", ex.GetType().Name); error = L["無法確認建立結果，請重新整理並檢查來源。"].Value; }
     }
 
-    private async Task ApproveAsync()
+    private async Task RegisterAsync()
     {
-        var form = await HttpContext.Request.ReadFormAsync(HttpContext.RequestAborted);
-        if (!Guid.TryParse(form["ConfirmApproval.Id"], out var id) || form[$"approve-{id:N}"] != "true" || Actor() is not { } actor) { error = L["請確認服務來源及環境。"].Value; return; }
-        var endpoint = form[$"health-{id:N}"].ToString().Trim();
+        if (Actor() is not { } actor || Register.SourceId.Version != 7) { error = L["請選擇來源"].Value; return; }
+        var endpoint = Register.HealthEndpoint?.Trim() ?? "";
         if (endpoint.Length > 0 && (endpoint.Length > 2048 || !Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) ||
             uri.Scheme is not ("http" or "https") || string.IsNullOrEmpty(uri.Host) ||
             !string.IsNullOrEmpty(uri.UserInfo) || !string.IsNullOrEmpty(uri.Fragment) || uri.AbsoluteUri.Length > 2048))
         { error = L["請輸入有效的 HTTP 或 HTTPS 健康檢查網址，不可包含帳號密碼或片段。"].Value; return; }
         try
         {
-            var result = await Approval.ApproveAsync(id, actor, HttpContext.RequestAborted);
-            message = result.Status is ApprovalStatus.Approved or ApprovalStatus.AlreadyApproved && result.ServiceId is not null
-                ? L["服務已加入，預設為私人。服務識別碼：{0}", result.ServiceId!.Value.ToString("D")].Value : null;
-            if (message is null) error = L["服務已過期或無法加入，請重新整理後確認。"].Value;
-            else if (endpoint.Length > 0 && result.ServiceId is { } serviceId)
+            var result = await Registration.RegisterAsync(new(Register.SourceId, Register.ServiceKey, Register.Environment, Register.DisplayName, Register.ServiceNamespace ?? "", actor), HttpContext.RequestAborted);
+            message = L["服務已加入，預設為私人。服務識別碼：{0}", result.ServiceId.ToString("D")].Value;
+            if (endpoint.Length > 0)
             {
+                var serviceId = result.ServiceId;
                 healthSettingsService = serviceId;
                 pendingHealthEndpoint = endpoint;
-                if (result.Status == ApprovalStatus.AlreadyApproved)
+                if (!result.Created)
                 {
                     error = L["服務已加入，但無法確認健康檢查設定結果；請先到健康檢查設定頁確認，再視需要新增。"].Value;
                     await LoadAsync();
@@ -203,18 +178,18 @@
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    Logger.LogWarning("Could not configure health target after approval: {ExceptionType}", ex.GetType().Name);
+                    Logger.LogWarning("Could not configure health target after registration: {ExceptionType}", ex.GetType().Name);
                     error = L["服務已加入，但無法確認健康檢查設定結果；請先到健康檢查設定頁確認，再視需要新增。"].Value;
                 }
             }
-            if (error is null && result.ServiceId is { } approvedId)
+            if (error is null)
             {
-                Navigation.NavigateTo($"/services/{approvedId:D}?joining=true");
+                Navigation.NavigateTo($"/services/{result.ServiceId:D}?joining=true");
                 return;
             }
             await LoadAsync();
         }
-        catch (Exception ex) when (ex is not Microsoft.AspNetCore.Components.NavigationException) { Logger.LogWarning("Cannot approve service: {ExceptionType}", ex.GetType().Name); error = L["無法確認加入結果，請重新整理後檢查。"].Value; }
+        catch (Exception ex) when (ex is not Microsoft.AspNetCore.Components.NavigationException) { Logger.LogWarning("Cannot register service: {ExceptionType}", ex.GetType().Name); error = L["無法確認加入結果，請重新整理後檢查。"].Value; }
     }
 
     private async Task RevokeAsync()
@@ -241,6 +216,15 @@
             await LoadAsync();
         }
         catch (Exception ex) { Logger.LogWarning("Cannot rotate source credential: {ExceptionType}", ex.GetType().Name); error = L["無法確認更換結果，請重新整理並檢查；如有需要可再次更換憑證。"].Value; }
+    }
+    private sealed class RegisterForm
+    {
+        public Guid SourceId { get; set; }
+        public string ServiceKey { get; set; } = "";
+        public string Environment { get; set; } = "";
+        public string DisplayName { get; set; } = "";
+        public string ServiceNamespace { get; set; } = "";
+        public string HealthEndpoint { get; set; } = "";
     }
     private sealed class SourceForm { public string Name { get; set; } = ""; }
     private sealed class ConfirmForm { public bool Confirm { get; set; } }

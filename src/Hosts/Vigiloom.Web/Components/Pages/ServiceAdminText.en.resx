@@ -1122,4 +1122,12 @@
   <data name="服務已加入，但無法確認健康檢查設定結果；請先到健康檢查設定頁確認，再視需要新增。" xml:space="preserve"><value>The service was added, but the health check result could not be confirmed. Check the health settings before adding it again.</value></data>
   <data name="開啟此服務的健康檢查設定" xml:space="preserve"><value>Open health check settings for this service</value></data>
   <data name="原先輸入的健康檢查網址" xml:space="preserve"><value>Health check URL entered</value></data>
+  <data name="新增應用服務" xml:space="preserve"><value>Add application</value></data>
+  <data name="建立應用服務並設定健康檢查與遙測來源；應用服務不需要綁定設備。" xml:space="preserve"><value>Create an application and configure its health check and telemetry source; no device binding is required.</value></data>
+  <data name="請將憑證安全交給負責設定應用來源的人員。建立應用服務時選擇此來源。" xml:space="preserve"><value>Securely provide the credential to the person configuring telemetry. Select this source when creating an application.</value></data>
+  <data name="命名空間（選填）" xml:space="preserve"><value>Namespace (optional)</value></data>
+  <data name="遙測來源" xml:space="preserve"><value>Telemetry source</value></data>
+  <data name="來源憑證用於接收應用遙測；撤銷後，該來源會立即失去回報授權。" xml:space="preserve"><value>Source credentials authorize telemetry reception. Revocation takes effect immediately.</value></data>
+  <data name="建立服務。" xml:space="preserve"><value>create a service.</value></data>
+  <data name="建立應用服務，並選擇對應的來源。" xml:space="preserve"><value>create an application and select its source.</value></data>
 </root>

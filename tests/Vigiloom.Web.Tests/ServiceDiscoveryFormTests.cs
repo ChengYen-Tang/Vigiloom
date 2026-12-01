@@ -19,12 +19,12 @@ namespace Vigiloom.Web.Tests;
 public sealed class ServiceDiscoveryFormTests(TestContext context)
 {
     [TestMethod]
-    public Task AdministratorCanCreateSourceAndApproveCandidate() =>
+    public Task AdministratorCanCreateSourceAndRegisterService() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            var source = Guid.CreateVersion7(); var candidate = Guid.CreateVersion7(); var service = Guid.CreateVersion7();
-            var resource = new CandidateHandler(source, candidate, service);
+            var source = Guid.CreateVersion7(); var service = Guid.CreateVersion7();
+            var resource = new CandidateHandler(source, service);
             var sources = new SourcesHandler(source);
             var health = new HealthHandler(service);
             using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
@@ -35,7 +35,7 @@ public sealed class ServiceDiscoveryFormTests(TestContext context)
                 builder.UseSetting("Hangfire:Enabled", "false");
                 builder.ConfigureTestServices(services =>
                 {
-                    services.AddHttpClient<RemoteCandidateAdministration>().ConfigurePrimaryHttpMessageHandler(() => resource);
+                    services.AddHttpClient<ApplicationRegistrationClient>().ConfigurePrimaryHttpMessageHandler(() => resource);
                     services.AddHttpClient<SourceManagement>().ConfigurePrimaryHttpMessageHandler(() => sources);
                     services.AddHttpClient<HealthAdmin>().ConfigurePrimaryHttpMessageHandler(() => health);
                 });
@@ -46,10 +46,9 @@ public sealed class ServiceDiscoveryFormTests(TestContext context)
             await PingTestSite.LoginAsync(admin, "admin", token);
             await PingTestSite.LoginAsync(reader, "reader", token);
             const string path = "/settings/service-discovery";
-            var approveApi = $"/api/v1/service-discovery/candidates/{candidate:D}/approve";
-            using (var denied = await anonymous.PostAsync(approveApi, null, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
-            using (var denied = await reader.PostAsync(approveApi, null, token)) Assert.AreEqual(HttpStatusCode.Forbidden, denied.StatusCode);
-            using (var denied = await admin.PostAsync(approveApi, null, token)) Assert.AreEqual(HttpStatusCode.BadRequest, denied.StatusCode);
+            const string registerApi = "/api/v1/service-discovery/services/";
+            using (var denied = await anonymous.PostAsync(registerApi, null, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
+            using (var denied = await reader.PostAsync(registerApi, null, token)) Assert.AreEqual(HttpStatusCode.Forbidden, denied.StatusCode);
             Assert.IsFalse(resource.Approved);
             const string sourcesApi = "/api/v1/service-discovery/sources/";
             using (var denied = await anonymous.PostAsJsonAsync(sourcesApi, new ServiceSourceRequest("Collector"), token)) Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
@@ -73,17 +72,19 @@ public sealed class ServiceDiscoveryFormTests(TestContext context)
                 var html = await page.Content.ReadAsStringAsync(token);
                 Assert.DoesNotContain("test-once-only-secret", html);
                 var document = await new HtmlParser().ParseDocumentAsync(html, token);
-                var form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "service-approve");
+                var form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "service-register");
                 var fields = form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
-                fields["ConfirmApproval.Id"] = candidate.ToString("D");
-                fields[$"approve-{candidate:N}"] = "true";
-                fields[$"health-{candidate:N}"] = "https://user:password@example.com/health";
+                fields["Register.SourceId"] = source.ToString("D");
+                fields["Register.ServiceKey"] = "orders";
+                fields["Register.DisplayName"] = "Orders";
+                fields["Register.Environment"] = "prod";
+                fields["Register.HealthEndpoint"] = "https://user:password@example.com/health";
                 using (var invalid = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
                 {
                     Assert.AreEqual(HttpStatusCode.OK, invalid.StatusCode);
                     Assert.IsFalse(resource.Approved);
                 }
-                fields[$"health-{candidate:N}"] = "https://orders.example.com/health";
+                fields["Register.HealthEndpoint"] = "https://orders.example.com/health";
                 using var approved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
                 Assert.AreEqual(HttpStatusCode.Redirect, approved.StatusCode);
                 Assert.Contains($"/services/{service:D}?joining=true", approved.Headers.Location?.OriginalString ?? "");
@@ -94,10 +95,12 @@ public sealed class ServiceDiscoveryFormTests(TestContext context)
             health.Fail = true;
             using (var page = await admin.GetAsync(path, token))
             {
-                var fields = await HiddenFields(page, "service-approve", token);
-                fields["ConfirmApproval.Id"] = candidate.ToString("D");
-                fields[$"approve-{candidate:N}"] = "true";
-                fields[$"health-{candidate:N}"] = "https://orders.example.com/health";
+                var fields = await HiddenFields(page, "service-register", token);
+                fields["Register.SourceId"] = source.ToString("D");
+                fields["Register.ServiceKey"] = "orders";
+                fields["Register.DisplayName"] = "Orders";
+                fields["Register.Environment"] = "prod";
+                fields["Register.HealthEndpoint"] = "https://orders.example.com/health";
                 using var approved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
                 var html = await approved.Content.ReadAsStringAsync(token);
                 Assert.IsTrue(resource.Approved);
@@ -107,9 +110,11 @@ public sealed class ServiceDiscoveryFormTests(TestContext context)
             resource.Approved = false;
             using (var page = await admin.GetAsync(path, token))
             {
-                var fields = await HiddenFields(page, "service-approve", token);
-                fields["ConfirmApproval.Id"] = candidate.ToString("D");
-                fields[$"approve-{candidate:N}"] = "true";
+                var fields = await HiddenFields(page, "service-register", token);
+                fields["Register.SourceId"] = source.ToString("D");
+                fields["Register.ServiceKey"] = "orders";
+                fields["Register.DisplayName"] = "Orders";
+                fields["Register.Environment"] = "prod";
                 using var approved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
                 Assert.AreEqual(HttpStatusCode.Redirect, approved.StatusCode);
                 Assert.Contains($"/services/{service:D}?joining=true", approved.Headers.Location?.OriginalString ?? "");
@@ -181,19 +186,17 @@ public sealed class ServiceDiscoveryFormTests(TestContext context)
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new SourceCredentialIssue(source, "test-once-only-secret")) };
         }
     }
-    private sealed class CandidateHandler(Guid source, Guid candidate, Guid service) : HttpMessageHandler
+    private sealed class CandidateHandler(Guid source, Guid service) : HttpMessageHandler
     {
         public bool Approved { get; set; }
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            if (request.Method == HttpMethod.Get)
-            {
-                ApplicationCandidateInfo[] items = Approved ? [] : [new(candidate, source, "orders", "prod", "Orders", "", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "Collector")];
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(items) });
-            }
-            Assert.AreEqual($"/internal/v1/application-candidates/{candidate:D}/approve", request.RequestUri!.AbsolutePath);
+            Assert.AreEqual("/internal/v1/application-services", request.RequestUri!.AbsolutePath);
+            var input = await request.Content!.ReadFromJsonAsync<RegisterApplicationRequest>(cancellationToken: token);
+            Assert.AreEqual(source, input!.SourceId);
+            Assert.AreEqual("orders", input.ServiceKey);
             Approved = true;
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new ApplicationApprovalResult(ApplicationApprovalStatus.Approved, service)) });
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(new RegisterApplicationResult(service, true)) };
         }
     }
 

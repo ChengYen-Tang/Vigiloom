@@ -12,7 +12,6 @@ public sealed record WorkspaceGroup(Guid Id, string Name);
 public sealed record WorkspaceOverview(WorkspaceSection Ping, WorkspaceSection Agents, WorkspaceSection Services,
     IReadOnlyList<WorkspaceGroup> Groups, bool GroupsUnavailable, DateTimeOffset GeneratedAt)
 {
-    public int? PendingServices { get; init; }
 }
 
 public interface IWorkspaceOverviewClient

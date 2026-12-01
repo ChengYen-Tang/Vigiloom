@@ -63,7 +63,6 @@ public sealed class WorkspaceAggregationTests(TestContext context)
             Assert.AreEqual("正常", result.Services.Items.Single(x => x.Id == healthyService).State);
             Assert.AreEqual("等待足夠的健康資料", result.Services.Items.Single(x => x.Id == waitingService).State);
             Assert.IsNotNull(result.Services.Items.Single(x => x.Id == healthyService).LastTelemetryAt);
-            Assert.IsNull(result.PendingServices);
             Assert.AreEqual("收集已停止", result.Services.Items.Single(x => x.Id == stoppedService).State);
             Assert.AreEqual(1, result.Services.Attention);
             Assert.HasCount(2, result.Groups);

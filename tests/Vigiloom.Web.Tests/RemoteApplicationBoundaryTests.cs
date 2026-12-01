@@ -9,27 +9,27 @@ namespace Vigiloom.Web.Tests;
 public sealed class RemoteApplicationBoundaryTests(TestContext context)
 {
     [TestMethod]
-    public async Task CandidateApprovalAndStateChangeUseResources()
+    public async Task RegistrationAndStateChangeUseResources()
     {
         var actor = Guid.CreateVersion7();
-        var candidate = Guid.CreateVersion7();
+        var source = Guid.CreateVersion7();
         var service = Guid.CreateVersion7();
         using var client = new HttpClient(new Handler(async request =>
         {
-            if (request.RequestUri!.AbsolutePath.EndsWith("/approve", StringComparison.Ordinal))
+            if (request.RequestUri!.AbsolutePath == "/internal/v1/application-services")
             {
-                var approval = await request.Content!.ReadFromJsonAsync<ApplicationApprovalRequest>(cancellationToken: context.CancellationToken);
-                Assert.AreEqual(actor, approval!.ActorId);
-                return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new ApplicationApprovalResult(ApplicationApprovalStatus.Approved, service)) };
+                var registration = await request.Content!.ReadFromJsonAsync<RegisterApplicationRequest>(cancellationToken: context.CancellationToken);
+                Assert.AreEqual(actor, registration!.ActorId);
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new RegisterApplicationResult(service, true)) };
             }
             var change = await request.Content!.ReadFromJsonAsync<ApplicationStateChange>(cancellationToken: context.CancellationToken);
             Assert.AreEqual(actor, change!.ActorId);
             Assert.AreEqual("archive", change.Action);
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(ApplicationStateChangeStatus.Updated) };
         })) { BaseAddress = new Uri("http://resources/") };
-        var approvalResult = await new RemoteCandidateAdministration(client).ApproveAsync(candidate, actor, context.CancellationToken);
-        Assert.AreEqual(ApprovalStatus.Approved, approvalResult.Status);
-        Assert.AreEqual(service, approvalResult.ServiceId);
+        var registrationResult = await new ApplicationRegistrationClient(client).RegisterAsync(new(source, "api", "prod", "API", "", actor), context.CancellationToken);
+        Assert.IsTrue(registrationResult.Created);
+        Assert.AreEqual(service, registrationResult.ServiceId);
         var result = await new RemoteApplicationManagement(client).SetArchivedAsync(service, "version", true, actor, context.CancellationToken);
         Assert.AreEqual(ApplicationStateChangeStatus.Updated, result);
     }

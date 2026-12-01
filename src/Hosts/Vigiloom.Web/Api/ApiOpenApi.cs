@@ -110,7 +110,6 @@ internal sealed class ApiOpenApi(IOptionsMonitor<CookieAuthenticationOptions> co
                 operation.Description = "Requires an Administrator or Read only session, or an API credential with monitoring.read.";
             }
             else if (path.StartsWith("/api/v1/admin/publications", StringComparison.OrdinalIgnoreCase) ||
-                     path.StartsWith("/api/v1/service-discovery/candidates", StringComparison.OrdinalIgnoreCase) ||
                      path.StartsWith("/api/v1/service-discovery/sources", StringComparison.OrdinalIgnoreCase) ||
                      path.StartsWith("/api/v1/service-discovery/services", StringComparison.OrdinalIgnoreCase) ||
                      path.StartsWith("/api/v1/service-instances", StringComparison.OrdinalIgnoreCase) ||

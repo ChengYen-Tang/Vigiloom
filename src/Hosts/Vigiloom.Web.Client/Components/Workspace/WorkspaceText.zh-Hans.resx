@@ -199,4 +199,5 @@
   <data name="待加入服務" xml:space="preserve"><value>待加入服务</value></data>
   <data name="尚無資料或目前無法取得" xml:space="preserve"><value>暂无数据或目前无法获取</value></data>
   <data name="等待足夠的健康資料" xml:space="preserve"><value>等待足够的健康数据</value></data>
+  <data name="新增應用服務" xml:space="preserve"><value>新增应用服务</value></data>
 </root>

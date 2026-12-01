@@ -21,7 +21,7 @@
         <div class="health-layout @(selectedService is not null ? "has-selection" : "")">
         <section class="device-panel health-services" aria-labelledby="health-services-title">
             <h2 id="health-services-title">@L["選擇服務"]</h2>
-            @if (services.Count == 0) { <p>@L["此頁沒有已加入的服務。請先到"]<a href="/settings/service-discovery">@L["待加入服務"]</a>@L["核准來源。"]</p> }
+            @if (services.Count == 0) { <p>@L["此頁沒有已加入的服務。請先到"]<a href="/settings/service-discovery">@L["新增應用服務"]</a>@L["建立服務。"]</p> }
             else
             {
                 <ul class="health-service-list">

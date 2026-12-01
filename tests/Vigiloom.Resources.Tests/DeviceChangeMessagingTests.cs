@@ -52,7 +52,7 @@ public sealed class DeviceChangeMessagingTests
                 builder.Services.AddScoped<GroupAuditOutbox>();
                 builder.Services.AddSingleton<IApplicationSourceVerifier>(sources);
                 builder.Services.AddScoped<ApplicationDiscovery>();
-                builder.Services.AddScoped<ApplicationApproval>();
+                builder.Services.AddScoped<ApplicationRegistration>();
                 builder.Services.AddScoped<SelfServiceRegistration>();
                 builder.Services.AddScoped<ApplicationLifecycle>();
                 builder.Services.AddScoped<ApplicationCatalog>();
@@ -113,24 +113,44 @@ public sealed class DeviceChangeMessagingTests
                     Assert.Contains(groupId.ToString("D"), System.Text.Encoding.UTF8.GetString(groupMessage.Body.Span));
                     await using (var db = await host.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
                         Assert.IsTrue(await db.Groups.AnyAsync(x => x.Id == groupId, token));
-                    Guid candidateId;
+                    var registration = new RegisterApplicationRequest(Guid.CreateVersion7(), "manual-orders", "production", "Orders", "", Guid.CreateVersion7());
+                    RegisterApplicationResult? registered;
                     await using (var scope = host.Services.CreateAsyncScope())
                     {
-                        var discovery = scope.ServiceProvider.GetRequiredService<ApplicationDiscovery>();
-                        var observation = new ApplicationObservation(Guid.CreateVersion7(), "orders", "production", "Orders", "");
-                        await discovery.ObserveAsync(observation, token);
-                        candidateId = (await discovery.ListAsync(1, token)).Single().Id;
-                        sources.Active = false;
-                        var denied = await scope.ServiceProvider.GetRequiredService<ApplicationApproval>().ApproveAsync(candidateId, Guid.CreateVersion7(), token);
-                        Assert.AreEqual(ApplicationApprovalStatus.SourceUnavailable, denied.Status);
+                        await using (var db = await scope.ServiceProvider.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
+                        {
+                            db.ApplicationCandidates.Add(new(registration.SourceId, registration.ServiceKey, registration.Environment,
+                                registration.DisplayName, registration.ServiceNamespace, DateTimeOffset.UtcNow));
+                            await db.SaveChangesAsync(token);
+                        }
+                        var register = scope.ServiceProvider.GetRequiredService<ApplicationRegistration>();
+                        registered = await register.RegisterAsync(registration, token);
+                        Assert.IsNotNull(registered);
+                        Assert.IsTrue(registered.Created);
+                        var repeated = await register.RegisterAsync(registration, token);
+                        Assert.AreEqual(registered.ServiceId, repeated?.ServiceId);
+                        Assert.IsFalse(repeated!.Created);
+                        await using var check = await scope.ServiceProvider.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token);
+                        Assert.IsFalse(await check.ApplicationCandidates.AnyAsync(x => x.SourceId == registration.SourceId, token));
                     }
-                    sources.Active = true;
+                    foreach (var queue in new[] { auditQueue, observabilityQueue })
+                    {
+                        TestWorkMessage? message;
+                        while ((message = await channel.BasicGetAsync(queue, autoAck: true, cancellationToken: timeout.Token)) is null)
+                            await Task.Delay(100, timeout.Token);
+                        Assert.Contains(registered.ServiceId.ToString("D"), System.Text.Encoding.UTF8.GetString(message.Body.Span));
+                    }
+                    var otherRegistration = new RegisterApplicationRequest(Guid.CreateVersion7(), "orders", "production", "Orders", "", Guid.CreateVersion7());
                     Guid serviceId;
                     await using (var scope = host.Services.CreateAsyncScope())
                     {
-                        var approval = await scope.ServiceProvider.GetRequiredService<ApplicationApproval>().ApproveAsync(candidateId, Guid.CreateVersion7(), token);
-                        Assert.AreEqual(ApplicationApprovalStatus.Approved, approval.Status);
-                        serviceId = approval.ServiceId!.Value;
+                        var register = scope.ServiceProvider.GetRequiredService<ApplicationRegistration>();
+                        sources.Active = false;
+                        Assert.IsNull(await register.RegisterAsync(otherRegistration, token));
+                        sources.Active = true;
+                        var result = await register.RegisterAsync(otherRegistration, token);
+                        Assert.IsNotNull(result);
+                        serviceId = result.ServiceId;
                     }
                     foreach (var queue in new[] { auditQueue, observabilityQueue })
                     {
