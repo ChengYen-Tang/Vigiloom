@@ -24,7 +24,12 @@
         <header class="device-heading"><div><h1>@group.Name</h1><p>@(group.Description ?? L["尚無說明"].Value)</p></div>
             <AuthorizeView Policy="Administrator"><Authorized Context="administrator"><div class="device-actions"><a href="@($"/settings/publication/groups/{Id:D}")">@L["公開設定"]</a><a class="device-primary" href="@($"/groups/{Id:D}/edit")">@L["編輯群組"]</a></div></Authorized></AuthorizeView>
         </header>
-        <nav class="scope-tabs" aria-label="@L["群組"]"><a href="@($"/groups/{Id:D}/monitor")">@L["監控總覽"]</a><a href="#devices">@L["群組設備"]</a><a href="#services">@L["群組服務"]</a><a href="@($"/events?group={Id:D}")">@L["群組事件"]</a></nav>
+        <nav class="scope-tabs" aria-label="@L["群組"]">
+            <a href="@($"/groups/{Id:D}/monitor")">@L["監控總覽"]</a>
+            <a data-enhance-nav="false" href="@(PagePathAndQuery + "#devices")">@L["群組設備"]</a>
+            <a data-enhance-nav="false" href="@(PagePathAndQuery + "#services")">@L["群組服務"]</a>
+            <a href="@($"/events?group={Id:D}")">@L["群組事件"]</a>
+        </nav>
         <section id="devices" class="device-panel"><h2>@L["設備"]</h2><p>@L["群組中有 {0} 台設備。", group.DeviceCount] @if (group.ArchivedDeviceCount > 0) { <span>@L["另有 {0} 台已封存。", group.ArchivedDeviceCount]</span> }</p>
             <form method="get" action="@($"/groups/{Id:D}")" class="device-filters">
                 <input type="hidden" name="serviceSearch" value="@ServiceSearch" />
@@ -228,6 +233,7 @@
         catch (Exception exception) { Logger.LogWarning("Could not delete group: {ExceptionType}", exception.GetType().Name); deleteError = L["無法確認操作結果，請重新整理並檢查。"].Value; }
         if (deleted) Navigation.NavigateTo("/groups", forceLoad: true);
     }
+    private string PagePathAndQuery => new Uri(Navigation.Uri).PathAndQuery;
     private string PageUrl(int page) => QueryUrl(page, Math.Max(1, ServicePage));
     private string ServicePageUrl(int page) => QueryUrl(Math.Max(1, Page), page);
     private string QueryUrl(int page, int servicePage) => Navigation.GetUriWithQueryParameters($"/groups/{Id:D}", new Dictionary<string, object?>

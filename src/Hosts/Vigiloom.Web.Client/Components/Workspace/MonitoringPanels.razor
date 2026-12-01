@@ -1,5 +1,6 @@
 @using Vigiloom.Contracts.Workspace
 @using MudBlazor
+@inject NavigationManager Navigation
 @inject Microsoft.Extensions.Localization.IStringLocalizer<WorkspaceText> L
 
 <div class="monitor-metrics">
@@ -18,7 +19,8 @@
     [Parameter] public Guid? GroupId { get; set; }
     private string Devices => GroupId is { } id ? $"/groups/{id:D}#devices" : "/devices";
     private string Services => GroupId is { } id ? $"/groups/{id:D}#services" : "/services";
-    private RenderFragment Metric(string label, WorkspaceSection section, string anchor, string icon) => @<a class="metric" href="@($"#{anchor}")">
+    private string PagePathAndQuery => new Uri(Navigation.Uri).PathAndQuery;
+    private RenderFragment Metric(string label, WorkspaceSection section, string anchor, string icon) => @<a class="metric" href="@($"{PagePathAndQuery}#{anchor}")">
         <span class="metric-label"><MudIcon Icon="@icon" /> @L[label]</span><b class="@(section.Attention > 0 ? "watch" : null)">@(section.Unavailable ? "—" : section.Attention.ToString("N0"))</b>
         <small class="@(section.Attention > 0 ? "watch" : null)">@(section.Unavailable ? L["無法讀取"].Value : L["需要留意 / 共 {0} 筆", section.Total].Value)</small>
     </a>;

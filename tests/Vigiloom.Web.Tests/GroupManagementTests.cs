@@ -26,6 +26,7 @@ namespace Vigiloom.Web.Tests;
 public sealed class GroupManagementTests(TestContext context)
 {
     [TestMethod]
+    [TestCategory("Browser")]
     public Task GroupPagesRetainInputAndUpdateMembershipThroughResources() => PublicationTestSite.ExecuteAsync(async (web, resources, token) =>
     {
         using var groupWeb = web.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
@@ -62,6 +63,8 @@ public sealed class GroupManagementTests(TestContext context)
         using (var available = await client.GetAsync($"/groups/{group.Id:D}?filter=available", token))
         {
             var document = await new HtmlParser().ParseDocumentAsync(await available.Content.ReadAsStringAsync(token), token);
+            Assert.IsNotNull(document.QuerySelector($".scope-tabs a[href='/groups/{group.Id:D}?filter=available#devices']"));
+            Assert.IsNotNull(document.QuerySelector($".scope-tabs a[href='/groups/{group.Id:D}?filter=available#services']"));
             var form = FindForm(document, "group-members");
             Assert.IsNotNull(form.QuerySelector($"input[name='deviceIds'][value='{device.Device.Id:D}']"));
             var fields = Hidden(form);
@@ -80,6 +83,7 @@ public sealed class GroupManagementTests(TestContext context)
             var document = await new HtmlParser().ParseDocumentAsync(await monitor.Content.ReadAsStringAsync(token), token);
             Assert.IsNotNull(document.QuerySelector($"main a[href='/events?group={group.Id:D}']"));
             Assert.IsNotNull(document.QuerySelector($"main a[href='/devices/{device.Device.Id:D}?group={group.Id:D}']"));
+            Assert.IsNotNull(document.QuerySelector($"a.metric[href='/groups/{group.Id:D}/monitor#overview-ping']"));
             Assert.IsNotNull(document.QuerySelector(".console-links a[href='/settings']"));
             var switchLink = document.QuerySelector($".console-links a[href='/groups/{alternate.Id:D}/monitor']");
             Assert.IsNotNull(switchLink);
@@ -88,26 +92,7 @@ public sealed class GroupManagementTests(TestContext context)
             var other = await new HtmlParser().ParseDocumentAsync(await switched.Content.ReadAsStringAsync(token), token);
             Assert.AreEqual(alternate.Name, other.QuerySelector("main h1")?.TextContent);
             Assert.IsNull(other.QuerySelector($"main a[href*='{device.Device.Id:D}']"));
-            if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } output)
-            {
-                using var preview = groupWeb.WithWebHostBuilder(builder => builder.UseUrls("http://127.0.0.1:0"));
-                preview.UseKestrel(0);
-                preview.StartServer();
-                using var playwright = await Playwright.CreateAsync();
-                await using var browser = await playwright.Chromium.LaunchAsync();
-                var page = await browser.NewPageAsync(new() { ViewportSize = new() { Width = 1440, Height = 960 } });
-                var url = new Uri(preview.ClientOptions.BaseAddress, $"/groups/{group.Id:D}/monitor").ToString();
-                await page.GotoAsync(url);
-                await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("admin");
-                await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
-                await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
-                await page.GetByRole(AriaRole.Heading, new() { Name = group.Name, Exact = true }).WaitForAsync();
-                Directory.CreateDirectory(output);
-                await page.ScreenshotAsync(new() { Path = Path.Combine(output, "group-desktop.png") });
-                await page.SetViewportSizeAsync(390, 844);
-                Assert.IsTrue(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
-                await page.ScreenshotAsync(new() { Path = Path.Combine(output, "group-mobile.png") });
-            }
+            await VerifyGroupNavigationAsync(groupWeb, group.Id, group.Name);
         }
         using (var members = await client.GetAsync($"/groups/{group.Id:D}", token))
         {
@@ -156,6 +141,44 @@ public sealed class GroupManagementTests(TestContext context)
         }
         Assert.IsNull(await groups.GetAsync(group.Id, token));
     }, context.CancellationToken);
+
+    private static async Task VerifyGroupNavigationAsync(WebApplicationFactory<Program> groupWeb, Guid groupId, string groupName)
+    {
+        using var preview = groupWeb.WithWebHostBuilder(builder => builder.UseUrls("http://127.0.0.1:0"));
+        preview.UseKestrel(0);
+        preview.StartServer();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await playwright.Chromium.LaunchAsync();
+        var page = await browser.NewPageAsync(new() { ViewportSize = new() { Width = 1440, Height = 960 } });
+        var url = new Uri(preview.ClientOptions.BaseAddress, $"/groups/{groupId:D}/monitor").ToString();
+        await page.GotoAsync(url);
+        await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("admin");
+        await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
+        await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
+        await page.GetByRole(AriaRole.Heading, new() { Name = groupName, Exact = true }).WaitForAsync();
+        var output = Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR");
+        if (!string.IsNullOrEmpty(output))
+        {
+            Directory.CreateDirectory(output);
+            await page.ScreenshotAsync(new() { Path = Path.Combine(output, "group-desktop.png") });
+        }
+        await page.SetViewportSizeAsync(390, 844);
+        Assert.IsTrue(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+        if (!string.IsNullOrEmpty(output))
+            await page.ScreenshotAsync(new() { Path = Path.Combine(output, "group-mobile.png") });
+        var sections = page.Locator(".scope-tabs");
+        await sections.GetByRole(AriaRole.Link, new() { Name = "群組設備" }).ClickAsync();
+        await page.WaitForURLAsync($"**/groups/{groupId:D}#devices");
+        await Assertions.Expect(page.Locator("section#devices > h2")).ToBeInViewportAsync();
+        await page.GotoAsync(new Uri(preview.ClientOptions.BaseAddress, $"/groups/{groupId:D}?filter=available#devices").ToString());
+        foreach (var (label, anchor) in new[] { ("群組服務", "services"), ("群組設備", "devices") })
+        {
+            await sections.GetByRole(AriaRole.Link, new() { Name = label }).ClickAsync();
+            var current = new Uri(page.Url);
+            Assert.AreEqual($"/groups/{groupId:D}?filter=available#{anchor}", current.PathAndQuery + current.Fragment);
+            await Assertions.Expect(page.Locator($"section#{anchor} > h2")).ToBeInViewportAsync();
+        }
+    }
 
     private static async Task<Dictionary<string, string>> FieldsAsync(HttpResponseMessage response, string name, CancellationToken token) =>
         Hidden(FindForm(await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token), name));
