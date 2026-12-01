@@ -15,6 +15,28 @@ namespace Vigiloom.Observability.Tests;
 public sealed class MetricRollupStorageTests(TestContext context)
 {
     [TestMethod]
+    public void Encode_CompressesOnlyWhenSmallerAndPreservesPayload()
+    {
+        var raw = Enumerable.Repeat((byte)42, 2048).ToArray();
+        var stored = MetricRollupStorage.Encode(raw);
+        Assert.AreEqual(MetricRollupStorage.CompressedVersion, stored.Version);
+        Assert.AreEqual(raw.Length, stored.OriginalLength);
+        Assert.IsLessThan(raw.Length, stored.Payload.Length);
+        CollectionAssert.AreEqual(raw, MetricRollupStorage.Decode(stored.Version, stored.Payload, stored.OriginalLength));
+
+        var small = new byte[] { 1, 2, 3 };
+        var unchanged = MetricRollupStorage.Encode(small);
+        Assert.AreSame(small, unchanged.Payload);
+        Assert.AreEqual(MetricRollupEncoding.Version, unchanged.Version);
+        Assert.IsNull(unchanged.OriginalLength);
+        var random = new byte[2048];
+        new Random(12345).NextBytes(random);
+        var incompressible = MetricRollupStorage.Encode(random);
+        Assert.AreSame(random, incompressible.Payload);
+        Assert.AreEqual(MetricRollupEncoding.Version, incompressible.Version);
+    }
+
+    [TestMethod]
     public void Decode_PreservesOriginalAndRejectsInvalidCompressedLength()
     {
         var raw = Enumerable.Repeat((byte)42, 2048).ToArray();

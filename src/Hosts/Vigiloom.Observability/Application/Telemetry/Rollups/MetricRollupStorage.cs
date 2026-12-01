@@ -2,11 +2,22 @@ using System.IO.Compression;
 
 namespace Vigiloom.Observability.Application.Telemetry.Rollups;
 
-/// <summary>Decodes stored results while keeping the public OTLP payload format unchanged.</summary>
+/// <summary>Stores results compactly while keeping the public OTLP payload format unchanged.</summary>
 internal static class MetricRollupStorage
 {
     internal const int CompressedVersion = 2;
     internal const int MaximumPayloadBytes = 16 * 1024 * 1024;
+
+    internal static (byte[] Payload, int Version, int? OriginalLength) Encode(byte[] payload)
+    {
+        if (payload.Length > MaximumPayloadBytes) throw new ArgumentException("Metric result exceeds the maximum size.", nameof(payload));
+        if (payload.Length < 128) return (payload, MetricRollupEncoding.Version, null);
+        using var output = new MemoryStream();
+        using (var gzip = new GZipStream(output, CompressionLevel.Fastest, leaveOpen: true)) gzip.Write(payload);
+        return output.Length < payload.Length
+            ? (output.ToArray(), CompressedVersion, payload.Length)
+            : (payload, MetricRollupEncoding.Version, null);
+    }
 
     internal static byte[] Decode(int version, byte[] payload, int? originalLength)
     {
