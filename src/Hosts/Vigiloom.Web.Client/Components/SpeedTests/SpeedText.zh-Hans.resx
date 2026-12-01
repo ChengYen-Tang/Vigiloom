@@ -47,8 +47,6 @@
   <data name="上一頁" xml:space="preserve"><value>上一页</value></data>
   <data name="下一頁" xml:space="preserve"><value>下一页</value></data>
   <data name="第 {0} 頁" xml:space="preserve"><value>第 {0} 页</value></data>
-  <data name="下載趨勢" xml:space="preserve"><value>下载趋势</value></data>
-  <data name="上傳趨勢" xml:space="preserve"><value>上传趋势</value></data>
   <data name="時間為 UTC、速率為十進位 Mbps；只有完成的測試連入趨勢，失敗／取消／部分結果留空，不補成 0。" xml:space="preserve"><value>时间为 UTC、速率为十进位 Mbps；只有完成的测试连入趋势，失败／取消／部分结果留空，不补成 0。</value></data>
   <data name="目前顯示篩選範圍內最早 1,000 筆趨勢，請縮小日期範圍查看其餘資料。" xml:space="preserve"><value>当前显示筛选范围内最早 1,000 笔趋势，请缩小日期范围查看其余数据。</value></data>
   <data name="等待執行" xml:space="preserve"><value>等待执行</value></data>

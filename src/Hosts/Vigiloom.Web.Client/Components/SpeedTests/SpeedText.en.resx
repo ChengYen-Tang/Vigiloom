@@ -47,8 +47,6 @@
   <data name="上一頁" xml:space="preserve"><value>Previous</value></data>
   <data name="下一頁" xml:space="preserve"><value>Next</value></data>
   <data name="第 {0} 頁" xml:space="preserve"><value>Page {0}</value></data>
-  <data name="下載趨勢" xml:space="preserve"><value>Download trend</value></data>
-  <data name="上傳趨勢" xml:space="preserve"><value>Upload trend</value></data>
   <data name="時間為 UTC、速率為十進位 Mbps；只有完成的測試連入趨勢，失敗／取消／部分結果留空，不補成 0。" xml:space="preserve"><value>Times are UTC and rates use decimal Mbps. Only completed tests appear in trends; failed, cancelled and partial results remain empty, not zero.</value></data>
   <data name="目前顯示篩選範圍內最早 1,000 筆趨勢，請縮小日期範圍查看其餘資料。" xml:space="preserve"><value>Showing the earliest 1,000 trend entries in the selected range; narrow the dates to see the rest.</value></data>
   <data name="等待執行" xml:space="preserve"><value>Queued</value></data>

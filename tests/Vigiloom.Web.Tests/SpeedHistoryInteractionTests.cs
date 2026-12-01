@@ -48,6 +48,7 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
         await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
         await page.Locator("main[data-runtime='Server']").WaitForAsync(new() { Timeout = 60000 });
         await Assertions.Expect(page.Locator(".device-table-wrap tbody tr")).ToHaveCountAsync(2);
+        await AssertSpeedChartAsync(page);
         Assert.Contains("—", await page.Locator(".device-table-wrap tbody tr").Last.InnerTextAsync());
         await page.GetByRole(AriaRole.Button, new() { Name = "下一頁" }).ClickAsync();
         await page.GetByRole(AriaRole.Cell, new() { Name = "50 Mbps", Exact = true }).WaitForAsync();
@@ -66,9 +67,28 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
         await page.Locator("#speed-search").FillAsync("speedtest");
         await page.GetByRole(AriaRole.Button, new() { Name = "套用篩選" }).ClickAsync();
         await Assertions.Expect(page.Locator(".device-table-wrap tbody tr")).ToHaveCountAsync(2);
+        await AssertSpeedChartAsync(page);
         await page.GetByRole(AriaRole.Button, new() { Name = "下一頁" }).ClickAsync();
         await page.GetByRole(AriaRole.Cell, new() { Name = "50 Mbps", Exact = true }).WaitForAsync();
     }, context.CancellationToken);
+
+    private static async Task AssertSpeedChartAsync(IPage page)
+    {
+        await Assertions.Expect(page.Locator(".time-series-chart")).ToHaveCountAsync(1);
+        await page.WaitForFunctionAsync("""
+            () => {
+                const el = document.querySelector('.time-series-chart [role=img] > div');
+                const options = el && window.echarts?.getInstanceByDom(el)?.getOption();
+                if (!options || options.series.length !== 2) return false;
+                const [download, upload] = options.series;
+                return options.xAxis.length === 1 && options.yAxis.length === 1
+                    && download.name === '下載' && upload.name === '上傳'
+                    && download.data[0][1] === 80 && upload.data[0][1] === 20
+                    && download.data[1][1] === null && upload.data[1][1] === null
+                    && !download.connectNulls && !upload.connectNulls;
+            }
+            """);
+    }
 
     private sealed class History : ISpeedHistoryClient
     {

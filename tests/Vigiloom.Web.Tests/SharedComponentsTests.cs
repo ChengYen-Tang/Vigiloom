@@ -179,7 +179,7 @@ public sealed class SharedComponentsTests
         ];
         var build = typeof(TimeSeriesChart).GetMethod("CreateOptions", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
         Assert.IsNotNull(build);
-        var options = (Vizor.ECharts.ChartOptions)build.Invoke(null, [points])!;
+        var options = (Vizor.ECharts.ChartOptions)build.Invoke(null, [points, null, null])!;
         Assert.AreEqual(Vizor.ECharts.AxisType.Time, options.XAxis!.Type);
         var series = (Vizor.ECharts.LineSeries)options.Series![0];
         Assert.IsFalse(series.ConnectNulls ?? true);
