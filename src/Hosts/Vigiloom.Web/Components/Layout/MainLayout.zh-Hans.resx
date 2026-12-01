@@ -120,4 +120,22 @@
   <data name="伺服器已暫停此工作階段。" xml:space="preserve"><value>服务器已暂停此会话。</value></data>
   <data name="無法恢復工作階段。" xml:space="preserve"><value>无法恢复会话。</value></data>
   <data name="恢復" xml:space="preserve"><value>恢复</value></data>
+  <data name="公開狀態" xml:space="preserve"><value>公开状态</value></data>
+  <data name="帳號" xml:space="preserve"><value>账号</value></data>
+  <data name="連線中斷，請重新載入。" xml:space="preserve"><value>连接中断，请重新加载。</value></data>
+  <data name="監控" xml:space="preserve"><value>监控</value></data>
+  <data name="調查" xml:space="preserve"><value>调查</value></data>
+  <data name="管理" xml:space="preserve"><value>管理</value></data>
+  <data name="平台設定" xml:space="preserve"><value>平台设置</value></data>
+  <data name="網路與主機" xml:space="preserve"><value>网络与主机</value></data>
+  <data name="應用觀測" xml:space="preserve"><value>应用观测</value></data>
+  <data name="部署關聯" xml:space="preserve"><value>部署关联</value></data>
+  <data name="安全監控" xml:space="preserve"><value>安全监控</value></data>
+  <data name="基準檢查" xml:space="preserve"><value>基线检查</value></data>
+  <data name="公開與通知" xml:space="preserve"><value>公开与通知</value></data>
+  <data name="系統管理" xml:space="preserve"><value>系统管理</value></data>
+  <data name="返回群組監控" xml:space="preserve"><value>返回群组监控</value></data>
+  <data name="搜尋群組" xml:space="preserve"><value>搜索群组</value></data>
+  <data name="查看所有群組" xml:space="preserve"><value>查看所有群组</value></data>
+  <data name="全平台" xml:space="preserve"><value>全平台</value></data>
 </root>

@@ -1,0 +1,33 @@
+@using MudBlazor
+@using Microsoft.AspNetCore.Components.Authorization
+@inject Microsoft.Extensions.Localization.IStringLocalizer<MainLayout> L
+
+<nav class="console-links" aria-label="@L["主要導覽"]">
+    <p>@L["群組"]</p>
+    <form method="get" action="/groups" class="rail-search"><input name="search" aria-label="@L["搜尋群組"]" placeholder="@L["搜尋群組"]" maxlength="256" /></form>
+    <div class="rail-groups">
+    @foreach (var group in Groups)
+    {
+        <a href="@($"/groups/{group.Id:D}/monitor")" class="@(CurrentGroup == group.Id ? "active" : null)" aria-current="@(CurrentGroup == group.Id ? "location" : null)"><MudIcon Icon="@Icons.Material.Outlined.Layers" /><span>@group.Name</span></a>
+    }
+    </div>
+    @Link("/groups", "查看所有群組", Icons.Material.Outlined.Workspaces, NavLinkMatch.All)
+    <p>@L["全平台"]</p>
+    @Link("/workspace", "總覽", Icons.Material.Outlined.Dashboard)
+    @Link("/devices", "設備", Icons.Material.Outlined.Dns)
+    @Link("/services", "應用服務", Icons.Material.Outlined.Layers)
+    @Link("/speed-tests", "網路測速", Icons.Material.Outlined.Speed)
+    <p>@L["調查"]</p>
+    @Link("/events", "事件", Icons.Material.Outlined.Timeline)
+    @Link("/notifications", "通知紀錄", Icons.Material.Outlined.Notifications)
+    <AuthorizeView Policy="Administrator">
+        <p>@L["管理"]</p>
+        @Link("/settings", "平台設定", Icons.Material.Outlined.Settings)
+    </AuthorizeView>
+</nav>
+
+@code {
+    [Parameter] public Guid? CurrentGroup { get; set; }
+    [Parameter] public IReadOnlyList<Vigiloom.Contracts.Groups.GroupDetails> Groups { get; set; } = [];
+    private RenderFragment Link(string href, string label, string icon, NavLinkMatch match = NavLinkMatch.Prefix) => @<NavLink href="@href" Match="match"><MudIcon Icon="@icon" /><span>@L[label]</span></NavLink>;
+}

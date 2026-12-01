@@ -9,5 +9,12 @@
 .overview-name, .overview-status { display: flex; flex-direction: column; min-width: 0; gap: 4px; overflow-wrap: anywhere; }
 .overview-status { text-align: right; }
 .overview-name span, .overview-status span { color: var(--vigiloom-muted); font-size: .82rem; }
-.danger { color: #b42318; } .attention { color: #8a5700; } .good { color: #137333; } .muted { color: #52657d; }
+.danger { color: var(--danger); } .attention { color: var(--warn); } .good { color: var(--good); } .muted { color: var(--vigiloom-muted); }
 @media (max-width: 520px) { .overview-list li { flex-wrap: wrap; } .overview-status { text-align: left; } }
+
+.overview-status strong { align-self: end; border-radius: 4px; padding: 2px 8px; font-size: .85rem; }
+.overview-status .danger { color: var(--danger); background: var(--danger-bg); }
+.overview-status .attention { color: var(--warn); background: var(--warn-bg); }
+.overview-status .good { color: var(--good); background: var(--good-bg); }
+.overview-status .muted { background: var(--raised); }
+@media (max-width:520px) { .overview-status strong { align-self: start; } .overview-heading { flex-wrap: wrap; } }

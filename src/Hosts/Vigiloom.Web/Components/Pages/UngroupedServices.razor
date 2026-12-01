@@ -1,4 +1,5 @@
 @page "/groups/ungrouped-services"
+@page "/services"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.MonitoringRead)]
 @attribute [ExcludeFromInteractiveRouting]
 @using Vigiloom.Contracts.Groups
@@ -8,20 +9,20 @@
 @inject NavigationManager Navigation
 @inject ILogger<UngroupedServices> Logger
 
-<PageTitle>@L["未分組服務"] - Vigiloom</PageTitle>
+<PageTitle>@L[Ungrouped ? "未分組服務" : "應用服務"] - Vigiloom</PageTitle>
 <main class="device-page">
     <a href="/groups">@L["← 返回群組"]</a>
-    <header class="device-heading"><div><h1>@L["未分組服務"]</h1><p>@L["尚未加入任何群組的應用服務。"]</p></div></header>
+    <header class="device-heading"><div><h1>@L[Ungrouped ? "未分組服務" : "應用服務"]</h1>@if (Ungrouped) { <p>@L["尚未加入任何群組的應用服務。"]</p> }</div><a href="/services/connect">@L["應用服務接入導引"]</a></header>
     <section class="device-panel">
-        <form method="get" action="/groups/ungrouped-services" class="device-filters"><label>@L["搜尋服務或環境"] <input name="search" value="@Search" maxlength="256" /></label><button type="submit">@L["搜尋"]</button></form>
+        <form method="get" action="@Path" class="device-filters"><label>@L["搜尋服務或環境"] <input name="search" value="@Search" maxlength="256" /></label><button type="submit">@L["搜尋"]</button></form>
         @if (error) { <p class="device-alert" role="alert">@L["無法載入服務，請稍後再試。"]</p> }
-        else if (result is not null && result.Items.Count == 0) { <p class="device-empty">@L["沒有符合條件的未分組服務。"]</p> }
+        else if (result is not null && result.Items.Count == 0) { <p class="device-empty">@L[Ungrouped ? "沒有符合條件的未分組服務。" : "沒有符合條件的服務。"]</p> }
         else if (result is not null)
         {
             <p class="device-count">@L["共 {0} 個服務", result.Total]</p>
             <p class="group-scroll-hint">@L["左右滑動查看完整表格。"]</p>
             <div class="device-table-wrap"><table><thead><tr><th>@L["名稱"]</th><th>@L["環境"]</th></tr></thead><tbody>
-                @foreach (var service in result.Items) { <tr @key="service.Id"><td>@service.Name</td><td>@service.Environment</td></tr> }
+                @foreach (var service in result.Items) { <tr @key="service.Id"><td><a href="@($"/services/{service.Id:D}")">@service.Name</a></td><td>@service.Environment</td></tr> }
             </tbody></table></div>
             <nav class="device-pagination" aria-label="@L["服務分頁"]">
                 @if (result.Page > 1) { <a href="@PageUrl(result.Page - 1)">@L["上一頁"]</a> }
@@ -36,10 +37,12 @@
     [SupplyParameterFromQuery(Name = "page")] public int Page { get; set; } = 1;
     private GroupServicePage? result;
     private bool error;
+    private string Path => new Uri(Navigation.Uri).AbsolutePath.TrimEnd('/');
+    private bool Ungrouped => Path.Equals("/groups/ungrouped-services", StringComparison.OrdinalIgnoreCase);
     protected override async Task OnInitializedAsync()
     {
-        try { result = await Services.ListAsync(null, true, null, Search is { Length: <= 256 } ? Search : null, Page, CancellationToken.None); }
+        try { result = await Services.ListAsync(null, Ungrouped, null, Search is { Length: <= 256 } ? Search : null, Page, CancellationToken.None); }
         catch (Exception exception) { Logger.LogWarning("Could not load ungrouped services: {ExceptionType}", exception.GetType().Name); error = true; }
     }
-    private string PageUrl(int page) => Navigation.GetUriWithQueryParameters("/groups/ungrouped-services", new Dictionary<string, object?> { ["search"] = Search, ["page"] = page });
+    private string PageUrl(int page) => Navigation.GetUriWithQueryParameters(Path, new Dictionary<string, object?> { ["search"] = Search, ["page"] = page });
 }

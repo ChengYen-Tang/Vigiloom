@@ -1,0 +1,13 @@
+.console-links { display: grid; align-content: start; gap: 3px; padding: 8px 12px 24px; }
+p { padding: 12px 10px 4px; margin: 0; color: var(--vigiloom-muted); font-size: .71rem; font-weight: 700; text-transform: uppercase; letter-spacing: .09em; }
+.console-links ::deep a { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 6px; color: var(--vigiloom-ink); font-size: .93rem; text-decoration: none; }
+.console-links ::deep svg { width: 20px; height: 20px; color: var(--vigiloom-muted); }
+.console-links ::deep a:hover { background: var(--raised); }
+.console-links ::deep a.active { background: var(--accent-bg); color: var(--vigiloom-primary); box-shadow: inset 3px 0 var(--vigiloom-primary); }
+.console-links ::deep a.active svg { color: inherit; }
+
+.rail-search input { width: 100%; padding: 8px 10px; border: 1px solid var(--vigiloom-border); border-radius: 5px; }
+.console-links ::deep a span { min-width: 0; overflow-wrap: anywhere; }
+.console-links ::deep svg { flex-shrink: 0; }
+
+.rail-groups { max-height: 35dvh; overflow-y: auto; }

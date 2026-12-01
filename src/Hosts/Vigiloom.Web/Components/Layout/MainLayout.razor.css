@@ -1,32 +1,25 @@
-#blazor-error-ui {
-    color-scheme: light only;
-    background: lightyellow;
-    bottom: 0;
-    box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
-    box-sizing: border-box;
-    display: none;
-    left: 0;
-    padding: 0.6rem 1.25rem 0.7rem 1.25rem;
-    position: fixed;
-    width: 100%;
-    z-index: 1000;
+.console { display: grid; grid-template-columns: 208px minmax(0, 1fr); min-height: 100dvh; }
+.console-rail { height: 100dvh; position: sticky; top: 0; overflow-y: auto; border-right: 1px solid var(--vigiloom-border); background: var(--vigiloom-surface); }
+.brand { display: inline-flex; align-items: center; gap: 9px; padding: 17px 20px; font-size: 1.35rem; letter-spacing: -.045em; font-weight: 750; color: var(--vigiloom-ink); text-decoration: none; }
+.console-body { min-width: 0; }
+.console-bar, .public-bar { display: flex; align-items: center; gap: 18px; min-height: 55px; padding: 0 24px; border-bottom: 1px solid var(--vigiloom-border); background: var(--vigiloom-surface); }
+.public-bar .brand { padding-left: 0; }
+.status-link, .sign-in { color: var(--vigiloom-primary); text-decoration: none; font-weight: 600; }
+.user-menu, .compact-menu { position: relative; }
+summary { cursor: pointer; }
+.user-menu summary { overflow-wrap: anywhere; }
+.user-menu nav, .compact-menu[open] ::deep .console-links { position: absolute; z-index: 20; top: calc(100% + 8px); background: var(--vigiloom-surface); border: 1px solid var(--vigiloom-border); border-radius: 8px; box-shadow: 0 12px 36px #0006; }
+.user-menu nav { right: 0; min-width: 150px; padding: 8px; }
+.user-menu a { display: block; padding: 8px; color: var(--vigiloom-ink); }
+.compact-menu { display: none; }
+#blazor-error-ui { display: none; position: fixed; z-index: 1000; bottom: 0; inset-inline: 0; padding: 12px; color: var(--warn); background: var(--warn-bg); }
+.dismiss { float: right; cursor: pointer; }
+@media (max-width: 850px) {
+    .console { display: block; }
+    .console-rail { display: none; }
+    .compact-menu { display: block; }
+    .compact-menu[open] ::deep .console-links { left: 0; width: min(260px, 82vw); max-height: 75dvh; overflow-y: auto; }
+    .console-bar, .public-bar { flex-wrap: wrap; padding: 8px 14px; gap: 12px; }
 }
 
-    #blazor-error-ui .dismiss {
-        cursor: pointer;
-        position: absolute;
-        right: 0.75rem;
-        top: 0.5rem;
-    }
-
-.main-header { min-height: 68px; padding: 0 24px; display: flex; gap: 28px; align-items: center; background: white; border-bottom: 1px solid #e3eaf3; font-family: system-ui, sans-serif; }
-.main-header a { color: #075ff0; text-decoration: none; }
-.main-header .main-brand { font-size: 1.4rem; font-weight: 750; color: #12213d; }
-
-.main-navigation { display: flex; gap: 24px; align-items: center; flex: 1; overflow-x: auto; white-space: nowrap; padding: 20px 2px; }
-.main-navigation span { color: #687b97; }
-.main-settings { position: relative; margin-left: auto; white-space: nowrap; }
-.main-settings summary { cursor: pointer; color: #142344; }
-.main-settings nav { position: absolute; z-index: 10; right: 0; top: 100%; min-width: 160px; display: grid; padding: 8px; background: #fff; border: 1px solid #e3eaf3; border-radius: 8px; box-shadow: 0 6px 24px #12213d1a; }
-.main-settings nav a { padding: 10px; }
-@media (max-width: 800px) { .main-header { flex-wrap: wrap; gap: 12px; padding: 12px 16px; } .main-navigation { order: 3; flex-basis: 100%; padding: 6px 2px; } }
+.bar-scope { color: var(--vigiloom-ink); text-decoration: none; overflow-wrap: anywhere; }

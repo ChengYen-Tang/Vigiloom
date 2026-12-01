@@ -1,13 +1,13 @@
 # 共用視覺、狀態與無障礙規範
 
-使用者選定的視覺方向是 [第二輪第 2 張](Vigiloom-UI-Concept-2-Revision-2.png)，SHA-256 `aecda1601afb22f0b7c388fe786a9e9316de93f866ff6278042ed7f64ba30753`。它是視覺及資訊層級參考，不是資料或功能的假畫面；設備與服務分區、網路測速選單、群組與權限均以產品需求為準。
+REQ-55 採群組優先的深色監控儀表。群組工作區分別呈現設備 Ping、Agent 心跳、應用健康與群組事件；中央測速及平台管理維持全站範圍。
 
 ## 選型與約束
 
 - **元件**：MudBlazor 9.12.0（MIT），.NET 10 相容；由 Web.Client 統一引用並在 Server／WebAssembly 註冊服務。Vigiloom 自有封裝控制狀態文字、主題與無障礙語意，不讓各功能各裝一套元件庫。
 - **圖表**：Vizor.ECharts 0.9.7／Apache ECharts 6（Apache-2.0），統一由 Web.Client 使用。圖表封裝接收已授權、已整理的資料；不要自行由圖表取得任意來源或把客戶資料送往第三方。監控序列保留缺值與實際時間，不將未知補成零。
 - 使用 [NuGet 集中版本](../../Directory.Packages.props)。選型參考 [MudBlazor 套件與授權](https://www.nuget.org/packages/MudBlazor/9.12.0)、[Vizor.ECharts 套件與授權](https://www.nuget.org/packages/Vizor.ECharts/0.9.7)；實際 SSR／Server／WebAssembly 與圖表載入必須在本需求測試，不以套件宣稱支援當驗證結果。
-- 顏色與空間來自共享樣式 token：主文字深藍、背景淡藍灰、卡片白色、主要操作亮藍；以 4／8 px 節奏安排間距，表單控制目標至少 44 px 高。字體採本機系統無襯線字體，不依賴第三方字型 CDN。
+- 顏色與空間來自共享樣式 token：石墨底色、分層面板、明亮文字、青綠操作色；以 4／8 px 節奏安排間距，表單控制目標至少 44 px 高。字體採本機系統無襯線字體，不依賴第三方字型 CDN。
 
 ## 資料狀態
 

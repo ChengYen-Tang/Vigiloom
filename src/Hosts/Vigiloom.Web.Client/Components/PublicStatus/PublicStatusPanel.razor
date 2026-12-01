@@ -3,8 +3,8 @@
 @using Vigiloom.Web.Client.Components
 
 <main class="public-status" data-runtime="@RendererInfo.Name">
-    <h1>@L["公開監測狀態"]</h1>
-    <p>@L["僅顯示管理員公開的設備與應用服務；狀態依目前可用資料顯示。"]</p>
+    <header class="public-heading"><h1>@L["公開監測狀態"]</h1>
+    <p>@L["僅顯示管理員公開的設備與應用服務；狀態依目前可用資料顯示。"]</p></header>
     @if (subscriptionWarning) { <p role="status">@L["即時連線暫時中斷，頁面會重新確認公開狀態。"]</p> }
     <section class="public-groups" aria-labelledby="groups-title">
         <h2 id="groups-title">@L["公開群組"]</h2>

@@ -1,30 +1,30 @@
 .reception-page { --vigiloom-muted: #536987; }
 .rejection-help { margin: 8px 0 12px; }
 .rejection-summary { display: flex; flex-wrap: wrap; gap: 12px; list-style: none; padding: 0; margin: 0; }
-.rejection-summary li { flex: 1 1 200px; background: #f0f5fb; border: 1px solid #dce6f2; border-radius: 6px; padding: 12px; }
+.rejection-summary li { flex: 1 1 200px; background: var(--raised); border: 1px solid var(--vigiloom-border); border-radius: 6px; padding: 12px; }
 .rejection-summary li span { display: block; margin-top: 4px; }
-.reception-unknown { background: #eef4fb; border: 1px solid #cddcf0; border-radius: 8px; color: #2c466b; padding: 14px 16px; }
+.reception-unknown { background: var(--raised); border: 1px solid var(--vigiloom-border); border-radius: 8px; color: var(--vigiloom-muted); padding: 14px 16px; }
 .table-scroll { overflow-x: auto; max-width: 100%; }
 table { border-collapse: collapse; width: 100%; min-width: 860px; text-align: left; }
-thead th { background: #f0f5fb; color: #435778; font-weight: 600; }
-th, td { padding: 12px; border-bottom: 1px solid #e2e9f1; text-align: left; vertical-align: top; }
+thead th { background: var(--raised); color: var(--vigiloom-muted); font-weight: 600; }
+th, td { padding: 12px; border-bottom: 1px solid var(--vigiloom-border); text-align: left; vertical-align: top; }
 tbody th { overflow-wrap: anywhere; }
 tbody details { display: inline-block; margin-left: 4px; font-weight: normal; }
-tbody summary { color: #075ee8; cursor: pointer; }
-tbody small { display: block; color: #536987; }
+tbody summary { color: var(--vigiloom-primary); cursor: pointer; }
+tbody small { display: block; color: var(--vigiloom-muted); }
 td { white-space: nowrap; }
 .status-active, .status-revoked { display: inline-block; padding: 2px 8px; border-radius: 4px; font-weight: 600; }
-.status-active { background: #edf3fb; color: #324f77; }
-.status-revoked { background: #fff0ef; color: #a12720; }
+.status-active { background: var(--raised); color: var(--vigiloom-muted); }
+.status-revoked { background: var(--danger-bg); color: var(--danger); }
 .scroll-hint { display: none; }
 nav[aria-label="來源接收分頁"] { display: flex; gap: 1rem; padding-top: 1rem; }
 .onboarding li { margin: 0 0 12px; padding-left: 4px; }
 .onboarding code { overflow-wrap: anywhere; }
 .guide-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr); gap: 24px; align-items: start; }
-.endpoint, .security-guide { background: #f0f5fb; border: 1px solid #dce6f2; border-radius: 6px; padding: 12px; }
+.endpoint, .security-guide { background: var(--raised); border: 1px solid var(--vigiloom-border); border-radius: 6px; padding: 12px; }
 .endpoint { margin-top: 8px; }
 .endpoint span, .endpoint code { display: block; }
-.endpoint span { color: #435778; font-size: .9em; }
+.endpoint span { color: var(--vigiloom-muted); font-size: .9em; }
 .security-guide p { margin-bottom: 0; }
-@media (max-width: 1000px) { .scroll-hint { display: block; color: #324f77; font-weight: 600; } }
+@media (max-width: 1000px) { .scroll-hint { display: block; color: var(--vigiloom-muted); font-weight: 600; } }
 @media (max-width: 720px) { .guide-layout { grid-template-columns: 1fr; gap: 4px; } }
