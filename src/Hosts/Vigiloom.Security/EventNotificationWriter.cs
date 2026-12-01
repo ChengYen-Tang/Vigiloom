@@ -6,11 +6,12 @@ using Vigiloom.Contracts.Notifications;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Work;
+using Vigiloom.Infrastructure.Messaging;
 
 namespace Vigiloom.Security;
 
 /// <summary>Records security notifications alongside the source transaction for Operations delivery.</summary>
-internal sealed class TemporalNotificationWriter(OutboxWriter outbox, IConfiguration configuration) : INotificationWriter
+internal sealed class EventNotificationWriter(OutboxWriter outbox) : INotificationWriter
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     public Task WriteAsync(NotificationRequest request, DbConnection connection, DbTransaction transaction, CancellationToken token) =>
@@ -29,12 +30,10 @@ internal sealed class TemporalNotificationWriter(OutboxWriter outbox, IConfigura
                 throw new InvalidOperationException("Different notifications use the same message ID.");
             unique[request.MessageId] = request;
         }
-        var queue = configuration["Work:OperationsQueue"] ?? OperationsWork.Queue;
         foreach (var request in unique.Values)
         {
             var work = new ServiceWork(NotificationWork.Kind, JsonSerializer.Serialize(request, JsonOptions));
-            var payload = JsonSerializer.Serialize(new TemporalWorkRequest(queue, work), JsonOptions);
-            await outbox.WriteAsync(new(Guid.CreateVersion7(), TemporalOutboxHandler.Type, payload), sql, sqlTransaction, token);
+            await outbox.WriteAsync(EventOutbox.Wrap(Guid.CreateVersion7(), work.Kind, work.Payload), sql, sqlTransaction, token);
         }
     }
 }

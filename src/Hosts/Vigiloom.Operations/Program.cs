@@ -73,6 +73,10 @@ builder.Services.AddScoped<HostLogRetention>();
 builder.Services.AddHttpClient("security-log-retention", (services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Security:Url"] ?? "http://vigiloom-security").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
+var eventTopology = Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.Create(builder.Configuration);
+Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEvents(builder.Services, eventTopology);
+Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEventWorkReceiver<OperationsWorkHandler>(builder.Services,
+    Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.For(eventTopology, builder.Configuration, "operations"));
 builder.Services.AddVigiloomTemporalClient(builder.Configuration["Temporal:Address"] ?? "localhost:7233",
     builder.Configuration["Temporal:Namespace"] ?? "default");
 builder.Services.AddScoped<NotificationWriter>();

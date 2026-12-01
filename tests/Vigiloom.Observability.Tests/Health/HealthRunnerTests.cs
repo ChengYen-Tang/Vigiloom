@@ -207,9 +207,9 @@ public sealed class HealthRunnerTests(TestContext context)
             await connection.OpenAsync(token);
             await using var command = connection.CreateCommand();
             command.CommandText = "SELECT Payload FROM scheduling.Outbox";
-            var request = JsonSerializer.Deserialize<TemporalWorkRequest>((string)(await command.ExecuteScalarAsync(token))!);
+            var request = JsonSerializer.Deserialize<Vigiloom.Infrastructure.Messaging.ServiceEvent>((string)(await command.ExecuteScalarAsync(token))!);
             Assert.IsNotNull(request);
-            var delivery = JsonSerializer.Deserialize<HealthTransitionDelivery>(request.Work.Payload);
+            var delivery = JsonSerializer.Deserialize<HealthTransitionDelivery>(request.Payload);
             Assert.IsNotNull(delivery);
             Assert.AreEqual("Operations", Assert.ContainsSingle(delivery.Groups).Name);
         }, context.CancellationToken);
@@ -224,8 +224,8 @@ public sealed class HealthRunnerTests(TestContext context)
 
     private static HttpClient GroupClient() => new(new GroupHandler()) { BaseAddress = new Uri("http://resources/") };
 
-    private static TemporalHealthTransitionSink CreateDeliverySink(HttpClient http) =>
-        new(http, new OutboxWriter([new TestOutboxHandler()]), new ConfigurationBuilder().Build());
+    private static EventHealthTransitionSink CreateDeliverySink(HttpClient http) =>
+        new(http, new OutboxWriter([new TestOutboxHandler()]));
 
     private sealed class GroupHandler : HttpMessageHandler
     {
@@ -236,7 +236,7 @@ public sealed class HealthRunnerTests(TestContext context)
 
     private sealed class TestOutboxHandler : IOutboxHandler
     {
-        public string MessageType => TemporalOutboxHandler.Type;
+        public string MessageType => Vigiloom.Infrastructure.Messaging.EventOutboxHandler.Type;
         public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken token) => Task.CompletedTask;
     }
 

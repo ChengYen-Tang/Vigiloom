@@ -65,7 +65,7 @@ public sealed class TelemetryRetentionTests(TestContext context)
             var factory = new Factory(options);
             await using (var db = factory.CreateDbContext()) await db.Database.MigrateAsync(token);
             await using (var db = new SchedulingDbContext(schedulingOptions)) await db.Database.MigrateAsync(token);
-            var auditWriter = new TemporalAuditWriter(new OutboxWriter([new NoopTemporalOutboxHandler()]), new ConfigurationBuilder().Build());
+            var auditWriter = new EventAuditWriter(new OutboxWriter([new NoopTemporalOutboxHandler()]));
             var settings = new TelemetryRetentionSettings(factory, auditWriter, new EphemeralDataProtectionProvider(), new EmptyApplicationLogCounter());
             var actor = Guid.CreateVersion7();
             var original = await settings.GetAsync(token);
@@ -95,9 +95,9 @@ public sealed class TelemetryRetentionTests(TestContext context)
             await using (var db = new SchedulingDbContext(schedulingOptions))
             {
                 var payload = await db.Database.SqlQueryRaw<string>("SELECT Payload AS [Value] FROM scheduling.Outbox").SingleAsync(token);
-                var work = JsonSerializer.Deserialize<TemporalWorkRequest>(payload);
+                var work = JsonSerializer.Deserialize<Vigiloom.Infrastructure.Messaging.ServiceEvent>(payload);
                 Assert.IsNotNull(work);
-                var audit = JsonSerializer.Deserialize<OperationAudit>(work.Work.Payload);
+                var audit = JsonSerializer.Deserialize<OperationAudit>(work.Payload);
                 Assert.IsNotNull(audit);
                 Assert.AreEqual(actor, audit.ActorId);
                 var change = Assert.IsInstanceOfType<TelemetryRetentionChanged>(audit.Details);

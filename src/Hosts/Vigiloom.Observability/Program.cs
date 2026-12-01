@@ -98,6 +98,10 @@ if (!string.IsNullOrWhiteSpace(builder.Configuration["Services:Security:Url"]))
         .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
     builder.Services.AddScoped<ISecurityDetectionRetention>(services => services.GetRequiredService<RemoteSecurityRetention>());
 }
+var eventTopology = Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.Create(builder.Configuration);
+Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEvents(builder.Services, eventTopology);
+Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEventWorkReceiver<ApplicationEventHandler>(builder.Services,
+    Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.For(eventTopology, builder.Configuration, "observability"));
 builder.Services.AddVigiloomTemporalClient(builder.Configuration["Temporal:Address"] ?? "localhost:7233",
     builder.Configuration["Temporal:Namespace"] ?? "default");
 builder.Services.AddScoped(_ => new WorkHistoryRetention(builder.Configuration.GetConnectionString("Observability")
@@ -108,7 +112,7 @@ builder.Services.AddHttpClient("resources", (services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Resources:Url"] ?? "http://vigiloom-resources").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped(provider => new OutboxWriter(provider.GetServices<IOutboxHandler>(), maxPayloadLength: null));
-builder.Services.AddHttpClient<TemporalHealthTransitionSink>((services, client) =>
+builder.Services.AddHttpClient<EventHealthTransitionSink>((services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Resources:Url"] ?? "http://vigiloom-resources").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddHttpClient<ICandidateObserver, RemoteCandidateObserver>((services, client) =>
@@ -136,7 +140,7 @@ builder.Services.AddScoped<HealthNetworkPolicyAdministration>();
 builder.Services.AddHttpClient<IApplicationLogRetentionCounter, ApplicationLogRetentionCounter>((services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Operations:Url"] ?? "http://vigiloom-operations").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<IOperationAuditWriter<OperationAudit>, TemporalAuditWriter>();
+builder.Services.AddScoped<IOperationAuditWriter<OperationAudit>, EventAuditWriter>();
 builder.Services.AddScoped<TelemetryRetentionSettings>();
 builder.Services.AddHttpClient<IReceptionLogTimes, ReceptionLogTimes>((services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Operations:Url"] ?? "http://vigiloom-operations").TrimEnd('/') + "/"))

@@ -126,7 +126,7 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                 {
                     if (temporalAddress is null)
                     {
-                        services.AddScoped<IOperationAuditWriter<OperationAudit>, TemporalAuditWriter>();
+                        services.AddScoped<IOperationAuditWriter<OperationAudit>, EventAuditWriter>();
                         services.AddScoped(_ => new OutboxWriter([new TestOutboxHandler()]));
                         services.AddScoped<BaselineExceptions>();
                     }

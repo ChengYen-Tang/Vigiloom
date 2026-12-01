@@ -87,7 +87,7 @@ builder.Services.AddScoped<HostAgentMonitoring>();
 builder.Services.AddScoped<HostMetricReader>();
 builder.Services.AddScoped<HostOwnedMetricRetentionSettings>();
 builder.Services.AddScoped<OutboxWriter>();
-builder.Services.AddScoped<IOperationAuditWriter<OperationAudit>, TemporalAuditWriter>();
+builder.Services.AddScoped<IOperationAuditWriter<OperationAudit>, EventAuditWriter>();
 builder.Services.AddScoped<HostUpdateResults>();
 builder.Services.AddScoped<HostInboxCleanup>();
 builder.Services.AddScoped<HostLogIdentityCleanup>();
@@ -132,6 +132,10 @@ if (builder.Configuration.GetConnectionString("SignalR") is { Length: > 0 } back
     signalR.AddStackExchangeRedis(backplane);
 if (builder.Configuration.GetValue("Temporal:Enabled", true))
 {
+    var eventTopology = Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.Create(builder.Configuration);
+    Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEvents(builder.Services, eventTopology);
+    Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEventWorkReceiver<AgentChangeHandler>(builder.Services,
+        Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.For(eventTopology, builder.Configuration, "agent"));
     builder.Services.AddVigiloomTemporalClient(builder.Configuration["Temporal:Address"] ?? "localhost:7233",
         builder.Configuration["Temporal:Namespace"] ?? "default");
     builder.Services.AddVigiloomTemporalWorker<AgentChangeHandler>(builder.Configuration["Work:AgentQueue"] ?? "vigiloom.agent.resources");

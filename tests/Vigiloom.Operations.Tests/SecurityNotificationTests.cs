@@ -24,8 +24,8 @@ public sealed class SecurityNotificationTests(TestContext context)
         var options = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(database.ConnectionString,
             sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
         await using (var db = new SchedulingDbContext(options)) await db.Database.MigrateAsync(token);
-        var type = typeof(SecurityHost::Program).Assembly.GetType("Vigiloom.Security.TemporalNotificationWriter", throwOnError: true)!;
-        var writer = (INotificationWriter)Activator.CreateInstance(type, new OutboxWriter([new Handler()], maxPayloadLength: null), new ConfigurationBuilder().Build())!;
+        var type = typeof(SecurityHost::Program).Assembly.GetType("Vigiloom.Security.EventNotificationWriter", throwOnError: true)!;
+        var writer = (INotificationWriter)Activator.CreateInstance(type, new OutboxWriter([new Handler()], maxPayloadLength: null))!;
         var notification = new NotificationRequest(Guid.CreateVersion7(), "sigma", DateTimeOffset.UtcNow, "Security alert", new string('測', 25000));
         await using var connection = new SqlConnection(database.ConnectionString);
         await connection.OpenAsync(token);
@@ -43,17 +43,17 @@ public sealed class SecurityNotificationTests(TestContext context)
         command.CommandText = "SELECT Payload FROM scheduling.Outbox";
         var payload = (string?)await command.ExecuteScalarAsync(token);
         Assert.IsNotNull(payload);
-        var work = JsonSerializer.Deserialize<TemporalWorkRequest>(payload);
+        var work = JsonSerializer.Deserialize<Vigiloom.Infrastructure.Messaging.ServiceEvent>(payload);
         Assert.IsNotNull(work);
-        Assert.AreEqual(NotificationWork.Kind, work.Work.Kind);
-        Assert.AreEqual(notification, JsonSerializer.Deserialize<NotificationRequest>(work.Work.Payload));
+        Assert.AreEqual(NotificationWork.Kind, work.Kind);
+        Assert.AreEqual(notification, JsonSerializer.Deserialize<NotificationRequest>(work.Payload));
         command.CommandText = "SELECT COUNT(*) FROM scheduling.Outbox";
         Assert.AreEqual(1, (int)(await command.ExecuteScalarAsync(token))!);
     }, context.CancellationToken);
 
     private sealed class Handler : IOutboxHandler
     {
-        public string MessageType => TemporalOutboxHandler.Type;
+        public string MessageType => Vigiloom.Infrastructure.Messaging.EventOutboxHandler.Type;
         public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken token) => throw new NotSupportedException();
     }
 }

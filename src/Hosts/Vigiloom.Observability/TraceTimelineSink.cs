@@ -6,11 +6,12 @@ using Vigiloom.Contracts.Events;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Work;
+using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Observability.Application.Telemetry;
 
 namespace Vigiloom.Observability;
 
-internal sealed class TraceTimelineSink(OutboxWriter outbox, IConfiguration configuration) : ITraceTimelineSink
+internal sealed class TraceTimelineSink(OutboxWriter outbox) : ITraceTimelineSink
 {
     public async Task RecordAsync(Guid serviceId, IEnumerable<Span> spans, DbConnection connection, DbTransaction transaction, CancellationToken token)
     {
@@ -21,8 +22,7 @@ internal sealed class TraceTimelineSink(OutboxWriter outbox, IConfiguration conf
                     serviceId, "service", "應用程式追蹤", $"Trace {Convert.ToHexStringLower(span.TraceId.Span)}；Span {Convert.ToHexStringLower(span.SpanId.Span)}", $"/services/{serviceId:D}"))).ToArray();
             var id = Guid.CreateVersion7();
             var work = new ServiceWork(EventTimelineWork.BatchKind, JsonSerializer.Serialize(new EventTimelineBatch(items)));
-            var request = new TemporalWorkRequest(configuration["Work:OperationsQueue"] ?? OperationsWork.Queue, work);
-            await outbox.WriteAsync(new(id, TemporalOutboxHandler.Type, JsonSerializer.Serialize(request)), (SqlConnection)connection, (SqlTransaction)transaction, token);
+            await outbox.WriteAsync(EventOutbox.Wrap(id, work.Kind, work.Payload), (SqlConnection)connection, (SqlTransaction)transaction, token);
         }
     }
 }

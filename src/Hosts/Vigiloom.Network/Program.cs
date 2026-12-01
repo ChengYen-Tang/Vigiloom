@@ -79,13 +79,17 @@ builder.Services.AddHttpClient<ResourceDevices>((services, client) =>
 builder.Services.AddHttpClient<PublicPing>((services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Resources:Url"] ?? "http://vigiloom-resources").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
+var eventTopology = Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.Create(builder.Configuration);
+Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEvents(builder.Services, eventTopology);
+Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEventWorkReceiver<DeviceChangeHandler>(builder.Services,
+    Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.For(eventTopology, builder.Configuration, "network"));
 builder.Services.AddVigiloomTemporalClient(builder.Configuration["Temporal:Address"] ?? "localhost:7233", builder.Configuration["Temporal:Namespace"] ?? "default");
 builder.Services.AddScoped(_ => new WorkHistoryRetention(builder.Configuration.GetConnectionString("Network")
     ?? throw new InvalidOperationException("ConnectionStrings:Network is required.")));
 if (builder.Configuration.GetValue("Temporal:EnableNetworkWorker", true))
     builder.Services.AddVigiloomTemporalWorker<DeviceChangeHandler>(builder.Configuration["Work:NetworkQueue"] ?? "vigiloom.network.resources");
-builder.Services.AddScoped<IOperationAuditWriter<OperationAudit>, TemporalAuditWriter>();
-builder.Services.AddScoped<IPingTransitionSink, TemporalPingTransitionSink>();
+builder.Services.AddScoped<IOperationAuditWriter<OperationAudit>, EventAuditWriter>();
+builder.Services.AddScoped<IPingTransitionSink, EventPingTransitionSink>();
 builder.Services.AddScoped<PingSettings>();
 builder.Services.AddScoped<PingHistoryReader>();
 builder.Services.AddScoped<PingRetentionSettings>();

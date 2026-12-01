@@ -11,6 +11,41 @@ namespace Vigiloom.Infrastructure.Tests;
 public sealed class RabbitEventTests(TestContext context)
 {
     [TestMethod]
+    public async Task FailedEventMovesBehindItsPredecessorWithoutChangingIdentity()
+    {
+        var port = Environment.GetEnvironmentVariable("VIGILOOM_TEST_RABBITMQ_PORT");
+        if (string.IsNullOrWhiteSpace(port)) Assert.Inconclusive("Set VIGILOOM_TEST_RABBITMQ_PORT to an isolated test broker.");
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        { ["RabbitMQ:Port"] = port, ["RabbitMQ:HostName"] = "127.0.0.1" }).Build();
+        var suffix = Guid.CreateVersion7().ToString("N");
+        var subscription = new EventSubscription("test.order." + suffix, ["changed"]);
+        var topology = new EventTopology("test.order.exchange." + suffix, [subscription]);
+        await using var connection = new RabbitConnection(config);
+        var handler = new OrderedCollector();
+        using var services = new ServiceCollection().AddSingleton<IServiceEventHandler>(handler).BuildServiceProvider();
+        using var receiver = new RabbitEventReceiver(connection, topology, subscription, services.GetRequiredService<IServiceScopeFactory>(), NullLogger<RabbitEventReceiver>.Instance);
+        var token = context.CancellationToken;
+        try
+        {
+            var publisher = new RabbitEventPublisher(connection, topology);
+            var second = Guid.CreateVersion7();
+            await publisher.PublishAsync(new(second, "changed", "second"), token);
+            await publisher.PublishAsync(new(Guid.CreateVersion7(), "changed", "first"), token);
+            await receiver.StartAsync(token);
+            await handler.Completed.Task.WaitAsync(TimeSpan.FromSeconds(15), token);
+            Assert.AreEqual(second, handler.SecondId);
+        }
+        finally
+        {
+            await receiver.StopAsync(CancellationToken.None);
+            var broker = await connection.GetAsync(CancellationToken.None);
+            await using var channel = await broker.CreateChannelAsync(cancellationToken: CancellationToken.None);
+            await channel.QueueDeleteAsync(subscription.Queue, ifUnused: false, ifEmpty: false, noWait: false, CancellationToken.None);
+            await channel.ExchangeDeleteAsync(topology.Exchange, cancellationToken: CancellationToken.None);
+        }
+    }
+
+    [TestMethod]
     public async Task PublishesToEachServiceAndSharesWorkBetweenInstances()
     {
         var port = Environment.GetEnvironmentVariable("VIGILOOM_TEST_RABBITMQ_PORT");
@@ -75,6 +110,20 @@ public sealed class RabbitEventTests(TestContext context)
             Interlocked.Increment(ref count);
             await Task.Delay(25, cancellationToken);
             await collector.HandleAsync(message, cancellationToken);
+        }
+    }
+
+    private sealed class OrderedCollector : IServiceEventHandler
+    {
+        private bool firstReceived;
+        public Guid SecondId { get; private set; }
+        public TaskCompletionSource Completed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task HandleAsync(ServiceEvent message, CancellationToken cancellationToken)
+        {
+            if (message.Payload == "first") firstReceived = true;
+            else if (!firstReceived) throw new InvalidOperationException("Waiting for predecessor.");
+            else { SecondId = message.Id; Completed.TrySetResult(); }
+            return Task.CompletedTask;
         }
     }
 

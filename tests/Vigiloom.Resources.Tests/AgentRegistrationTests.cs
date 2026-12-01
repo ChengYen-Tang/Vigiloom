@@ -35,7 +35,7 @@ public sealed class AgentRegistrationTests
                 builder.Services.AddScoped<AgentRegistration>();
                 builder.Services.AddScoped<IOutboxHandler, TestTemporalOutboxHandler>();
                 builder.Services.AddScoped<OutboxWriter>();
-                builder.Services.AddScoped<TemporalWorkWriter>();
+                builder.Services.AddScoped<Vigiloom.Infrastructure.Messaging.EventOutbox>();
                 builder.Services.AddScoped<ResourceWork>();
                 using var host = builder.Build();
                 var contexts = host.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>();
