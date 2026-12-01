@@ -66,7 +66,7 @@ public partial class ServiceOverviewPanel
     private async Task LoadHttpMetricsAsync()
     {
         metricsError = false;
-        try { httpMetrics = await Client.GetHttpMetricsAsync(ServiceId, lifetime.Token); }
+        try { if (TryRange(out var from, out var to)) httpMetrics = await Client.GetHttpMetricsAsync(ServiceId, from, to, lifetime.Token); }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (UnauthorizedAccessException) { throw; }
         catch (Exception ex) { Logger.LogWarning(ex, "Failed to load service HTTP metrics"); httpMetrics = null; metricsError = true; }

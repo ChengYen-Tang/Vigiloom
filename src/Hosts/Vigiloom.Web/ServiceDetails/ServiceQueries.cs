@@ -31,6 +31,9 @@ internal sealed class ServiceQueries(HttpClient client)
     public Task<HealthObservationPage> ObservationsAsync(Guid id, int page, CancellationToken token) =>
         GetRequiredAsync<HealthObservationPage>($"internal/v1/services/{id:D}/health-observations?page={page}", token);
 
+    public Task<ServiceHttpMetrics> MetricsAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token) =>
+        GetRequiredAsync<ServiceHttpMetrics>(QueryHelpers.AddQueryString($"internal/v1/services/{id:D}/http-metrics", new Dictionary<string, string?>
+        { ["from"] = from.ToString("O", CultureInfo.InvariantCulture), ["to"] = to.ToString("O", CultureInfo.InvariantCulture) }), token);
     public Task<ServiceHttpMetrics> MetricsAsync(Guid id, CancellationToken token) =>
         GetRequiredAsync<ServiceHttpMetrics>($"internal/v1/services/{id:D}/http-metrics", token);
 

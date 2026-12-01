@@ -23,6 +23,7 @@ public sealed class RemoteServiceHealthTests(TestContext context)
         Assert.AreEqual(1.0, (await query.HistoryAsync(id, start, end, context.CancellationToken))!.Coverage);
         Assert.IsEmpty((await query.ObservationsAsync(id, 2, context.CancellationToken)).Items);
         Assert.AreEqual("available", (await query.MetricsAsync(id, context.CancellationToken)).State);
+        Assert.AreEqual("available", (await query.MetricsAsync(id, start, end, context.CancellationToken)).State);
         Assert.IsEmpty((await query.LogsAsync(id, start, end, 2, "0123456789abcdef0123456789abcdef", context.CancellationToken)).Items);
         Assert.IsEmpty((await query.TracesAsync(id, start, end, 2, context.CancellationToken)).Items);
     }
@@ -45,7 +46,15 @@ public sealed class RemoteServiceHealthTests(TestContext context)
                 result = new HealthObservationPage([], false);
             }
             else if (request.RequestUri.AbsolutePath == $"/internal/v1/services/{id:D}/http-metrics")
+            {
+                if (request.RequestUri.Query.Length > 0)
+                {
+                    var query = QueryHelpers.ParseQuery(request.RequestUri.Query);
+                    Assert.AreEqual(start, DateTimeOffset.Parse(query["from"].ToString()));
+                    Assert.AreEqual(end, DateTimeOffset.Parse(query["to"].ToString()));
+                }
                 result = new ServiceHttpMetrics("available", null, null, null, null, null);
+            }
             else if (request.RequestUri.AbsolutePath == $"/internal/v1/services/{id:D}/logs" || request.RequestUri.AbsolutePath == $"/internal/v1/services/{id:D}/traces")
             {
                 var query = QueryHelpers.ParseQuery(request.RequestUri.Query);

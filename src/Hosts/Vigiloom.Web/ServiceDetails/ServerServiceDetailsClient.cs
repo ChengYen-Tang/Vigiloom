@@ -20,8 +20,8 @@ internal sealed class ServerServiceDetailsClient(AuthenticationStateProvider aut
     { await AuthorizeAsync(token); return await services.ObservationsAsync(id, page, token); }
     public async Task<ServiceHealthHistory?> GetHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token)
     { await AuthorizeAsync(token); return await services.HistoryAsync(id, from, to, token); }
-    public async Task<ServiceHttpMetrics> GetHttpMetricsAsync(Guid id, CancellationToken token)
-    { await AuthorizeAsync(token); return await services.MetricsAsync(id, token); }
+    public async Task<ServiceHttpMetrics> GetHttpMetricsAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token)
+    { await AuthorizeAsync(token); return await services.MetricsAsync(id, from, to, token); }
     public async Task<ServiceEvidencePage<ServiceLogEvidence>> GetLogsAsync(Guid id, DateTimeOffset from, DateTimeOffset to, int page, string? traceId, CancellationToken token)
     { await AuthorizeAsync(token); return await services.LogsAsync(id, from, to, page, traceId, token); }
     public async Task<ServiceEvidencePage<ServiceTraceEvidence>> GetTracesAsync(Guid id, DateTimeOffset from, DateTimeOffset to, int page, CancellationToken token)

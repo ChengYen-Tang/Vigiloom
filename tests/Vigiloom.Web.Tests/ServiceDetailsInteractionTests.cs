@@ -54,6 +54,9 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
                 var path when path.EndsWith("/traces", StringComparison.Ordinal) => await data.GetTracesAsync(id, DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow, 1, token),
                 var path when path.EndsWith("/logs", StringComparison.Ordinal) => await data.GetLogsAsync(id, DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow, 1, QueryHelpers.ParseQuery(uri.Query).TryGetValue("traceId", out var trace) ? trace.FirstOrDefault() : null, token),
                 var path when path.EndsWith("/instances", StringComparison.Ordinal) => await data.GetInstancesAsync(id, 1, token),
+                var path when path.EndsWith("/http-metrics", StringComparison.Ordinal) => await data.GetHttpMetricsAsync(id,
+                    DateTimeOffset.Parse(QueryHelpers.ParseQuery(uri.Query)["from"].ToString()),
+                    DateTimeOffset.Parse(QueryHelpers.ParseQuery(uri.Query)["to"].ToString()), token),
                 var path when path.EndsWith($"/{id:D}/", StringComparison.Ordinal) => await data.GetServiceAsync(id, token),
                 _ => null
             };
@@ -91,6 +94,9 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         await overview.GetByText("請選擇有效的 UTC 時間範圍：開始須早於結束，最多 366 天。", new() { Exact = true }).WaitForAsync();
         await overview.GetByRole(AriaRole.Button, new() { Name = "最近 7 天" }).ClickAsync();
         await Assertions.Expect(overview.GetByRole(AriaRole.Button, new() { Name = "最近 7 天" })).ToHaveAttributeAsync("aria-pressed", "true");
+        Assert.AreEqual(TimeSpan.FromDays(7), data.LastMetricTo - data.LastMetricFrom);
+        Assert.AreEqual(data.LastMetricFrom.UtcDateTime, DateTime.Parse(await overview.GetByLabel("開始時間（UTC）").InputValueAsync()));
+        Assert.AreEqual(data.LastMetricTo.UtcDateTime, DateTime.Parse(await overview.GetByLabel("結束時間（UTC）").InputValueAsync()));
         Assert.AreEqual(0, await overview.GetByRole(AriaRole.Link, new() { Name = "管理部署關聯" }).CountAsync());
         await gate.ReleaseAsync();
         await AutoRenderGate.WaitForWebAssemblyCachedAsync(page);
@@ -102,6 +108,11 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         await wasm.GetByRole(AriaRole.Button, new() { Name = "查看相關 Logs" }).ClickAsync();
         await wasm.GetByText("correlated log", new() { Exact = true }).WaitForAsync();
         Assert.AreEqual(Details.TraceId, data.LastTraceId);
+        await wasm.GetByRole(AriaRole.Button, new() { Name = "最近 1 小時" }).ClickAsync();
+        await Assertions.Expect(wasm.GetByRole(AriaRole.Button, new() { Name = "最近 1 小時" })).ToHaveAttributeAsync("aria-pressed", "true");
+        Assert.AreEqual(TimeSpan.FromHours(1), data.LastMetricTo - data.LastMetricFrom);
+        Assert.AreEqual(data.LastMetricFrom.UtcDateTime, DateTime.Parse(await wasm.GetByLabel("開始時間（UTC）").InputValueAsync()));
+        Assert.AreEqual(data.LastMetricTo.UtcDateTime, DateTime.Parse(await wasm.GetByLabel("結束時間（UTC）").InputValueAsync()));
     }, context.CancellationToken);
 
     private sealed class ServiceHandler(Guid id) : HttpMessageHandler
@@ -124,13 +135,19 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         public int LastTracePage { get; private set; }
         public DateTimeOffset LastTraceFrom { get; private set; }
         public DateTimeOffset LastTraceTo { get; private set; }
+        public DateTimeOffset LastMetricFrom { get; private set; }
+        public DateTimeOffset LastMetricTo { get; private set; }
         public Task<ServiceDetailsDto?> GetServiceAsync(Guid id, CancellationToken token) { var now = DateTimeOffset.UtcNow; return Task.FromResult<ServiceDetailsDto?>(new(service, "Orders", "orders", "test", "prod", now, false, false, null, null, null, now)); }
         public Task<ServiceInstancePage?> GetInstancesAsync(Guid id, int page, CancellationToken token) => Task.FromResult<ServiceInstancePage?>(new([], false));
         public Task<DeploymentLinkPage?> GetDeploymentsAsync(Guid id, int page, CancellationToken token) => Task.FromResult<DeploymentLinkPage?>(new([], false));
         public Task<ServiceHealthStatus?> GetHealthAsync(Guid id, CancellationToken token) => Task.FromResult<ServiceHealthStatus?>(new(ServiceHealthState.Unknown, 0, 0));
         public Task<HealthObservationPage> GetHealthEvidenceAsync(Guid id, int page, CancellationToken token) => Task.FromResult(new HealthObservationPage([], false));
         public Task<ServiceHealthHistory?> GetHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token) => Task.FromResult<ServiceHealthHistory?>(new([], null, 0));
-        public Task<ServiceHttpMetrics> GetHttpMetricsAsync(Guid id, CancellationToken token) => Task.FromResult(new ServiceHttpMetrics("Missing", null, null, null, null, null));
+        public Task<ServiceHttpMetrics> GetHttpMetricsAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token)
+        {
+            LastMetricFrom = from; LastMetricTo = to;
+            return Task.FromResult(new ServiceHttpMetrics("Missing", null, null, null, null, null));
+        }
         public Task<ServiceEvidencePage<ServiceLogEvidence>> GetLogsAsync(Guid id, DateTimeOffset from, DateTimeOffset to, int page, string? traceId, CancellationToken token)
         {
             LastTraceId = traceId; var now = DateTimeOffset.UtcNow;

@@ -36,10 +36,16 @@ internal static class ServiceReadEndpoints
             try { return Results.Ok(await reader.TracesAsync(id, from.ToUniversalTime(), to.ToUniversalTime(), page, token)); }
             catch (ArgumentException) { return Results.BadRequest(); }
         }).Produces<ServiceEvidencePage<ServiceTraceEvidence>>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).WithSummary("Read retained service trace evidence");
-        group.MapGet("/http-metrics", async (Guid id, ServiceHttpMetricsReader reader, HttpContext context, CancellationToken token) =>
+        group.MapGet("/http-metrics", async (Guid id, ServiceHttpMetricsReader reader, HttpMetricRangeReader ranges,
+            HttpContext context, CancellationToken token, DateTimeOffset? from = null, DateTimeOffset? to = null) =>
         {
             if (id.Version != 7) return Results.BadRequest();
             context.Response.Headers.CacheControl = "no-store";
+            if (from is not null || to is not null)
+            {
+                if (from is null || to is null || from >= to || to - from > TimeSpan.FromDays(366)) return Results.BadRequest();
+                return Results.Ok(await ranges.ReadAsync(id, from.Value.ToUniversalTime(), to.Value.ToUniversalTime(), token));
+            }
             return Results.Ok(await reader.ReadAsync(id, token));
         }).Produces<ServiceHttpMetrics>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).WithSummary("Summarize received HTTP duration histograms");
         group.MapGet("/health-observations", async (Guid id, HealthObservationReader reader, HttpContext context, CancellationToken token, int page = 1) =>

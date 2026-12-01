@@ -15,7 +15,7 @@ public sealed class ServiceHttpMetricsReader(IDbContextFactory<ServiceObservabil
     private const int MaximumSeries = 200;
     private const int MaximumPayloadBytes = 4 * 1024 * 1024;
     private const long HarmlessQuality = (long)(MetricRollupQuality.StatisticsUnverified | MetricRollupQuality.ExemplarsRequireRaw);
-    private static readonly SemaphoreSlim ReadGate = new(2, 2);
+    internal static readonly SemaphoreSlim ReadGate = new(2, 2);
 
     public async Task<ServiceHttpMetrics> ReadAsync(Guid serviceId, CancellationToken token)
     {
@@ -25,12 +25,14 @@ public sealed class ServiceHttpMetricsReader(IDbContextFactory<ServiceObservabil
         finally { ReadGate.Release(); }
     }
 
-    private async Task<ServiceHttpMetrics> ReadCoreAsync(Guid serviceId, CancellationToken token)
+    private async Task<ServiceHttpMetrics> ReadCoreAsync(Guid serviceId, CancellationToken token, DateTimeOffset? windowStart = null)
     {
         await using var db = await contexts.CreateDbContextAsync(token);
         var cutoff = (await DiscoveryTransaction.NowAsync(db, token)).AddMinutes(-5);
-        var window = await db.MetricRollupWindows.AsNoTracking().Where(x => x.ServiceId == serviceId && x.WindowStart <= cutoff)
-            .OrderByDescending(x => x.WindowStart).FirstOrDefaultAsync(token);
+        var windows = db.MetricRollupWindows.AsNoTracking().Where(x => x.ServiceId == serviceId && x.WindowStart <= cutoff);
+        var window = windowStart is { } selected
+            ? await windows.FirstOrDefaultAsync(x => x.WindowStart == selected, token)
+            : await windows.OrderByDescending(x => x.WindowStart).FirstOrDefaultAsync(token);
         if (window is null) return Unavailable("NoData");
         var service = await db.Services.AsNoTracking().Where(x => x.Id == serviceId).Select(x => new { x.SourceId, x.MetricRetainedAfter }).SingleOrDefaultAsync(token);
         if (service is null || service.MetricRetainedAfter > window.WindowStart) return Unavailable("Incomplete");
@@ -69,6 +71,11 @@ public sealed class ServiceHttpMetricsReader(IDbContextFactory<ServiceObservabil
         var version = await db.MetricRollupWindows.AsNoTracking().Where(x => x.RowId == window.RowId).Select(x => x.Version).SingleOrDefaultAsync(token);
         if (version is null || !version.AsSpan().SequenceEqual(window.Version)) return Unavailable("Changed");
 
+        return CalculateWindow(sourceId, serviceId, window, series);
+    }
+
+    private static ServiceHttpMetrics CalculateWindow(Guid sourceId, Guid serviceId, MetricRollupWindow window, IReadOnlyList<MetricRollupSeries> series)
+    {
         long count = 0, errors = 0;
         double sum = 0;
         bool found = false, errorsKnown = true;
@@ -153,7 +160,7 @@ public sealed class ServiceHttpMetricsReader(IDbContextFactory<ServiceObservabil
         { return Unavailable("Incomplete"); }
     }
 
-    private static bool? IsError(IEnumerable<KeyValue> attributes)
+    internal static bool? IsError(IEnumerable<KeyValue> attributes)
     {
         long? status = null;
         bool error = false;

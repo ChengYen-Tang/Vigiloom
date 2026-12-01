@@ -130,6 +130,7 @@ builder.Services.AddSingleton<MetricRollupPayloadGate>();
 builder.Services.AddScoped<TelemetryHistory>();
 builder.Services.AddScoped<ServiceEvidenceReader>();
 builder.Services.AddScoped<ServiceHttpMetricsReader>();
+builder.Services.AddScoped<HttpMetricRangeReader>();
 builder.Services.AddScoped<HealthObservationReader>();
 builder.Services.AddScoped<HealthTargetAdministration>();
 builder.Services.AddScoped<HealthNetworkPolicyAdministration>();
