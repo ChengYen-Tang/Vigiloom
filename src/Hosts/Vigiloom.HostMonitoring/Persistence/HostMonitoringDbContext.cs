@@ -135,9 +135,9 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
         rollup.Property(x => x.Source).HasMaxLength(128).IsRequired();
         rollup.Property(x => x.Dimension).HasMaxLength(256);
         rollup.Property(x => x.SourceBytes).HasColumnType("varbinary(256)")
-            .HasComputedColumnSql("CONVERT(varbinary(256), [Source])", stored: true);
+            .HasComputedColumnSql("CONVERT(varbinary(256), [Source])", stored: false);
         rollup.Property(x => x.DimensionBytes).HasColumnType("varbinary(512)")
-            .HasComputedColumnSql("CONVERT(varbinary(512), [Dimension])", stored: true);
+            .HasComputedColumnSql("CONVERT(varbinary(512), [Dimension])", stored: false);
         rollup.HasIndex(x => new { x.AgentId, x.Kind, x.WindowStart, x.SourceBytes, x.DimensionBytes }).IsUnique().HasFilter(null);
         rollup.HasIndex(x => new { x.WindowStart, x.RowId }).HasDatabaseName("IX_HostMetricRollups_Retention");
 
