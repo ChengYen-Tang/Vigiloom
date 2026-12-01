@@ -51,6 +51,19 @@ public sealed class MetricRollupSchemaTests(TestContext context)
                 // Equal hashes may denote distinct series; the application compares the full identities.
                 valid.MetricRollupSeries.AddRange(Series(0), Series(1));
                 await valid.SaveChangesAsync(token);
+                var beforeCompression = (await valid.Database.GetAppliedMigrationsAsync(token))
+                    .Single(x => x.EndsWith("_MetricContextReuse", StringComparison.Ordinal));
+                var migrator = valid.GetService<IMigrator>();
+                await migrator.MigrateAsync(beforeCompression, token);
+                Assert.AreEqual("NONE", await valid.Database.SqlQueryRaw<string>(
+                    "SELECT data_compression_desc AS [Value] FROM sys.partitions WHERE object_id = OBJECT_ID('service.MetricRollupSeries') AND index_id = 1").SingleAsync(token));
+                await migrator.MigrateAsync(null, token);
+                Assert.AreEqual("PAGE", await valid.Database.SqlQueryRaw<string>(
+                    "SELECT data_compression_desc AS [Value] FROM sys.partitions WHERE object_id = OBJECT_ID('service.MetricRollupSeries') AND index_id = 1").SingleAsync(token));
+                var saved = await valid.MetricRollupSeries.AsNoTracking().OrderBy(x => x.CollisionOrdinal).ToArrayAsync(token);
+                Assert.HasCount(2, saved);
+                CollectionAssert.AreEqual(new byte[] { 1 }, saved[0].ResultPayload);
+                CollectionAssert.AreEqual(new byte[] { 2 }, saved[1].IdentityBytes);
             }
             await using (var duplicate = new ServiceObservabilityDbContext(options))
             {
