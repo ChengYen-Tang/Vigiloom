@@ -9,7 +9,7 @@
 .service-state .health-unhealthy { color: #b3261e; }
 .service-state .health-unknown { color: #52647d; }
 .health-timeline { display: flex; height: 1rem; overflow: hidden; border-radius: .5rem; margin-top: 1rem; }
-.health-timeline span { flex-basis: 0; min-width: 1px; }
+.health-timeline button { flex-basis: 0; min-width: 1px; border: 0; padding: 0; cursor: pointer; }
 .health-timeline .health-healthy { background: #1da369; }
 .health-timeline .health-degraded { background: #e8a426; }
 .health-timeline .health-unhealthy { background: #cc4848; }

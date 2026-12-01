@@ -140,4 +140,5 @@
   <data name="未知" xml:space="preserve"><value>未知</value></data>
   <data name="等待服務資料同步" xml:space="preserve"><value>等待服务数据同步</value></data>
   <data name="服務已加入，資料可能仍在同步中，請稍後重新載入。" xml:space="preserve"><value>服务已加入，数据可能仍在同步，请稍后重新加载。</value></data>
+  <data name="返回追蹤" xml:space="preserve"><value>返回追踪</value></data>
 </root>

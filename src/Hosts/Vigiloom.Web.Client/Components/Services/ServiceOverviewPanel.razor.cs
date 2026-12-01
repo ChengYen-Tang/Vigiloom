@@ -26,11 +26,13 @@ public partial class ServiceOverviewPanel
     private long evidenceGeneration;
     private CancellationTokenSource? evidenceRequest;
     private bool showTraces, evidenceLoading;
+    private int? traceReturnPage;
     private bool EvidenceHasMore => showTraces ? traces?.HasMore == true : logs?.HasMore == true;
     private string startText = "", endText = "";
 
     protected override async Task OnParametersSetAsync()
     {
+        traceReturnPage = null;
         ClearEvidence();
         healthEvidence = null; healthEvidencePage = 1;
         deployments = null; deploymentsPage = 1; deploymentsError = false;
@@ -147,9 +149,22 @@ public partial class ServiceOverviewPanel
         return true;
     }
     private async Task ApplyRangeAsync() { if (TryRange(out _, out _)) { historyPage = 1; ClearEvidence(); await LoadAsync(); } }
-    private void ChangeStart(ChangeEventArgs change) { startText = change.Value?.ToString() ?? ""; selectedRange = 0; ClearEvidence(); }
-    private void ChangeEnd(ChangeEventArgs change) { endText = change.Value?.ToString() ?? ""; selectedRange = 0; ClearEvidence(); }
-    private async Task ChangeRangeAsync(int value) { selectedRange = value; startText = ""; historyPage = 1; ClearEvidence(); await LoadAsync(); }
+    private async Task ShowIntervalLogsAsync(ServiceHealthInterval interval)
+    {
+        var start = interval.Start.ToUniversalTime();
+        var end = interval.End.ToUniversalTime();
+        startText = start.AddTicks(-(start.Ticks % TimeSpan.TicksPerSecond)).ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
+        endText = (end.Ticks % TimeSpan.TicksPerSecond == 0 ? end : end.AddSeconds(1)).ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
+        selectedRange = 0;
+        historyPage = 1;
+        traceReturnPage = null;
+        ClearEvidence();
+        await LoadAsync();
+        await LoadEvidenceAsync(false, 1);
+    }
+    private void ChangeStart(ChangeEventArgs change) { startText = change.Value?.ToString() ?? ""; selectedRange = 0; traceReturnPage = null; ClearEvidence(); }
+    private void ChangeEnd(ChangeEventArgs change) { endText = change.Value?.ToString() ?? ""; selectedRange = 0; traceReturnPage = null; ClearEvidence(); }
+    private async Task ChangeRangeAsync(int value) { selectedRange = value; startText = ""; historyPage = 1; traceReturnPage = null; ClearEvidence(); await LoadAsync(); }
     private void ClearEvidence()
     {
         evidenceGeneration++;
@@ -160,7 +175,9 @@ public partial class ServiceOverviewPanel
     {
         if (!TryRange(out var from, out var to)) return;
         if (to - from > TimeSpan.FromDays(31)) { evidenceError = L["查詢 Logs 或 Traces 時，請將時間範圍縮短至 31 天以內。"].Value; return; }
+        var returnPage = !trace && traceId is not null && showTraces ? evidencePage : traceReturnPage;
         ClearEvidence();
+        traceReturnPage = trace ? null : returnPage;
         showTraces = trace;
         activeTraceId = trace ? null : traceId;
         var generation = evidenceGeneration;

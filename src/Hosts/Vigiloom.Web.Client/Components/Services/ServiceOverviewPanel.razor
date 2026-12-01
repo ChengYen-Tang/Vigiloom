@@ -52,12 +52,12 @@ else
             @if (history.Intervals.Count == 0) { <p>@L["此時間範圍沒有健康狀態資料。"]</p> }
             else {
                 @if (history.Intervals.Count <= 200) {
-                    <div class="health-timeline" aria-hidden="true">@foreach (var interval in history.Intervals) { <span class="@HealthClass(interval.State)" style="@TimelineWidth(interval)" title="@($"{Format(interval.Start)} – {Format(interval.End)}：{HealthName(interval.State)}")"></span> }</div>
+                    <div class="health-timeline">@foreach (var interval in history.Intervals) { <button type="button" class="@HealthClass(interval.State)" style="@TimelineWidth(interval)" title="@($"{Format(interval.Start)} – {Format(interval.End)}：{HealthName(interval.State)}")" aria-label="@($"{Format(interval.Start)} – {Format(interval.End)}：{HealthName(interval.State)}")" @onclick="() => ShowIntervalLogsAsync(interval)"></button> }</div>
                     <p class="health-legend"><span class="health-healthy">@L["正常"]</span><span class="health-degraded">@L["降級"]</span><span class="health-unhealthy">@L["異常"]</span><span class="health-unknown">@L["未知或資料不足"]</span>@L["；詳細時間與文字狀態如下。"]</p>
                 }
                 <details><summary>@L["以表格查看健康歷史（{0} 個區間）", history.Intervals.Count]</summary>
                 <p class="scroll-hint">@L["表格可左右滑動查看完整內容。"]</p><div class="service-table" tabindex="0" role="region" aria-label="@L["健康歷史表格，可左右滑動"]"><table><thead><tr><th>@L["開始"]</th><th>@L["結束"]</th><th>@L["狀態"]</th><th>@L["資料不足的檢查"]</th></tr></thead><tbody>
-                @foreach (var interval in history.Intervals.Skip((historyPage - 1) * 50).Take(50)) { <tr><td>@Format(interval.Start)</td><td>@Format(interval.End)</td><td>@HealthName(interval.State)</td><td>@interval.UnknownParticipants</td></tr> }
+                @foreach (var interval in history.Intervals.Skip((historyPage - 1) * 50).Take(50)) { <tr><td>@Format(interval.Start)</td><td>@Format(interval.End)</td><td>@HealthName(interval.State)</td><td>@interval.UnknownParticipants <button type="button" @onclick="() => ShowIntervalLogsAsync(interval)">@L["查看 Logs"]</button></td></tr> }
             </tbody></table></div>
             @if (history.Intervals.Count > 50) { <div class="service-actions"><button type="button" disabled="@(!interactive || historyPage == 1)" @onclick="() => historyPage--">@L["上一頁"]</button><span>@L["第 {0} 頁", historyPage]</span><button type="button" disabled="@(!interactive || historyPage * 50 >= history.Intervals.Count)" @onclick="() => historyPage++">@L["下一頁"]</button></div> }
             </details>
@@ -117,6 +117,7 @@ else
         <div class="service-actions"><button type="button" disabled="@(!interactive)" @onclick="() => LoadEvidenceAsync(false, 1)">@L["查看 Logs"]</button><button type="button" disabled="@(!interactive)" @onclick="() => LoadEvidenceAsync(true, 1)">@L["查看 Traces"]</button></div>
         @if (evidenceLoading) { <p role="status">@L["正在載入證據…"]</p> }
         @if (evidenceError is not null) { <p role="alert">@evidenceError</p> }
+        @if (traceReturnPage is { } returnPage) { <button type="button" @onclick="() => LoadEvidenceAsync(true, returnPage)">@L["返回追蹤"]</button> }
         @if (logs is not null)
         {
             <h3>@L["Logs（日誌）"]</h3>
