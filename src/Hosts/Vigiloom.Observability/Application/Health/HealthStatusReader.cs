@@ -42,7 +42,7 @@ public sealed class HealthStatusReader(IDbContextFactory<ServiceObservabilityDbC
                           from instance in instances.DefaultIfEmpty()
                           from policy in db.HealthNetworkPolicies.AsNoTracking().Where(x => x.Name == "central").DefaultIfEmpty()
                           where ids.Contains(target.ServiceId) && target.Enabled
-                          select new HealthRow(target.ServiceId, target.IntervalSeconds, target.TimeoutSeconds, target.Version,
+                          select new HealthRow(target.ServiceId, target.IntervalSeconds, target.TimeoutSeconds, target.Version, target.Mode,
                               service.Version, service.RevokedAt, source.Version, source.RevokedAt,
                               target.InstanceId, instance == null ? null : instance.Version,
                               instance == null ? null : instance.RetiredAt,
@@ -68,7 +68,7 @@ public sealed class HealthStatusReader(IDbContextFactory<ServiceObservabilityDbC
                 (row.InstanceId is not null && (row.InstanceVersion is null || row.InstanceRetired is not null)) ||
                 !Same(schedule.SourceVersion, row.SourceVersion) || !Same(schedule.ServiceVersion, row.ServiceVersion) ||
                 !Same(schedule.TargetVersion, row.TargetVersion) || !Same(schedule.InstanceVersion, row.InstanceVersion) ||
-                row.PolicyVersion is null || !Same(schedule.NetworkVersion, row.PolicyVersion))
+                (row.Mode == HealthCollectionMode.Http && (row.PolicyVersion is null || !Same(schedule.NetworkVersion, row.PolicyVersion))))
             {
                 reasons |= schedule is null ? ServiceHealthUnknownReason.Waiting : ServiceHealthUnknownReason.Invalidated;
                 continue;
@@ -89,7 +89,7 @@ public sealed class HealthStatusReader(IDbContextFactory<ServiceObservabilityDbC
             rows.Max(x => x.Schedule?.LastEvaluatedAt), collectionStopped, sourceRevoked);
     }
 
-    private sealed record HealthRow(Guid ServiceId, int IntervalSeconds, int TimeoutSeconds, byte[] TargetVersion,
+    private sealed record HealthRow(Guid ServiceId, int IntervalSeconds, int TimeoutSeconds, byte[] TargetVersion, HealthCollectionMode Mode,
         byte[] ServiceVersion, DateTimeOffset? ServiceRevoked, byte[] SourceVersion, DateTimeOffset? SourceRevoked,
         Guid? InstanceId, byte[]? InstanceVersion, DateTimeOffset? InstanceRetired, byte[]? PolicyVersion, HealthSchedule? Schedule);
 

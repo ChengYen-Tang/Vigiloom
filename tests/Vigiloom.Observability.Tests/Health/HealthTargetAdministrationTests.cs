@@ -21,6 +21,43 @@ public sealed class HealthTargetAdministrationTests(TestContext context)
 {
     [TestMethod]
     [Timeout(120000, CooperativeCancellation = true)]
+    public Task PushedHealthUsesSourceAndFeedsStatusHistory() =>
+        ReusableServiceDatabase.ExecuteAsync(async (database, token) =>
+        {
+            var options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
+                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
+            var now = DateTimeOffset.UtcNow;
+            var source = new ServiceSource("source", new byte[32], now);
+            var service = new MonitoredService(new ServiceCandidate(source.Id, "orders", "prod", "Orders", now), now);
+            await using (var db = new ServiceObservabilityDbContext(options))
+            {
+                db.Sources.Add(source); db.Services.Add(service); await db.SaveChangesAsync(token);
+            }
+            var factory = new PooledDbContextFactory<ServiceObservabilityDbContext>(options);
+            var admin = new HealthTargetAdministration(factory, TimeProvider.System, new OperationAuditWriter());
+            var created = await admin.CreateAsync(new(service.Id, null,
+                new("", 30, 5, 1, 1, true, "", HealthCollectionMode.Push)), Guid.CreateVersion7(), token);
+            Assert.AreEqual(HealthTargetStatus.Saved, created.Status);
+            var targetId = created.Target!.Id;
+            var store = new HealthStore(factory);
+            Assert.IsEmpty(await store.ClaimAsync(1, token));
+            var reportId = Guid.CreateVersion7();
+            var reportedAt = await store.NowAsync(token);
+            Assert.IsFalse(await store.CommitPushAsync(targetId, new(Guid.CreateVersion7(), source.Version), reportId, reportedAt, HealthObservationKind.Healthy, token));
+            Assert.IsTrue(await store.CommitPushAsync(targetId, new(source.Id, source.Version), reportId, reportedAt, HealthObservationKind.Healthy, token));
+            Assert.IsTrue(await store.CommitPushAsync(targetId, new(source.Id, source.Version), reportId, reportedAt, HealthObservationKind.Healthy, token));
+            Assert.IsFalse(await store.CommitPushAsync(targetId, new(source.Id, source.Version), Guid.CreateVersion7(), reportedAt.AddSeconds(-1), HealthObservationKind.Unhealthy, token));
+            var status = await new HealthStatusReader(factory).ReadAsync(service.Id, token);
+            Assert.AreEqual(ServiceHealthState.Healthy, status!.State);
+            await using var verify = await factory.CreateDbContextAsync(token);
+            var observation = await verify.HealthObservations.SingleAsync(x => x.TargetId == targetId, token);
+            Assert.IsNull(observation.NetworkGeneration);
+            Assert.IsNull(observation.NetworkVersion);
+            Assert.IsTrue(await verify.HealthStateIntervals.AnyAsync(x => x.TargetId == targetId && x.State == (byte)ServiceHealthState.Healthy, token));
+        }, context.CancellationToken);
+
+    [TestMethod]
+    [Timeout(120000, CooperativeCancellation = true)]
     public Task Save_UsesServiceAuthorizationVersionAndAtomicAudit() =>
         ReusableServiceDatabase.ExecuteAsync(async (database, token) =>
         {

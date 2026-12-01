@@ -1,15 +1,19 @@
 namespace Vigiloom.Contracts.Services;
 
-/// <summary>Administrator settings for one approved application's HTTP health check.</summary>
+/// <summary>How a service supplies its health status.</summary>
+public enum HealthCollectionMode { Http = 0, Push = 1 }
+
+/// <summary>Administrator settings for one application's health check.</summary>
 public sealed record HealthTargetInput(string Endpoint, int IntervalSeconds, int TimeoutSeconds,
-    int FailureThreshold, int RecoveryThreshold, bool Enabled, string Version);
+    int FailureThreshold, int RecoveryThreshold, bool Enabled, string Version, HealthCollectionMode Mode = HealthCollectionMode.Http);
 
 /// <summary>A new health check associated with a service and optionally one known instance.</summary>
 public sealed record CreateHealthTargetInput(Guid ServiceId, Guid? InstanceId, HealthTargetInput Settings);
 
 /// <summary>Current administrator-only configuration and optimistic concurrency token.</summary>
 public sealed record HealthTargetSnapshot(Guid Id, Guid ServiceId, Guid? InstanceId, string Endpoint,
-    int IntervalSeconds, int TimeoutSeconds, int FailureThreshold, int RecoveryThreshold, bool Enabled, string Version);
+    int IntervalSeconds, int TimeoutSeconds, int FailureThreshold, int RecoveryThreshold, bool Enabled, string Version,
+    HealthCollectionMode Mode = HealthCollectionMode.Http);
 
 /// <summary>Allowed destination networks and the last observed version.</summary>
 public sealed record HealthNetworkPolicyInput(IReadOnlyList<string> Networks, string Version);
@@ -21,6 +25,8 @@ public sealed record HealthNetworkPolicySnapshot(IReadOnlyList<string> Networks,
 public sealed record HealthNetworkRevisionSnapshot(long Generation, DateTimeOffset OccurredAt, Guid ActorId, IReadOnlyList<string> Networks);
 
 public enum HealthCheckObservationKind { Healthy = 1, Degraded = 2, Unhealthy = 3, Timeout = 4, TransportError = 5, InvalidResponse = 6, NetworkDenied = 7 }
+/// <summary>A health status sent by an application to its configured push target.</summary>
+public sealed record PushHealthReport(Guid ReportId, DateTimeOffset ObservedAt, HealthCheckObservationKind State);
 /// <summary>The latest recorded probe, which is not by itself a current service-health verdict.</summary>
 public sealed record HealthCheckObservation(Guid TargetId, HealthCheckObservationKind Kind, DateTimeOffset ObservedAt, DateTimeOffset ReceivedAt);
 public sealed record HealthObservationPage(IReadOnlyList<HealthCheckObservation> Items, bool HasMore);

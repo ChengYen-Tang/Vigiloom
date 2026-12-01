@@ -121,6 +121,22 @@ public sealed class ServiceDiscoveryFormTests(TestContext context)
                 Assert.IsTrue(resource.Approved);
                 Assert.AreEqual(4, health.Attempts);
             }
+            resource.Approved = false;
+            health.Fail = false;
+            health.ExpectPush = true;
+            using (var page = await admin.GetAsync(path, token))
+            {
+                var fields = await HiddenFields(page, "service-register", token);
+                fields["Register.SourceId"] = source.ToString("D");
+                fields["Register.ServiceKey"] = "orders";
+                fields["Register.DisplayName"] = "Orders";
+                fields["Register.Environment"] = "prod";
+                fields["Register.HealthMode"] = "Push";
+                using var registered = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
+                Assert.AreEqual(HttpStatusCode.Redirect, registered.StatusCode);
+                Assert.IsTrue(resource.Approved);
+                Assert.AreEqual(5, health.Attempts);
+            }
             using (var page = await admin.GetAsync(path, token))
             {
                 var fields = await HiddenFields(page, "source-rotate", token);
@@ -204,13 +220,19 @@ public sealed class ServiceDiscoveryFormTests(TestContext context)
     {
         public int Attempts { get; private set; }
         public bool Fail { get; set; }
+        public bool ExpectPush { get; set; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             Assert.AreEqual("/internal/v1/health-admin/targets", request.RequestUri!.AbsolutePath);
             var command = await request.Content!.ReadFromJsonAsync<System.Text.Json.JsonElement>(cancellationToken: token);
             var input = command.GetProperty("input");
             Assert.AreEqual(service, input.GetProperty("serviceId").GetGuid());
-            Assert.AreEqual("https://orders.example.com/health", input.GetProperty("settings").GetProperty("endpoint").GetString());
+            if (ExpectPush)
+            {
+                Assert.AreEqual(1, input.GetProperty("settings").GetProperty("mode").GetInt32());
+                Assert.AreEqual("", input.GetProperty("settings").GetProperty("endpoint").GetString());
+            }
+            else Assert.AreEqual("https://orders.example.com/health", input.GetProperty("settings").GetProperty("endpoint").GetString());
             Attempts++;
             if (Fail) return new(HttpStatusCode.InternalServerError);
             var status = Attempts switch { 1 => HealthTargetStatus.NotFound, 2 => HealthTargetStatus.Unavailable, _ => HealthTargetStatus.Saved };

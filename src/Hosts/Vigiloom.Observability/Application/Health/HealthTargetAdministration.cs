@@ -40,7 +40,7 @@ public sealed class HealthTargetAdministration(IDbContextFactory<ServiceObservab
         try
         {
             target = new(input.ServiceId, input.InstanceId, input.Settings.Endpoint, input.Settings.IntervalSeconds,
-                input.Settings.TimeoutSeconds, input.Settings.FailureThreshold, input.Settings.RecoveryThreshold, now);
+                input.Settings.TimeoutSeconds, input.Settings.FailureThreshold, input.Settings.RecoveryThreshold, now, input.Settings.Mode);
             target.SetEnabled(input.Settings.Enabled, now);
         }
         catch (ArgumentException) { return new(HealthTargetStatus.Invalid); }
@@ -88,6 +88,7 @@ public sealed class HealthTargetAdministration(IDbContextFactory<ServiceObservab
         var previous = AuditValues(target);
         var previousVersion = Convert.ToBase64String(target.Version);
         var previousEndpoint = target.Endpoint;
+        var previousMode = target.Mode;
         var effectiveAt = await DiscoveryTransaction.NowAsync(db, token);
         var priorBoundary = schedule.State == 0 ? (effectiveAt, (byte)9)
             : await HealthInvalidation.BoundaryAsync(db, target, schedule, policy, effectiveAt, token);
@@ -95,11 +96,11 @@ public sealed class HealthTargetAdministration(IDbContextFactory<ServiceObservab
         try
         {
             target.Apply(input.Endpoint, input.IntervalSeconds, input.TimeoutSeconds,
-                input.FailureThreshold, input.RecoveryThreshold, now);
+                input.FailureThreshold, input.RecoveryThreshold, now, input.Mode);
             target.SetEnabled(input.Enabled, now);
         }
         catch (ArgumentException) { return new(HealthTargetStatus.Invalid); }
-        var changed = !string.Equals(previousEndpoint, target.Endpoint, StringComparison.Ordinal) ||
+        var changed = previousMode != target.Mode || !string.Equals(previousEndpoint, target.Endpoint, StringComparison.Ordinal) ||
             previous != AuditValues(target);
         if (!changed) return new(HealthTargetStatus.Saved, Map(target));
         var interval = await db.HealthStateIntervals.FromSqlInterpolated($"SELECT * FROM [service].[HealthStateIntervals] WITH (UPDLOCK, HOLDLOCK) WHERE [TargetId] = {id} AND [EndedAt] IS NULL").SingleOrDefaultAsync(token);
@@ -149,7 +150,7 @@ public sealed class HealthTargetAdministration(IDbContextFactory<ServiceObservab
 
     private static HealthTargetSnapshot Map(HealthTarget target) => new(target.Id, target.ServiceId, target.InstanceId,
         target.Endpoint, target.IntervalSeconds, target.TimeoutSeconds, target.FailureThreshold,
-        target.RecoveryThreshold, target.Enabled, Convert.ToBase64String(target.Version));
+        target.RecoveryThreshold, target.Enabled, Convert.ToBase64String(target.Version), target.Mode);
 
     private static HealthTargetAuditValues AuditValues(HealthTarget target) => new(target.IntervalSeconds, target.TimeoutSeconds,
         target.FailureThreshold, target.RecoveryThreshold, target.Enabled);

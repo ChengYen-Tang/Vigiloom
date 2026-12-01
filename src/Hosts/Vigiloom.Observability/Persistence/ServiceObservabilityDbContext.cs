@@ -103,17 +103,18 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
 
         var healthObservation = modelBuilder.Entity<HealthObservation>();
         healthObservation.ToTable("HealthObservations", table => table.HasCheckConstraint("CK_HealthObservations_Values",
-            "[LeaseGeneration] > 0 AND [NetworkGeneration] > 0 AND [Kind] BETWEEN 1 AND 7"));
+            "[LeaseGeneration] > 0 AND ([NetworkGeneration] IS NULL OR [NetworkGeneration] > 0) AND [Kind] BETWEEN 1 AND 7"));
         healthObservation.HasKey(x => x.RowId).IsClustered();
         healthObservation.Property(x => x.RowId).UseIdentityColumn();
         healthObservation.Property(x => x.SourceVersion).HasColumnType("binary(8)").IsRequired();
         healthObservation.Property(x => x.ServiceVersion).HasColumnType("binary(8)").IsRequired();
         healthObservation.Property(x => x.InstanceVersion).HasColumnType("binary(8)");
         healthObservation.Property(x => x.TargetVersion).HasColumnType("binary(8)").IsRequired();
-        healthObservation.Property(x => x.NetworkVersion).HasColumnType("binary(8)").IsRequired();
+        healthObservation.Property(x => x.NetworkVersion).HasColumnType("binary(8)");
         healthObservation.HasIndex(x => new { x.TargetId, x.ObservedAt, x.RowId });
         healthObservation.HasIndex(x => x.ObservedAt);
         healthObservation.HasIndex(x => new { x.TargetId, x.LeaseGeneration }).IsUnique();
+        healthObservation.HasIndex(x => new { x.TargetId, x.ReportId }).IsUnique().HasFilter("[ReportId] IS NOT NULL");
         healthObservation.HasOne<HealthTarget>().WithMany().HasForeignKey(x => x.TargetId).OnDelete(DeleteBehavior.Restrict);
 
         var rejections = modelBuilder.Entity<ReceptionRejectionSummary>();

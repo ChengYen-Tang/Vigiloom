@@ -62,7 +62,7 @@ public partial class ServiceHealth
                 if (handler != "health-target") TargetForm = new() { Id = editingTarget.Id, InstanceId = editingTarget.InstanceId, Endpoint = editingTarget.Endpoint,
                     IntervalSeconds = editingTarget.IntervalSeconds, TimeoutSeconds = editingTarget.TimeoutSeconds,
                     FailureThreshold = editingTarget.FailureThreshold, RecoveryThreshold = editingTarget.RecoveryThreshold,
-                    Enabled = editingTarget.Enabled, Version = editingTarget.Version };
+                    Enabled = editingTarget.Enabled, Version = editingTarget.Version, Mode = editingTarget.Mode };
             }
             var ids = targets.Where(x => x.InstanceId is not null).Select(x => x.InstanceId!.Value)
                 .Concat(editingTarget?.InstanceId is { } editingId ? [editingId] : []).Distinct().ToArray();
@@ -98,7 +98,7 @@ public partial class ServiceHealth
         try
         {
             var input = new HealthTargetInput(TargetForm.Endpoint, TargetForm.IntervalSeconds, TargetForm.TimeoutSeconds,
-                TargetForm.FailureThreshold, TargetForm.RecoveryThreshold, TargetForm.Enabled, TargetForm.Version);
+                TargetForm.FailureThreshold, TargetForm.RecoveryThreshold, TargetForm.Enabled, TargetForm.Version, TargetForm.Mode);
             if (TargetForm.Id is { } existingId && (await Health.GetTargetAsync(existingId, HttpContext.RequestAborted))?.ServiceId != selected)
             { error = L["找不到此服務的健康檢查。"].Value; return; }
             var result = TargetForm.Id is { } id
@@ -150,6 +150,7 @@ public partial class ServiceHealth
         public Guid? Id { get; set; }
         public Guid? InstanceId { get; set; }
         public string Endpoint { get; set; } = "";
+        public HealthCollectionMode Mode { get; set; }
         public int IntervalSeconds { get; set; } = 30;
         public int TimeoutSeconds { get; set; } = 5;
         public int FailureThreshold { get; set; } = 3;

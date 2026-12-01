@@ -150,6 +150,7 @@ builder.Services.AddSingleton<OtlpConcurrency>();
 builder.Services.AddSingleton<IHealthTransitionSink, HealthTransitionDispatcher>();
 builder.Services.AddSingleton<IHealthObservationSink, HealthTimelineSink>();
 builder.Services.AddSingleton<HealthRunner>();
+builder.Services.AddScoped<HealthStore>();
 builder.Services.AddScoped<HealthStatusReader>();
 builder.Services.AddScoped<HealthHistoryReader>();
 builder.Services.AddScoped<ServiceDetailsReader>();
@@ -215,6 +216,16 @@ app.MapGet("/internal/telemetry/source/identity", (HttpContext context) =>
 var internalApi = app.MapGroup("/internal/v1");
 app.MapOtlpHttpEndpoints();
 app.MapSelfOtlpEndpoints();
+app.MapPost("/api/v1/health-reports/{targetId:guid}", async (Guid targetId, PushHealthReport report, HttpContext context,
+    HealthStore store, CancellationToken token) =>
+{
+    var source = ServiceSourceCredentialHandler.FromPrincipal(context.User);
+    if (source is null) return Results.Unauthorized();
+    if (report.ReportId.Version != 7 || report.ObservedAt == default || report.State is < HealthCheckObservationKind.Healthy or > HealthCheckObservationKind.Unhealthy) return Results.BadRequest();
+    return await store.CommitPushAsync(targetId, source, report.ReportId, report.ObservedAt.ToUniversalTime(),
+        (Vigiloom.Observability.Domain.Health.HealthObservationKind)report.State, token)
+        ? Results.NoContent() : Results.NotFound();
+}).RequireAuthorization("ServiceSource").WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2048));
 app.MapPost("/api/v1/service-discovery/observations", (HttpContext context, ICandidateObserver candidates,
     ReceptionRejectionDiagnostics diagnostics, CancellationToken token) =>
     ServiceObservationEndpoint.ReceiveAsync(context, candidates, token, diagnostics))

@@ -1130,4 +1130,13 @@
   <data name="來源憑證用於接收應用遙測；撤銷後，該來源會立即失去回報授權。" xml:space="preserve"><value>Source credentials authorize telemetry reception. Revocation takes effect immediately.</value></data>
   <data name="建立服務。" xml:space="preserve"><value>create a service.</value></data>
   <data name="建立應用服務，並選擇對應的來源。" xml:space="preserve"><value>create an application and select its source.</value></data>
+  <data name="應用主動回報" xml:space="preserve"><value>Application reports status</value></data>
+  <data name="平台檢查 HTTP" xml:space="preserve"><value>Platform checks HTTP</value></data>
+  <data name="健康資料來源" xml:space="preserve"><value>Health source</value></data>
+  <data name="HTTP 檢查網址" xml:space="preserve"><value>HTTP check URL</value></data>
+  <data name="選擇應用主動回報時不需填寫網址。" xml:space="preserve"><value>No URL is needed for application reports.</value></data>
+  <data name="此政策只適用於平台主動連線的 HTTP 健康檢查；應用主動回報不受網段設定影響。每行輸入一個 IP 位址或 CIDR 網段。" xml:space="preserve"><value>This policy applies only to platform-initiated HTTP checks. Application reports do not use these networks. Enter one IP address or CIDR per line.</value></data>
+  <data name="尚未設定允許網段，平台不會執行 HTTP 健康檢查。" xml:space="preserve"><value>No networks are allowed; the platform will not run HTTP health checks.</value></data>
+  <data name="應用主動回報時，使用來源憑證在 Authorization 標頭傳送 Bearer 權杖，以 POST 將 JSON 傳至下方路徑；state 1、2、3 分別代表正常、降級、異常。每次檢查產生新的 UUID v7 作為 reportId，重送同一結果時保留原值，observedAt 使用 UTC。" xml:space="preserve"><value>For application reports, POST JSON to the path below using the source credential as a Bearer token. State 1, 2 and 3 mean healthy, degraded and unhealthy. Generate a UUID v7 reportId for each check; retain it on retry. Use UTC for observedAt.</value></data>
+  <data name="選擇 HTTP 時可留空稍後設定；填寫的網址須能從 Vigiloom 連線，且位址須在允許網段內。應用主動回報不需網址。" xml:space="preserve"><value>For HTTP, leave the URL empty to configure it later; a supplied URL must be reachable by Vigiloom and within an allowed network. Application reports need no URL.</value></data>
 </root>

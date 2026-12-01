@@ -45,7 +45,7 @@ public sealed class HealthHistoryReader(IDbContextFactory<ServiceObservabilityDb
                           from schedule in schedules.DefaultIfEmpty()
                           where target.ServiceId == serviceId && interval.StartedAt < endAt && (interval.EndedAt == null || interval.EndedAt > startAt)
                           orderby interval.StartedAt, interval.RowId
-                          select new { Interval = interval, target.IntervalSeconds, target.TimeoutSeconds, Schedule = schedule })
+                          select new { Interval = interval, target.IntervalSeconds, target.TimeoutSeconds, target.Mode, Schedule = schedule })
             .Take(MaximumIntervals + 1).ToArrayAsync(token);
         if (rows.Length > MaximumIntervals) throw new HealthHistoryTooLargeException();
         var policy = await db.HealthNetworkPolicies.AsNoTracking().SingleOrDefaultAsync(x => x.Name == "central", token);
@@ -69,13 +69,13 @@ public sealed class HealthHistoryReader(IDbContextFactory<ServiceObservabilityDb
             {
                 var schedule = row.Schedule;
                 if (schedule is null || schedule.EvidenceAt is null || schedule.LastEvaluatedAt is null ||
-                    schedule.EvidenceAt > now || schedule.LastEvaluatedAt > now || policy is null)
+                    schedule.EvidenceAt > now || schedule.LastEvaluatedAt > now || (row.Mode == HealthCollectionMode.Http && policy is null))
                     boundary = interval.StartedAt;
                 else
                 {
                     var expiry = schedule.EvidenceAt.Value.AddSeconds(2 * row.IntervalSeconds + row.TimeoutSeconds);
                     if (expiry < boundary) boundary = expiry;
-                    if (schedule.NetworkVersion is null || !schedule.NetworkVersion.AsSpan().SequenceEqual(policy.Version))
+                    if (row.Mode == HealthCollectionMode.Http && policy is not null && (schedule.NetworkVersion is null || !schedule.NetworkVersion.AsSpan().SequenceEqual(policy.Version)))
                     {
                         var changed = await HealthStore.PolicyBoundaryAsync(db, interval.TargetId, policy.Id, policy.Generation,
                             schedule.LastEvaluatedAt.Value, token);

@@ -42,6 +42,8 @@
             var selected = selectedInfo.Id;
             <section class="device-panel health-targets" aria-labelledby="health-targets-title">
                 <h2 id="health-targets-title">@L["檢查清單"]</h2>
+                <p>@L["應用主動回報時，使用來源憑證在 Authorization 標頭傳送 Bearer 權杖，以 POST 將 JSON 傳至下方路徑；state 1、2、3 分別代表正常、降級、異常。每次檢查產生新的 UUID v7 作為 reportId，重送同一結果時保留原值，observedAt 使用 UTC。"]</p>
+                <code>&#123;&quot;reportId&quot;:&quot;01991234-5678-7abc-8def-123456789abc&quot;,&quot;observedAt&quot;:&quot;2026-01-01T00:00:00Z&quot;,&quot;state&quot;:1&#125;</code>
                 <p>@L["服務：{0}（{1}），來源：{2}。", selectedInfo.Name ?? "", selectedInfo.Environment ?? "", selectedInfo.SourceName ?? ""]</p>
                 <details><summary>@L["服務與來源識別碼"]</summary><small>@L["服務："]@selectedInfo.Id　@L["來源："]@selectedInfo.SourceId</small></details>
                 <p>@L["最後記錄只代表當時的量測，並非目前服務健康結論。"]</p>
@@ -54,7 +56,7 @@
                         @foreach (var target in targets)
                         {
                             var observation = observations.FirstOrDefault(x => x.TargetId == target.Id);
-                            <tr @key="target.Id"><td>@TargetSubject(target.InstanceId) @if (target.InstanceId is { } instanceId) { <details><summary>@L["識別碼"]</summary><small>@instanceId</small></details> }</td><td>@target.Endpoint</td><td>@L["{0}，每 {1} 秒", target.Enabled ? L["已啟用"].Value : L["已停用"].Value, target.IntervalSeconds]</td>
+                            <tr @key="target.Id"><td>@TargetSubject(target.InstanceId) @if (target.InstanceId is { } instanceId) { <details><summary>@L["識別碼"]</summary><small>@instanceId</small></details> }</td><td>@(target.Mode == HealthCollectionMode.Push ? L["應用主動回報"].Value : target.Endpoint) @if (target.Mode == HealthCollectionMode.Push) { <code>@($"/api/v1/health-reports/{target.Id:D}")</code> }</td><td>@L["{0}，每 {1} 秒", target.Enabled ? L["已啟用"].Value : L["已停用"].Value, target.IntervalSeconds]</td>
                                 <td>@(observation is null ? L["尚無記錄"].Value : $"{ObservationText(observation.Kind)} · {observation.ObservedAt:yyyy-MM-dd HH:mm:ss}")</td>
                                 <td><a href="@TargetUrl(selected, target.Id, servicePage, targetPage, instancePage)">@L["編輯"]</a></td></tr>
                         }
@@ -72,7 +74,8 @@
                 <p>@L["支援 ASP.NET Core 預設的純文字健康回應；請勿將密碼或 token 寫進網址。"]</p>
                 <EditForm Model="TargetForm" FormName="health-target" method="post" OnValidSubmit="SaveTargetAsync">
                     <div class="health-fields">
-                        <div class="health-field health-wide"><label for="health-endpoint">@L["檢查網址"]</label><InputText id="health-endpoint" @bind-Value="TargetForm.Endpoint" type="url" maxlength="2048" required /></div>
+                        <div class="health-field"><label for="health-mode">@L["健康資料來源"]</label><InputSelect id="health-mode" @bind-Value="TargetForm.Mode"><option value="Http">@L["平台檢查 HTTP"]</option><option value="Push">@L["應用主動回報"]</option></InputSelect></div>
+                        <div class="health-field health-wide"><label for="health-endpoint">@L["HTTP 檢查網址"]</label><InputText id="health-endpoint" @bind-Value="TargetForm.Endpoint" type="url" maxlength="2048" /><small>@L["選擇應用主動回報時不需填寫網址。"]</small></div>
                         @if (TargetForm.Id is null)
                         {
                             <div class="health-field"><label for="health-instance">@L["檢查對象"]</label><InputSelect id="health-instance" @bind-Value="TargetForm.InstanceId"><option value="">@L["整個服務"]</option>@foreach (var instance in instances) { <option value="@instance.Id">@instance.ExternalInstanceId@(instance.RetiredAt is null ? "" : L["（已退役）"].Value)</option> }</InputSelect></div>
@@ -103,8 +106,8 @@
         }
         <section class="device-panel health-networks" aria-labelledby="health-networks-title">
             <h2 id="health-networks-title">@L["允許檢查的網段"]</h2>
-            <p>@L["此政策適用於所有服務的健康檢查。Worker 只會連線至下列位址或網段。每行輸入一個 IP 位址（例如 192.168.1.10）或 CIDR 網段（例如 10.0.0.0/8）；空白表示不執行檢查。"]</p>
-            @if (networkEmpty) { <p class="device-alert" role="status">@L["尚未設定允許網段，健康檢查目前不會執行。"]</p> }
+            <p>@L["此政策只適用於平台主動連線的 HTTP 健康檢查；應用主動回報不受網段設定影響。每行輸入一個 IP 位址或 CIDR 網段。"]</p>
+            @if (networkEmpty) { <p class="device-alert" role="status">@L["尚未設定允許網段，平台不會執行 HTTP 健康檢查。"]</p> }
             <EditForm Model="NetworkForm" FormName="health-networks" method="post" OnValidSubmit="SaveNetworksAsync">
                 <div class="health-field"><label for="health-networks">@L["允許網段"]</label><InputTextArea id="health-networks" @bind-Value="NetworkForm.Text" rows="4" maxlength="4608" /></div>
                 <InputText type="hidden" @bind-Value="NetworkForm.Version" />

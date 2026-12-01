@@ -40,8 +40,9 @@
                 <option value="">@L["請選擇來源"]</option>
                 @foreach (var source in sources.Where(x => x.RevokedAt is null)) { <option value="@source.Id">@source.Name</option> }
             </select>
+            <label for="service-health-mode">@L["健康資料來源"]</label><InputSelect id="service-health-mode" @bind-Value="Register.HealthMode"><option value="Http">@L["平台檢查 HTTP"]</option><option value="Push">@L["應用主動回報"]</option></InputSelect>
             <label for="service-health">@L["HTTP 健康檢查網址（選填）"]</label><InputText id="service-health" @bind-Value="Register.HealthEndpoint" maxlength="2048" />
-            <small>@L["留空可先加入並收集遙測；網址必須能從 Vigiloom 連線，且位址須在允許的網段內。"]</small>
+            <small>@L["選擇 HTTP 時可留空稍後設定；填寫的網址須能從 Vigiloom 連線，且位址須在允許網段內。應用主動回報不需網址。"]</small>
             <button type="submit">@L["新增應用服務"]</button>
         </EditForm>
     </section>
@@ -149,7 +150,7 @@
         {
             var result = await Registration.RegisterAsync(new(Register.SourceId, Register.ServiceKey, Register.Environment, Register.DisplayName, Register.ServiceNamespace ?? "", actor), HttpContext.RequestAborted);
             message = L["服務已加入，預設為私人。服務識別碼：{0}", result.ServiceId.ToString("D")].Value;
-            if (endpoint.Length > 0)
+            if (endpoint.Length > 0 || Register.HealthMode == HealthCollectionMode.Push)
             {
                 var serviceId = result.ServiceId;
                 healthSettingsService = serviceId;
@@ -165,7 +166,7 @@
                     HealthTargetResult target = new(HealthTargetStatus.NotFound);
                     for (var attempt = 0; attempt < 5; attempt++)
                     {
-                        target = await Health.CreateAsync(new(serviceId, null, new(endpoint, 30, 5, 3, 2, true, "")), actor, HttpContext.RequestAborted);
+                        target = await Health.CreateAsync(new(serviceId, null, new(endpoint, 30, 5, 3, 2, true, "", Register.HealthMode)), actor, HttpContext.RequestAborted);
                         if (target.Status is not (HealthTargetStatus.NotFound or HealthTargetStatus.Unavailable)) break;
                         if (attempt < 4) await Task.Delay(TimeSpan.FromSeconds(1), HttpContext.RequestAborted);
                     }
@@ -225,6 +226,7 @@
         public string DisplayName { get; set; } = "";
         public string ServiceNamespace { get; set; } = "";
         public string HealthEndpoint { get; set; } = "";
+        public HealthCollectionMode HealthMode { get; set; }
     }
     private sealed class SourceForm { public string Name { get; set; } = ""; }
     private sealed class ConfirmForm { public bool Confirm { get; set; } }

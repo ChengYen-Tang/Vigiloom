@@ -70,7 +70,7 @@ internal static class HealthInvalidation
         var deadline = schedule.EvidenceAt!.Value.AddSeconds(2 * target.IntervalSeconds + target.TimeoutSeconds);
         var boundary = deadline < at ? deadline : at;
         byte reason = deadline < at ? (byte)8 : (byte)9;
-        if (policy is not null && schedule.LastEvaluatedAt is { } prior &&
+        if (target.Mode == HealthCollectionMode.Http && policy is not null && schedule.LastEvaluatedAt is { } prior &&
             (schedule.NetworkVersion is null || !schedule.NetworkVersion.AsSpan().SequenceEqual(policy.Version)))
         {
             var changedAt = await HealthStore.PolicyBoundaryAsync(db, target.Id, policy.Id, policy.Generation, prior, token);

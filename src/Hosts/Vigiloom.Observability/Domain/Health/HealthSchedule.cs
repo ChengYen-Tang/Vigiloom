@@ -47,9 +47,9 @@ public sealed class HealthSchedule
         SourceVersion = null; ServiceVersion = null; InstanceVersion = null; TargetVersion = null; NetworkVersion = null;
     }
 
-    public void SetVersions(byte[] sourceVersion, byte[] serviceVersion, byte[]? instanceVersion, byte[] targetVersion, byte[] networkVersion)
+    public void SetVersions(byte[] sourceVersion, byte[] serviceVersion, byte[]? instanceVersion, byte[] targetVersion, byte[]? networkVersion)
     {
-        if (sourceVersion.Length != 8 || serviceVersion.Length != 8 || targetVersion.Length != 8 || networkVersion.Length != 8 ||
+        if (sourceVersion.Length != 8 || serviceVersion.Length != 8 || targetVersion.Length != 8 || (networkVersion is not null && networkVersion.Length != 8) ||
             (instanceVersion is not null && instanceVersion.Length != 8)) throw new ArgumentException("Invalid health authorization version.");
         SourceVersion = sourceVersion; ServiceVersion = serviceVersion; InstanceVersion = instanceVersion;
         TargetVersion = targetVersion; NetworkVersion = networkVersion;

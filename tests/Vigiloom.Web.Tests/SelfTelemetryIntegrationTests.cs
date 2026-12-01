@@ -338,6 +338,25 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
             Assert.IsNotNull(registration);
             Assert.IsTrue(registration.Created);
             await ProjectAsync(registration.ServiceId);
+            using (var configured = await client.PostAsJsonAsync("/internal/v1/health-admin/targets",
+                new CreateHealthTargetCommand(new(registration.ServiceId, null,
+                    new("", 30, 5, 1, 1, true, "", HealthCollectionMode.Push)), Guid.CreateVersion7()), token))
+            {
+                configured.EnsureSuccessStatusCode();
+                var target = await configured.Content.ReadFromJsonAsync<HealthTargetResult>(cancellationToken: token);
+                Assert.AreEqual(HealthTargetStatus.Saved, target!.Status);
+                var report = new PushHealthReport(Guid.CreateVersion7(), DateTimeOffset.UtcNow, HealthCheckObservationKind.Healthy);
+                using (var denied = await gatewayClient.PostAsJsonAsync($"/api/v1/health-reports/{target.Target!.Id:D}", report, token))
+                    Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
+                gatewayClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", externalSource.Secret);
+                using var pushed = await gatewayClient.PostAsJsonAsync($"/api/v1/health-reports/{target.Target!.Id:D}", report, token);
+                Assert.AreEqual(HttpStatusCode.NoContent, pushed.StatusCode);
+                using var repeated = await gatewayClient.PostAsJsonAsync($"/api/v1/health-reports/{target.Target.Id:D}", report, token);
+                Assert.AreEqual(HttpStatusCode.NoContent, repeated.StatusCode);
+                gatewayClient.DefaultRequestHeaders.Authorization = null;
+                var status = await client.GetFromJsonAsync<ServiceHealthStatus>($"/internal/v1/health/{registration.ServiceId:D}/status", token);
+                Assert.AreEqual(ServiceHealthState.Healthy, status!.State);
+            }
             using (var accepted = await PostExternalMetricsAsync(gatewayClient, externalSource.Secret, token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, accepted.StatusCode);
