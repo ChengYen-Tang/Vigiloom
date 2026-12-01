@@ -12,6 +12,9 @@ using OpenTelemetry.Trace;
 
 namespace Vigiloom.Infrastructure.Telemetry;
 
+/// <summary>Identity and receiver used by one Vigiloom service instance.</summary>
+public sealed record SelfTelemetryIdentity(string ServiceName, string Environment, string InstanceId, Uri Receiver);
+
 /// <summary>Exports this service's telemetry to Vigiloom's trusted internal receiver.</summary>
 public static class SelfTelemetryRegistration
 {
@@ -28,7 +31,12 @@ public static class SelfTelemetryRegistration
         if (string.IsNullOrWhiteSpace(address)) address = builder.Configuration["Services:Observability:Url"];
         if (string.IsNullOrWhiteSpace(address)) address = builder.Environment.IsDevelopment() ? "http://localhost:5057" : "http://vigiloom-observability";
         var endpoint = new Uri(address.TrimEnd('/') + "/internal/v1/self-otlp/");
-        var instance = $"{Environment.MachineName}-{Environment.ProcessId}";
+        var configuredInstance = builder.Configuration["Vigiloom:SelfTelemetry:InstanceId"]?.Trim();
+        var inContainer = bool.TryParse(builder.Configuration["DOTNET_RUNNING_IN_CONTAINER"], out var container) && container;
+        var instance = !string.IsNullOrEmpty(configuredInstance) ? configuredInstance
+            : inContainer ? Environment.MachineName : $"{Environment.MachineName}-{Guid.CreateVersion7():N}";
+        if (instance.Length > 256) throw new ArgumentException("The self telemetry instance ID must not exceed 256 characters.");
+        builder.Services.AddSingleton(new SelfTelemetryIdentity(serviceName, builder.Environment.EnvironmentName, instance, new Uri(address.TrimEnd('/') + "/")));
         builder.Logging.AddFilter<OpenTelemetryLoggerProvider>("Microsoft", LogLevel.None);
         builder.Logging.AddFilter<OpenTelemetryLoggerProvider>("System", LogLevel.None);
         builder.Logging.AddFilter<OpenTelemetryLoggerProvider>("OpenTelemetry", LogLevel.None);
