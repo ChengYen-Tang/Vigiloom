@@ -4,7 +4,9 @@ using System.Net;
 using AngleSharp.Dom;
 using AngleSharp.Html.Parser;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Playwright;
 using System.Net.Http.Json;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Web.Publishing;
@@ -69,6 +71,35 @@ public sealed class GroupManagementTests(TestContext context)
             Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode, await response.Content.ReadAsStringAsync(token));
         }
         Assert.AreEqual(1, (await groups.GetAsync(group.Id, token))!.DeviceCount);
+        Assert.AreEqual(device.Device.Id, (await devices.ListForOverviewAsync(1, token, group.Id)).Items.Single().Id);
+        Assert.IsEmpty((await devices.ListForOverviewAsync(1, token, Guid.CreateVersion7())).Items);
+        using (var monitor = await client.GetAsync($"/groups/{group.Id:D}/monitor", token))
+        {
+            Assert.AreEqual(HttpStatusCode.OK, monitor.StatusCode);
+            var document = await new HtmlParser().ParseDocumentAsync(await monitor.Content.ReadAsStringAsync(token), token);
+            Assert.IsNotNull(document.QuerySelector($"main a[href='/events?group={group.Id:D}']"));
+            Assert.IsNotNull(document.QuerySelector($"main a[href='/devices/{device.Device.Id:D}?group={group.Id:D}']"));
+            if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } output)
+            {
+                using var preview = groupWeb.WithWebHostBuilder(builder => builder.UseUrls("http://127.0.0.1:0"));
+                preview.UseKestrel(0);
+                preview.StartServer();
+                using var playwright = await Playwright.CreateAsync();
+                await using var browser = await playwright.Chromium.LaunchAsync();
+                var page = await browser.NewPageAsync(new() { ViewportSize = new() { Width = 1440, Height = 960 } });
+                var url = new Uri(preview.ClientOptions.BaseAddress, $"/groups/{group.Id:D}/monitor").ToString();
+                await page.GotoAsync(url);
+                await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("admin");
+                await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
+                await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
+                await page.GetByRole(AriaRole.Heading, new() { Name = group.Name, Exact = true }).WaitForAsync();
+                Directory.CreateDirectory(output);
+                await page.ScreenshotAsync(new() { Path = Path.Combine(output, "group-desktop.png") });
+                await page.SetViewportSizeAsync(390, 844);
+                Assert.IsTrue(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+                await page.ScreenshotAsync(new() { Path = Path.Combine(output, "group-mobile.png") });
+            }
+        }
         using (var members = await client.GetAsync($"/groups/{group.Id:D}", token))
         {
             var form = FindForm(await new HtmlParser().ParseDocumentAsync(await members.Content.ReadAsStringAsync(token), token), "group-members");

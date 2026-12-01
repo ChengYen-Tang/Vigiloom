@@ -1,3 +1,4 @@
+@inherits GroupContextPage
 @using Vigiloom.Web.AgentVersions
 @page "/devices/{Id:guid}/agent-version"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.MonitoringRead)]
@@ -11,7 +12,7 @@
 
 <PageTitle>@L["Agent 版本 - Vigiloom"]</PageTitle>
 <main class="device-page">
-    <a href="@($"/devices/{Id:D}")">@L["← 返回設備詳情"]</a>
+    <a href="@InGroup($"/devices/{Id:D}")">@L["← 返回設備詳情"]</a>
     <header class="device-heading"><div><h1>@L["Agent 版本"]</h1><p>@L["查看並管理此設備的 Agent 版本。"]</p></div></header>
     @if (failed) { <section class="device-panel" role="alert">@L["無法讀取設備，請稍後重新整理。"]</section> }
     else if (name is null) { <section class="device-panel"><p>@L["找不到設備。"]</p></section> }

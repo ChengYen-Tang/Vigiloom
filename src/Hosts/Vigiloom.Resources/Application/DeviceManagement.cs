@@ -21,15 +21,16 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
         ListCoreAsync(search, sort, descending, archived, page, PageSize, token);
 
     /// <summary>Reads bounded batches for the authenticated monitoring overview.</summary>
-    public Task<DevicePage> ListForOverviewAsync(int page, CancellationToken token) =>
-        ListCoreAsync(null, "name", false, false, page, 250, token);
+    public Task<DevicePage> ListForOverviewAsync(int page, CancellationToken token, Guid? groupId = null) =>
+        ListCoreAsync(null, "name", false, false, page, 250, token, groupId);
 
-    private async Task<DevicePage> ListCoreAsync(string? search, string? sort, bool descending, bool archived, int page, int pageSize, CancellationToken token)
+    private async Task<DevicePage> ListCoreAsync(string? search, string? sort, bool descending, bool archived, int page, int pageSize, CancellationToken token, Guid? groupId = null)
     {
         page = Math.Clamp(page, 1, int.MaxValue / pageSize);
         search = search?.Trim();
         await using var db = await contexts.CreateDbContextAsync(token);
         var query = db.Devices.AsNoTracking().Where(x => x.IsArchived == archived);
+        if (groupId is { } id) query = query.Where(x => db.DeviceGroups.Any(m => m.GroupId == id && m.DeviceId == x.Id));
         if (!string.IsNullOrEmpty(search)) query = query.Where(x => x.Name.Contains(search) || x.Address.Contains(search) ||
             db.DeviceTargets.Any(t => t.DeviceId == x.Id && t.Address.Contains(search)));
         var total = await query.CountAsync(token);

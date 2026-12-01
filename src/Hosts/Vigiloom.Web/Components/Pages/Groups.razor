@@ -28,7 +28,7 @@
             <div class="device-table-wrap"><table><thead><tr><th>@L["名稱"]</th><th>@L["說明"]</th><th>@L["設備"]</th><th>@L["應用服務"]</th><th></th></tr></thead><tbody>
             @foreach (var group in result.Items)
             {
-                <tr @key="group.Id"><td><a href="@($"/groups/{group.Id:D}")">@group.Name</a></td><td>@(group.Description ?? "—")</td><td>@group.DeviceCount</td><td>@group.ServiceCount</td><td><a href="@($"/groups/{group.Id:D}")">@L["查看群組"]</a></td></tr>
+                <tr @key="group.Id"><td><a href="@($"/groups/{group.Id:D}/monitor")">@group.Name</a></td><td>@(group.Description ?? "—")</td><td>@group.DeviceCount</td><td>@group.ServiceCount</td><td><a href="@($"/groups/{group.Id:D}")">@L["查看群組"]</a></td></tr>
             }
             </tbody></table></div>
             <nav class="device-pagination" aria-label="@L["群組分頁"]">

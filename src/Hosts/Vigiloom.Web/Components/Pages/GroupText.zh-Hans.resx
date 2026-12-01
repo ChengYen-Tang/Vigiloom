@@ -355,4 +355,9 @@
   <data name="Health Checks 與 OTLP 是不同訊號：應用需提供可由中央平台到達的健康端點，管理員先允許必要的目的網段，再為已核准服務設定端點與檢查頻率。如需確認資料庫等相依服務，應用端須另外註冊對應檢查。" xml:space="preserve"><value>Health Checks 与 OTLP 是不同信号：应用需提供可由中央平台访问的健康端点，管理员先允许必要的目标网段，再为已核准服务设置端点与检查频率。如需确认数据库等依赖服务，应用端须另外注册对应检查。</value></data>
   <data name="狀態過期、沒有檢查或停止收集都不會自動顯示正常；健康結果不由主機 Ping 或 Collector 連線推定。" xml:space="preserve"><value>状态过期、没有检查或停止收集都不会自动显示正常；健康结果不由主机 Ping 或 Collector 连接推定。</value></data>
   <data name="設定服務健康檢查" xml:space="preserve"><value>设置服务健康检查</value></data>
+  <data name="群組事件" xml:space="preserve"><value>群组事件</value></data>
+  <data name="監控總覽" xml:space="preserve"><value>监控总览</value></data>
+  <data name="重新整理" xml:space="preserve"><value>刷新</value></data>
+  <data name="查看全部事件" xml:space="preserve"><value>查看全部事件</value></data>
+  <data name="最近 24 小時沒有群組事件。" xml:space="preserve"><value>最近 24 小时没有群组事件。</value></data>
 </root>

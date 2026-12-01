@@ -12,6 +12,8 @@ internal static class InternalDeviceEndpoints
             Results.Ok(await service.ListAsync(search, sort, descending, archived, page, token)));
         devices.MapGet("/overview", async (int page, DeviceManagement service, CancellationToken token) =>
             Results.Ok(await service.ListForOverviewAsync(page, token)));
+        devices.MapGet("/overview/groups/{groupId:guid}", async (Guid groupId, int page, DeviceManagement service, CancellationToken token) =>
+            Results.Ok(await service.ListForOverviewAsync(page, token, groupId)));
         devices.MapGet("/{id:guid}", async (Guid id, DeviceManagement service, CancellationToken token) =>
             await service.GetAsync(id, token) is { } device ? Results.Ok(device) : Results.NotFound());
         devices.MapPost("/address-matches", async (AddressMatchesRequest request, DeviceManagement service, CancellationToken token) =>

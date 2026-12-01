@@ -192,4 +192,11 @@
   <data xml:space="preserve" name="待確認">
     <value>Pending</value>
   </data>
+  <data name="查看全平台監控" xml:space="preserve"><value>Show platform-wide monitoring</value></data>
+  <data name="{0} 台設備 · {1} 個服務" xml:space="preserve"><value>{0} devices · {1} services</value></data>
+  <data name="未分組設備" xml:space="preserve"><value>Ungrouped devices</value></data>
+  <data name="未分組服務" xml:space="preserve"><value>Ungrouped services</value></data>
+  <data name="查看服務" xml:space="preserve"><value>View services</value></data>
+  <data name="無法讀取" xml:space="preserve"><value>Unavailable</value></data>
+  <data name="需要留意 / 共 {0} 筆" xml:space="preserve"><value>Need attention / {0} total</value></data>
 </root>

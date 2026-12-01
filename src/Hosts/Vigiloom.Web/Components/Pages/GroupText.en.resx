@@ -355,4 +355,9 @@
   <data name="Health Checks 與 OTLP 是不同訊號：應用需提供可由中央平台到達的健康端點，管理員先允許必要的目的網段，再為已核准服務設定端點與檢查頻率。如需確認資料庫等相依服務，應用端須另外註冊對應檢查。" xml:space="preserve"><value>Health Checks and OTLP are separate signals. The application must expose a health endpoint reachable by the central platform; an administrator must allow the destination network and configure the endpoint and frequency for the approved service. Checks for databases and other dependencies must be registered separately.</value></data>
   <data name="狀態過期、沒有檢查或停止收集都不會自動顯示正常；健康結果不由主機 Ping 或 Collector 連線推定。" xml:space="preserve"><value>Expired status, missing checks or stopped collection do not automatically mean healthy. Health is not inferred from host Ping or Collector connectivity.</value></data>
   <data name="設定服務健康檢查" xml:space="preserve"><value>Configure service health checks</value></data>
+  <data name="群組事件" xml:space="preserve"><value>Group events</value></data>
+  <data name="監控總覽" xml:space="preserve"><value>Monitoring overview</value></data>
+  <data name="重新整理" xml:space="preserve"><value>Refresh</value></data>
+  <data name="查看全部事件" xml:space="preserve"><value>All events</value></data>
+  <data name="最近 24 小時沒有群組事件。" xml:space="preserve"><value>No group events in the past 24 hours.</value></data>
 </root>

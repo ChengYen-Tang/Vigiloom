@@ -1,3 +1,4 @@
+@inherits GroupContextPage
 @page "/devices/{Id:guid}/integrity-scopes"
 @page "/devices/{Id:guid}/integrity-scopes/{ScopeId:guid}"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.Administrator)]
@@ -12,7 +13,7 @@
 
 <PageTitle>@L["完整性監控設定"] - Vigiloom</PageTitle>
 <main class="device-page device-form-page">
-    <a href="@($"/devices/{Id:D}")">← @L["返回設備詳情"]</a>
+    <a href="@InGroup($"/devices/{Id:D}")">← @L["返回設備詳情"]</a>
     <header class="device-heading"><div><h1>@L["完整性監控設定"]</h1><p>@L["管理 Agent 要掃描的目錄與 Windows 登錄範圍；設定由 Agent 定期同步。"]</p></div></header>
     @if (loadError) { <section class="device-panel"><p role="alert">@L["無法載入設定，請稍後重試。"]</p></section> }
     else if (scopes is null || (ScopeId is not null && current is null)) { <section class="device-panel"><p>@L["找不到設備或監控範圍。"]</p></section> }
@@ -23,9 +24,9 @@
             @if (scopes.Count == 0) { <p>@L["尚未設定監控範圍。"]</p> }
             else
             {
-                <ul>@foreach (var scope in scopes) { <li @key="scope.Scope.Id"><a href="@($"/devices/{Id:D}/integrity-scopes/{scope.Scope.Id:D}")">@scope.Scope.Root</a> · @(scope.Scope.Enabled ? L["已啟用"].Value : L["已停用"].Value)</li> }</ul>
+                <ul>@foreach (var scope in scopes) { <li @key="scope.Scope.Id"><a href="@InGroup($"/devices/{Id:D}/integrity-scopes/{scope.Scope.Id:D}")">@scope.Scope.Root</a> · @(scope.Scope.Enabled ? L["已啟用"].Value : L["已停用"].Value)</li> }</ul>
             }
-            @if (ScopeId is not null) { <a href="@($"/devices/{Id:D}/integrity-scopes")">@L["新增範圍"]</a> }
+            @if (ScopeId is not null) { <a href="@InGroup($"/devices/{Id:D}/integrity-scopes")">@L["新增範圍"]</a> }
         </section>
         <section class="device-panel">
             <h2>@(ScopeId is null ? L["新增監控範圍"].Value : L["編輯監控範圍"].Value)</h2>
@@ -115,7 +116,7 @@
         }
         catch (ArgumentException) { message = L["設定無效，請檢查路徑、排除項目與各項範圍限制。"].Value; }
         catch (Exception ex) { Logger.LogWarning("Could not save integrity scope: {ExceptionType}", ex.GetType().Name); message = L["無法確認儲存結果，請重新整理並檢查設定。"].Value; }
-        if (saved) Navigation.NavigateTo($"/devices/{Id:D}/integrity-scopes", forceLoad: true);
+        if (saved) Navigation.NavigateTo(InGroup($"/devices/{Id:D}/integrity-scopes"), forceLoad: true);
     }
     private async Task RetireAsync()
     {
@@ -129,7 +130,7 @@
             if (!retired) message = L["設定已變更或找不到範圍，請重新整理後再試。"].Value;
         }
         catch (Exception ex) { Logger.LogWarning("Could not retire integrity scope: {ExceptionType}", ex.GetType().Name); message = L["無法確認移除結果，請重新整理並檢查設定。"].Value; }
-        if (retired) Navigation.NavigateTo($"/devices/{Id:D}/integrity-scopes", forceLoad: true);
+        if (retired) Navigation.NavigateTo(InGroup($"/devices/{Id:D}/integrity-scopes"), forceLoad: true);
     }
     private bool TryActor(out Guid actor)
     {

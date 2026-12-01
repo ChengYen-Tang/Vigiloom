@@ -17,8 +17,8 @@ internal sealed class RemoteDeviceManagement(HttpClient client) : IDeviceManagem
             ["archived"] = archived.ToString(), ["page"] = page.ToString(System.Globalization.CultureInfo.InvariantCulture)
         }), token);
 
-    public Task<DevicePage> ListForOverviewAsync(int page, CancellationToken token) =>
-        GetRequiredAsync<DevicePage>($"{Root}/overview?page={page}", token);
+    public Task<DevicePage> ListForOverviewAsync(int page, CancellationToken token, Guid? groupId = null) =>
+        GetRequiredAsync<DevicePage>(groupId is { } id ? $"{Root}/overview/groups/{id:D}?page={page}" : $"{Root}/overview?page={page}", token);
 
     public async Task<DeviceDetails?> GetAsync(Guid id, CancellationToken token)
     {

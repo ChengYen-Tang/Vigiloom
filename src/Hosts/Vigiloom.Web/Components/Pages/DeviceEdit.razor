@@ -1,3 +1,4 @@
+@inherits GroupContextPage
 @page "/devices/new"
 @page "/devices/{Id:guid}/edit"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.Administrator)]
@@ -12,7 +13,7 @@
 
 <PageTitle>@(isNew ? L["新增設備"].Value : L["編輯設備"].Value) - Vigiloom</PageTitle>
 <main class="device-page device-form-page">
-    <a href="@(isNew ? "/devices" : $"/devices/{Id:D}")">@L["← 返回"]</a>
+    <a href="@(isNew ? "/devices" : InGroup($"/devices/{Id:D}"))">@L["← 返回"]</a>
     <header class="device-heading"><div><h1>@(isNew ? L["新增設備"].Value : L["編輯設備"].Value)</h1><p>@L["設定設備的 Ping 目標；設備預設為私人。"]</p></div></header>
     @if (loadError) { <section class="device-panel"><p role="alert">@L["無法載入設備，請確認設備存在且未封存。"]</p></section> }
     else
@@ -37,7 +38,7 @@
                 {
                     <div class="device-alert"><p>@L["目標變更會用新目標進行未來量測；設備身分與歷史資料會保留。"]</p><label><InputCheckbox @bind-Value="Input.ConfirmAddress" /> @L["我了解目標變更的影響"]</label></div>
                 }
-                <div class="device-actions"><button type="submit">@L["儲存設備"]</button><a href="@(isNew ? "/devices" : $"/devices/{Id:D}")">@L["取消"]</a></div>
+                <div class="device-actions"><button type="submit">@L["儲存設備"]</button><a href="@(isNew ? "/devices" : InGroup($"/devices/{Id:D}"))">@L["取消"]</a></div>
             </EditForm>
         </section>
         @if (!isNew)
@@ -125,7 +126,7 @@
             else message = L["設備已變更或不存在，請重新整理後再試。"].Value;
         }
         catch (Exception exception) { Logger.LogWarning("Could not save a device: {ExceptionType}", exception.GetType().Name); message = L["無法確認儲存結果，請返回清單確認後再試。"].Value; }
-        if (savedId is { } id) Navigation.NavigateTo(isNew && Input.ConfigurePublication ? $"/settings/publication/devices/{id:D}" : $"/devices/{id:D}", forceLoad: true);
+        if (savedId is { } id) Navigation.NavigateTo(isNew && Input.ConfigurePublication ? $"/settings/publication/devices/{id:D}" : InGroup($"/devices/{id:D}"), forceLoad: true);
     }
     private sealed class DeviceForm
     {

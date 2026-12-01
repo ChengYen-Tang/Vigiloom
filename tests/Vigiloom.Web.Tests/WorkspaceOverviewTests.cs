@@ -140,11 +140,12 @@ public sealed class WorkspaceOverviewTests(TestContext context)
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
         await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
         await page.Locator(".workspace[data-runtime='Server']").WaitForAsync(new() { Timeout = 60000 });
+        await page.Locator(".platform-overview > summary").ClickAsync();
         await page.GetByRole(AriaRole.Heading, new() { Name = "設備 Ping" }).WaitForAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Loopback router" }).WaitForAsync();
         await page.GetByText("離線", new() { Exact = true }).WaitForAsync();
         await page.GetByText("未知或資料不足", new() { Exact = true }).WaitForAsync();
-        await page.GetByRole(AriaRole.Link, new() { Name = "Taipei", Exact = true }).WaitForAsync();
+        await page.Locator(".workspace-groups a").Filter(new() { HasText = "Taipei" }).WaitForAsync();
         if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } evidence)
         {
             Directory.CreateDirectory(evidence);
@@ -159,6 +160,7 @@ public sealed class WorkspaceOverviewTests(TestContext context)
         await AutoRenderGate.WaitForWebAssemblyCachedAsync(page);
         await page.ReloadAsync();
         await page.Locator(".workspace[data-runtime='WebAssembly']").WaitForAsync(new() { Timeout = 60000 });
+        await page.Locator(".platform-overview > summary").ClickAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Loopback router" }).WaitForAsync(new() { Timeout = 30000 });
         await page.GetByRole(AriaRole.Link, new() { Name = "Loopback router" }).ClickAsync();
         await page.WaitForURLAsync($"**/devices/{deviceId:D}");
