@@ -127,7 +127,7 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                     if (temporalAddress is null)
                     {
                         services.AddScoped<IOperationAuditWriter<OperationAudit>, EventAuditWriter>();
-                        services.AddScoped(_ => new OutboxWriter([new TestOutboxHandler()]));
+                        services.AddScoped(_ => new OutboxWriter([new TestEventOutboxHandler()]));
                         services.AddScoped<BaselineExceptions>();
                     }
                     services.AddHttpClient("ResourceDevices").ConfigurePrimaryHttpMessageHandler(() => new IdentityHandler(identity));
@@ -1442,6 +1442,13 @@ public sealed class HostBatchIntegrationTests(TestContext context)
     private sealed class TestOutboxHandler : IOutboxHandler
     {
         public string MessageType => TemporalOutboxHandler.Type;
+        public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class TestEventOutboxHandler : IOutboxHandler
+    {
+        public string MessageType => Vigiloom.Infrastructure.Messaging.EventOutboxHandler.Type;
         public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
     }

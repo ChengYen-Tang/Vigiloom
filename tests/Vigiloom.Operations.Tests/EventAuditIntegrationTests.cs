@@ -9,6 +9,8 @@ using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Contracts.Resources;
+using Vigiloom.Contracts.Notifications;
+using Vigiloom.Operations.Domain;
 using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
@@ -43,7 +45,7 @@ public sealed class EventAuditIntegrationTests(TestContext context)
             await using (var db = new SchedulingDbContext(targetScheduling)) await db.Database.MigrateAsync(token);
             var suffix = Guid.CreateVersion7().ToString("N");
             var subscription = new EventSubscription("test.operations." + suffix,
-                [OperationAuditWork.Kind, PingTransitionDelivery.Kind, HealthTransitionDelivery.Kind]);
+                [OperationAuditWork.Kind, PingTransitionDelivery.Kind, HealthTransitionDelivery.Kind, NotificationWork.Kind]);
             var topology = new EventTopology("test.operations.exchange." + suffix, [subscription]);
             var builder = Host.CreateApplicationBuilder();
             builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
@@ -64,6 +66,7 @@ public sealed class EventAuditIntegrationTests(TestContext context)
             await using (var db = await factory.CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
             var audit = new OperationAudit(Guid.CreateVersion7(), Guid.CreateVersion7(), DateTimeOffset.UtcNow,
                 new GroupChanged(GroupAction.Created, 0, 0));
+            var securityNotification = new NotificationRequest(Guid.CreateVersion7(), "sigma", audit.OccurredAt, "Security alert", "Rule matched");
             try
             {
                 using var scope = host.Services.CreateScope();
@@ -82,6 +85,8 @@ public sealed class EventAuditIntegrationTests(TestContext context)
                         JsonSerializer.Serialize(new PingTransitionDelivery(ping, 0))), sql, tx, token);
                     await events.WriteAsync(new(Guid.CreateVersion7(), HealthTransitionDelivery.Kind,
                         JsonSerializer.Serialize(new HealthTransitionDelivery(health, 0, []))), sql, tx, token);
+                    await events.WriteAsync(new(Guid.CreateVersion7(), NotificationWork.Kind,
+                        JsonSerializer.Serialize(securityNotification)), sql, tx, token);
                     await tx.CommitAsync(token);
                 }
                 await using var select = sql.CreateCommand();
@@ -98,7 +103,7 @@ public sealed class EventAuditIntegrationTests(TestContext context)
                     await retry.DispatchAsync(token);
                 }
                 select.CommandText = "SELECT COUNT(*) FROM scheduling.Outbox WHERE State = 0 AND Attempts = 1";
-                Assert.AreEqual(3, (int)(await select.ExecuteScalarAsync(token))!);
+                Assert.AreEqual(4, (int)(await select.ExecuteScalarAsync(token))!);
                 // Advance the retry time only in this isolated test database.
                 select.CommandText = "UPDATE scheduling.Outbox SET AvailableAt = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')";
                 await select.ExecuteNonQueryAsync(token);
@@ -116,7 +121,8 @@ public sealed class EventAuditIntegrationTests(TestContext context)
                     await using var targetDb = await factory.CreateDbContextAsync(timeout.Token);
                     var pingCount = await targetDb.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM operations.PingAlerts").SingleAsync(timeout.Token);
                     var healthCount = await targetDb.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM operations.ServiceHealthAlerts").SingleAsync(timeout.Token);
-                    if (pingCount == 1 && healthCount == 1) break;
+                    var securitySaved = await targetDb.Set<Notification>().AnyAsync(item => item.MessageId == securityNotification.MessageId, timeout.Token);
+                    if (pingCount == 1 && healthCount == 1 && securitySaved) break;
                     await Task.Delay(100, timeout.Token);
                 }
                 // A repeated delivery must not duplicate the business record.

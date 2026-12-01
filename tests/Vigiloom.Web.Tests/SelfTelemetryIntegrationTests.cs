@@ -78,10 +78,6 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
         {
             var temporalAddress = Environment.GetEnvironmentVariable("VIGILOOM_TEST_TEMPORAL");
             var taskQueue = "vigiloom-req48-test-" + Guid.CreateVersion7().ToString("N");
-            var dispatchedIds = new HashSet<Guid>();
-            TemporalClient? temporal = null;
-            try
-            {
             using var resources = new WebApplicationFactory<ResourcesHost::Program>().WithWebHostBuilder(web =>
             {
                 web.UseEnvironment("Production");
@@ -496,27 +492,20 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 Assert.IsNotNull(network);
                 Assert.IsTrue(await store.CommitAsync(work, network, HealthObservationKind.Unhealthy, await store.NowAsync(token), token));
 
-                var ids = new List<Guid>();
+                var handler = new OperationsHost::Vigiloom.Operations.Work.OperationsWorkHandler(
+                    operations.Services.GetRequiredService<IConfiguration>(), new NotificationWriter(), new OperationAuditWriter(), new TimelineWriter());
                 await using (var connection = new SqlConnection(observabilityDb.ConnectionString))
                 {
                     await connection.OpenAsync(token);
                     await using var command = connection.CreateCommand();
-                    command.CommandText = "SELECT MessageId FROM scheduling.Outbox";
+                    command.CommandText = "SELECT Payload FROM scheduling.Outbox WHERE MessageType = 'rabbitmq.service-event' ORDER BY RowId";
                     await using var records = await command.ExecuteReaderAsync(token);
-                    while (await records.ReadAsync(token)) ids.Add(records.GetGuid(0));
+                    while (await records.ReadAsync(token))
+                    {
+                        var item = JsonSerializer.Deserialize<Vigiloom.Infrastructure.Messaging.ServiceEvent>(records.GetString(0))!;
+                        await handler.ExecuteAsync(new(item.Kind, item.Payload, item.Id.ToString("D")), token);
+                    }
                 }
-                foreach (var id in ids) dispatchedIds.Add(id);
-                temporal ??= await TemporalClient.ConnectAsync(new(temporalAddress));
-                var workClient = new ServiceWorkClient(temporal);
-                var handler = new OperationsHost::Vigiloom.Operations.Work.OperationsWorkHandler(
-                    operations.Services.GetRequiredService<IConfiguration>(), new NotificationWriter(), new OperationAuditWriter(), new TimelineWriter());
-                var dispatcher = new OutboxDispatcher(observabilityDb.ConnectionString, [new TemporalOutboxHandler(workClient)], NullLogger<OutboxDispatcher>.Instance);
-                using var worker = ServiceWorkWorker.Create(temporal, taskQueue + "-operations", handler);
-                await worker.ExecuteAsync(async () =>
-                {
-                    await dispatcher.DispatchAsync(token);
-                    foreach (var id in ids) await workClient.Get(id.ToString("D")).GetResultAsync().WaitAsync(TimeSpan.FromSeconds(30), token);
-                }, token);
                 await using var saved = await operationContexts.CreateDbContextAsync(token);
                 Assert.IsTrue(await saved.Set<ServiceHealthAlert>().AnyAsync(row => row.ServiceId == serviceId && row.RecoveredAt == null, token));
                 Assert.IsTrue(await saved.Set<TimelineRecord>().AnyAsync(row => row.ResourceId == serviceId && row.Source == "service-health", token));
@@ -531,53 +520,23 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 await connection.OpenAsync(token);
                 await using var command = connection.CreateCommand();
                 command.CommandText = "SELECT MessageId, Payload FROM scheduling.Outbox ORDER BY RowId";
-                Guid messageId = default;
                 ServiceWork? work = null;
                 await using (var records = await command.ExecuteReaderAsync(token))
                     while (await records.ReadAsync(token))
                     {
-                        var rowId = records.GetGuid(0);
-                        var candidate = JsonSerializer.Deserialize<TemporalWorkRequest>(records.GetString(1))!.Work;
-                        if (!string.IsNullOrWhiteSpace(temporalAddress)) dispatchedIds.Add(rowId);
+                        var candidate = JsonSerializer.Deserialize<Vigiloom.Infrastructure.Messaging.ServiceEvent>(records.GetString(1))!;
                         if (candidate.Kind == kind && candidate.Payload.Contains(id.ToString(), StringComparison.OrdinalIgnoreCase))
-                        { messageId = rowId; work = candidate; }
+                            work = new ServiceWork(candidate.Kind, candidate.Payload, candidate.Id.ToString("D"));
                     }
                 Assert.IsNotNull(work);
                 await using var scope = observation.Services.CreateAsyncScope();
-                var handler = scope.ServiceProvider.GetRequiredService<IServiceWorkHandler>();
-                if (string.IsNullOrWhiteSpace(temporalAddress)) { await handler.ExecuteAsync(work, token); return; }
-                temporal ??= await TemporalClient.ConnectAsync(new(temporalAddress));
-                var workClient = new ServiceWorkClient(temporal);
-                var dispatcher = new OutboxDispatcher(resourcesDb.ConnectionString, [new TemporalOutboxHandler(workClient)], NullLogger<OutboxDispatcher>.Instance);
-                using var worker = ServiceWorkWorker.Create(temporal, taskQueue, handler);
-                await worker.ExecuteAsync(async () =>
-                {
-                    await dispatcher.DispatchAsync(token);
-                    await workClient.Get(messageId.ToString("D")).GetResultAsync().WaitAsync(TimeSpan.FromSeconds(30), token);
-                }, token);
+                await scope.ServiceProvider.GetRequiredService<IServiceWorkHandler>().ExecuteAsync(work, token);
             }
             using var anonymous = await client.GetAsync($"/api/v1/service-health/{serviceId:D}/status", token);
             Assert.AreEqual(HttpStatusCode.Unauthorized, anonymous.StatusCode);
             using var internalStatus = await client.GetAsync($"/internal/v1/health/{serviceId:D}/status", token);
             Assert.AreEqual(HttpStatusCode.OK, internalStatus.StatusCode);
-            }
-            finally
-            {
-                if (temporal is not null && dispatchedIds.Count > 0)
-                {
-                    using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-                    foreach (var id in dispatchedIds)
-                    {
-                        try
-                        {
-                            await temporal.WorkflowService.DeleteWorkflowExecutionAsync(new()
-                            { Namespace = "default", WorkflowExecution = new() { WorkflowId = id.ToString("D") } },
-                                new RpcOptions { CancellationToken = cleanup.Token });
-                        }
-                        catch (RpcException error) when (error.Code == RpcException.StatusCode.NotFound) { }
-                    }
-                }
-            }
+
         }, middle), outer), context.CancellationToken);
 
     private static async Task<HttpResponseMessage> PostMetricsAsync(HttpClient client, CancellationToken token)
@@ -633,13 +592,14 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
     {
         foreach (var descriptor in services.Where(item => item.ServiceType == typeof(IHostedService) &&
             (item.ImplementationType?.Name is "HealthWorker" or "HealthPolicyWorker" or "HealthExpiryWorker" or "WorkDispatcher" or "LineAggregationWorker" ||
-             item.ImplementationFactory?.Method.Name.Contains("AddHostedTemporalWorker", StringComparison.Ordinal) == true)).ToArray())
+             item.ImplementationFactory?.Method.Name.Contains("AddHostedTemporalWorker", StringComparison.Ordinal) == true ||
+             item.ImplementationFactory?.Method.Name.Contains("AddVigiloomEventReceiver", StringComparison.Ordinal) == true)).ToArray())
             services.Remove(descriptor);
     }
 
     private sealed class NoopOutboxHandler : IOutboxHandler
     {
-        public string MessageType => TemporalOutboxHandler.Type;
+        public string MessageType => Vigiloom.Infrastructure.Messaging.EventOutboxHandler.Type;
         public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
