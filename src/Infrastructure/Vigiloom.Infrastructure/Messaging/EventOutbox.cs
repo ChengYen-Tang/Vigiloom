@@ -24,6 +24,7 @@ public sealed class EventOutboxHandler(RabbitEventPublisher publisher) : IOutbox
     public const string Type = "rabbitmq.service-event";
     public string MessageType => Type;
     public bool KeepRetrying => true;
+    public bool ClearPayloadAfterCompletion => true;
     public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken cancellationToken)
     {
         var item = JsonSerializer.Deserialize<ServiceEvent>(message.Payload) ?? throw new InvalidOperationException("Missing event.");

@@ -112,12 +112,14 @@ public sealed class OutboxDispatcher(string connectionString, IEnumerable<IOutbo
             complete.Transaction = transaction;
             complete.CommandText = """
                 UPDATE scheduling.Outbox SET State = 2, CompletedAt = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'),
-                    LeaseId = NULL, LeaseUntil = NULL, LastFailureCode = NULL
+                    LeaseId = NULL, LeaseUntil = NULL, LastFailureCode = NULL,
+                    Payload = CASE WHEN @clearPayload = 1 THEN N'{}' ELSE Payload END
                 WHERE MessageId = @id AND State = 1 AND LeaseId = @lease
                   AND LeaseUntil > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')
                 """;
             complete.Parameters.Add("@id", SqlDbType.UniqueIdentifier).Value = message.MessageId;
             complete.Parameters.Add("@lease", SqlDbType.UniqueIdentifier).Value = leaseId;
+            complete.Parameters.Add("@clearPayload", SqlDbType.Bit).Value = handler.ClearPayloadAfterCompletion;
             if (await complete.ExecuteNonQueryAsync(token) != 1) return;
         }
         await transaction.CommitAsync(token);

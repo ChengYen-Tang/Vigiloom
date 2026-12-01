@@ -1,6 +1,8 @@
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Vigiloom.Infrastructure.Messaging;
+using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Work;
 using Vigiloom.Testing.SqlServer;
@@ -13,6 +15,67 @@ namespace Vigiloom.Infrastructure.Tests.Work;
 public sealed class WorkHistoryRetentionTests
 {
     public TestContext TestContext { get; set; } = null!;
+
+    [TestMethod]
+    public Task CompletedEventsReleasePayloadAfterSuccessfulDispatch() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            var options = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(database.ConnectionString,
+                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
+            await using (var db = new SchedulingDbContext(options)) await db.Database.MigrateAsync(token);
+            var handler = new EventTestHandler();
+            var id = Guid.CreateVersion7();
+            var payload = "{\"event\":\"sample\"}";
+            await using var connection = new SqlConnection(database.ConnectionString);
+            await connection.OpenAsync(token);
+            await using (var tx = (SqlTransaction)await connection.BeginTransactionAsync(token))
+            {
+                await new OutboxWriter([handler]).WriteAsync(new(id, handler.MessageType, payload), connection, tx, token);
+                await tx.CommitAsync(token);
+            }
+            var dispatcher = new OutboxDispatcher(database.ConnectionString, [handler], NullLogger<OutboxDispatcher>.Instance);
+            await dispatcher.DispatchAsync(token);
+            await using (var check = connection.CreateCommand())
+            {
+                check.CommandText = "SELECT State, Payload FROM scheduling.Outbox WHERE MessageId = @id";
+                check.Parameters.AddWithValue("@id", id);
+                await using var reader = await check.ExecuteReaderAsync(token);
+                Assert.IsTrue(await reader.ReadAsync(token));
+                Assert.AreEqual(0, reader.GetInt32(0));
+                Assert.AreEqual(payload, reader.GetString(1));
+            }
+            await using (var retry = connection.CreateCommand())
+            {
+                retry.CommandText = "UPDATE scheduling.Outbox SET AvailableAt = SYSDATETIMEOFFSET() WHERE MessageId = @id";
+                retry.Parameters.AddWithValue("@id", id);
+                await retry.ExecuteNonQueryAsync(token);
+            }
+            handler.Fail = false;
+            await dispatcher.DispatchAsync(token);
+            await using var completed = connection.CreateCommand();
+            completed.CommandText = "SELECT State, Payload FROM scheduling.Outbox WHERE MessageId = @id";
+            completed.Parameters.AddWithValue("@id", id);
+            await using var result = await completed.ExecuteReaderAsync(token);
+            Assert.IsTrue(await result.ReadAsync(token));
+            Assert.AreEqual(2, result.GetInt32(0));
+            Assert.AreEqual("{}", result.GetString(1));
+            Assert.AreEqual(payload, handler.DeliveredPayload);
+        }, TestContext.CancellationToken);
+
+    private sealed class EventTestHandler : IOutboxHandler
+    {
+        public string MessageType => EventOutboxHandler.Type;
+        public bool KeepRetrying => true;
+        public bool ClearPayloadAfterCompletion => true;
+        public bool Fail { get; set; } = true;
+        public string? DeliveredPayload { get; private set; }
+        public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken cancellationToken)
+        {
+            if (Fail) throw new InvalidOperationException("Simulated delivery failure.");
+            DeliveredPayload = message.Payload;
+            return Task.CompletedTask;
+        }
+    }
 
     [TestMethod]
     public Task RemovesOnlyExpiredTerminalServiceDispatches() =>
