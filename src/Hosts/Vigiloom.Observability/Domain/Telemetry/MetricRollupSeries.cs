@@ -28,4 +28,5 @@ public sealed class MetricRollupSeries
     public int InputCount { get; set; }
     public long InputBytes { get; set; }
     public byte[]? ResultPayload { get; set; }
+    public int? UncompressedPayloadBytes { get; set; }
 }

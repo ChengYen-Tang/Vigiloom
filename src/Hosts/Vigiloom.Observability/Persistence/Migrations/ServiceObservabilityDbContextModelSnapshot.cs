@@ -1126,6 +1126,9 @@ namespace Vigiloom.Observability.Persistence.Migrations
                     b.Property<Guid>("ServiceId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<int?>("UncompressedPayloadBytes")
+                        .HasColumnType("int");
+
                     b.Property<long>("WindowRowId")
                         .HasColumnType("bigint");
 

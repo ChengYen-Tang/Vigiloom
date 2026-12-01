@@ -96,6 +96,7 @@ internal static class TelemetryHistoryEndpoints
             context.Abort();
             return Results.Empty;
         }
+        catch (InvalidDataException) { return Results.StatusCode(StatusCodes.Status503ServiceUnavailable); }
         catch (ArgumentException) { return Results.BadRequest(); }
         finally { admission.Gate.Release(); }
     }

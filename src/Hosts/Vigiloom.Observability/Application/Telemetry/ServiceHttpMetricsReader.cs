@@ -56,13 +56,14 @@ public sealed class ServiceHttpMetricsReader(IDbContextFactory<ServiceObservabil
                 return Unavailable("Incomplete");
             var metadata = await db.MetricRollupSeries.AsNoTracking().Where(x => x.WindowRowId == window.RowId)
                 .OrderBy(x => x.RowId).Take(MaximumSeries + 1)
-                .Select(x => new { x.RowId, Size = x.ResultPayload == null ? (int?)null : x.ResultPayload.Length }).ToArrayAsync(token);
-            if (metadata.Length > MaximumSeries || metadata.Any(x => x.Size is null) || metadata.Sum(x => (long)x.Size.GetValueOrDefault()) > MaximumPayloadBytes)
+                .Select(x => new { x.RowId, Size = x.ResultPayload == null ? (int?)null : x.ResultVersion == MetricRollupStorage.CompressedVersion ? x.UncompressedPayloadBytes : x.ResultPayload.Length }).ToArrayAsync(token);
+            if (metadata.Length > MaximumSeries || metadata.Any(x => x.Size is null or < 0 or > MaximumPayloadBytes) || metadata.Sum(x => (long)x.Size.GetValueOrDefault()) > MaximumPayloadBytes)
                 return Unavailable("Incomplete");
             var ids = metadata.Select(x => x.RowId).ToArray();
             series = await db.MetricRollupSeries.AsNoTracking().Where(x => ids.Contains(x.RowId))
                 .Select(x => new MetricRollupSeries { InstanceId = x.InstanceId, Mode = x.Mode, QualityFlags = x.QualityFlags,
-                    ResultVersion = x.ResultVersion, ResultPayload = x.ResultPayload, IdentityHash = Array.Empty<byte>(), IdentityBytes = Array.Empty<byte>() })
+                    ResultVersion = x.ResultVersion, ResultPayload = x.ResultPayload, UncompressedPayloadBytes = x.UncompressedPayloadBytes,
+                    IdentityHash = Array.Empty<byte>(), IdentityBytes = Array.Empty<byte>() })
                 .ToArrayAsync(token);
             if (series.Length != metadata.Length) return Unavailable("Changed");
         }
@@ -80,8 +81,8 @@ public sealed class ServiceHttpMetricsReader(IDbContextFactory<ServiceObservabil
         {
             foreach (var row in series)
             {
-                if (row.ResultVersion != 1 || row.ResultPayload is null) return Unavailable("Incomplete");
-                var resource = ResourceMetrics.Parser.ParseFrom(row.ResultPayload);
+                if (row.ResultVersion is not (MetricRollupEncoding.Version or MetricRollupStorage.CompressedVersion) || row.ResultPayload is null) return Unavailable("Incomplete");
+                var resource = ResourceMetrics.Parser.ParseFrom(MetricRollupStorage.Decode(row.ResultVersion, row.ResultPayload, row.UncompressedPayloadBytes));
                 foreach (var scope in resource.ScopeMetrics)
                 foreach (var metric in scope.Metrics)
                 {
@@ -149,7 +150,7 @@ public sealed class ServiceHttpMetricsReader(IDbContextFactory<ServiceObservabil
             return new("Available", from, to, count, count > 0 ? sum * 1000 / count : null,
                 count > 0 && errorsKnown ? (double)errors / count : null);
         }
-        catch (Exception ex) when (ex is InvalidProtocolBufferException or OverflowException or ArgumentOutOfRangeException)
+        catch (Exception ex) when (ex is InvalidProtocolBufferException or InvalidDataException or OverflowException or ArgumentOutOfRangeException)
         { return Unavailable("Incomplete"); }
     }
 

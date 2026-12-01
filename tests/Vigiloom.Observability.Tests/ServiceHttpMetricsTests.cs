@@ -1,4 +1,5 @@
 using Google.Protobuf;
+using System.IO.Compression;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using OpenTelemetry.Proto.Common.V1;
@@ -160,10 +161,18 @@ public sealed class ServiceHttpMetricsTests(TestContext context)
                         Count = population + (cumulative ? 3UL : 0UL), Sum = seconds + (cumulative ? 0.3 : 0), Attributes = { attributes } });
                     var payload = new ResourceMetrics { Resource = new Resource(), ScopeMetrics = { new ScopeMetrics { Scope = new InstrumentationScope { Name = "Microsoft.AspNetCore.Hosting", Version = "10" },
                         Metrics = { new Metric { Name = "http.server.request.duration", Unit = "s", Histogram = histogram } } } } }.ToByteArray();
+                    var originalLength = payload.Length;
+                    if (status == 500)
+                    {
+                        using var output = new MemoryStream();
+                        using (var gzip = new GZipStream(output, CompressionLevel.Fastest, leaveOpen: true)) gzip.Write(payload);
+                        payload = output.ToArray();
+                    }
                     var hash = new byte[32]; BitConverter.GetBytes(status).CopyTo(hash, 0);
                     db.MetricRollupSeries.Add(new MetricRollupSeries { WindowRowId = window.RowId, ServiceId = service.Id, InstanceId = instance,
                         IdentityHash = hash, IdentityBytes = [1], Mode = cumulative ? MetricRollupMode.CumulativeHistogramSnapshots : MetricRollupMode.DeltaHistogram,
-                        InputCount = cumulative ? 2 : 1, ResultVersion = 1, ResultPayload = payload });
+                        InputCount = cumulative ? 2 : 1, ResultVersion = status == 500 ? 2 : 1, ResultPayload = payload,
+                        UncompressedPayloadBytes = status == 500 ? originalLength : null });
                 }
                 await db.SaveChangesAsync(token);
             }
@@ -175,6 +184,17 @@ public sealed class ServiceHttpMetricsTests(TestContext context)
             Assert.AreEqual(0.2d, result.ErrorRatio!.Value, 0.001);
             Assert.AreEqual(start, result.ObservedFrom);
             Assert.AreEqual(start.AddMinutes(5), result.ObservedTo);
+
+            await using (var db = new ServiceObservabilityDbContext(options))
+            {
+                var compressed = await db.MetricRollupSeries.SingleAsync(x => x.ResultVersion == 2, token);
+                var actualLength = compressed.UncompressedPayloadBytes;
+                compressed.UncompressedPayloadBytes = 4 * 1024 * 1024 + 1;
+                await db.SaveChangesAsync(token);
+                Assert.AreEqual("Incomplete", (await reader.ReadAsync(service.Id, token)).State);
+                compressed.UncompressedPayloadBytes = actualLength;
+                await db.SaveChangesAsync(token);
+            }
 
             await using (var db = new ServiceObservabilityDbContext(options))
             {
