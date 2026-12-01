@@ -58,7 +58,8 @@ public sealed class HostMetricBehaviorTests(TestContext context)
                 Add(0, 1, "cpu", 10); Add(1, 2, "cpu", 20); Add(2, 6, "cpu", 30); Add(3, 6, "CPU", 99);
                 await db.SaveChangesAsync(token);
                 var previous = (await db.Database.GetAppliedMigrationsAsync(token))
-                    .Last(x => !x.EndsWith("_CompressHostMetrics", StringComparison.Ordinal));
+                    .Last(x => !x.EndsWith("_CompressHostMetrics", StringComparison.Ordinal) &&
+                        !x.EndsWith("_CompressHostMetricRollups", StringComparison.Ordinal));
                 var migrator = db.GetService<IMigrator>();
                 await migrator.MigrateAsync(previous, token);
                 Assert.AreEqual(0, await db.Database.SqlQueryRaw<int>(
@@ -66,9 +67,22 @@ public sealed class HostMetricBehaviorTests(TestContext context)
                 await migrator.MigrateAsync(null, token);
                 Assert.AreEqual(0, await db.Database.SqlQueryRaw<int>(
                     "SELECT COUNT(*) AS [Value] FROM sys.partitions WHERE object_id = OBJECT_ID('agent.HostMetrics') AND index_id > 0 AND data_compression_desc <> 'PAGE'").SingleAsync(token));
+                Assert.AreEqual(0, await db.Database.SqlQueryRaw<int>(
+                    "SELECT COUNT(*) AS [Value] FROM sys.partitions WHERE object_id = OBJECT_ID('agent.HostMetricRollups') AND index_id > 0 AND data_compression_desc <> 'PAGE'").SingleAsync(token));
                 Assert.AreEqual(4, await db.HostMetrics.CountAsync(token));
             }
             await new HostMetricMaintenance(factory, NullLogger<HostMetricMaintenance>.Instance).RollupAsync(token);
+            await using (var db = await factory.CreateDbContextAsync(token))
+            {
+                var previous = (await db.Database.GetAppliedMigrationsAsync(token))
+                    .Single(x => x.EndsWith("_CompressHostMetrics", StringComparison.Ordinal));
+                var migrator = db.GetService<IMigrator>();
+                var count = await db.HostMetricRollups.CountAsync(token);
+                Assert.IsGreaterThan(0, count);
+                await migrator.MigrateAsync(previous, token);
+                await migrator.MigrateAsync(null, token);
+                Assert.AreEqual(count, await db.HostMetricRollups.CountAsync(token));
+            }
             await using (var db = await factory.CreateDbContextAsync(token))
             {
                 db.HostMetrics.Add(new HostMetric(agent, batch, 4,
