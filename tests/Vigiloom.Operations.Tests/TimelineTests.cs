@@ -5,6 +5,8 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Vigiloom.Contracts.Events;
@@ -48,6 +50,18 @@ public sealed class TimelineTests(TestContext context)
             await handler.ExecuteAsync(new(EventTimelineWork.BatchKind, payload, Guid.CreateVersion7().ToString("D")), token);
             await using var verify = await contexts.CreateDbContextAsync(token);
             Assert.AreEqual(33, await verify.Set<TimelineRecord>().CountAsync(token));
+            var beforeCompression = (await verify.Database.GetAppliedMigrationsAsync(token))
+                .Last(x => !x.EndsWith("_CompressTimelineRecords", StringComparison.Ordinal));
+            var migrator = verify.GetService<IMigrator>();
+            await migrator.MigrateAsync(beforeCompression, token);
+            Assert.AreEqual("NONE", await verify.Database.SqlQueryRaw<string>(
+                "SELECT data_compression_desc AS [Value] FROM sys.partitions WHERE object_id = OBJECT_ID('operations.TimelineRecords') AND index_id = 1").SingleAsync(token));
+            await migrator.MigrateAsync(null, token);
+            Assert.AreEqual("PAGE", await verify.Database.SqlQueryRaw<string>(
+                "SELECT data_compression_desc AS [Value] FROM sys.partitions WHERE object_id = OBJECT_ID('operations.TimelineRecords') AND index_id = 1").SingleAsync(token));
+            var entries = await verify.Set<TimelineRecord>().AsNoTracking().OrderBy(x => x.Summary).ToArrayAsync(token);
+            Assert.HasCount(33, entries);
+            Assert.IsTrue(entries.All(x => x.Evidence == "evidence" && x.Link == "/services"));
         }, context.CancellationToken);
 
     [TestMethod]

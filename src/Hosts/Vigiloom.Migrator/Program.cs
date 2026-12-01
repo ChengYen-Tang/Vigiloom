@@ -120,7 +120,7 @@ static PooledDbContextFactory<T> Factory<T>(string connection, string schema, st
 static async Task MigrateAsync<T>(string connection, string schema, string history = "__EFMigrationsHistory") where T : DbContext
 {
     await using var db = await Factory<T>(connection, schema, history).CreateDbContextAsync();
-    if (typeof(T) == typeof(ServiceObservabilityDbContext))
+    if (typeof(T) == typeof(ServiceObservabilityDbContext) || typeof(T) == typeof(OperationsDbContext))
         db.Database.SetCommandTimeout(TimeSpan.FromMinutes(10));
     await db.Database.MigrateAsync();
 }
