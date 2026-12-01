@@ -107,7 +107,7 @@ else
         @if (instancesError) { <p role="alert">@L["無法讀取執行個體，請重新載入。"]</p> }
         else if (instances is null || instances.Items.Count == 0) { <p>@L["目前沒有已識別的執行個體。"]</p> }
         else { <p class="scroll-hint">@L["表格可左右滑動查看完整內容。"]</p><div class="service-table" tabindex="0" role="region" aria-label="@L["服務執行個體表格，可左右滑動"]"><table><thead><tr><th>@L["來源識別"]</th><th>@L["狀態"]</th><th>@L["建立時間（UTC）"]</th></tr></thead><tbody>
-            @foreach (var instance in instances.Items) { <tr @key="instance.Id"><td>@instance.Name</td><td>@(instance.Retired ? L["已退役"].Value : L["未退役"].Value)</td><td>@Format(instance.CreatedAt)</td></tr> }
+            @foreach (var instance in instances.Items) { <tr @key="instance.Id"><td>@instance.Name</td><td>@(instance.Retired ? L["已退役"].Value : instance.Health is { } state ? HealthName(state) : L["未退役"].Value)</td><td>@Format(instance.CreatedAt)</td></tr> }
         </tbody></table></div> }
         @if (page > 1 || instances?.HasMore == true) { <div class="service-actions"><button type="button" disabled="@(!interactive || page == 1)" @onclick="PreviousAsync">@L["上一頁"]</button><span>@L["第 {0} 頁", page]</span><button type="button" disabled="@(!interactive || instances?.HasMore != true)" @onclick="NextAsync">@L["下一頁"]</button></div> }
     </section>

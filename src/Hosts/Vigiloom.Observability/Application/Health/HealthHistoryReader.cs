@@ -39,20 +39,36 @@ public sealed class HealthHistoryReader(IDbContextFactory<ServiceObservabilityDb
     private static async Task<ServiceHealthHistory> ReadSnapshotAsync(ServiceObservabilityDbContext db, Guid serviceId,
         DateTimeOffset startAt, DateTimeOffset endAt, CancellationToken token)
     {
+        var isSelf = await (from service in db.Services.AsNoTracking()
+                            join source in db.Sources.AsNoTracking() on service.SourceId equals source.Id
+                            where service.Id == serviceId select source.IsSelf).SingleAsync(token);
         var rows = await (from interval in db.HealthStateIntervals.AsNoTracking()
                           join target in db.HealthTargets.AsNoTracking() on interval.TargetId equals target.Id
                           join schedule in db.HealthSchedules.AsNoTracking() on target.Id equals schedule.TargetId into schedules
                           from schedule in schedules.DefaultIfEmpty()
-                          where target.ServiceId == serviceId && interval.StartedAt < endAt && (interval.EndedAt == null || interval.EndedAt > startAt)
+                          where target.ServiceId == serviceId && (!isSelf || target.InstanceId != null) && interval.StartedAt < endAt && (interval.EndedAt == null || interval.EndedAt > startAt)
                           orderby interval.StartedAt, interval.RowId
                           select new { Interval = interval, target.IntervalSeconds, target.TimeoutSeconds, target.Mode, Schedule = schedule })
             .Take(MaximumIntervals + 1).ToArrayAsync(token);
         if (rows.Length > MaximumIntervals) throw new HealthHistoryTooLargeException();
         var policy = await db.HealthNetworkPolicies.AsNoTracking().SingleOrDefaultAsync(x => x.Name == "central", token);
-        var targets = await db.HealthTargets.AsNoTracking().Where(x => x.ServiceId == serviceId && x.CreatedAt < endAt)
-            .Select(x => new { x.Id, x.CreatedAt }).ToArrayAsync(token);
+        var targets = await db.HealthTargets.AsNoTracking().Where(x => x.ServiceId == serviceId && (!isSelf || x.InstanceId != null) && x.CreatedAt < endAt)
+            .Select(x => new { x.Id, x.InstanceId, x.CreatedAt }).ToArrayAsync(token);
         var now = await DiscoveryTransaction.NowAsync(db, token);
         var inputs = new List<HealthTimelineInput>(rows.Length + 8);
+        if (isSelf)
+        {
+            var instances = await db.Instances.AsNoTracking().Where(x => x.ServiceId == serviceId && x.CreatedAt < endAt)
+                .Select(x => new { x.Id, x.CreatedAt, x.RetiredAt }).ToArrayAsync(token);
+            foreach (var instance in instances)
+            {
+                var firstTarget = targets.Where(x => x.InstanceId == instance.Id).Select(x => (DateTimeOffset?)x.CreatedAt).Min();
+                var missingEnd = firstTarget ?? instance.RetiredAt ?? endAt;
+                if (instance.RetiredAt is { } retired && retired < missingEnd) missingEnd = retired;
+                if (missingEnd > endAt) missingEnd = endAt;
+                if (instance.CreatedAt < missingEnd) inputs.Add(new(instance.Id, EvaluatedHealth.Unknown, instance.CreatedAt, missingEnd));
+            }
+        }
         var coverage = new Dictionary<Guid, List<(DateTimeOffset Start, DateTimeOffset End)>>();
         foreach (var row in rows)
         {
@@ -63,9 +79,10 @@ public sealed class HealthHistoryReader(IDbContextFactory<ServiceObservabilityDb
             spans.Add((interval.StartedAt, end));
             // State 4 is an explicit disabled period, not an Unknown participant.
             if (interval.State == 4) continue;
-            var state = (EvaluatedHealth)interval.State;
+            var state = isSelf && interval.State == 0 && interval.Reason == 8 ? EvaluatedHealth.Unhealthy : (EvaluatedHealth)interval.State;
             var boundary = end;
-            if (interval.EndedAt is null && state != EvaluatedHealth.Unknown)
+            var tailState = EvaluatedHealth.Unknown;
+            if (interval.EndedAt is null && interval.State != (byte)EvaluatedHealth.Unknown)
             {
                 var schedule = row.Schedule;
                 if (schedule is null || schedule.EvidenceAt is null || schedule.LastEvaluatedAt is null ||
@@ -74,18 +91,18 @@ public sealed class HealthHistoryReader(IDbContextFactory<ServiceObservabilityDb
                 else
                 {
                     var expiry = schedule.EvidenceAt.Value.AddSeconds(2 * row.IntervalSeconds + row.TimeoutSeconds);
-                    if (expiry < boundary) boundary = expiry;
+                    if (expiry < boundary) { boundary = expiry; if (isSelf) tailState = EvaluatedHealth.Unhealthy; }
                     if (row.Mode == HealthCollectionMode.Http && policy is not null && (schedule.NetworkVersion is null || !schedule.NetworkVersion.AsSpan().SequenceEqual(policy.Version)))
                     {
                         var changed = await HealthStore.PolicyBoundaryAsync(db, interval.TargetId, policy.Id, policy.Generation,
                             schedule.LastEvaluatedAt.Value, token);
-                        if (changed < boundary) boundary = changed;
+                        if (changed < boundary) { boundary = changed; tailState = EvaluatedHealth.Unknown; }
                     }
                     if (boundary < interval.StartedAt) boundary = interval.StartedAt;
                 }
             }
             if (boundary > interval.StartedAt) inputs.Add(new(interval.TargetId, state, interval.StartedAt, boundary));
-            if (boundary < end) inputs.Add(new(interval.TargetId, EvaluatedHealth.Unknown, boundary, end));
+            if (boundary < end) inputs.Add(new(interval.TargetId, tailState, boundary, end));
         }
         foreach (var target in targets)
         {

@@ -154,9 +154,11 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
         if (transitionSinks is not null)
         {
             var service = db.Services.Local.Single(x => x.Id == identity.ServiceId);
+            var source = db.Sources.Local.Single(x => x.Id == service.SourceId);
             schedule.AdvanceGeneration();
             var transition = new HealthTransition(targetId, identity.ServiceId, identity.InstanceId, schedule.Generation,
-                ServiceHealthState.Unknown, expired, service.DisplayName, service.Environment, schedule.LastTransitionGeneration);
+                source.IsSelf && identity.InstanceId is not null && reason == 8 ? ServiceHealthState.Unhealthy : ServiceHealthState.Unknown,
+                expired, service.DisplayName, service.Environment, schedule.LastTransitionGeneration);
             foreach (var sink in transitionSinks)
                 await sink.RecordAsync(transition, db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
             schedule.LastTransitionGeneration = schedule.Generation;

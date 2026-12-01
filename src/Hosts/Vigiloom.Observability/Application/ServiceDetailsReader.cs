@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Observability.Persistence;
+using Vigiloom.Observability.Application.Health;
 
 namespace Vigiloom.Observability.Application;
 
@@ -42,6 +43,7 @@ public sealed class ServiceDetailsReader(IDbContextFactory<ServiceObservabilityD
             .OrderBy(x => x.RowId).Skip((page - 1) * PageSize).Take(PageSize + 1)
             .Select(x => new ServiceInstanceDetails(x.Id, x.ExternalInstanceId, x.CreatedAt, x.RetiredAt != null))
             .ToArrayAsync(token);
-        return new ServiceInstancePage(rows.Take(PageSize).ToArray(), rows.Length > PageSize);
+        var states = (await new HealthStatusReader(contexts).ReadManyAsync([id], token)).GetValueOrDefault(id)?.InstanceStates;
+        return new ServiceInstancePage(rows.Take(PageSize).Select(x => x with { Health = states?.GetValueOrDefault(x.Id) }).ToArray(), rows.Length > PageSize);
     }
 }
