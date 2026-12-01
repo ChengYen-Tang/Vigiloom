@@ -6,6 +6,7 @@ using OpenTelemetry.Proto.Metrics.V1;
 using OpenTelemetry.Proto.Resource.V1;
 using Vigiloom.Observability.Application;
 using Vigiloom.Observability.Application.Telemetry;
+using Vigiloom.Observability.Application.Telemetry.Retention;
 using Vigiloom.Observability.Domain;
 using Vigiloom.Observability.Persistence;
 using Vigiloom.Testing.SqlServer;
@@ -54,7 +55,21 @@ public sealed class MetricWriteFenceTests(TestContext context)
                 await transaction.CommitAsync(token);
             }
             Assert.AreEqual(MetricIngestionStatus.Accepted, await ingestion.WriteAsync(source.Id, resource, new ScopeMetrics(), metric, token));
+            var concurrent = await Task.WhenAll(
+                ingestion.WriteAsync(source.Id, resource, new ScopeMetrics(), metric, token),
+                ingestion.WriteAsync(source.Id, resource, new ScopeMetrics(), metric, token));
+            Assert.IsTrue(concurrent.All(result => result == MetricIngestionStatus.Accepted));
+            await using (var concurrentCheck = await factory.CreateDbContextAsync(token))
+            {
+                Assert.AreEqual(1, await concurrentCheck.MetricContexts.CountAsync(token));
+                Assert.AreEqual(3, await concurrentCheck.MetricPoints.CountAsync(token));
+                await concurrentCheck.MetricPoints.ExecuteDeleteAsync(token);
+            }
+            await Task.WhenAll(
+                new MetricRetentionCleanup(factory).RunAsync(token),
+                ingestion.WriteAsync(source.Id, resource, new ScopeMetrics(), metric, token));
             await using var verify = await factory.CreateDbContextAsync(token);
             Assert.AreEqual(1, await verify.MetricPoints.CountAsync(token));
+            Assert.AreEqual(1, await verify.MetricContexts.CountAsync(token));
         }, context.CancellationToken);
 }
