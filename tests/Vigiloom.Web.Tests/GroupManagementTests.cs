@@ -73,12 +73,21 @@ public sealed class GroupManagementTests(TestContext context)
         Assert.AreEqual(1, (await groups.GetAsync(group.Id, token))!.DeviceCount);
         Assert.AreEqual(device.Device.Id, (await devices.ListForOverviewAsync(1, token, group.Id)).Items.Single().Id);
         Assert.IsEmpty((await devices.ListForOverviewAsync(1, token, Guid.CreateVersion7())).Items);
+        var alternate = (await groups.CreateAsync(new GroupInput("Remote site", ""), actor, token)).Group!;
         using (var monitor = await client.GetAsync($"/groups/{group.Id:D}/monitor", token))
         {
             Assert.AreEqual(HttpStatusCode.OK, monitor.StatusCode);
             var document = await new HtmlParser().ParseDocumentAsync(await monitor.Content.ReadAsStringAsync(token), token);
             Assert.IsNotNull(document.QuerySelector($"main a[href='/events?group={group.Id:D}']"));
             Assert.IsNotNull(document.QuerySelector($"main a[href='/devices/{device.Device.Id:D}?group={group.Id:D}']"));
+            Assert.IsNotNull(document.QuerySelector(".console-links a[href='/settings']"));
+            var switchLink = document.QuerySelector($".console-links a[href='/groups/{alternate.Id:D}/monitor']");
+            Assert.IsNotNull(switchLink);
+            using var switched = await client.GetAsync(switchLink.GetAttribute("href"), token);
+            switched.EnsureSuccessStatusCode();
+            var other = await new HtmlParser().ParseDocumentAsync(await switched.Content.ReadAsStringAsync(token), token);
+            Assert.AreEqual(alternate.Name, other.QuerySelector("main h1")?.TextContent);
+            Assert.IsNull(other.QuerySelector($"main a[href*='{device.Device.Id:D}']"));
             if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } output)
             {
                 using var preview = groupWeb.WithWebHostBuilder(builder => builder.UseUrls("http://127.0.0.1:0"));

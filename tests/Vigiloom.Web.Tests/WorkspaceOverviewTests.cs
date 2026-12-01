@@ -143,6 +143,8 @@ public sealed class WorkspaceOverviewTests(TestContext context)
         await page.Locator(".platform-overview > summary").ClickAsync();
         await page.GetByRole(AriaRole.Heading, new() { Name = "設備 Ping" }).WaitForAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Loopback router" }).WaitForAsync();
+        Assert.AreEqual(0, await page.Locator(".console-links a[href='/settings']").CountAsync());
+        Assert.IsGreaterThan(0, await page.Locator(".console-links a[href='/services']").CountAsync());
         await page.GetByText("離線", new() { Exact = true }).WaitForAsync();
         await page.GetByText("未知或資料不足", new() { Exact = true }).WaitForAsync();
         await page.Locator(".workspace-groups a").Filter(new() { HasText = "Taipei" }).WaitForAsync();
