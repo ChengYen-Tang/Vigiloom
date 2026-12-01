@@ -488,6 +488,23 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 using (var sent = await client.PostAsJsonAsync("/internal/v1/self-health", second, token)) Assert.AreEqual(HttpStatusCode.NoContent, sent.StatusCode);
                 workerHealth = await client.GetFromJsonAsync<ServiceHealthStatus>($"/internal/v1/health/{workerServiceId:D}/status", token);
                 Assert.AreEqual(ServiceHealthState.Degraded, workerHealth!.State);
+                Guid secondTarget;
+                var oldEvidence = DateTimeOffset.UtcNow.AddMinutes(-2);
+                await using (var db = await observationContexts.CreateDbContextAsync(token))
+                {
+                    secondTarget = await (from target in db.HealthTargets join instance in db.Instances on target.InstanceId equals instance.Id
+                                          where target.ServiceId == workerServiceId && instance.ExternalInstanceId == "second-instance"
+                                          select target.Id).SingleAsync(token);
+                    await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[HealthSchedules] SET [EvidenceAt] = {oldEvidence}, [LastEvaluatedAt] = {oldEvidence} WHERE [TargetId] = {secondTarget}", token);
+                    await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM [service].[HealthStateIntervals] WHERE [TargetId] = {secondTarget} AND [EndedAt] IS NOT NULL", token);
+                    await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[HealthStateIntervals] SET [StartedAt] = {oldEvidence} WHERE [TargetId] = {secondTarget} AND [EndedAt] IS NULL", token);
+                }
+                var recording = new RecordingSelfHealthSink();
+                await new HealthStore(observationContexts, [recording]).ExpireDueAsync(token);
+                Assert.IsTrue(recording.Transitions.Any(x => x.TargetId == secondTarget && x.State == ServiceHealthState.Unhealthy));
+                var history = await new HealthHistoryReader(observationContexts).ReadAsync(workerServiceId, oldEvidence.AddSeconds(1), DateTimeOffset.UtcNow.AddSeconds(-1), token);
+                var afterExpiry = oldEvidence.AddSeconds(66);
+                Assert.AreEqual(ServiceHealthState.Unhealthy, history!.Intervals.Single(x => x.Start <= afterExpiry && x.End > afterExpiry).State);
                 using (var sent = await client.PostAsJsonAsync("/internal/v1/self-health", selfHealth with { ReportId = Guid.CreateVersion7(), ObservedAt = DateTimeOffset.UtcNow, State = HealthCheckObservationKind.Unhealthy }, token))
                     Assert.AreEqual(HttpStatusCode.NoContent, sent.StatusCode);
                 workerHealth = await client.GetFromJsonAsync<ServiceHealthStatus>($"/internal/v1/health/{workerServiceId:D}/status", token);
@@ -697,6 +714,17 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
     {
         public string MessageType => TemporalOutboxHandler.Type;
         public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
+    private sealed class RecordingSelfHealthSink : IHealthTransitionSink
+    {
+        public List<HealthTransition> Transitions { get; } = [];
+        public Task RecordAsync(HealthTransition transition, System.Data.Common.DbConnection connection,
+            System.Data.Common.DbTransaction transaction, CancellationToken token)
+        {
+            Transitions.Add(transition);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class TestApiCredential : IApiCredentialValidation
