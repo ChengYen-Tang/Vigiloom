@@ -83,13 +83,15 @@ public sealed class SecurityAuditRetention : IAuditRetentionSource
             // The source lock is shared with import and abandonment, so references cannot change mid-batch.
             await db.IntelligenceSources.FromSqlRaw("SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Key] = 'github-reviewed'")
                 .AsNoTracking().SingleOrDefaultAsync(token);
-            var entries = db.AdvisoryImportEntries.Where(entry => db.AdvisoryImports.Any(import => import.Id == entry.ImportId && (import.Phase == 4 || import.Phase == 5) && import.StartedAt < cutoff) &&
+            var entries = db.AdvisoryImportEntries.Where(entry => db.AdvisoryImports.Any(import => import.Id == entry.ImportId &&
+                    ((import.Phase == 4 && entry.Reconciliation) || ((import.Phase == 4 || import.Phase == 5) && import.StartedAt < cutoff))) &&
                 !db.AdvisoryRevisionEntries.Any(reference => reference.EntryRowId == entry.RowId)).OrderBy(entry => entry.RowId).Select(entry => entry.RowId).Take(batchSize - removed);
             removed += await db.AdvisoryImportEntries.Where(entry => entries.Contains(entry.RowId)).ExecuteDeleteAsync(token);
         }
         if (removed < batchSize)
         {
-            var pages = db.AdvisoryImportPages.Where(page => db.AdvisoryImports.Any(import => import.Id == page.ImportId && (import.Phase == 4 || import.Phase == 5) && import.StartedAt < cutoff) &&
+            var pages = db.AdvisoryImportPages.Where(page => db.AdvisoryImports.Any(import => import.Id == page.ImportId &&
+                    ((import.Phase == 4 && page.Reconciliation) || ((import.Phase == 4 || import.Phase == 5) && import.StartedAt < cutoff))) &&
                 !db.AdvisoryImportEntries.Any(entry => entry.PageRowId == page.RowId)).OrderBy(page => page.RowId).Select(page => page.RowId).Take(batchSize - removed);
             removed += await db.AdvisoryImportPages.Where(page => pages.Contains(page.RowId)).ExecuteDeleteAsync(token);
         }

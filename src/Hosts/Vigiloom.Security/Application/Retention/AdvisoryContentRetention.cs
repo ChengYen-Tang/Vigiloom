@@ -29,14 +29,16 @@ internal static class AdvisoryContentRetention
     {
         var revisions = Candidates(db, cutoff, previous);
         var removable = OrdinaryMembers(db).Where(member => revisions.Any(revision => revision.Id == member.RevisionId));
-        return db.AdvisoryImportEntries.Where(entry => db.AdvisoryImports.Any(import => import.Id == entry.ImportId && (import.Phase == 4 || import.Phase == 5) && import.StartedAt < cutoff) &&
+        return db.AdvisoryImportEntries.Where(entry => db.AdvisoryImports.Any(import => import.Id == entry.ImportId &&
+            ((import.Phase == 4 && entry.Reconciliation) || ((import.Phase == 4 || import.Phase == 5) && import.StartedAt < cutoff))) &&
             !db.AdvisoryRevisionEntries.Any(reference => reference.EntryRowId == entry.RowId && !removable.Any(member => member.RowId == reference.RowId)));
     }
 
     internal static IQueryable<AdvisoryImportPage> ReclaimablePages(SecurityAnalysisDbContext db, DateTimeOffset cutoff, Guid[] previous)
     {
         var entries = ReclaimableEntries(db, cutoff, previous);
-        return db.AdvisoryImportPages.Where(page => db.AdvisoryImports.Any(import => import.Id == page.ImportId && (import.Phase == 4 || import.Phase == 5) && import.StartedAt < cutoff) &&
+        return db.AdvisoryImportPages.Where(page => db.AdvisoryImports.Any(import => import.Id == page.ImportId &&
+            ((import.Phase == 4 && page.Reconciliation) || ((import.Phase == 4 || import.Phase == 5) && import.StartedAt < cutoff))) &&
             !db.AdvisoryImportEntries.Any(entry => entry.PageRowId == page.RowId && !entries.Any(reclaimable => reclaimable.RowId == entry.RowId)));
     }
 

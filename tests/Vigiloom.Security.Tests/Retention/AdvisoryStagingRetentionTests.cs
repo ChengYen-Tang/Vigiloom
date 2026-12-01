@@ -16,6 +16,52 @@ namespace Vigiloom.Security.Tests.Retention;
 public sealed class AdvisoryStagingRetentionTests(TestContext context)
 {
     [TestMethod]
+    public Task Cleanup_ReclaimsCompletedReconciliationButKeepsReferencedAndActivePages() =>
+        ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
+        {
+            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
+            await using var db = new SecurityAnalysisDbContext(options);
+            var now = DateTimeOffset.UtcNow;
+            var source = new IntelligenceSource { Key = "github-reviewed", Enabled = true };
+            var revision = new IntelligenceRevision { SourceId = source.Id, UpstreamVersion = "current", RetrievedAt = now,
+                Digest = new byte[32], Artifact = [1], SchemaVersion = AdvisoryRevisionBuilder.SchemaVersion,
+                MappingVersion = AdvisoryRevisionBuilder.MappingVersion, LicenseEvidence = AdvisoryRevisionBuilder.LicenseEvidence,
+                RecordCount = 1, Normalized = true };
+            AdvisoryImport Import(int phase) => new() { SourceId = source.Id, SourceVersion = new byte[8], WindowStart = new(2025, 1, 1),
+                WindowEnd = new(2025, 1, 2), Phase = phase, ReconciliationPhase = 3, StartedAt = now,
+                ResultRevisionId = phase == 4 ? revision.Id : null };
+            var complete = Import(4); var active = Import(3);
+            db.IntelligenceSources.Add(source); db.IntelligenceRevisions.Add(revision); db.AdvisoryImports.AddRange(complete, active);
+            await db.SaveChangesAsync(token);
+            AdvisoryImportPage Page(Guid id, int number) => new() { ImportId = id, Number = number, Phase = 1,
+                Reconciliation = true, Digest = new byte[32], Payload = [1] };
+            var unused = Page(complete.Id, 1); var shared = Page(complete.Id, 2); var pending = Page(active.Id, 1);
+            db.AdvisoryImportPages.AddRange(unused, shared, pending); await db.SaveChangesAsync(token);
+            AdvisoryImportEntry Entry(AdvisoryImportPage page, string id, bool reconciliation) => new() { ImportId = page.ImportId,
+                PageRowId = page.RowId, AdvisoryId = id, Reconciliation = reconciliation, Digest = new byte[32], UpdatedAt = now };
+            var kept = Entry(shared, "GHSA-0000-0000-0001", false);
+            var discard = Entry(unused, "GHSA-0000-0000-0002", true);
+            var discardShared = Entry(shared, "GHSA-0000-0000-0003", true);
+            var keepPending = Entry(pending, "GHSA-0000-0000-0004", true);
+            db.AdvisoryImportEntries.AddRange(kept, discard, discardShared, keepPending); await db.SaveChangesAsync(token);
+            db.AdvisoryRevisionEntries.Add(new AdvisoryRevisionEntry { RevisionId = revision.Id, EntryRowId = kept.RowId, AdvisoryId = kept.AdvisoryId });
+            await db.SaveChangesAsync(token);
+            await using var tx = await db.Database.BeginTransactionAsync(token);
+            var retention = new SecurityAuditRetention();
+            var cutoff = now.AddDays(-365);
+            Assert.AreEqual(3L, await retention.CountAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), cutoff, token));
+            Assert.AreEqual(3, await retention.DeleteBatchAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), cutoff, 10, token));
+            await tx.CommitAsync(token);
+            db.ChangeTracker.Clear();
+            Assert.IsTrue(await AdvisoryRevisionEligibility.IsPublishableAsync(db, source.Id, revision.Id, token));
+            Assert.AreEqual(2, await db.AdvisoryImportPages.CountAsync(token));
+            Assert.IsTrue(await db.AdvisoryImportPages.AnyAsync(x => x.RowId == shared.RowId, token));
+            Assert.IsTrue(await db.AdvisoryImportPages.AnyAsync(x => x.RowId == pending.RowId, token));
+            Assert.IsTrue(await db.AdvisoryImportEntries.AnyAsync(x => x.RowId == kept.RowId, token));
+            Assert.IsTrue(await db.AdvisoryImportEntries.AnyAsync(x => x.RowId == keepPending.RowId, token));
+        }, context.CancellationToken);
+
+    [TestMethod]
     public Task Cleanup_PreservesAdvisoryProvenanceAndPublishedWithdrawals() => ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
     {
         var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
