@@ -76,6 +76,19 @@ public sealed class ServiceHttpMetricsTests(TestContext context)
                 }
                 Assert.AreEqual(MetricIngestionStatus.Accepted, await ingest.WriteAsync(source.Id, exportResource, scope, metric, token));
             }
+            if (scenario == 0)
+            {
+                var other = new Metric { Name = "unrelated.metric", Gauge = new Gauge() };
+                for (var i = 0; i < 1001; i++)
+                    other.Gauge.DataPoints.Add(new NumberDataPoint { TimeUnixNano = first, AsInt = i });
+                Assert.AreEqual(MetricIngestionStatus.Accepted, await ingest.WriteAsync(source.Id, resource, scope, other, token));
+            }
+            if (scenario == 2)
+            {
+                await using var legacy = new ServiceObservabilityDbContext(options);
+                await legacy.MetricContexts.Where(x => x.ServiceId == service.Id && x.MetricName == "http.server.request.duration")
+                    .ExecuteUpdateAsync(update => update.SetProperty(x => x.MetricName, (string?)null), token);
+            }
             var result = await new ServiceHttpMetricsReader(factory).ReadAsync(service.Id, token);
             if (result.State != "Available")
             {

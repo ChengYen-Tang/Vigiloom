@@ -15,6 +15,7 @@ public sealed class ServiceHttpMetricsReader(IDbContextFactory<ServiceObservabil
     private const int MaximumSeries = 200;
     private const int MaximumPayloadBytes = 4 * 1024 * 1024;
     private const long HarmlessQuality = (long)(MetricRollupQuality.StatisticsUnverified | MetricRollupQuality.ExemplarsRequireRaw);
+    private static readonly byte[] HttpDurationName = System.Text.Encoding.Unicode.GetBytes("http.server.request.duration");
     private static readonly SemaphoreSlim ReadGate = new(2, 2);
 
     public async Task<ServiceHttpMetrics> ReadAsync(Guid serviceId, CancellationToken token)
@@ -41,7 +42,7 @@ public sealed class ServiceHttpMetricsReader(IDbContextFactory<ServiceObservabil
             var ticks = (ulong)(window.WindowStart - DateTimeOffset.UnixEpoch).Ticks;
             if (ticks > ulong.MaxValue / 100 || !MetricWindow.TryForSample(ticks * 100, out var metricWindow))
                 return Unavailable("Incomplete");
-            var raw = await MetricWindowInputs.ReadAsync(db, serviceId, metricWindow, token, maxPoints: 1000, maxBytes: MaximumPayloadBytes);
+            var raw = await MetricWindowInputs.ReadAsync(db, serviceId, metricWindow, token, maxPoints: 1000, maxBytes: MaximumPayloadBytes, metricName: HttpDurationName);
             if (raw.CapacityExceeded) return Unavailable("Incomplete");
             var grouped = MetricWindowGrouping.Group(sourceId, serviceId, metricWindow, raw.Points);
             if (grouped.RequiresRaw || grouped.Series.Count > MaximumSeries) return Unavailable("Incomplete");
