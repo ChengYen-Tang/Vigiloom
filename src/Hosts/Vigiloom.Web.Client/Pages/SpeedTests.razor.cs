@@ -35,6 +35,8 @@ public partial class SpeedTests
             catch (Exception ex) when (ex is not OperationCanceledException) { Result = null; error = true; }
             return;
         }
+        Result = null;
+        PrerenderedResult = null;
         await LoadAsync();
     }
     protected override Task OnAfterRenderAsync(bool firstRender)
@@ -68,16 +70,18 @@ public partial class SpeedTests
         catch (Exception ex) { Result = null; ResultKey = null; error = true; Logger.LogWarning("Could not query speed history: {ExceptionType}", ex.GetType().Name); }
         finally { if (ReferenceEquals(activeLoad, load)) { loading = false; activeLoad = null; } }
     }
-    private async Task ChangeQuery(SpeedHistoryQuery value)
+    private Task ChangeQuery(SpeedHistoryQuery value)
     {
-        query = value;
-        await LoadAsync();
+        string url = FilterUrl(value);
+        if (Navigation.ToAbsoluteUri(url).AbsoluteUri == Navigation.Uri) return LoadAsync();
+        Navigation.NavigateTo(url);
+        return Task.CompletedTask;
     }
     private Task ChangePage(int page) => ChangeQuery(query with { Page = page });
-    private string FilterUrl => Navigation.ToAbsoluteUri(Navigation.GetUriWithQueryParameters("/speed-tests", new Dictionary<string, object?>
+    private string FilterUrl(SpeedHistoryQuery value) => Navigation.ToAbsoluteUri(Navigation.GetUriWithQueryParameters("/speed-tests", new Dictionary<string, object?>
     {
-        ["from"] = query.From.ToString("yyyy-MM-dd"), ["to"] = query.To.AddDays(-1).ToString("yyyy-MM-dd"), ["search"] = query.Search,
-        ["sort"] = query.Sort, ["descending"] = query.Descending, ["page"] = query.Page
+        ["from"] = value.From.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), ["to"] = value.To.AddDays(-1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+        ["search"] = string.IsNullOrEmpty(value.Search) ? null : value.Search, ["sort"] = value.Sort, ["descending"] = value.Descending, ["page"] = value.Page
     })).PathAndQuery;
     private static string QueryKey(SpeedHistoryQuery value) => System.Text.Json.JsonSerializer.Serialize(value);
     private static DateTime? ParseDate(string? value, DateTime fallback) => value is null ? DateTime.SpecifyKind(fallback, DateTimeKind.Unspecified)

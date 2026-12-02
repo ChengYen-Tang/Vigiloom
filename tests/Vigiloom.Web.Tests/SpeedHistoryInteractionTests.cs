@@ -25,6 +25,7 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
         var history = new History();
         using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
+            builder.UseUrls("http://127.0.0.1:0");
             builder.UseSetting("Services:Identity:Url", identity.Address);
             builder.UseSetting("Hangfire:Enabled", "false");
             builder.ConfigureTestServices(services => { services.RemoveAll<ISpeedHistoryClient>(); services.AddSingleton<ISpeedHistoryClient>(history); });
@@ -53,14 +54,16 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
         await page.GetByRole(AriaRole.Button, new() { Name = "下一頁" }).ClickAsync();
         await page.GetByRole(AriaRole.Cell, new() { Name = "50 Mbps", Exact = true }).WaitForAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "上一頁" }).ClickAsync();
-        await Assertions.Expect(page.Locator(".device-table-wrap tbody tr")).ToHaveCountAsync(2);
+        await Assertions.Expect(page.Locator(".device-table-wrap tbody tr").First).ToContainTextAsync("80 Mbps");
         await page.Locator("#speed-search").FillAsync("does-not-match");
         await page.GetByRole(AriaRole.Button, new() { Name = "套用篩選" }).ClickAsync();
+        await Assertions.Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("search=does-not-match(?:&|$)"));
         await page.GetByText("這段時間沒有符合條件的測速紀錄。", new() { Exact = false }).WaitForAsync();
         await gate.ReleaseAsync();
         await AutoRenderGate.WaitForWebAssemblyCachedAsync(page);
         await page.ReloadAsync();
         await page.Locator("main[data-runtime='WebAssembly']").WaitForAsync(new() { Timeout = 60000 });
+        await Assertions.Expect(page.Locator("#speed-search")).ToHaveValueAsync("does-not-match");
         await page.Locator("#speed-search").FillAsync("router");
         await page.GetByRole(AriaRole.Button, new() { Name = "套用篩選" }).ClickAsync();
         await page.GetByText("這段時間沒有符合條件的測速紀錄。", new() { Exact = false }).WaitForAsync();
@@ -70,6 +73,9 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
         await AssertSpeedChartAsync(page);
         await page.GetByRole(AriaRole.Button, new() { Name = "下一頁" }).ClickAsync();
         await page.GetByRole(AriaRole.Cell, new() { Name = "50 Mbps", Exact = true }).WaitForAsync();
+        await page.GoBackAsync();
+        await Assertions.Expect(page.Locator(".device-table-wrap tbody tr").First).ToContainTextAsync("80 Mbps");
+        await Assertions.Expect(page.Locator("#speed-search")).ToHaveValueAsync("speedtest");
     }, context.CancellationToken);
 
     private static async Task AssertSpeedChartAsync(IPage page)

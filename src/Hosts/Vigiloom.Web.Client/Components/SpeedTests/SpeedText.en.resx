@@ -7,7 +7,6 @@
   <data name="網路測速" xml:space="preserve"><value>Speed tests</value></data>
   <data name="中央位置的對外路徑品質，與單台設備 Ping／應用服務健康分開。" xml:space="preserve"><value>External path quality from the central location, separate from device Ping and application health.</value></data>
   <data name="測速設定" xml:space="preserve"><value>Speed test settings</value></data>
-  <data name="開啟目前篩選的連結" xml:space="preserve"><value>Open a link to the current filter</value></data>
   <data name="日期範圍須在 31 天內，頁碼與排序須有效。" xml:space="preserve"><value>The date range must be within 31 days, with valid page and sort settings.</value></data>
   <data name="登入已過期或權限已變更" xml:space="preserve"><value>Session expired or permissions changed</value></data>
   <data name="請重新登入後繼續。" xml:space="preserve"><value>Sign in again to continue.</value></data>
