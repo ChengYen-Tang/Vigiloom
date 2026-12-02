@@ -11,7 +11,7 @@
 
 <PageTitle>@L["管理帳號 - Vigiloom"]</PageTitle>
 <main class="management-page">
-    <p><a href="/account/manage">@L["← 返回帳號列表"]</a></p>
+    <p><a href="@ListUrl">@L["← 返回帳號列表"]</a></p>
     @if (account is null)
     {
         <h1>@L["找不到此帳號"]</h1>
@@ -59,6 +59,8 @@
 
 @code {
     [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromQuery] private int? Page { get; set; }
+    private string ListUrl => AccountNavigation.ManagementPage(Page);
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     [SupplyParameterFromForm(FormName = "rename-account")] private NameModel NameInput { get; set; } = default!;
     [SupplyParameterFromForm(FormName = "change-role")] private RoleModel RoleInput { get; set; } = default!;
@@ -106,7 +108,7 @@
     {
         if (!DeleteInput.Confirmed) { isError = true; message = L["請先確認刪除。"].Value; return; }
         var result = await Administration.DeleteAsync(HttpContext.User, Id);
-        if (result.Status == AccountOperationStatus.Success) { Navigation.NavigateTo("/account/manage", forceLoad: true); return; }
+        if (result.Status == AccountOperationStatus.Success) { Navigation.NavigateTo(ListUrl, forceLoad: true); return; }
         SetMessage(result, "");
     }
     private void SetMessage(AccountOperationResult result, string success)

@@ -6,6 +6,7 @@
 @inject Microsoft.Extensions.Localization.IStringLocalizer<AccountAdminText> L
 @inject Microsoft.Extensions.Localization.IStringLocalizer<SetupText> IdentityText
 @inject AccountManagement Administration
+@inject NavigationManager Navigation
 
 <PageTitle>@L["帳號管理 - Vigiloom"]</PageTitle>
 <main class="management-page">
@@ -35,15 +36,15 @@
     <section class="management-panel" aria-labelledby="accounts-title">
         <h2 id="accounts-title">@L["帳號列表"]</h2>
         <div class="management-table-wrap"><table><thead><tr><th scope="col">@L["帳號"]</th><th scope="col">@L["角色"]</th><th scope="col"><span class="visually-hidden">@L["操作"]</span></th></tr></thead><tbody>
-            @foreach (var account in accounts.Accounts)
+            @foreach (AccountSummary account in accounts.Accounts)
             {
-                <tr><td>@account.UserName</td><td>@string.Join(", ", account.Roles.Select(RoleName))</td><td><a href="@($"/account/manage/{account.Id}")">@L["管理"]</a></td></tr>
+                <tr><td>@account.UserName</td><td>@string.Join(", ", account.Roles.Select(RoleName))</td><td><a href="@AccountNavigation.ManagementPage(accounts.Page, account.Id)">@L["管理"]</a></td></tr>
             }
         </tbody></table></div>
         <nav class="management-pagination" aria-label="@L["帳號列表分頁"]">
             <span>@L["共 {0} 個帳號", accounts.TotalCount]</span>
-            @if (accounts.Page > 1) { <a href="@($"/account/manage?page={accounts.Page - 1}")">@L["上一頁"]</a> }
-            @if ((long)accounts.Page * accounts.PageSize < accounts.TotalCount) { <a href="@($"/account/manage?page={accounts.Page + 1}")">@L["下一頁"]</a> }
+            @if (accounts.Page > 1) { <a href="@AccountNavigation.ManagementPage(accounts.Page - 1)">@L["上一頁"]</a> }
+            @if ((long)accounts.Page * accounts.PageSize < accounts.TotalCount) { <a href="@AccountNavigation.ManagementPage(accounts.Page + 1)">@L["下一頁"]</a> }
         </nav>
     </section>
 </main>
@@ -62,6 +63,12 @@
         Input ??= new();
         HttpContext.Response.Headers.CacheControl = "no-store";
         await LoadAsync();
+        if (HttpMethods.IsGet(HttpContext.Request.Method) && accounts.Page > 1 && accounts.Accounts.Count == 0)
+        {
+            int lastPage = Math.Max(1, (accounts.TotalCount - 1) / accounts.PageSize + 1);
+            if (lastPage < accounts.Page)
+                Navigation.NavigateTo(AccountNavigation.ManagementPage(lastPage), replace: true);
+        }
     }
     private async Task LoadAsync() => accounts = await Administration.ListAsync(HttpContext.User, Math.Clamp(Page ?? 1, 1, int.MaxValue / 50));
     private async Task CreateAsync()
