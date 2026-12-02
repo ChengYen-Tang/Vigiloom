@@ -1146,4 +1146,7 @@
   <data name="異常" xml:space="preserve"><value>异常</value></data>
   <data name="未知或資料不足" xml:space="preserve"><value>未知或数据不足</value></data>
   <data name="本頁沒有已下載的版本。" xml:space="preserve"><value>本页没有已下载的版本。</value></data>
+  <data name="確認 Agent 已連線" xml:space="preserve"><value>确认 Agent 已连接</value></data>
+  <data name="在設備清單選擇剛安裝的主機。設備詳情會顯示 Agent 狀態與最後回報時間。" xml:space="preserve"><value>在设备列表中选择刚安装的主机。设备详情会显示 Agent 状态和最后上报时间。</value></data>
+  <data name="查看最新加入的設備" xml:space="preserve"><value>查看最新加入的设备</value></data>
 </root>

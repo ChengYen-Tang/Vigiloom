@@ -1146,4 +1146,7 @@
   <data name="異常" xml:space="preserve"><value>Unhealthy</value></data>
   <data name="未知或資料不足" xml:space="preserve"><value>Unknown or insufficient data</value></data>
   <data name="本頁沒有已下載的版本。" xml:space="preserve"><value>No downloaded versions on this page.</value></data>
+  <data name="確認 Agent 已連線" xml:space="preserve"><value>Verify the Agent connection</value></data>
+  <data name="在設備清單選擇剛安裝的主機。設備詳情會顯示 Agent 狀態與最後回報時間。" xml:space="preserve"><value>Select the computer you just installed from the device list. Its details show the Agent status and last report time.</value></data>
+  <data name="查看最新加入的設備" xml:space="preserve"><value>View recently added devices</value></data>
 </root>

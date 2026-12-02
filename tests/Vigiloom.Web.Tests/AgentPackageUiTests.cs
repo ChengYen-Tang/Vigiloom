@@ -47,6 +47,7 @@ public sealed class AgentPackageUiTests(TestContext context)
             var document = await new HtmlParser().ParseDocumentAsync(await management.Content.ReadAsStringAsync(token), token);
             Assert.IsNotNull(document.QuerySelector("main header a[href='/devices/agent-install']"));
             var install = await new HtmlParser().ParseDocumentAsync(await client.GetStringAsync("/devices/agent-install", token), token);
+            Assert.IsNotNull(install.QuerySelector("a[href='/devices?sort=created&descending=true']"));
             Assert.IsNotNull(install.QuerySelector("main header a[href='/settings/agent-packages']"));
             var next = install.QuerySelector("nav a[href='/devices/agent-install?page=2']")!.GetAttribute("href");
             var empty = await new HtmlParser().ParseDocumentAsync(await client.GetStringAsync(next, token), token);
