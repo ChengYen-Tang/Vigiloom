@@ -14,6 +14,12 @@ public abstract class GroupContextPage : ComponentBase
 
     protected bool FromList(string path) => ListQuery == path || ListQuery?.StartsWith(path + "?", StringComparison.Ordinal) == true;
     protected bool FromNotifications => FromList("/notifications") && Microsoft.AspNetCore.Http.HttpResults.RedirectHttpResult.IsLocalUrl(ListQuery);
+    protected bool FromServiceList => FromList("/services") || FromList("/groups/ungrouped-services");
+
+    protected string WithServiceOrigin(string path) =>
+        OriginGroup is null && ListQuery is string origin && (FromServiceList || FromNotifications)
+            ? QueryHelpers.AddQueryString(path, "list", origin)
+            : InGroup(path);
 
     protected string InGroup(string path) => OriginGroup is { } id
         ? QueryHelpers.AddQueryString(path, "group", id.ToString("D"))
