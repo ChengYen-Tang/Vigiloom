@@ -1,4 +1,6 @@
 @page "/events/rules/{TestId:guid}"
+@inherits GroupContextPage
+@using Microsoft.AspNetCore.Http.HttpResults
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.MonitoringRead)]
 @attribute [ExcludeFromInteractiveRouting]
 @using System.Security.Claims
@@ -12,7 +14,7 @@
 
 <PageTitle>@L["行為規則證據"] - Vigiloom</PageTitle>
 <main class="evidence-page">
-    <a href="/notifications">← @L["返回通知紀錄"]</a>
+    <a href="@NotificationList">← @L["返回通知紀錄"]</a>
     <h1>@L["行為規則證據"]</h1>
     @if (error is not null) { <p role="alert">@error</p> }
     else if (evidence is null) { <p>@L["找不到此規則版本，相關資料可能已不再保留。"]</p> }
@@ -42,6 +44,7 @@
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private Vigiloom.Contracts.Intelligence.SigmaEvidence? evidence;
     private string? error;
+    private string NotificationList => FromList("/notifications") && RedirectHttpResult.IsLocalUrl(ListQuery) ? ListQuery! : "/notifications";
 
     protected override async Task OnParametersSetAsync()
     {

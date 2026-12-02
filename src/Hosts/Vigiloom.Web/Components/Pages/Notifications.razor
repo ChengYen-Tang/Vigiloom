@@ -57,8 +57,8 @@
                             <td><strong>@entry.Title</strong><div>@entry.Detail</div></td>
                             <td>@if (ResourceLink(entry) is { } link) { <a href="@link">@(entry.Source == "service-health" ? L["查看服務"].Value : L["查看設備"].Value)</a> } else { <span>—</span> }
                                 @if (entry.Source is "sigma" or "ioc" && entry.ResourceId is { } device && entry.EvidenceOwnerId is { } agent && entry.EvidenceId is { } message)
-                                { <a href="@(QueryHelpers.AddQueryString($"/devices/{device:D}/host-logs/{agent:D}/{message:D}", "list", "/notifications" + HttpContext.Request.QueryString))">@L["查看原始事件"]</a> }
-                                @if (entry.Source == "sigma" && entry.RuleTestId is { } test) { <a href="@($"/events/rules/{test:D}")">@L["查看規則依據"]</a> }
+                                { <a href="@EvidenceUrl($"/devices/{device:D}/host-logs/{agent:D}/{message:D}")">@L["查看原始事件"]</a> }
+                                @if (entry.Source == "sigma" && entry.RuleTestId is { } test) { <a href="@EvidenceUrl($"/events/rules/{test:D}")">@L["查看規則依據"]</a> }
                             </td>
                         </tr>
                     }

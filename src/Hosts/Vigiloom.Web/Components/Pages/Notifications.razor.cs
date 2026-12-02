@@ -76,6 +76,7 @@ public partial class Notifications
     };
 
     private string DeliveryHistoryUrl => QueryHelpers.AddQueryString("/settings/line", "notificationQuery", FilterQuery(Page, AlertPage)) + "#recent-deliveries";
+    private string EvidenceUrl(string path) => QueryHelpers.AddQueryString(path, "list", "/notifications" + HttpContext.Request.QueryString);
     private string PageUrl(int page) => "/notifications" + FilterQuery(page.ToString(CultureInfo.InvariantCulture), AlertPage);
     private string AlertPageUrl(int page) => "/notifications" + FilterQuery(Page, page.ToString(CultureInfo.InvariantCulture));
     private string FilterQuery(string? page, string? alertPage) => QueryHelpers.AddQueryString("", new Dictionary<string, string?>
