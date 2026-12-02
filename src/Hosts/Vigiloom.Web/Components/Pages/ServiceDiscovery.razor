@@ -38,7 +38,7 @@
             <label for="service-environment">@L["環境"]</label><InputText id="service-environment" @bind-Value="Register.Environment" maxlength="64" required />
             <label for="service-source">@L["遙測來源"]</label><select id="service-source" name="Register.SourceId" required>
                 <option value="">@L["請選擇來源"]</option>
-                @foreach (var source in sources.Where(x => x.RevokedAt is null)) { <option value="@source.Id">@source.Name</option> }
+                @foreach (var source in sources.Where(x => x.RevokedAt is null)) { <option value="@source.Id" selected="@(Register.SourceId == source.Id)">@source.Name</option> }
             </select>
             <label for="service-health-mode">@L["健康資料來源"]</label><InputSelect id="service-health-mode" @bind-Value="Register.HealthMode"><option value="Http">@L["平台檢查 HTTP"]</option><option value="Push">@L["應用主動回報"]</option></InputSelect>
             <label for="service-health">@L["HTTP 健康檢查網址（選填）"]</label><InputText id="service-health" @bind-Value="Register.HealthEndpoint" maxlength="2048" />

@@ -81,6 +81,8 @@ public sealed class ServiceDiscoveryFormTests(TestContext context)
                 fields["Register.HealthEndpoint"] = "https://user:password@example.com/health";
                 using (var invalid = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
                 {
+                    var invalidForm = await new HtmlParser().ParseDocumentAsync(await invalid.Content.ReadAsStringAsync(token), token);
+                    Assert.AreEqual(source.ToString("D"), invalidForm.QuerySelector("#service-source option[selected]")?.GetAttribute("value"));
                     Assert.AreEqual(HttpStatusCode.OK, invalid.StatusCode);
                     Assert.IsFalse(resource.Approved);
                 }
