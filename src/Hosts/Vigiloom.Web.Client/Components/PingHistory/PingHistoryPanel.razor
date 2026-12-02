@@ -18,7 +18,7 @@
             <button type="button" @onclick="ApplyAsync" disabled="@(!RendererInfo.IsInteractive || loading)">@L["查詢"]</button>
         </div>
         <p>@L["日期以 UTC 計算，最多查詢七天；資料只代表選定目標與監測位置。"]</p>
-        @if (invalid) { <p role="alert" class="device-alert">@L["請選擇有效日期；開始日期不可晚於結束日期，範圍最多七天。"]</p> }
+        @if (dateError is not null) { <p role="alert" class="device-alert">@dateError</p> }
     </section>
     @if (loading) { <p role="status">@L["正在載入 Ping 歷史…"]</p> }
     else if (error is not null) { <section class="device-panel" role="alert"><p>@error</p><button type="button" @onclick="ReloadAsync">@L["重新載入"]</button></section> }

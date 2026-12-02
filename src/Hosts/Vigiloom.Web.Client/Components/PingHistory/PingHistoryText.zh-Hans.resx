@@ -13,7 +13,10 @@
   <data name="最舊優先" xml:space="preserve"><value>最旧优先</value></data>
   <data name="查詢" xml:space="preserve"><value>查询</value></data>
   <data name="日期以 UTC 計算，最多查詢七天；資料只代表選定目標與監測位置。" xml:space="preserve"><value>日期以 UTC 计算，最多查询七天；数据只代表选定目标与监测位置。</value></data>
-  <data name="請選擇有效日期；開始日期不可晚於結束日期，範圍最多七天。" xml:space="preserve"><value>请选择有效日期；开始日期不可晚于结束日期，范围最多七天。</value></data>
+  <data name="請填寫開始與結束日期。" xml:space="preserve"><value>请填写开始与结束日期。</value></data>
+  <data name="開始日期不可晚於結束日期。" xml:space="preserve"><value>开始日期不可晚于结束日期。</value></data>
+  <data name="每次最多查詢七天，請縮短日期範圍。" xml:space="preserve"><value>每次最多查询七天，请缩短日期范围。</value></data>
+  <data name="請選擇早於 9999-12-31 的結束日期。" xml:space="preserve"><value>请选择早于 9999-12-31 的结束日期。</value></data>
   <data name="正在載入 Ping 歷史…" xml:space="preserve"><value>正在加载 Ping 历史…</value></data>
   <data name="重新載入" xml:space="preserve"><value>重新加载</value></data>
   <data name="目前設定保留原始樣本 {0} 天、五分鐘彙總 {1} 天。到期後依排程清理；尚未彙總的樣本可能保留較久。" xml:space="preserve"><value>当前设置保留原始样本 {0} 天、五分钟汇总 {1} 天。到期后按计划清理；尚未汇总的样本可能保留较久。</value></data>

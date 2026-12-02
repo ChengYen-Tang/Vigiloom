@@ -19,7 +19,8 @@ public partial class PingHistoryPanel
     private string startDate = "", endDate = "";
     private string optionSearch = "", sortOrder = "desc";
     private int selection;
-    private bool loading, invalid;
+    private bool loading;
+    private string? dateError;
     private string? error;
 
     protected override async Task OnParametersSetAsync()
@@ -35,11 +36,18 @@ public partial class PingHistoryPanel
 
     private async Task ApplyAsync()
     {
-        var validStart = DateOnly.TryParseExact(startDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var start);
-        var validEnd = DateOnly.TryParseExact(endDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var end);
-        invalid = !validStart || !validEnd
-            || end < start || end.DayNumber - start.DayNumber >= 7 || end == DateOnly.MaxValue;
-        if (invalid || selection < 0 || selection >= options.Count) return;
+        bool validStart = DateOnly.TryParseExact(startDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly start);
+        bool validEnd = DateOnly.TryParseExact(endDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly end);
+        dateError = null;
+        if (!validStart || !validEnd)
+            dateError = L["請填寫開始與結束日期。"].Value;
+        else if (end < start)
+            dateError = L["開始日期不可晚於結束日期。"].Value;
+        else if (end.DayNumber - start.DayNumber >= 7)
+            dateError = L["每次最多查詢七天，請縮短日期範圍。"].Value;
+        else if (end == DateOnly.MaxValue)
+            dateError = L["請選擇早於 9999-12-31 的結束日期。"].Value;
+        if (dateError is not null || selection < 0 || selection >= options.Count) return;
         var chosen = options[selection];
         var from = new DateTimeOffset(start.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
         var to = new DateTimeOffset(end.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));

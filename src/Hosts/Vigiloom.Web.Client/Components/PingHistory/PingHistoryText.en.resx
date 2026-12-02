@@ -13,7 +13,10 @@
   <data name="最舊優先" xml:space="preserve"><value>Oldest first</value></data>
   <data name="查詢" xml:space="preserve"><value>Search</value></data>
   <data name="日期以 UTC 計算，最多查詢七天；資料只代表選定目標與監測位置。" xml:space="preserve"><value>Dates use UTC and can span at most seven days. Data represents only the selected target and monitoring location.</value></data>
-  <data name="請選擇有效日期；開始日期不可晚於結束日期，範圍最多七天。" xml:space="preserve"><value>Choose valid dates. The start cannot be after the end, and the range is at most seven days.</value></data>
+  <data name="請填寫開始與結束日期。" xml:space="preserve"><value>Enter both a start date and an end date.</value></data>
+  <data name="開始日期不可晚於結束日期。" xml:space="preserve"><value>The start date cannot be after the end date.</value></data>
+  <data name="每次最多查詢七天，請縮短日期範圍。" xml:space="preserve"><value>Choose a range of seven days or less.</value></data>
+  <data name="請選擇早於 9999-12-31 的結束日期。" xml:space="preserve"><value>Choose an end date before 9999-12-31.</value></data>
   <data name="正在載入 Ping 歷史…" xml:space="preserve"><value>Loading Ping history…</value></data>
   <data name="重新載入" xml:space="preserve"><value>Reload</value></data>
   <data name="目前設定保留原始樣本 {0} 天、五分鐘彙總 {1} 天。到期後依排程清理；尚未彙總的樣本可能保留較久。" xml:space="preserve"><value>Raw samples are retained for {0} days and five-minute rollups for {1} days. Expired data is cleaned on schedule; samples awaiting aggregation may be kept longer.</value></data>
