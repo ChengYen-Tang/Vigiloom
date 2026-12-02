@@ -51,7 +51,7 @@
                     @if (detailLoading) { <p role="status">@L["正在讀取延遲歷史…"]</p> }
                     else if (detailError) { <p role="alert">@L["延遲歷史暫時無法讀取，請稍後重試。"]</p> }
                     else if (deviceHistory is null) { <p>@L["此設備未提供公開延遲歷史。"]</p> }
-                    else { <TimeSeriesChart Title="@L["公開延遲歷史"]" Unit="ms" Points="devicePoints" /><p>@L["設備最多顯示所選區間最後 7 天；資料為已結束的五分鐘平均延遲，沒有資料不代表正常或中斷。"]</p> }
+                    else { <TimeSeriesChart Title="@L["公開延遲歷史"]" Unit="ms" Points="devicePoints" /><p>@L["每個資料點是完整五分鐘的平均延遲。缺少歷史資料時，請參考目前的設備狀態。"]</p> }
                     <a href="@($"/devices/{selectedDevice.Id:D}")">@L["登入後查看設備詳情"]</a>
                 </section>
             }
@@ -61,10 +61,14 @@
         {
             <section class="public-filters" aria-label="@L["歷史範圍"]">
                 <label for="public-history-range">@L["歷史範圍"]</label>
-                <select id="public-history-range" disabled="@(initialLoading || loading || changingRange)" value="@rangeChoice" @onchange="ChangeHistoryRangeAsync">
+                <select id="public-history-range" aria-describedby="@(selectedDevice?.HasPublicHistory == true ? "device-history-range-hint" : null)" disabled="@(initialLoading || loading || changingRange)" value="@rangeChoice" @onchange="ChangeHistoryRangeAsync">
                     <option value="7">@L["最近 7 天"]</option><option value="30">@L["最近 30 天"]</option><option value="90">@L["最近 90 天"]</option><option value="custom">@L["自訂範圍"]</option>
                 </select>
                 <span>@L["時間以 UTC 顯示"]</span>
+                @if (selectedDevice?.HasPublicHistory == true)
+                {
+                    <span id="device-history-range-hint">@L["設備延遲最多顯示所選區間的最後 7 天，實際可查天數依設備的公開設定而定。"]</span>
+                }
                 @if (rangeChoice == "custom")
                 {
                     <label for="public-from">@L["開始時間（UTC）"]</label><input id="public-from" type="datetime-local" value="@customStart" @oninput="e => customStart = e.Value?.ToString() ?? string.Empty" />

@@ -23,6 +23,7 @@ public sealed class PublicStatusInteractionTests(TestContext context)
         var data = new Status();
         using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
+            builder.UseUrls("http://127.0.0.1:0");
             builder.UseSetting("Hangfire:Enabled", "false");
             builder.ConfigureTestServices(services => { services.RemoveAll<IPublicStatusClient>(); services.AddSingleton<IPublicStatusClient>(data); });
         });
@@ -77,9 +78,14 @@ public sealed class PublicStatusInteractionTests(TestContext context)
             await page.GetByRole(AriaRole.Button, new() { Name = "Public service", Exact = true }).ClickAsync();
             await page.GetByRole(AriaRole.Heading, new() { Name = "Public service", Exact = true }).WaitForAsync();
             await Assertions.Expect(page.GetByRole(AriaRole.Link, new() { Name = "登入後查看服務詳情" })).ToHaveAttributeAsync("href", $"/services/{data.ServiceId:D}");
+            ILocator range = page.Locator("#public-history-range");
+            await Assertions.Expect(range.Locator("option[value='90']")).ToHaveCountAsync(1);
+            await Assertions.Expect(page.Locator("#device-history-range-hint")).ToHaveCountAsync(0);
             await page.GetByRole(AriaRole.Button, new() { Name = "Public network", Exact = false }).ClickAsync();
             closeServiceStream.TrySetResult();
             await page.GetByRole(AriaRole.Heading, new() { Name = "Public network", Exact = true }).WaitForAsync();
+            await Assertions.Expect(range).ToHaveAttributeAsync("aria-describedby", "device-history-range-hint");
+            await Assertions.Expect(page.Locator("#device-history-range-hint")).ToContainTextAsync("7 天");
             await Assertions.Expect(page.GetByRole(AriaRole.Link, new() { Name = "登入後查看設備詳情" })).ToHaveAttributeAsync("href", $"/devices/{data.DeviceId:D}");
             await streamConnected.Task.WaitAsync(TimeSpan.FromSeconds(30), token);
             data.ShowDevice = false;

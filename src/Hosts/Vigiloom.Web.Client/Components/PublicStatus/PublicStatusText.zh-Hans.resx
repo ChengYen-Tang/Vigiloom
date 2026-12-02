@@ -171,8 +171,11 @@
   <data xml:space="preserve" name="公開延遲歷史">
     <value>公开延迟历史</value>
   </data>
-  <data xml:space="preserve" name="設備最多顯示所選區間最後 7 天；資料為已結束的五分鐘平均延遲，沒有資料不代表正常或中斷。">
-    <value>设备最多显示所选区间最后 7 天；数据为已结束的五分钟平均延迟，没有数据不代表正常或中断。</value>
+  <data xml:space="preserve" name="每個資料點是完整五分鐘的平均延遲。缺少歷史資料時，請參考目前的設備狀態。">
+    <value>每个数据点是完整五分钟的平均延迟。缺少历史数据时，请参考当前设备状态。</value>
+  </data>
+  <data xml:space="preserve" name="設備延遲最多顯示所選區間的最後 7 天，實際可查天數依設備的公開設定而定。">
+    <value>设备延迟最多显示所选区间的最后 7 天，实际可查天数取决于设备的公开设置。</value>
   </data>
   <data xml:space="preserve" name="登入後查看設備詳情">
     <value>登录后查看设备详情</value>

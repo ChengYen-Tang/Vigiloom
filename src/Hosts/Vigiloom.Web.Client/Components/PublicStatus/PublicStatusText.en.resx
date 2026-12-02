@@ -171,8 +171,11 @@
   <data xml:space="preserve" name="公開延遲歷史">
     <value>Public latency history</value>
   </data>
-  <data xml:space="preserve" name="設備最多顯示所選區間最後 7 天；資料為已結束的五分鐘平均延遲，沒有資料不代表正常或中斷。">
-    <value>Up to the last 7 days of the selected range are shown. Values are completed five-minute average latencies; missing data does not imply availability or an outage.</value>
+  <data xml:space="preserve" name="每個資料點是完整五分鐘的平均延遲。缺少歷史資料時，請參考目前的設備狀態。">
+    <value>Each point shows the average latency over a full five minutes. If history is missing, check the current device status.</value>
+  </data>
+  <data xml:space="preserve" name="設備延遲最多顯示所選區間的最後 7 天，實際可查天數依設備的公開設定而定。">
+    <value>Device latency covers at most the last 7 days of your selection. This device’s public settings may allow fewer days.</value>
   </data>
   <data xml:space="preserve" name="登入後查看設備詳情">
     <value>Sign in to view device details</value>
