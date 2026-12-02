@@ -1956,7 +1956,7 @@ namespace Vigiloom.Security.Persistence.Migrations
 
                     b.ToTable("SignatureFiles", "security", t =>
                         {
-                            t.HasCheckConstraint("CK_SignatureFiles_Content", "DATALENGTH([Content]) BETWEEN 1 AND 1048576");
+                            t.HasCheckConstraint("CK_SignatureFiles_Content", "DATALENGTH([Content]) BETWEEN 1 AND CASE WHEN [Kind] = 1 THEN 2097152 ELSE 1048576 END");
 
                             t.HasCheckConstraint("CK_SignatureFiles_Kind", "[Kind] BETWEEN 0 AND 2");
                         });

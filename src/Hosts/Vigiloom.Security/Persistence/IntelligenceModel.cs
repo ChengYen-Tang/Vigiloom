@@ -234,7 +234,8 @@ internal static class IntelligenceModel
         var signature = model.Entity<SignatureFile>();
         signature.ToTable("SignatureFiles", t =>
         {
-            t.HasCheckConstraint("CK_SignatureFiles_Content", "DATALENGTH([Content]) BETWEEN 1 AND 1048576");
+            t.HasCheckConstraint("CK_SignatureFiles_Content",
+                $"DATALENGTH([Content]) BETWEEN 1 AND CASE WHEN [Kind] = 1 THEN {SignatureFile.MaximumYaraBytes} ELSE {SignatureFile.MaximumBytes} END");
             t.HasCheckConstraint("CK_SignatureFiles_Kind", "[Kind] BETWEEN 0 AND 2");
         });
         signature.HasKey(x => x.RowId).IsClustered();

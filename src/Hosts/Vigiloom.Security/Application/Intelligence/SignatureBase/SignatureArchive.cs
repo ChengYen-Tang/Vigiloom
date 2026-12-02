@@ -1,6 +1,7 @@
 using System.Formats.Tar;
 using System.Security.Cryptography;
 using Vigiloom.Security.Application.Intelligence.Repositories;
+using Vigiloom.Security.Domain.Intelligence;
 
 namespace Vigiloom.Security.Application.Intelligence.SignatureBase;
 
@@ -14,7 +15,6 @@ internal sealed class SignatureLicenseException() : Exception("Signature-Base li
 /// </summary>
 internal static class SignatureArchive
 {
-    private const int MaximumFileBytes = 1024 * 1024;
     internal const string LicenseHash = "8a959b2413d0c83ca1b3ce9153076c649abf2e4bbfebbb493fb24c2074a1eb8a";
     internal const string ReadmeHash = "746dec77d0504667bf0f57196a98e8e9c936a08d834048589f91517674464496";
 
@@ -41,7 +41,9 @@ internal static class SignatureArchive
             else if (path.StartsWith("yara/", StringComparison.Ordinal)) { kind = SignatureFileKind.Yara; hasYara = true; }
             else return;
 
-            if (++count > maximumFiles || entry.Length is < 1 or > MaximumFileBytes || entry.DataStream is null)
+            int maximumBytes = kind == SignatureFileKind.Yara ? SignatureFile.MaximumYaraBytes : SignatureFile.MaximumBytes;
+            if (entry.Length > maximumBytes) throw new RepositoryFileSizeException();
+            if (++count > maximumFiles || entry.Length < 1 || entry.DataStream is null)
                 throw new InvalidDataException("Signature-Base files exceed the configured limits.");
             var content = new byte[checked((int)entry.Length)];
             await entry.DataStream.ReadExactlyAsync(content, cancellation);

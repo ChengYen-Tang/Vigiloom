@@ -105,7 +105,7 @@ public sealed class SignatureRefreshTests(TestContext context)
             {
                 if (request.RequestUri!.Host == "api.github.com")
                     return new(HttpStatusCode.OK) { Content = new StringContent($"{{\"sha\":\"{(invalid ? new string('b', 40) : First)}\"}}") };
-                using var archive = SignatureArchiveTests.Archive(changed: invalid, commit: invalid ? new string('b', 40) : First);
+                using MemoryStream archive = SignatureArchiveTests.Archive(changed: invalid, commit: invalid ? new string('b', 40) : First, yaraBytes: 1_323_582);
                 return new(HttpStatusCode.OK) { Content = new ByteArrayContent(archive.ToArray()) };
             });
             var refresh = new SignatureRefresh(contexts, clients, clock);
@@ -125,6 +125,7 @@ public sealed class SignatureRefreshTests(TestContext context)
                 Assert.HasCount(5, files.Items);
                 Assert.IsTrue(files.Items.Any(x => x.Kind == "ioc"));
                 Assert.IsTrue(files.Items.Any(x => x.Kind == "yara"));
+                Assert.AreEqual(1_323_582, await db.SignatureFiles.Where(x => x.Path == "yara/example.yar").Select(x => x.Content.Length).SingleAsync(token));
                 var evidence = await new IntelligenceStatus(contexts, clock).GetSignatureEvidenceAsync(source.Id, revision.Id, "yara/example.yar", token);
                 Assert.IsNotNull(evidence);
                 Assert.IsTrue(evidence.IntegrityValid);

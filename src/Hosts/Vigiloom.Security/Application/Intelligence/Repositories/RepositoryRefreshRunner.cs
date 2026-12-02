@@ -10,6 +10,8 @@ namespace Vigiloom.Security.Application.Intelligence.Repositories;
 
 internal enum RepositoryRefreshResult { Disabled, NotDue, Busy, Staged, Unchanged, Failed, Conflict }
 
+internal sealed class RepositoryFileSizeException() : IOException("An archived source file exceeds the per-file size limit.");
+
 internal sealed record RepositoryRefreshSpec(string SourceKey, string MappingVersion, string SchemaVersion,
     string LicenseEvidence, string Name, RepositorySource Repository,
     Func<SecurityAnalysisDbContext, Guid, CancellationToken, Task<int>> CountAsync,
@@ -72,7 +74,13 @@ internal sealed class RepositoryRefreshRunner(IDbContextFactory<SecurityAnalysis
         }
         catch (Exception error) when ((error is HttpRequestException or IOException or InvalidDataException || spec.IsLicenseError(error) || error is OperationCanceledException && !token.IsCancellationRequested))
         {
-            var reason = spec.IsLicenseError(error) ? $"{spec.Name} license unavailable or changed." : error switch { InvalidDataException => $"{spec.Name} source failed validation.", OperationCanceledException => $"{spec.Name} retrieval timed out.", _ => $"{spec.Name} retrieval failed." };
+            string reason = spec.IsLicenseError(error) ? $"{spec.Name} license unavailable or changed." : error switch
+            {
+                RepositoryFileSizeException => $"{spec.Name} file exceeds the per-file size limit.",
+                InvalidDataException => $"{spec.Name} source failed validation.",
+                OperationCanceledException => $"{spec.Name} retrieval timed out.",
+                _ => $"{spec.Name} retrieval failed."
+            };
             return await RecordCheckAsync(source, reason, token) ? RepositoryRefreshResult.Failed : RepositoryRefreshResult.Conflict;
         }
         finally { if (owned) File.Delete(path); }

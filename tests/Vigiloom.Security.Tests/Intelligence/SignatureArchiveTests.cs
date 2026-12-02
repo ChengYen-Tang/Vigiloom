@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using Vigiloom.Security.Application.Intelligence.SignatureBase;
+using Vigiloom.Security.Application.Intelligence.Repositories;
 
 namespace Vigiloom.Security.Tests.Intelligence;
 
@@ -40,7 +41,15 @@ public sealed class SignatureArchiveTests(TestContext context)
             (_, _, _, _, _) => Task.CompletedTask, context.CancellationToken));
     }
 
-    internal static MemoryStream Archive(bool changed = false, bool missing = false, string commit = Commit, bool lateInvalidEntry = false, bool includeC2 = false)
+    [TestMethod]
+    public async Task Read_RejectsOversizeYaraFile()
+    {
+        using MemoryStream archive = Archive(yaraBytes: 2 * 1024 * 1024 + 1);
+        await Assert.ThrowsExactlyAsync<RepositoryFileSizeException>(() => SignatureArchive.ReadAsync(archive, Commit, 10,
+            (_, _, _, _, _) => Task.CompletedTask, context.CancellationToken));
+    }
+
+    internal static MemoryStream Archive(bool changed = false, bool missing = false, string commit = Commit, bool lateInvalidEntry = false, bool includeC2 = false, int yaraBytes = 0)
     {
         var output = new MemoryStream();
         using (var gzip = new GZipStream(output, CompressionLevel.Fastest, leaveOpen: true))
@@ -51,7 +60,8 @@ public sealed class SignatureArchiveTests(TestContext context)
             if (!missing) Write("README.md", Fixture("README.md"));
             Write("iocs/hash-iocs.txt", new MemoryStream("hash;description"u8.ToArray()));
             if (includeC2) Write("iocs/c2-iocs.txt", new MemoryStream("example.org"u8.ToArray()));
-            Write("yara/example.yar", new MemoryStream("rule example { meta: author = \"Example\" license = \"DRL-1.1\" condition: true }"u8.ToArray()));
+            const string rule = "rule example { meta: author = \"Example\" license = \"DRL-1.1\" condition: true }";
+            Write("yara/example.yar", new MemoryStream(Encoding.UTF8.GetBytes(rule.PadRight(yaraBytes))));
             Write("yara/LICENSE", new MemoryStream("other license"u8.ToArray()));
             if (lateInvalidEntry)
             {
