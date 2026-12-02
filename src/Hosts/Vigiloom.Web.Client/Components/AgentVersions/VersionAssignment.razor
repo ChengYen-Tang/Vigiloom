@@ -48,8 +48,9 @@
                         <div class="version-table-wrap"><table><thead><tr><th>@L["選擇"]</th><th>@L["版本"]</th><th>@L["平台"]</th><th>@L["狀態"]</th></tr></thead><tbody>
                             @foreach (var package in packages.Items)
                             {
-                                <tr @key="package.Id"><td><input type="radio" name="agent-version-package" value="@package.Id" checked="@(selected == package.Id.ToString())" @onchange="() => selected = package.Id.ToString()" disabled="@(!Available(package))" aria-label="@($"{package.Version} {package.RuntimeIdentifier}")" /></td>
-                                    <td>@package.Version</td><td>@package.RuntimeIdentifier</td><td>@(!package.Cached ? L["未下載"].Value : L["可指派"].Value)</td></tr>
+                                var platformMatches = current?.ReportedRuntimeIdentifier is not { Length: > 0 } rid || package.RuntimeIdentifier == rid;
+                                <tr @key="package.Id"><td><input type="radio" name="agent-version-package" value="@package.Id" checked="@(selected == package.Id.ToString())" @onchange="() => selected = package.Id.ToString()" disabled="@(!platformMatches || !package.Cached)" aria-label="@($"{package.Version} {package.RuntimeIdentifier}")" /></td>
+                                    <td>@package.Version</td><td>@package.RuntimeIdentifier</td><td>@L[!platformMatches ? "與設備平台不符" : package.Cached ? "可指派" : "未下載"]</td></tr>
                             }
                         </tbody></table></div>
                     </fieldset>
@@ -112,7 +113,6 @@
         AgentUpdateFailure.Other => L["更新或回復發生錯誤"].Value,
         _ => L["未知"].Value
     };
-    private bool Available(AgentPackageView package) => package.Cached;
 
     protected override Task OnParametersSetAsync() => ReloadAsync();
 

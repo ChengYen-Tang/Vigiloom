@@ -75,4 +75,5 @@
   <data name="無法讀取設備，請稍後重新整理。" xml:space="preserve"><value>无法读取设备，请稍后刷新。</value></data>
   <data name="找不到設備。" xml:space="preserve"><value>找不到设备。</value></data>
   <data name="此設備目前沒有已註冊的 Agent。" xml:space="preserve"><value>此设备目前没有已注册的 Agent。</value></data>
+  <data name="與設備平台不符" xml:space="preserve"><value>与设备平台不符</value></data>
 </root>
