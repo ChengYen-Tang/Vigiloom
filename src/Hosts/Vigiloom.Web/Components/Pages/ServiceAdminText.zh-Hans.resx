@@ -1116,7 +1116,11 @@
   <data name="此版本沒有支援帳密自動註冊的安裝包，請選擇較新的版本。" xml:space="preserve"><value>此版本没有支持账号密码自动注册的安装包，请选择较新的版本。</value></data>
   <data name="指令使用目前瀏覽器的網址；請確認目標電腦可以連線。" xml:space="preserve"><value>命令使用当前浏览器的网址；请确认目标电脑可以连接。</value></data>
   <data name="移除 Agent" xml:space="preserve"><value>移除 Agent</value></data>
-  <data name="預設移除服務並保留本機資料；加入完整移除參數會清除本機 Agent 與 Updater 資料，不會刪除平台資料。" xml:space="preserve"><value>默认移除服务并保留本机数据；添加完全移除参数会清除本机 Agent 与 Updater 数据，不会删除平台数据。</value></data>
+  <data name="以系統管理員或 root 移除服務，保留本機程式與資料供還原。" xml:space="preserve"><value>以管理员或 root 身份移除服务，保留本机程序和数据供还原。</value></data>
+  <data name="完整移除並清除本機資料" xml:space="preserve"><value>完全移除并清除本机数据</value></data>
+  <data name="這些指令會刪除本機的 Agent、Updater 及其資料。平台上的設備與歷史仍會保留。" xml:space="preserve"><value>这些命令会删除本机的 Agent、Updater 及其数据。平台上的设备和历史记录仍会保留。</value></data>
+  <data name="Windows 移除服務指令" xml:space="preserve"><value>Windows 移除服务命令</value></data>
+  <data name="Linux 移除服務指令" xml:space="preserve"><value>Linux 移除服务命令</value></data>
   <data name="Windows 完整移除指令" xml:space="preserve"><value>Windows 完全移除命令</value></data>
   <data name="Linux 完整移除指令" xml:space="preserve"><value>Linux 完全移除命令</value></data>
   <data name="HTTP 健康檢查網址（選填）" xml:space="preserve"><value>HTTP 健康检查网址（选填）</value></data>

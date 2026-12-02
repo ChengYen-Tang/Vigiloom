@@ -1116,7 +1116,11 @@
   <data name="此版本沒有支援帳密自動註冊的安裝包，請選擇較新的版本。" xml:space="preserve"><value>This version has no installer supporting automatic registration. Choose a newer version.</value></data>
   <data name="指令使用目前瀏覽器的網址；請確認目標電腦可以連線。" xml:space="preserve"><value>The commands use the address in this browser. Make sure the target computer can reach it.</value></data>
   <data name="移除 Agent" xml:space="preserve"><value>Remove Agent</value></data>
-  <data name="預設移除服務並保留本機資料；加入完整移除參數會清除本機 Agent 與 Updater 資料，不會刪除平台資料。" xml:space="preserve"><value>By default, removal keeps local data. The purge option removes local Agent and Updater data without deleting platform data.</value></data>
+  <data name="以系統管理員或 root 移除服務，保留本機程式與資料供還原。" xml:space="preserve"><value>Run as an administrator or root to remove the services and keep local programs and data for restoration.</value></data>
+  <data name="完整移除並清除本機資料" xml:space="preserve"><value>Remove local programs and data permanently</value></data>
+  <data name="這些指令會刪除本機的 Agent、Updater 及其資料。平台上的設備與歷史仍會保留。" xml:space="preserve"><value>These commands delete the local Agent, Updater, and their data. The device and its history remain on the platform.</value></data>
+  <data name="Windows 移除服務指令" xml:space="preserve"><value>Windows service removal command</value></data>
+  <data name="Linux 移除服務指令" xml:space="preserve"><value>Linux service removal command</value></data>
   <data name="Windows 完整移除指令" xml:space="preserve"><value>Windows purge command</value></data>
   <data name="Linux 完整移除指令" xml:space="preserve"><value>Linux purge command</value></data>
   <data name="HTTP 健康檢查網址（選填）" xml:space="preserve"><value>HTTP health check URL (optional)</value></data>

@@ -57,11 +57,13 @@
         </section>
         <details class="management-notice agent-install-option">
             <summary>@L["移除 Agent"]</summary>
-            <p>@L["預設移除服務並保留本機資料；加入完整移除參數會清除本機 Agent 與 Updater 資料，不會刪除平台資料。"]</p>
-            <p>Windows</p>
-            <textarea readonly rows="2" aria-label="@L["Windows 完整移除指令"]">&amp; "$env:ProgramFiles\VigiloomAgent\Tools\remove.ps1" -Purge</textarea><button type="button" onclick="this.previousElementSibling.select();document.execCommand('copy')">@L["複製指令"]</button>
-            <p>Linux</p>
-            <textarea readonly rows="2" aria-label="@L["Linux 完整移除指令"]">sudo /opt/vigiloom/agent-tools/remove.sh --purge</textarea><button type="button" onclick="this.previousElementSibling.select();document.execCommand('copy')">@L["複製指令"]</button>
+            <p>@L["以系統管理員或 root 移除服務，保留本機程式與資料供還原。"]</p>
+            @RemovalCommands(purge: false)
+            <details>
+                <summary>@L["完整移除並清除本機資料"]</summary>
+                <p>@L["這些指令會刪除本機的 Agent、Updater 及其資料。平台上的設備與歷史仍會保留。"]</p>
+                @RemovalCommands(purge: true)
+            </details>
         </details>
     </section>
 </main>
@@ -72,6 +74,12 @@
     [SupplyParameterFromQuery(Name = "cached")] private string? CacheResult { get; set; }
     private AgentPackagePage? page;
     private bool error;
+    private RenderFragment RemovalCommands(bool purge) => @<div>
+        <p>Windows</p>
+        <textarea readonly rows="2" aria-label="@L[purge ? "Windows 完整移除指令" : "Windows 移除服務指令"]">&amp; "$env:ProgramFiles\VigiloomAgent\Tools\remove.ps1"@(purge ? " -Purge" : "")</textarea><button type="button" onclick="this.previousElementSibling.select();document.execCommand('copy')">@L["複製指令"]</button>
+        <p>Linux</p>
+        <textarea readonly rows="2" aria-label="@L[purge ? "Linux 完整移除指令" : "Linux 移除服務指令"]">sudo /opt/vigiloom/agent-tools/remove.sh@(purge ? " --purge" : "")</textarea><button type="button" onclick="this.previousElementSibling.select();document.execCommand('copy')">@L["複製指令"]</button>
+    </div>;
     protected override async Task OnInitializedAsync()
     {
         try { page = await Packages.GetAsync(PageNumber.GetValueOrDefault(1), HttpContext.RequestAborted); }
