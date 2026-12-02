@@ -103,7 +103,7 @@ public partial class HostDetails
                         : sources.FirstOrDefault();
                     if (selected is not null) { selectedSource = selected.Source; usePartial = true; await LoadSelectedAsync(token); }
                     break;
-                case "metrics": await LoadMetricsAsync(token); break;
+                case "metrics": await LoadMetricPageAsync(restoreSelection?.Page ?? 0, token, refreshIssues: true); break;
                 case "logs":
                     logCursor = null; logCursors.Clear();
                     var firstLogs = await Monitoring.GetLogsAsync(DeviceId, from, until, null, token);
@@ -188,16 +188,19 @@ public partial class HostDetails
     }
     private async Task ChangeMetricAsync(ChangeEventArgs args)
     {
-        if (int.TryParse(args.Value?.ToString(), out var value)) { metricKind = (AgentMetricKind)value; await RunAsync(LoadMetricsAsync); }
+        if (int.TryParse(args.Value?.ToString(), out int value))
+        {
+            metricKind = (AgentMetricKind)value;
+            await RunAsync(token => LoadMetricPageAsync(0, token));
+        }
     }
-    private async Task LoadMetricsAsync(CancellationToken token)
+    private async Task LoadMetricIssuesAsync(CancellationToken token)
     {
-        var issueFrom = from > until.AddDays(-30) ? from : until.AddDays(-30);
-        var issuePage = await Monitoring.GetMetricsAsync(DeviceId, issueFrom, until, null, AgentMetricKind.CollectionUnavailable, token);
+        DateTimeOffset issueFrom = from > until.AddDays(-30) ? from : until.AddDays(-30);
+        HostMetricPage? issuePage = await Monitoring.GetMetricsAsync(DeviceId, issueFrom, until, null, AgentMetricKind.CollectionUnavailable, token);
         token.ThrowIfCancellationRequested();
         metricIssues = (issuePage ?? throw new InvalidOperationException("Device missing")).Items
             .DistinctBy(x => (x.AgentId, x.Dimension)).Take(10).ToArray();
-        await LoadMetricPageAsync(restoreSelection?.Page ?? 0, token);
     }
 
     private static string MetricIssueName(string source) => source switch
@@ -207,7 +210,7 @@ public partial class HostDetails
         AgentMetricUnavailableSource.Error => "採集錯誤",
         _ => "資料未能取得，原因未知"
     };
-    private async Task LoadMetricPageAsync(int pageNumber, CancellationToken token)
+    private async Task LoadMetricPageAsync(int pageNumber, CancellationToken token, bool refreshIssues = false)
     {
         var page = await Monitoring.GetMetricSeriesAsync(DeviceId, from, until, metricKind, pageNumber, token);
         token.ThrowIfCancellationRequested();
@@ -218,6 +221,7 @@ public partial class HostDetails
             var available = Math.Min(rangeHours, retentionHours);
             rangeHours = available == retentionHours ? available : available >= 8760 ? 8760 : available >= 720 ? 720 : available >= 168 ? 168 : 24;
             from = until.AddHours(-rangeHours);
+            refreshIssues = true;
             pageNumber = 0;
             page = await Monitoring.GetMetricSeriesAsync(DeviceId, from, until, metricKind, pageNumber, token)
                 ?? throw new InvalidOperationException("Device missing");
@@ -225,6 +229,7 @@ public partial class HostDetails
             metricPage = page;
         }
         metricPageNumber = pageNumber;
+        if (refreshIssues) await LoadMetricIssuesAsync(token);
         series = page.Items;
         seriesIndex = 0; points = []; metricThreshold = null; metricIncomplete = false;
         if (restoreSelection is { } selection)
