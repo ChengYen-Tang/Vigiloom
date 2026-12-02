@@ -2,6 +2,7 @@
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.MonitoringRead)]
 @attribute [ExcludeFromInteractiveRouting]
 @using Vigiloom.Contracts.Devices
+@using DeviceDetailsDto = Vigiloom.Contracts.Devices.DeviceDetails
 @using Microsoft.AspNetCore.Components.Authorization
 @using Vigiloom.Web.Client.Components
 @using Vigiloom.Contracts.Network
@@ -19,11 +20,15 @@
         <AuthorizeView Policy="Administrator"><Authorized><div class="device-actions"><a class="device-primary" href="/devices/new">@L["新增 Ping 設備"]</a><a href="/settings/service-discovery">@L["新增應用服務"]</a><a href="/devices/agent-install">@L["安裝 Agent"]</a></div></Authorized></AuthorizeView>
     </header>
     <section class="device-panel">
+        <nav class="scope-tabs" aria-label="@L["設備清單"]">
+            <a href="@ListUrl(false, 1)" aria-current="@(Archived ? null : "page")">@L["未封存設備"]</a>
+            <a href="@ListUrl(true, 1)" aria-current="@(Archived ? "page" : null)">@L["已封存設備"]</a>
+        </nav>
         <form method="get" action="/devices" class="device-filters">
+            @if (Archived) { <input type="hidden" name="archived" value="true" /> }
             <label>@L["搜尋名稱或目標"] <input name="search" value="@Search" maxlength="256" placeholder="@L["名稱、IP 或 DNS"]" /></label>
             <label>@L["排序"] <select name="sort"><option value="name" selected="@(Sort is null or "name")">@L["名稱"]</option><option value="address" selected="@(Sort == "address")">@L["目標"]</option><option value="created" selected="@(Sort == "created")">@L["建立時間"]</option></select></label>
             <label><input type="checkbox" name="descending" value="true" checked="@Descending" /> @L["反向排序"]</label>
-            <label><input type="checkbox" name="archived" value="true" checked="@Archived" /> @L["顯示已封存"]</label>
             <button type="submit">@L["搜尋"]</button>
         </form>
         @if (error) { <p class="device-alert" role="alert">@L["無法載入設備，請稍後重新整理。"]</p> }
@@ -32,15 +37,15 @@
         {
             <p class="device-count">@L["共 {0} 台設備", result.Total]</p>
             <div class="device-table-wrap"><table><thead><tr><th>@L["名稱"]</th><th>@L["主要目標"]</th><th>@L["監控模式"]</th><th>@L["主要目標 Ping"]</th><th>@L["建立時間（UTC）"]</th><th></th></tr></thead><tbody>
-                @foreach (var device in result.Items)
+                @foreach (DeviceDetailsDto device in result.Items)
                 {
-                    <tr @key="device.Id"><td><a href="@($"/devices/{device.Id:D}")">@device.Name</a></td><td>@device.Address</td><td>@(device.DeepMonitoring ? L["深入監控"].Value : L["僅 Ping"].Value)</td><td>@if (device.Archived || !device.Enabled) { @(device.Archived ? L["已封存"].Value : L["已停用"].Value) } else { <PingStatusBadge Status="PingResult(device.Id)" ReadError="pingError" /> }</td><td>@device.CreatedAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm")</td><td><a href="@($"/devices/{device.Id:D}")">@L["查看詳情"]</a></td></tr>
+                    <tr @key="device.Id"><td><a href="@DeviceUrl(device.Id)">@device.Name</a></td><td>@device.Address</td><td>@(device.DeepMonitoring ? L["深入監控"].Value : L["僅 Ping"].Value)</td><td>@if (device.Archived || !device.Enabled) { @(device.Archived ? L["已封存"].Value : L["已停用"].Value) } else { <PingStatusBadge Status="PingResult(device.Id)" ReadError="pingError" /> }</td><td>@device.CreatedAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm")</td><td><a href="@DeviceUrl(device.Id)">@L["查看詳情"]</a></td></tr>
                 }
             </tbody></table></div>
             <nav class="device-pagination" aria-label="@L["設備分頁"]">
-                @if (result.Page > 1) { <a href="@PageUrl(result.Page - 1)">@L["上一頁"]</a> }
+                @if (result.Page > 1) { <a href="@ListUrl(Archived, result.Page - 1)">@L["上一頁"]</a> }
                 <span>@L["第 {0} 頁", result.Page]</span>
-                @if ((long)result.Page * result.PageSize < result.Total) { <a href="@PageUrl(result.Page + 1)">@L["下一頁"]</a> }
+                @if ((long)result.Page * result.PageSize < result.Total) { <a href="@ListUrl(Archived, result.Page + 1)">@L["下一頁"]</a> }
             </nav>
         }
     </section>
@@ -70,6 +75,11 @@
         }
         catch (Exception exception) { Logger.LogWarning("Could not load devices: {ExceptionType}", exception.GetType().Name); error = true; }
     }
-    private string PageUrl(int page) => Navigation.GetUriWithQueryParameters("/devices", new Dictionary<string, object?> { ["search"] = Search, ["sort"] = Sort, ["descending"] = Descending ? true : null, ["archived"] = Archived ? true : null, ["page"] = page });
+    private string ListUrl(bool archived, int page) => Navigation.GetUriWithQueryParameters("/devices", new Dictionary<string, object?> { ["search"] = Search, ["sort"] = Sort, ["descending"] = Descending ? true : null, ["archived"] = archived ? true : null, ["page"] = page > 1 ? page : null });
+    private string DeviceUrl(Guid id)
+    {
+        string query = Navigation.ToAbsoluteUri(ListUrl(Archived, Page)).Query;
+        return query.Length == 0 ? $"/devices/{id:D}" : $"/devices/{id:D}?list={Uri.EscapeDataString(query)}";
+    }
     private PingTargetStatus? PingResult(Guid id) => pingStates.TryGetValue(id, out var value) ? value.Targets[0] : null;
 }

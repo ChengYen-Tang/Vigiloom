@@ -687,4 +687,8 @@
   <data name="設定設備的 Ping 目標；設備預設為私人。" xml:space="preserve"><value>设置设备的 Ping 目标；设备默认为私有。</value></data>
   <data name="新增應用服務" xml:space="preserve"><value>新增应用服务</value></data>
   <data name="目前沒有群組。" xml:space="preserve"><value>目前没有群组。</value></data>
+  <data name="設備清單" xml:space="preserve"><value>设备列表</value></data>
+  <data name="未封存設備" xml:space="preserve"><value>未归档设备</value></data>
+  <data name="已封存設備" xml:space="preserve"><value>已归档设备</value></data>
+  <data name="← 返回已封存設備" xml:space="preserve"><value>← 返回已归档设备</value></data>
 </root>

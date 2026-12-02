@@ -22,7 +22,7 @@
 <PageTitle>@L["設備詳情"] - Vigiloom</PageTitle>
 <main class="device-page">
     @if (OriginGroup is { } groupId) { <a class="scope-back" href="@($"/groups/{groupId:D}/monitor")">@ScopeText["返回群組監控"]</a> }
-    else { <a href="/devices">@L["← 返回設備清單"]</a> }
+    else { <a href="@ListUrl">@(device?.Archived == true ? L["← 返回已封存設備"].Value : L["← 返回設備清單"].Value)</a> }
     @if (error) { <p class="device-alert" role="alert">@L["無法載入設備，請稍後重試。"]</p> }
     else if (device is null) { <section class="device-panel"><h1>@L["找不到設備"]</h1><p>@L["此設備不存在，請返回清單。"]</p></section> }
     else
@@ -215,6 +215,8 @@
 @inject Microsoft.Extensions.Localization.IStringLocalizer<MainLayout> ScopeText
 @code {
     [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromQuery(Name = "list")] public string? ListQuery { get; set; }
+    private string ListUrl => ListQuery is { Length: > 0 } && ListQuery[0] == '?' ? "/devices" + ListQuery : device?.Archived == true ? "/devices?archived=true" : "/devices";
     [SupplyParameterFromQuery] public Guid? AgentId { get; set; }
     [SupplyParameterFromQuery] public int? Kind { get; set; }
     [SupplyParameterFromQuery] public string? Source { get; set; }
