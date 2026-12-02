@@ -68,6 +68,7 @@ public partial class HostDetails
         if (!RendererInfo.IsInteractive) { loading = true; return; }
         if (loadedDevice == DeviceId) return;
         loadedDevice = DeviceId;
+        selectedSource = default;
         restoreSelection = InitialMetric;
         metricKind = restoreSelection?.Kind ?? AgentMetricKind.CpuTotalPercent;
         rangeHours = restoreSelection?.Hours ??
@@ -76,7 +77,13 @@ public partial class HostDetails
         await ReloadAsync();
     }
 
-    private async Task ChangeTabAsync(string value) { tab = value; if (tab != "metrics" && rangeHours > 720) rangeHours = 720; await ReloadAsync(); }
+    private Task ChangeTabAsync(string value, InventorySource inventorySource = default)
+    {
+        tab = value;
+        selectedSource = inventorySource;
+        if (tab != "metrics" && rangeHours > 720) rangeHours = 720;
+        return ReloadAsync();
+    }
     private async Task ReloadAsync()
     {
         until = DateTimeOffset.UtcNow;
@@ -90,7 +97,9 @@ public partial class HostDetails
                     token.ThrowIfCancellationRequested();
                     if (inventory is null) throw new InvalidOperationException("Device missing");
                     sources = inventory.Sources.Where(x => tab == "process" ? x.Source is >= InventorySource.HostProcesses and <= InventorySource.HostListeners : x.Source is < InventorySource.HostProcesses or > InventorySource.HostListeners).ToArray();
-                    selected = sources.FirstOrDefault();
+                    selected = selectedSource == InventorySource.HostSystem
+                        ? sources.FirstOrDefault(source => source.Source == InventorySource.HostSystem)
+                        : sources.FirstOrDefault();
                     if (selected is not null) { selectedSource = selected.Source; usePartial = true; await LoadSelectedAsync(token); }
                     break;
                 case "metrics": await LoadMetricsAsync(token); break;

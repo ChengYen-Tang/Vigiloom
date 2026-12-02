@@ -108,7 +108,7 @@ public sealed class HostDetailsSnapshotBrowserTests
     {
         using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
         var deviceId = Guid.CreateVersion7();
-        var client = new SnapshotClient();
+        SnapshotClient client = new(statusMatrix: true);
         var vulnerabilities = new VulnerabilityFixture();
         using var factory = CreateSnapshotFactory(identity.Address, client, deviceId).WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
@@ -218,6 +218,10 @@ public sealed class HostDetailsSnapshotBrowserTests
         await host.GetByRole(AriaRole.Button, new() { Name = "漏洞", Exact = true }).ClickAsync();
         await host.GetByText("此作業系統版本尚未支援漏洞比對", new() { Exact = false }).WaitForAsync();
         Assert.AreEqual(0, await host.GetByText("目前以 Ubuntu 來源套件版本比對", new() { Exact = false }).CountAsync());
+        await host.GetByRole(AriaRole.Button, new() { Name = "查看系統資訊", Exact = true }).ClickAsync();
+        await host.GetByText("此設備尚未回報系統資訊。", new() { Exact = true }).WaitForAsync();
+        Assert.AreEqual(((int)InventorySource.HostSystem).ToString(), await host.Locator("#host-source").InputValueAsync());
+        Assert.AreEqual(0, await host.Locator(".host-table tbody tr").CountAsync());
         vulnerabilities.UnsupportedMode = false;
         vulnerabilities.WindowsMode = true;
         var vulnerabilityPath = $"/devices/{deviceId:D}?tab=vulnerabilities";

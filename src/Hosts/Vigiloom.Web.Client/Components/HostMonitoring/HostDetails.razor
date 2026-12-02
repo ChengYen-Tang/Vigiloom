@@ -20,7 +20,8 @@
     </nav>
     @if (tab == "vulnerabilities")
     {
-        <VulnerabilityPanel DeviceId="DeviceId" InitialSearch="@InitialSearch" />
+        <VulnerabilityPanel DeviceId="DeviceId" InitialSearch="@InitialSearch"
+                            ViewSystemInventory="@(() => ChangeTabAsync("inventory", InventorySource.HostSystem))" />
     }
     @if (tab is "metrics" or "logs" or "detections" or "integrity")
     {
@@ -41,11 +42,13 @@
         <p>@L["顯示 Agent 最近一次保留的快照；部分採集或採集失敗不代表其他項目已消失。"]</p>
         @if (tab == "inventory") { <p>@L["Windows 軟體的 32／64 位元標示是登錄檢視，並非軟體本身的架構。"]</p> }
         @if (tab == "process") { <p>@L["程序、作業系統服務與監聽連線是週期性快照，不是即時建立或終止事件；兩次採集間短暫出現的程序可能不會被記錄。"]</p> }
-        @if (sources.Count == 0) { <p>@L["目前沒有這類盤點資料。"]</p> }
-        else
+        @if (selected is null && selectedSource == InventorySource.HostSystem) { <p role="status">@L["此設備尚未回報系統資訊。"]</p> }
+        else if (sources.Count == 0) { <p>@L["目前沒有這類盤點資料。"]</p> }
+        @if (sources.Count > 0)
         {
             <label for="host-source">@L["資料來源"]</label>
             <select id="host-source" value="@((int)selectedSource)" @onchange="ChangeSourceAsync">
+                @if (selected is null && selectedSource == InventorySource.HostSystem) { <option value="@((int)InventorySource.HostSystem)" disabled>@L["系統資訊"]</option> }
                 @foreach (var availableSource in sources) { <option value="@((int)availableSource.Source)">@L[SourceName(availableSource.Source)]</option> }
             </select>
             @if (selected is { } source)

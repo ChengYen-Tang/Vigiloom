@@ -425,4 +425,6 @@
   <data name="找不到此來源，請重新載入後選擇其他來源。" xml:space="preserve"><value>找不到此来源，请重新加载后选择其他来源。</value></data>
   <data name="管理主機日誌來源" xml:space="preserve"><value>管理主机日志来源</value></data>
   <data name="管理完整性監控" xml:space="preserve"><value>管理完整性监控</value></data>
+  <data name="查看系統資訊" xml:space="preserve"><value>查看系统信息</value></data>
+  <data name="此設備尚未回報系統資訊。" xml:space="preserve"><value>此设备尚未上报系统信息。</value></data>
 </root>
