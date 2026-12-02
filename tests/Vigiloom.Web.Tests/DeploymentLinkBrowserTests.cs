@@ -33,6 +33,7 @@ public sealed class DeploymentLinkBrowserTests(TestContext context)
         await links.CreateAsync(serviceId, new CreateDeploymentLink(deviceId, instanceId, "Verified configuration"), Guid.CreateVersion7(), token);
         using var host = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
+            builder.UseUrls("http://127.0.0.1:0");
             builder.UseSetting("Services:Identity:Url", identity.Address);
             builder.UseSetting("Services:Resources:Url", "http://resources");
             builder.UseSetting("Services:Observability:Url", "http://observability");
@@ -79,10 +80,12 @@ public sealed class DeploymentLinkBrowserTests(TestContext context)
 
         await using var adminContext = await browser.NewContextAsync(new() { ViewportSize = new() { Width = 390, Height = 844 } });
         var admin = await adminContext.NewPageAsync();
-        await admin.GotoAsync($"{url}/settings/service-deployments?service={serviceId:D}");
+        await admin.GotoAsync($"{url}/settings");
         await admin.GetByLabel("帳號", new() { Exact = true }).FillAsync("admin");
         await admin.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
         await admin.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
+        await admin.GetByRole(AriaRole.Link, new() { Name = "部署關聯", Exact = true }).ClickAsync();
+        await admin.GetByRole(AriaRole.Link, new() { Name = "Orders（prod）", Exact = true }).ClickAsync();
         var table = admin.GetByRole(AriaRole.Region, new() { Name = "部署關聯，可左右捲動" });
         await table.GetByText("Verified configuration", new() { Exact = true }).WaitForAsync();
         await admin.GetByText("左右滑動查看完整關聯資訊。", new() { Exact = true }).WaitForAsync();

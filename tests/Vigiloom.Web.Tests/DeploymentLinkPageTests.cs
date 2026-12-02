@@ -121,8 +121,14 @@ public sealed class DeploymentLinkPageTests(TestContext context)
     }
     internal sealed class ServiceHandler(Guid id) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(
-            new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new ManagedServiceSummary(id, "Orders", "prod", Guid.CreateVersion7(), null, "version")) });
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            ManagedServiceSummary service = new(id, "Orders", "prod", Guid.CreateVersion7(), null, "version");
+            JsonContent body = request.RequestUri?.AbsolutePath == "/internal/v1/application-services"
+                ? JsonContent.Create(new[] { service })
+                : JsonContent.Create(service);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = body });
+        }
     }
     internal sealed class InstanceHandler(Guid service, Guid instance) : HttpMessageHandler
     {

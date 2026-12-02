@@ -11,12 +11,15 @@ public partial class ServiceDeployments
 {
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     [SupplyParameterFromQuery(Name = "service")] public Guid? ServiceId { get; set; }
+    [SupplyParameterFromQuery(Name = "servicePage")] public int? ServicePage { get; set; }
     [SupplyParameterFromQuery(Name = "links")] public int? LinksPage { get; set; }
     [SupplyParameterFromQuery(Name = "devices")] public int? DevicesPage { get; set; }
     [SupplyParameterFromQuery(Name = "instances")] public int? InstancesPage { get; set; }
     [SupplyParameterFromForm(FormName = "deployment-create")] private CreateEditor CreateForm { get; set; } = default!;
     [SupplyParameterFromForm(FormName = "deployment-end")] private EndEditor EndForm { get; set; } = default!;
     private ManagedServiceSummary? selected;
+    private IReadOnlyList<ManagedServiceSummary>? availableServices;
+    private int ServicePageNumber => Math.Clamp(ServicePage ?? 1, 1, 1000);
     private DeploymentLinkPage? links;
     private IReadOnlyList<Vigiloom.Contracts.Devices.DeviceDetails> devices = [];
     private IReadOnlyList<ServiceInstanceSummary> instances = [];
@@ -36,10 +39,15 @@ public partial class ServiceDeployments
 
     private async Task LoadAsync()
     {
-        if (ServiceId is not { } id || id.Version != 7) { error = L["請從服務詳情選擇服務。"].Value; return; }
         try
         {
-            var token = HttpContext.RequestAborted;
+            CancellationToken token = HttpContext.RequestAborted;
+            if (ServiceId is not Guid id)
+            {
+                availableServices = await Applications.ListServicesAsync(ServicePageNumber, token);
+                return;
+            }
+            if (id.Version != 7) { error = L["找不到選取的服務。"].Value; return; }
             selected = await Applications.GetServiceAsync(id, token);
             if (selected is null) { error = L["找不到選取的服務。"].Value; return; }
             links = await Links.ListAsync(id, linkPage, token);
@@ -84,7 +92,8 @@ public partial class ServiceDeployments
     }
 
     private Guid? Actor() => Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) ? actor : null;
-    private string PageUrl(int link, int device, int instance) => $"/settings/service-deployments?service={ServiceId:D}&links={link}&devices={device}&instances={instance}";
+    private static string ListUrl(int page) => $"/settings/service-deployments?servicePage={page}";
+    private string PageUrl(int link, int device, int instance) => $"/settings/service-deployments?service={ServiceId:D}&links={link}&devices={device}&instances={instance}&servicePage={ServicePageNumber}";
     private string Failure(DeploymentLinkStatus status) => status switch
     {
         DeploymentLinkStatus.Invalid => L["請提供有效的主機、執行個體與確認依據（最多 512 字）。"].Value,

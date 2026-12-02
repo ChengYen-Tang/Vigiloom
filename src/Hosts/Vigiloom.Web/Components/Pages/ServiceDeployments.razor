@@ -15,6 +15,37 @@
     <header class="device-heading"><div><h1>@L["部署關聯"]</h1><p>@L["依已核實的部署資料，為應用執行個體建立選配的主機導覽。"]</p></div></header>
     @if (error is not null) { <p class="device-alert" role="alert">@error</p> }
     @if (message is not null) { <p role="status">@message</p> }
+    @if (availableServices is not null)
+    {
+        <section class="device-panel" aria-labelledby="deployment-services">
+            <h2 id="deployment-services">@L["選擇服務"]</h2>
+            @if (availableServices.Count == 0)
+            {
+                <p>@L["此頁沒有已加入的服務。請先到"]<a href="/settings/service-discovery">@L["新增應用服務"]</a>@L["建立服務。"]</p>
+            }
+            else
+            {
+                <ul class="health-service-list">
+                    @foreach (ManagedServiceSummary service in availableServices)
+                    {
+                        <li @key="service.Id"><a href="@($"/settings/service-deployments?service={service.Id:D}&servicePage={ServicePageNumber}")">@service.Name（@service.Environment）</a></li>
+                    }
+                </ul>
+            }
+            @if (ServicePageNumber > 1 || availableServices.Count == 50 && ServicePageNumber < 1000)
+            {
+                <nav class="device-pagination" aria-label="@L["服務分頁"]">
+                    @if (ServicePageNumber > 1) { <a href="@ListUrl(ServicePageNumber - 1)">@L["上一頁"]</a> }
+                    <span>@L["第 {0} 頁", ServicePageNumber]</span>
+                    @if (availableServices.Count == 50 && ServicePageNumber < 1000) { <a href="@ListUrl(ServicePageNumber + 1)">@L["下一頁"]</a> }
+                </nav>
+            }
+        </section>
+    }
+    else
+    {
+        <p><a href="@ListUrl(ServicePageNumber)">← @L["選擇服務"]</a></p>
+    }
     @if (selected is not null)
     {
         <p><a href="@($"/services/{selected.Id:D}")">@L["返回 {0}", selected.Name]</a></p>
