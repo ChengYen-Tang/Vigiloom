@@ -1,9 +1,11 @@
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using System.Text.Json;
 using Vigiloom.BuildingBlocks.Operations;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Services;
+using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Observability.Persistence;
 using Vigiloom.Observability.Application.Health;
 using Vigiloom.Observability.Domain.Health;
@@ -67,6 +69,20 @@ public sealed class ServiceInstanceAdministration(IDbContextFactory<ServiceObser
         return rows.Select(x => new ServiceInstanceSummary(x.Id, x.ServiceId, x.ExternalInstanceId,
             x.CreatedAt, x.RetiredAt, Convert.ToBase64String(x.Version),
             states is not null && states.TryGetValue(x.Id, out var state) ? state : null)).ToArray();
+    }
+
+    internal async Task<InstanceChangeStatus> DeleteAsync(Guid serviceId, Guid instanceId, string version, Guid actor,
+        EventOutbox events, CancellationToken token)
+    {
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        InstanceChangeStatus result = await ServiceInstanceDeletion.ApplyAsync(db, serviceId, instanceId, version, actor, audit, token);
+        if (result != InstanceChangeStatus.Updated) return result;
+        ServiceInstanceDeleted deleted = new(serviceId, instanceId);
+        await events.WriteAsync(new ServiceEvent(Guid.CreateVersion7(), nameof(ServiceInstanceDeleted),
+            JsonSerializer.Serialize(deleted)), db, token);
+        await transaction.CommitAsync(token);
+        return result;
     }
 
     public async Task<InstanceChangeStatus> SetRetiredAsync(Guid instanceId, string version, bool retired, Guid actor, CancellationToken token)

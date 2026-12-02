@@ -35,10 +35,16 @@ internal sealed class ResourceDeploymentLinks(IDbContextFactory<ResourceDeployme
         var instances = (await response.Content.ReadFromJsonAsync<ServiceInstanceSummary[]>(cancellationToken: token)
             ?? throw new InvalidOperationException("Instance details are unavailable.")).ToDictionary(x => x.Id);
         var source = await sources.GetAsync(service.SourceId, token);
-        return new(shown.Select(x => new DeploymentLinkView(x.Id, x.DeviceId, devices[x.DeviceId].Name,
-            x.ServiceInstanceId, instances[x.ServiceInstanceId].ExternalInstanceId, x.Evidence, x.StartedAt,
-            Convert.ToBase64String(x.Version), devices[x.DeviceId].IsArchived, instances[x.ServiceInstanceId].RetiredAt != null,
-            !source.Active, service.RevokedAt != null)).ToArray(), rows.Length > 50 && page < 1000);
+        List<DeploymentLinkView> visible = new(shown.Length);
+        foreach (DeploymentLink link in shown)
+        {
+            if (!devices.TryGetValue(link.DeviceId, out Device? device) || !instances.TryGetValue(link.ServiceInstanceId, out ServiceInstanceSummary? instance))
+                continue;
+            visible.Add(new(link.Id, device.Id, device.Name, instance.Id, instance.ExternalInstanceId, link.Evidence,
+                link.StartedAt, Convert.ToBase64String(link.Version), device.IsArchived, instance.RetiredAt != null,
+                !source.Active, service.RevokedAt != null));
+        }
+        return new(visible, rows.Length > 50 && page < 1000);
     }
 
     public async Task<DeploymentLinkMutationResult> CreateAsync(Guid serviceId, CreateDeploymentLinkCommand command, CancellationToken token)
@@ -50,11 +56,6 @@ internal sealed class ResourceDeploymentLinks(IDbContextFactory<ResourceDeployme
         var service = await resourcesDb.ApplicationServices.AsNoTracking().SingleOrDefaultAsync(x => x.Id == serviceId, token);
         if (service is null) return new(DeploymentLinkMutationStatus.NotFound);
         if (service.RevokedAt != null || !(await sources.GetAsync(service.SourceId, token)).Active) return new(DeploymentLinkMutationStatus.Conflict);
-        using var response = await observability.PostAsJsonAsync($"internal/v1/instance-admin/services/{serviceId:D}/lookup", new[] { input.ServiceInstanceId }, token);
-        response.EnsureSuccessStatusCode();
-        var instance = (await response.Content.ReadFromJsonAsync<ServiceInstanceSummary[]>(cancellationToken: token))?.SingleOrDefault();
-        if (instance is null) return new(DeploymentLinkMutationStatus.NotFound);
-        if (instance.RetiredAt != null) return new(DeploymentLinkMutationStatus.Conflict);
         await using var db = await links.CreateDbContextAsync(token);
         await using var tx = await db.Database.BeginTransactionAsync(token);
         resourcesDb.Database.SetDbConnection(db.Database.GetDbConnection());
@@ -62,6 +63,12 @@ internal sealed class ResourceDeploymentLinks(IDbContextFactory<ResourceDeployme
         var currentService = await resourcesDb.ApplicationServices.FromSqlInterpolated($"SELECT * FROM [resources].[ApplicationServices] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {serviceId}").SingleOrDefaultAsync(token);
         if (currentService is null) return new(DeploymentLinkMutationStatus.NotFound);
         if (currentService.RevokedAt != null || currentService.ArchivedAt != null) return new(DeploymentLinkMutationStatus.Conflict);
+        // Serialize the final existence check with cleanup of this service's instance links.
+        using HttpResponseMessage response = await observability.PostAsJsonAsync($"internal/v1/instance-admin/services/{serviceId:D}/lookup", new[] { input.ServiceInstanceId }, token);
+        response.EnsureSuccessStatusCode();
+        ServiceInstanceSummary? instance = (await response.Content.ReadFromJsonAsync<ServiceInstanceSummary[]>(cancellationToken: token))?.SingleOrDefault();
+        if (instance is null) return new(DeploymentLinkMutationStatus.NotFound);
+        if (instance.RetiredAt != null) return new(DeploymentLinkMutationStatus.Conflict);
         var device = await resourcesDb.Devices.FromSqlInterpolated($"SELECT * FROM [resources].[Devices] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {input.DeviceId}").SingleOrDefaultAsync(token);
         if (device is null) return new(DeploymentLinkMutationStatus.NotFound);
         if (device.IsArchived) return new(DeploymentLinkMutationStatus.Conflict);

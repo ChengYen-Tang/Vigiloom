@@ -119,7 +119,7 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                 ["RabbitMQ:Exchange"] = queue + ".events",
                 ["RabbitMQ:Queues:network"] = queue + ".network", ["RabbitMQ:Queues:agent"] = queue + ".agent",
                 ["RabbitMQ:Queues:observability"] = queue + ".observability", ["RabbitMQ:Queues:operations"] = queue + ".operations",
-                ["RabbitMQ:Queues:security"] = queue + ".security"
+                ["RabbitMQ:Queues:security"] = queue + ".security", ["RabbitMQ:Queues:resources"] = queue + ".resources"
             };
             await using var rabbit = temporalAddress is null ? null : new TestBroker(rabbitSettings);
             HttpClient? hostClientForWorker = null;

@@ -14,6 +14,7 @@ namespace Vigiloom.Infrastructure.Messaging;
 public static class VigiloomEventTopology
 {
     public const string Network = "network";
+    public const string Resources = "resources";
     public const string Agent = "agent";
     public const string Observability = "observability";
     public const string Operations = "operations";
@@ -22,6 +23,7 @@ public static class VigiloomEventTopology
     public static EventTopology Create(IConfiguration configuration) => new(configuration["RabbitMQ:Exchange"] ?? "vigiloom.events",
     [
         new(Queue(configuration, Network), [nameof(NetworkDeviceChanged)]),
+        new(Queue(configuration, Resources), [nameof(ServiceInstanceDeleted)]),
         new(Queue(configuration, Agent), [nameof(AgentDeviceChanged), nameof(AgentAssignmentChanged), nameof(AgentRegistrationChanged), nameof(YaraScanChanged)]),
         new(Queue(configuration, Observability), [nameof(ApplicationApproved), nameof(ApplicationStateChanged), nameof(ApplicationPublicationChanged)]),
         new(Queue(configuration, Security), [nameof(YaraScanStarted)]),
