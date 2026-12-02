@@ -19,7 +19,7 @@ public sealed class CollectorObservations(IDbContextFactory<ServiceObservability
         var service = await (from s in db.Services.AsNoTracking()
                              join source in db.Sources.AsNoTracking() on s.SourceId equals source.Id
                              where s.Id == serviceId
-                             select new { s.Id, s.SourceId, s.ApprovedAt, s.RevokedAt, SourceRevokedAt = source.RevokedAt }).SingleOrDefaultAsync(token);
+                             select new { s.Id, s.SourceId, s.DisplayName, s.Environment, s.ApprovedAt, s.RevokedAt, SourceRevokedAt = source.RevokedAt }).SingleOrDefaultAsync(token);
         if (service is null) return null;
         // Reception timestamps come from SQL Server, so use the same clock for the query window.
         var through = await DiscoveryTransaction.NowAsync(db, token);
@@ -43,6 +43,7 @@ public sealed class CollectorObservations(IDbContextFactory<ServiceObservability
                 .Select(point => (DateTimeOffset?)point.ReceivedAt).FirstOrDefaultAsync(token);
         var items = rows.Take(PageSize).Select(x => new CollectorInstanceObservation(x.Id, x.ExternalInstanceId, x.RetiredAt,
             x.Latest?.ReceivedAt, x.Latest?.OccurredAt)).ToArray();
-        return new(service.Id, service.SourceId, service.SourceRevokedAt, service.RevokedAt, through, items, unidentified, rows.Length > PageSize);
+        return new(service.Id, service.SourceId, service.SourceRevokedAt, service.RevokedAt, through, items, unidentified,
+            rows.Length > PageSize, service.DisplayName, service.Environment);
     }
 }
