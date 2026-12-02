@@ -77,6 +77,7 @@ public sealed class ServiceHttpMetricsReader(IDbContextFactory<ServiceObservabil
         ulong? commonFrom = null, commonTo = null;
         string? scopeIdentity = null;
         var instanceProfiles = new Dictionary<Guid, (ByteString Identity, string Keys)>();
+        var instancePeriods = new Dictionary<Guid, (ulong From, ulong To)>();
         var observedDimensions = new HashSet<(Guid Instance, string Attributes)>();
         try
         {
@@ -131,9 +132,12 @@ public sealed class ServiceHttpMetricsReader(IDbContextFactory<ServiceObservabil
                     if (first.TimeUnixNano >= last.TimeUnixNano || !first.HasSum || !last.HasSum ||
                         !double.IsFinite(first.Sum) || !double.IsFinite(last.Sum) || first.Sum < 0 || last.Sum < first.Sum || last.Count < first.Count)
                         return Unavailable("Incomplete");
-                    commonFrom ??= first.TimeUnixNano;
-                    commonTo ??= last.TimeUnixNano;
-                    if (commonFrom != first.TimeUnixNano || commonTo != last.TimeUnixNano) return Unavailable("Incomplete");
+                    var period = (From: first.TimeUnixNano, To: last.TimeUnixNano);
+                    if (instancePeriods.TryGetValue(instance, out var existingPeriod) && existingPeriod != period)
+                        return Unavailable("Incomplete");
+                    instancePeriods[instance] = period;
+                    commonFrom = commonFrom is null ? period.From : Math.Min(commonFrom.Value, period.From);
+                    commonTo = commonTo is null ? period.To : Math.Max(commonTo.Value, period.To);
                     var difference = checked((long)(last.Count - first.Count));
                     if (difference == 0 && last.Sum != first.Sum) return Unavailable("Incomplete");
                     count = checked(count + difference);

@@ -97,6 +97,7 @@ else
         else
         {
             <p>@L["收到的觀測區間（UTC）：{0} 至 {1}", Format(httpMetrics.ObservedFrom!.Value), Format(httpMetrics.ObservedTo!.Value)]</p>
+            <p>@L["各執行個體的觀測起訖可能不同，數值為各自區間的合計。"]</p>
             <div class="metric-cards"><div><span>@L["請求數"]</span><strong>@httpMetrics.RequestCount</strong></div><div><span>@L["平均回應延遲"]</span><strong>@(httpMetrics.MeanDurationMilliseconds is { } duration ? $"{duration:F2} ms" : L["無有效請求"].Value)</strong></div><div><span>@L["錯誤率"]</span><strong>@(httpMetrics.ErrorRatio is { } ratio ? ratio.ToString("P2") : L["資料不足"].Value)</strong></div></div>
             <p>@L["依收到的 HTTP duration histogram 計算；錯誤包含 HTTP 5xx 或 error.type。資料缺漏或來源重送可能影響觀測，不能保證涵蓋所有請求。"]</p>
         }
