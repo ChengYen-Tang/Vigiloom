@@ -34,7 +34,7 @@ public sealed class HostObservationMigrationTests(TestContext context)
             var options = new DbContextOptionsBuilder<HostMonitoringDbContext>().UseSqlServer(target.ConnectionString,
                 sql => sql.MigrationsHistoryTable(HostMonitoringDbContext.MigrationHistory, "agent")).Options;
             var factory = new PooledDbContextFactory<HostMonitoringDbContext>(options);
-            var audit = new TemporalAuditWriter(new OutboxWriter([new TestOutboxHandler()]), new ConfigurationBuilder().Build());
+            var audit = new EventAuditWriter(new OutboxWriter([new TestOutboxHandler()]));
             var settings = new HostInboxSettings(factory, audit, new EphemeralDataProtectionProvider());
             var actor = Guid.CreateVersion7();
             var before = await settings.GetAsync(token);
@@ -59,7 +59,7 @@ public sealed class HostObservationMigrationTests(TestContext context)
             var options = new DbContextOptionsBuilder<HostMonitoringDbContext>().UseSqlServer(target.ConnectionString,
                 sql => sql.MigrationsHistoryTable(HostMonitoringDbContext.MigrationHistory, "agent")).Options;
             var factory = new PooledDbContextFactory<HostMonitoringDbContext>(options);
-            var audit = new TemporalAuditWriter(new OutboxWriter([new TestOutboxHandler()]), new ConfigurationBuilder().Build());
+            var audit = new EventAuditWriter(new OutboxWriter([new TestOutboxHandler()]));
             var settings = new HostOwnedMetricRetentionSettings(factory, audit, new EphemeralDataProtectionProvider());
             var actor = Guid.CreateVersion7();
             var initial = await settings.GetAsync(token);
@@ -182,7 +182,7 @@ public sealed class HostObservationMigrationTests(TestContext context)
 
     private sealed class TestOutboxHandler : IOutboxHandler
     {
-        public string MessageType => TemporalOutboxHandler.Type;
+        public string MessageType => Vigiloom.Infrastructure.Messaging.EventOutboxHandler.Type;
         public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken token) =>
             throw new NotSupportedException();
     }

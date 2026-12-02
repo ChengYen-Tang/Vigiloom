@@ -6,4 +6,4 @@
 .device-panel ::deep input, .device-panel ::deep select { min-width: 0; width: 100%; max-width: 100%; }
 .device-panel ::deep button { justify-self: start; }
 .device-panel nav { display: flex; flex-wrap: wrap; gap: .6rem; margin-block: .6rem; }
-@media (max-width: 700px) { .device-panel .scroll-hint { display: block; color: #294c79; font-weight: 600; } }
+@media (max-width: 700px) { .device-panel .scroll-hint { display: block; color: var(--vigiloom-muted); font-weight: 600; } }

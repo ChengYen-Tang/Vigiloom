@@ -14,7 +14,10 @@ public sealed class ServiceHttpMetricsReader(IDbContextFactory<ServiceObservabil
 {
     private const int MaximumSeries = 200;
     private const int MaximumPayloadBytes = 4 * 1024 * 1024;
+    private const int MaximumHistoricalScanBytes = MetricRollupStorage.MaximumPayloadBytes;
+    private const int MaximumHistoricalScanSeries = 10_000;
     private const long HarmlessQuality = (long)(MetricRollupQuality.StatisticsUnverified | MetricRollupQuality.ExemplarsRequireRaw);
+    private static readonly byte[] HttpDurationName = System.Text.Encoding.Unicode.GetBytes("http.server.request.duration");
     internal static readonly SemaphoreSlim ReadGate = new(2, 2);
 
     public async Task<ServiceHttpMetrics> ReadAsync(Guid serviceId, CancellationToken token)
@@ -25,74 +28,76 @@ public sealed class ServiceHttpMetricsReader(IDbContextFactory<ServiceObservabil
         finally { ReadGate.Release(); }
     }
 
-    private async Task<ServiceHttpMetrics> ReadCoreAsync(Guid serviceId, CancellationToken token, DateTimeOffset? windowStart = null)
+    private async Task<ServiceHttpMetrics> ReadCoreAsync(Guid serviceId, CancellationToken token)
     {
         await using var db = await contexts.CreateDbContextAsync(token);
         var cutoff = (await DiscoveryTransaction.NowAsync(db, token)).AddMinutes(-5);
-        var windows = db.MetricRollupWindows.AsNoTracking().Where(x => x.ServiceId == serviceId && x.WindowStart <= cutoff);
-        var window = windowStart is { } selected
-            ? await windows.FirstOrDefaultAsync(x => x.WindowStart == selected, token)
-            : await windows.OrderByDescending(x => x.WindowStart).FirstOrDefaultAsync(token);
+        var window = await db.MetricRollupWindows.AsNoTracking().Where(x => x.ServiceId == serviceId && x.WindowStart <= cutoff)
+            .OrderByDescending(x => x.WindowStart).FirstOrDefaultAsync(token);
         if (window is null) return Unavailable("NoData");
         var service = await db.Services.AsNoTracking().Where(x => x.Id == serviceId).Select(x => new { x.SourceId, x.MetricRetainedAfter }).SingleOrDefaultAsync(token);
         if (service is null || service.MetricRetainedAfter > window.WindowStart) return Unavailable("Incomplete");
         var sourceId = service.SourceId;
-        MetricRollupSeries[] series;
+        IAsyncEnumerable<MetricRollupSeries> series;
         if (!window.RawPruned)
         {
             var ticks = (ulong)(window.WindowStart - DateTimeOffset.UnixEpoch).Ticks;
             if (ticks > ulong.MaxValue / 100 || !MetricWindow.TryForSample(ticks * 100, out var metricWindow))
                 return Unavailable("Incomplete");
-            var raw = await MetricWindowInputs.ReadAsync(db, serviceId, metricWindow, token, maxPoints: 1000, maxBytes: MaximumPayloadBytes);
+            var raw = await MetricWindowInputs.ReadAsync(db, serviceId, metricWindow, token, maxPoints: 1000, maxBytes: MaximumPayloadBytes, metricName: HttpDurationName);
             if (raw.CapacityExceeded) return Unavailable("Incomplete");
             var grouped = MetricWindowGrouping.Group(sourceId, serviceId, metricWindow, raw.Points);
-            if (grouped.RequiresRaw || grouped.Series.Count > MaximumSeries) return Unavailable("Incomplete");
+            if (grouped.RequiresRaw) return Unavailable("Incomplete");
             var relevant = grouped.Series.Where(x => x.Metadata.Name == "http.server.request.duration").ToArray();
+            if (relevant.Length > MaximumSeries) return Unavailable("Incomplete");
             var results = relevant.Select(x => MetricRollupEncoding.Encode(x, metricWindow)).ToArray();
             if (results.Any(x => x?.ResultPayload is null)) return Unavailable("Incomplete");
-            series = results.Select(x => x!).ToArray();
+            series = results.Select(x => x!).ToAsyncEnumerable();
         }
         else
         {
             if (window.ProjectedRevision != window.InputRevision || window.ProjectionVersion != MetricRollupMaterializer.ProjectionVersion || !window.IsComplete)
                 return Unavailable("Incomplete");
-            var metadata = await db.MetricRollupSeries.AsNoTracking().Where(x => x.WindowRowId == window.RowId)
-                .OrderBy(x => x.RowId).Take(MaximumSeries + 1)
-                .Select(x => new { x.RowId, Size = x.ResultPayload == null ? (int?)null : x.ResultPayload.Length }).ToArrayAsync(token);
-            if (metadata.Length > MaximumSeries || metadata.Any(x => x.Size is null) || metadata.Sum(x => (long)x.Size.GetValueOrDefault()) > MaximumPayloadBytes)
-                return Unavailable("Incomplete");
-            var ids = metadata.Select(x => x.RowId).ToArray();
-            series = await db.MetricRollupSeries.AsNoTracking().Where(x => ids.Contains(x.RowId))
+            series = db.MetricRollupSeries.AsNoTracking().Where(x => x.WindowRowId == window.RowId)
+                .Take(MaximumHistoricalScanSeries + 1)
                 .Select(x => new MetricRollupSeries { InstanceId = x.InstanceId, Mode = x.Mode, QualityFlags = x.QualityFlags,
-                    ResultVersion = x.ResultVersion, ResultPayload = x.ResultPayload, IdentityHash = Array.Empty<byte>(), IdentityBytes = Array.Empty<byte>() })
-                .ToArrayAsync(token);
-            if (series.Length != metadata.Length) return Unavailable("Changed");
+                    ResultVersion = x.ResultVersion, ResultPayload = x.ResultPayload, UncompressedPayloadBytes = x.UncompressedPayloadBytes,
+                    IdentityHash = Array.Empty<byte>(), IdentityBytes = Array.Empty<byte>() })
+                .AsAsyncEnumerable();
         }
-        var version = await db.MetricRollupWindows.AsNoTracking().Where(x => x.RowId == window.RowId).Select(x => x.Version).SingleOrDefaultAsync(token);
-        if (version is null || !version.AsSpan().SequenceEqual(window.Version)) return Unavailable("Changed");
 
-        return CalculateWindow(sourceId, serviceId, window, series);
-    }
-
-    private static ServiceHttpMetrics CalculateWindow(Guid sourceId, Guid serviceId, MetricRollupWindow window, IReadOnlyList<MetricRollupSeries> series)
-    {
         long count = 0, errors = 0;
         double sum = 0;
         bool found = false, errorsKnown = true;
         ulong? commonFrom = null, commonTo = null;
         string? scopeIdentity = null;
         var instanceProfiles = new Dictionary<Guid, (ByteString Identity, string Keys)>();
+        var instancePeriods = new Dictionary<Guid, (ulong From, ulong To)>();
         var observedDimensions = new HashSet<(Guid Instance, string Attributes)>();
+        var scannedSeries = 0;
+        var scannedBytes = 0L;
+        var relevantSeries = 0;
+        var relevantBytes = 0L;
         try
         {
-            foreach (var row in series)
+            await foreach (var row in series.WithCancellation(token))
             {
-                if (row.ResultVersion != 1 || row.ResultPayload is null) return Unavailable("Incomplete");
-                var resource = ResourceMetrics.Parser.ParseFrom(row.ResultPayload);
+                if (row.ResultVersion is not (MetricRollupEncoding.Version or MetricRollupStorage.CompressedVersion) || row.ResultPayload is null) return Unavailable("Incomplete");
+                var size = row.ResultVersion == MetricRollupStorage.CompressedVersion ? row.UncompressedPayloadBytes : row.ResultPayload.Length;
+                if (size is null or <= 0 or > MaximumPayloadBytes) return Unavailable("Incomplete");
+                if (window.RawPruned && (++scannedSeries > MaximumHistoricalScanSeries ||
+                    (scannedBytes += Math.Max(size.Value, row.ResultPayload.Length)) > MaximumHistoricalScanBytes)) return Unavailable("Incomplete");
+                var resource = ResourceMetrics.Parser.ParseFrom(MetricRollupStorage.Decode(row.ResultVersion, row.ResultPayload, row.UncompressedPayloadBytes));
+                var relevant = false;
                 foreach (var scope in resource.ScopeMetrics)
                 foreach (var metric in scope.Metrics)
                 {
                     if (metric.Name != "http.server.request.duration") continue;
+                    if (!relevant)
+                    {
+                        if (++relevantSeries > MaximumSeries || (relevantBytes += size.Value) > MaximumPayloadBytes) return Unavailable("Incomplete");
+                        relevant = true;
+                    }
                     found = true;
                     if (metric.Unit != "s" || row.InstanceId is null || metric.DataCase != Metric.DataOneofCase.Histogram ||
                         (row.QualityFlags & ~HarmlessQuality) != 0) return Unavailable("Incomplete");
@@ -136,9 +141,12 @@ public sealed class ServiceHttpMetricsReader(IDbContextFactory<ServiceObservabil
                     if (first.TimeUnixNano >= last.TimeUnixNano || !first.HasSum || !last.HasSum ||
                         !double.IsFinite(first.Sum) || !double.IsFinite(last.Sum) || first.Sum < 0 || last.Sum < first.Sum || last.Count < first.Count)
                         return Unavailable("Incomplete");
-                    commonFrom ??= first.TimeUnixNano;
-                    commonTo ??= last.TimeUnixNano;
-                    if (commonFrom != first.TimeUnixNano || commonTo != last.TimeUnixNano) return Unavailable("Incomplete");
+                    var period = (From: first.TimeUnixNano, To: last.TimeUnixNano);
+                    if (instancePeriods.TryGetValue(instance, out var existingPeriod) && existingPeriod != period)
+                        return Unavailable("Incomplete");
+                    instancePeriods[instance] = period;
+                    commonFrom = commonFrom is null ? period.From : Math.Min(commonFrom.Value, period.From);
+                    commonTo = commonTo is null ? period.To : Math.Max(commonTo.Value, period.To);
                     var difference = checked((long)(last.Count - first.Count));
                     if (difference == 0 && last.Sum != first.Sum) return Unavailable("Incomplete");
                     count = checked(count + difference);
@@ -149,6 +157,8 @@ public sealed class ServiceHttpMetricsReader(IDbContextFactory<ServiceObservabil
                     else if (error.Value) errors = checked(errors + difference);
                 }
             }
+            var version = await db.MetricRollupWindows.AsNoTracking().Where(x => x.RowId == window.RowId).Select(x => x.Version).SingleOrDefaultAsync(token);
+            if (version is null || !version.AsSpan().SequenceEqual(window.Version)) return Unavailable("Changed");
             if (!found) return Unavailable("NoData");
             var from = DateTimeOffset.FromUnixTimeMilliseconds(checked((long)(commonFrom!.Value / 1_000_000)));
             var to = DateTimeOffset.FromUnixTimeMilliseconds(checked((long)(commonTo!.Value / 1_000_000)));
@@ -156,7 +166,7 @@ public sealed class ServiceHttpMetricsReader(IDbContextFactory<ServiceObservabil
             return new("Available", from, to, count, count > 0 ? sum * 1000 / count : null,
                 count > 0 && errorsKnown ? (double)errors / count : null);
         }
-        catch (Exception ex) when (ex is InvalidProtocolBufferException or OverflowException or ArgumentOutOfRangeException)
+        catch (Exception ex) when (ex is InvalidProtocolBufferException or InvalidDataException or OverflowException or ArgumentOutOfRangeException)
         { return Unavailable("Incomplete"); }
     }
 

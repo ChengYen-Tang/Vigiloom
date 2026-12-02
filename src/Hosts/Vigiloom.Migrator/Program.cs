@@ -83,7 +83,11 @@ switch (service)
         break;
     case "host-observations":
         var host = Factory<HostMonitoringDbContext>(target, "agent", HostMonitoringDbContext.MigrationHistory);
-        await using (var db = await host.CreateDbContextAsync()) await db.Database.MigrateAsync();
+        await using (var db = await host.CreateDbContextAsync())
+        {
+            db.Database.SetCommandTimeout(TimeSpan.FromMinutes(10));
+            await db.Database.MigrateAsync();
+        }
         if (source is not null) await HostMonitoringDataMigration.CopyAsync(source, target);
         else await HostMonitoringDataMigration.InitializeFreshAsync(host);
         break;
@@ -120,5 +124,7 @@ static PooledDbContextFactory<T> Factory<T>(string connection, string schema, st
 static async Task MigrateAsync<T>(string connection, string schema, string history = "__EFMigrationsHistory") where T : DbContext
 {
     await using var db = await Factory<T>(connection, schema, history).CreateDbContextAsync();
+    if (typeof(T) == typeof(ServiceObservabilityDbContext) || typeof(T) == typeof(OperationsDbContext))
+        db.Database.SetCommandTimeout(TimeSpan.FromMinutes(10));
     await db.Database.MigrateAsync();
 }

@@ -44,6 +44,7 @@ using Vigiloom.Contracts.Resources;
 using Vigiloom.Infrastructure.Authentication;
 using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Infrastructure.LogAdmission;
+using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
@@ -83,6 +84,8 @@ public sealed class HostBatchIntegrationTests(TestContext context)
     {
         var address = Environment.GetEnvironmentVariable("VIGILOOM_TEST_TEMPORAL_ISOLATED");
         if (string.IsNullOrWhiteSpace(address)) Assert.Inconclusive("Set VIGILOOM_TEST_TEMPORAL_ISOLATED to a disposable Temporal instance for this integration test.");
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("VIGILOOM_TEST_RABBITMQ_PORT")))
+            Assert.Inconclusive("Set VIGILOOM_TEST_RABBITMQ_PORT to an isolated test broker.");
         return RunInventoryPipelineAsync(address);
     }
 
@@ -110,6 +113,15 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
             await using (var db = new SchedulingDbContext(scheduling)) await db.Database.MigrateAsync(token);
             var queue = "vigiloom-security-test-" + Guid.CreateVersion7().ToString("N");
+            var rabbitSettings = new Dictionary<string, string?>
+            {
+                ["RabbitMQ:HostName"] = "127.0.0.1", ["RabbitMQ:Port"] = Environment.GetEnvironmentVariable("VIGILOOM_TEST_RABBITMQ_PORT"),
+                ["RabbitMQ:Exchange"] = queue + ".events",
+                ["RabbitMQ:Queues:network"] = queue + ".network", ["RabbitMQ:Queues:agent"] = queue + ".agent",
+                ["RabbitMQ:Queues:observability"] = queue + ".observability", ["RabbitMQ:Queues:operations"] = queue + ".operations",
+                ["RabbitMQ:Queues:security"] = queue + ".security"
+            };
+            await using var rabbit = temporalAddress is null ? null : new TestBroker(rabbitSettings);
             HttpClient? hostClientForWorker = null;
             var identity = new RegisteredAgentIdentity(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
             var auditHandler = new AuditHandler();
@@ -120,14 +132,15 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                 if (temporalAddress is not null) web.UseSetting("Temporal:Address", temporalAddress);
                 web.UseSetting("Work:SecurityQueue", queue);
                 web.UseSetting("Work:SecurityLogQueue", queue + "-logs");
+                if (temporalAddress is not null) web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(rabbitSettings));
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 { ["ConnectionStrings:Security"] = securityDb.ConnectionString, ["Temporal:Address"] = temporalAddress, ["Work:SecurityQueue"] = queue }));
                 web.ConfigureTestServices(services =>
                 {
                     if (temporalAddress is null)
                     {
-                        services.AddScoped<IOperationAuditWriter<OperationAudit>, TemporalAuditWriter>();
-                        services.AddScoped(_ => new OutboxWriter([new TestOutboxHandler()]));
+                        services.AddScoped<IOperationAuditWriter<OperationAudit>, EventAuditWriter>();
+                        services.AddScoped(_ => new OutboxWriter([new TestEventOutboxHandler()]));
                         services.AddScoped<BaselineExceptions>();
                     }
                     services.AddHttpClient("ResourceDevices").ConfigurePrimaryHttpMessageHandler(() => new IdentityHandler(identity));
@@ -176,6 +189,7 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                 if (temporalAddress is not null) web.UseSetting("Temporal:Address", temporalAddress);
                 web.UseSetting("Work:SecurityQueue", queue);
                 web.UseSetting("Work:AgentQueue", queue + "-agent");
+                if (temporalAddress is not null) web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(rabbitSettings));
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 { ["ConnectionStrings:HostMonitoring"] = hostDb.ConnectionString, ["Services:Security:Url"] = securityClient.BaseAddress!.ToString(),
                     ["Temporal:Address"] = temporalAddress, ["Work:SecurityQueue"] = queue }));
@@ -1439,9 +1453,32 @@ public sealed class HostBatchIntegrationTests(TestContext context)
         protected override Task SerializeToStreamAsync(Stream stream, System.Net.TransportContext? context) => stream.WriteAsync(new byte[length]).AsTask();
     }
 
+    private sealed class TestBroker(Dictionary<string, string?> settings) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            var config = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+            var topology = VigiloomEventTopology.Create(config);
+            await using var connection = new RabbitConnection(config);
+            var broker = await connection.GetAsync(CancellationToken.None);
+            await using var channel = await broker.CreateChannelAsync(cancellationToken: CancellationToken.None);
+            await topology.DeclareAsync(channel, CancellationToken.None);
+            foreach (var subscription in topology.Subscriptions)
+                await channel.QueueDeleteAsync(subscription.Queue, ifUnused: false, ifEmpty: false, noWait: false, CancellationToken.None);
+            await channel.ExchangeDeleteAsync(topology.Exchange, cancellationToken: CancellationToken.None);
+        }
+    }
+
     private sealed class TestOutboxHandler : IOutboxHandler
     {
         public string MessageType => TemporalOutboxHandler.Type;
+        public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class TestEventOutboxHandler : IOutboxHandler
+    {
+        public string MessageType => Vigiloom.Infrastructure.Messaging.EventOutboxHandler.Type;
         public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
     }

@@ -50,11 +50,17 @@ Vigiloom 是一個開源的集中監控平台。從網路設備、伺服器到�
 docker compose up -d --build
 ```
 
-第一次會從原始碼建置服務，下載 SQL Server、PostgreSQL 和 Temporal 映像並初始化資料庫，需要一些時間。完成後，從瀏覽器開啟 `http://<電腦的 IP>:5044`，進入首次設定頁面建立管理員；預設設定代碼為 `VigiloomPreviewSetupToken-ChangeMe-2026`。要讓其他電腦或 Agent 連線，請使用這台電腦可連線的 IP 或網域，而不是 `localhost`。
+第一次會從原始碼建置服務，下載 SQL Server、PostgreSQL、Temporal 和 RabbitMQ 映像並初始化資料庫，需要一些時間。完成後，從瀏覽器開啟 `http://<電腦的 IP>:5044`，進入首次設定頁面建立管理員；預設設定代碼為 `VigiloomPreviewSetupToken-ChangeMe-2026`。要讓其他電腦或 Agent 連線，請使用這台電腦可連線的 IP 或網域，而不是 `localhost`。
 
 更新原始碼後，使用相同的 `docker compose up -d --build` 重建服務與資料庫移轉程式，並在服務啟動前套用必要移轉。
 
-資料預設保存在專案的 `data` 目錄，包含 SQL Server、PostgreSQL、平台金鑰與 Agent 套件；可透過 `VIGILOOM_DATA_PATH` 指定其他位置。使用 `docker compose down` 停止服務不會刪除這些目錄。
+資料預設保存在專案的 `data` 目錄，包含 SQL Server、PostgreSQL、平台金鑰與 Agent 套件；可透過 `VIGILOOM_DATA_PATH` 指定其他位置。RabbitMQ 資料保存在 Docker volume。使用 `docker compose down` 停止服務不會刪除這些資料。
+
+若部署多個應用觀測服務實例，升級至支援指標彙總壓縮的版本時，請先停止所有應用觀測實例，完成資料庫升級後再一起啟動新版。若需降版，須先停止所有實例並執行對應的資料庫降版移轉，將已壓縮的彙總還原後再啟動舊版。
+
+Self 群組的服務預設收集執行狀態與 HTTP 請求指標。需要排查 DNS、連線或其他 ASP.NET Core 指標時，可在要診斷的服務設定 `Vigiloom__SelfTelemetry__DetailedMetrics=true` 並重新啟動該服務。
+
+RabbitMQ 預設帳號為 `vigiloom`，密碼為 `P@ssw0rd`；可透過 `VIGILOOM_RABBITMQ_USER` 和 `VIGILOOM_RABBITMQ_PASSWORD` 設定。初始化後若要更改帳密，需先在 RabbitMQ 更新，再同步修改設定。
 
 Windows Docker Desktop 直接掛載 Windows 磁碟目錄時，SQL Server 可能無法啟動；這種部署方式尚未通過驗證，請使用 Linux 檔案系統中的資料目錄。
 

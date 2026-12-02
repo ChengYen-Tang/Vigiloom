@@ -2,15 +2,20 @@
 
 The package contains the Web, Migrator, Gateway and service hosts. The
 Linux archive includes `compose.microservices.yaml`, which starts the services,
-Temporal and PostgreSQL. SQL Server databases must be created separately with
+RabbitMQ, Temporal and PostgreSQL. SQL Server databases must be created separately with
 compatibility level 150 or higher. The self-contained binaries include the .NET
 runtime but still require operating-system dependencies such as ICU on Linux.
 
 ## Container deployment
 
 Copy `container.env.example` to `.env` and configure the platform and service
-SQL connections, Gateway options, setup token, and Temporal
-database password. Protect `.env`, certificates and the persistent data folder.
+SQL connections, Gateway options, setup token, Temporal database password, and
+`VIGILOOM_RABBITMQ_PASSWORD`. Preserve the RabbitMQ volume during updates.
+After initialization, change RabbitMQ credentials in the broker before updating `.env`.
+During an upgrade from Temporal-based event delivery, keep the existing Temporal
+database and workers running so previously queued events can finish. New events
+use RabbitMQ; Temporal continues to run tracked jobs.
+Protect `.env`, certificates and the persistent data folder.
 The Web and Resources services share the Agent package directory; all service
 instances share the Data Protection key ring and application name.
 

@@ -12,7 +12,7 @@ internal static class EventSummary
         {
             "host-log" => ["主機日誌採集缺口", "主機日誌"],
             "service-log" => ["應用程式日誌"],
-            "service-trace" => ["應用程式追蹤"],
+            "service-trace" => ["應用程式追蹤失敗", "應用程式追蹤"],
             "service-health" => ["服務健康檢查"],
             "inventory" => ["資產盤點變更"],
             "integrity" => ["完整性變更"],

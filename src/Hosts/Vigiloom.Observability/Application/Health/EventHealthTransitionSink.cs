@@ -8,11 +8,12 @@ using Vigiloom.Contracts.Resources;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Work;
+using Vigiloom.Infrastructure.Messaging;
 
 namespace Vigiloom.Observability.Application.Health;
 
 /// <summary>Persists health notifications for delivery with the source state change.</summary>
-public sealed class TemporalHealthTransitionSink(HttpClient resources, OutboxWriter outbox, IConfiguration configuration) : IHealthTransitionSink
+public sealed class EventHealthTransitionSink(HttpClient resources, OutboxWriter outbox) : IHealthTransitionSink
 {
     public async Task RecordAsync(HealthTransition transition, DbConnection connection, DbTransaction transaction, CancellationToken token)
     {
@@ -23,7 +24,6 @@ public sealed class TemporalHealthTransitionSink(HttpClient resources, OutboxWri
             ?? throw new InvalidOperationException("The service group response was empty.");
         var delivery = new HealthTransitionDelivery(transition, transition.PreviousTransitionGeneration, groups);
         var work = new ServiceWork(HealthTransitionDelivery.Kind, JsonSerializer.Serialize(delivery));
-        var request = new TemporalWorkRequest(configuration["Work:OperationsQueue"] ?? OperationsWork.Queue, work);
-        await outbox.WriteAsync(new(Guid.CreateVersion7(), TemporalOutboxHandler.Type, JsonSerializer.Serialize(request)), sql, sqlTransaction, token);
+        await outbox.WriteAsync(EventOutbox.Wrap(Guid.CreateVersion7(), work.Kind, work.Payload), sql, sqlTransaction, token);
     }
 }

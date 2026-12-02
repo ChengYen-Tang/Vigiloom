@@ -2,12 +2,13 @@ using System.Text.Json;
 using Vigiloom.Contracts.Events;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Infrastructure.Work;
+using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Security.Application.Detection;
 using Vigiloom.Security.Persistence;
 
 namespace Vigiloom.Security;
 
-internal sealed class DetectionTimelineWriter(TemporalWorkWriter writer, IConfiguration configuration) : IDetectionTimelineWriter
+internal sealed class DetectionTimelineWriter(EventOutbox writer) : IDetectionTimelineWriter
 {
     public async Task WriteAsync(SecurityAnalysisDbContext db, IReadOnlyList<EventTimelineEntry> entries, CancellationToken token)
     {
@@ -16,7 +17,7 @@ internal sealed class DetectionTimelineWriter(TemporalWorkWriter writer, IConfig
         {
             var deliveries = batch.Select(entry => new EventTimelineDelivery(Guid.CreateVersion7(), entry)).ToArray();
             var work = new ServiceWork(EventTimelineWork.BatchKind, JsonSerializer.Serialize(new EventTimelineBatch(deliveries)));
-            await writer.WriteAsync(db, configuration["Work:OperationsQueue"] ?? OperationsWork.Queue, work, token);
+            await writer.WriteAsync(new ServiceEvent(Guid.CreateVersion7(), work.Kind, work.Payload), db, token);
         }
     }
 }

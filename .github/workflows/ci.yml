@@ -15,6 +15,8 @@ jobs:
     name: Windows Web tests
     runs-on: windows-latest
     timeout-minutes: 60
+    env:
+      RabbitMQ__Port: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/windows-test-setup
@@ -28,6 +30,8 @@ jobs:
     name: Windows remaining tests
     runs-on: windows-latest
     timeout-minutes: 60
+    env:
+      RabbitMQ__Port: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/windows-test-setup
@@ -191,6 +195,9 @@ jobs:
     name: Ubuntu tests
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # Only tests using VIGILOOM_TEST_RABBITMQ_PORT connect to the isolated broker.
+    env:
+      RabbitMQ__Port: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -242,6 +249,7 @@ jobs:
           docker compose -f packaging/temporal/compose.yaml -p vigiloom-temporal-ci up -d --wait
           echo 'VIGILOOM_TEST_TEMPORAL=127.0.0.1:7233' >> "$GITHUB_ENV"
           echo 'VIGILOOM_TEST_TEMPORAL_ISOLATED=127.0.0.1:7233' >> "$GITHUB_ENV"
+          echo 'VIGILOOM_TEST_RABBITMQ_PORT=5672' >> "$GITHUB_ENV"
       - name: Test current services and Agent
         shell: pwsh
         run: ./tools/ci/test-current.ps1

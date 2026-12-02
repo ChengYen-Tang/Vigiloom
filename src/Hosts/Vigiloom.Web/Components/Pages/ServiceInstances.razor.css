@@ -9,10 +9,10 @@
 .instance-management small { overflow-wrap: anywhere; }
 .table-scroll { max-width: 100%; overflow-x: auto; }
 .table-scroll table { min-width: 42rem; width: 100%; table-layout: fixed; border-collapse: collapse; }
-.table-scroll th, .table-scroll td { padding: .65rem; text-align: left; vertical-align: top; border-bottom: 1px solid #dfe7ef; }
-.table-scroll th { background: #edf4fc; color: #26466b; }
+.table-scroll th, .table-scroll td { padding: .65rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--vigiloom-border); }
+.table-scroll th { background: var(--raised); color: var(--vigiloom-muted); }
 .table-scroll td:first-child { overflow-wrap: anywhere; max-width: 16rem; }
 .table-scroll td:last-child { overflow-wrap: anywhere; }
 .table-scroll td:last-child p { white-space: normal; }
-.scroll-hint { color: #355b83; }
+.scroll-hint { color: var(--vigiloom-muted); }
 .instance-management nav { display: flex; align-items: center; gap: 1rem; margin-top: .75rem; }

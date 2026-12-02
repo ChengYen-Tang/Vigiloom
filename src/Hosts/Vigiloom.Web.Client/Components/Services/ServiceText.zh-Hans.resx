@@ -81,6 +81,7 @@
   <data name="暫無法計算" xml:space="preserve"><value>暂无法计算</value></data>
   <data name="錯誤率" xml:space="preserve"><value>错误率</value></data>
   <data name="收到的觀測區間（UTC）：{0} 至 {1}" xml:space="preserve"><value>收到的观察区间（UTC）：{0} 至 {1}</value></data>
+  <data name="各執行個體的觀測起訖可能不同，數值為各自區間的合計。" xml:space="preserve"><value>各实例的观察起止时间可能不同，数值为各自区间的合计。</value></data>
   <data name="請求數" xml:space="preserve"><value>请求数</value></data>
   <data name="無有效請求" xml:space="preserve"><value>无有效请求</value></data>
   <data name="依收到的 HTTP duration histogram 計算；錯誤包含 HTTP 5xx 或 error.type。資料缺漏或來源重送可能影響觀測，不能保證涵蓋所有請求。" xml:space="preserve"><value>依收到的 HTTP duration histogram 计算；错误包括 HTTP 5xx 或 error.type。数据缺漏或来源重送可能影响观察，不能保证覆盖所有请求。</value></data>

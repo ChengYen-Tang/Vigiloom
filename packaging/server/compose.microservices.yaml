@@ -10,6 +10,9 @@ x-platform-env: &platform-env
   Services__Security__Url: http://vigiloom-security:8080
   Services__Web__Url: http://vigiloom-web:8080
   Temporal__Address: temporal:7233
+  RabbitMQ__HostName: ${VIGILOOM_RABBITMQ_HOST:-rabbitmq}
+  RabbitMQ__UserName: ${VIGILOOM_RABBITMQ_USER:-vigiloom}
+  RabbitMQ__Password: ${VIGILOOM_RABBITMQ_PASSWORD:?Set RabbitMQ password}
   ConnectionStrings__Scheduling: ${VIGILOOM_RUNTIME_SQL_CONNECTION:?Set the platform SQL connection}
   Vigiloom__DataProtection__KeyRingPath: /data/keys
   Vigiloom__Gateway__TrustedProxies__0: ${VIGILOOM_GATEWAY_IP:-172.29.81.10}
@@ -122,6 +125,19 @@ services:
       VIGILOOM_OBSERVABILITY_SQL_CONNECTION: ${VIGILOOM_OBSERVABILITY_MIGRATION_SQL_CONNECTION:?Set Observability migration connection}
       VIGILOOM_OPERATIONS_SQL_CONNECTION: ${VIGILOOM_OPERATIONS_MIGRATION_SQL_CONNECTION:?Set Operations migration connection}
       VIGILOOM_SECURITY_SQL_CONNECTION: ${VIGILOOM_SECURITY_MIGRATION_SQL_CONNECTION:?Set Security migration connection}
+  rabbitmq:
+    image: rabbitmq:4.1-alpine
+    hostname: rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${VIGILOOM_RABBITMQ_USER:-vigiloom}
+      RABBITMQ_DEFAULT_PASS: ${VIGILOOM_RABBITMQ_PASSWORD:?Set RabbitMQ password}
+    volumes: ["rabbitmq-data:/var/lib/rabbitmq"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
   postgres:
     image: postgres:16
     restart: unless-stopped
@@ -152,6 +168,7 @@ services:
       retries: 30
 
 volumes:
+  rabbitmq-data:
   temporal-postgres:
 networks:
   default:

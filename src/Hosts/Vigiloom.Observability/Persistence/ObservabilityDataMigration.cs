@@ -29,7 +29,7 @@ public static class ObservabilityDataMigration
         new("service", "MetricContexts", "service", "MetricContexts"),
         new("service", "MetricPoints", "service", "MetricPoints"),
         new("service", "MetricRollupWindows", "service", "MetricRollupWindows"),
-        new("service", "MetricRollupSeries", "service", "MetricRollupSeries")
+        new("service", "MetricRollupSeries", "service", "MetricRollupSeries", OptionalSourceColumns: ["UncompressedPayloadBytes"])
     ];
 
     public static Task CopyAsync(string source, string target, CancellationToken token = default) =>

@@ -58,12 +58,12 @@ internal sealed class MetricRollupHistory(IDbContextFactory<ServiceObservability
         if (instanceId is { } instance) query = query.Where(x => x.InstanceId == instance);
         var rows = await query.OrderBy(x => x.RowId).Skip((page - 1) * SeriesPageSize).Take(SeriesPageSize + 1)
             .Select(x => new { x.InstanceId, x.Mode, x.QualityFlags, x.RequiresRaw, x.ResultVersion, x.InputCount,
-                PayloadBytes = x.ResultPayload == null ? (int?)null : x.ResultPayload.Length }).ToArrayAsync(token);
+                x.UncompressedPayloadBytes, PayloadBytes = x.ResultPayload == null ? (int?)null : x.ResultVersion == MetricRollupStorage.CompressedVersion && x.UncompressedPayloadBytes != null ? x.UncompressedPayloadBytes : x.ResultPayload.Length }).ToArrayAsync(token);
         var current = await db.MetricRollupWindows.AsNoTracking().Where(x => x.ServiceId == serviceId && x.WindowStart == start)
             .Select(x => x.Version).SingleOrDefaultAsync(token);
         if (current is null || !current.AsSpan().SequenceEqual(versionBytes)) return new(MetricRollupReadStatus.Changed, null);
         var values = rows.Take(SeriesPageSize).Select(x => new MetricRollupSeriesResponse(x.InstanceId, x.Mode.ToString(), x.QualityFlags,
-            DescribeQuality(x.QualityFlags), x.RequiresRaw, x.ResultVersion, x.InputCount, x.PayloadBytes)).ToArray();
+            DescribeQuality(x.QualityFlags), x.RequiresRaw, x.ResultVersion == MetricRollupStorage.CompressedVersion && x.UncompressedPayloadBytes != null ? MetricRollupEncoding.Version : x.ResultVersion, x.InputCount, x.PayloadBytes)).ToArray();
         return new(MetricRollupReadStatus.Found, new(version, page, rows.Length > SeriesPageSize && page < MaximumSeriesPage,
             rows.Length > SeriesPageSize && page == MaximumSeriesPage, values));
     }
@@ -83,14 +83,17 @@ internal sealed class MetricRollupHistory(IDbContextFactory<ServiceObservability
         var query = db.MetricRollupSeries.AsNoTracking().Where(x => x.WindowRowId == state.RowId && x.ServiceId == serviceId);
         if (instanceId is { } instance) query = query.Where(x => x.InstanceId == instance);
         var item = await query.OrderBy(x => x.RowId).Skip((page - 1) * SeriesPageSize + position)
-            .Select(x => new { x.ResultVersion, ResultPayload = x.ResultVersion == MetricRollupEncoding.Version ? x.ResultPayload : null }).FirstOrDefaultAsync(token);
+            .Select(x => new { x.ResultVersion, x.UncompressedPayloadBytes,
+                ResultPayload = x.ResultVersion == MetricRollupEncoding.Version ||
+                    x.ResultVersion == MetricRollupStorage.CompressedVersion && x.UncompressedPayloadBytes != null ? x.ResultPayload : null }).FirstOrDefaultAsync(token);
         var current = await db.MetricRollupWindows.AsNoTracking().Where(x => x.ServiceId == serviceId && x.WindowStart == start)
             .Select(x => x.Version).SingleOrDefaultAsync(token);
         if (current is null || !current.AsSpan().SequenceEqual(versionBytes)) return new(MetricRollupReadStatus.Changed, null);
         if (item is null) return new(MetricRollupReadStatus.NotFound, null);
-        if (item.ResultVersion != MetricRollupEncoding.Version) return new(MetricRollupReadStatus.UnsupportedVersion, null);
+        if (item.ResultVersion is not (MetricRollupEncoding.Version or MetricRollupStorage.CompressedVersion)) return new(MetricRollupReadStatus.UnsupportedVersion, null);
+        if (item.ResultVersion == MetricRollupStorage.CompressedVersion && item.UncompressedPayloadBytes is null) return new(MetricRollupReadStatus.UnsupportedVersion, null);
         if (item.ResultPayload is null) return new(MetricRollupReadStatus.NotFound, null);
-        return new(MetricRollupReadStatus.Found, item.ResultPayload);
+        return new(MetricRollupReadStatus.Found, MetricRollupStorage.Decode(item.ResultVersion, item.ResultPayload, item.UncompressedPayloadBytes));
     }
 
     private static byte[] ValidateSeriesQuery(Guid serviceId, DateTimeOffset start, string version, int page, Guid? instanceId)

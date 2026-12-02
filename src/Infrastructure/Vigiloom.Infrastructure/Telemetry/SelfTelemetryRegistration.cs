@@ -41,6 +41,7 @@ public static class SelfTelemetryRegistration
         builder.Services.AddServiceDiscovery();
         builder.Services.AddHttpClient("Vigiloom.SelfHealth").AddServiceDiscovery();
         builder.Services.AddHostedService<SelfHealthReporter>();
+        var detailedMetrics = builder.Configuration.GetValue("Vigiloom:SelfTelemetry:DetailedMetrics", false);
         builder.Logging.AddFilter<OpenTelemetryLoggerProvider>("Microsoft", LogLevel.None);
         builder.Logging.AddFilter<OpenTelemetryLoggerProvider>("System", LogLevel.None);
         builder.Logging.AddFilter<OpenTelemetryLoggerProvider>("OpenTelemetry", LogLevel.None);
@@ -51,7 +52,13 @@ public static class SelfTelemetryRegistration
                     options.Filter = context => !context.Request.Path.StartsWithSegments("/internal/v1/self-otlp"))
                 .AddHttpClientInstrumentation(options => options.FilterHttpRequestMessage = request =>
                     request.RequestUri?.AbsolutePath.StartsWith("/internal/v1/self-otlp", StringComparison.OrdinalIgnoreCase) != true))
-            .WithMetrics(metrics => metrics.AddMeter(MeterName).AddAspNetCoreInstrumentation().AddHttpClientInstrumentation())
+            .WithMetrics(metrics =>
+            {
+                metrics.AddMeter(MeterName).AddAspNetCoreInstrumentation();
+                if (detailedMetrics) metrics.AddHttpClientInstrumentation();
+                else metrics.AddView(instrument => instrument.Name is "vigiloom.service.running" or "http.server.request.duration"
+                    ? null : MetricStreamConfiguration.Drop);
+            })
             .WithLogging(_ => { }, options => { options.IncludeFormattedMessage = true; options.IncludeScopes = true; })
             .UseOtlpExporter(OtlpExportProtocol.HttpProtobuf, endpoint);
     }

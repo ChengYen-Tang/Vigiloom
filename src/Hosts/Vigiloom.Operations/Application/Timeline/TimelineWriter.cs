@@ -33,7 +33,8 @@ public sealed class TimelineWriter
         var entry = delivery.Entry;
         if (delivery.MessageId.Version != 7 || entry is null || entry.ResourceId.Version != 7 || entry.Time == default ||
             !TimelineReader.ValidSourceKind(entry.Source, entry.ResourceKind) ||
-            entry.Summary is null || entry.Evidence is null || entry.Link is null)
+            entry.Summary is null || entry.Evidence is null || entry.Link is null ||
+            (delivery.TraceId is { } traceId && (entry.Source != "service-trace" || traceId.Length != 16 || traceId.AsSpan().IndexOfAnyExcept((byte)0) < 0)))
             throw new ArgumentException("Invalid timeline event.", nameof(delivery));
         await using var db = new OperationsDbContext(Options(connection));
         await db.Database.UseTransactionAsync(transaction, token);
@@ -43,13 +44,17 @@ public sealed class TimelineWriter
         {
             if (existing.Source != entry.Source || existing.Time != entry.Time || existing.ResourceId != entry.ResourceId ||
                 existing.ResourceKind != entry.ResourceKind || existing.Summary != entry.Summary || existing.Evidence != entry.Evidence ||
-                existing.Link != entry.Link || existing.RuleLink != entry.RuleLink)
+                existing.Link != entry.Link || existing.RuleLink != entry.RuleLink || !existing.TraceId.AsSpan().SequenceEqual(delivery.TraceId))
                 throw new InvalidOperationException("A different timeline event already uses this message ID.");
             return;
         }
+        if (delivery.TraceId is { } correlation && await db.Database.SqlQuery<int>($"""
+            SELECT 1 AS [Value] FROM [operations].[TimelineRecords] WITH (UPDLOCK, HOLDLOCK)
+            WHERE [ResourceId] = {entry.ResourceId} AND [TraceId] = {correlation} AND [TraceId] IS NOT NULL
+            """).AnyAsync(token)) return;
         db.TimelineRecords.Add(new TimelineRecord { MessageId = delivery.MessageId, Source = entry.Source, Time = entry.Time.ToUniversalTime(),
             ResourceId = entry.ResourceId, ResourceKind = entry.ResourceKind, Summary = entry.Summary, Evidence = entry.Evidence,
-            Link = entry.Link, RuleLink = entry.RuleLink });
+            Link = entry.Link, RuleLink = entry.RuleLink, TraceId = delivery.TraceId });
         await db.SaveChangesAsync(token);
     }
 

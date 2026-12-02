@@ -50,7 +50,43 @@ public sealed class MetricRollupSchemaTests(TestContext context)
             {
                 // Equal hashes may denote distinct series; the application compares the full identities.
                 valid.MetricRollupSeries.AddRange(Series(0), Series(1));
+                var metric = new MetricPoint
+                {
+                    ServiceId = service.Id, OccurredAt = now, ReceivedAt = now, Kind = 1, PointPayload = [4, 5],
+                    Context = new MetricContext { ServiceId = service.Id, ResourcePayload = [1], ScopePayload = [2],
+                        MetricPayload = [3], ResourceSchemaUrl = "r", ScopeSchemaUrl = "s" }
+                };
+                valid.MetricPoints.Add(metric);
                 await valid.SaveChangesAsync(token);
+                var metricContextId = metric.ContextId;
+                var beforeCompression = (await valid.Database.GetAppliedMigrationsAsync(token))
+                    .Single(x => x.EndsWith("_MetricContextReuse", StringComparison.Ordinal));
+                var migrator = valid.GetService<IMigrator>();
+                await migrator.MigrateAsync(beforeCompression, token);
+                Assert.AreEqual("NONE", await valid.Database.SqlQueryRaw<string>(
+                    "SELECT data_compression_desc AS [Value] FROM sys.partitions WHERE object_id = OBJECT_ID('service.MetricRollupSeries') AND index_id = 1").SingleAsync(token));
+                Assert.AreEqual(0, await valid.Database.SqlQueryRaw<int>(
+                    "SELECT COUNT(*) AS [Value] FROM sys.partitions WHERE object_id = OBJECT_ID('service.MetricPoints') AND index_id > 0 AND data_compression_desc <> 'NONE'").SingleAsync(token));
+                Assert.AreEqual(0, await valid.Database.SqlQueryRaw<int>(
+                    "SELECT COUNT(*) AS [Value] FROM sys.partitions WHERE object_id = OBJECT_ID('service.MetricContexts') AND index_id > 0 AND data_compression_desc <> 'NONE'").SingleAsync(token));
+                await migrator.MigrateAsync(null, token);
+                Assert.AreEqual("PAGE", await valid.Database.SqlQueryRaw<string>(
+                    "SELECT data_compression_desc AS [Value] FROM sys.partitions WHERE object_id = OBJECT_ID('service.MetricRollupSeries') AND index_id = 1").SingleAsync(token));
+                Assert.AreEqual(0, await valid.Database.SqlQueryRaw<int>(
+                    "SELECT COUNT(*) AS [Value] FROM sys.partitions WHERE object_id = OBJECT_ID('service.MetricPoints') AND index_id > 0 AND data_compression_desc <> 'PAGE'").SingleAsync(token));
+                Assert.AreEqual(0, await valid.Database.SqlQueryRaw<int>(
+                    "SELECT COUNT(*) AS [Value] FROM sys.partitions WHERE object_id = OBJECT_ID('service.MetricContexts') AND index_id > 0 AND data_compression_desc <> 'PAGE'").SingleAsync(token));
+                var savedMetric = await valid.MetricPoints.AsNoTracking().SingleAsync(token);
+                Assert.AreEqual(metricContextId, savedMetric.ContextId);
+                Assert.AreEqual(now, savedMetric.OccurredAt);
+                CollectionAssert.AreEqual(new byte[] { 4, 5 }, savedMetric.PointPayload);
+                var savedContext = await valid.MetricContexts.AsNoTracking().SingleAsync(token);
+                Assert.AreEqual(metricContextId, savedContext.RowId);
+                CollectionAssert.AreEqual(new byte[] { 1 }, savedContext.ResourcePayload);
+                var saved = await valid.MetricRollupSeries.AsNoTracking().OrderBy(x => x.CollisionOrdinal).ToArrayAsync(token);
+                Assert.HasCount(2, saved);
+                CollectionAssert.AreEqual(new byte[] { 1 }, saved[0].ResultPayload);
+                CollectionAssert.AreEqual(new byte[] { 2 }, saved[1].IdentityBytes);
             }
             await using (var duplicate = new ServiceObservabilityDbContext(options))
             {

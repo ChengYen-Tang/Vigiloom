@@ -1,4 +1,4 @@
 .speed-retention p {
-    color: #536987;
+    color: var(--vigiloom-muted);
     margin: 0 0 8px;
 }

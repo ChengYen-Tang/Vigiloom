@@ -9,7 +9,7 @@ internal sealed class HealthTransitionDispatcher(IServiceScopeFactory scopes) : 
     public async Task RecordAsync(HealthTransition transition, DbConnection connection, DbTransaction transaction, CancellationToken token)
     {
         await using var scope = scopes.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<TemporalHealthTransitionSink>()
+        await scope.ServiceProvider.GetRequiredService<EventHealthTransitionSink>()
             .RecordAsync(transition, connection, transaction, token);
     }
 }

@@ -45,6 +45,8 @@ builder.Services.Configure<CookieAuthenticationOptions>(IdentityConstants.Applic
 });
 builder.Services.AddAuthorization(options => options.AddVigiloomAccessPolicies());
 builder.Services.AddVigiloomApiRateLimiting(builder.Configuration);
+var eventTopology = Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.Create(builder.Configuration);
+Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEvents(builder.Services, eventTopology);
 builder.Services.AddVigiloomTemporalClient(builder.Configuration["Temporal:Address"] ?? "localhost:7233",
     builder.Configuration["Temporal:Namespace"] ?? "default");
 builder.Services.AddScoped(_ => new WorkHistoryRetention(builder.Configuration.GetConnectionString("Resources")

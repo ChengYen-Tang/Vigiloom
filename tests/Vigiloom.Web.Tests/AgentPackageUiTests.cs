@@ -32,16 +32,23 @@ public sealed class AgentPackageUiTests(TestContext context)
                 builder.ConfigureTestServices(services =>
                 {
                     services.AddHttpClient<RemoteAgentPackageQuery>().ConfigurePrimaryHttpMessageHandler(() => new Handler(request =>
-                        Json(request.Method == HttpMethod.Post ? (object)new[] { package } : new AgentPackagePage([package], 1, false))));
+                        Json(request.Method == HttpMethod.Post ? (object)new[] { package } : new AgentPackagePage([package], 1, true))));
                     services.AddHttpClient<RemoteAgentReleases>().ConfigurePrimaryHttpMessageHandler(() => new Handler(_ => Json(new AgentReleasePage(
-                        [new AgentRelease("1.0.0", true, null, [new("win-x64", 10, hash), new("linux-x64", 10, hash)])], 1, false))));
+                        [new AgentRelease("1.0.0", true, null, [new("win-x64", 10, hash), new("linux-x64", 10, hash)])], 1, true))));
                     services.AddHttpClient<RemoteAgentPackageLibrary>().ConfigurePrimaryHttpMessageHandler(() => new DownloadHandler());
                 });
             });
             using var client = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(client, "admin", token);
+            using var management = await client.GetAsync("/settings/agent-packages", token);
+            management.EnsureSuccessStatusCode();
+            var document = await new HtmlParser().ParseDocumentAsync(await management.Content.ReadAsStringAsync(token), token);
+            var sync = document.QuerySelector("section[aria-labelledby='release-title'] a")!;
+            var documentBase = new Uri(management.RequestMessage!.RequestUri!, document.QuerySelector("base")!.GetAttribute("href")!);
+            var destination = new Uri(documentBase, sync.GetAttribute("href")!);
+            Assert.AreEqual("/settings/agent-packages?releases=1", destination.PathAndQuery);
             client.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en");
-            using (var english = await client.GetAsync("/settings/agent-packages?releases=1", token))
+            using (var english = await client.GetAsync(destination, token))
             {
                 english.EnsureSuccessStatusCode();
                 var text = (await new HtmlParser().ParseDocumentAsync(await english.Content.ReadAsStringAsync(token), token)).Body!.TextContent;
@@ -61,6 +68,8 @@ public sealed class AgentPackageUiTests(TestContext context)
             response.EnsureSuccessStatusCode();
             var html = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
             Assert.Contains("Preview", html.Body!.TextContent);
+            Assert.AreEqual("/settings/agent-packages?releases=2", html.QuerySelectorAll("section[aria-labelledby='release-title'] a")[1].GetAttribute("href"));
+            Assert.AreEqual("/settings/agent-packages?page=2&releases=1", html.QuerySelector("section[aria-labelledby='cached-title'] nav a")!.GetAttribute("href"));
             var form = html.QuerySelector("form[action='/settings/agent-packages/download']");
             Assert.IsNotNull(form);
             Assert.AreEqual("linux-x64", form.QuerySelector("input[name='runtimeIdentifier']")!.GetAttribute("value"));

@@ -9,6 +9,8 @@ namespace Vigiloom.Resources.Application;
 /// <summary>Registers known platform services through the trusted internal endpoint.</summary>
 public sealed class SelfServiceRegistration(IDbContextFactory<ResourcesDbContext> contexts, IApplicationSourceVerifier sources, ResourceWork outbox)
 {
+    internal const string GroupName = "Self";
+
     private static readonly HashSet<string> KnownServices = new(StringComparer.Ordinal)
     {
         "Vigiloom.Web", "Vigiloom.Gateway", "Vigiloom.Identity", "Vigiloom.Resources",
@@ -36,10 +38,10 @@ public sealed class SelfServiceRegistration(IDbContextFactory<ResourcesDbContext
             service = new ApplicationService(proposed.SourceId, proposed.ServiceKey, proposed.Environment, proposed.DisplayName, proposed.ServiceNamespace, now);
             db.ApplicationServices.Add(service);
         }
-        var group = await db.Groups.SingleOrDefaultAsync(g => g.Name == "Self", token);
+        var group = await db.Groups.SingleOrDefaultAsync(g => g.Name == GroupName, token);
         if (group is null)
         {
-            group = new Group("Self", now);
+            group = new Group(GroupName, now);
             db.Groups.Add(group);
         }
         if (!await db.ServiceGroups.AnyAsync(m => m.GroupId == group.Id && m.ServiceId == service!.Id, token))

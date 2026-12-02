@@ -21,14 +21,14 @@ else if (service is null)
 }
 else
 {
-    <header class="service-heading"><h1>@service.Name</h1><p>@L["環境："]@service.Environment · @(service.CollectionStopped ? L["收集已停止"].Value : service.SourceRevoked ? L["來源已撤銷"].Value : L["已加入"].Value)</p><p><a href="@($"/services/connect?service={ServiceId:D}")">@L["查看接入導引"]</a></p></header>
+    <header class="service-heading"><h1>@service.Name</h1><p>@L["環境："]@service.Environment · @(service.CollectionStopped ? L["收集已停止"].Value : service.SourceRevoked ? L["來源已撤銷"].Value : L["已加入"].Value)</p><p><a href="@($"/services/connect?service={ServiceId:D}{GroupQuery}")">@L["查看接入導引"]</a></p></header>
     <section class="service-card" aria-labelledby="health-heading">
         <h2 id="health-heading">@L["服務健康"]</h2>
         <p>@L["健康歷史保存 {0} 天；超過期限的資料可能已清除。進行中的狀態區間仍會保留。", service.HealthRetentionDays]</p>
         <p class="service-state">@L["目前狀態："]<strong class="@HealthClass(health?.State)">@(healthError ? L["無法讀取"].Value : HealthName(health?.State))</strong></p>
         @if (health is { UnknownReasons: not ServiceHealthUnknownReason.None }) { <p>@HealthReasons(health.UnknownReasons)</p> }
         <p>@L["健康狀態依已設定的檢查判斷，不代表主機或網路狀態。"]@(health is { UnknownParticipants: > 0 } ? L["有 {0} 個檢查資料不足。", health.UnknownParticipants].Value : "")</p>
-        <AuthorizeView Roles="Administrator"><Authorized><p><a href="@($"/settings/service-health?service={ServiceId:D}&returnToService=true")">@L["管理健康檢查"]</a></p></Authorized></AuthorizeView>
+        <AuthorizeView Roles="Administrator"><Authorized><p><a href="@($"/settings/service-health?service={ServiceId:D}&returnToService=true{GroupQuery}")">@L["管理健康檢查"]</a></p></Authorized></AuthorizeView>
         <button type="button" class="health-evidence-button" disabled="@(!interactive || healthEvidenceLoading)" @onclick="() => LoadHealthEvidenceAsync(1)">@L["查看健康檢查依據"]</button>
         @if (healthEvidenceLoading) { <p role="status">@L["正在載入健康檢查依據…"]</p> }
         @if (healthEvidenceError) { <p role="alert">@L["無法讀取健康檢查依據，請稍後再試。"]</p> }
@@ -67,7 +67,7 @@ else
     <section class="service-card" aria-labelledby="deployments-heading">
         <h2 id="deployments-heading">@L["部署關聯"]</h2>
         <p>@L["關聯由管理員依據部署資料確認，僅供導覽；不代表目前服務健康，也不會公開主機資訊。"]</p>
-        <AuthorizeView Roles="Administrator"><Authorized><p><a href="@($"/settings/service-deployments?service={ServiceId:D}")">@L["管理部署關聯"]</a></p></Authorized></AuthorizeView>
+        <AuthorizeView Roles="Administrator"><Authorized><p><a href="@($"/settings/service-deployments?service={ServiceId:D}{GroupQuery}")">@L["管理部署關聯"]</a></p></Authorized></AuthorizeView>
         <button type="button" class="health-evidence-button" disabled="@(!interactive || deploymentsLoading)" @onclick="() => LoadDeploymentsAsync(1)">@L["查看關聯主機"]</button>
         @if (deploymentsLoading) { <p role="status">@L["正在載入部署關聯…"]</p> }
         @if (deploymentsError) { <p role="alert">@L["無法讀取部署關聯，請稍後再試。"]</p> }
@@ -97,6 +97,7 @@ else
         else
         {
             <p>@L["收到的觀測區間（UTC）：{0} 至 {1}", Format(httpMetrics.ObservedFrom!.Value), Format(httpMetrics.ObservedTo!.Value)]</p>
+            <p>@L["各執行個體的觀測起訖可能不同，數值為各自區間的合計。"]</p>
             <div class="metric-cards"><div><span>@L["請求數"]</span><strong>@httpMetrics.RequestCount</strong></div><div><span>@L["平均回應延遲"]</span><strong>@(httpMetrics.MeanDurationMilliseconds is { } duration ? $"{duration:F2} ms" : L["無有效請求"].Value)</strong></div><div><span>@L["錯誤率"]</span><strong>@(httpMetrics.ErrorRatio is { } ratio ? ratio.ToString("P2") : L["資料不足"].Value)</strong></div></div>
             <p>@L["依收到的 HTTP duration histogram 計算；錯誤包含 HTTP 5xx 或 error.type。資料缺漏或來源重送可能影響觀測，不能保證涵蓋所有請求。"]</p>
         }
@@ -145,3 +146,6 @@ else
     </section>
 }
 </div>
+
+@code { [Parameter] public Guid? OriginGroup { get; set; }
+    private string GroupQuery => OriginGroup is { } id ? $"&group={id:D}" : ""; }

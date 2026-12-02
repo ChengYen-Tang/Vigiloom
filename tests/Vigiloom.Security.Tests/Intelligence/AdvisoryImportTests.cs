@@ -3,6 +3,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Data.SqlClient;
+using Vigiloom.Contracts.Intelligence;
+using Vigiloom.Operations.Application;
+using Vigiloom.Security.Application.Intelligence;
 using Vigiloom.Security.Application.Intelligence.Advisories;
 using Vigiloom.Security.Domain.Intelligence;
 using Vigiloom.Security.Persistence;
@@ -281,6 +284,8 @@ public sealed class AdvisoryImportTests(TestContext context)
     [DataRow(0)]
     [DataRow(1)]
     [DataRow(2)]
+    [DataRow(3)]
+    [DataRow(4)]
     public Task Reconciliation_RequiresMatchingIndependentPass(int variant) =>
         ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
@@ -303,6 +308,8 @@ public sealed class AdvisoryImportTests(TestContext context)
             {
                 1 => Page("GHSA-abcd-1234-efgh", "2023-01-04T00:00:00Z", null, "changed", null),
                 2 => Page("GHSA-efgh-2345-ijkl", "2023-01-03T00:00:00Z", null, "original", null),
+                3 => Page("GHSA-abcd-1234-efgh", "2023-01-02T00:00:00Z", null, "changed", null),
+                4 => Page("GHSA-abcd-1234-efgh", "2023-01-03T00:00:00Z", null, "changed", null),
                 _ => original
             };
             Assert.AreEqual(AdvisoryStageResult.Stored, await store.StageAsync(source.Id, state.Id, state.Version, null, false, check, token));
@@ -312,8 +319,31 @@ public sealed class AdvisoryImportTests(TestContext context)
             state = await ReadAsync(contexts, token);
             Assert.AreEqual(variant == 0 ? 3 : 4, state.ReconciliationPhase);
             Assert.AreEqual(3, state.Phase);
+            if (variant != 0)
+            {
+                Assert.AreEqual(variant == 1, await store.AcceptNewerReconciliationAsync(source.Id, state.Id, state.Version, token));
+                state = await ReadAsync(contexts, token);
+                Assert.AreEqual(variant == 1 ? 3 : 4, state.ReconciliationPhase);
+            }
             await using var dbCheck = contexts.CreateDbContext();
             Assert.AreEqual(0, await dbCheck.IntelligenceActivations.CountAsync(token));
+            if (variant == 1)
+            {
+                var entries = await dbCheck.AdvisoryImportEntries.OrderBy(x => x.Reconciliation).ToArrayAsync(token);
+                Assert.AreEqual(entries[1].PageRowId, entries[0].PageRowId);
+                CollectionAssert.AreEqual(entries[1].Digest, entries[0].Digest);
+                Assert.AreEqual(entries[1].UpdatedAt, entries[0].UpdatedAt);
+                var result = await new AdvisoryRevisionBuilder(contexts, TimeProvider.System).StageAsync(source.Id, state.Id, state.Version, token);
+                Assert.IsNotNull(result.RevisionId);
+                var publication = new IntelligencePublication(contexts, new OperationAuditWriter(), TimeProvider.System);
+                Assert.AreEqual(IntelligencePublicationResult.Published, await publication.ActivateScheduledAsync(source.Id, result.RevisionId.Value, null, "", token));
+                var catalog = new AdvisoryCatalog(contexts, TimeProvider.System);
+                var snapshot = await catalog.GetActiveAsync(token);
+                var lookup = await catalog.FindCurrentAsync(source.Id, result.RevisionId.Value, snapshot.ActivationVersion!,
+                    ["GHSA-abcd-1234-efgh"], token);
+                Assert.AreEqual(AdvisoryAvailability.Ready, lookup.Availability);
+                Assert.AreEqual(DateTimeOffset.Parse("2023-01-04T00:00:00Z"), lookup.Entries.Single().UpdatedAt);
+            }
         }, context.CancellationToken);
 
     private static AdvisoryPage Page(string id, string updated, string? withdrawn, string summary, string? next,

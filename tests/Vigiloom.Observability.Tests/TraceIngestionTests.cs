@@ -147,10 +147,19 @@ public sealed class TraceIngestionTests(TestContext context)
             CollectionAssert.AreEqual(span.TraceId.ToByteArray(), saved.TraceId);
             Assert.AreEqual("operation", Span.Parser.ParseFrom(saved.SpanPayload).Name);
             Assert.AreEqual("scope-schema", saved.Context.ScopeSchemaUrl);
+            Assert.AreEqual(TraceIngestionStatus.Accepted, await ingestion.WriteAsync(source.Id, resource, scope, token));
+            Assert.AreEqual(2, await check.TraceSpans.CountAsync(token));
+            Assert.AreEqual(1, await check.TraceContexts.CountAsync(token));
+            var concurrent = await Task.WhenAll(
+                ingestion.WriteAsync(source.Id, resource, scope, token),
+                ingestion.WriteAsync(source.Id, resource, scope, token));
+            Assert.IsTrue(concurrent.All(result => result == TraceIngestionStatus.Accepted));
+            Assert.AreEqual(4, await check.TraceSpans.CountAsync(token));
+            Assert.AreEqual(1, await check.TraceContexts.CountAsync(token));
             await using var quota = new LogAdmissionDbContext(quotaOptions);
             Assert.AreEqual(2, await quota.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM [logquota].[TraceBuckets]").SingleAsync(token));
             await quota.Database.ExecuteSqlRawAsync("UPDATE [logquota].[TraceBuckets] SET [Microtokens] = 0, [LastRefill] = TODATETIMEOFFSET(DATEADD(hour, 1, SYSUTCDATETIME()), '+00:00')", token);
             Assert.AreEqual(TraceIngestionStatus.RateLimited, await ingestion.WriteAsync(source.Id, resource, scope, token));
-            Assert.AreEqual(1, await check.TraceSpans.CountAsync(token));
+            Assert.AreEqual(4, await check.TraceSpans.CountAsync(token));
         }, context.CancellationToken);
 }

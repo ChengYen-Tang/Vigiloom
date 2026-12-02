@@ -70,7 +70,7 @@ public sealed class DeviceChangeMessagingTests
                 });
                 builder.Services.AddScoped<IOutboxHandler, TestTemporalOutboxHandler>();
                 builder.Services.AddScoped<OutboxWriter>();
-                builder.Services.AddScoped<TemporalWorkWriter>();
+                builder.Services.AddScoped<Vigiloom.Infrastructure.Messaging.EventOutbox>();
                 builder.Services.AddScoped<ResourceWork>();
                 using var host = builder.Build();
                 await using (var db = await host.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
@@ -467,9 +467,19 @@ public sealed class DeviceChangeMessagingTests
             await using var connection = new SqlConnection(connectionString);
             await connection.OpenAsync(cancellationToken);
             await using var command = connection.CreateCommand();
-            command.CommandText = "SELECT TOP (1) RowId, Payload FROM scheduling.Outbox WHERE RowId > @offset AND JSON_VALUE(Payload, '$.TaskQueue') = @queue ORDER BY RowId";
+            command.CommandText = """
+                SELECT TOP (1) RowId, Payload FROM scheduling.Outbox
+                WHERE RowId > @offset AND MessageType = 'rabbitmq.service-event' AND
+                  ((@kind = 'network' AND JSON_VALUE(Payload, '$.Kind') = 'NetworkDeviceChanged') OR
+                   (@kind = 'agent' AND JSON_VALUE(Payload, '$.Kind') IN ('AgentDeviceChanged', 'AgentAssignmentChanged', 'AgentRegistrationChanged')) OR
+                   (@kind = 'observation' AND JSON_VALUE(Payload, '$.Kind') IN ('ApplicationApproved', 'ApplicationStateChanged', 'ApplicationPublicationChanged')) OR
+                   (@kind = 'audit' AND JSON_VALUE(Payload, '$.Kind') IN ('GroupAuditRecorded', 'AgentRegistrationAudit', 'AgentVersionAssignmentAudit', 'PublicTemplateAuditRecorded', 'PublicationSettingAudit', 'ApplicationApprovalAudit', 'ApplicationStateAudit')))
+                ORDER BY RowId
+                """;
             command.Parameters.AddWithValue("@offset", offsets.GetValueOrDefault(queue));
-            command.Parameters.AddWithValue("@queue", queue);
+            command.Parameters.AddWithValue("@kind", queue.Contains("-network-", StringComparison.Ordinal) ? "network" :
+                queue.Contains("-agent-", StringComparison.Ordinal) ? "agent" :
+                queue.Contains("-observation-", StringComparison.Ordinal) ? "observation" : "audit");
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
             if (!await reader.ReadAsync(cancellationToken)) return null;
             if (autoAck) offsets[queue] = reader.GetInt64(0);

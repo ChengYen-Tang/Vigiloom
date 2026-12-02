@@ -1,3 +1,4 @@
+@inherits GroupContextPage
 @page "/devices/{Id:guid}/log-sources/{SourceId:guid}"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.Administrator)]
 @attribute [ExcludeFromInteractiveRouting]
@@ -10,7 +11,7 @@
 
 <PageTitle>@L["編輯日誌來源"] - Vigiloom</PageTitle>
 <main class="device-page device-form-page">
-    <a href="@($"/devices/{Id:D}/log-sources")">← @L["返回日誌來源"]</a>
+    <a href="@InGroup($"/devices/{Id:D}/log-sources")">← @L["返回日誌來源"]</a>
     <header class="device-heading"><div><h1>@L["編輯日誌來源"]</h1><p>@L["來源位置與類型不能變更；如要改讀其他位置，請建立新來源。"]</p></div></header>
     <section class="device-panel">
         @if (source is null) { <p role="alert">@L["找不到來源或暫時無法讀取，請返回後重試。"]</p> }
@@ -26,7 +27,7 @@
                     <label for="source-edit-mode">@L["文字檔格式"]</label><InputSelect id="source-edit-mode" @bind-Value="Input.TextMode"><option value="SingleLine">@L["每行一筆"]</option><option value="IndentedContinuation">@L["縮排行接續前一筆"]</option></InputSelect>
                 }
                 <label class="device-checkbox"><InputCheckbox @bind-Value="Input.Enabled" /> @L["啟用來源"]</label>
-                <div class="device-actions"><button type="submit">@L["儲存設定"]</button><a href="@($"/devices/{Id:D}/log-sources")">@L["取消"]</a></div>
+                <div class="device-actions"><button type="submit">@L["儲存設定"]</button><a href="@InGroup($"/devices/{Id:D}/log-sources")">@L["取消"]</a></div>
             </EditForm>
             <hr />
             <h2>@L["移除來源"]</h2><p>@L["Agent 同步後會停止採集；移除不會立即刪除已接收的日誌。"]</p>
@@ -90,7 +91,7 @@
 
     private Task HandleResultAsync(HostLogConfigurationResult result)
     {
-        if (result.Status == HostLogConfigurationStatus.Success) Navigation.NavigateTo($"/devices/{Id:D}/log-sources", forceLoad: true);
+        if (result.Status == HostLogConfigurationStatus.Success) Navigation.NavigateTo(InGroup($"/devices/{Id:D}/log-sources"), forceLoad: true);
         else message = L["來源已變更或不存在，請重新整理後再試。"].Value;
         return Task.CompletedTask;
     }

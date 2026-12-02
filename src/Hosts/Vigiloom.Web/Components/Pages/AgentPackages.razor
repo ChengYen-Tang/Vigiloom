@@ -13,7 +13,7 @@
     <header class="device-heading"><div><h1>@L["Agent 套件管理"]</h1><p>@L["從 GitHub 下載需要的版本，供設備更新或回滾。"]</p></div></header>
     <section class="device-panel" aria-labelledby="release-title">
         <h2 id="release-title">@L["GitHub 發布版本"]</h2>
-        <a href="?releases=1">@L["同步 GitHub 發布版本"]</a>
+        <a href="@PackagePageUrl(PageNumber, 1)">@L["同步 GitHub 發布版本"]</a>
         @if (downloadMessage is not null) { <p class="package-status" role="status">@downloadMessage</p> }
         @if (releaseError) { <p role="alert">@L["無法取得 GitHub 發布版本，請稍後重試；已下載的套件仍可使用。"]</p> }
         else if (releases is not null)
@@ -49,8 +49,8 @@
                     }</tbody>
                 </table></div>
             }
-            @if (releases.Page > 1) { <a href="@($"?releases={releases.Page - 1}")">@L["上一頁"]</a> }
-            @if (releases.HasMore) { <a href="@($"?releases={releases.Page + 1}")">@L["下一頁"]</a> }
+            @if (releases.Page > 1) { <a href="@PackagePageUrl(PageNumber, releases.Page - 1)">@L["上一頁"]</a> }
+            @if (releases.HasMore) { <a href="@PackagePageUrl(PageNumber, releases.Page + 1)">@L["下一頁"]</a> }
         }
     </section>
     <section class="device-panel" aria-labelledby="cached-title">
@@ -68,7 +68,7 @@
                     </td></tr>
                 }</tbody>
             </table></div>
-            <nav class="device-pagination" aria-label="@L["套件清單分頁"]">@if (page.Page > 1) { <a href="@($"?page={page.Page - 1}")">@L["上一頁"]</a> }<span>@L["第 {0} 頁", page.Page]</span>@if (page.HasMore) { <a href="@($"?page={page.Page + 1}")">@L["下一頁"]</a> }</nav>
+            <nav class="device-pagination" aria-label="@L["套件清單分頁"]">@if (page.Page > 1) { <a href="@PackagePageUrl(page.Page - 1, ReleasePageNumber)">@L["上一頁"]</a> }<span>@L["第 {0} 頁", page.Page]</span>@if (page.HasMore) { <a href="@PackagePageUrl(page.Page + 1, ReleasePageNumber)">@L["下一頁"]</a> }</nav>
         }
         else { <p>@L["目前沒有已下載的版本。"]</p> }
     </section>
@@ -80,6 +80,13 @@
     [SupplyParameterFromQuery(Name = "releases")] private int? ReleasePageNumber { get; set; }
     [SupplyParameterFromQuery(Name = "download")] private string? DownloadResult { get; set; }
     [SupplyParameterFromQuery(Name = "remove")] private string? RemoveResult { get; set; }
+    private static string PackagePageUrl(int? page, int? releases) =>
+        Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString("/settings/agent-packages", new Dictionary<string, string?>
+        {
+            ["page"] = page?.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["releases"] = releases?.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        });
+
     private AgentPackagePage? page;
     private AgentReleasePage? releases;
     private IReadOnlyList<AgentPackageView> releasePackages = [];

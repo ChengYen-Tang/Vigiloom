@@ -1,17 +1,19 @@
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
+using Vigiloom.Contracts.Events;
 using Vigiloom.Contracts.Resources;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Operations.Domain;
 using Vigiloom.Operations.Persistence;
+using Vigiloom.Operations.Application.Timeline;
 
 namespace Vigiloom.Operations.Application;
 
 /// <summary>Applies service health transitions in source order.</summary>
-public sealed class HealthTransitionReceiver
+public sealed class HealthTransitionReceiver(TimelineWriter timeline)
 {
-    public async Task ApplyAsync(HealthTransitionDelivery delivery, DbConnection connection, DbTransaction transaction, CancellationToken token)
+    public async Task ApplyAsync(HealthTransitionDelivery delivery, Guid deliveryId, DbConnection connection, DbTransaction transaction, CancellationToken token)
     {
         var transition = delivery.Transition;
         if (transition is null || transition.TargetId.Version != 7 || transition.ServiceId.Version != 7 ||
@@ -34,6 +36,12 @@ public sealed class HealthTransitionReceiver
         cursor.Generation = transition.Generation;
         await db.SaveChangesAsync(token);
         await new ServiceHealthAlertSink().RecordAsync(transition, delivery.Groups, connection, transaction, token);
+        if (current != 0 || transition.State != ServiceHealthState.Healthy)
+        {
+            var entry = new EventTimelineEntry("service-health", transition.ObservedAt, transition.ServiceId, "service",
+                $"服務健康檢查：{transition.State}", $"檢查 {transition.TargetId:D}", $"/services/{transition.ServiceId:D}");
+            await timeline.AppendAsync(new(deliveryId, entry), connection, transaction, token);
+        }
     }
 
 }

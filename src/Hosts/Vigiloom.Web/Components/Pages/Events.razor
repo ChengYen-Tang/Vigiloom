@@ -1,6 +1,7 @@
 @page "/events"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.MonitoringRead)]
 @attribute [ExcludeFromInteractiveRouting]
+@inject Microsoft.Extensions.Localization.IStringLocalizer<MainLayout> ScopeText
 @using System.Globalization
 @using System.Security.Claims
 @using Vigiloom.Contracts.Events
@@ -14,6 +15,7 @@
 
 <PageTitle>@L["事件"] - Vigiloom</PageTitle>
 <main class="events-page">
+    @if (Guid.TryParse(Group, out var origin)) { <a class="scope-back" href="@($"/groups/{origin:D}/monitor")">@ScopeText["返回群組監控"]</a> }
     <header><h1>@L["事件與證據"]</h1><p>@L["查看主機、服務與安全監控的時間線。安全比對結果是待調查線索，目前不包含人工判定狀態。"]</p></header>
     <section class="panel" aria-label="@L["篩選事件"]">
         <form method="get" action="/events">
@@ -37,7 +39,7 @@
                     <table><thead><tr><th>@L["時間（UTC）"]</th><th>@L["來源"]</th><th>@L["事件"]</th><th>@L["證據"]</th><th>@L["相關對象"]</th></tr></thead><tbody>
                     @foreach (var item in result.Items)
                     {
-                        <tr><td>@item.Time.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)</td><td><span class="badge">@L[Label(item.Source)]</span></td><td>@EventSummary.Format(item, L)</td><td>@EventEvidence.Format(item, L)</td><td><a href="@item.Link">@(item.Source is "host-log" or "sigma" ? L["查看原始事件"].Value : item.Source == "yara" ? L["查看掃描"].Value : item.ResourceKind == "service" ? L["查看服務"].Value : L["查看設備"].Value)</a>@if (item.RuleLink is { } ruleLink) { <span> · </span><a href="@ruleLink">@L["查看規則依據"]</a> }</td></tr>
+                        <tr><td>@item.Time.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)</td><td><span class="badge">@L[Label(item.Source)]</span></td><td>@EventSummary.Format(item, L)</td><td>@EventEvidence.Format(item, L)</td><td><a href="@EvidenceUrl(item.Link)">@(item.Source is "host-log" or "sigma" ? L["查看原始事件"].Value : item.Source == "yara" ? L["查看掃描"].Value : item.ResourceKind == "service" ? L["查看服務"].Value : L["查看設備"].Value)</a>@if (item.RuleLink is { } ruleLink) { <span> · </span><a href="@ruleLink">@L["查看規則依據"]</a> }</td></tr>
                     }
                     </tbody></table>
                 </div>
@@ -94,6 +96,7 @@
         catch (ArgumentException) { error = L["請確認篩選條件與頁碼。"].Value; }
         catch (Exception ex) when (ex is not OperationCanceledException) { Logger.LogWarning("Event query failed: {ExceptionType}", ex.GetType().Name); error = L["無法載入事件，請稍後再試。"].Value; }
     }
+    private string EvidenceUrl(string path) => Guid.TryParse(Group, out var id) ? Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(path, "group", id.ToString("D")) : path;
     private static string Label(string value) => Sources.FirstOrDefault(x => x.Key == value).Value ?? value;
     private string PageUrl(int page) => Navigation.GetUriWithQueryParameters("/events", new Dictionary<string, object?> { ["from"] = fromText, ["to"] = toText, ["group"] = Group, ["source"] = Source, ["page"] = page });
     private string ExportUrl()

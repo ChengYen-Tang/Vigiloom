@@ -37,6 +37,7 @@
   <data name="主機日誌" xml:space="preserve"><value>Host logs</value></data>
   <data name="應用程式日誌" xml:space="preserve"><value>Application logs</value></data>
   <data name="應用程式追蹤" xml:space="preserve"><value>Application traces</value></data>
+  <data name="應用程式追蹤失敗" xml:space="preserve"><value>Application trace failed</value></data>
   <data name="服務健康" xml:space="preserve"><value>Service health</value></data>
   <data name="資產盤點" xml:space="preserve"><value>Asset inventory</value></data>
   <data name="完整性" xml:space="preserve"><value>Integrity</value></data>

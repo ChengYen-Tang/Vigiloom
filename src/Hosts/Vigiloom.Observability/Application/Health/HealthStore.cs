@@ -16,7 +16,7 @@ internal sealed record HealthNetworkSnapshot(Guid Id, long Generation, byte[] Ve
 
 /// <summary>Claims bounded work and fences result writes against current authorization and settings.</summary>
 internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContext> contexts,
-    IEnumerable<IHealthTransitionSink>? transitionSinks = null, IHealthObservationSink? observations = null)
+    IEnumerable<IHealthTransitionSink>? transitionSinks = null)
 {
     internal async Task<HealthNetworkSnapshot?> NetworkAsync(CancellationToken token)
     {
@@ -202,11 +202,14 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
                 await sink.RecordAsync(transition, db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
             schedule.LastTransitionGeneration = work.Lease.Generation;
         }
-        db.HealthObservations.Add(new HealthObservation(lease.TargetId, lease.Generation, network.Generation,
-            work.SourceVersion, work.ServiceVersion, work.InstanceVersion, work.TargetVersion, network.Version, kind, observedAt, receivedAt));
-        if (observations is not null)
-            await observations.RecordAsync(work.ServiceId, work.Lease.TargetId, kind, receivedAt,
-                db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
+        var latest = await db.HealthObservations.Where(x => x.TargetId == lease.TargetId && x.ReportId == null)
+            .OrderByDescending(x => x.ObservedAt).ThenByDescending(x => x.RowId).FirstOrDefaultAsync(token);
+        if (latest is null)
+            db.HealthObservations.Add(new HealthObservation(lease.TargetId, lease.Generation, network.Generation,
+                work.SourceVersion, work.ServiceVersion, work.InstanceVersion, work.TargetVersion, network.Version, kind, observedAt, receivedAt));
+        else
+            latest.Update(lease.Generation, network.Generation, work.SourceVersion, work.ServiceVersion, work.InstanceVersion,
+                work.TargetVersion, network.Version, kind, observedAt, receivedAt);
         await db.SaveChangesAsync(token);
         var completed = await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[HealthSchedules] SET [LeaseOwner] = NULL, [LeaseUntil] = NULL, [DueAt] = DATEADD(second, {work.IntervalSeconds}, TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')) WHERE [TargetId] = {lease.TargetId} AND [LeaseOwner] = {lease.Owner} AND [Generation] = {lease.Generation} AND [Enabled] = 1 AND [LeaseUntil] > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')", token);
         if (completed != 1) return false;
@@ -254,8 +257,6 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
         }
         db.HealthObservations.Add(new HealthObservation(targetId, schedule.Generation, null, source.Version,
             service.Version, instanceVersion, target.Version, null, kind, observedAt, now, reportId));
-        if (observations is not null)
-            await observations.RecordAsync(service.Id, targetId, kind, now, db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
         await db.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
         return true;

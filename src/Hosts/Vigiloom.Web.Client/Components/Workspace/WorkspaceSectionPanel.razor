@@ -11,7 +11,7 @@
         <ul class="overview-list">
         @foreach (var item in Section.Items)
         {
-            <li @key="item.Id"><div class="overview-name"><a href="@($"{ItemPath}/{item.Id:D}")">@item.Name</a><span>@item.Detail</span></div>
+            <li @key="item.Id"><div class="overview-name"><a href="@($"{ItemPath}/{item.Id:D}{GroupQuery}")">@item.Name</a><span>@item.Detail</span></div>
                 <div class="overview-status"><strong class="@(item.Priority == 0 ? "danger" : item.Priority == 1 ? "attention" : item.Priority == 2 ? "good" : "muted")">@L[item.State]</strong>
                 <span>@TimeLabel：@(item.ObservedAt?.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? L["尚無資料"].Value) @(item.ObservedAt is null ? "" : "UTC")</span>
                 @if (ItemPath == "/services") { <span>@L["最後接收遙測"]：@(item.TelemetryUnavailable ? L["無法讀取"].Value : item.LastTelemetryAt?.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? L["尚無資料或目前無法取得"].Value) @(item.LastTelemetryAt is null ? "" : "UTC")</span> }</div></li>
@@ -28,6 +28,8 @@
     [Parameter, EditorRequired] public string Description { get; set; } = "";
     [Parameter, EditorRequired] public string EmptyText { get; set; } = "";
     [Parameter, EditorRequired] public string TimeLabel { get; set; } = "";
+    [Parameter] public Guid? GroupId { get; set; }
+    private string GroupQuery => GroupId is { } id ? $"?group={id:D}" : "";
     [Parameter, EditorRequired] public string ItemPath { get; set; } = "";
     [Parameter, EditorRequired] public string AllHref { get; set; } = "";
     [Parameter, EditorRequired] public string AllLabel { get; set; } = "";

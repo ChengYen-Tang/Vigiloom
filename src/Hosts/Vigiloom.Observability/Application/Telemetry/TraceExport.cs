@@ -70,7 +70,7 @@ internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContex
             if (instance.Status is InstanceResolutionStatus.Busy or InstanceResolutionStatus.CapacityReached) return new(ExportStatus.Retry, 0);
             if (instance.Status is not (InstanceResolutionStatus.Resolved or InstanceResolutionStatus.Unidentified))
             { rejected += group.Scope.Spans.Count; continue; }
-            TraceIngestion.Stage(db, group.Resource, group.Scope, instance, received);
+            await TraceIngestion.StageAsync(db, group.Resource, group.Scope, instance, received, token);
             if (timeline is not null) accepted.Add((binding.ServiceId, group.Scope));
             quota.Add(new(authenticatedSourceId, binding.ServiceId, group.Scope.Spans.Count));
         }

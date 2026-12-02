@@ -1,24 +1,24 @@
 .templates { display: grid; gap: 20px; }
 .templates.editing { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); align-items: start; }
 .templates.editing > .notice { grid-column: 1 / -1; }
-.panel { background: white; border: 1px solid var(--vigiloom-border); border-radius: 8px; padding: 24px; min-width: 0; overflow-wrap: anywhere; }
+.panel { background: var(--vigiloom-surface); border: 1px solid var(--vigiloom-border); border-radius: 8px; padding: 24px; min-width: 0; overflow-wrap: anywhere; }
 .impact-list li { overflow-wrap: anywhere; }
 .panel-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 16px; }
-h2 { margin: 0 0 8px; font-size: 1.25rem; font-weight: 700; } p { color: #52657d; line-height: 1.5; }
-button { border: 1px solid #afbfda; border-radius: 6px; background: white; color: #17427c !important; min-height: 40px; padding: 8px 14px; font: inherit; cursor: pointer; }
+h2 { margin: 0 0 8px; font-size: 1.25rem; font-weight: 700; } p { color: var(--vigiloom-muted); line-height: 1.5; }
+button { border: 1px solid var(--vigiloom-border); border-radius: 6px; background: var(--vigiloom-surface); color: var(--vigiloom-primary) !important; min-height: 40px; padding: 8px 14px; font: inherit; cursor: pointer; }
 button:disabled { cursor: default; opacity: .55; }
-.panel-heading button, .actions button:first-child { background: var(--vigiloom-primary); color: white !important; border-color: var(--vigiloom-primary); }
+.panel-heading button, .actions button:first-child { background: var(--vigiloom-primary); color: var(--on-accent) !important; border-color: var(--vigiloom-primary); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-.table-scroll { overflow-x: auto; } table { width: 100%; border-collapse: collapse; } th, td { padding: 12px; text-align: left; border-bottom: 1px solid var(--vigiloom-border); } th { background: #eff5fc; } td:first-child { overflow-wrap: anywhere; }
-.scroll-hint { display: none; font-weight: 600; color: #17427c; }
-.badge { display: inline-block; background: #e8f1ff; color: #1453a4; border-radius: 4px; padding: 2px 6px; font-size: .85rem; }
-.selected-row { background: #edf5ff; outline: 1px solid #77aaff; outline-offset: -1px; }
-.selection-summary { background: #edf5ff; border-radius: 6px; padding: 12px; color: #173b70; font-weight: 600; }
-.guidance { margin: 0; color: #17427c; }
-label { display: block; font-weight: 600; margin: 12px 0 6px; } input:not([type=checkbox]), select { width: min(100%, 520px); min-height: 42px; padding: 8px; border: 1px solid #afbfda; border-radius: 6px; font: inherit; }
+.table-scroll { overflow-x: auto; } table { width: 100%; border-collapse: collapse; } th, td { padding: 12px; text-align: left; border-bottom: 1px solid var(--vigiloom-border); } th { background: var(--raised); } td:first-child { overflow-wrap: anywhere; }
+.scroll-hint { display: none; font-weight: 600; color: var(--vigiloom-primary); }
+.badge { display: inline-block; background: var(--raised); color: var(--vigiloom-primary); border-radius: 4px; padding: 2px 6px; font-size: .85rem; }
+.selected-row { background: var(--raised); outline: 1px solid var(--vigiloom-border); outline-offset: -1px; }
+.selection-summary { background: var(--raised); border-radius: 6px; padding: 12px; color: var(--vigiloom-muted); font-weight: 600; }
+.guidance { margin: 0; color: var(--vigiloom-primary); }
+label { display: block; font-weight: 600; margin: 12px 0 6px; } input:not([type=checkbox]), select { width: min(100%, 520px); min-height: 42px; padding: 8px; border: 1px solid var(--vigiloom-border); border-radius: 6px; font: inherit; }
 fieldset { border: 1px solid var(--vigiloom-border); border-radius: 6px; margin: 20px 0; } fieldset label { font-weight: 400; }
-.notice { border: 1px solid #b6d3fc; border-radius: 6px; background: #f1f7ff; padding: 12px; }
-.history-guidance { margin: 12px 0; padding: 12px; border: 1px solid #b6d3fc; border-radius: 6px; background: #f1f7ff; color: #17427c; }
+.notice { border: 1px solid var(--vigiloom-border); border-radius: 6px; background: var(--raised); padding: 12px; }
+.history-guidance { margin: 12px 0; padding: 12px; border: 1px solid var(--vigiloom-border); border-radius: 6px; background: var(--raised); color: var(--vigiloom-primary); }
 .history-guidance p { margin: 0 0 6px; color: inherit; }
 .history-guidance ul { margin: 0; padding-left: 1.4em; }
 .history-guidance li { line-height: 1.5; }

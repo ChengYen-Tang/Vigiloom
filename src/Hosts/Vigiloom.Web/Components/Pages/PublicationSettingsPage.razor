@@ -1,3 +1,4 @@
+@inherits GroupContextPage
 @page "/settings/publication/{Kind}/{Id:guid}"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.Administrator)]
 @attribute [ExcludeFromInteractiveRouting]
@@ -10,14 +11,14 @@
 
 <PageTitle>@L["公開設定 - Vigiloom"]</PageTitle>
 <main class="device-page">
-    <a href="@back">@L["← 返回"]</a>
+    <a href="@InGroup(back)">@L["← 返回"]</a>
     <header class="device-heading"><div><h1>@L["公開設定"]</h1><p>@L["設定此資源對外顯示的內容。"]</p></div></header>
     @if (unavailable) { <section class="device-panel" role="alert">@L["無法載入資源，請稍後再試。"]</section> }
     else if (name is null) { <section class="device-panel"><h2>@L["找不到資源"]</h2><p>@L["資源不存在或已無法管理。"]</p></section> }
     else
     {
         <section class="device-panel"><strong>@ResourceLabel</strong>：@name</section>
-        <Vigiloom.Web.Client.Components.Publishing.PublicationEditor Kind="@Kind" Id="Id" InitialName="@name" BackHref="@back" @rendermode="InteractiveAuto" />
+        <Vigiloom.Web.Client.Components.Publishing.PublicationEditor Kind="@Kind" Id="Id" InitialName="@name" BackHref="@InGroup(back)" @rendermode="InteractiveAuto" />
     }
 </main>
 

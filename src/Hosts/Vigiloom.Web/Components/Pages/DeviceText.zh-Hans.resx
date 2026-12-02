@@ -156,9 +156,6 @@
   <data xml:space="preserve" name="所屬群組">
     <value>所属群组</value>
   </data>
-  <data xml:space="preserve" name="加入或移出設備請到群組頁操作；離開前請先儲存設備的變更。">
-    <value>添加或移出设备请到群组页面操作；离开前请先保存设备的变更。</value>
-  </data>
   <data xml:space="preserve" name="無法載入所屬群組，請重新整理後再試。">
     <value>无法加载所属群组，请刷新后重试。</value>
   </data>
@@ -689,4 +686,5 @@
   <data name="待加入服務" xml:space="preserve"><value>待加入服务</value></data>
   <data name="設定設備的 Ping 目標；設備預設為私人。" xml:space="preserve"><value>设置设备的 Ping 目标；设备默认为私有。</value></data>
   <data name="新增應用服務" xml:space="preserve"><value>新增应用服务</value></data>
+  <data name="目前沒有群組。" xml:space="preserve"><value>目前没有群组。</value></data>
 </root>

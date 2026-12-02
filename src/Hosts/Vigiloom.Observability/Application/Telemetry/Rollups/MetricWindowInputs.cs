@@ -15,7 +15,7 @@ internal static class MetricWindowInputs
     /// The inclusive SQL upper bound deliberately includes boundary candidates. The caller must
     /// classify each original nanosecond endpoint using its metric type and temporality.</remarks>
     internal static async Task<Result> ReadAsync(ServiceObservabilityDbContext db, Guid serviceId, MetricWindow window,
-        CancellationToken token, int maxPoints = MaximumPoints, long maxBytes = MaximumBytes)
+        CancellationToken token, int maxPoints = MaximumPoints, long maxBytes = MaximumBytes, byte[]? metricName = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         if (serviceId.Version != 7 || window.Start % MetricWindow.WidthNanoseconds != 0 ||
@@ -26,9 +26,12 @@ internal static class MetricWindowInputs
         var through = DateTimeOffset.UnixEpoch.AddTicks(checked((long)(window.End / 100)));
         var points = new List<MetricPoint>(Math.Min(maxPoints, 256));
         long bytes = 0;
-        var query = db.MetricPoints.AsNoTrackingWithIdentityResolution().Include(point => point.Context)
-            .Where(point => point.ServiceId == serviceId && point.OccurredAt >= from && point.OccurredAt <= through)
-            .OrderBy(point => point.OccurredAt).ThenBy(point => point.RowId).Take(maxPoints + 1);
+        var candidates = db.MetricPoints.AsNoTrackingWithIdentityResolution().Include(point => point.Context)
+            .Where(point => point.ServiceId == serviceId && point.OccurredAt >= from && point.OccurredAt <= through);
+        // Old contexts may predate the name index and must still be inspected.
+        if (metricName is not null)
+            candidates = candidates.Where(point => point.Context.MetricNameBytes == metricName || point.Context.MetricNameBytes == null);
+        var query = candidates.OrderBy(point => point.OccurredAt).ThenBy(point => point.RowId).Take(maxPoints + 1);
         await foreach (var point in query.AsAsyncEnumerable().WithCancellation(token))
         {
             // Charge repeated context to each point; this is conservative when EF shares an instance.

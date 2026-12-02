@@ -13,30 +13,31 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
 {
     private const int DisplayLimit = 10;
 
-    public async Task<WorkspaceOverview> ReadAsync(CancellationToken token, bool administrator = false)
+    public async Task<WorkspaceOverview> ReadAsync(CancellationToken token, Guid? groupId = null)
     {
         var pingSection = Empty();
         var agentSection = Empty();
         var serviceSection = Empty();
         IReadOnlyList<WorkspaceGroup> groupItems = [];
         var groupError = false;
-        try { (pingSection, agentSection) = await ReadDevicesAsync(token); }
+        try { (pingSection, agentSection) = await ReadDevicesAsync(token, groupId); }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception ex) { logger.LogWarning(ex, "Unable to load device overview"); pingSection = Empty(true); agentSection = Empty(true); }
-        try { serviceSection = await ReadServicesAsync(token); }
+        try { serviceSection = await ReadServicesAsync(token, groupId); }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception ex) { logger.LogWarning(ex, "Unable to load service overview"); serviceSection = Empty(true); }
+        if (groupId.HasValue) return new(pingSection, agentSection, serviceSection, [], false, clock.GetUtcNow());
         try
         {
             var page = await groups.ListAsync(null, 1, token);
-            groupItems = page.Items.Take(DisplayLimit).Select(x => new WorkspaceGroup(x.Id, x.Name)).ToArray();
+            groupItems = page.Items.Take(DisplayLimit).Select(x => new WorkspaceGroup(x.Id, x.Name, x.DeviceCount, x.ServiceCount)).ToArray();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception ex) { logger.LogWarning(ex, "Unable to load workspace groups"); groupError = true; }
         return new(pingSection, agentSection, serviceSection, groupItems, groupError, clock.GetUtcNow());
     }
 
-    private async Task<(WorkspaceSection Ping, WorkspaceSection Agents)> ReadDevicesAsync(CancellationToken token)
+    private async Task<(WorkspaceSection Ping, WorkspaceSection Agents)> ReadDevicesAsync(CancellationToken token, Guid? groupId = null)
     {
         var pingItems = new List<WorkspaceItem>();
         var agentItems = new List<WorkspaceItem>();
@@ -44,7 +45,7 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
         var agentUnavailable = false;
         for (var page = 1; ; page++)
         {
-            var batch = await devices.ListForOverviewAsync(page, token);
+            var batch = await devices.ListForOverviewAsync(page, token, groupId);
             if (batch.Items.Count == 0) break;
             var snapshots = batch.Items.Where(x => x.Enabled).Select(x => new PingDeviceSnapshot(x.Id,
                 Convert.FromBase64String(x.Version), new[] { x.Address }.Concat(x.AdditionalTargets).ToArray())).ToArray();
@@ -63,11 +64,11 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
                 pingCount++;
                 WorkspaceItem item;
                 if (!device.Enabled) item = new(device.Id, device.Name, device.Address, "已停用", null, 3);
-                else
+                else if (pingStates.TryGetValue(device.Id, out var reading) && reading.Targets.OrderBy(PingPriority).FirstOrDefault() is { } status)
                 {
-                    var status = pingStates[device.Id].Targets.OrderBy(PingPriority).First();
                     item = new(device.Id, device.Name, status.Target, status.DisplayState, status.MeasuredAt, PingPriority(status));
                 }
+                else item = new(device.Id, device.Name, device.Address, "尚無量測資料", null, 1);
                 if (item.Priority < 2) pingAttention++;
                 Keep(pingItems, item);
                 if (!device.DeepMonitoring || !agentStates.TryGetValue(device.Id, out var agent)) continue;
@@ -81,13 +82,13 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
         return (new(pingCount, pingAttention, pingItems), agentUnavailable ? Empty(true) : new(agentCount, agentAttention, agentItems));
     }
 
-    private async Task<WorkspaceSection> ReadServicesAsync(CancellationToken token)
+    private async Task<WorkspaceSection> ReadServicesAsync(CancellationToken token, Guid? groupId = null)
     {
         var items = new List<WorkspaceItem>();
         var count = 0; var attention = 0;
         for (var page = 1; ; page++)
         {
-            var batch = await services.ListAsync(null, false, null, null, page, token);
+            var batch = await services.ListAsync(groupId, false, groupId.HasValue ? true : null, null, page, token);
             if (batch.Items.Count == 0) break;
             var ids = batch.Items.Select(x => x.Id).ToArray();
             var states = await observation.StatusesAsync(ids, token);

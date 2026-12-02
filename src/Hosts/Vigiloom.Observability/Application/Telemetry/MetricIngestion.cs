@@ -50,7 +50,7 @@ internal sealed class MetricIngestion(IDbContextFactory<ServiceObservabilityDbCo
         var revision = await MetricWindowRevisions.MarkAsync(db, changes, token);
         if (revision == WindowRevisionResult.RawPruned) return MetricIngestionStatus.WindowPruned;
         if (revision == WindowRevisionResult.CapacityExceeded) return MetricIngestionStatus.CapacityReached;
-        Stage(db, resource, scope, data, binding, received);
+        await StageAsync(db, resource, scope, data, binding, received, token);
         await db.SaveChangesAsync(token);
         await tx.CommitAsync(token);
         return MetricIngestionStatus.Accepted;
@@ -88,13 +88,26 @@ internal sealed class MetricIngestion(IDbContextFactory<ServiceObservabilityDbCo
         return MetricIngestionStatus.Accepted;
     }
 
-    internal static void Stage(ServiceObservabilityDbContext db, ResourceMetrics resource, ScopeMetrics scope,
-        MetricGroup data, InstanceResolution binding, DateTimeOffset received)
+    internal static async Task StageAsync(ServiceObservabilityDbContext db, ResourceMetrics resource, ScopeMetrics scope,
+        MetricGroup data, InstanceResolution binding, DateTimeOffset received, CancellationToken token)
     {
-        var shared = new MetricContext { ServiceId = binding.Service!.ServiceId, ResourcePayload = resource.Resource.ToByteArray(),
+        var proposed = new MetricContext { ServiceId = binding.Service!.ServiceId, ResourcePayload = resource.Resource.ToByteArray(),
             ScopePayload = scope.Scope?.ToByteArray() ?? [], MetricPayload = data.Metadata.ToByteArray(),
             MetricName = data.Metadata.Name.Length <= 256 ? data.Metadata.Name : null,
             ResourceSchemaUrl = resource.SchemaUrl, ScopeSchemaUrl = scope.SchemaUrl, WindowsTracked = true };
+        proposed.ContentHash = TelemetryContextHash.Compute(proposed.ResourcePayload, proposed.ScopePayload,
+            proposed.ResourceSchemaUrl, proposed.ScopeSchemaUrl, proposed.MetricPayload);
+        var shared = db.MetricContexts.Local.FirstOrDefault(item => Matches(item, proposed));
+        if (shared is null)
+        {
+            var candidates = await db.MetricContexts
+                .FromSqlInterpolated($"""
+                    SELECT * FROM [service].[MetricContexts] WITH (UPDLOCK, HOLDLOCK)
+                    WHERE [ServiceId] = {proposed.ServiceId} AND [ContentHash] = {proposed.ContentHash}
+                    """)
+                .ToListAsync(token);
+            shared = candidates.FirstOrDefault(item => Matches(item, proposed)) ?? proposed;
+        }
         foreach (var point in data.Points)
         {
             TryTime(point.Time, out var occurred);
@@ -102,6 +115,13 @@ internal sealed class MetricIngestion(IDbContextFactory<ServiceObservabilityDbCo
                 Context = shared, OccurredAt = occurred, ReceivedAt = received, Kind = data.Kind, PointPayload = point.Message.ToByteArray() });
         }
     }
+
+    private static bool Matches(MetricContext left, MetricContext right) =>
+        left.ServiceId == right.ServiceId && left.WindowsTracked &&
+        left.ResourcePayload.AsSpan().SequenceEqual(right.ResourcePayload) &&
+        left.ScopePayload.AsSpan().SequenceEqual(right.ScopePayload) &&
+        left.MetricPayload.AsSpan().SequenceEqual(right.MetricPayload) &&
+        left.ResourceSchemaUrl == right.ResourceSchemaUrl && left.ScopeSchemaUrl == right.ScopeSchemaUrl;
 
     private static MetricGroup? Extract(Metric metric)
     {

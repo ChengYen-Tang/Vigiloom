@@ -21,7 +21,7 @@ using Vigiloom.Contracts.Operations;
 namespace Vigiloom.Security;
 
 /// <summary>Consumes Host batches and commits security effects with the delivery receipt.</summary>
-public sealed class SecurityWorkHandler(IConfiguration configuration, IHttpClientFactory clients, IEnumerable<IOutboxHandler>? handlers = null, IYaraTimelineWriter? timeline = null, TemporalWorkWriter? workWriter = null, IDetectionTimelineWriter? detectionTimeline = null) : IServiceWorkHandler
+public sealed class SecurityWorkHandler(IConfiguration configuration, IHttpClientFactory clients, IEnumerable<IOutboxHandler>? handlers = null, IYaraTimelineWriter? timeline = null, Vigiloom.Infrastructure.Messaging.EventOutbox? workWriter = null, IDetectionTimelineWriter? detectionTimeline = null) : IServiceWorkHandler
 {
     public async Task<string?> ExecuteAsync(ServiceWork work, CancellationToken cancellationToken)
     {
@@ -122,7 +122,7 @@ public sealed class SecurityWorkHandler(IConfiguration configuration, IHttpClien
                         $"版本 {item.RevisionId:D}；結果 {item.Outcome}", $"/devices/{batch.DeviceId:D}"))).ToArray();
                 var work = new ServiceWork(EventTimelineWork.BatchKind, JsonSerializer.Serialize(new EventTimelineBatch(deliveries)));
                 await (workWriter ?? throw new InvalidOperationException("Timeline work writer is required."))
-                    .WriteAsync(db, configuration["Work:OperationsQueue"] ?? OperationsWork.Queue, work, token);
+                    .WriteAsync(new(Guid.CreateVersion7(), work.Kind, work.Payload), db, token);
             }
         }
         else if (batch.Kind == "yara" && YaraResultBatchCodec.TryRead(payload, out var yara) && yara!.BatchId == batch.BatchId)

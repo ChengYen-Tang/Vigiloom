@@ -165,7 +165,11 @@ builder.Services.AddHttpClient<IHostLogReader, OperationsHostLogs>((services, cl
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 if (builder.Configuration.GetValue("Temporal:Enabled", true))
 {
-    builder.Services.AddScoped<IOperationAuditWriter<OperationAudit>, TemporalAuditWriter>();
+    var eventTopology = Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.Create(builder.Configuration);
+    Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEvents(builder.Services, eventTopology);
+    Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEventWorkReceiver<SecurityWorkHandler>(builder.Services,
+        Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.For(eventTopology, builder.Configuration, "security"));
+    builder.Services.AddScoped<IOperationAuditWriter<OperationAudit>, EventAuditWriter>();
     builder.Services.AddScoped<IntelligencePublication>();
     builder.Services.AddScoped<IntelligenceRevocation>();
     builder.Services.AddScoped<IntelligencePolicy>();
@@ -176,12 +180,15 @@ if (builder.Configuration.GetValue("Temporal:Enabled", true))
     builder.Services.AddVigiloomTemporalClient(builder.Configuration["Temporal:Address"] ?? "localhost:7233",
         builder.Configuration["Temporal:Namespace"] ?? "default");
     builder.Services.AddScoped<TemporalOutboxHandler>();
-    builder.Services.AddScoped(provider => new OutboxWriter([provider.GetRequiredService<TemporalOutboxHandler>()]));
+    builder.Services.AddScoped(provider => new OutboxWriter([
+        provider.GetRequiredService<TemporalOutboxHandler>(),
+        new Vigiloom.Infrastructure.Messaging.EventOutboxHandler(provider.GetRequiredService<Vigiloom.Infrastructure.Messaging.RabbitEventPublisher>())]));
     builder.Services.AddScoped<ISigmaCatalog, SigmaCatalog>();
     builder.Services.AddHostDetection();
     builder.Services.AddScoped<INotificationWriter>(services =>
-        new TemporalNotificationWriter(new OutboxWriter([services.GetRequiredService<TemporalOutboxHandler>()], maxPayloadLength: null),
-            services.GetRequiredService<IConfiguration>()));
+        new EventNotificationWriter(new OutboxWriter([
+            services.GetRequiredService<TemporalOutboxHandler>(),
+            new Vigiloom.Infrastructure.Messaging.EventOutboxHandler(services.GetRequiredService<Vigiloom.Infrastructure.Messaging.RabbitEventPublisher>())], maxPayloadLength: null)));
     builder.Services.AddVigiloomTemporalWorker<SecurityWorkHandler>(builder.Configuration["Work:SecurityQueue"] ?? "vigiloom.security.agent");
     builder.Services.AddVigiloomTemporalWorker<SecurityWorkHandler>(builder.Configuration["Work:SecurityLogQueue"] ?? "vigiloom.security.logs");
     builder.Services.AddScoped<IYaraScanNotifier, YaraScanNotifier>();

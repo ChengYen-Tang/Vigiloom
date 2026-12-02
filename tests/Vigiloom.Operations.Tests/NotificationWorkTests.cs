@@ -186,7 +186,7 @@ public sealed class NotificationWorkTests(TestContext context)
 
             var audit = new OperationAudit(Guid.CreateVersion7(), Guid.CreateVersion7(), DateTimeOffset.UtcNow,
                 new GroupChanged(GroupAction.Created, 0, 0));
-            var writer = new TemporalAuditWriter(new OutboxWriter([new TemporalType()]), config);
+            var writer = new EventAuditWriter(new OutboxWriter([new TemporalType()]));
             await using (var source = await factory.CreateDbContextAsync(token))
             {
                 await using var transaction = await source.Database.BeginTransactionAsync(token);
@@ -209,10 +209,10 @@ public sealed class NotificationWorkTests(TestContext context)
             {
                 var id = await source.Database.SqlQuery<Guid>($"SELECT MessageId AS [Value] FROM scheduling.Outbox").SingleAsync(token);
                 var payload = await source.Database.SqlQuery<string>($"SELECT Payload AS [Value] FROM scheduling.Outbox").SingleAsync(token);
-                var outgoing = JsonSerializer.Deserialize<TemporalWorkRequest>(payload);
+                var outgoing = JsonSerializer.Deserialize<Vigiloom.Infrastructure.Messaging.ServiceEvent>(payload);
                 Assert.IsNotNull(outgoing);
-                Assert.AreEqual(OperationsWork.Queue, outgoing.TaskQueue);
-                var delivery = outgoing.Work with { DeliveryId = id.ToString("D") };
+                Assert.AreEqual(OperationAuditWork.Kind, outgoing.Kind);
+                var delivery = new ServiceWork(outgoing.Kind, outgoing.Payload, id.ToString("D"));
                 await handler.ExecuteAsync(delivery, token);
                 await handler.ExecuteAsync(delivery, token);
             }
@@ -223,7 +223,7 @@ public sealed class NotificationWorkTests(TestContext context)
 
     private sealed class TemporalType : IOutboxHandler
     {
-        public string MessageType => TemporalOutboxHandler.Type;
+        public string MessageType => Vigiloom.Infrastructure.Messaging.EventOutboxHandler.Type;
         public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
     }

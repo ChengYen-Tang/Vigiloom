@@ -200,4 +200,10 @@
   <data name="尚無資料或目前無法取得" xml:space="preserve"><value>暂无数据或目前无法获取</value></data>
   <data name="等待足夠的健康資料" xml:space="preserve"><value>等待足够的健康数据</value></data>
   <data name="新增應用服務" xml:space="preserve"><value>新增应用服务</value></data>
+  <data name="查看全平台監控" xml:space="preserve"><value>查看全平台监控</value></data>
+  <data name="{0} 台設備 · {1} 個服務" xml:space="preserve"><value>{0} 台设备 · {1} 个服务</value></data>
+  <data name="未分組設備" xml:space="preserve"><value>未分组设备</value></data>
+  <data name="未分組服務" xml:space="preserve"><value>未分组服务</value></data>
+  <data name="查看服務" xml:space="preserve"><value>查看服务</value></data>
+  <data name="需要留意 / 共 {0} 筆" xml:space="preserve"><value>需要留意 / 共 {0} 项</value></data>
 </root>

@@ -19,6 +19,9 @@ internal sealed class RemoteGroupManagement(HttpClient client) : IGroupManagemen
         return await ReadAsync<GroupDetails>(response, token);
     }
 
+    public Task<DeviceGroupOption[]> GetDeviceGroupOptionsAsync(Guid deviceId, CancellationToken token) =>
+        GetAsync<DeviceGroupOption[]>($"{Root}/device/{deviceId:D}/options", token);
+
     public Task<DeviceGroupPage> ListForDeviceAsync(Guid deviceId, int page, CancellationToken token) =>
         GetAsync<DeviceGroupPage>($"{Root}/device/{deviceId:D}?page={page}", token);
 

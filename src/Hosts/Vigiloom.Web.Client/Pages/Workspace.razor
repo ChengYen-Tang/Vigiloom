@@ -37,7 +37,7 @@
     else
     {
         <div class="workspace-identity"><span id="workspace-user">@identity.UserName</span><span>@L["角色："]@string.Join(", ", identity.Roles.Select(role => L[role].Value))</span><button type="button" @onclick="RefreshAsync">@L["重新確認登入狀態"]</button></div>
-        <p>@L["設備與應用服務分別監測；狀態依各自來源判斷。"]</p>
+
         <div class="workspace-actions"><button type="button" disabled="@overviewLoading" @onclick="LoadOverviewAsync">@L["重新整理總覽"]</button>
             @if (overview is not null) { <span>@L["總覽讀取時間："]@overview.GeneratedAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss") UTC</span> }</div>
         @if (overviewLoading && overview is null) { <p role="status">@L["正在載入監控總覽…"]</p> }
@@ -47,14 +47,14 @@
             <section class="workspace-card" aria-labelledby="overview-groups"><div class="workspace-section-heading"><h2 id="overview-groups">@L["依群組瀏覽"]</h2><a href="/groups">@L["查看所有群組"]</a></div>
                 @if (overview.GroupsUnavailable) { <p role="alert">@L["無法讀取群組。"]</p> }
                 else if (overview.Groups.Count == 0) { <p>@L["尚無群組。"]</p> }
-                else { <ul class="workspace-groups">@foreach (var group in overview.Groups) { <li @key="group.Id"><a href="@($"/groups/{group.Id:D}")">@group.Name</a></li> }</ul> }
+                else { <ul class="workspace-groups">@foreach (var group in overview.Groups) { <li @key="group.Id"><a href="@($"/groups/{group.Id:D}/monitor")"><strong>@group.Name</strong><span>@L["{0} 台設備 · {1} 個服務", group.DeviceCount, group.ServiceCount]</span></a></li> }</ul> }
+                <div class="ungrouped-links"><a href="/groups/ungrouped">@L["未分組設備"]</a><a href="/groups/ungrouped-services">@L["未分組服務"]</a></div>
             </section>
             <AuthorizeView Roles="Administrator"><Authorized><p><a href="/settings/service-discovery">@L["新增應用服務"]</a></p></Authorized></AuthorizeView>
-            <div class="workspace-overview">
-                <WorkspaceSectionPanel Section="overview.Ping" HeadingId="overview-ping" Title="@L["設備 Ping"]" Description="@L["每台設備顯示最需要留意的監測目標。"]" EmptyText="@L["尚無設備。"]" TimeLabel="@L["最後量測"]" ItemPath="/devices" AllHref="/devices" AllLabel="@L["查看設備"]" />
-                <WorkspaceSectionPanel Section="overview.Agents" HeadingId="overview-agents" Title="@L["主機 Agent"]" Description="@L["依各 Agent 的心跳與時限判斷連線。"]" EmptyText="@L["尚無深入監控設備。"]" TimeLabel="@L["最後心跳"]" ItemPath="/devices" AllHref="/devices" AllLabel="@L["查看設備"]" />
-                <WorkspaceSectionPanel Section="overview.Services" HeadingId="overview-services" Title="@L["應用服務健康"]" Description="@L["依服務的健康檢查判斷，與設備獨立。"]" EmptyText="@L["尚無已加入的服務。"]" TimeLabel="@L["最近檢查"]" ItemPath="/services" AllHref="/groups" AllLabel="@L["依群組查看服務"]" />
-            </div>
+            <details class="platform-overview">
+                <summary>@L["查看全平台監控"]</summary>
+                <MonitoringPanels Overview="overview" />
+            </details>
         }
     }
 </main>

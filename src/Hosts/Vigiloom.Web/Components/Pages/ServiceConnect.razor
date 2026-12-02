@@ -1,3 +1,4 @@
+@inherits GroupContextPage
 @page "/services/connect"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.MonitoringRead)]
 @attribute [ExcludeFromInteractiveRouting]
@@ -10,7 +11,7 @@
 
 <PageTitle>@L["應用服務接入導引"] - Vigiloom</PageTitle>
 <main class="device-page service-connect">
-    @if (ServiceId is { } id) { <a href="@($"/services/{id:D}")">@L["← 返回服務詳情"]</a> }
+    @if (ServiceId is { } id) { <a href="@InGroup($"/services/{id:D}")">@L["← 返回服務詳情"]</a> }
     <header class="device-heading"><h1>@L["應用服務接入導引"]</h1><p>@L["依序設定來源、應用程式與健康檢查，然後確認資料已開始接收。"]</p></header>
     @if (loadError) { <p class="device-alert" role="alert">@L["無法讀取服務資料，請重新整理後再試。"]</p> }
     else if (ServiceId is not null && service is null) { <p class="device-alert" role="alert">@L["找不到指定的服務；你仍可閱讀一般接入步驟。"]</p> }

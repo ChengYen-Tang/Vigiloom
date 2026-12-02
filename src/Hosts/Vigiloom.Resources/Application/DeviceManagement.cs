@@ -12,7 +12,7 @@ namespace Vigiloom.Resources.Application;
 
 /// <summary>Owns device state and SQL transactions. Callers must authorize the current principal.</summary>
 public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> contexts, TimeProvider clock, IOperationAuditWriter<OperationAudit>? audit = null,
-    ILogger<DeviceManagement>? logger = null, DeviceChangeOutbox? changes = null) : IDeviceManagement
+    ILogger<DeviceManagement>? logger = null, DeviceChangeOutbox? changes = null, GroupAuditOutbox? groupAudit = null) : IDeviceManagement
 {
     public const int PageSize = 50;
     public const int MaxAdditionalTargets = 16;
@@ -21,15 +21,16 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
         ListCoreAsync(search, sort, descending, archived, page, PageSize, token);
 
     /// <summary>Reads bounded batches for the authenticated monitoring overview.</summary>
-    public Task<DevicePage> ListForOverviewAsync(int page, CancellationToken token) =>
-        ListCoreAsync(null, "name", false, false, page, 250, token);
+    public Task<DevicePage> ListForOverviewAsync(int page, CancellationToken token, Guid? groupId = null) =>
+        ListCoreAsync(null, "name", false, false, page, 250, token, groupId);
 
-    private async Task<DevicePage> ListCoreAsync(string? search, string? sort, bool descending, bool archived, int page, int pageSize, CancellationToken token)
+    private async Task<DevicePage> ListCoreAsync(string? search, string? sort, bool descending, bool archived, int page, int pageSize, CancellationToken token, Guid? groupId = null)
     {
         page = Math.Clamp(page, 1, int.MaxValue / pageSize);
         search = search?.Trim();
         await using var db = await contexts.CreateDbContextAsync(token);
         var query = db.Devices.AsNoTracking().Where(x => x.IsArchived == archived);
+        if (groupId is { } id) query = query.Where(x => db.DeviceGroups.Any(m => m.GroupId == id && m.DeviceId == x.Id));
         if (!string.IsNullOrEmpty(search)) query = query.Where(x => x.Name.Contains(search) || x.Address.Contains(search) ||
             db.DeviceTargets.Any(t => t.DeviceId == x.Id && t.Address.Contains(search)));
         var total = await query.CountAsync(token);
@@ -76,6 +77,7 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
     public async Task<DeviceResult> CreateAsync(DeviceInput input, Guid actor, CancellationToken token)
     {
         var validation = Validate(input, allowPublic: true);
+        if (input.GroupEdits is not null) validation.Errors["groups"] = ["請先建立設備，再編輯所屬群組。"];
         if (input.Public && audit is null) validation.Errors["public"] = ["公開設定目前無法使用。"];
         if (actor == Guid.Empty) throw new ArgumentException("An authenticated actor is required.", nameof(actor));
         if (validation.Errors.Count != 0) return new(DeviceResultStatus.Invalid, Errors: validation.Errors);
@@ -105,6 +107,9 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
     public async Task<DeviceResult> UpdateAsync(Guid id, DeviceInput input, Guid actor, CancellationToken token)
     {
         var validation = Validate(input);
+        if (input.GroupEdits is { } edits && (edits.Add is null || edits.Remove is null ||
+            edits.Add.Contains(Guid.Empty) || edits.Remove.Contains(Guid.Empty) || edits.Add.Intersect(edits.Remove).Any()))
+            validation.Errors["groups"] = ["所選群組無效，請重新整理後再試。"];
         if (!TryVersion(input.Version, out var version)) validation.Errors["version"] = ["請重新整理後再試。"];
         if (actor == Guid.Empty) throw new ArgumentException("An authenticated actor is required.", nameof(actor));
         if (validation.Errors.Count != 0) return new(DeviceResultStatus.Invalid, Errors: validation.Errors);
@@ -125,12 +130,39 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
         db.DeviceAudits.Add(new DeviceAudit(id, actor, "updated", now));
         try
         {
+            if (input.GroupEdits is { } membership && !await ApplyGroupEditsAsync(db, id, membership, actor, now, token))
+                return new(DeviceResultStatus.Conflict);
             await db.SaveChangesAsync(token);
             if (changes is null) await transaction.CommitAsync(token);
             else await changes.CommitAsync(db, device, token);
         }
         catch (DbUpdateConcurrencyException) { return new(DeviceResultStatus.Conflict); }
         return new(DeviceResultStatus.Success, Map(device, validation.Targets));
+    }
+
+    private async Task<bool> ApplyGroupEditsAsync(ResourcesDbContext db, Guid deviceId, DeviceGroupEdits edits,
+        Guid actor, DateTimeOffset now, CancellationToken token)
+    {
+        var additions = edits.Add.ToHashSet();
+        var ids = additions.Union(edits.Remove).ToArray();
+        if (ids.Length == 0) return true;
+        var groups = await db.Groups.FromSqlRaw("SELECT * FROM [resources].[Groups] WITH (UPDLOCK, HOLDLOCK)")
+            .Where(group => ids.Contains(group.Id)).OrderBy(group => group.Id).ToArrayAsync(token);
+        if (groups.Length != ids.Length) return false;
+        var links = await db.DeviceGroups.Where(link => link.DeviceId == deviceId && ids.Contains(link.GroupId))
+            .ToDictionaryAsync(link => link.GroupId, token);
+        foreach (var group in groups)
+        {
+            bool adding = additions.Contains(group.Id);
+            if (links.TryGetValue(group.Id, out var link) == adding) continue;
+            if (adding) db.DeviceGroups.Add(new DeviceGroup(group.Id, deviceId));
+            else db.DeviceGroups.Remove(link!);
+            group.Touch(now);
+            db.Entry(group).Property(g => g.UpdatedAt).IsModified = true;
+            var entry = new OperationAudit(actor, group.Id, now, new GroupChanged(GroupAction.DevicesChanged, adding ? 1 : 0, adding ? 0 : 1));
+            await (groupAudit ?? throw new InvalidOperationException("A group audit writer is required.")).AppendAsync(db, entry, token);
+        }
+        return true;
     }
 
     public async Task<DeviceResult> SetArchivedAsync(Guid id, bool archive, string? expectedVersion, Guid actor, CancellationToken token)

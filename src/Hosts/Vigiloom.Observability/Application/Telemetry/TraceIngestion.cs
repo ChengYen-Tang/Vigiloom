@@ -49,7 +49,7 @@ internal sealed class TraceIngestion(IDbContextFactory<ServiceObservabilityDbCon
                 LogAdmissionStatus.BatchTooLarge => TraceIngestionStatus.BatchTooLarge,
                 _ => TraceIngestionStatus.Busy
             };
-        Stage(db, resource, scope, binding, received);
+        await StageAsync(db, resource, scope, binding, received, token);
         await db.SaveChangesAsync(token);
         await tx.CommitAsync(token);
         return TraceIngestionStatus.Accepted;
@@ -81,10 +81,22 @@ internal sealed class TraceIngestion(IDbContextFactory<ServiceObservabilityDbCon
         return TraceIngestionStatus.Accepted;
     }
 
-    internal static void Stage(ServiceObservabilityDbContext db, ResourceSpans resource, ScopeSpans scope, InstanceResolution binding, DateTimeOffset received)
+    internal static async Task StageAsync(ServiceObservabilityDbContext db, ResourceSpans resource, ScopeSpans scope,
+        InstanceResolution binding, DateTimeOffset received, CancellationToken token)
     {
-        var shared = new TraceContext { ServiceId = binding.Service!.ServiceId, ResourcePayload = resource.Resource.ToByteArray(),
+        var proposed = new TraceContext { ServiceId = binding.Service!.ServiceId, ResourcePayload = resource.Resource.ToByteArray(),
             ScopePayload = scope.Scope?.ToByteArray() ?? [], ResourceSchemaUrl = resource.SchemaUrl, ScopeSchemaUrl = scope.SchemaUrl };
+        proposed.ContentHash = TelemetryContextHash.Compute(proposed.ResourcePayload, proposed.ScopePayload,
+            proposed.ResourceSchemaUrl, proposed.ScopeSchemaUrl);
+        var shared = db.TraceContexts.Local.FirstOrDefault(item => Matches(item, proposed));
+        if (shared is null)
+        {
+            var candidates = await db.TraceContexts.FromSqlInterpolated($"""
+                SELECT * FROM [service].[TraceContexts] WITH (UPDLOCK, HOLDLOCK)
+                WHERE [ServiceId] = {proposed.ServiceId} AND [ContentHash] = {proposed.ContentHash}
+                """).ToListAsync(token);
+            shared = candidates.FirstOrDefault(item => Matches(item, proposed)) ?? proposed;
+        }
         foreach (var span in scope.Spans)
         {
             TryTime(span.StartTimeUnixNano, out var start);
@@ -95,6 +107,12 @@ internal sealed class TraceIngestion(IDbContextFactory<ServiceObservabilityDbCon
                 SpanPayload = span.ToByteArray() });
         }
     }
+
+    private static bool Matches(TraceContext left, TraceContext right) =>
+        left.ServiceId == right.ServiceId &&
+        left.ResourcePayload.AsSpan().SequenceEqual(right.ResourcePayload) &&
+        left.ScopePayload.AsSpan().SequenceEqual(right.ScopePayload) &&
+        left.ResourceSchemaUrl == right.ResourceSchemaUrl && left.ScopeSchemaUrl == right.ScopeSchemaUrl;
 
     private static bool ValidId(ByteString value, int length, bool optional) =>
         optional && value.Length == 0 || value.Length == length && value.Span.IndexOfAnyExcept((byte)0) >= 0;

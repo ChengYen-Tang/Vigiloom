@@ -14,7 +14,7 @@ namespace Vigiloom.Resources.DeploymentLinks;
 /// <summary>Manages resource-owned deployment links using instance information from observability.</summary>
 internal sealed class ResourceDeploymentLinks(IDbContextFactory<ResourceDeploymentLinksDbContext> links,
     IDbContextFactory<ResourcesDbContext> resources, HttpClient observability,
-    IApplicationSourceVerifier sources, TemporalAuditWriter audit)
+    IApplicationSourceVerifier sources, EventAuditWriter audit)
 {
     public async Task<DeploymentLinkPage?> ListAsync(Guid serviceId, int page, CancellationToken token)
     {

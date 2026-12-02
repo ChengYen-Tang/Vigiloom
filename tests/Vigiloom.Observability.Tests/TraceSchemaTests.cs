@@ -37,13 +37,26 @@ public sealed class TraceSchemaTests(TestContext context)
                     ReceivedAt = now, TraceId = traceId, SpanId = spanId, SpanPayload = [3] });
                 await db.SaveChangesAsync(token);
                 contextId = resource.RowId;
+                var prior = (await db.Database.GetAppliedMigrationsAsync(token))
+                    .Single(x => x.EndsWith("_CompressMetricPoints", StringComparison.Ordinal));
+                var migrator = db.GetService<IMigrator>();
+                await migrator.MigrateAsync(prior, token);
+                Assert.AreEqual(0, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM sys.partitions WHERE object_id = OBJECT_ID('service.TraceSpans') AND index_id > 0 AND data_compression_desc <> 'NONE'").SingleAsync(token));
+                Assert.AreEqual(0, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM sys.partitions WHERE object_id = OBJECT_ID('service.TraceContexts') AND index_id > 0 AND data_compression_desc <> 'NONE'").SingleAsync(token));
+                await migrator.MigrateAsync(null, token);
+                Assert.AreEqual(0, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM sys.partitions WHERE object_id = OBJECT_ID('service.TraceSpans') AND index_id > 0 AND data_compression_desc <> 'PAGE'").SingleAsync(token));
+                Assert.AreEqual(0, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM sys.partitions WHERE object_id = OBJECT_ID('service.TraceContexts') AND index_id > 0 AND data_compression_desc <> 'PAGE'").SingleAsync(token));
             }
             await using (var db = new ServiceObservabilityDbContext(options))
             {
                 var saved = await db.TraceSpans.AsNoTracking().Include(x => x.Context).SingleAsync(token);
                 CollectionAssert.AreEqual(traceId, saved.TraceId);
                 CollectionAssert.AreEqual(spanId, saved.SpanId);
+                CollectionAssert.AreEqual(new byte[] { 3 }, saved.SpanPayload);
+                Assert.AreEqual(now, saved.StartedAt);
+                Assert.AreEqual(contextId, saved.ContextId);
                 Assert.AreEqual("r", saved.Context.ResourceSchemaUrl);
+                CollectionAssert.AreEqual(new byte[] { 1 }, saved.Context.ResourcePayload);
                 db.TraceSpans.Add(new TraceSpan { ServiceId = second.Id, ContextId = contextId, StartedAt = now, EndedAt = now,
                     ReceivedAt = now, TraceId = traceId, SpanId = spanId, SpanPayload = [3] });
                 await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync(token));

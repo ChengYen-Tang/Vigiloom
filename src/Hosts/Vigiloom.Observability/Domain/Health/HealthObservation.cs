@@ -14,12 +14,20 @@ public sealed class HealthObservation
         byte[] sourceVersion, byte[] serviceVersion, byte[]? instanceVersion, byte[] targetVersion, byte[]? networkVersion,
         HealthObservationKind kind, DateTimeOffset observedAt, DateTimeOffset receivedAt, Guid? reportId = null)
     {
-        if (targetId.Version != 7 || leaseGeneration < 1 || networkGeneration is < 1 ||
+        if (targetId.Version != 7) throw new ArgumentException("Invalid health target.", nameof(targetId));
+        TargetId = targetId;
+        Update(leaseGeneration, networkGeneration, sourceVersion, serviceVersion, instanceVersion, targetVersion, networkVersion, kind, observedAt, receivedAt, reportId);
+    }
+
+    internal void Update(long leaseGeneration, long? networkGeneration,
+        byte[] sourceVersion, byte[] serviceVersion, byte[]? instanceVersion, byte[] targetVersion, byte[]? networkVersion,
+        HealthObservationKind kind, DateTimeOffset observedAt, DateTimeOffset receivedAt, Guid? reportId = null)
+    {
+        if (leaseGeneration < 1 || networkGeneration is < 1 ||
             kind is < HealthObservationKind.Healthy or > HealthObservationKind.NetworkDenied ||
             sourceVersion.Length != 8 || serviceVersion.Length != 8 || targetVersion.Length != 8 || (networkVersion is not null && networkVersion.Length != 8) ||
             (instanceVersion is not null && instanceVersion.Length != 8) || (reportId is { } id && id.Version != 7))
             throw new ArgumentException("Invalid health observation.");
-        TargetId = targetId;
         LeaseGeneration = leaseGeneration;
         NetworkGeneration = networkGeneration;
         SourceVersion = sourceVersion;

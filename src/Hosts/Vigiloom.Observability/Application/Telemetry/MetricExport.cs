@@ -80,7 +80,7 @@ internal sealed class MetricExport(IDbContextFactory<ServiceObservabilityDbConte
             if (instance.Status is not (InstanceResolutionStatus.Resolved or InstanceResolutionStatus.Unidentified))
             { rejected += group.Data.Points.Count; continue; }
             if (!MetricWindowRevisions.Add(changes, binding.ServiceId, group.Data)) return new(ExportStatus.Invalid, 0);
-            MetricIngestion.Stage(db, group.Resource, group.Scope, group.Data, instance, received);
+            await MetricIngestion.StageAsync(db, group.Resource, group.Scope, group.Data, instance, received, token);
             accepted += group.Data.Points.Count;
         }
         if (accepted > 0)

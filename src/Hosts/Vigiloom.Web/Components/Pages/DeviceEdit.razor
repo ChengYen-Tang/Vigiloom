@@ -1,3 +1,4 @@
+@inherits GroupContextPage
 @page "/devices/new"
 @page "/devices/{Id:guid}/edit"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.Administrator)]
@@ -12,7 +13,7 @@
 
 <PageTitle>@(isNew ? L["新增設備"].Value : L["編輯設備"].Value) - Vigiloom</PageTitle>
 <main class="device-page device-form-page">
-    <a href="@(isNew ? "/devices" : $"/devices/{Id:D}")">@L["← 返回"]</a>
+    <a href="@(isNew ? "/devices" : InGroup($"/devices/{Id:D}"))">@L["← 返回"]</a>
     <header class="device-heading"><div><h1>@(isNew ? L["新增設備"].Value : L["編輯設備"].Value)</h1><p>@L["設定設備的 Ping 目標；設備預設為私人。"]</p></div></header>
     @if (loadError) { <section class="device-panel"><p role="alert">@L["無法載入設備，請確認設備存在且未封存。"]</p></section> }
     else
@@ -37,46 +38,43 @@
                 {
                     <div class="device-alert"><p>@L["目標變更會用新目標進行未來量測；設備身分與歷史資料會保留。"]</p><label><InputCheckbox @bind-Value="Input.ConfirmAddress" /> @L["我了解目標變更的影響"]</label></div>
                 }
-                <div class="device-actions"><button type="submit">@L["儲存設備"]</button><a href="@(isNew ? "/devices" : $"/devices/{Id:D}")">@L["取消"]</a></div>
+                @if (!isNew)
+                {
+                    <fieldset class="device-groups">
+                        <legend>@L["所屬群組"]</legend>
+                        @if (groupsError) { <p role="alert">@L["無法載入所屬群組，請重新整理後再試。"]</p> }
+                        else if (groups.Length == 0) { <p>@L["目前沒有群組。"]</p> }
+                        else
+                        {
+                            @foreach (var original in Input.OriginalGroups)
+                            {
+                                <input type="hidden" name="Input.OriginalGroups" value="@original" />
+                            }
+                            @foreach (var group in groups)
+                            {
+                                <label @key="group.Id"><input type="checkbox" name="Input.SelectedGroups" value="@group.Id" checked="@selected.Contains(group.Id)" /> @group.Name</label>
+                            }
+                        }
+                        @if (errors.TryGetValue("groups", out var groupErrors)) { <p class="device-field-error">@string.Join(" ", groupErrors)</p> }
+                    </fieldset>
+                }
+                <div class="device-actions"><button type="submit" disabled="@groupsError">@L["儲存設備"]</button><a href="@(isNew ? "/devices" : InGroup($"/devices/{Id:D}"))">@L["取消"]</a></div>
             </EditForm>
         </section>
-        @if (!isNew)
-        {
-            <section class="device-panel" aria-labelledby="device-groups-heading">
-                <h2 id="device-groups-heading">@L["所屬群組"]</h2>
-                <p>@L["加入或移出設備請到群組頁操作；離開前請先儲存設備的變更。"]</p>
-                @if (groupsError) { <p class="device-alert" role="alert">@L["無法載入所屬群組，請重新整理後再試。"]</p> }
-                else if (groups is not null && groups.Total == 0) { <p class="device-empty">@L["此設備尚未加入群組。"]</p> }
-                else if (groups is not null)
-                {
-                    <p>@L["共 {0} 個群組。", groups.Total]</p>
-                    @if (groups.Items.Count == 0) { <p class="device-empty">@L["此頁沒有群組，請回到上一頁。"]</p> }
-                    else { <ul class="device-group-list">@foreach (var group in groups.Items) { <li @key="group.Id"><a href="@($"/groups/{group.Id:D}")">@group.Name</a></li> }</ul> }
-                    @if (groups.Total > groups.PageSize || groups.Page > 1)
-                    {
-                        <nav class="device-pagination" aria-label="@L["所屬群組分頁"]">
-                            @if (groups.Page > 1) { <a href="@GroupsPageUrl(groups.Page - 1)">@L["上一頁"]</a> }
-                            <span>@L["第 {0} 頁", groups.Page]</span>
-                            @if ((long)groups.Page * groups.PageSize < groups.Total) { <a href="@GroupsPageUrl(groups.Page + 1)">@L["下一頁"]</a> }
-                        </nav>
-                    }
-                }
-                <a href="/groups">@L["管理群組"]</a>
-            </section>
-        }
+
     }
 </main>
 
 @code {
     [Parameter] public Guid Id { get; set; }
-    [SupplyParameterFromQuery(Name = "groupsPage")] public int GroupsPage { get; set; } = 1;
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     [SupplyParameterFromForm(FormName = "device-edit")] private DeviceForm Input { get; set; } = default!;
     private bool isNew;
     private bool loadError;
     private bool confirmAddress;
     private bool groupsError;
-    private DeviceGroupPage? groups;
+    private DeviceGroupOption[] groups = [];
+    private HashSet<Guid> selected = [];
     private DeviceDto? current;
     private string? message;
     private Dictionary<string, string[]> errors = [];
@@ -85,6 +83,8 @@
     {
         isNew = Id == Guid.Empty;
         Input ??= new();
+        Input.OriginalGroups ??= [];
+        Input.SelectedGroups ??= [];
         if (isNew) return;
         try
         {
@@ -96,16 +96,27 @@
         catch (Exception exception) { Logger.LogWarning("Could not load a device for editing: {ExceptionType}", exception.GetType().Name); loadError = true; }
         if (!loadError)
         {
-            try { groups = await GroupsService.ListForDeviceAsync(Id, GroupsPage, HttpContext.RequestAborted); }
+            try
+            {
+                groups = await GroupsService.GetDeviceGroupOptionsAsync(Id, HttpContext.RequestAborted);
+                if (HttpMethods.IsGet(HttpContext.Request.Method))
+                {
+                    Input.OriginalGroups = groups.Where(group => group.IsMember).Select(group => group.Id).ToArray();
+                    Input.SelectedGroups = Input.OriginalGroups;
+                }
+                selected = Input.SelectedGroups.ToHashSet();
+            }
             catch (Exception exception) { Logger.LogWarning("Could not load device groups: {ExceptionType}", exception.GetType().Name); groupsError = true; }
         }
     }
-    private string GroupsPageUrl(int page) => Navigation.GetUriWithQueryParameters($"/devices/{Id:D}/edit", new Dictionary<string, object?> { ["groupsPage"] = page });
     private async Task SaveAsync()
     {
-        if (!Guid.TryParse(HttpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var actor) || actor == Guid.Empty) return;
+        if (groupsError || !Guid.TryParse(HttpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var actor) || actor == Guid.Empty) return;
         var targets = (Input.AdditionalTargets ?? "").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        var request = new DeviceInput(Input.Name, Input.Address, targets, current?.DeepMonitoring ?? false, Input.Enabled, Input.Version);
+        var add = selected.Except(Input.OriginalGroups).ToArray();
+        var remove = Input.OriginalGroups.Except(selected).ToArray();
+        var edits = add.Length == 0 && remove.Length == 0 ? null : new DeviceGroupEdits(add, remove);
+        var request = new DeviceInput(Input.Name, Input.Address, targets, current?.DeepMonitoring ?? false, Input.Enabled, Input.Version, GroupEdits: edits);
         Guid? savedId = null;
         try
         {
@@ -125,13 +136,15 @@
             else message = L["設備已變更或不存在，請重新整理後再試。"].Value;
         }
         catch (Exception exception) { Logger.LogWarning("Could not save a device: {ExceptionType}", exception.GetType().Name); message = L["無法確認儲存結果，請返回清單確認後再試。"].Value; }
-        if (savedId is { } id) Navigation.NavigateTo(isNew && Input.ConfigurePublication ? $"/settings/publication/devices/{id:D}" : $"/devices/{id:D}", forceLoad: true);
+        if (savedId is { } id) Navigation.NavigateTo(isNew && Input.ConfigurePublication ? $"/settings/publication/devices/{id:D}" : InGroup($"/devices/{id:D}"), forceLoad: true);
     }
     private sealed class DeviceForm
     {
         public string? Name { get; set; }
         public string? Address { get; set; }
         public string? AdditionalTargets { get; set; }
+        public Guid[] OriginalGroups { get; set; } = [];
+        public Guid[] SelectedGroups { get; set; } = [];
         public bool Enabled { get; set; } = true;
         public string? Version { get; set; }
         public bool ConfirmDuplicates { get; set; }

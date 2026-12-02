@@ -9,6 +9,7 @@ public partial class ServiceHealth
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     [SupplyParameterFromQuery(Name = "service")] public Guid? SelectedService { get; set; }
     [SupplyParameterFromQuery(Name = "returnToService")] public bool ReturnToService { get; set; }
+    [SupplyParameterFromQuery(Name = "group")] public Guid? OriginGroup { get; set; }
     [SupplyParameterFromQuery(Name = "target")] public Guid? SelectedTarget { get; set; }
     [SupplyParameterFromQuery(Name = "services")] public int? ServicePage { get; set; }
     [SupplyParameterFromQuery(Name = "page")] public int? TargetPage { get; set; }
@@ -110,7 +111,7 @@ public partial class ServiceHealth
                 message = L["健康檢查設定已儲存；結果會在下次檢查後顯示。"].Value;
                 if (ReturnToService)
                 {
-                    Navigation.NavigateTo($"/services/{selected:D}");
+                    Navigation.NavigateTo($"/services/{selected:D}" + (OriginGroup is { } group ? $"?group={group:D}" : ""));
                     return;
                 }
                 if (TargetForm.Id is null) TargetForm = new();
@@ -130,10 +131,11 @@ public partial class ServiceHealth
     }
 
     private Guid? Actor() => Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) ? actor : null;
+    private string GroupQuery => OriginGroup is { } group ? $"&group={group:D}" : "";
     private string ServiceUrl(Guid? service, int services, int page, int instances) =>
-        $"/settings/service-health?service={service:D}&services={services}&page={page}&instances={instances}&returnToService={ReturnToService.ToString().ToLowerInvariant()}";
+        $"/settings/service-health?service={service:D}&services={services}&page={page}&instances={instances}&returnToService={ReturnToService.ToString().ToLowerInvariant()}{GroupQuery}";
     private string TargetUrl(Guid service, Guid target, int services, int page, int instances) =>
-        $"/settings/service-health?service={service:D}&target={target:D}&services={services}&page={page}&instances={instances}&returnToService={ReturnToService.ToString().ToLowerInvariant()}";
+        $"/settings/service-health?service={service:D}&target={target:D}&services={services}&page={page}&instances={instances}&returnToService={ReturnToService.ToString().ToLowerInvariant()}{GroupQuery}";
     private string ObservationText(HealthCheckObservationKind kind) => kind switch
     {
         HealthCheckObservationKind.Healthy => L["回報正常"].Value, HealthCheckObservationKind.Degraded => L["回報降級"].Value,

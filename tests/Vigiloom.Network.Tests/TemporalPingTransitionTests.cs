@@ -23,7 +23,7 @@ public sealed class TemporalPingTransitionTests(TestContext context)
         var options = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(database.ConnectionString,
             sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
         await using (var db = new SchedulingDbContext(options)) await db.Database.MigrateAsync(token);
-        var sink = new TemporalPingTransitionSink(new OutboxWriter([new Handler()]), new ConfigurationBuilder().Build());
+        var sink = new EventPingTransitionSink(new OutboxWriter([new Handler()]));
         var transition = new PingTransition(Guid.CreateVersion7(), "example.org", 12, DateTimeOffset.UtcNow,
             Reachability.Reachable, Reachability.Unreachable, new DeviceMonitoringContext("Server", []), 7);
         await using var connection = new SqlConnection(database.ConnectionString);
@@ -42,9 +42,9 @@ public sealed class TemporalPingTransitionTests(TestContext context)
         command.CommandText = "SELECT Payload FROM scheduling.Outbox";
         var payload = (string?)await command.ExecuteScalarAsync(token);
         Assert.IsNotNull(payload);
-        var request = JsonSerializer.Deserialize<TemporalWorkRequest>(payload);
+        var request = JsonSerializer.Deserialize<Vigiloom.Infrastructure.Messaging.ServiceEvent>(payload);
         Assert.IsNotNull(request);
-        var delivery = JsonSerializer.Deserialize<PingTransitionDelivery>(request.Work.Payload);
+        var delivery = JsonSerializer.Deserialize<PingTransitionDelivery>(request.Payload);
         Assert.IsNotNull(delivery);
         Assert.AreEqual(7L, delivery.PreviousTransitionGeneration);
         Assert.AreEqual(transition.DeviceId, delivery.Transition.DeviceId);
@@ -54,7 +54,7 @@ public sealed class TemporalPingTransitionTests(TestContext context)
 
     private sealed class Handler : IOutboxHandler
     {
-        public string MessageType => TemporalOutboxHandler.Type;
+        public string MessageType => Vigiloom.Infrastructure.Messaging.EventOutboxHandler.Type;
         public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 }

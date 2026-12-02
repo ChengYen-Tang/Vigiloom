@@ -1,4 +1,5 @@
 using Google.Protobuf;
+using System.IO.Compression;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using OpenTelemetry.Proto.Common.V1;
@@ -193,6 +194,19 @@ public sealed class ServiceHttpMetricsTests(TestContext context)
                 }
                 Assert.AreEqual(MetricIngestionStatus.Accepted, await ingest.WriteAsync(source.Id, exportResource, scope, metric, token));
             }
+            if (scenario == 0)
+            {
+                var other = new Metric { Name = "unrelated.metric", Gauge = new Gauge() };
+                for (var i = 0; i < 1001; i++)
+                    other.Gauge.DataPoints.Add(new NumberDataPoint { TimeUnixNano = first, AsInt = i });
+                Assert.AreEqual(MetricIngestionStatus.Accepted, await ingest.WriteAsync(source.Id, resource, scope, other, token));
+            }
+            if (scenario == 2)
+            {
+                await using var legacy = new ServiceObservabilityDbContext(options);
+                await legacy.MetricContexts.Where(x => x.ServiceId == service.Id && x.MetricName == "http.server.request.duration")
+                    .ExecuteUpdateAsync(update => update.SetProperty(x => x.MetricName, (string?)null), token);
+            }
             var result = await new ServiceHttpMetricsReader(factory).ReadAsync(service.Id, token);
             if (result.State != "Available")
             {
@@ -266,10 +280,11 @@ public sealed class ServiceHttpMetricsTests(TestContext context)
         }, context.CancellationToken);
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(true, true)]
     [Timeout(120000, CooperativeCancellation = true)]
-    public Task SummarizesOnlyCompatibleReceivedHistograms(bool cumulative) =>
+    public Task SummarizesOnlyCompatibleReceivedHistograms(bool cumulative, bool staggered) =>
         Fixtures.ReusableServiceDatabase.ExecuteAsync(async (database, token) =>
         {
             var options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
@@ -279,6 +294,7 @@ public sealed class ServiceHttpMetricsTests(TestContext context)
             var source = new ServiceSource("http-source", new byte[32], now);
             var service = new MonitoredService(new ServiceCandidate(source.Id, "orders", "prod", "Orders", now), start.AddDays(-1));
             var instance = Guid.CreateVersion7();
+            var otherInstance = Guid.CreateVersion7();
             var window = new MetricRollupWindow { ServiceId = service.Id, WindowStart = start, InputRevision = 1,
                 ProjectedRevision = 1, ProjectionVersion = MetricRollupMaterializer.ProjectionVersion, ProjectedAt = now, IsComplete = true, RawPruned = true };
             await using (var db = new ServiceObservabilityDbContext(options))
@@ -286,10 +302,17 @@ public sealed class ServiceHttpMetricsTests(TestContext context)
                 db.Sources.Add(source); db.Services.Add(service); db.MetricRollupWindows.Add(window);
                 await db.SaveChangesAsync(token);
                 await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[SourceScopeId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({instance},{service.Id},{source.Id},{"node-a"},{now},{now})", token);
-                foreach (var (status, population, seconds) in new[] { (200, 8UL, 1.6), (500, 2UL, 0.8) })
+                if (staggered)
+                    await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[SourceScopeId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({otherInstance},{service.Id},{source.Id},{"node-b"},{now},{now})", token);
+                var inputs = new List<(int Status, ulong Population, double Seconds, Guid Instance, int Offset)>
                 {
-                    var from = (ulong)start.ToUnixTimeMilliseconds() * 1_000_000;
-                    var to = (ulong)start.AddMinutes(5).ToUnixTimeMilliseconds() * 1_000_000;
+                    (200, 8, 1.6, instance, 0), (500, 2, 0.8, instance, 0)
+                };
+                if (staggered) inputs.Add((200, 5, 1.5, otherInstance, 23));
+                foreach (var (status, population, seconds, currentInstance, offset) in inputs)
+                {
+                    var from = (ulong)start.AddSeconds(offset).ToUnixTimeMilliseconds() * 1_000_000;
+                    var to = (ulong)start.AddSeconds((staggered ? 270 : 300) + offset).ToUnixTimeMilliseconds() * 1_000_000;
                     var attributes = new KeyValue { Key = "http.response.status_code", Value = new AnyValue { IntValue = status } };
                     var histogram = new Histogram { AggregationTemporality = cumulative ? AggregationTemporality.Cumulative : AggregationTemporality.Delta };
                     if (cumulative) histogram.DataPoints.Add(new HistogramDataPoint { StartTimeUnixNano = from - 1, TimeUnixNano = from, Count = 3, Sum = 0.3, Attributes = { attributes } });
@@ -297,35 +320,85 @@ public sealed class ServiceHttpMetricsTests(TestContext context)
                         Count = population + (cumulative ? 3UL : 0UL), Sum = seconds + (cumulative ? 0.3 : 0), Attributes = { attributes } });
                     var payload = new ResourceMetrics { Resource = new Resource(), ScopeMetrics = { new ScopeMetrics { Scope = new InstrumentationScope { Name = "Microsoft.AspNetCore.Hosting", Version = "10" },
                         Metrics = { new Metric { Name = "http.server.request.duration", Unit = "s", Histogram = histogram } } } } }.ToByteArray();
-                    var hash = new byte[32]; BitConverter.GetBytes(status).CopyTo(hash, 0);
-                    db.MetricRollupSeries.Add(new MetricRollupSeries { WindowRowId = window.RowId, ServiceId = service.Id, InstanceId = instance,
+                    var originalLength = payload.Length;
+                    if (status == 500)
+                    {
+                        using var output = new MemoryStream();
+                        using (var gzip = new GZipStream(output, CompressionLevel.Fastest, leaveOpen: true)) gzip.Write(payload);
+                        payload = output.ToArray();
+                    }
+                    var hash = new byte[32]; BitConverter.GetBytes(status + offset).CopyTo(hash, 0);
+                    db.MetricRollupSeries.Add(new MetricRollupSeries { WindowRowId = window.RowId, ServiceId = service.Id, InstanceId = currentInstance,
                         IdentityHash = hash, IdentityBytes = [1], Mode = cumulative ? MetricRollupMode.CumulativeHistogramSnapshots : MetricRollupMode.DeltaHistogram,
-                        InputCount = cumulative ? 2 : 1, ResultVersion = 1, ResultPayload = payload });
+                        InputCount = cumulative ? 2 : 1, ResultVersion = status == 500 ? 2 : 1, ResultPayload = payload,
+                        UncompressedPayloadBytes = status == 500 ? originalLength : null });
+                }
+                if (staggered)
+                {
+                    for (var i = 0; i < 201; i++)
+                    {
+                        var payload = new ResourceMetrics { ScopeMetrics = { new ScopeMetrics
+                        {
+                            Metrics = { new Metric { Name = $"unrelated.metric.{i}", Gauge = new Gauge() } }
+                        } } }.ToByteArray();
+                        var hash = new byte[32];
+                        BitConverter.GetBytes(10_000 + i).CopyTo(hash, 0);
+                        db.MetricRollupSeries.Add(new MetricRollupSeries { WindowRowId = window.RowId, ServiceId = service.Id,
+                            IdentityHash = hash, IdentityBytes = [1], Mode = MetricRollupMode.GaugeSnapshot,
+                            InputCount = 1, ResultVersion = 1, ResultPayload = payload });
+                    }
                 }
                 await db.SaveChangesAsync(token);
             }
             var reader = new ServiceHttpMetricsReader(new PooledDbContextFactory<ServiceObservabilityDbContext>(options));
             var result = await reader.ReadAsync(service.Id, token);
             Assert.AreEqual("Available", result.State);
-            Assert.AreEqual(10L, result.RequestCount);
-            Assert.AreEqual(240d, result.MeanDurationMilliseconds!.Value, 0.001);
-            Assert.AreEqual(0.2d, result.ErrorRatio!.Value, 0.001);
+            Assert.AreEqual(staggered ? 15L : 10L, result.RequestCount);
+            Assert.AreEqual(staggered ? 260d : 240d, result.MeanDurationMilliseconds!.Value, 0.001);
+            Assert.AreEqual(staggered ? 2d / 15d : 0.2d, result.ErrorRatio!.Value, 0.001);
             Assert.AreEqual(start, result.ObservedFrom);
-            Assert.AreEqual(start.AddMinutes(5), result.ObservedTo);
-            var rangeReader = new HttpMetricRangeReader(new PooledDbContextFactory<ServiceObservabilityDbContext>(options));
-            var range = await rangeReader.ReadAsync(service.Id, start, start.AddMinutes(5), token);
-            Assert.AreEqual("Available", range.State);
-            Assert.AreEqual(10L, range.RequestCount);
-            Assert.AreEqual(240d, range.MeanDurationMilliseconds!.Value, 0.001);
-            if (!cumulative)
+            Assert.AreEqual(staggered ? start.AddSeconds(293) : start.AddMinutes(5), result.ObservedTo);
+
+            if (staggered)
             {
-                var partial = await rangeReader.ReadAsync(service.Id, start.AddMinutes(1), start.AddMinutes(2), token);
-                Assert.AreEqual("Incomplete", partial.State);
+                await using var mismatch = new ServiceObservabilityDbContext(options);
+                var row = await mismatch.MetricRollupSeries.SingleAsync(x => x.InstanceId == instance && x.ResultVersion == 1, token);
+                var original = row.ResultPayload!;
+                var changed = ResourceMetrics.Parser.ParseFrom(original);
+                changed.ScopeMetrics[0].Metrics[0].Histogram.DataPoints[0].TimeUnixNano += 1_000_000_000;
+                row.ResultPayload = changed.ToByteArray(); await mismatch.SaveChangesAsync(token);
+                Assert.AreEqual("Incomplete", (await reader.ReadAsync(service.Id, token)).State);
+                row.ResultPayload = original; await mismatch.SaveChangesAsync(token);
+            }
+
+            var rangeReader = new HttpMetricRangeReader(new PooledDbContextFactory<ServiceObservabilityDbContext>(options));
+            if (!staggered)
+            {
+                var range = await rangeReader.ReadAsync(service.Id, start, start.AddMinutes(5), token);
+                Assert.AreEqual("Available", range.State);
+                Assert.AreEqual(10L, range.RequestCount);
+                Assert.AreEqual(240d, range.MeanDurationMilliseconds!.Value, 0.001);
+                if (!cumulative)
+                {
+                    var partial = await rangeReader.ReadAsync(service.Id, start.AddMinutes(1), start.AddMinutes(2), token);
+                    Assert.AreEqual("Incomplete", partial.State);
+                }
             }
 
             await using (var db = new ServiceObservabilityDbContext(options))
             {
-                var series = await db.MetricRollupSeries.FirstAsync(token);
+                var compressed = await db.MetricRollupSeries.SingleAsync(x => x.ResultVersion == 2, token);
+                var actualLength = compressed.UncompressedPayloadBytes;
+                compressed.UncompressedPayloadBytes = 4 * 1024 * 1024 + 1;
+                await db.SaveChangesAsync(token);
+                Assert.AreEqual("Incomplete", (await reader.ReadAsync(service.Id, token)).State);
+                compressed.UncompressedPayloadBytes = actualLength;
+                await db.SaveChangesAsync(token);
+            }
+
+            await using (var db = new ServiceObservabilityDbContext(options))
+            {
+                var series = await db.MetricRollupSeries.SingleAsync(x => x.ResultVersion == 2, token);
                 series.QualityFlags = (long)MetricRollupQuality.Overlap;
                 await db.SaveChangesAsync(token);
             }

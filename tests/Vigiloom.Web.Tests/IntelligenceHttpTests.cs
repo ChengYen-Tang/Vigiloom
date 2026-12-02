@@ -587,9 +587,9 @@ public sealed class IntelligenceHttpTests(TestContext context)
         var contexts = security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>();
         await using var db = await contexts.CreateDbContextAsync(token);
         var payloads = await db.Database.SqlQueryRaw<string>("SELECT [Payload] AS [Value] FROM [scheduling].[Outbox]").ToArrayAsync(token);
-        return payloads.Select(payload => JsonSerializer.Deserialize<TemporalWorkRequest>(payload))
-            .Where(request => request?.Work.Kind == OperationAuditWork.Kind)
-            .Select(request => JsonSerializer.Deserialize<OperationAudit>(request!.Work.Payload)!).ToArray();
+        return payloads.Select(payload => JsonSerializer.Deserialize<Vigiloom.Infrastructure.Messaging.ServiceEvent>(payload))
+            .Where(request => request?.Kind == OperationAuditWork.Kind)
+            .Select(request => JsonSerializer.Deserialize<OperationAudit>(request!.Payload)!).ToArray();
     }
 
 }

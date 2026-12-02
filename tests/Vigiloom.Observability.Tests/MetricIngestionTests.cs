@@ -52,6 +52,11 @@ public sealed class MetricIngestionTests(TestContext context)
             await Write("collector", "node-a", "otelcol_process_uptime");
             // A delayed older sample must not replace the latest measurement merely because it arrived later.
             await Write("collector", "node-a", "otelcol_process_uptime", measuredAt: now.AddSeconds(-30));
+            await using (var verify = new ServiceObservabilityDbContext(options))
+            {
+                Assert.AreEqual(1, await verify.MetricContexts.CountAsync(token));
+                Assert.AreEqual(2, await verify.MetricPoints.CountAsync(token));
+            }
             await Write("collector", "node-b", "another_metric");
             await Write("collector", "node-b", "otelcol_process_uptime", gauge: true);
             await Write("collector", null, "otelcol_process_uptime");

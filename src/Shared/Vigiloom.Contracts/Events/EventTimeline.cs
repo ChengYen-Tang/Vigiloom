@@ -9,7 +9,11 @@ public sealed record EventTimelinePage(IReadOnlyList<EventTimelineEntry> Items, 
 public sealed record EventTimelineQuery(DateTimeOffset From, DateTimeOffset Until, Guid? GroupId = null, string? Source = null, int Page = 1);
 
 /// <summary>One stable event summary delivered to the Operations timeline.</summary>
-public sealed record EventTimelineDelivery(Guid MessageId, EventTimelineEntry Entry);
+public sealed record EventTimelineDelivery(Guid MessageId, EventTimelineEntry Entry)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public byte[]? TraceId { get; init; }
+}
 
 /// <summary>Temporal work type for a timeline summary.</summary>
 public static class EventTimelineWork

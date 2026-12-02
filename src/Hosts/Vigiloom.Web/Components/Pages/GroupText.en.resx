@@ -361,4 +361,15 @@
   <data name="請先建立應用服務並設定相同的服務識別、環境及來源，再開始回報遙測。" xml:space="preserve"><value>Create the application with matching service identity, environment and source before sending telemetry.</value></data>
   <data name="讓應用持續處理請求，再回服務詳情查看最後接收時間、日誌與追蹤。Trace 是否出現取決於應用的抽樣設定。" xml:space="preserve"><value>Let the application handle requests, then check the latest reception, logs and traces in service details. Traces depend on application sampling.</value></data>
   <data name="Health Checks 與 OTLP 是不同訊號：應用需提供可由中央平台到達的健康端點，管理員先允許必要的目的網段，再為服務設定端點與檢查頻率。如需確認資料庫等相依服務，應用端須另外註冊對應檢查。" xml:space="preserve"><value>Health checks and OTLP are separate signals. The application provides a health endpoint reachable from the platform; allow the destination network and configure the endpoint and interval. Register checks for dependencies such as databases in the application.</value></data>
+  <data name="群組事件" xml:space="preserve"><value>Group events</value></data>
+  <data name="監控總覽" xml:space="preserve"><value>Monitoring overview</value></data>
+  <data name="重新整理" xml:space="preserve"><value>Refresh</value></data>
+  <data name="查看全部事件" xml:space="preserve"><value>All events</value></data>
+  <data name="最近 24 小時沒有群組事件。" xml:space="preserve"><value>No group events in the past 24 hours.</value></data>
+  <data name="加入設備" xml:space="preserve"><value>Add devices</value></data>
+  <data name="將設備加入「{0}」" xml:space="preserve"><value>Add devices to {0}</value></data>
+  <data name="返回群組設備" xml:space="preserve"><value>Back to group devices</value></data>
+  <data name="勾選要加入的設備，再按「加入所選設備」。" xml:space="preserve"><value>Select the devices to add, then choose “Add selected devices”.</value></data>
+  <data name="目前沒有可加入此群組的設備。" xml:space="preserve"><value>There are no devices available to add to this group.</value></data>
+  <data name="Self 是系統保留的群組名稱。" xml:space="preserve"><value>Self is a reserved system group name.</value></data>
 </root>

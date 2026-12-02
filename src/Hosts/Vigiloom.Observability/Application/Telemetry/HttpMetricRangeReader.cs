@@ -47,8 +47,9 @@ internal sealed class HttpMetricRangeReader(IDbContextFactory<ServiceObservabili
         string? scopeIdentity = null;
         ServiceHttpMetrics? Accumulate(MetricPoint point)
         {
-            if (point.InstanceId is null) return Empty("AmbiguousSource");
             var metric = Metric.Parser.ParseFrom(point.Context.MetricPayload);
+            if (metric.Name != "http.server.request.duration") return null;
+            if (point.InstanceId is null) return Empty("AmbiguousSource");
             var histogram = HistogramDataPoint.Parser.ParseFrom(point.PointPayload);
             var fromNano = checked((ulong)(from - DateTimeOffset.UnixEpoch).Ticks * 100);
             var toNano = checked((ulong)(to - DateTimeOffset.UnixEpoch).Ticks * 100);
@@ -95,10 +96,10 @@ internal sealed class HttpMetricRangeReader(IDbContextFactory<ServiceObservabili
             return null;
         }
         var raw = db.MetricPoints.AsNoTracking().Include(x => x.Context)
-            .Where(x => x.ServiceId == serviceId && x.Kind == 3 && x.Context.MetricNameBytes == name && x.OccurredAt >= from && x.OccurredAt <= to)
+            .Where(x => x.ServiceId == serviceId && x.Kind == 3 && (x.Context.MetricNameBytes == name || x.Context.MetricNameBytes == null) && x.OccurredAt >= from && x.OccurredAt <= to)
             .OrderBy(x => x.OccurredAt);
         var right = db.MetricPoints.AsNoTracking()
-            .Where(x => x.ServiceId == serviceId && x.Kind == 3 && x.Context.MetricNameBytes == name && x.OccurredAt > to)
+            .Where(x => x.ServiceId == serviceId && x.Kind == 3 && (x.Context.MetricNameBytes == name || x.Context.MetricNameBytes == null) && x.OccurredAt > to)
             .Where(x => !db.MetricRollupWindows.Any(window => window.ServiceId == serviceId && window.WindowStart >= to && window.IsComplete &&
                 window.ProjectedRevision == window.InputRevision && window.ProjectionVersion == MetricRollupMaterializer.ProjectionVersion &&
                 x.OccurredAt > window.WindowStart && x.OccurredAt < window.WindowStart.AddMinutes(5)))
@@ -110,7 +111,7 @@ internal sealed class HttpMetricRangeReader(IDbContextFactory<ServiceObservabili
             await foreach (var candidate in right.AsAsyncEnumerable().WithCancellation(token))
             {
                 var metric = Metric.Parser.ParseFrom(candidate.MetricPayload);
-                if (metric.Histogram?.AggregationTemporality != AggregationTemporality.Delta) continue;
+                if (metric.Name != "http.server.request.duration" || metric.Histogram?.AggregationTemporality != AggregationTemporality.Delta) continue;
                 var point = HistogramDataPoint.Parser.ParseFrom(candidate.PointPayload);
                 if (point.StartTimeUnixNano < toNano && point.TimeUnixNano > toNano) return Empty("Incomplete");
             }
@@ -136,14 +137,15 @@ internal sealed class HttpMetricRangeReader(IDbContextFactory<ServiceObservabili
                 await foreach (var projection in projections.AsAsyncEnumerable().WithCancellation(token))
                 {
                     const long permitted = (long)(MetricRollupQuality.StatisticsUnverified | MetricRollupQuality.ExemplarsRequireRaw);
-                    if (projection.ResultVersion != 1 || projection.ResultPayload is null || (projection.QualityFlags & ~permitted) != 0)
-                        return Empty("Incomplete");
-                    var resource = ResourceMetrics.Parser.ParseFrom(projection.ResultPayload);
+                    if (projection.ResultPayload is null) return Empty("Incomplete");
+                    var resource = ResourceMetrics.Parser.ParseFrom(MetricRollupStorage.Decode(projection.ResultVersion,
+                        projection.ResultPayload, projection.UncompressedPayloadBytes));
                     foreach (var scope in resource.ScopeMetrics)
                     foreach (var metric in scope.Metrics)
                     {
                         if (metric.Name != "http.server.request.duration") continue;
-                        if (resource.Resource is null || metric.Histogram is null) return Empty("Incomplete");
+                        if (resource.Resource is null || metric.Histogram is null || (projection.QualityFlags & ~permitted) != 0)
+                            return Empty("Incomplete");
                         var metadata = metric.Clone();
                         metadata.Histogram.DataPoints.Clear();
                         var context = new MetricContext { ServiceId = serviceId, ResourcePayload = resource.Resource.ToByteArray(),
@@ -163,7 +165,7 @@ internal sealed class HttpMetricRangeReader(IDbContextFactory<ServiceObservabili
                     }
                 }
             }
-            catch (Exception ex) when (ex is InvalidProtocolBufferException or OverflowException or ArgumentOutOfRangeException)
+            catch (Exception ex) when (ex is InvalidProtocolBufferException or InvalidDataException or OverflowException or ArgumentOutOfRangeException)
             { return Empty("Incomplete"); }
         }
         var after = await WindowVersionsAsync(db, serviceId, from, fenceEnd, token);

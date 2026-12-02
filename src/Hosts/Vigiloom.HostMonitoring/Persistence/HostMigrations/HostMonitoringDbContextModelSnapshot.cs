@@ -1121,7 +1121,7 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
                     b.Property<byte[]>("DimensionBytes")
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("varbinary(512)")
-                        .HasComputedColumnSql("CONVERT(varbinary(512), [Dimension])", true);
+                        .HasComputedColumnSql("CONVERT(varbinary(512), [Dimension])", false);
 
                     b.Property<int>("Kind")
                         .HasColumnType("int");
@@ -1144,7 +1144,7 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
                         .IsRequired()
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("varbinary(256)")
-                        .HasComputedColumnSql("CONVERT(varbinary(256), [Source])", true);
+                        .HasComputedColumnSql("CONVERT(varbinary(256), [Source])", false);
 
                     b.Property<double>("Sum")
                         .HasColumnType("float");

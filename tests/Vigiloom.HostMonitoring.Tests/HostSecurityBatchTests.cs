@@ -43,6 +43,7 @@ public sealed class HostSecurityBatchTests(TestContext context)
             }
             await using (var scheduling = new SchedulingDbContext(schedulingOptions)) await scheduling.Database.MigrateAsync(token);
             var writer = new HostSecurityWorkWriter(new TemporalWorkWriter(new OutboxWriter([new TestOutboxHandler()])),
+                new Vigiloom.Infrastructure.Messaging.EventOutbox(new OutboxWriter([new EventHandler()])),
                 new ConfigurationBuilder().AddInMemoryCollection().Build());
             var receiver = new HostObservationReceiver(factory, TimeProvider.System, security: writer);
             var identity = new RegisteredAgentIdentity(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
@@ -96,6 +97,7 @@ public sealed class HostSecurityBatchTests(TestContext context)
             }
             await using (var scheduling = new SchedulingDbContext(schedulingOptions)) await scheduling.Database.MigrateAsync(token);
             var writer = new HostSecurityWorkWriter(new TemporalWorkWriter(new OutboxWriter([new TestOutboxHandler()])),
+                new Vigiloom.Infrastructure.Messaging.EventOutbox(new OutboxWriter([new EventHandler()])),
                 new ConfigurationBuilder().AddInMemoryCollection().Build());
             var receiver = new HostObservationReceiver(factory, TimeProvider.System, security: writer);
             var identity = new RegisteredAgentIdentity(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
@@ -108,9 +110,9 @@ public sealed class HostSecurityBatchTests(TestContext context)
                 Assert.AreEqual(1, await db.ReceivedBatches.CountAsync(token));
                 Assert.AreEqual(0, await db.HostSecurityBatches.CountAsync(token));
                 var work = await db.Database.SqlQueryRaw<string>("SELECT Payload AS [Value] FROM scheduling.Outbox").SingleAsync(token);
-                var request = JsonSerializer.Deserialize<TemporalWorkRequest>(work)!;
-                var delivered = JsonSerializer.Deserialize<YaraScanStarted>(request.Work.Payload)!;
-                Assert.AreEqual(nameof(YaraScanStarted), request.Work.Kind);
+                var request = JsonSerializer.Deserialize<Vigiloom.Infrastructure.Messaging.ServiceEvent>(work)!;
+                var delivered = JsonSerializer.Deserialize<YaraScanStarted>(request.Payload)!;
+                Assert.AreEqual(nameof(YaraScanStarted), request.Kind);
                 Assert.AreEqual(start.ScanId, delivered.ScanId);
                 Assert.AreEqual(identity.AgentId, delivered.AgentId);
                 Assert.AreEqual(identity.DeviceId, delivered.DeviceId);
@@ -138,6 +140,13 @@ public sealed class HostSecurityBatchTests(TestContext context)
     private sealed class TestOutboxHandler : IOutboxHandler
     {
         public string MessageType => TemporalOutboxHandler.Type;
+        public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class EventHandler : IOutboxHandler
+    {
+        public string MessageType => Vigiloom.Infrastructure.Messaging.EventOutboxHandler.Type;
         public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
     }

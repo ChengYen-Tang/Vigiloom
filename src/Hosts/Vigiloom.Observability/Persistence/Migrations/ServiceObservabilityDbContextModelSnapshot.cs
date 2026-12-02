@@ -975,6 +975,9 @@ namespace Vigiloom.Observability.Persistence.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("RowId"));
 
+                    b.Property<byte[]>("ContentHash")
+                        .HasColumnType("binary(32)");
+
                     b.Property<string>("MetricName")
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)")
@@ -1020,6 +1023,9 @@ namespace Vigiloom.Observability.Persistence.Migrations
                     b.HasIndex("RowId")
                         .HasDatabaseName("IX_MetricContexts_UntrackedWindows")
                         .HasFilter("[WindowsTracked] = 0");
+
+                    b.HasIndex("ServiceId", "ContentHash")
+                        .HasFilter("[ContentHash] IS NOT NULL");
 
                     b.HasIndex("ServiceId", "MetricNameBytes");
 
@@ -1128,6 +1134,9 @@ namespace Vigiloom.Observability.Persistence.Migrations
 
                     b.Property<Guid>("ServiceId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("UncompressedPayloadBytes")
+                        .HasColumnType("int");
 
                     b.Property<long>("WindowRowId")
                         .HasColumnType("bigint");
@@ -1281,6 +1290,9 @@ namespace Vigiloom.Observability.Persistence.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("RowId"));
 
+                    b.Property<byte[]>("ContentHash")
+                        .HasColumnType("binary(32)");
+
                     b.Property<byte[]>("ResourcePayload")
                         .IsRequired()
                         .HasColumnType("varbinary(max)");
@@ -1306,7 +1318,8 @@ namespace Vigiloom.Observability.Persistence.Migrations
 
                     SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("RowId"));
 
-                    b.HasIndex("ServiceId");
+                    b.HasIndex("ServiceId", "ContentHash")
+                        .HasFilter("[ContentHash] IS NOT NULL");
 
                     b.ToTable("TraceContexts", "service", t =>
                         {

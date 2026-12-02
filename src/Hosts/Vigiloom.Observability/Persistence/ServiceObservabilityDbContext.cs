@@ -267,6 +267,8 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
         traceContext.HasAlternateKey(x => new { x.RowId, x.ServiceId });
         traceContext.Property(x => x.ResourcePayload).HasColumnType("varbinary(max)").IsRequired();
         traceContext.Property(x => x.ScopePayload).HasColumnType("varbinary(max)").IsRequired();
+        traceContext.Property(x => x.ContentHash).HasColumnType("binary(32)");
+        traceContext.HasIndex(x => new { x.ServiceId, x.ContentHash }).HasFilter("[ContentHash] IS NOT NULL");
         traceContext.Property(x => x.ResourceSchemaUrl).HasMaxLength(2048).IsRequired();
         traceContext.Property(x => x.ScopeSchemaUrl).HasMaxLength(2048).IsRequired();
         traceContext.HasOne<MonitoredService>().WithMany().HasForeignKey(x => x.ServiceId).OnDelete(DeleteBehavior.Restrict);
@@ -323,6 +325,8 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
         metricContext.Property(x => x.MetricNameBytes).HasColumnType("varbinary(512)")
             .HasComputedColumnSql("CONVERT(varbinary(512), [MetricName])", stored: true);
         metricContext.HasIndex(x => new { x.ServiceId, x.MetricNameBytes });
+        metricContext.Property(x => x.ContentHash).HasColumnType("binary(32)");
+        metricContext.HasIndex(x => new { x.ServiceId, x.ContentHash }).HasFilter("[ContentHash] IS NOT NULL");
         metricContext.HasIndex(x => x.RowId).HasFilter("[WindowsTracked] = 0").HasDatabaseName("IX_MetricContexts_UntrackedWindows");
         metricContext.Property(x => x.ResourceSchemaUrl).HasMaxLength(2048).IsRequired();
         metricContext.Property(x => x.ScopeSchemaUrl).HasMaxLength(2048).IsRequired();

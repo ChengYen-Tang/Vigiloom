@@ -230,7 +230,7 @@ public sealed class PublicationTemplateTests(TestContext context)
             builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
             builder.Services.AddScoped<IOutboxHandler, TestTemporalOutboxHandler>();
             builder.Services.AddScoped<OutboxWriter>();
-            builder.Services.AddScoped<TemporalWorkWriter>();
+            builder.Services.AddScoped<Vigiloom.Infrastructure.Messaging.EventOutbox>();
             builder.Services.AddScoped<ResourceWork>();
             builder.Services.AddScoped<PublicTemplates>();
             builder.Services.AddScoped<TemplateChanges>();
