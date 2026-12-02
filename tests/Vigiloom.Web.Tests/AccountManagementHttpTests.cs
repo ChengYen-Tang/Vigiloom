@@ -78,11 +78,20 @@ public sealed class AccountManagementHttpTests
             Assert.IsFalse(string.IsNullOrWhiteSpace(code));
             Assert.IsTrue(created.Headers.CacheControl?.NoStore);
 
-            using (var reset = await Post(reader, "/account/reset-password", "reset-password", ("Input.UserName", "managed-reader"),
-                ("Input.Code", code!), ("Input.Password", "123"), ("Input.ConfirmPassword", "123")))
-                Assert.AreEqual(HttpStatusCode.Redirect, reset.StatusCode);
-            using (var login = await Post(reader, "/account/login", "login", ("Input.UserName", "managed-reader"), ("Input.Password", "123")))
-                Assert.AreEqual(HttpStatusCode.Redirect, login.StatusCode);
+            const string destination = "/devices?group=lab&page=2";
+            var returnQuery = "?ReturnUrl=" + Uri.EscapeDataString(destination);
+            var (loginPage, _) = await Form(reader, "/account/login" + returnQuery, "login");
+            var resetUrl = loginPage.QuerySelector("a[href^='/account/reset-password']")!.GetAttribute("href")!;
+            Assert.AreEqual("/account/reset-password" + returnQuery, resetUrl);
+            var (resetPage, _) = await Form(reader, resetUrl, "reset-password");
+            Assert.IsNotNull(resetPage.QuerySelector($"a[href='/account/login{returnQuery}']"));
+            using var reset = await Post(reader, resetUrl, "reset-password", ("Input.UserName", "managed-reader"),
+                ("Input.Code", code!), ("Input.Password", "123"), ("Input.ConfirmPassword", "123"));
+            Assert.AreEqual(HttpStatusCode.Redirect, reset.StatusCode);
+            var returnToLogin = reset.Headers.Location!.PathAndQuery;
+            Assert.AreEqual("/account/login?setup=complete&" + returnQuery[1..], returnToLogin);
+            using (var login = await Post(reader, returnToLogin, "login", ("Input.UserName", "managed-reader"), ("Input.Password", "123")))
+                Assert.AreEqual(destination, login.Headers.Location?.PathAndQuery);
             using (var anonymous = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") }))
             using (var denied = await anonymous.GetAsync("/api/v1/accounts/", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
             using (var denied = await reader.GetAsync("/api/v1/accounts/", token)) Assert.AreEqual(HttpStatusCode.Forbidden, denied.StatusCode);
@@ -118,7 +127,7 @@ public sealed class AccountManagementHttpTests
                 Assert.AreEqual("bad_request", json.RootElement.GetProperty("code").GetString());
             }
             using (var role = await admin.PutAsJsonAsync($"/api/v1/accounts/{apiId}/role", new { role = "Administrator" }, token)) Assert.AreEqual(HttpStatusCode.NoContent, role.StatusCode);
-            using (var reset = await admin.PostAsync($"/api/v1/accounts/{apiId}/password-reset", null, token)) Assert.AreEqual(HttpStatusCode.OK, reset.StatusCode);
+            using (var apiReset = await admin.PostAsync($"/api/v1/accounts/{apiId}/password-reset", null, token)) Assert.AreEqual(HttpStatusCode.OK, apiReset.StatusCode);
             using (var deleted = await admin.DeleteAsync($"/api/v1/accounts/{apiId}", token)) Assert.AreEqual(HttpStatusCode.NoContent, deleted.StatusCode);
             using (var denied = await reader.GetAsync("/account/manage", token))
             {

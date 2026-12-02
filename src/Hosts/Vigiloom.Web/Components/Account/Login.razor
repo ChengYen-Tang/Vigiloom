@@ -38,8 +38,8 @@
         <label class="account-checkbox"><InputCheckbox @bind-Value="Input.RememberMe" /> @L["RememberMe"]</label>
         <button class="account-primary" type="submit">@L["SignIn"]</button>
     </EditForm>
-    <p class="account-footer"><a href="/account/reset-password">@L["ResetPassword"]</a>
-        @if (setupRequired) { <span> · </span><a href="/account/setup">@L["FirstSetup"]</a> }
+    <p class="account-footer"><a href="@AccountNavigation.WithReturnUrl("/account/reset-password", ReturnUrl)">@L["ResetPassword"]</a>
+        @if (setupRequired) { <span> · </span><a href="@AccountNavigation.WithReturnUrl("/account/setup", ReturnUrl)">@L["FirstSetup"]</a> }
     </p>
 </section>
 

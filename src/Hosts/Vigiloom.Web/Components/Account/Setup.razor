@@ -41,11 +41,12 @@
             <ValidationMessage For="() => Input.ConfirmPassword" />
         </div>
         <button class="account-primary" type="submit">@L["Title"]</button>
-        <p class="account-footer"><a href="/account/login">@L["AlreadyHaveAccount"]</a></p>
+        <p class="account-footer"><a href="@AccountNavigation.WithReturnUrl("/account/login", ReturnUrl)">@L["AlreadyHaveAccount"]</a></p>
     </EditForm>
 </section>
 
 @code {
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
     private string? error;
     [SupplyParameterFromForm] private SetupInput Input { get; set; } = default!;
 
@@ -57,7 +58,7 @@
         if (HttpMethods.IsGet(HttpContext.Request.Method) &&
             await SetupAdministrator.GetSetupRequiredAsync(HttpContext.RequestAborted) == false)
         {
-            Navigation.NavigateTo("/account/login", forceLoad: true);
+            Navigation.NavigateTo(AccountNavigation.WithReturnUrl("/account/login", ReturnUrl), forceLoad: true);
         }
     }
 
@@ -67,7 +68,7 @@
         Input.SetupToken = Input.Password = Input.ConfirmPassword = string.Empty;
         if (result.Status == InitialAdministratorStatus.Created)
         {
-            Navigation.NavigateTo("/account/login?setup=complete", forceLoad: true);
+            Navigation.NavigateTo(AccountNavigation.WithReturnUrl("/account/login?setup=complete", ReturnUrl), forceLoad: true);
             return;
         }
         error = result.Status switch
