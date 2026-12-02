@@ -35,9 +35,16 @@ public sealed class CollectorReportsPageTests(TestContext context)
             });
             using var admin = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token);
-            using var response = await admin.GetAsync($"/settings/collectors/{collector:D}/instances/{instance:D}/counters?source={source:D}", token);
+            string report = $"/settings/collector-reports?service={Guid.CreateVersion7():D}&servicePage=3&instancePage=2&collectorPage=4#reports-heading";
+            string counterPath = $"/settings/collectors/{collector:D}/instances/{instance:D}/counters";
+            using HttpResponseMessage response = await admin.GetAsync($"{counterPath}?source={source:D}&report={Uri.EscapeDataString(report)}", token);
             response.EnsureSuccessStatusCode();
-            var body = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token));
+            string html = await response.Content.ReadAsStringAsync(token);
+            AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(html, token);
+            Assert.AreEqual(report, document.QuerySelector("main > p:last-child a")?.GetAttribute("href"));
+            Assert.AreEqual($"{counterPath}?source={other:D}&report={Uri.EscapeDataString(report)}",
+                document.QuerySelectorAll(".source-identities a")[1].GetAttribute("href"));
+            string body = WebUtility.HtmlDecode(html);
             Assert.Contains(source.ToString("D"), body);
             Assert.Contains(other.ToString("D"), body);
             Assert.Contains("otlp_http/source-a", body);

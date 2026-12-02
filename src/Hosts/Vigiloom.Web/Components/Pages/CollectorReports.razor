@@ -21,9 +21,9 @@
         else
         {
             <ul class="registered-list">
-                @foreach (var collector in collectors)
+                @foreach (CollectorSummary collector in collectors)
                 {
-                    <li @key="collector.Id"><strong>@collector.Name</strong> <a href="@(Url(servicePage, collector.MonitoringServiceId, 1, collectorPage))#reports-heading">@L["查看回報"]</a> · <a href="@($"/settings/collectors/{collector.Id:D}/sources")">@L["管理來源對應"]</a>
+                    <li @key="collector.Id"><strong>@collector.Name</strong> <a href="@(Url(servicePage, collector.MonitoringServiceId, 1, collectorPage))#reports-heading">@L["查看回報"]</a> · <a href="@CollectorNavigation.WithReport($"/settings/collectors/{collector.Id:D}/sources", ReportLocation + "#registered-heading")">@L["管理來源對應"]</a>
                         @if (collector.MonitoringSourceRevokedAt is not null) { <span>@L["來源憑證已撤銷"]</span> }
                         @if (collector.MonitoringServiceStoppedAt is not null) { <span>@L["監控服務已停收"]</span> }
                         <br /><small>@L["監控服務："]@collector.MonitoringServiceId</small></li>
@@ -89,8 +89,8 @@
                         @foreach (var instance in reports.Instances)
                         {
                             <tr @key="instance.InstanceId"><th scope="row">@instance.ExternalInstanceId
-                                @foreach (var collector in collectors.Where(x => x.MonitoringServiceId == reports.ServiceId))
-                                { <br /><a href="@($"/settings/collectors/{collector.Id:D}/instances/{instance.InstanceId:D}/counters")">@L["查看 {0} 的來源轉送", collector.Name]</a> }
+                                @foreach (CollectorSummary collector in collectors.Where(x => x.MonitoringServiceId == reports.ServiceId))
+                                { <br /><a href="@CollectorNavigation.WithReport($"/settings/collectors/{collector.Id:D}/instances/{instance.InstanceId:D}/counters", ReportLocation + "#reports-heading")">@L["查看 {0} 的來源轉送", collector.Name]</a> }
                                 </th><td>@(instance.RetiredAt is null ? L["未退役"].Value : L["已退役"].Value)</td><td>@Display(instance.LastReceivedAt)</td><td>@Display(instance.LastMeasuredAt)</td></tr>
                         }
                         </tbody></table>
@@ -173,6 +173,7 @@
     }
 
     private string Display(DateTimeOffset? value) => value is null ? L["尚無資料"].Value : value.Value.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss");
+    private string ReportLocation => Url(servicePage, SelectedService, instancePage, collectorPage);
     private static string Url(int services, Guid? selected, int instances, int collectors) => $"/settings/collector-reports?servicePage={services}&service={selected:D}&instancePage={instances}&collectorPage={collectors}";
     private sealed class RegistrationInput { public string Name { get; set; } = ""; public bool Confirm { get; set; } }
 }

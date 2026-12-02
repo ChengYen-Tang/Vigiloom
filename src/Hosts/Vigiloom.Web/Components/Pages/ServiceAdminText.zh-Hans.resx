@@ -374,6 +374,7 @@
   <data name="來源選擇分頁" xml:space="preserve"><value>来源选择分页</value></data>
   <data name="上一頁來源" xml:space="preserve"><value>上一页来源</value></data>
   <data name="下一頁來源" xml:space="preserve"><value>下一页来源</value></data>
+  <data name="返回執行個體計數" xml:space="preserve"><value>返回实例计数</value></data>
   <data name="返回 Collector 回報" xml:space="preserve"><value>返回 Collector 回报</value></data>
   <data name="請選擇來源並輸入轉送元件名稱。" xml:space="preserve"><value>请选择来源并输入转送组件名称。</value></data>
   <data name="請確認移除來源對應的影響。" xml:space="preserve"><value>请确认移除来源对应的影响。</value></data>

@@ -15,13 +15,13 @@
     {
         <section class="device-panel" aria-labelledby="source-heading">
             <h2 id="source-heading">@L["{0}：選擇來源", collector.Name]</h2>
-            @if (routes.Count == 0) { <p>@L["尚未設定來源對應。"]<a href="@($"/settings/collectors/{CollectorId:D}/sources")">@L["管理來源對應"]</a></p> }
+            @if (routes.Count == 0) { <p>@L["尚未設定來源對應。"]<a href="@CollectorNavigation.WithReport($"/settings/collectors/{CollectorId:D}/sources?instance={InstanceId:D}", ReportUrl)">@L["管理來源對應"]</a></p> }
             else
             {
                 <ul class="source-identities">
                     @foreach (var route in routes)
                     {
-                        <li><a href="@($"/settings/collectors/{CollectorId:D}/instances/{InstanceId:D}/counters?source={route.SourceId:D}")">@route.SourceName</a>
+                        <li><a href="@CollectorNavigation.WithReport($"/settings/collectors/{CollectorId:D}/instances/{InstanceId:D}/counters?source={route.SourceId:D}", ReportUrl)">@route.SourceName</a>
                             @if (route.SourceRevokedAt is not null) { <span>@L["（來源已撤銷）"]</span> }
                             <br /><small>@L["來源："]@route.SourceId · @L["轉送元件："]@route.Exporter</small></li>
                     }
@@ -67,13 +67,15 @@
             </section>
         }
     }
-    <p><a href="/settings/collector-reports">@L["返回 Collector 回報"]</a></p>
+    <p><a href="@ReportUrl">@L["返回 Collector 回報"]</a></p>
 </main>
 
 @code {
     [Parameter] public Guid CollectorId { get; set; }
     [Parameter] public Guid InstanceId { get; set; }
     [SupplyParameterFromQuery(Name = "source")] public Guid? SourceId { get; set; }
+    [SupplyParameterFromQuery(Name = "report")] public string? ReturnReport { get; set; }
+    private string ReportUrl => CollectorNavigation.Report(ReturnReport, collector?.MonitoringServiceId);
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private CollectorSummary? collector;
     private IReadOnlyList<CollectorRouteSummary> routes = [];

@@ -374,6 +374,7 @@
   <data name="來源選擇分頁" xml:space="preserve"><value>Source selection pagination</value></data>
   <data name="上一頁來源" xml:space="preserve"><value>Previous sources</value></data>
   <data name="下一頁來源" xml:space="preserve"><value>Next sources</value></data>
+  <data name="返回執行個體計數" xml:space="preserve"><value>Back to instance counters</value></data>
   <data name="返回 Collector 回報" xml:space="preserve"><value>Back to Collector reports</value></data>
   <data name="請選擇來源並輸入轉送元件名稱。" xml:space="preserve"><value>Select a source and enter an exporter name.</value></data>
   <data name="請確認移除來源對應的影響。" xml:space="preserve"><value>Confirm the effects of removing this source mapping.</value></data>

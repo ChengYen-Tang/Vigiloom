@@ -40,7 +40,9 @@ public sealed class CollectorSourceFormTests(TestContext context)
             using var reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token);
             await PingTestSite.LoginAsync(reader, "reader", token);
-            var path = $"/settings/collectors/{collector:D}/sources";
+            Guid instance = Guid.CreateVersion7();
+            string report = $"/settings/collector-reports?service={Guid.CreateVersion7():D}&instancePage=3#reports-heading";
+            string path = $"/settings/collectors/{collector:D}/sources?instance={instance:D}&report={Uri.EscapeDataString(report)}";
             using (var denied = await reader.GetAsync(path, token))
             {
                 Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
@@ -52,7 +54,11 @@ public sealed class CollectorSourceFormTests(TestContext context)
             add["AddForm.Exporter"] = "otlp_http/source-b";
             using (var saved = await admin.PostAsync(path, new FormUrlEncodedContent(add), token))
             {
-                Assert.Contains("來源對應已加入", WebUtility.HtmlDecode(await saved.Content.ReadAsStringAsync(token)));
+                string html = await saved.Content.ReadAsStringAsync(token);
+                Assert.Contains("來源對應已加入", WebUtility.HtmlDecode(html));
+                AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(html, token);
+                Assert.AreEqual($"/settings/collectors/{collector:D}/instances/{instance:D}/counters?report={Uri.EscapeDataString(report)}",
+                    document.QuerySelector("main > p:last-child a")?.GetAttribute("href"));
                 Assert.IsTrue(mappings.Added);
             }
             using (var stale = await admin.PostAsync(path, new FormUrlEncodedContent(add), token))

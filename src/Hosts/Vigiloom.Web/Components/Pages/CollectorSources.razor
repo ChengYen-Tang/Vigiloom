@@ -75,13 +75,24 @@
             </section>
         }
     </EditForm>
-    <p><a href="/settings/collector-reports">@L["返回 Collector 回報"]</a></p>
+    <p>@if (ReturnInstance is Guid instance)
+        {
+            <a href="@CollectorNavigation.WithReport($"/settings/collectors/{CollectorId:D}/instances/{instance:D}/counters", ReportUrl)">@L["返回執行個體計數"]</a>
+        }
+        else
+        {
+            <a href="@ReportUrl">@L["返回 Collector 回報"]</a>
+        }
+    </p>
 </main>
 
 @code {
     [Parameter] public Guid CollectorId { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     [SupplyParameterFromQuery(Name = "page")] public int? RequestedPage { get; set; }
+    [SupplyParameterFromQuery(Name = "instance")] public Guid? ReturnInstance { get; set; }
+    [SupplyParameterFromQuery(Name = "report")] public string? ReturnReport { get; set; }
+    private string ReportUrl => CollectorNavigation.Report(ReturnReport, collector?.MonitoringServiceId);
     [SupplyParameterFromForm(FormName = "collector-route-add")] private RouteInput AddForm { get; set; } = default!;
     [SupplyParameterFromForm(FormName = "collector-route-remove")] private RouteInput RemoveForm { get; set; } = default!;
     private CollectorSummary? collector;
@@ -151,6 +162,11 @@
     }
 
     private Guid? Actor() => Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
-    private string PageUrl(int page) => $"/settings/collectors/{CollectorId:D}/sources?page={page}";
+    private string PageUrl(int page)
+    {
+        string path = $"/settings/collectors/{CollectorId:D}/sources?page={page}";
+        if (ReturnInstance is Guid instance) path += $"&instance={instance:D}";
+        return CollectorNavigation.WithReport(path, ReportUrl);
+    }
     private sealed class RouteInput { public string Exporter { get; set; } = ""; }
 }
