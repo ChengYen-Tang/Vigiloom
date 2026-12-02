@@ -50,10 +50,11 @@
             <button class="management-danger" type="submit">@L["停用雙重驗證"]</button>
         </EditForm>
     }
-    <p class="account-footer"><a href="/">@L["返回總覽"]</a></p>
+    <p class="account-footer"><a href="@AccountNavigation.ReturnDestination(ReturnUrl)">@L["返回監控畫面"]</a></p>
 </section>
 
 @code {
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     [SupplyParameterFromForm(FormName = "begin-two-factor")] private PasswordModel BeginInput { get; set; } = default!;
     [SupplyParameterFromForm(FormName = "enable-two-factor")] private CodeModel ConfirmInput { get; set; } = default!;

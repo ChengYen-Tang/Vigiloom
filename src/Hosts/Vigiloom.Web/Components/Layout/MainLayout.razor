@@ -1,5 +1,7 @@
 @inherits LayoutComponentBase
 @using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Http.Extensions
+@using Vigiloom.Web.Components.Account
 @inject Microsoft.Extensions.Localization.IStringLocalizer<MainLayout> L
 
 <AuthorizeView Policy="@Vigiloom.Web.Authentication.AccessPolicies.MonitoringRead">
@@ -24,9 +26,9 @@
                     <details class="user-menu">
                         <summary>@context.User.Identity?.Name</summary>
                         <nav aria-label="@L["帳號"]">
-                            <a href="/account/two-factor-settings">@L["雙重驗證"]</a>
-                            <a href="/account/change-password">@L["修改密碼"]</a>
-                            <a href="/account/logout">@L["登出"]</a>
+                            <a href="@AccountLink("/account/two-factor-settings")">@L["雙重驗證"]</a>
+                            <a href="@AccountLink("/account/change-password")">@L["修改密碼"]</a>
+                            <a href="@AccountLink("/account/logout")">@L["登出"]</a>
                         </nav>
                     </details>
                 </header>
@@ -55,6 +57,7 @@
     [CascadingParameter] private HttpContext? HttpContext { get; set; }
     private IReadOnlyList<Vigiloom.Contracts.Groups.GroupDetails> groups = [];
     private Guid? currentGroup;
+    private string AccountLink(string path) => AccountNavigation.WithReturnUrl(path, HttpContext?.Request.GetEncodedPathAndQuery());
 
     protected override async Task OnInitializedAsync()
     {
