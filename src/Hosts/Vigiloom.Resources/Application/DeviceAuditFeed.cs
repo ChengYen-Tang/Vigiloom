@@ -22,6 +22,7 @@ public sealed class DeviceAuditFeed(IDbContextFactory<ResourcesDbContext> contex
                 "updated" => AuditFeedAction.DeviceUpdated,
                 "archived" => AuditFeedAction.DeviceArchived,
                 "restored" => AuditFeedAction.DeviceRestored,
+                "deleted" => AuditFeedAction.DeviceDeleted,
                 _ => AuditFeedAction.Unknown
             }, AuditFeedOutcome.Recorded)).ToArray();
         var more = rows.Length > AuditFeedLimits.PageSize;

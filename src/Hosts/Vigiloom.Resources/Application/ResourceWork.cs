@@ -13,7 +13,7 @@ public sealed class ResourceWork(EventOutbox writer)
     {
         _ = message switch
         {
-            NetworkDeviceChanged => true,
+            NetworkDeviceChanged or DeviceDeleted => true,
             AgentDeviceChanged or AgentAssignmentChanged or AgentRegistrationChanged => true,
             ApplicationApproved or ApplicationStateChanged or ApplicationPublicationChanged => true,
             GroupAuditRecorded or AgentRegistrationAudit or AgentVersionAssignmentAudit or PublicTemplateAuditRecorded or

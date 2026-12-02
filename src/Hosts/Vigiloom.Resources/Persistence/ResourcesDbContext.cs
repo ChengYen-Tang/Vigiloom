@@ -163,7 +163,7 @@ public sealed class ResourcesDbContext(DbContextOptions<ResourcesDbContext> opti
         audit.Property(x => x.Action).HasMaxLength(32).IsRequired();
         audit.HasIndex(x => new { x.DeviceId, x.OccurredAt, x.RowId });
         audit.HasIndex(x => new { x.OccurredAt, x.RowId });
-        audit.HasOne<Device>().WithMany().HasForeignKey(x => x.DeviceId).OnDelete(DeleteBehavior.NoAction);
+        // The audit retains its subject ID after the device is permanently removed.
 
         var group = modelBuilder.Entity<Group>();
         group.ToTable("Groups", table => table.HasCheckConstraint("CK_Groups_Id_NotEmpty", "[Id] <> '00000000-0000-0000-0000-000000000000'"));

@@ -7,6 +7,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.SqlClient;
 using System.Data;
+using System.Text.Json;
+using Vigiloom.Contracts.Resources;
+using Vigiloom.Infrastructure.Work;
 using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Notifications;
@@ -450,6 +453,38 @@ public sealed class PingSqlTests
         await using var check = network.CreateDbContext();
         Assert.AreEqual(1, await check.PingSamples.CountAsync(x => x.DeviceId == device.Id, token));
         Assert.AreEqual("127.0.0.1", (await check.PingSamples.SingleAsync(x => x.DeviceId == device.Id, token)).Target);
+    });
+
+    [TestMethod]
+    public Task DeletedDeviceHistoryAndOutstandingWorkCannotReturn() => WithReusableDatabase(async (resources, network, token) =>
+    {
+        (Device device, Device sibling) = await SeedAsync(resources, token);
+        TestClock clock = new();
+        PingSettings settings = new(network, clock, new OperationAuditWriter());
+        await settings.EnsureAsync(token);
+        PingSettingsSnapshot policy = await settings.GetAsync(token);
+        PingStore store = new(network, new TestDevicePingSource(resources), clock);
+        DeviceChangeHandler handler = new(settings, store);
+        await store.ReconcileAsync(policy, token);
+        await DueAsync(network, token);
+        foreach (PingLease lease in await store.ClaimAsync(policy, token))
+            Assert.IsTrue(await store.CommitAsync(lease, policy, new(PingOutcome.Success, lease.Target, 1), clock.Now, "central", token));
+        await DueAsync(network, token);
+        PingLease outstanding = (await store.ClaimAsync(policy, token)).Single(x => x.DeviceId == device.Id);
+        DeviceDeleted deleted = new(device.Id, []);
+        ServiceWork message = new(nameof(DeviceDeleted), JsonSerializer.Serialize(deleted), Guid.CreateVersion7().ToString("D"));
+        await handler.ExecuteAsync(message, token);
+        await handler.ExecuteAsync(message, token);
+        // The source still exposes the old snapshot, as a refresh already in flight could.
+        await store.ReconcileAsync(policy, token);
+        Assert.IsFalse(await store.CommitAsync(outstanding, policy, new(PingOutcome.Success, outstanding.Target, 1), clock.Now, "central", token));
+        await using NetworkDbContext db = network.CreateDbContext();
+        Assert.IsFalse(await db.PingTargets.AnyAsync(x => x.DeviceId == device.Id, token));
+        Assert.IsFalse(await db.PingStateEvents.AnyAsync(x => x.DeviceId == device.Id, token));
+        Assert.IsFalse(await db.PingRollups.AnyAsync(x => x.DeviceId == device.Id, token));
+        Assert.IsFalse(await db.PingSamples.AnyAsync(x => x.DeviceId == device.Id, token));
+        Assert.IsTrue(await db.PingSamples.AnyAsync(x => x.DeviceId == sibling.Id, token));
+        Assert.IsTrue(await db.PingRollups.AnyAsync(x => x.DeviceId == sibling.Id, token));
     });
 
     [TestMethod]

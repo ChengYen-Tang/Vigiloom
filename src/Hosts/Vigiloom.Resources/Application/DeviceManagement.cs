@@ -196,7 +196,7 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
     private static DeviceDetails Map(Device device, IEnumerable<string> targets) => new(device.Id, device.Name, device.Address,
         targets.ToArray(), device.DeepMonitoring, device.IsEnabled, device.IsArchived, device.CreatedAt, device.UpdatedAt, Convert.ToBase64String(device.Version));
 
-    private static bool TryVersion(string? text, out byte[] version)
+    internal static bool TryVersion(string? text, out byte[] version)
     {
         version = [];
         if (string.IsNullOrEmpty(text)) return false;

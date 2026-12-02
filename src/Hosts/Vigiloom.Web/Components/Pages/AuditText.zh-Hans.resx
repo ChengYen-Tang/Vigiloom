@@ -166,6 +166,7 @@
   <data name="建立設備" xml:space="preserve"><value>建立设备</value></data>
   <data name="更新設備" xml:space="preserve"><value>更新设备</value></data>
   <data name="封存設備" xml:space="preserve"><value>封存设备</value></data>
+  <data name="永久刪除設備" xml:space="preserve"><value>永久删除设备</value></data>
   <data name="還原設備" xml:space="preserve"><value>还原设备</value></data>
   <data name="核發 Agent 註冊" xml:space="preserve"><value>签发 Agent 注册</value></data>
   <data name="撤銷 Agent 註冊" xml:space="preserve"><value>撤销 Agent 注册</value></data>

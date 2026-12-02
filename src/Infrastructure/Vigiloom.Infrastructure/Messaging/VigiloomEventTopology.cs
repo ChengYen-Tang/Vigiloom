@@ -22,7 +22,7 @@ public static class VigiloomEventTopology
 
     public static EventTopology Create(IConfiguration configuration) => new(configuration["RabbitMQ:Exchange"] ?? "vigiloom.events",
     [
-        new(Queue(configuration, Network), [nameof(NetworkDeviceChanged)]),
+        new(Queue(configuration, Network), [nameof(NetworkDeviceChanged), nameof(DeviceDeleted)]),
         new(Queue(configuration, Resources), [nameof(ServiceInstanceDeleted)]),
         new(Queue(configuration, Agent), [nameof(AgentDeviceChanged), nameof(AgentAssignmentChanged), nameof(AgentRegistrationChanged), nameof(YaraScanChanged)]),
         new(Queue(configuration, Observability), [nameof(ApplicationApproved), nameof(ApplicationStateChanged), nameof(ApplicationPublicationChanged)]),

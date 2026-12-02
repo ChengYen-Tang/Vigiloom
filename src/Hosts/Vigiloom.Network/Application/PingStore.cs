@@ -2,8 +2,10 @@ using System.Buffers.Binary;
 using System.Data;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Storage;
 using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Resources;
@@ -107,6 +109,24 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
         try
         {
             await using var transaction = await db.Database.BeginTransactionAsync(token);
+            // A Resources snapshot may have been read before permanent deletion.
+            // Only new rows could recreate a target; updates already use optimistic concurrency.
+            Guid[] newDevices = db.ChangeTracker.Entries<PingTargetState>().Where(entry => entry.State == EntityState.Added)
+                .Select(entry => entry.Entity.DeviceId).Distinct().ToArray();
+            if (newDevices.Length > 0)
+            {
+                Guid[] deletedIds = await db.Database.SqlQuery<Guid>($"""
+                    SELECT d.DeviceId AS [Value] FROM OPENJSON({JsonSerializer.Serialize(newDevices)})
+                    WITH (Id uniqueidentifier '$') ids JOIN network.DeletedPingDevices d WITH (HOLDLOCK) ON d.DeviceId=ids.Id
+                    """).ToArrayAsync(token);
+                if (deletedIds.Length > 0)
+                {
+                    HashSet<Guid> deleted = deletedIds.ToHashSet();
+                    foreach (EntityEntry<PingTargetState> entry in db.ChangeTracker.Entries<PingTargetState>().ToArray())
+                        if (deleted.Contains(entry.Entity.DeviceId)) entry.State = EntityState.Detached;
+                    unknown.RemoveAll(item => deleted.Contains(item.State.DeviceId));
+                }
+            }
             foreach (var (state, previous) in unknown)
             {
                 db.PingStateEvents.Add(new PingStateEvent { DeviceId = state.DeviceId, Target = state.Target, Generation = state.Generation,
@@ -125,6 +145,21 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
         }
         catch (DbUpdateConcurrencyException) when (!retryConflicts) { /* Another worker claimed or reconciled a row; rescan next tick. */ }
         catch (DbUpdateException ex) when (!retryConflicts && ex.InnerException is SqlException { Number: 2601 or 2627 }) { /* Concurrent initialization is retried next tick. */ }
+    }
+
+    internal async Task DeleteDeviceAsync(Guid deviceId, CancellationToken token)
+    {
+        await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            IF NOT EXISTS (SELECT 1 FROM network.DeletedPingDevices WITH (UPDLOCK,HOLDLOCK) WHERE DeviceId={deviceId})
+                INSERT network.DeletedPingDevices(DeviceId) VALUES ({deviceId});
+            DELETE FROM network.PingTargets WHERE DeviceId={deviceId};
+            DELETE FROM network.PingSamples WHERE DeviceId={deviceId};
+            DELETE FROM network.PingRollups WHERE DeviceId={deviceId};
+            DELETE FROM network.PingStateEvents WHERE DeviceId={deviceId};
+            """, token);
+        await transaction.CommitAsync(token);
     }
 
     public Task<IReadOnlyList<PingLease>> ClaimAsync(PingSettingsSnapshot settings, CancellationToken token) =>

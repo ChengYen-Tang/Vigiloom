@@ -14,7 +14,7 @@ public enum AuditFeedAction
     AgentSettingsChanged, ScheduleSettingsChanged, JobDeleteRequested, JobRequeueRequested, JobEnqueueRequested,
     RecurringJobRemoveRequested, RecurringJobTriggerRequested, AgentQueueCapacityChanged, AgentMetricSettingsChanged,
     HostLogSourceCreated, HostLogSourceUpdated, HostLogSourceRetired, InventorySettingsChanged, HostMetricThresholdChanged,
-    AgentVersionAssigned, AgentVersionAssignmentCancelled
+    AgentVersionAssigned, AgentVersionAssignmentCancelled, DeviceDeleted
 }
 
 public enum AuditFeedOutcome { Unknown, Recorded, Started, Accepted, Pending, Rejected }

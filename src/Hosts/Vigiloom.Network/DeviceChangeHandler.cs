@@ -10,6 +10,13 @@ public sealed class DeviceChangeHandler(PingSettings settings, PingStore store) 
 {
     public async Task<string?> ExecuteAsync(ServiceWork work, CancellationToken cancellationToken)
     {
+        if (work.Kind == nameof(DeviceDeleted))
+        {
+            DeviceDeleted? deletion = JsonSerializer.Deserialize<DeviceDeleted>(work.Payload);
+            if (deletion is null || deletion.DeviceId.Version != 7) throw new ArgumentException("Invalid device deletion.");
+            await store.DeleteDeviceAsync(deletion.DeviceId, cancellationToken);
+            return null;
+        }
         if (work.Kind != nameof(NetworkDeviceChanged)) throw new ArgumentException("Unsupported network work type.");
         var change = JsonSerializer.Deserialize<NetworkDeviceChanged>(work.Payload)
             ?? throw new ArgumentException("Device change is empty.");

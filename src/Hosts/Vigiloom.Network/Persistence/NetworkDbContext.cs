@@ -16,6 +16,12 @@ public sealed class NetworkDbContext(DbContextOptions<NetworkDbContext> options)
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("network");
+        modelBuilder.Entity<DeletedPingDevice>(deleted =>
+        {
+            deleted.ToTable("DeletedPingDevices");
+            deleted.HasKey(row => row.DeviceId);
+            deleted.Property(row => row.DeviceId).ValueGeneratedNever();
+        });
         var speedSettings = modelBuilder.Entity<SpeedSetting>();
         speedSettings.ToTable("SpeedSettings", t =>
         {
