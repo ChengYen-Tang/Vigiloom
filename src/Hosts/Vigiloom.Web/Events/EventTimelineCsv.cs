@@ -5,9 +5,11 @@ namespace Vigiloom.Web.Events;
 
 internal static class EventTimelineCsv
 {
-    public static byte[] Encode(IReadOnlyList<EventTimelineEntry> entries)
+    internal const string Header = "時間（UTC）,來源,事件,證據,對象類型,對象識別碼";
+
+    public static byte[] Encode(IReadOnlyList<EventTimelineEntry> entries, string header = Header)
     {
-        var csv = new StringBuilder("時間（UTC）,來源,事件,證據,對象類型,對象識別碼\r\n");
+        StringBuilder csv = new StringBuilder(header).Append("\r\n");
         foreach (var entry in entries)
         {
             csv.Append(Cell(entry.Time.ToUniversalTime().ToString("O"))).Append(',').Append(Cell(entry.Source)).Append(',')

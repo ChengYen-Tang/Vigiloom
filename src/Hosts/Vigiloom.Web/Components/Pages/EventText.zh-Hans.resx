@@ -112,4 +112,5 @@
   <data name="已移除" xml:space="preserve"><value>已移除</value></data>
   <data name="查看最近 LINE 派送" xml:space="preserve"><value>查看最近 LINE 派送</value></data>
   <data name="重設日期與來源" xml:space="preserve"><value>重置日期与来源</value></data>
+  <data name="時間（UTC）,來源,事件,證據,對象類型,對象識別碼" xml:space="preserve"><value>时间（UTC）,来源,事件,证据,对象类型,对象标识符</value></data>
 </root>

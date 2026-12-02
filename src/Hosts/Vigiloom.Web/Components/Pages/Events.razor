@@ -121,7 +121,7 @@
         {
             ["from"] = new DateTimeOffset(from.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)).ToString("O", CultureInfo.InvariantCulture),
             ["until"] = new DateTimeOffset(to.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)).ToString("O", CultureInfo.InvariantCulture),
-            ["groupId"] = Group, ["source"] = Source, ["page"] = result!.Page
+            ["groupId"] = Group, ["source"] = Source, ["page"] = result!.Page, ["localizedHeaders"] = true
         });
     }
 }

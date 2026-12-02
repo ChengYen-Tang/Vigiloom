@@ -1,5 +1,7 @@
 using Vigiloom.Contracts.Events;
 using Vigiloom.Web.Events;
+using Microsoft.Extensions.Localization;
+using Vigiloom.Web.Components.Pages;
 using System.Security.Claims;
 
 namespace Vigiloom.Web.Api;
@@ -26,7 +28,7 @@ internal static class EventTimelineEndpoints
             .WithSummary("Read the private event timeline");
 
         app.MapGet("/api/v1/events/export", async (DateTimeOffset from, DateTimeOffset until, Guid? groupId, string? source,
-            int? page, EventTimelineReader reader, EventTimelineAudit audit, HttpContext context, CancellationToken token) =>
+            int? page, bool? localizedHeaders, IStringLocalizer<EventText> labels, EventTimelineReader reader, EventTimelineAudit audit, HttpContext context, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "private, no-store";
             if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) || actor == Guid.Empty) return Results.Forbid();
@@ -35,7 +37,8 @@ internal static class EventTimelineEndpoints
                 var query = new EventTimelineQuery(from, until, groupId, source, page ?? 1);
                 var result = await reader.GetAsync(query, token);
                 await audit.RecordAsync(actor, query, result.Items.Count, true, token);
-                return Results.File(EventTimelineCsv.Encode(result.Items), "text/csv; charset=utf-8", "vigiloom-events.csv");
+                string header = localizedHeaders == true ? labels[EventTimelineCsv.Header].Value : EventTimelineCsv.Header;
+                return Results.File(EventTimelineCsv.Encode(result.Items, header), "text/csv; charset=utf-8", "vigiloom-events.csv");
             }
             catch (ArgumentException) { return Results.Problem(statusCode: 400, title: "Invalid event query."); }
         }).RequireAuthorization("MonitoringApiRead").RequireRateLimiting("api-client")
