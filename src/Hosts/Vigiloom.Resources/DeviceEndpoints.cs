@@ -27,6 +27,15 @@ internal static class DeviceEndpoints
         devices.MapPut("/{id:guid}", async (Guid id, DeviceInput input, HttpContext context, DeviceManagement service, CancellationToken token) =>
             await ApiMutation.ExecuteAsync(context, async actor => Response(await service.UpdateAsync(id, input, actor, token))))
             .RequireAuthorization("DeviceWrite").Produces<DeviceDetails>().ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409);
+        devices.MapDelete("/{id:guid}", async (Guid id, [Microsoft.AspNetCore.Mvc.FromBody] DeviceVersionRequest input, HttpContext context, DeviceDeletion service, CancellationToken token) =>
+            await ApiMutation.ExecuteAsync(context, async actor => (await service.DeleteAsync(id, input.Version, actor, token)) switch
+            {
+                DeviceResultStatus.Success => Results.NoContent(),
+                DeviceResultStatus.NotFound => Results.NotFound(),
+                DeviceResultStatus.Conflict => Results.Conflict(),
+                _ => Results.BadRequest()
+            }, allowApiCredential: false))
+            .RequireAuthorization("Administrator").Produces(204).ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409);
         devices.MapPost("/{id:guid}/archive", async (Guid id, DeviceVersionRequest input, HttpContext context, DeviceManagement service, CancellationToken token) =>
             await ApiMutation.ExecuteAsync(context, async actor => Response(await service.SetArchivedAsync(id, true, input.Version, actor, token))))
             .RequireAuthorization("DeviceWrite").Produces<DeviceDetails>().ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409);

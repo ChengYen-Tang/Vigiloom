@@ -9,7 +9,7 @@ namespace Vigiloom.Security.Application.Detection;
 /// <summary>Manages security-owned YARA work for an Agent verified by Resources.</summary>
 public sealed class YaraScans(IDbContextFactory<SecurityAnalysisDbContext> contexts, TimeProvider clock, IYaraScanNotifier? notifier = null, IYaraTimelineWriter? timeline = null)
 {
-    public async Task<YaraScanJob> CreateAsync(RegisteredAgentIdentity identity, YaraScanRequest request, Guid actor, CancellationToken token)
+    public async Task<YaraScanJob?> CreateAsync(RegisteredAgentIdentity identity, YaraScanRequest request, Guid actor, CancellationToken token)
     {
         if (identity is null || identity.AgentId.Version != 7 || identity.DeviceId.Version != 7 || identity.DeviceGeneration < 0 || actor.Version != 7 || !Valid(request))
             throw new ArgumentException("Invalid scan request.");
@@ -18,6 +18,7 @@ public sealed class YaraScans(IDbContextFactory<SecurityAnalysisDbContext> conte
             TimeoutSeconds = request.TimeoutSeconds, RequestedAt = clock.GetUtcNow() };
         await using var db = await contexts.CreateDbContextAsync(token);
         await using var transaction = await db.Database.BeginTransactionAsync(token);
+        if (await DeviceHistoryDeletion.IsDeletedAsync(db, identity.DeviceId, token)) return null;
         db.YaraScans.Add(scan);
         await db.SaveChangesAsync(token);
         if (notifier is not null) await notifier.NotifyAsync(db, scan.AgentId, token);

@@ -31,6 +31,7 @@ public sealed class IntegrityConfiguration(IDbContextFactory<SecurityAnalysisDbC
         if (await devices.GetAsync(deviceId, token) is null) return new(IntegrityConfigurationStatus.NotFound);
         await using var db = await contexts.CreateDbContextAsync(token);
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        if (await DeviceHistoryDeletion.IsDeletedAsync(db, deviceId, token)) return new(IntegrityConfigurationStatus.NotFound);
         var policy = await LockPolicyAsync(db, deviceId, token);
         var active = await db.IntegrityScopes.FromSqlInterpolated($"SELECT * FROM [security].[IntegrityScopes] WITH (UPDLOCK, HOLDLOCK) WHERE [DeviceId] = {deviceId} AND [RetiredAt] IS NULL")
             .ToListAsync(token);

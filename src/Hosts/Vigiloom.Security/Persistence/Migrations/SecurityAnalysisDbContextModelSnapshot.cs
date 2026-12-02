@@ -86,6 +86,18 @@ namespace Vigiloom.Security.Persistence.Migrations
                     b.ToTable("BaselineObservations", "security");
                 });
 
+            modelBuilder.Entity("Vigiloom.Security.Domain.DeletedDevice", b =>
+                {
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("DeviceId");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("DeviceId"));
+
+                    b.ToTable("DeletedDevices", "security");
+                });
+
             modelBuilder.Entity("Vigiloom.Security.Domain.Detection.IocDetection", b =>
                 {
                     b.Property<long>("RowId")
@@ -736,8 +748,6 @@ namespace Vigiloom.Security.Persistence.Migrations
                     b.HasKey("RowId");
 
                     SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("RowId"));
-
-                    b.HasIndex("ScopeId");
 
                     b.HasIndex("DeviceId", "OccurredAt", "RowId");
 
@@ -2283,8 +2293,6 @@ namespace Vigiloom.Security.Persistence.Migrations
 
                     SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("RowId"));
 
-                    b.HasIndex("SettingId");
-
                     b.HasIndex("OccurredAt", "RowId");
 
                     b.HasIndex("DeviceId", "OccurredAt", "RowId");
@@ -3035,15 +3043,6 @@ namespace Vigiloom.Security.Persistence.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("Vigiloom.Security.Domain.Integrity.IntegrityScopeAudit", b =>
-                {
-                    b.HasOne("Vigiloom.Security.Domain.Integrity.IntegrityScopeSetting", null)
-                        .WithMany()
-                        .HasForeignKey("ScopeId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-                });
-
             modelBuilder.Entity("Vigiloom.Security.Domain.Integrity.IntegrityScopeState", b =>
                 {
                     b.HasOne("Vigiloom.Security.Domain.Integrity.IntegrityScopeSetting", null)
@@ -3307,15 +3306,6 @@ namespace Vigiloom.Security.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("AgentId", "Source", "Generation")
                         .HasPrincipalKey("AgentId", "Source", "Generation")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Vigiloom.Security.Domain.Inventory.InventorySettingAudit", b =>
-                {
-                    b.HasOne("Vigiloom.Security.Domain.Inventory.InventorySetting", null)
-                        .WithMany()
-                        .HasForeignKey("SettingId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });

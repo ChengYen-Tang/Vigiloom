@@ -25,6 +25,7 @@ public sealed class BaselineExceptions(IDbContextFactory<SecurityAnalysisDbConte
             selected.RevisionId != revisionId) return BaselineExceptionStatus.VersionChanged;
         await using var db = await contexts.CreateDbContextAsync(token);
         await using var transaction = await db.Database.BeginTransactionAsync(token);
+        if (await DeviceHistoryDeletion.IsDeletedAsync(db, deviceId, token)) return BaselineExceptionStatus.NotFound;
         await audit.AppendAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(),
             new OperationAudit(actorId, deviceId, clock.GetUtcNow().ToUniversalTime(),
                 new BaselineExceptionRecorded(selected.SourceId.Value, revisionId, selected.Check.Id, text)), token);

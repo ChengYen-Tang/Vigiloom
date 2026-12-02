@@ -18,6 +18,7 @@ internal static class WindowsAssessmentFence
             throw new InvalidOperationException("Assessment publication requires serializable isolation.");
         if (assessment.Status != WindowsEvaluationStatus.Ready || assessment.HostSnapshotId is null || assessment.Evidence is null ||
             assessment.Cves is null || maximumAge <= TimeSpan.Zero || maximumAge > TimeSpan.FromDays(30)) return false;
+        if (await DeviceHistoryDeletion.IsDeletedAsync(db, owner.DeviceId, token)) return false;
         var lookup = new MsrcCandidateLookup(contexts, clock);
         if (!await lookup.IsCurrentAsync(db, assessment.Evidence, token) || assessment.Evidence.RevisionId is not { } revisionId ||
             !await MsrcRevisionEligibility.HasProductIndexAsync(db, revisionId, token)) return false;

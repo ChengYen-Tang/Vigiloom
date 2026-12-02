@@ -351,7 +351,7 @@ integrity.MapPost("/{scopeId:guid}/retire", async (Guid deviceId, Guid scopeId, 
 });
 var yara = app.MapGroup("/internal/v1/yara-scans");
 yara.MapPost("/create", async (YaraCreateCommand command, YaraScans scans, CancellationToken token) =>
-    Results.Ok(await scans.CreateAsync(command.Identity, command.Request, command.ActorId, token)));
+    await scans.CreateAsync(command.Identity, command.Request, command.ActorId, token) is YaraScanJob job ? Results.Ok(job) : Results.NotFound());
 yara.MapPost("/next", async (RegisteredAgentIdentity identity, YaraScans scans, CancellationToken token) =>
     await scans.NextAsync(identity, token) is { } job ? Results.Ok(job) : Results.NoContent());
 yara.MapGet("/devices/{deviceId:guid}", async (Guid deviceId, YaraScans scans, CancellationToken token) =>

@@ -67,6 +67,12 @@ public sealed class SecurityAnalysisDbContext(DbContextOptions<SecurityAnalysisD
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("security");
+        modelBuilder.Entity<DeletedDevice>(entry =>
+        {
+            entry.ToTable("DeletedDevices");
+            entry.HasKey(x => x.DeviceId).IsClustered();
+            entry.Property(x => x.DeviceId).ValueGeneratedNever();
+        });
         var yara = modelBuilder.Entity<YaraScan>();
         yara.ToTable("YaraScans");
         yara.HasKey(x => x.Id).IsClustered(false);
@@ -165,7 +171,6 @@ public sealed class SecurityAnalysisDbContext(DbContextOptions<SecurityAnalysisD
         settingAudit.Property(x => x.ChangeVersion).HasColumnType("binary(8)").IsRequired();
         settingAudit.HasIndex(x => new { x.DeviceId, x.OccurredAt, x.RowId });
         settingAudit.HasIndex(x => new { x.OccurredAt, x.RowId });
-        settingAudit.HasOne<InventorySetting>().WithMany().HasForeignKey(x => x.SettingId).OnDelete(DeleteBehavior.NoAction);
 
         var integrity = modelBuilder.Entity<IntegrityScopeSetting>();
         integrity.ToTable("IntegrityScopes", table =>
@@ -190,7 +195,6 @@ public sealed class SecurityAnalysisDbContext(DbContextOptions<SecurityAnalysisD
         integrityAudit.HasKey(x => x.RowId).IsClustered();
         integrityAudit.Property(x => x.RowId).UseIdentityColumn();
         integrityAudit.HasIndex(x => new { x.DeviceId, x.OccurredAt, x.RowId });
-        integrityAudit.HasOne<IntegrityScopeSetting>().WithMany().HasForeignKey(x => x.ScopeId).OnDelete(DeleteBehavior.NoAction);
 
         var integrityPolicy = modelBuilder.Entity<IntegrityPolicyState>();
         integrityPolicy.ToTable("IntegrityPolicyStates", table =>

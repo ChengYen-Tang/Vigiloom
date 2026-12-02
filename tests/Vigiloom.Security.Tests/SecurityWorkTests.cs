@@ -11,6 +11,11 @@ using Vigiloom.Contracts.Agent.Inventory;
 using Vigiloom.Contracts.Agent.Integrity;
 using Vigiloom.Contracts.Agent.Baseline;
 using Vigiloom.Contracts.Events;
+using Vigiloom.Contracts.Resources;
+using Vigiloom.Security.Domain.Inventory;
+using Vigiloom.Security.Domain.Integrity;
+using Vigiloom.Security.Domain.Intelligence;
+using Vigiloom.Security.Domain.Vulnerabilities;
 using Vigiloom.Infrastructure.Work;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Microsoft.Data.SqlClient;
@@ -27,6 +32,117 @@ namespace Vigiloom.Security.Tests;
 [TestCategory("Database")]
 public sealed class SecurityWorkTests(TestContext context)
 {
+    [TestMethod]
+    public Task DeviceDeletionPreservesAuditsAndRejectsLateSecurityWork() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            await SecurityTestDatabase.InitializeAsync(database.ConnectionString, token);
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+                .UseSqlServer(database.ConnectionString).Options;
+            RegisteredAgentIdentity target = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
+            RegisteredAgentIdentity sibling = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
+            Guid actor = Guid.CreateVersion7();
+            YaraScans scans = new(new Factory(options), TimeProvider.System);
+            YaraScanRequest request = new("/tmp/test", "rule test { condition: true }", 1024, 30);
+            YaraScanJob? targetScan = await scans.CreateAsync(target, request, actor, token);
+            YaraScanJob? siblingScan = await scans.CreateAsync(sibling, request, actor, token);
+            Assert.IsNotNull(targetScan);
+            Assert.IsNotNull(siblingScan);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            await using SecurityAnalysisDbContext db = new(options);
+            IntelligenceSource source = new() { Key = "deletion-test" };
+            IntelligenceRevision revision = new()
+            {
+                SourceId = source.Id, UpstreamVersion = "1", RetrievedAt = now, Digest = new byte[32],
+                Artifact = [1], SchemaVersion = "1", MappingVersion = "1", LicenseEvidence = "test", RecordCount = 1
+            };
+            db.AddRange(source, revision);
+            SeedDeviceEvidence(db, target, revision, actor, now);
+            Guid siblingRun = SeedDeviceEvidence(db, sibling, revision, actor, now);
+            InventorySetting setting = new() { DeviceId = target.DeviceId, UpdatedBy = actor, UpdatedAt = now };
+            db.InventorySettings.AddRange(setting, new InventorySetting { UpdatedBy = actor, UpdatedAt = now });
+            await db.SaveChangesAsync(token);
+            db.InventorySettingAudits.Add(new InventorySettingAudit
+            {
+                SettingId = setting.Id, DeviceId = target.DeviceId, ActorId = actor, OccurredAt = now,
+                EffectiveRevision = "test", ChangeVersion = setting.Version
+            });
+            await db.SaveChangesAsync(token);
+            IConfiguration config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                { ["ConnectionStrings:Security"] = database.ConnectionString }).Build();
+            HostHandler host = new([]);
+            using HttpClient http = new(host) { BaseAddress = new Uri("http://host/") };
+            SecurityWorkHandler consumer = new(config, new TestClients(http));
+            Task DeliverAsync<T>(T message) => consumer.ExecuteAsync(new ServiceWork(typeof(T).Name,
+                JsonSerializer.Serialize(message), Guid.CreateVersion7().ToString()), token);
+
+            DeviceDeleted deleted = new(target.DeviceId, [target.AgentId]);
+            await DeliverAsync(deleted);
+            await DeliverAsync(deleted);
+            await DeliverAsync(new HostSecurityBatchReady(target.AgentId, targetScan.Id, target.DeviceId, 1, "yara"));
+            await DeliverAsync(new YaraScanStarted(targetScan.Id, target.AgentId, target.DeviceId, now));
+            await DeliverAsync(new YaraScanStarted(siblingScan.Id, sibling.AgentId, sibling.DeviceId, now));
+
+            Assert.AreEqual(0, host.Gets);
+            Assert.IsNull(await scans.CreateAsync(target, request, actor, token));
+            Assert.IsNull(await scans.GetAsync(target.DeviceId, targetScan.Id, token));
+            Assert.AreEqual(now, (await scans.GetAsync(sibling.DeviceId, siblingScan.Id, token))?.StartedAt);
+            Assert.IsFalse(await db.InventorySettings.AnyAsync(x => x.DeviceId == target.DeviceId, token));
+            Assert.IsTrue(await db.InventorySettings.AnyAsync(x => x.DeviceId == null, token));
+            Assert.AreEqual(actor, await db.InventorySettingAudits.Where(x => x.SettingId == setting.Id)
+                .Select(x => x.ActorId).SingleAsync(token));
+            Assert.AreEqual(sibling.AgentId, await db.InventoryChunks.Select(x => x.AgentId).SingleAsync(token));
+            Assert.AreEqual(sibling.DeviceId, await db.InventorySnapshots.Select(x => x.DeviceId).SingleAsync(token));
+            Assert.AreEqual(sibling.AgentId, await db.IntegrityChunks.Select(x => x.AgentId).SingleAsync(token));
+            Assert.AreEqual(sibling.DeviceId, await db.IntegrityScans.Select(x => x.DeviceId).SingleAsync(token));
+            Assert.AreEqual(sibling.DeviceId, await db.IntegrityScopes.Select(x => x.DeviceId).SingleAsync(token));
+            Assert.AreEqual(actor, await db.IntegrityScopeAudits.Where(x => x.DeviceId == target.DeviceId)
+                .Select(x => x.ActorId).SingleAsync(token));
+            Assert.AreEqual(siblingRun, await db.VulnerabilityEvaluations.Select(x => x.RunId).SingleAsync(token));
+            Assert.AreEqual(sibling.DeviceId, await db.VulnerabilityFindings.Select(x => x.DeviceId).SingleAsync(token));
+            Assert.AreEqual(siblingRun, await db.VulnerabilityUnknownPackages.Select(x => x.RunId).SingleAsync(token));
+            Assert.AreEqual(siblingRun, await db.VulnerabilityInventoryEvidence.Select(x => x.RunId).SingleAsync(token));
+            Assert.AreEqual(siblingRun, await db.VulnerabilityRuns.Select(x => x.RunId).SingleAsync(token));
+            Assert.IsTrue(await db.IntelligenceRevisions.AnyAsync(x => x.Id == revision.Id, token));
+        }, context.CancellationToken);
+
+    private static Guid SeedDeviceEvidence(SecurityAnalysisDbContext db, RegisteredAgentIdentity identity,
+        IntelligenceRevision revision, Guid actor, DateTimeOffset now)
+    {
+        InventoryOwner owner = new(identity.AgentId, identity.DeviceId, identity.DeviceGeneration);
+        InventoryChunk chunk = new(InventoryChunkCodec.SchemaVersion, Guid.CreateVersion7(), now,
+            Guid.CreateVersion7(), 1, InventorySource.LinuxDpkg, now, InventoryOutcome.Complete, 0, 1, 0, 2, new byte[32], []);
+        db.InventorySources.Add(new InventorySourceState(owner, chunk.Source));
+        db.InventorySnapshots.Add(new InventorySnapshot(owner, chunk, now));
+        db.InventoryChunks.Add(new InventoryChunkData(owner.AgentId, chunk, InventoryChunkCodec.Serialize(chunk)));
+
+        IntegrityScopeSetting scope = new() { DeviceId = owner.DeviceId, UpdatedBy = actor, UpdatedAt = now, Revision = 1, DefinitionJson = "{}" };
+        db.IntegrityScopes.Add(scope);
+        db.IntegrityScopeAudits.Add(new() { ScopeId = scope.Id, DeviceId = owner.DeviceId, ActorId = actor,
+            Revision = 1, Action = IntegrityScopeAction.Created, OccurredAt = now });
+        db.IntegrityScopeStates.Add(new() { AgentId = owner.AgentId, DeviceId = owner.DeviceId, DeviceGeneration = owner.DeviceGeneration,
+            ScopeId = scope.Id, ActiveGeneration = 1 });
+        db.IntegrityScans.Add(new() { AgentId = owner.AgentId, DeviceId = owner.DeviceId, DeviceGeneration = owner.DeviceGeneration,
+            ScopeId = scope.Id, ScopeRevision = 1, SnapshotId = Guid.CreateVersion7(), Generation = 1, EnqueuedAt = now,
+            ObservedAt = now, StartedAt = now, Outcome = IntegrityScanOutcome.Complete, ChunkCount = 1,
+            TotalBytes = 2, Digest = new byte[32], Status = IntegrityScanStatus.Staging });
+        db.IntegrityChunks.Add(new() { AgentId = owner.AgentId, ScopeId = scope.Id, Generation = 1, Payload = [1, 2] });
+
+        Guid runId = Guid.CreateVersion7();
+        db.VulnerabilityRuns.Add(new() { RunId = runId, DeviceId = owner.DeviceId, SourceId = revision.SourceId,
+            Digest = new byte[32], CompletedAt = now });
+        db.VulnerabilityInventoryEvidence.Add(new() { RunId = runId, Source = InventorySource.WindowsQuickFix });
+        db.VulnerabilityUnknownPackages.Add(new() { RunId = runId, PackageKey = "package", Reason = 1 });
+        VulnerabilityFinding finding = new() { DeviceId = owner.DeviceId, SourceId = revision.SourceId,
+            IdentityHash = new byte[32], PackageKey = "package", AdvisoryId = "advisory", FirstEvaluatedAt = now,
+            LastEvaluatedAt = now, LastRevisionId = revision.Id, LastRunId = runId };
+        db.VulnerabilityFindings.Add(finding);
+        db.VulnerabilityEvaluations.Add(new() { RunId = runId, FindingId = finding.Id, SourceId = revision.SourceId, RevisionId = revision.Id,
+            AgentId = owner.AgentId, HostSnapshotId = Guid.CreateVersion7(), EvaluatedAt = now,
+            MatcherVersion = "windows-test", Ecosystem = "Windows", Architecture = "x64" });
+        return runId;
+    }
+
     [TestMethod]
     public Task RealDetectionHandlersConsumeHostWorkWithoutActiveRules() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
@@ -138,6 +254,7 @@ public sealed class SecurityWorkTests(TestContext context)
             var scans = new YaraScans(new Factory(options), TimeProvider.System, notifier, timeline);
             var identity = new RegisteredAgentIdentity(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
             var created = await scans.CreateAsync(identity, new("/tmp/file", "rule test { condition: true }", 1024, 30), Guid.CreateVersion7(), token);
+            Assert.IsNotNull(created);
             Assert.IsTrue(await scans.CancelAsync(identity.DeviceId, created.Id, token));
             Assert.IsFalse(await scans.CancelAsync(identity.DeviceId, created.Id, token));
             await using var connection = new SqlConnection(database.ConnectionString);
@@ -171,6 +288,7 @@ public sealed class SecurityWorkTests(TestContext context)
             var identity = new RegisteredAgentIdentity(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
             var other = new RegisteredAgentIdentity(Guid.CreateVersion7(), identity.DeviceId, 1);
             var created = await scans.CreateAsync(identity, new("/tmp/file", "rule test { condition: true }", 1024, 30), Guid.CreateVersion7(), token);
+            Assert.IsNotNull(created);
             Assert.AreEqual(created.Id, (await scans.NextAsync(identity, token))!.Id);
             Assert.IsNull(await scans.NextAsync(other, token));
             Assert.IsTrue(await scans.CancelAsync(identity.DeviceId, created.Id, token));

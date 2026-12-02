@@ -14,6 +14,7 @@ internal sealed class YaraScanAccess(IServiceProvider services, IHttpClientFacto
         if (owner is null) return null;
         var command = new YaraCreateCommand(new RegisteredAgentIdentity(owner.AgentId, owner.DeviceId, owner.DeviceGeneration), request, actor);
         using var response = await clients.CreateClient("security").PostAsJsonAsync("internal/v1/yara-scans/create", command, token);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
         EnsureValid(response);
         return await response.Content.ReadFromJsonAsync<YaraScanJob>(cancellationToken: token)
             ?? throw new InvalidOperationException("Security service returned an empty scan.");

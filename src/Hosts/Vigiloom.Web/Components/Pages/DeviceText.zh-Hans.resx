@@ -691,4 +691,9 @@
   <data name="未封存設備" xml:space="preserve"><value>未归档设备</value></data>
   <data name="已封存設備" xml:space="preserve"><value>已归档设备</value></data>
   <data name="← 返回已封存設備" xml:space="preserve"><value>← 返回已归档设备</value></data>
+  <data name="永久刪除設備" xml:space="preserve"><value>永久删除设备</value></data>
+  <data name="確認永久刪除" xml:space="preserve"><value>确认永久删除</value></data>
+  <data name="永久刪除「{0}」及其設定、群組關聯與專屬監控歷史？此操作無法復原。平台保留操作稽核。" xml:space="preserve"><value>永久删除“{0}”及其设置、群组关联与专属监控历史？此操作无法撤销。平台保留操作审计。</value></data>
+  <data name="設備已永久刪除" xml:space="preserve"><value>设备已永久删除</value></data>
+  <data name="「{0}」已刪除，各服務將清除專屬監控歷史。平台保留操作稽核。" xml:space="preserve"><value>“{0}”已删除，各服务将清除专属监控历史。平台保留操作审计。</value></data>
 </root>

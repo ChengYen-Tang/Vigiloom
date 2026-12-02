@@ -37,7 +37,8 @@ internal static class YaraEndpoints
                     var owner = await resources.ResolveAsync(deviceId, token);
                     if (owner is null) return Results.NotFound();
                     var identity = new RegisteredAgentIdentity(owner.AgentId, owner.DeviceId, owner.DeviceGeneration);
-                    return Results.Ok(await scans.CreateAsync(identity, input, actor, token));
+                    YaraScanJob? job = await scans.CreateAsync(identity, input, actor, token);
+                    return job is null ? Results.NotFound() : Results.Ok(job);
                 }, allowApiCredential: false);
             }
             catch (ArgumentException) { return Results.BadRequest(); }

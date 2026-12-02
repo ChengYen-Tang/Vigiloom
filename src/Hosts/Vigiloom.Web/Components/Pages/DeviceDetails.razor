@@ -10,6 +10,7 @@
 @using Vigiloom.Web.Client.Components
 @using Vigiloom.Contracts.Network
 @inject IDeviceManagement DevicesService
+@inject Vigiloom.Web.Devices.RemoteDeviceManagement DeviceActions
 @inject IPingStatusReader Ping
 @inject IAgentStatusReader AgentMonitoring
 @inject IAgentSettingsStatusReader AgentSettingsMonitoring
@@ -23,13 +24,25 @@
 <main class="device-page">
     @if (OriginGroup is { } groupId) { <a class="scope-back" href="@($"/groups/{groupId:D}/monitor")">@ScopeText["返回群組監控"]</a> }
     else { <a href="@ListUrl">@(device?.Archived == true ? L["← 返回已封存設備"].Value : L["← 返回設備清單"].Value)</a> }
-    @if (error) { <p class="device-alert" role="alert">@L["無法載入設備，請稍後重試。"]</p> }
+    @if (deleted) { <h1>@L["設備已永久刪除"]</h1><p role="status">@L["「{0}」已刪除，各服務將清除專屬監控歷史。平台保留操作稽核。", device!.Name]</p> }
+    else if (error) { <p class="device-alert" role="alert">@L["無法載入設備，請稍後重試。"]</p> }
     else if (device is null) { <section class="device-panel"><h1>@L["找不到設備"]</h1><p>@L["此設備不存在，請返回清單。"]</p></section> }
     else
     {
         <header class="device-heading"><div><h1>@device.Name</h1><p>@(device.DeepMonitoring ? L["深入監控"].Value : L["僅 Ping"].Value) · @(device.Archived ? L["已封存"].Value : device.Enabled ? L["監控已啟用"].Value : L["監控已停用"].Value)</p></div>
             <AuthorizeView Policy="Administrator"><Authorized>@if (!device.Archived) { <div class="device-actions"><a href="@InGroup($"/settings/publication/devices/{Id:D}")">@L["公開設定"]</a><a class="device-primary" href="@InGroup($"/devices/{Id:D}/edit")">@L["編輯設備"]</a></div> }</Authorized></AuthorizeView>
         </header>
+        <AuthorizeView Policy="Administrator"><Authorized Context="deleteAdministrator">
+            <details class="device-panel delete-device" open="@(deleteError is not null)">
+                <summary>@L["永久刪除設備"]</summary>
+                <p>@L["永久刪除「{0}」及其設定、群組關聯與專屬監控歷史？此操作無法復原。平台保留操作稽核。", device.Name]</p>
+                @if (deleteError is not null) { <p role="alert">@deleteError</p> }
+                <EditForm Model="Deletion" FormName="device-delete" method="post" OnValidSubmit="DeleteAsync">
+                    <InputHidden @bind-Value="Deletion.Version" />
+                    <button type="submit">@L["確認永久刪除"]</button>
+                </EditForm>
+            </details>
+        </Authorized></AuthorizeView>
         <section class="device-panel"><h2>@L["監測資訊"]</h2><p><a href="@InGroup($"/devices/{Id:D}/ping-history")">@L["查看 Ping 歷史"]</a></p><dl class="device-details"><div><dt>@L["主要目標"]</dt><dd>@device.Address</dd></div><div><dt>@L["額外目標"]</dt><dd>@(device.AdditionalTargets.Count == 0 ? L["無"].Value : string.Join(", ", device.AdditionalTargets))</dd></div><div><dt>@L["Ping 狀態"]</dt><dd>@L[device.Archived ? "已封存" : !device.Enabled ? "已停用" : pingError ? "無法讀取" : pingStatus?.Targets.FirstOrDefault(x => x.Target == device.Address)?.DisplayState ?? "尚無量測資料"]</dd></div><div><dt>@L["建立時間（UTC）"]</dt><dd>@device.CreatedAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss")</dd></div>
             @if (device.DeepMonitoring)
             {
@@ -231,6 +244,10 @@
     [SupplyParameterFromQuery(Name = "search")] public string? Search { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     [SupplyParameterFromForm(FormName = "device-archive")] private ArchiveInput Action { get; set; } = default!;
+    [SupplyParameterFromForm(FormName = "device-delete")] private DeleteInput Deletion { get; set; } = default!;
+    private sealed class DeleteInput { public string? Version { get; set; } }
+    private bool deleted;
+    private string? deleteError;
     private DeviceDto? device;
     private bool error;
     private DevicePingStatus? pingStatus;
@@ -246,10 +263,12 @@
     {
         HttpContext.Response.Headers.CacheControl = "no-store";
         Action ??= new();
+        Deletion ??= new();
         try
         {
             device = await DevicesService.GetAsync(Id, HttpContext.RequestAborted);
-            if (device is not null && HttpMethods.IsGet(HttpContext.Request.Method)) Action.Version = device.Version;
+            if (device is not null && HttpMethods.IsGet(HttpContext.Request.Method))
+                Action.Version = Deletion.Version = device.Version;
             if (device?.DeepMonitoring == true)
             {
                 try { agentStatus = await AgentMonitoring.GetAsync(Id, HttpContext.RequestAborted); }
@@ -281,6 +300,23 @@
         }
         catch (Exception exception) { Logger.LogWarning("Could not change device archival state: {ExceptionType}", exception.GetType().Name); actionError = L["無法確認操作結果，請重新整理並檢查設備狀態。"].Value; }
         if (succeeded) Navigation.NavigateTo(InGroup($"/devices/{Id:D}"), forceLoad: true);
+    }
+    private async Task DeleteAsync()
+    {
+        if (device is null || !HttpContext.User.IsInRole(Vigiloom.Contracts.Workspace.WorkspaceAccess.Administrator) ||
+            !Guid.TryParse(HttpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out Guid actor)) return;
+        try
+        {
+            DeviceResultStatus result = await DeviceActions.DeleteAsync(Id, Deletion.Version, actor, HttpContext.RequestAborted);
+            deleted = result == DeviceResultStatus.Success;
+            if (!deleted) deleteError = L["設備狀態已變更，請重新整理後再試。"].Value;
+        }
+        catch (Exception exception) when (exception is HttpRequestException ||
+            exception is OperationCanceledException && !HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            Logger.LogWarning(exception, "Unable to confirm device deletion for {DeviceId}", Id);
+            deleteError = L["無法確認操作結果，請重新整理並檢查設備狀態。"].Value;
+        }
     }
     private sealed class ArchiveInput { public string? Version { get; set; } public bool Confirm { get; set; } }
     private static string Outcome(PingOutcome? outcome) => outcome switch

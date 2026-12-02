@@ -27,6 +27,7 @@ internal sealed class HostLogDispatchHandler(IDbContextFactory<SecurityAnalysisD
             dispatch.MessageIds is not { Count: > 0 and <= AgentLogBatchCodec.MaximumItems } ||
             dispatch.MessageIds.Any(x => x.Version != 7) || dispatch.MessageIds.Distinct().Count() != dispatch.MessageIds.Count)
             throw new InvalidDataException("Invalid host log dispatch.");
+        if (await DeviceHistoryDeletion.IsDeletedAsync(connection, transaction, dispatch.DeviceId, cancellationToken)) return;
 
         var selection = await enabledRules.LoadAsync(cancellationToken);
         if (selection.Rules.Snapshot.Availability != SigmaAvailability.Ready)

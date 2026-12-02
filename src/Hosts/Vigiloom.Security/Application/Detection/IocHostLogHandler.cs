@@ -26,6 +26,7 @@ internal sealed class IocHostLogHandler(IIocSource source, IHostLogReader logs, 
         if (dispatch is null || dispatch.AgentId.Version != 7 || dispatch.DeviceId.Version != 7 ||
             dispatch.MessageIds is not { Count: > 0 and <= AgentLogBatchCodec.MaximumItems } ||
             dispatch.MessageIds.Any(x => x.Version != 7)) throw new InvalidDataException("Invalid host log dispatch.");
+        if (await DeviceHistoryDeletion.IsDeletedAsync(connection, transaction, dispatch.DeviceId, cancellationToken)) return;
 
         var selection = await source.GetActiveAsync(cancellationToken);
         if (selection.Availability == IocSourceAvailability.Disabled) return;

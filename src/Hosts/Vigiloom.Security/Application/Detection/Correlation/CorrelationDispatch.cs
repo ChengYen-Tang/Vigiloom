@@ -50,13 +50,22 @@ internal sealed class CorrelationDispatch(IHostLogReader logs, INotificationWrit
                 foreach (var row in rows) existing.Add((row.AgentId, row.MessageId), row);
             }
         }
-        foreach (var observation in observations)
+        // A correlation can also update findings belonging to earlier events from another device.
+        Dictionary<Guid, bool> deletedDevices = new() { [dispatch.DeviceId] = false };
+        foreach (CorrelationObservation observation in observations)
         {
             token.ThrowIfCancellationRequested();
             if (observation.Result == SigmaMatch.No) continue;
             var log = observation.Event;
             var key = (log.AgentId, log.MessageId);
-            if (existing.TryGetValue(key, out var previous))
+            (Guid Device, long Generation) device = devices[key];
+            if (!deletedDevices.TryGetValue(device.Device, out bool deleted))
+            {
+                deleted = await DeviceHistoryDeletion.IsDeletedAsync(db, device.Device, token);
+                deletedDevices.Add(device.Device, deleted);
+            }
+            if (deleted) continue;
+            if (existing.TryGetValue(key, out SigmaDetectionResult? previous))
             {
                 if (previous.Result == (int)SigmaMatch.Unknown && observation.Result == SigmaMatch.Yes)
                 {
@@ -72,7 +81,6 @@ internal sealed class CorrelationDispatch(IHostLogReader logs, INotificationWrit
                 }
                 continue;
             }
-            var device = devices[key];
             db.SigmaDetectionResults.Add(new SigmaDetectionResult { AgentId = log.AgentId, MessageId = log.MessageId,
                 DeviceId = device.Device, DeviceGeneration = device.Generation, ActivationId = version.Id, TestId = version.TestId,
                 ActivationVersion = version.Version, Result = (int)observation.Result, OccurredAt = log.OccurredAt,

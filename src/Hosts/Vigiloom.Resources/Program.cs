@@ -80,6 +80,7 @@ builder.Services.AddScoped<GroupMembersReader>();
 builder.Services.AddScoped<ServiceGroupsReader>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<DeviceManagement>();
+builder.Services.AddScoped<DeviceDeletion>();
 builder.Services.AddScoped<DeviceAuditFeed>();
 builder.Services.AddScoped<DeviceAuditRetention>();
 builder.Services.AddScoped<ResourcesAuditRetention>();

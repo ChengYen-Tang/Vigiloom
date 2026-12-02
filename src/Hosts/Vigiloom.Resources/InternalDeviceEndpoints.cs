@@ -24,5 +24,7 @@ internal static class InternalDeviceEndpoints
             Results.Ok(await service.UpdateAsync(id, request.Input, request.ActorId, token)));
         devices.MapPost("/{id:guid}/archive", async (Guid id, DeviceArchiveRequest request, DeviceManagement service, CancellationToken token) =>
             Results.Ok(await service.SetArchivedAsync(id, request.Archive, request.Version, request.ActorId, token)));
+        devices.MapDelete("/{id:guid}", async (Guid id, [Microsoft.AspNetCore.Mvc.FromBody] DeviceDeleteRequest request, DeviceDeletion service, CancellationToken token) =>
+            Results.Ok(await service.DeleteAsync(id, request.Version, request.ActorId, token)));
     }
 }

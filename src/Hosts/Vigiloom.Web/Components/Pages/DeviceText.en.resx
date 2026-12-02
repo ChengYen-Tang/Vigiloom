@@ -691,4 +691,9 @@
   <data name="未封存設備" xml:space="preserve"><value>Unarchived devices</value></data>
   <data name="已封存設備" xml:space="preserve"><value>Archived devices</value></data>
   <data name="← 返回已封存設備" xml:space="preserve"><value>← Back to archived devices</value></data>
+  <data name="永久刪除設備" xml:space="preserve"><value>Permanently delete device</value></data>
+  <data name="確認永久刪除" xml:space="preserve"><value>Confirm permanent deletion</value></data>
+  <data name="永久刪除「{0}」及其設定、群組關聯與專屬監控歷史？此操作無法復原。平台保留操作稽核。" xml:space="preserve"><value>Permanently delete “{0}”, its settings, group memberships and monitoring history? This cannot be undone. The platform keeps the operation audit.</value></data>
+  <data name="設備已永久刪除" xml:space="preserve"><value>Device permanently deleted</value></data>
+  <data name="「{0}」已刪除，各服務將清除專屬監控歷史。平台保留操作稽核。" xml:space="preserve"><value>“{0}” has been deleted. The services will remove its monitoring history. The operation audit is retained.</value></data>
 </root>

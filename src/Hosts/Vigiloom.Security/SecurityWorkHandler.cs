@@ -17,6 +17,8 @@ using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Security.Application.Detection;
 using Vigiloom.Contracts.Events;
 using Vigiloom.Contracts.Operations;
+using Vigiloom.Contracts.Resources;
+using Vigiloom.Security.Application;
 
 namespace Vigiloom.Security;
 
@@ -25,15 +27,27 @@ public sealed class SecurityWorkHandler(IConfiguration configuration, IHttpClien
 {
     public async Task<string?> ExecuteAsync(ServiceWork work, CancellationToken cancellationToken)
     {
+        string connectionString = configuration.GetConnectionString("Security") ?? throw new InvalidOperationException("ConnectionStrings:Security is required.");
+        if (work.Kind == nameof(DeviceDeleted))
+        {
+            DeviceDeleted deletion = JsonSerializer.Deserialize<DeviceDeleted>(work.Payload)
+                ?? throw new ArgumentException("Device deletion is empty.");
+            TransactionalWorkHandler deletionHandler = new(connectionString, async (_, sql, transaction, token) =>
+            {
+                await DeviceHistoryDeletion.ExecuteAsync(deletion, sql, transaction, token);
+                return null;
+            });
+            return await deletionHandler.ExecuteAsync(work, cancellationToken);
+        }
         if (work.Kind == nameof(YaraScanStarted))
         {
             var started = JsonSerializer.Deserialize<YaraScanStarted>(work.Payload) ?? throw new InvalidOperationException("Missing scan start.");
             if (started.ScanId.Version != 7 || started.AgentId.Version != 7 || started.DeviceId.Version != 7 ||
                 started.StartedAt == default || started.StartedAt.Offset != TimeSpan.Zero)
                 throw new ArgumentException("Invalid scan start.");
-            var connectionString = configuration.GetConnectionString("Security") ?? throw new InvalidOperationException("ConnectionStrings:Security is required.");
             var consumer = new TransactionalWorkHandler(connectionString, async (_, sql, transaction, token) =>
             {
+                if (await DeviceHistoryDeletion.IsDeletedAsync(sql, transaction, started.DeviceId, token)) return null;
                 var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(sql,
                     sqlOptions => sqlOptions.UseCompatibilityLevel(SqlServerRegistration.CompatibilityLevel)).Options;
                 await using var db = new SecurityAnalysisDbContext(options);
@@ -51,7 +65,6 @@ public sealed class SecurityWorkHandler(IConfiguration configuration, IHttpClien
         }
         if (work.Kind is HostLogDispatch.MessageType or HostLogDispatch.IocMessageType or HostLogDispatch.CombinedMessageType)
         {
-            var connectionString = configuration.GetConnectionString("Security") ?? throw new InvalidOperationException("ConnectionStrings:Security is required.");
             var registered = (handlers ?? []).ToDictionary(handler => handler.MessageType, StringComparer.Ordinal);
             var consumer = new TransactionalWorkHandler(connectionString, async (item, sql, transaction, token) =>
             {
@@ -73,9 +86,9 @@ public sealed class SecurityWorkHandler(IConfiguration configuration, IHttpClien
         var batch = JsonSerializer.Deserialize<HostSecurityBatchReady>(work.Payload) ?? throw new InvalidOperationException("Missing security batch.");
         string path = $"internal/v1/security-batches/{batch.AgentId:D}/{batch.BatchId:D}?deviceId={batch.DeviceId:D}";
         var host = clients.CreateClient("host");
-        var connection = configuration.GetConnectionString("Security") ?? throw new InvalidOperationException("ConnectionStrings:Security is required.");
-        var handler = new TransactionalWorkHandler(connection, async (_, sql, transaction, token) =>
+        TransactionalWorkHandler handler = new(connectionString, async (_, sql, transaction, token) =>
         {
+            if (await DeviceHistoryDeletion.IsDeletedAsync(sql, transaction, batch.DeviceId, token)) return null;
             using HttpResponseMessage response = await host.GetAsync(path, HttpCompletionOption.ResponseHeadersRead, token);
             if (response.StatusCode == System.Net.HttpStatusCode.Gone) return null;
             response.EnsureSuccessStatusCode();

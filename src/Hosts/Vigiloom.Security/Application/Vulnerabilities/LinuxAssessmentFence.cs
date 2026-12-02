@@ -27,6 +27,7 @@ internal static class LinuxAssessmentFence
             assessment.SourceVersion is not { Length: 8 } || assessment.ActivationVersion is not { Length: 8 } ||
             assessment.Findings is null || string.IsNullOrWhiteSpace(assessment.Ecosystem) ||
             maximumAge <= TimeSpan.Zero || maximumAge > TimeSpan.FromDays(30)) return false;
+        if (await DeviceHistoryDeletion.IsDeletedAsync(db, owner.DeviceId, token)) return false;
         var source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
             .SingleOrDefaultAsync(token);
         if (source is null || source.Key != (assessment.IsDebian ? DebianRevisionStage.SourceKey : UbuntuRevisionStage.SourceKey) || !source.Enabled || source.LastObservedRevisionId != revisionId ||

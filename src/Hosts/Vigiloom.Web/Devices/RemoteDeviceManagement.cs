@@ -52,6 +52,14 @@ internal sealed class RemoteDeviceManagement(HttpClient client) : IDeviceManagem
         return await ReadAsync<DeviceResult>(response, token);
     }
 
+    public async Task<DeviceResultStatus> DeleteAsync(Guid id, string? version, Guid actor, CancellationToken token)
+    {
+        using HttpRequestMessage request = new(HttpMethod.Delete, $"{Root}/{id:D}")
+            { Content = JsonContent.Create(new DeviceDeleteRequest(version, actor)) };
+        using HttpResponseMessage response = await client.SendAsync(request, token);
+        return await ReadAsync<DeviceResultStatus>(response, token);
+    }
+
     private async Task<T> GetRequiredAsync<T>(string uri, CancellationToken token) =>
         await client.GetFromJsonAsync<T>(uri, token) ?? throw new InvalidOperationException("Resource service returned an empty response.");
 
