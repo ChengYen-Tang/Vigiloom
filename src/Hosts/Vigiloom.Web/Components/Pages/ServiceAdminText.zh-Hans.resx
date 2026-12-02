@@ -1145,4 +1145,5 @@
   <data name="降級" xml:space="preserve"><value>降级</value></data>
   <data name="異常" xml:space="preserve"><value>异常</value></data>
   <data name="未知或資料不足" xml:space="preserve"><value>未知或数据不足</value></data>
+  <data name="本頁沒有已下載的版本。" xml:space="preserve"><value>本页没有已下载的版本。</value></data>
 </root>

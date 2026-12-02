@@ -1145,4 +1145,5 @@
   <data name="降級" xml:space="preserve"><value>Degraded</value></data>
   <data name="異常" xml:space="preserve"><value>Unhealthy</value></data>
   <data name="未知或資料不足" xml:space="preserve"><value>Unknown or insufficient data</value></data>
+  <data name="本頁沒有已下載的版本。" xml:space="preserve"><value>No downloaded versions on this page.</value></data>
 </root>

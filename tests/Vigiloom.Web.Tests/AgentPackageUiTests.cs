@@ -32,7 +32,9 @@ public sealed class AgentPackageUiTests(TestContext context)
                 builder.ConfigureTestServices(services =>
                 {
                     services.AddHttpClient<RemoteAgentPackageQuery>().ConfigurePrimaryHttpMessageHandler(() => new Handler(request =>
-                        Json(request.Method == HttpMethod.Post ? (object)new[] { package } : new AgentPackagePage([package], 1, true))));
+                        Json(request.Method == HttpMethod.Post ? (object)new[] { package }
+                            : request.RequestUri!.Query == "?page=2" ? new AgentPackagePage([], 2, false)
+                            : new AgentPackagePage([package], 1, true))));
                     services.AddHttpClient<RemoteAgentReleases>().ConfigurePrimaryHttpMessageHandler(() => new Handler(_ => Json(new AgentReleasePage(
                         [new AgentRelease("1.0.0", true, null, [new("win-x64", 10, hash), new("linux-x64", 10, hash)])], 1, true))));
                     services.AddHttpClient<RemoteAgentPackageLibrary>().ConfigurePrimaryHttpMessageHandler(() => new DownloadHandler());
@@ -43,6 +45,13 @@ public sealed class AgentPackageUiTests(TestContext context)
             using var management = await client.GetAsync("/settings/agent-packages", token);
             management.EnsureSuccessStatusCode();
             var document = await new HtmlParser().ParseDocumentAsync(await management.Content.ReadAsStringAsync(token), token);
+            Assert.IsNotNull(document.QuerySelector("main header a[href='/devices/agent-install']"));
+            var install = await new HtmlParser().ParseDocumentAsync(await client.GetStringAsync("/devices/agent-install", token), token);
+            Assert.IsNotNull(install.QuerySelector("main header a[href='/settings/agent-packages']"));
+            var next = install.QuerySelector("nav a[href='/devices/agent-install?page=2']")!.GetAttribute("href");
+            var empty = await new HtmlParser().ParseDocumentAsync(await client.GetStringAsync(next, token), token);
+            Assert.Contains("本頁沒有已下載的版本。", empty.Body!.TextContent);
+            Assert.IsNotNull(empty.QuerySelector("nav a[href='/devices/agent-install?page=1']"));
             var sync = document.QuerySelector("section[aria-labelledby='release-title'] a")!;
             var documentBase = new Uri(management.RequestMessage!.RequestUri!, document.QuerySelector("base")!.GetAttribute("href")!);
             var destination = new Uri(documentBase, sync.GetAttribute("href")!);
