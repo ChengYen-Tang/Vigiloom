@@ -42,14 +42,22 @@ public sealed class EventTimelinePageTests(TestContext context)
                 response.EnsureSuccessStatusCode();
                 Assert.Contains("這段時間沒有符合條件的事件", WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token)));
             }
-            using (var response = await reader.GetAsync("/events?from=2026-11-22&to=2026-11-21", token))
-                Assert.Contains("開始日期不能晚於結束日期", WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token)));
+            using (HttpResponseMessage response = await reader.GetAsync($"/events?group={Groups.Id:D}&from=2026-11-22&to=2026-11-21", token))
+            {
+                string html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token));
+                Assert.Contains("開始日期不能晚於結束日期", html);
+                Assert.Contains($"<option value=\"{Groups.Id:D}\" selected", html);
+                Assert.Contains($"href=\"/events?group={Groups.Id:D}\"", html);
+            }
         }, context.CancellationToken);
 
     private sealed class Groups : HttpMessageHandler
     {
+        public static readonly Guid Id = Guid.CreateVersion7();
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(
-            new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new GroupPage([], 1, 50, 0)) });
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new GroupPage(
+                [new GroupDetails(Id, "QA", null, 0, 0, 0, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, "1")], 1, 50, 1)) });
     }
     private sealed class Timeline : HttpMessageHandler
     {

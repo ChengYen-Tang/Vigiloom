@@ -24,7 +24,12 @@
             <label>@L["結束日期（UTC）"]<input type="date" name="to" value="@toText" /></label>
             <label>@L["群組"]<select name="group"><option value="">@L["全部群組"]</option>@foreach (var group in groups) { <option value="@group.Id" selected="@(Group == group.Id.ToString())">@group.Name</option> }</select></label>
             <label>@L["來源"]<select name="source"><option value="">@L["全部來源"]</option>@foreach (var source in Sources) { <option value="@source.Key" selected="@(Source == source.Key)">@L[source.Value]</option> }</select></label>
-            <button type="submit">@L["查詢"]</button><a href="/events">@L["清除篩選"]</a>
+            <button type="submit">@L["查詢"]</button>
+            @if (Guid.TryParse(Group, out Guid selectedGroup))
+            {
+                <a href="@($"/events?group={selectedGroup:D}")">@L["重設日期與來源"]</a>
+            }
+            else { <a href="/events">@L["清除篩選"]</a> }
         </form>
         @if (error is not null) { <p class="error" role="alert">@error</p> }
     </section>
@@ -72,12 +77,6 @@
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         fromText = From ?? today.AddDays(-1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         toText = To ?? today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        if (!DateOnly.TryParseExact(fromText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var from) ||
-            !DateOnly.TryParseExact(toText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var to)) { error = L["請選擇有效的日期。"].Value; return; }
-        if (from > to) { error = L["開始日期不能晚於結束日期。"].Value; return; }
-        if (to.DayNumber - from.DayNumber >= 31 || to == DateOnly.MaxValue) { error = L["每次最多查詢 31 天。"].Value; return; }
-        Guid? groupId = null;
-        if (!string.IsNullOrEmpty(Group)) { if (!Guid.TryParse(Group, out var parsed)) { error = L["請選擇有效的群組。"].Value; return; } groupId = parsed; }
         try
         {
             var allGroups = new List<(Guid Id, string Name)>();
@@ -88,6 +87,16 @@
                 if (groupPage.Items.Count == 0 || allGroups.Count >= groupPage.Total) break;
             }
             groups = allGroups.ToArray();
+            if (!DateOnly.TryParseExact(fromText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly from) ||
+                !DateOnly.TryParseExact(toText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly to)) { error = L["請選擇有效的日期。"].Value; return; }
+            if (from > to) { error = L["開始日期不能晚於結束日期。"].Value; return; }
+            if (to.DayNumber - from.DayNumber >= 31 || to == DateOnly.MaxValue) { error = L["每次最多查詢 31 天。"].Value; return; }
+            Guid? groupId = null;
+            if (!string.IsNullOrEmpty(Group))
+            {
+                if (!Guid.TryParse(Group, out Guid parsed)) { error = L["請選擇有效的群組。"].Value; return; }
+                groupId = parsed;
+            }
             if (!Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) || actor == Guid.Empty) { error = L["無法確認登入身分。"].Value; return; }
             var query = new EventTimelineQuery(new DateTimeOffset(from.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)), new DateTimeOffset(to.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)), groupId, Source, Page ?? 1);
             var page = await Reader.GetAsync(query, HttpContext.RequestAborted);

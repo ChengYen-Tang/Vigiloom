@@ -111,4 +111,5 @@
   <data name="版本 {0}；結果 {1}" xml:space="preserve"><value>版本 {0}；结果 {1}</value></data>
   <data name="已移除" xml:space="preserve"><value>已移除</value></data>
   <data name="查看最近 LINE 派送" xml:space="preserve"><value>查看最近 LINE 派送</value></data>
+  <data name="重設日期與來源" xml:space="preserve"><value>重置日期与来源</value></data>
 </root>
