@@ -65,9 +65,13 @@
                         @if (progress is not null)
                         {
                             <p>@L["公告匯入：{0}；已讀取 {1} 筆、{2} 頁。", ProgressState(progress.State), progress.RecordCount, progress.PageCount]</p>
-                            @if (progress.FailureCode is not null) { <p role="alert">@L["匯入未完成："]@FailureText(progress.FailureCode)</p> }
+                            @if (progress.FailureCode is not null)
+                            {
+                                @if (progress.State == "stopped") { <p>@L["上次匯入失敗原因："]@FailureText(progress.FailureCode)</p> }
+                                else { <p role="alert">@L["匯入未完成："]@FailureText(progress.FailureCode)</p> }
+                            }
                             @if (progress.RetryAt is not null) { <p>@L["下次可重試時間（UTC）："]@DisplayTime(progress.RetryAt)</p> }
-                            @if ((progress.FailureCode is not null || progress.State == "inconsistent") && progress.ImportId is not null && progress.Version is not null)
+                            @if (progress.State != "stopped" && (progress.FailureCode is not null || progress.State == "inconsistent") && progress.ImportId is not null && progress.Version is not null)
                             {
                                 <EditForm Model="RecoveryInput" FormName="intelligence-recovery" method="post" OnValidSubmit="RecoverAsync"><DataAnnotationsValidator /><ValidationSummary />
                                     <input type="hidden" name="RecoveryInput.SourceId" value="@RecoveryInput.SourceId" /><input type="hidden" name="RecoveryInput.ImportId" value="@RecoveryInput.ImportId" /><InputHidden @bind-Value="RecoveryInput.Version" />
@@ -96,7 +100,7 @@
                         </EditForm>
                         @if (selected.Key == "github-reviewed")
                         {
-                            <details><summary>@L["GitHub 來源憑證"]</summary>
+                            <details open="@credentialOpen"><summary>@L["GitHub 來源憑證"]</summary>
                                 <p>@(selected.HasCredential ? L["已設定憑證；內容不會顯示。"].Value : L["尚未設定憑證，可使用未登入的來源額度。"].Value)</p>
                                 <EditForm Model="CredentialInput" FormName="intelligence-credential" method="post" OnValidSubmit="SaveCredentialAsync" OnInvalidSubmit="InvalidCredential" class="intelligence-form"><DataAnnotationsValidator /><ValidationSummary />
                                     <input type="hidden" name="CredentialInput.SourceId" value="@CredentialInput.SourceId" /><InputHidden @bind-Value="CredentialInput.Version" />
@@ -167,7 +171,7 @@
                             else { <p>@L["此頁沒有其他可選的版本。"]</p> }
                             @if (revisions.Items.Any(x => !x.Revoked))
                             {
-                                <details><summary>@L["撤銷不可信的版本"]</summary>
+                                <details open="@revocationOpen"><summary>@L["撤銷不可信的版本"]</summary>
                                     <p>@L["撤銷後，同內容的版本也無法重新發布；若目前使用相同內容，後續查詢會顯示不可用。需要使用時請選擇其他可信版本。"]</p>
                                     <EditForm Model="RevocationInput" FormName="intelligence-revocation" method="post" OnValidSubmit="RevokeAsync" class="intelligence-form">
                                         <DataAnnotationsValidator /><ValidationSummary />

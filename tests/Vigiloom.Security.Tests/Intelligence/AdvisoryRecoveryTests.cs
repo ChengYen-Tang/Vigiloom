@@ -5,6 +5,7 @@ using Vigiloom.Contracts.Intelligence;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Operations.Application;
 using Vigiloom.Operations.Persistence;
+using Vigiloom.Security.Application.Intelligence;
 using Vigiloom.Security.Application.Intelligence.Advisories;
 using Vigiloom.Security.Domain.Intelligence;
 using Vigiloom.Security.Persistence;
@@ -55,6 +56,10 @@ public sealed class AdvisoryRecoveryTests(TestContext context)
             }
             var recovery = new AdvisoryRecovery(contexts, new OperationAuditWriter(), TimeProvider.System);
             Assert.AreEqual(AdvisoryRecoveryResult.Abandoned, await recovery.AbandonAsync(source.Id, input, actor, token));
+            AdvisoryImportProgressView? stopped = await new IntelligenceStatus(contexts, TimeProvider.System).GetAdvisoryProgressAsync(source.Id, token);
+            Assert.IsNotNull(stopped);
+            Assert.AreEqual("stopped", stopped.State);
+            Assert.AreEqual("invalid-response", stopped.FailureCode);
             Assert.AreEqual(AdvisoryRecoveryResult.Conflict, await recovery.AbandonAsync(source.Id, input, actor, token));
             var audit = await new OperationAuditQueryService(new OperationsFactory(operationsOptions))
                 .QueryIntelligenceAsync(new OperationAuditQuery(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddMinutes(1)), token);

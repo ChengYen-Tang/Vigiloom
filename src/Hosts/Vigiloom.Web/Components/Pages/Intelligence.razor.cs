@@ -37,13 +37,17 @@ public partial class Intelligence
     private string? error;
     private string? message;
     private bool policyOpen;
+    private bool credentialOpen;
+    private bool revocationOpen;
     private IReadOnlyDictionary<Guid, BaselineCheck> localVersions = new Dictionary<Guid, BaselineCheck>();
 
     protected override async Task OnInitializedAsync()
     {
         var submittedPolicy = PolicyInput is not null;
         var submittedActivation = ActivationInput is not null;
-        var submittedCredential = CredentialInput is not null;
+        credentialOpen = CredentialInput is not null;
+        revocationOpen = RevocationInput is not null;
+        policyOpen = credentialOpen;
         var submittedRecovery = RecoveryInput is not null;
         RevocationInput ??= new(); PolicyInput ??= new(); ActivationInput ??= new(); CredentialInput ??= new(); RecoveryInput ??= new();
         await LoadAsync();
@@ -53,7 +57,7 @@ public partial class Intelligence
             IocDetectionEnabled = selected.IocDetectionEnabled,
             Interval = selected.UpdateIntervalSeconds, Stale = selected.StaleAfterSeconds, MiB = selected.MaximumBytes / 1048576m, Records = selected.MaximumRecords };
         if (!submittedActivation) ActivationInput = new() { SourceId = selected.Id, ExpectedActiveId = selected.ActiveRevisionId, ExpectedVersion = selected.ActivationVersion };
-        if (!submittedCredential) CredentialInput = new() { SourceId = selected.Id, Version = selected.Version };
+        if (!credentialOpen) CredentialInput = new() { SourceId = selected.Id, Version = selected.Version };
         if (!submittedRecovery && progress?.ImportId is { } id) RecoveryInput = new() { SourceId = selected.Id, ImportId = id, Version = progress.Version };
     }
 

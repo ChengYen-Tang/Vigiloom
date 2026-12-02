@@ -34,8 +34,9 @@ public sealed class IntelligenceStatus(IDbContextFactory<SecurityAnalysisDbConte
             .MaxAsync(x => x.NotBefore, token);
         var eligible = import?.ResultRevisionId is { } revisionId &&
             await AdvisoryRevisionEligibility.IsPublishableAsync(db, sourceId, revisionId, token);
-        var state = import switch
+        string state = import switch
         {
+            { Phase: 5 } => "stopped",
             _ when !source.Enabled => "disabled",
             null => "not-started",
             { Phase: 3, ReconciliationPhase: 4 } => "inconsistent",
