@@ -55,9 +55,13 @@ public sealed class NotificationPageTests(TestContext context)
         Assert.Contains("192.0.2.1", document.Body.TextContent);
         Assert.Contains("此處的紀錄不代表通知已送達", document.Body.TextContent);
         Assert.Contains("尚未恢復", document.Body.TextContent);
+        foreach (IElement resourceLink in document.QuerySelectorAll(".notifications-table a"))
+            Assert.AreEqual($"/devices/{data.Device:D}?list=%2Fnotifications%3Fsource%3Dping", resourceLink.GetAttribute("href"));
         const string list = "/notifications?source=sigma&page=2&alertPage=3";
         using HttpResponseMessage sigma = await reader.GetAsync(list, token);
         IDocument sigmaDocument = await new HtmlParser().ParseDocumentAsync(await sigma.Content.ReadAsStringAsync(token), token);
+        Assert.IsNull(sigmaDocument.QuerySelector("#alert-episodes"));
+        Assert.AreEqual(1, data.EpisodeRequests);
         string evidencePath = $"/devices/{data.Device:D}/host-logs/{data.Agent:D}/{data.Message:D}";
         string? link = sigmaDocument.QuerySelector($"a[href^='{evidencePath}?']")?.GetAttribute("href");
         Assert.IsNotNull(link);
@@ -103,6 +107,7 @@ public sealed class NotificationPageTests(TestContext context)
         public Guid Agent { get; } = Guid.CreateVersion7();
         public Guid Message { get; } = Guid.CreateVersion7();
         public Guid Rule { get; } = Guid.CreateVersion7();
+        public int EpisodeRequests { get; private set; }
         public Task<NotificationPage> GetRecentAsync(NotificationQuery query, CancellationToken token)
         {
             var now = DateTimeOffset.UtcNow;
@@ -110,7 +115,11 @@ public sealed class NotificationPageTests(TestContext context)
                 new(Guid.CreateVersion7(), Guid.CreateVersion7(), "sigma", now, "行為規則命中", "需要調查", Device, Agent, Message, Rule)];
             return Task.FromResult(new NotificationPage(records.Where(x => query.Source is null || x.Source == query.Source).ToArray(), query.Page, false));
         }
-        public Task<AlertEpisodePage> GetEpisodesAsync(NotificationQuery query, CancellationToken token) => Task.FromResult(new AlertEpisodePage(
-            [new(Guid.CreateVersion7(), "ping", Device, "192.0.2.1", null, DateTimeOffset.UtcNow, null, null)], query.Page, false));
+        public Task<AlertEpisodePage> GetEpisodesAsync(NotificationQuery query, CancellationToken token)
+        {
+            EpisodeRequests++;
+            return Task.FromResult(new AlertEpisodePage(
+                [new(Guid.CreateVersion7(), "ping", Device, "192.0.2.1", null, DateTimeOffset.UtcNow, null, null)], query.Page, false));
+        }
     }
 }

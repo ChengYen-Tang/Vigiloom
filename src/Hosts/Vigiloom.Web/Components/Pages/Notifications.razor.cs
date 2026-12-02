@@ -37,7 +37,8 @@ public partial class Notifications
         try
         {
             result = await Reader.GetRecentAsync(new NotificationQuery(page, Source, from, to), HttpContext.RequestAborted);
-            episodes = await Reader.GetEpisodesAsync(new NotificationQuery(alertPage, Source, from, to), HttpContext.RequestAborted);
+            if (Source is null or "" or "ping" or "service-health")
+                episodes = await Reader.GetEpisodesAsync(new NotificationQuery(alertPage, Source, from, to), HttpContext.RequestAborted);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -68,15 +69,15 @@ public partial class Notifications
         _ => "未知"
     };
 
-    private static string? ResourceLink(NotificationView entry) => entry.ResourceId is not { } id ? null : entry.Source switch
+    private string? ResourceLink(NotificationView entry) => entry.ResourceId is not { } id ? null : entry.Source switch
     {
-        "service-health" => $"/services/{id:D}",
-        "ping" or "sigma" or "ioc" or "vulnerability" => $"/devices/{id:D}",
+        "service-health" => WithNotificationOrigin($"/services/{id:D}"),
+        "ping" or "sigma" or "ioc" or "vulnerability" => WithNotificationOrigin($"/devices/{id:D}"),
         _ => null
     };
 
     private string DeliveryHistoryUrl => QueryHelpers.AddQueryString("/settings/line", "notificationQuery", FilterQuery(Page, AlertPage)) + "#recent-deliveries";
-    private string EvidenceUrl(string path) => QueryHelpers.AddQueryString(path, "list", "/notifications" + HttpContext.Request.QueryString);
+    private string WithNotificationOrigin(string path) => QueryHelpers.AddQueryString(path, "list", "/notifications" + HttpContext.Request.QueryString);
     private string PageUrl(int page) => "/notifications" + FilterQuery(page.ToString(CultureInfo.InvariantCulture), AlertPage);
     private string AlertPageUrl(int page) => "/notifications" + FilterQuery(Page, page.ToString(CultureInfo.InvariantCulture));
     private string FilterQuery(string? page, string? alertPage) => QueryHelpers.AddQueryString("", new Dictionary<string, string?>

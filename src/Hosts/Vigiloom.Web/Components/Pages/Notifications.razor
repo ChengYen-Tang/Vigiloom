@@ -13,7 +13,7 @@
 <main class="notifications-page">
     <header class="notifications-heading">
         <h1>@L["通知紀錄"]</h1>
-        <p>@L["查看 Ping、服務健康、行為規則與漏洞評估產生的通知。"]</p>
+        <p>@L["查看 Ping、服務健康、行為規則、IOC 比對與漏洞評估產生的通知。"]</p>
     </header>
     <section class="delivery-notice" aria-label="@L["通知派送狀態"]">
         <strong>@L["LINE 通知"]</strong>
@@ -57,8 +57,8 @@
                             <td><strong>@entry.Title</strong><div>@entry.Detail</div></td>
                             <td>@if (ResourceLink(entry) is { } link) { <a href="@link">@(entry.Source == "service-health" ? L["查看服務"].Value : L["查看設備"].Value)</a> } else { <span>—</span> }
                                 @if (entry.Source is "sigma" or "ioc" && entry.ResourceId is { } device && entry.EvidenceOwnerId is { } agent && entry.EvidenceId is { } message)
-                                { <a href="@EvidenceUrl($"/devices/{device:D}/host-logs/{agent:D}/{message:D}")">@L["查看原始事件"]</a> }
-                                @if (entry.Source == "sigma" && entry.RuleTestId is { } test) { <a href="@EvidenceUrl($"/events/rules/{test:D}")">@L["查看規則依據"]</a> }
+                                { <a href="@WithNotificationOrigin($"/devices/{device:D}/host-logs/{agent:D}/{message:D}")">@L["查看原始事件"]</a> }
+                                @if (entry.Source == "sigma" && entry.RuleTestId is { } test) { <a href="@WithNotificationOrigin($"/events/rules/{test:D}")">@L["查看規則依據"]</a> }
                             </td>
                         </tr>
                     }
@@ -95,7 +95,7 @@
                             <td>@(episode.Target ?? L["服務檢查 {0}", episode.CheckId?.ToString("D") ?? ""].Value)</td>
                             <td>@L[EpisodeState(episode)]</td>
                             <td>@(episode.RecoveredAt?.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? L["尚未恢復"].Value)</td>
-                            <td><a href="@($"/{(episode.Source == "ping" ? "devices" : "services")}/{episode.ResourceId:D}")">@(episode.Source == "ping" ? L["查看設備"].Value : L["查看服務"].Value)</a></td>
+                            <td><a href="@WithNotificationOrigin($"/{(episode.Source == "ping" ? "devices" : "services")}/{episode.ResourceId:D}")">@(episode.Source == "ping" ? L["查看設備"].Value : L["查看服務"].Value)</a></td>
                         </tr>
                     }
                     </tbody></table>

@@ -13,6 +13,7 @@ public abstract class GroupContextPage : ComponentBase
     public string? ListQuery { get; set; }
 
     protected bool FromList(string path) => ListQuery == path || ListQuery?.StartsWith(path + "?", StringComparison.Ordinal) == true;
+    protected bool FromNotifications => FromList("/notifications") && Microsoft.AspNetCore.Http.HttpResults.RedirectHttpResult.IsLocalUrl(ListQuery);
 
     protected string InGroup(string path) => OriginGroup is { } id
         ? QueryHelpers.AddQueryString(path, "group", id.ToString("D"))
@@ -21,7 +22,7 @@ public abstract class GroupContextPage : ComponentBase
     protected string WithDeviceOrigin(string path)
     {
         if (OriginGroup.HasValue) return InGroup(path);
-        if (ListQuery is { Length: > 0 } origin && (origin[0] == '?' || FromList("/groups/ungrouped")) &&
+        if (ListQuery is { Length: > 0 } origin && (origin[0] == '?' || FromList("/groups/ungrouped") || FromNotifications) &&
             (path.StartsWith("/devices/", StringComparison.Ordinal) ||
              path.StartsWith("/settings/publication/devices/", StringComparison.Ordinal)))
             return QueryHelpers.AddQueryString(path, "list", origin);

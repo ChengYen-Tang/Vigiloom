@@ -54,7 +54,7 @@
   <data name="請確認篩選條件與頁碼。" xml:space="preserve"><value>请确认筛选条件与页码。</value></data>
   <data name="無法載入事件，請稍後再試。" xml:space="preserve"><value>无法加载事件，请稍后再试。</value></data>
   <data name="通知紀錄" xml:space="preserve"><value>通知记录</value></data>
-  <data name="查看 Ping、服務健康、行為規則與漏洞評估產生的通知。" xml:space="preserve"><value>查看 Ping、服务健康、行为规则与漏洞评估产生的通知。</value></data>
+  <data name="查看 Ping、服務健康、行為規則、IOC 比對與漏洞評估產生的通知。" xml:space="preserve"><value>查看 Ping、服务健康、行为规则、IOC 比对与漏洞评估产生的通知。</value></data>
   <data name="通知派送狀態" xml:space="preserve"><value>通知派送状态</value></data>
   <data name="LINE 通知" xml:space="preserve"><value>LINE 通知</value></data>
   <data name="管理員可設定 LINE 群組接收通知；此處的紀錄不代表通知已送達。" xml:space="preserve"><value>管理员可设置 LINE 群组接收通知；此处的记录不代表通知已送达。</value></data>
