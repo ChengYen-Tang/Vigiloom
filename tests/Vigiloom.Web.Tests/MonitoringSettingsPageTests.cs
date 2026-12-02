@@ -30,7 +30,8 @@ public sealed class MonitoringSettingsPageTests(TestContext context)
             });
             using var admin = PingTestSite.Client(web); using var reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token); await PingTestSite.LoginAsync(reader, "reader", token);
-            var path = $"/devices/{device:D}/metric-threshold?agentId={agent:D}&kind=1&source=test.cpu";
+            var group = Guid.CreateVersion7();
+            var path = $"/devices/{device:D}/metric-threshold?agentId={agent:D}&kind=1&source=test.cpu&dimension=core%2B1&hours=168&page=1&group={group:D}";
             using (var denied = await reader.GetAsync(path, token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
             using var page = await admin.GetAsync(path, token);
             var fields = await FormFieldsAsync(page, "metric-threshold-edit", token);
@@ -41,7 +42,18 @@ public sealed class MonitoringSettingsPageTests(TestContext context)
             Assert.IsFalse(thresholds.Updated);
             fields["Input.Value"] = "40";
             using (var saved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
+            {
                 Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
+                var location = new Uri(admin.BaseAddress!, saved.Headers.Location!);
+                Assert.AreEqual($"/devices/{device:D}", location.AbsolutePath);
+                Assert.AreEqual("#host-monitoring", location.Fragment);
+                var query = System.Web.HttpUtility.ParseQueryString(location.Query);
+                Assert.AreEqual("metrics", query["tab"]);
+                Assert.AreEqual(group.ToString("D"), query["group"]);
+                Assert.AreEqual("core+1", query["dimension"]);
+                Assert.AreEqual("168", query["hours"]);
+                Assert.AreEqual("1", query["page"]);
+            }
             Assert.IsTrue(thresholds.Updated);
         }, context.CancellationToken);
 

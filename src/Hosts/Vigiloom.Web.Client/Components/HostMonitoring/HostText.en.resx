@@ -422,4 +422,5 @@
   <data name="目前狀態未判定為受影響。" xml:space="preserve"><value>The current status is not assessed as affected.</value></data>
   <data name="資料超出處理上限，無法確認修補版本。" xml:space="preserve"><value>Data exceeded processing limits; fixed version cannot be confirmed.</value></data>
   <data name="無法確認修補版本。" xml:space="preserve"><value>Unable to confirm the fixed version.</value></data>
+  <data name="找不到此來源，請重新載入後選擇其他來源。" xml:space="preserve"><value>This source is no longer listed. Reload to select another source.</value></data>
 </root>

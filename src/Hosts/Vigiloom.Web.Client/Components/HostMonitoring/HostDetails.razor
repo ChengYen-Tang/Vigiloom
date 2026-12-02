@@ -4,6 +4,7 @@
 @using Vigiloom.Contracts.Intelligence
 @using Vigiloom.Web.Client.Components
 @implements IAsyncDisposable
+@inject NavigationManager Navigation
 @inject IHostMonitoringClient Monitoring
 @inject ILogger<HostDetails> Logger
 @inject Microsoft.Extensions.Localization.IStringLocalizer<HostText> L

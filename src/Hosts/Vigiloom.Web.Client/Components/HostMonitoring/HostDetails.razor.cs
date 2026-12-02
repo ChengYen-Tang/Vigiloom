@@ -13,6 +13,8 @@ public partial class HostDetails
     [Parameter, EditorRequired] public string YaraScansUrl { get; set; } = default!;
     [Parameter] public string? InitialTab { get; set; }
     [Parameter] public string? InitialSearch { get; set; }
+    [Parameter] public Guid? OriginGroup { get; set; }
+    [Parameter] public MetricSelection? InitialMetric { get; set; }
     private static readonly (string Key, string Label)[] Tabs = [("inventory", "資產盤點"), ("metrics", "效能"), ("process", "程序與服務"), ("logs", "主機日誌"), ("detections", "行為偵測"), ("vulnerabilities", "漏洞"), ("integrity", "檔案完整性")];
     private static readonly (AgentMetricKind Kind, string Label)[] MetricKinds = Enum.GetValues<AgentMetricKind>()
         .Where(kind => kind != AgentMetricKind.CollectionUnavailable).Select(kind => (kind, HostMetricUnits.Name(kind))).ToArray();
@@ -36,6 +38,7 @@ public partial class HostDetails
     private int metricPageNumber;
     private AgentMetricKind metricKind = AgentMetricKind.CpuTotalPercent;
     private IReadOnlyList<HostMetricSeries> series = [];
+    private MetricSelection? restoreSelection;
     private int seriesIndex;
     private IReadOnlyList<TimeSeriesPoint> points = [];
     private bool metricIncomplete;
@@ -64,6 +67,9 @@ public partial class HostDetails
         if (!RendererInfo.IsInteractive) { loading = true; return; }
         if (loadedDevice == DeviceId) return;
         loadedDevice = DeviceId;
+        restoreSelection = InitialMetric;
+        metricKind = restoreSelection?.Kind ?? AgentMetricKind.CpuTotalPercent;
+        rangeHours = restoreSelection?.Hours ?? 24;
         tab = Tabs.Any(x => x.Key == InitialTab) ? InitialTab! : "inventory";
         await ReloadAsync();
     }
@@ -179,7 +185,7 @@ public partial class HostDetails
         token.ThrowIfCancellationRequested();
         metricIssues = (issuePage ?? throw new InvalidOperationException("Device missing")).Items
             .DistinctBy(x => (x.AgentId, x.Dimension)).Take(10).ToArray();
-        await LoadMetricPageAsync(0, token);
+        await LoadMetricPageAsync(restoreSelection?.Page ?? 0, token);
     }
 
     private static string MetricIssueName(string source) => source switch
@@ -209,6 +215,16 @@ public partial class HostDetails
         metricPageNumber = pageNumber;
         series = page.Items;
         seriesIndex = 0; points = []; metricThreshold = null; metricIncomplete = false;
+        if (restoreSelection is { } selection)
+        {
+            restoreSelection = null;
+            while (seriesIndex < series.Count && series[seriesIndex] != selection.Series) seriesIndex++;
+            if (seriesIndex == series.Count)
+            {
+                error = L["找不到此來源，請重新載入後選擇其他來源。"].Value;
+                return;
+            }
+        }
         if (series.Count > 0) await LoadSeriesAsync(token);
     }
     private Task NextMetricsAsync() => metricPage?.HasMore == true ? RunAsync(token => LoadMetricPageAsync(metricPageNumber + 1, token)) : Task.CompletedTask;
@@ -238,7 +254,8 @@ public partial class HostDetails
         metricIncomplete = result.HasIncompleteBuckets;
         metricThreshold = threshold ?? throw new InvalidOperationException("Agent missing");
     }
-    private string ThresholdEditUrl(HostMetricSeries item) => $"/devices/{DeviceId:D}/metric-threshold?agentId={item.AgentId:D}&kind={(int)metricKind}&source={Uri.EscapeDataString(item.Source)}{(item.Dimension is null ? "" : $"&dimension={Uri.EscapeDataString(item.Dimension)}")}";
+    private string ThresholdEditUrl(HostMetricSeries item) =>
+        new MetricSelection(item, metricKind, rangeHours, metricPageNumber).Link(Navigation, DeviceId, OriginGroup, edit: true);
     private static string ThresholdStateName(HostMetricThresholdStatus status) => status.State switch
     {
         HostMetricThresholdState.NotConfigured => "未設定閾值",

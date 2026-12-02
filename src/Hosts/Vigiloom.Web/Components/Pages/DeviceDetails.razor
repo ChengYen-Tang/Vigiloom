@@ -5,6 +5,7 @@
 @using Microsoft.AspNetCore.Components.Authorization
 @using Vigiloom.Contracts.Devices
 @using Vigiloom.Contracts.Agent
+@using Vigiloom.Web.Client.Components.HostMonitoring
 @using DeviceDto = Vigiloom.Contracts.Devices.DeviceDetails
 @using Vigiloom.Web.Client.Components
 @using Vigiloom.Contracts.Network
@@ -50,7 +51,7 @@
         </section>
         @if (device.DeepMonitoring)
         {
-            <Vigiloom.Web.Client.Components.HostMonitoring.HostDetails DeviceId="Id" InitialTab="@Tab" InitialSearch="@Search" YaraScansUrl="@InGroup($"/devices/{Id:D}/yara-scans")" @rendermode="InteractiveAuto" />
+            <Vigiloom.Web.Client.Components.HostMonitoring.HostDetails DeviceId="Id" InitialTab="@Tab" InitialMetric="@RequestedMetric" OriginGroup="OriginGroup" InitialSearch="@Search" YaraScansUrl="@InGroup($"/devices/{Id:D}/yara-scans")" @rendermode="InteractiveAuto" />
             <BaselinePanel DeviceId="Id" />
             <section class="device-panel">
                 <h2>@L["Agent 本機傳送佇列"]</h2>
@@ -214,6 +215,16 @@
 @inject Microsoft.Extensions.Localization.IStringLocalizer<MainLayout> ScopeText
 @code {
     [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromQuery] public Guid? AgentId { get; set; }
+    [SupplyParameterFromQuery] public int? Kind { get; set; }
+    [SupplyParameterFromQuery] public string? Source { get; set; }
+    [SupplyParameterFromQuery] public string? Dimension { get; set; }
+    [SupplyParameterFromQuery] public int? Hours { get; set; }
+    [SupplyParameterFromQuery] public int? Page { get; set; }
+    private MetricSelection? RequestedMetric => Tab == "metrics" && AgentId is { } agent && Source is { Length: > 0 } source &&
+        Kind is { } value && Enum.IsDefined((AgentMetricKind)value) && (AgentMetricKind)value != AgentMetricKind.CollectionUnavailable
+        ? new(new(agent, source, Dimension), (AgentMetricKind)value, Hours is > 0 and <= 87600 ? Hours.Value : 24, Math.Max(0, Page ?? 0))
+        : null;
     [SupplyParameterFromQuery(Name = "tab")] public string? Tab { get; set; }
     [SupplyParameterFromQuery(Name = "search")] public string? Search { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
