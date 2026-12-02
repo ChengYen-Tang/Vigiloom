@@ -24,9 +24,11 @@
             <div class="service-last-received"><dt>@L["最後接收（UTC）"]</dt><dd>Logs：@Last(service.LastLogReceivedAt)；Metrics：@Last(service.LastMetricReceivedAt)；Traces：@Last(service.LastTraceReceivedAt)</dd></div>
         </dl></section>
     }
-    <section class="device-panel"><h2><span class="step-number">1</span>@L["管理員建立受信任來源"]</h2>
+    <section class="device-panel"><h2><span class="step-number">1</span>@L["建立來源並登記應用服務"]</h2>
         <p>@L["來源憑證用來辨識應用資料的信任範圍。互不信任的應用請使用不同來源；憑證只在建立或輪替時顯示，請交由部署端的安全儲存機制保管。"]</p>
-        <AuthorizeView Roles="Administrator"><Authorized><p><a href="/settings/service-discovery">@L["建立來源與應用服務"]</a></p></Authorized><NotAuthorized><p>@L["請聯絡管理員建立來源並安全交付憑證。"]</p></NotAuthorized></AuthorizeView>
+        <AuthorizeView Roles="Administrator"><Authorized>
+            <p><a href="/settings/service-discovery#source-management">@L["管理來源憑證"]</a> · <a href="/settings/service-discovery#register-service">@L["新增應用服務"]</a></p>
+        </Authorized><NotAuthorized><p>@L["請聯絡管理員建立來源並安全交付憑證。"]</p></NotAuthorized></AuthorizeView>
     </section>
     <section class="device-panel"><h2><span class="step-number">2</span>@L["設定應用程式與傳送路徑"]</h2>
         <p>@L["應用程式需加入 OpenTelemetry SDK 或適用的 instrumentation，並由應用或部署管理者設定；安裝主機 Agent 不會自動產生應用 Trace。服務不必綁定設備或 IP。"]</p>
@@ -40,7 +42,11 @@
         <AuthorizeView Roles="Administrator"><Authorized><p><a href="/settings/service-reception">@L["查看來源與 Collector 接收診斷"]</a></p></Authorized></AuthorizeView>
     </section>
     <section class="device-panel"><h2><span class="step-number">4</span>@L["設定獨立健康檢查"]</h2>
-        <p>@L["Health Checks 與 OTLP 是不同訊號：應用需提供可由中央平台到達的健康端點，管理員先允許必要的目的網段，再為服務設定端點與檢查頻率。如需確認資料庫等相依服務，應用端須另外註冊對應檢查。"]</p>
+        <p>@L["OTLP 遙測與健康檢查分開設定。請依網路環境選擇檢查方式，並在應用端註冊需要的相依服務檢查。"]</p>
+        <ul>
+            <li>@L["平台檢查 HTTP：平台能連到應用時，允許目的網段並設定健康端點與檢查頻率。"]</li>
+            <li>@L["應用主動回報：如果應用位於 NAT 或防火牆後方，平台無法連入，可由應用使用來源憑證，將健康結果傳至設定頁提供的回報網址。"]</li>
+        </ul>
         <p>@L["狀態過期、沒有檢查或停止收集都不會自動顯示正常；健康結果不由主機 Ping 或 Collector 連線推定。"]</p>
         <AuthorizeView Roles="Administrator"><Authorized><p><a href="@HealthUrl">@L["設定服務健康檢查"]</a></p></Authorized></AuthorizeView>
     </section>
@@ -51,7 +57,9 @@
     private ServiceDetailsDto? service;
     private bool loadError;
     private string OtlpEndpoint => new Uri(new Uri(Navigation.BaseUri), "api/v1/otlp").ToString().TrimEnd('/');
-    private string HealthUrl => ServiceId is { Version: 7 } id ? $"/settings/service-health?service={id:D}" : "/settings/service-health";
+    private string HealthUrl => ServiceId is Guid { Version: 7 } id
+        ? InGroup($"/settings/service-health?service={id:D}&returnToService=true")
+        : "/settings/service-health";
 
     protected override async Task OnParametersSetAsync()
     {

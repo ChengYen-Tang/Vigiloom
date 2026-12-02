@@ -12,7 +12,8 @@
 
 <PageTitle>@L["服務健康檢查"] - Vigiloom</PageTitle>
 <main class="device-page health-settings">
-    <header class="device-heading"><div><h1>@L["服務健康檢查"]</h1><p>@L["為已加入的應用服務設定 HTTP 健康檢查。"]</p></div></header>
+    @if (ServiceReturnUrl is string serviceUrl) { <a href="@serviceUrl">@L["返回服務詳情"]</a> }
+    <header class="device-heading"><div><h1>@L["服務健康檢查"]</h1><p>@L["選擇由平台檢查 HTTP 端點，或由應用主動回報健康狀態。"]</p></div></header>
     @if (error is not null) { <p class="device-alert" role="alert">@error</p> }
     @if (message is not null) { <p role="status">@message</p> }
     @if (loadError) { <p class="device-alert" role="alert">@L["無法讀取設定，請重新整理後再試。"]</p> }

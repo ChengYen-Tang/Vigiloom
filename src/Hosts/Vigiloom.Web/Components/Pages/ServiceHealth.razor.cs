@@ -109,9 +109,9 @@ public partial class ServiceHealth
             {
                 TargetForm.Version = result.Target!.Version;
                 message = L["健康檢查設定已儲存；結果會在下次檢查後顯示。"].Value;
-                if (ReturnToService)
+                if (ServiceReturnUrl is string serviceUrl)
                 {
-                    Navigation.NavigateTo($"/services/{selected:D}" + (OriginGroup is { } group ? $"?group={group:D}" : ""));
+                    Navigation.NavigateTo(serviceUrl);
                     return;
                 }
                 if (TargetForm.Id is null) TargetForm = new();
@@ -131,6 +131,9 @@ public partial class ServiceHealth
     }
 
     private Guid? Actor() => Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) ? actor : null;
+    private string? ServiceReturnUrl => ReturnToService && SelectedService is Guid selected
+        ? $"/services/{selected:D}" + (OriginGroup is Guid group ? $"?group={group:D}" : "")
+        : null;
     private string GroupQuery => OriginGroup is { } group ? $"&group={group:D}" : "";
     private string ServiceUrl(Guid? service, int services, int page, int instances) =>
         $"/settings/service-health?service={service:D}&services={services}&page={page}&instances={instances}&returnToService={ReturnToService.ToString().ToLowerInvariant()}{GroupQuery}";

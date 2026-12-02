@@ -375,4 +375,9 @@
   <data name="將服務加入「{0}」" xml:space="preserve"><value>Add services to “{0}”</value></data>
   <data name="返回群組服務" xml:space="preserve"><value>Back to group services</value></data>
   <data name="加入服務" xml:space="preserve"><value>Add services</value></data>
+  <data name="建立來源並登記應用服務" xml:space="preserve"><value>Set up a source and register the application</value></data>
+  <data name="管理來源憑證" xml:space="preserve"><value>Manage source credentials</value></data>
+  <data name="OTLP 遙測與健康檢查分開設定。請依網路環境選擇檢查方式，並在應用端註冊需要的相依服務檢查。" xml:space="preserve"><value>Configure health checks separately from OTLP telemetry. Choose a method that fits your network and register any dependency checks in the application.</value></data>
+  <data name="平台檢查 HTTP：平台能連到應用時，允許目的網段並設定健康端點與檢查頻率。" xml:space="preserve"><value>HTTP probe: if Vigiloom can reach the application, allow the destination network and configure its health endpoint and check interval.</value></data>
+  <data name="應用主動回報：如果應用位於 NAT 或防火牆後方，平台無法連入，可由應用使用來源憑證，將健康結果傳至設定頁提供的回報網址。" xml:space="preserve"><value>Push reports: if NAT or a firewall prevents inbound connections to the application, have it send health results to the reporting URL on the settings page using its source credential.</value></data>
 </root>

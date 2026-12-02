@@ -69,10 +69,18 @@ public sealed class HealthTargetPageTests(TestContext context)
         using (var saved = await admin.PostAsync(url, new FormUrlEncodedContent(target), token))
             Assert.Contains("健康檢查設定已儲存", WebUtility.HtmlDecode(await saved.Content.ReadAsStringAsync(token)));
         Assert.AreEqual("https://example.test/health", state.Target?.Endpoint);
-        using (var saved = await admin.PostAsync(url + "&returnToService=true", new FormUrlEncodedContent(target), token))
+        Guid originGroup = Guid.CreateVersion7();
+        string scopedUrl = $"{url}&returnToService=true&group={originGroup:D}";
+        string detailUrl = $"/services/{serviceId:D}?group={originGroup:D}";
+        using (HttpResponseMessage page = await admin.GetAsync(scopedUrl, token))
+        {
+            AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
+            Assert.AreEqual(detailUrl, document.QuerySelector("main.health-settings > a")?.GetAttribute("href"));
+        }
+        using (HttpResponseMessage saved = await admin.PostAsync(scopedUrl, new FormUrlEncodedContent(target), token))
         {
             Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
-            Assert.Contains($"/services/{serviceId:D}", saved.Headers.Location?.OriginalString ?? "");
+            Assert.AreEqual(detailUrl, new Uri(admin.BaseAddress!, saved.Headers.Location!).PathAndQuery);
         }
     }, context.CancellationToken);
 
