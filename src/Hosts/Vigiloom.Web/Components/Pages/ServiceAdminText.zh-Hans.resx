@@ -1152,4 +1152,5 @@
   <data name="更新掃描進度" xml:space="preserve"><value>刷新扫描进度</value></data>
   <data name="查看主機日誌" xml:space="preserve"><value>查看主机日志</value></data>
   <data name="查看檔案完整性" xml:space="preserve"><value>查看文件完整性</value></data>
+  <data name="返回服務詳情" xml:space="preserve"><value>返回服务详情</value></data>
 </root>

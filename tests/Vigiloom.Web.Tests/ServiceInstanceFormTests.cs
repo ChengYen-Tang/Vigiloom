@@ -49,6 +49,16 @@ public sealed class ServiceInstanceFormTests(TestContext context)
                 Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
                 Assert.Contains("/account/access-denied", denied.Headers.Location?.OriginalString ?? "");
             }
+            var group = Guid.CreateVersion7();
+            var focused = $"{path}&returnToService=true&group={group:D}";
+            using (var page = await admin.GetAsync(focused, token))
+            {
+                page.EnsureSuccessStatusCode();
+                var document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
+                Assert.AreEqual($"/services/{service:D}?group={group:D}#instances-heading", document.QuerySelector("main a.scope-back")?.GetAttribute("href"));
+                Assert.IsNull(document.QuerySelector("#instance-per-service"));
+                Assert.Contains("Orders", document.QuerySelector(".instance-management")!.TextContent);
+            }
             using (var page = await admin.GetAsync(path, token))
             {
                 var document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
@@ -107,9 +117,12 @@ public sealed class ServiceInstanceFormTests(TestContext context)
         {
             if (request.Method == HttpMethod.Get)
             {
+                var summary = new ManagedServiceSummary(service, "Orders", "prod", Guid.CreateVersion7(),
+                    Stopped ? DateTimeOffset.UtcNow : null, version.ToString(System.Globalization.CultureInfo.InvariantCulture), ArchivedAt: Archived ? DateTimeOffset.UtcNow : null);
+                if (request.RequestUri!.AbsolutePath == $"/internal/v1/application-services/{service:D}")
+                    return new(HttpStatusCode.OK) { Content = JsonContent.Create(summary) };
                 Assert.AreEqual("/internal/v1/application-services", request.RequestUri!.AbsolutePath);
-                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new[] { new ManagedServiceSummary(service, "Orders", "prod", Guid.CreateVersion7(),
-                    Stopped ? DateTimeOffset.UtcNow : null, version.ToString(System.Globalization.CultureInfo.InvariantCulture), ArchivedAt: Archived ? DateTimeOffset.UtcNow : null) }) };
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new[] { summary }) };
             }
             Assert.AreEqual(HttpMethod.Post, request.Method);
             Assert.AreEqual($"/internal/v1/application-services/{service:D}/state", request.RequestUri!.AbsolutePath);

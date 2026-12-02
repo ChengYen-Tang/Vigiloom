@@ -1,4 +1,5 @@
 @page "/settings/service-instances"
+@inherits GroupContextPage
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.Administrator)]
 @attribute [ExcludeFromInteractiveRouting]
 @using System.Security.Claims
@@ -12,13 +13,21 @@
 
 <PageTitle>@L["服務執行個體"] - Vigiloom</PageTitle>
 <main class="device-page instance-management">
-    <header class="device-heading"><div><h1>@L["服務執行個體"]</h1><p>@L["管理已識別的服務執行個體與平台容量。"]</p></div></header>
+    @if (Focused && SelectedService is { } sourceId)
+    {
+        <a class="scope-back" href="@InGroup($"/services/{sourceId:D}#instances-heading")">@L["返回服務詳情"]</a>
+    }
+    <header class="device-heading"><div><h1>@L["服務執行個體"]</h1>
+        @if (!Focused) { <p>@L["管理已識別的服務執行個體與平台容量。"]</p> }
+    </div></header>
     <p class="management-notice">@L["健康狀態供判斷參考；資料不足不代表實例已移除。"]</p>
     @if (error is not null) { <p class="device-alert" role="alert">@error</p> }
     @if (message is not null) { <p role="status">@message</p> }
     @if (loadError) { <p class="device-alert" role="alert">@L["無法讀取資料，請重新整理後再試。"]</p> }
     else
     {
+        @if (!Focused)
+        {
         <section class="device-panel"><h2>@L["執行個體容量"]</h2>
             <p>@L["包含已退役的執行個體。降低上限不會刪除既有資料；達到上限時不再新增身分，既有身分仍可辨識。"]</p>
             <EditForm Model="PolicyForm" class="policy-form" FormName="instance-policy" method="post" OnValidSubmit="SavePolicyAsync">
@@ -70,9 +79,14 @@
                 @if (services.Count == 50 && servicePage < 1000) { <a href="@ServiceUrl(SelectedService, servicePage + 1, 1)">@L["下一頁"]</a> }
             </nav>
         </section>
-        @if (SelectedService is { } selected && selected.Version == 7)
+        }
+        @if (Focused && selectedName is null)
         {
-            <section class="device-panel"><h2>@L["執行個體清單"]</h2><p>@L["所選服務："]@(services.FirstOrDefault(x => x.Id == selected)?.Name ?? selected.ToString("D"))</p>
+            <p role="status">@L["找不到服務或執行個體，請重新整理後再試。"]</p>
+        }
+        else if (SelectedService is { } selected && selected.Version == 7)
+        {
+            <section class="device-panel"><h2>@L["執行個體清單"]</h2><p>@L["所選服務："]@(selectedName ?? services.FirstOrDefault(x => x.Id == selected)?.Name ?? selected.ToString("D"))</p>
                 <p>@L["退役後不會自動恢復；恢復保留原本的執行個體識別碼，也不會改變服務收集設定。"]</p>
                 <EditForm Model="InstanceForm" FormName="instance-action" method="post" OnValidSubmit="ChangeInstanceAsync">
                 @if (instances.Count == 0) { <p>@L["此頁沒有執行個體。"]</p> }
@@ -109,6 +123,9 @@
 @code {
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     [SupplyParameterFromQuery(Name = "service")] public Guid? SelectedService { get; set; }
+    [SupplyParameterFromQuery(Name = "returnToService")] public bool ReturnToService { get; set; }
+    private bool Focused => ReturnToService && SelectedService is { Version: 7 };
+    private string? selectedName;
     [SupplyParameterFromQuery(Name = "services")] public int? ServicePage { get; set; }
     [SupplyParameterFromQuery(Name = "page")] public int? InstancePage { get; set; }
     [SupplyParameterFromForm(FormName = "instance-policy")] private PolicyInput PolicyForm { get; set; } = default!;
@@ -141,6 +158,13 @@
     {
         try
         {
+            if (Focused && SelectedService is { } focusedId)
+            {
+                var token = HttpContext.RequestAborted;
+                selectedName = (await Collections.GetServiceAsync(focusedId, token))?.Name;
+                instances = selectedName is null ? [] : await Instances.ListAsync(focusedId, instancePage, token);
+                return;
+            }
             var policy = await Policies.GetPolicyAsync(HttpContext.RequestAborted);
             var isPolicyPost = HttpMethods.IsPost(HttpContext.Request.Method) && HttpContext.Request.HasFormContentType &&
                 (await HttpContext.Request.ReadFormAsync(HttpContext.RequestAborted))["_handler"] == "instance-policy";
@@ -153,7 +177,9 @@
     }
 
     private Guid? Actor() => Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) ? actor : null;
-    private static string ServiceUrl(Guid? id, int services, int page) => $"/settings/service-instances?service={id:D}&services={services}&page={page}";
+    private string ServiceUrl(Guid? id, int services, int page) => Focused
+        ? InGroup($"/settings/service-instances?service={id:D}&returnToService=true&page={page}")
+        : $"/settings/service-instances?service={id:D}&services={services}&page={page}";
 
     private async Task SavePolicyAsync()
     {
@@ -173,7 +199,8 @@
     {
         var form = await HttpContext.Request.ReadFormAsync(HttpContext.RequestAborted);
         if (!Guid.TryParse(form["InstanceForm.Id"], out var id) || id.Version != 7 || form[$"confirm-{id:N}"] != "true" ||
-            !bool.TryParse(form[$"retire-{id:N}"], out var retired) || Actor() is not { } actor)
+            !bool.TryParse(form[$"retire-{id:N}"], out var retired) || Actor() is not { } actor ||
+            (Focused && !instances.Any(instance => instance.Id == id)))
         { error = L["請確認操作影響。"].Value; return; }
         try
         {
