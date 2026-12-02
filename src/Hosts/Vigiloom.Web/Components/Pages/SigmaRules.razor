@@ -13,7 +13,22 @@
     else if (page is null) { <p role="status">@L["正在載入規則…"]</p> }
     else if (page.Source.Availability != SigmaAvailability.Ready)
     {
-        <section class="device-panel"><h2>@L["規則來源無法使用"]</h2><p>@L["請確認情報來源已啟用、已選用版本且資料未過期。"]</p><a href="/settings/intelligence">@L["前往情報來源"]</a></section>
+        <section class="device-panel">
+            <h2>@L["規則來源無法使用"]</h2>
+            <p>@L[page.Source.Availability switch
+            {
+                SigmaAvailability.Disabled => "SigmaHQ 來源已停用。請在來源的更新設定中啟用。",
+                SigmaAvailability.NoActiveRevision => "尚未選用 SigmaHQ 規則版本。請到來源版本選用要試跑的版本。",
+                SigmaAvailability.Stale => "SigmaHQ 來源資料已過期。請查看更新設定與最近更新結果。",
+                SigmaAvailability.SelectionChanged => "SigmaHQ 來源版本已變更。請重新整理規則清單。",
+                _ => "目前無法載入 SigmaHQ 規則。請查看情報來源狀態。"
+            }]</p>
+            @if (page.Source.SourceId is Guid sourceId)
+            {
+                <a href="@($"/settings/intelligence?source={sourceId:D}#selected-source")">@L["查看 SigmaHQ 來源"]</a>
+            }
+            else { <a href="/settings/intelligence">@L["前往情報來源"]</a> }
+        </section>
     }
     else
     {

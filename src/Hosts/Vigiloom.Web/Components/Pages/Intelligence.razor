@@ -38,7 +38,7 @@
                 @foreach (var item in sources.Items)
                 {
                     <a class="intelligence-source @(selected?.Id == item.Id ? "selected" : "")" href="@SourceUrl(item.Id)" aria-current="@(selected?.Id == item.Id ? "page" : null)">
-                        <strong>@(item.Description?.Name ?? item.Key)</strong><span>@SourceState(item)</span>
+                        <strong>@SourceName(item)</strong><span>@SourceState(item)</span>
                     </a>
                 }
                 <nav aria-label="@L["情報來源分頁"]">@if (sources.Page > 1) { <a href="@($"/settings/intelligence?sourcePage={sources.Page - 1}")">@L["上一頁"]</a> } @if (sources.HasMore) { <a href="@($"/settings/intelligence?sourcePage={sources.Page + 1}")">@L["下一頁"]</a> }</nav>
@@ -47,7 +47,8 @@
             {
                 <div class="intelligence-details">
                     <section class="device-panel">
-                        <h2>@(selected.Description?.Name ?? selected.Key)</h2>
+                        <h2 id="selected-source">@SourceName(selected)</h2>
+                        @if (selected.Key == "sigmahq-rules") { <p><a href="/settings/sigma">@L["行為規則"]</a></p> }
                         @if (selected.Description is { } description)
                         {
                             <p>@Coverage(selected)</p><p>@L["類別："]@Category(selected)</p>

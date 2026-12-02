@@ -825,7 +825,12 @@
   <data name="試跑規則後再啟用；規則支援不代表設備已收集所需日誌。" xml:space="preserve"><value>试运行规则后再启用；规则受支持不代表设备已收集所需日志。</value></data>
   <data name="正在載入規則…" xml:space="preserve"><value>正在加载规则…</value></data>
   <data name="規則來源無法使用" xml:space="preserve"><value>规则来源无法使用</value></data>
-  <data name="請確認情報來源已啟用、已選用版本且資料未過期。" xml:space="preserve"><value>请确认情报来源已启用、已选择版本且数据未过期。</value></data>
+  <data name="SigmaHQ 來源已停用。請在來源的更新設定中啟用。" xml:space="preserve"><value>SigmaHQ 来源已停用。请在来源的更新设置中启用。</value></data>
+  <data name="尚未選用 SigmaHQ 規則版本。請到來源版本選用要試跑的版本。" xml:space="preserve"><value>尚未选择 SigmaHQ 规则版本。请到来源版本中选择要试运行的版本。</value></data>
+  <data name="SigmaHQ 來源資料已過期。請查看更新設定與最近更新結果。" xml:space="preserve"><value>SigmaHQ 来源数据已过期。请查看更新设置和最近更新结果。</value></data>
+  <data name="SigmaHQ 來源版本已變更。請重新整理規則清單。" xml:space="preserve"><value>SigmaHQ 来源版本已变更。请刷新规则列表。</value></data>
+  <data name="目前無法載入 SigmaHQ 規則。請查看情報來源狀態。" xml:space="preserve"><value>当前无法加载 SigmaHQ 规则。请查看情报来源状态。</value></data>
+  <data name="查看 SigmaHQ 來源" xml:space="preserve"><value>查看 SigmaHQ 来源</value></data>
   <data name="前往情報來源" xml:space="preserve"><value>前往情报来源</value></data>
   <data name="目前來源的規則" xml:space="preserve"><value>当前来源的规则</value></data>
   <data name="來源版本：{0}" xml:space="preserve"><value>来源版本：{0}</value></data>

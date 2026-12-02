@@ -65,6 +65,15 @@ public partial class Intelligence
         {
             sources = await Status.GetSourcesAsync(Math.Clamp(SourcePage ?? 1, 1, 1000), HttpContext.RequestAborted);
             selected = SourceId is { } id ? sources.Items.FirstOrDefault(x => x.Id == id) : sources.Items.FirstOrDefault();
+            if (selected is null && SourceId is Guid requestedId && SourcePage is null && sources.HasMore)
+            {
+                int page = await CustomBaselines.SourcePageAsync(requestedId, HttpContext.RequestAborted);
+                if (page > 1)
+                {
+                    sources = await Status.GetSourcesAsync(page, HttpContext.RequestAborted);
+                    selected = sources.Items.FirstOrDefault(x => x.Id == requestedId);
+                }
+            }
             if (SourceId is not null && selected is null) { error = L["找不到此頁的情報來源，請重新選擇。"].Value; return; }
             if (selected is null) return;
             revisions = await Status.GetRevisionsAsync(selected.Id, Math.Clamp(VersionPage ?? 1, 1, 1000), HttpContext.RequestAborted);
@@ -236,6 +245,8 @@ public partial class Intelligence
         return values.Count == 1 && bool.TryParse(values[0], out value);
     }
     private void LogFailure(Exception ex) { Logger.LogWarning("Intelligence operation failed: {ErrorType}", ex.GetType().Name); message = L["無法確認操作結果，請重新整理後檢查。"].Value; }
+    private string SourceName(IntelligenceSourceView source) =>
+        source.Key == "sigmahq-rules" ? L["SigmaHQ 規則"].Value : source.Description?.Name ?? source.Key;
     private string SourceUrl(Guid id) => $"/settings/intelligence?source={id:D}&sourcePage={sources?.Page ?? 1}";
     private string VersionUrl(int page) => $"/settings/intelligence?source={selected?.Id:D}&sourcePage={sources?.Page ?? 1}&versionPage={page}";
     private string RulesUrl(Guid revision, int page) => $"/settings/intelligence?source={selected?.Id:D}&sourcePage={sources?.Page ?? 1}&versionPage={revisions?.Page ?? 1}&rulesRevision={revision:D}&rulePage={page}";

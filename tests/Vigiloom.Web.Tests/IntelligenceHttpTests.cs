@@ -47,6 +47,8 @@ public sealed class IntelligenceHttpTests(TestContext context)
             await using (var db = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
             {
                 db.IntelligenceSources.Add(source); db.IntelligenceRevisions.Add(revision); db.SigmaRuleTests.Add(tested); db.SigmaRuleActivations.Add(activation);
+                db.IntelligenceSources.AddRange(Enumerable.Range(0, 50).Select(index =>
+                    new IntelligenceSource { Key = $"local-test-{index:D2}" }));
                 await db.SaveChangesAsync(token);
             }
             using var admin = PingTestSite.Client(factory);
@@ -58,6 +60,7 @@ public sealed class IntelligenceHttpTests(TestContext context)
             {
                 var text = (await new HtmlParser().ParseDocumentAsync(await english.Content.ReadAsStringAsync(token), token)).Body!.TextContent;
                 Assert.Contains("Rule source unavailable", text);
+                Assert.Contains("The SigmaHQ source is disabled.", text);
                 Assert.Contains("rules/test.yml", text);
             }
             admin.DefaultRequestHeaders.AcceptLanguage.Clear();
@@ -66,11 +69,18 @@ public sealed class IntelligenceHttpTests(TestContext context)
             {
                 var text = (await new HtmlParser().ParseDocumentAsync(await simplified.Content.ReadAsStringAsync(token), token)).Body!.TextContent;
                 Assert.Contains("规则来源无法使用", text);
+                Assert.Contains("SigmaHQ 来源已停用。", text);
             }
             admin.DefaultRequestHeaders.AcceptLanguage.Clear();
             using var list = await admin.GetAsync("/settings/sigma", token);
             var listDoc = await new HtmlParser().ParseDocumentAsync(await list.Content.ReadAsStringAsync(token), token);
             Assert.Contains("規則來源無法使用", listDoc.Body!.TextContent);
+            string? sourceLink = listDoc.QuerySelector("a[href^='/settings/intelligence?source=']")?.GetAttribute("href");
+            Assert.AreEqual($"/settings/intelligence?source={source.Id:D}#selected-source", sourceLink);
+            using HttpResponseMessage sourceDetail = await admin.GetAsync(sourceLink, token);
+            AngleSharp.Html.Dom.IHtmlDocument sourceDoc = await new HtmlParser().ParseDocumentAsync(await sourceDetail.Content.ReadAsStringAsync(token), token);
+            Assert.Contains("SigmaHQ", sourceDoc.QuerySelector("#selected-source")!.TextContent);
+            Assert.IsNotNull(sourceDoc.QuerySelector(".intelligence-details a[href='/settings/sigma']"));
             var link = listDoc.QuerySelector("a[href^='/settings/sigma/saved?']")?.GetAttribute("href");
             Assert.IsNotNull(link);
             admin.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en");

@@ -181,6 +181,7 @@
   <data name="請核對目標、預期值及適用系統，再選擇要啟用的版本。" xml:space="preserve"><value>请核对目标、预期值及适用系统，再选择要启用的版本。</value></data>
   <data name="（目前使用）" xml:space="preserve"><value>（当前使用）</value></data>
   <data name="名稱：" xml:space="preserve"><value>名称：</value></data>
+  <data name="SigmaHQ 規則" xml:space="preserve"><value>SigmaHQ 规则</value></data>
   <data name="作業系統：" xml:space="preserve"><value>操作系统：</value></data>
   <data name="目標：" xml:space="preserve"><value>目标：</value></data>
   <data name="預期值：" xml:space="preserve"><value>预期值：</value></data>
