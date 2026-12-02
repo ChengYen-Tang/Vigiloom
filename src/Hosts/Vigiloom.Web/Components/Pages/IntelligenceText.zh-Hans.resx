@@ -264,4 +264,5 @@
   <data name="原因" xml:space="preserve"><value>原因</value></data>
   <data name="未支援項目分頁" xml:space="preserve"><value>不支持项目分页</value></data>
   <data name="來源包含超過單檔上限的檔案（YARA 2 MiB，其他檔案 1 MiB）。調高下載總量上限無法解決。" xml:space="preserve"><value>来源中有文件超过单文件上限（YARA 为 2 MiB，其他文件为 1 MiB）。提高下载总量上限无法解决。</value></data>
+  <data name="返回來源檔案" xml:space="preserve"><value>返回来源文件</value></data>
 </root>

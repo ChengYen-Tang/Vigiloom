@@ -183,7 +183,7 @@
                     @if (sigmaRules is not null && shownRulesRevision is { } sigmaRevision)
                     {
                         <section class="device-panel">
-                            <h2>@L["規則來源資料"]</h2>
+                            <h2 id="source-files">@L["規則來源資料"]</h2>
                             <p>@L["以下是已保存的上游規則與作者資料。來源符合條件不代表偵測器支援或已啟用。"]</p>
                             @if (sigmaRules.Items.Count == 0) { <p>@L["此頁沒有規則。"]</p> }
                             else
@@ -199,7 +199,7 @@
                     @if (signatureFiles is not null && shownRulesRevision is { } signatureRevision)
                     {
                         <section class="device-panel">
-                            <h2>@L["IOC／YARA 來源檔案"]</h2>
+                            <h2 id="source-files">@L["IOC／YARA 來源檔案"]</h2>
                             <p>@L["以下是上游原始檔案的摘要；IOC 原始檔可依上方條件選用。YARA 規則授權與相容性仍待核對，尚未啟用偵測。"]</p>
                             @if (signatureFiles.Items.Count == 0) { <p>@L["此頁沒有來源檔案。"]</p> }
                             else
@@ -215,7 +215,8 @@
                     @if (signatureEvidence is not null)
                     {
                         <section class="device-panel">
-                            <h2>@L["來源授權線索"]</h2>
+                            <h2 id="source-evidence">@L["來源授權線索"]</h2>
+                            @if (shownRulesRevision is Guid fileRevision) { <a href="@RulesUrl(fileRevision, signatureFiles?.Page ?? 1)">@L["返回來源檔案"]</a> }
                             <p>@L["檔案："]@signatureEvidence.Path</p><p>SHA-256：@signatureEvidence.Sha256</p>
                             <p>@L["以下僅列出包含作者或授權字樣的原文行，可能來自註解或字串；規則邊界與授權尚未解析或確認，沒有列出也不代表沒有其他條件。"]</p>
                             @if (!signatureEvidence.IntegrityValid) { <p role="alert">@L["檔案與保存的摘要不一致，無法顯示內容。"]</p> }
@@ -228,7 +229,7 @@
                             }
                             @if (signatureEvidence.ContextLine is { } center && signatureEvidence.Context is { } surrounding)
                             {
-                                <h3>@L["第 {0} 行的前後內容", center]</h3>
+                                <h3 id="evidence-context">@L["第 {0} 行的前後內容", center]</h3>
                                 @if (surrounding.Count == 0) { <p>@L["找不到此行。"]</p> }
                                 else { <ol>@foreach (var line in surrounding) { <li @key="line.Number">@L["第 {0} 行：", line.Number]<code class="signature-evidence">@line.Text</code>@if (line.Truncated) { <span>@L["（此行已截斷）"]</span> }</li> }</ol> }
                                 @if (shownRulesRevision is { } contextRevision && surrounding.Count > 0)
@@ -241,7 +242,8 @@
                     @if (iocIssues is not null && IocPath is { } iocPath && shownRulesRevision is { } iocRevision)
                     {
                         <section class="device-panel">
-                            <h2>@L["未支援的 IOC 項目"]</h2>
+                            <h2 id="ioc-issues">@L["未支援的 IOC 項目"]</h2>
+                            <a href="@RulesUrl(iocRevision, signatureFiles?.Page ?? 1)">@L["返回來源檔案"]</a>
                             <p>@L["來源檔案：{0}。行號對應原始來源，內容仍保留在該版本中。", iocPath]</p>
                             @if (iocIssues.Items.Count == 0) { <p>@L["此頁沒有未支援的項目。"]</p> }
                             else

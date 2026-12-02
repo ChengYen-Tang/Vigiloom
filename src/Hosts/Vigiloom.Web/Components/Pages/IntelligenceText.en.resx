@@ -264,4 +264,5 @@
   <data name="原因" xml:space="preserve"><value>Reason</value></data>
   <data name="未支援項目分頁" xml:space="preserve"><value>Unsupported entry pages</value></data>
   <data name="來源包含超過單檔上限的檔案（YARA 2 MiB，其他檔案 1 MiB）。調高下載總量上限無法解決。" xml:space="preserve"><value>A source file exceeds its size limit (2 MiB for YARA, 1 MiB for other files). Increasing the total download limit will not resolve this.</value></data>
+  <data name="返回來源檔案" xml:space="preserve"><value>Back to source files</value></data>
 </root>

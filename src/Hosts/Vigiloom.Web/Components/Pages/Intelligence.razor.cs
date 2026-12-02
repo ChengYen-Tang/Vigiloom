@@ -247,11 +247,12 @@ public partial class Intelligence
     private void LogFailure(Exception ex) { Logger.LogWarning("Intelligence operation failed: {ErrorType}", ex.GetType().Name); message = L["無法確認操作結果，請重新整理後檢查。"].Value; }
     private string SourceName(IntelligenceSourceView source) =>
         source.Key == "sigmahq-rules" ? L["SigmaHQ 規則"].Value : source.Description?.Name ?? source.Key;
-    private string SourceUrl(Guid id) => $"/settings/intelligence?source={id:D}&sourcePage={sources?.Page ?? 1}";
+    private string SourceUrl(Guid id) => $"/settings/intelligence?source={id:D}&sourcePage={sources?.Page ?? 1}#selected-source";
     private string VersionUrl(int page) => $"/settings/intelligence?source={selected?.Id:D}&sourcePage={sources?.Page ?? 1}&versionPage={page}";
-    private string RulesUrl(Guid revision, int page) => $"/settings/intelligence?source={selected?.Id:D}&sourcePage={sources?.Page ?? 1}&versionPage={revisions?.Page ?? 1}&rulesRevision={revision:D}&rulePage={page}";
-    private string IocIssuesUrl(Guid revision, string path, int page) => $"{RulesUrl(revision, signatureFiles?.Page ?? 1)}&iocPath={Uri.EscapeDataString(path)}&issuePage={page}";
-    private string EvidenceUrl(Guid revision, string path, int? line = null, int? page = null) => $"{RulesUrl(revision, signatureFiles?.Page ?? 1)}&evidencePath={Uri.EscapeDataString(path)}&evidencePage={page ?? signatureEvidence?.Page ?? 1}{(line is null ? "" : $"&evidenceLine={line}")}";
+    private string RulesUrl(Guid revision, int page) => RulesQuery(revision, page) + "#source-files";
+    private string RulesQuery(Guid revision, int page) => $"/settings/intelligence?source={selected?.Id:D}&sourcePage={sources?.Page ?? 1}&versionPage={revisions?.Page ?? 1}&rulesRevision={revision:D}&rulePage={page}";
+    private string IocIssuesUrl(Guid revision, string path, int page) => $"{RulesQuery(revision, signatureFiles?.Page ?? 1)}&iocPath={Uri.EscapeDataString(path)}&issuePage={page}#ioc-issues";
+    private string EvidenceUrl(Guid revision, string path, int? line = null, int? page = null) => $"{RulesQuery(revision, signatureFiles?.Page ?? 1)}&evidencePath={Uri.EscapeDataString(path)}&evidencePage={page ?? signatureEvidence?.Page ?? 1}{(line is null ? "#source-evidence" : $"&evidenceLine={line}#evidence-context")}";
     private string IocIssueReason(string reason) => reason switch
     {
         "invalid-hash" => L["雜湊格式無效"].Value, "invalid-c2" => L["網域或 IP 格式無效"].Value, "noncanonical-ip" => L["IP 格式不明確"].Value,
