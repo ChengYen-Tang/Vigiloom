@@ -31,16 +31,18 @@
                     <p>@L["預計清理 {0} 筆已結束的背景工作及其派送紀錄。", impact.BackgroundJobs]</p>
                     <p>@L["Hangfire 失敗工作的數量未包含在上述預覽中，符合期限的紀錄也會清理。"]</p>
                     <p>@L["確認後將依排程清理；預覽在 5 分鐘內有效。"]</p>
-                    <div class="device-actions"><button type="submit">@L["確認儲存"]</button><a href="/settings/audit/retention">@L["取消"]</a></div>
+                    <div class="device-actions"><button type="submit">@L["確認儲存"]</button><a href="/settings/audit/retention@(filterQuery)">@L["取消"]</a></div>
                 }
-                else { <div class="device-actions"><button type="submit">@L["預覽變更"]</button><a href="/settings/audit">@L["返回操作稽核"]</a></div> }
+                else { <div class="device-actions"><button type="submit">@L["預覽變更"]</button></div> }
             </EditForm>
         }
+        <p><a href="/settings/audit@(filterQuery)">@L["返回操作稽核"]</a></p>
     </section>
 </main>
 
 @code {
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private QueryString filterQuery => AuditFilterLinks.Query(HttpContext.Request);
     [SupplyParameterFromForm(FormName = "audit-retention")] private RetentionForm Input { get; set; } = default!;
     private AuditRetentionSnapshot? snapshot;
     private AuditRetentionPreview? preview;

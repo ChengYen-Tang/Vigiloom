@@ -10,7 +10,7 @@
 form { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 12px; }
 .audit-date-field { display: flex; align-items: center; gap: 8px; max-width: 100%; }
 .audit-date-field label { white-space: nowrap; }
-.audit-date-field input { min-width: 0; }
+.audit-date-field input, .audit-date-field select { min-width: 0; }
 input, select { border: 1px solid var(--vigiloom-border); border-radius: 6px; padding: 8px; }
 button { color: var(--on-accent); background: var(--vigiloom-primary); border: 0; border-radius: 6px; padding: 10px 16px; cursor: pointer; }
 .audit-table-wrap { overflow-x: auto; }

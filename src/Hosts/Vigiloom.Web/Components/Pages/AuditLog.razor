@@ -17,7 +17,7 @@
 <PageTitle>@L["操作稽核"] - Vigiloom</PageTitle>
 <main class="audit-page">
     <header class="audit-heading"><h1>@L["操作稽核"]</h1><p>@L["依來源查看操作紀錄。時間以 UTC 顯示。"]</p></header>
-    <p><a href="/settings/audit/retention">@L["管理操作紀錄的保存期限"]</a></p>
+    <p><a href="/settings/audit/retention@(AuditFilterLinks.Query(HttpContext.Request))">@L["管理操作紀錄的保存期限"]</a></p>
     <section class="audit-panel" aria-labelledby="audit-filter-title">
         <h2 id="audit-filter-title">@L["查詢紀錄"]</h2>
         <form method="get" action="/settings/audit">
