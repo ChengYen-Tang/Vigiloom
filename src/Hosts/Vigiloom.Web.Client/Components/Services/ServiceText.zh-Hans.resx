@@ -143,4 +143,5 @@
   <data name="服務已加入，資料可能仍在同步中，請稍後重新載入。" xml:space="preserve"><value>服务已加入，数据可能仍在同步，请稍后重新加载。</value></data>
   <data name="返回追蹤" xml:space="preserve"><value>返回追踪</value></data>
   <data name="管理執行個體" xml:space="preserve"><value>管理实例</value></data>
+  <data name="正在載入 HTTP 指標…" xml:space="preserve"><value>正在加载 HTTP 指标…</value></data>
 </root>

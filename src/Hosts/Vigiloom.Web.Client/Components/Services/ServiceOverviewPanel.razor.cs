@@ -17,12 +17,16 @@ public partial class ServiceOverviewPanel
     private ServiceHealthStatus? health;
     private ServiceHealthHistory? history;
     private ServiceHttpMetrics? httpMetrics;
+    private (Guid Service, DateTimeOffset From, DateTimeOffset To)? metricsRange;
+    private CancellationTokenSource? metricsRequest;
+    private bool metricsLoading;
     private HealthObservationPage? healthEvidence;
     private ServiceEvidencePage<ServiceLogEvidence>? logs;
     private ServiceEvidencePage<ServiceTraceEvidence>? traces;
     private bool loading = true, historyError, healthError, instancesError, metricsError, interactive, healthEvidenceLoading, healthEvidenceError;
     private string? error, rangeError, evidenceError, activeTraceId;
     private int page = 1, evidencePage = 1, historyPage = 1, selectedRange = 24, healthEvidencePage = 1;
+    private bool changingInstancePage;
     private long evidenceGeneration;
     private CancellationTokenSource? evidenceRequest;
     private bool showTraces, evidenceLoading;
@@ -39,9 +43,11 @@ public partial class ServiceOverviewPanel
         await LoadAsync();
     }
 
-    protected override void OnAfterRender(bool firstRender)
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender) { interactive = true; StateHasChanged(); }
+        if (metricsLoading && metricsRequest is null && metricsRange is { } range)
+            await LoadHttpMetricsAsync(range);
     }
 
     private async Task LoadAsync()
@@ -52,10 +58,16 @@ public partial class ServiceOverviewPanel
             service = await Client.GetServiceAsync(ServiceId, lifetime.Token);
             if (service is null) return;
             if (string.IsNullOrEmpty(startText)) SetRange(selectedRange, service.ServerTime);
-            await LoadHealthAsync();
-            await LoadInstancesAsync();
-            await LoadHistoryAsync();
-            await LoadHttpMetricsAsync();
+            await Task.WhenAll(LoadHealthAsync(), ChangeInstancePageAsync(page), LoadHistoryAsync());
+            if (TryRange(out DateTimeOffset from, out DateTimeOffset to))
+            {
+                metricsRequest?.Cancel();
+                metricsRequest = null;
+                metricsRange = (ServiceId, from, to);
+                metricsLoading = true;
+                metricsError = false;
+                httpMetrics = null;
+            }
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
         catch (UnauthorizedAccessException) { error = L["登入已失效或沒有權限，請重新登入。"].Value; }
@@ -63,13 +75,27 @@ public partial class ServiceOverviewPanel
         finally { loading = false; }
     }
 
-    private async Task LoadHttpMetricsAsync()
+    private async Task LoadHttpMetricsAsync((Guid Service, DateTimeOffset From, DateTimeOffset To) range)
     {
-        metricsError = false;
-        try { if (TryRange(out var from, out var to)) httpMetrics = await Client.GetHttpMetricsAsync(ServiceId, from, to, lifetime.Token); }
-        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
-        catch (UnauthorizedAccessException) { throw; }
-        catch (Exception ex) { Logger.LogWarning(ex, "Failed to load service HTTP metrics"); httpMetrics = null; metricsError = true; }
+        using CancellationTokenSource request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        metricsRequest = request;
+        try
+        {
+            ServiceHttpMetrics? result = await Client.GetHttpMetricsAsync(range.Service, range.From, range.To, request.Token);
+            if (!request.IsCancellationRequested) httpMetrics = result;
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (UnauthorizedAccessException) { if (!request.IsCancellationRequested) error = L["登入已失效或沒有權限，請重新登入。"].Value; }
+        catch (Exception ex) { if (!request.IsCancellationRequested) { Logger.LogWarning(ex, "Failed to load service HTTP metrics"); metricsError = true; } }
+        finally
+        {
+            if (ReferenceEquals(metricsRequest, request))
+            {
+                metricsRequest = null;
+                metricsLoading = false;
+                if (!lifetime.IsCancellationRequested) StateHasChanged();
+            }
+        }
     }
 
     private async Task LoadHealthAsync()
@@ -91,15 +117,6 @@ public partial class ServiceOverviewPanel
         catch (UnauthorizedAccessException) { healthEvidence = null; error = L["登入已失效或沒有權限，請重新登入。"].Value; }
         catch (Exception ex) { Logger.LogWarning(ex, "Failed to load health evidence"); healthEvidence = null; healthEvidenceError = true; }
         finally { healthEvidenceLoading = false; }
-    }
-
-    private async Task LoadInstancesAsync()
-    {
-        instancesError = false;
-        try { instances = await Client.GetInstancesAsync(ServiceId, page, lifetime.Token); if (instances is null) instancesError = true; }
-        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
-        catch (UnauthorizedAccessException) { throw; }
-        catch (Exception ex) { Logger.LogWarning(ex, "Failed to load service instances"); instances = null; instancesError = true; }
     }
 
     private async Task LoadDeploymentsAsync(int targetPage)
@@ -205,8 +222,21 @@ public partial class ServiceOverviewPanel
         catch (Exception ex) { if (generation == evidenceGeneration) { Logger.LogWarning(ex, "Failed to load service evidence"); evidenceError = L["無法載入證據，請稍後再試。"].Value; } }
         finally { if (generation == evidenceGeneration) evidenceLoading = false; }
     }
-    private async Task PreviousAsync() { if (page > 1) { page--; await LoadAsync(); } }
-    private async Task NextAsync() { if (instances?.HasMore == true) { page++; await LoadAsync(); } }
+    private async Task ChangeInstancePageAsync(int targetPage)
+    {
+        if (changingInstancePage || targetPage < 1) return;
+        changingInstancePage = true;
+        try
+        {
+            ServiceInstancePage? result = await Client.GetInstancesAsync(ServiceId, targetPage, lifetime.Token);
+            instancesError = result is null;
+            if (result is not null) { instances = result; page = targetPage; }
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (UnauthorizedAccessException) { error = L["登入已失效或沒有權限，請重新登入。"].Value; }
+        catch (Exception ex) { Logger.LogWarning(ex, "Failed to load service instance page"); instancesError = true; }
+        finally { changingInstancePage = false; }
+    }
     private static string Format(DateTimeOffset value) => value.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss");
     private string LastReceived(DateTimeOffset? value) => value is { } received ? Format(received) : L["尚無資料"].Value;
     private string MetricStatus(string? state) => state switch

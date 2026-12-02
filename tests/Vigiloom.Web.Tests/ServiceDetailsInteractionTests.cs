@@ -71,8 +71,11 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         var overview = page.Locator(".service-overview[data-runtime='Server'][data-interactive='true']");
         await overview.WaitForAsync(new() { Timeout = 60000 });
         await page.GetByRole(AriaRole.Link, new() { Name = "Associated group", Exact = true }).WaitForAsync();
+        await overview.GetByText("正在載入 HTTP 指標…", new() { Exact = true }).WaitForAsync();
+        await data.FirstMetricsStarted.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
         await overview.Locator(".health-timeline button").First.ClickAsync();
         await overview.GetByText("correlated log", new() { Exact = true }).WaitForAsync();
+        await data.FirstMetricsCancelled.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
         var intervalRange = (data.LastLogFrom, data.LastLogTo);
         Assert.AreEqual(TimeSpan.FromMinutes(1), intervalRange.LastLogTo - intervalRange.LastLogFrom);
         await overview.GetByRole(AriaRole.Button, new() { Name = "查看 Traces" }).ClickAsync();
@@ -144,6 +147,8 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         public DateTimeOffset LastLogTo { get; private set; }
         public DateTimeOffset LastMetricFrom { get; private set; }
         public DateTimeOffset LastMetricTo { get; private set; }
+        public TaskCompletionSource FirstMetricsStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource FirstMetricsCancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Task<ServiceDetailsDto?> GetServiceAsync(Guid id, CancellationToken token) { var now = DateTimeOffset.UtcNow; return Task.FromResult<ServiceDetailsDto?>(new(service, "Orders", "orders", "test", "prod", now, false, false, null, null, null, now)); }
         public Task<ServiceInstancePage?> GetInstancesAsync(Guid id, int page, CancellationToken token) => Task.FromResult<ServiceInstancePage?>(new([], false));
         public Task<DeploymentLinkPage?> GetDeploymentsAsync(Guid id, int page, CancellationToken token) => Task.FromResult<DeploymentLinkPage?>(new([], false));
@@ -151,10 +156,15 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         public Task<HealthObservationPage> GetHealthEvidenceAsync(Guid id, int page, CancellationToken token) => Task.FromResult(new HealthObservationPage([], false));
         public Task<ServiceHealthHistory?> GetHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token) =>
             Task.FromResult<ServiceHealthHistory?>(new([new(from.AddMinutes(1), from.AddMinutes(2), ServiceHealthState.Unhealthy, 0)], null, 1));
-        public Task<ServiceHttpMetrics> GetHttpMetricsAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token)
+        public async Task<ServiceHttpMetrics> GetHttpMetricsAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token)
         {
             LastMetricFrom = from; LastMetricTo = to;
-            return Task.FromResult(new ServiceHttpMetrics("Missing", null, null, null, null, null));
+            if (FirstMetricsStarted.TrySetResult())
+            {
+                try { await Task.Delay(Timeout.InfiniteTimeSpan, token); }
+                finally { if (token.IsCancellationRequested) FirstMetricsCancelled.TrySetResult(); }
+            }
+            return new ServiceHttpMetrics("Missing", null, null, null, null, null);
         }
         public Task<ServiceEvidencePage<ServiceLogEvidence>> GetLogsAsync(Guid id, DateTimeOffset from, DateTimeOffset to, int page, string? traceId, CancellationToken token)
         {
