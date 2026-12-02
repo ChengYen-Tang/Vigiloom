@@ -88,9 +88,11 @@
             else
             {
                 <ul class="line-recent">
-                    @foreach (var item in recent)
+                    @foreach (LineDeliverySummary item in recent)
                     {
-                        <li><strong>@item.GroupName</strong> · @item.CreatedAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss") UTC · @L[DeliveryMessage(item)]</li>
+                        <li><strong>@item.GroupName</strong>
+                            @if (item.IsTest is bool isTest) { <span> · @L[isTest ? "測試通知" : "監控告警"]</span> }
+                            · @item.CreatedAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss") UTC · @L[DeliveryMessage(item)]</li>
                     }
                 </ul>
             }
@@ -150,7 +152,7 @@
     private static string TestMessage(LineDeliveryView value) => value.Status switch
     {
         "accepted" => "LINE 已受理測試通知。請至群組確認是否收到。",
-        "failed" => "測試通知未完成，請檢查憑證、群組設定與背景工作後重試。",
+        "failed" => FailureMessage(value.FailureCode) ?? "測試通知未完成，請檢查憑證、群組設定與背景工作後重試。",
         "pending" => "測試通知已排入，等待背景工作處理。",
         _ => "目前無法確認測試通知狀態。"
     };
@@ -158,9 +160,21 @@
     private static string DeliveryMessage(LineDeliverySummary value) => value.Status switch
     {
         "accepted" => "LINE 已受理",
-        "failed" => "派送失敗，請檢查群組、憑證與背景工作",
+        "failed" => FailureMessage(value.FailureCode) ?? "派送失敗，請檢查群組、憑證與背景工作",
         "pending" => "等待處理",
         _ => "狀態無法確認"
+    };
+
+    private static string? FailureMessage(string? code) => code switch
+    {
+        "rejected" => "LINE 拒絕了這次派送。",
+        "disabled" => "派送已停止：通道或接收群組無法使用。",
+        "retry_expired" => "派送已停止：重試期限已過。",
+        "attempts_exhausted" => "派送未完成：背景工作已達重試次數上限。",
+        "handler_timeout" => "派送未完成：背景工作逾時。",
+        "handler_failed" => "派送未完成：背景工作執行失敗。",
+        "unknown_type" => "派送未完成：系統無法辨識這項背景工作。",
+        _ => null
     };
 
     private sealed class ChannelForm

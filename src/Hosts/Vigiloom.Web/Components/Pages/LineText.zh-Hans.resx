@@ -52,4 +52,12 @@
   <data name="等待處理" xml:space="preserve"><value>等待处理</value></data>
   <data name="狀態無法確認" xml:space="preserve"><value>状态无法确认</value></data>
   <data name="返回通知紀錄" xml:space="preserve"><value>返回通知记录</value></data>
+  <data name="監控告警" xml:space="preserve"><value>监控告警</value></data>
+  <data name="LINE 拒絕了這次派送。" xml:space="preserve"><value>LINE 拒绝了这次派送。</value></data>
+  <data name="派送已停止：通道或接收群組無法使用。" xml:space="preserve"><value>派送已停止：通道或接收群组不可用。</value></data>
+  <data name="派送已停止：重試期限已過。" xml:space="preserve"><value>派送已停止：重试期限已过。</value></data>
+  <data name="派送未完成：背景工作已達重試次數上限。" xml:space="preserve"><value>派送未完成：后台任务已达重试次数上限。</value></data>
+  <data name="派送未完成：背景工作逾時。" xml:space="preserve"><value>派送未完成：后台任务超时。</value></data>
+  <data name="派送未完成：背景工作執行失敗。" xml:space="preserve"><value>派送未完成：后台任务执行失败。</value></data>
+  <data name="派送未完成：系統無法辨識這項背景工作。" xml:space="preserve"><value>派送未完成：系统无法识别这项后台任务。</value></data>
 </root>

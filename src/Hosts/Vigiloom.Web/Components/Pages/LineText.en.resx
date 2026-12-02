@@ -52,4 +52,12 @@
   <data name="等待處理" xml:space="preserve"><value>Pending</value></data>
   <data name="狀態無法確認" xml:space="preserve"><value>Status unavailable</value></data>
   <data name="返回通知紀錄" xml:space="preserve"><value>Back to notification history</value></data>
+  <data name="監控告警" xml:space="preserve"><value>Monitoring alert</value></data>
+  <data name="LINE 拒絕了這次派送。" xml:space="preserve"><value>LINE rejected this delivery.</value></data>
+  <data name="派送已停止：通道或接收群組無法使用。" xml:space="preserve"><value>Delivery stopped. The channel or recipient group was unavailable.</value></data>
+  <data name="派送已停止：重試期限已過。" xml:space="preserve"><value>Delivery stopped. The retry window expired.</value></data>
+  <data name="派送未完成：背景工作已達重試次數上限。" xml:space="preserve"><value>Delivery failed. The background job reached its retry limit.</value></data>
+  <data name="派送未完成：背景工作逾時。" xml:space="preserve"><value>Delivery failed. The background job timed out.</value></data>
+  <data name="派送未完成：背景工作執行失敗。" xml:space="preserve"><value>Delivery failed. The background job failed.</value></data>
+  <data name="派送未完成：系統無法辨識這項背景工作。" xml:space="preserve"><value>Delivery failed. The system could not recognize the background job.</value></data>
 </root>

@@ -89,6 +89,12 @@ public sealed class LineSettingsPageTests(TestContext context)
                 Assert.Contains("LINE notification settings", document.Body!.TextContent);
                 Assert.Contains("Ops", document.Body.TextContent);
                 Assert.Contains("does not mean the message was delivered", document.Body.TextContent);
+                string[] deliveries = document.QuerySelectorAll(".line-recent li").Select(row => row.TextContent).ToArray();
+                Assert.HasCount(2, deliveries);
+                Assert.Contains("Monitoring alert", deliveries[0]);
+                Assert.Contains("Delivery stopped. The retry window expired.", deliveries[0]);
+                Assert.Contains("Test notification", deliveries[1]);
+                Assert.Contains("Delivery stopped. The channel or recipient group was unavailable.", deliveries[1]);
                 var tokenField = document.QuerySelector("#line-token");
                 var secretField = document.QuerySelector("#line-secret");
                 Assert.IsNotNull(tokenField); Assert.IsNotNull(secretField);
@@ -110,7 +116,11 @@ public sealed class LineSettingsPageTests(TestContext context)
             {
                 "/internal/v1/line/" => new LineChannelInfo(true, true, true,
                     [new LineGroupInfo(Guid.CreateVersion7(), "Csettings-test", "Ops", true, DateTimeOffset.UtcNow)], 15),
-                "/internal/v1/line/deliveries" => Array.Empty<LineDeliveryInfoSummary>(),
+                "/internal/v1/line/deliveries" => new LineDeliveryInfoSummary[]
+                {
+                    new(Guid.CreateVersion7(), "Ops", "failed", "retry_expired", DateTimeOffset.UtcNow, false),
+                    new(Guid.CreateVersion7(), "Ops", "failed", "disabled", DateTimeOffset.UtcNow, true)
+                },
                 _ => throw new InvalidOperationException("Unexpected LINE request.")
             };
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(response) });

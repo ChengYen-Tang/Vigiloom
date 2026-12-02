@@ -32,8 +32,8 @@ internal static class LineEndpoints
         line.MapGet("/deliveries", async (HttpContext context, LineDeliveryStatus deliveries, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            var recent = await deliveries.GetRecentAsync(token);
-            return Results.Ok(recent.Select(item => new LineDeliveryInfoSummary(item.Id, item.GroupName, item.Status, item.FailureCode, item.CreatedAt)).ToArray());
+            IReadOnlyList<LineDeliverySummary> recent = await deliveries.GetRecentAsync(token);
+            return Results.Ok(recent.Select(item => new LineDeliveryInfoSummary(item.Id, item.GroupName, item.Status, item.FailureCode, item.CreatedAt, item.IsTest)).ToArray());
         });
         line.MapGet("/deliveries/{id:guid}", async (Guid id, HttpContext context, LineDeliveryStatus deliveries, CancellationToken token) =>
         {

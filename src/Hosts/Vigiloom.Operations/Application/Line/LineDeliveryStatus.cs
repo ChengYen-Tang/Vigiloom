@@ -5,7 +5,7 @@ using Vigiloom.Operations.Persistence;
 namespace Vigiloom.Operations.Application.Line;
 
 public sealed record LineDeliveryView(Guid Id, string Status, string? FailureCode, DateTimeOffset CreatedAt, DateTimeOffset? CompletedAt);
-public sealed record LineDeliverySummary(Guid Id, string GroupName, string Status, string? FailureCode, DateTimeOffset CreatedAt);
+public sealed record LineDeliverySummary(Guid Id, string GroupName, string Status, string? FailureCode, DateTimeOffset CreatedAt, bool IsTest);
 
 public sealed class LineDeliveryStatus(IDbContextFactory<OperationsDbContext> contexts)
 {
@@ -15,7 +15,8 @@ public sealed class LineDeliveryStatus(IDbContextFactory<OperationsDbContext> co
         await db.Database.OpenConnectionAsync(token);
         await using var command = db.Database.GetDbConnection().CreateCommand();
         command.CommandText = """
-            SELECT TOP (20) d.Id, g.Name, d.CreatedAt, d.CompletedAt, d.FailureCode, o.State, o.LastFailureCode
+            SELECT TOP (20) d.Id, g.Name, d.CreatedAt, d.CompletedAt, d.FailureCode, o.State, o.LastFailureCode,
+                   CAST(CASE WHEN d.NotificationId IS NULL THEN 1 ELSE 0 END AS bit)
             FROM operations.LineDeliveries d
             LEFT JOIN operations.LineGroups g ON g.Id = d.GroupId
             LEFT JOIN scheduling.Outbox o ON o.MessageId = d.Id
@@ -31,7 +32,7 @@ public sealed class LineDeliveryStatus(IDbContextFactory<OperationsDbContext> co
             var outboxFailure = reader.IsDBNull(6) ? null : reader.GetString(6);
             var status = completed ? failure is null ? "accepted" : "failed" : state == 3 ? "failed" : state == -1 ? "unknown" : "pending";
             result.Add(new(reader.GetGuid(0), reader.IsDBNull(1) ? "未命名群組" : reader.GetString(1), status,
-                failure ?? (state == 3 ? outboxFailure : null), reader.GetFieldValue<DateTimeOffset>(2)));
+                failure ?? (state == 3 ? outboxFailure : null), reader.GetFieldValue<DateTimeOffset>(2), reader.GetBoolean(7)));
         }
         return result;
     }

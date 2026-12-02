@@ -143,7 +143,9 @@ public sealed class LineDeliverySqlTests(TestContext context)
         await dispatcher.DispatchAsync(token);
         Assert.AreEqual("accepted", (await status.GetAsync(testId.Value, token))!.Status);
         Assert.HasCount(3, transport.Requests);
-        var recent = await status.GetRecentAsync(token);
+        IReadOnlyList<LineDeliverySummary> recent = await status.GetRecentAsync(token);
+        Assert.IsTrue(recent.Single(x => x.Id == testId.Value).IsTest);
+        Assert.IsFalse(recent.Single(x => x.Id == id).IsTest);
         Assert.AreEqual("accepted", recent.Single(x => x.Id == testId.Value).Status);
         Assert.AreEqual("failed", recent.Single(x => x.Id == cancelled.Value).Status);
         Assert.AreEqual("Ops", recent.Single(x => x.Id == cancelled.Value).GroupName);

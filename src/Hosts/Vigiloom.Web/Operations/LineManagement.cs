@@ -44,9 +44,9 @@ internal sealed class RemoteLine(HttpClient client)
     }
     public async Task<IReadOnlyList<LineDeliverySummary>> GetRecentAsync(CancellationToken token)
     {
-        var rows = await client.GetFromJsonAsync<LineDeliveryInfoSummary[]>("internal/v1/line/deliveries", token)
+        LineDeliveryInfoSummary[] rows = await client.GetFromJsonAsync<LineDeliveryInfoSummary[]>("internal/v1/line/deliveries", token)
             ?? throw new InvalidOperationException("Operations service returned empty LINE deliveries.");
-        return rows.Select(item => new LineDeliverySummary(item.Id, item.GroupName, item.Status, item.FailureCode, item.CreatedAt)).ToArray();
+        return rows.Select(item => new LineDeliverySummary(item.Id, item.GroupName, item.Status, item.FailureCode, item.CreatedAt, item.IsTest)).ToArray();
     }
     public async Task<LineDeliveryView?> GetDeliveryAsync(Guid id, CancellationToken token)
     {
