@@ -47,11 +47,13 @@ public sealed class AgentVersionPageTests(TestContext context)
             });
             using var admin = PingTestSite.Client(web); using var reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token); await PingTestSite.LoginAsync(reader, "reader", token);
-            var path = $"/devices/{device:D}/agent-version";
+            Guid group = Guid.CreateVersion7();
+            string path = $"/devices/{device:D}/agent-version?group={group:D}";
             using (var response = await admin.GetAsync(path, token))
             {
                 response.EnsureSuccessStatusCode();
                 var body = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token));
+                Assert.Contains($"/settings/agent-packages?device={device:D}&group={group:D}", body);
                 Assert.Contains("1.2.3", body); Assert.Contains("1.1.1 (win-x64)", body); Assert.Contains("1.1.0", body);
                 Assert.Contains("更新失敗，等待管理員處理", body); Assert.Contains("指派 Agent 套件", body);
             }
@@ -71,6 +73,7 @@ public sealed class AgentVersionPageTests(TestContext context)
                 var body = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token));
                 Assert.Contains("只有管理員可以變更版本指派", body);
                 Assert.DoesNotContain("指派 Agent 套件", body);
+                Assert.DoesNotContain($"/settings/agent-packages?device={device:D}", body);
             }
         }, context.CancellationToken);
 

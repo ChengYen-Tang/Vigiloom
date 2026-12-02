@@ -20,40 +20,43 @@ internal static class AgentPackageUiEndpoints
             HttpContext context, IAgentPackageLibrary library, ILogger<RemoteAgentPackageLibrary> logger, CancellationToken token) =>
             await ApiMutation.ExecuteAsync(context, async _ =>
             {
+                AgentPackageNavigation location = AgentPackageNavigation.Read(context.Request.Query);
+                location = location with { Releases = location.Releases ?? 1 };
                 try
                 {
-                    var cached = await library.CacheAsync(version, runtimeIdentifier, token);
-                    return Results.Redirect($"/settings/agent-packages?releases=1&download={(cached ? "saved" : "unavailable")}");
+                    bool cached = await library.CacheAsync(version, runtimeIdentifier, token);
+                    return Results.Redirect(location.Url(download: cached ? "saved" : "unavailable"));
                 }
                 catch (InvalidOperationException error)
                 {
                     logger.LogWarning(error, "Agent package conflicts with an existing version or assignment.");
-                    return Results.Redirect("/settings/agent-packages?releases=1&download=conflict");
+                    return Results.Redirect(location.Url(download: "conflict"));
                 }
                 catch (Exception error) when (error is IOException or HttpRequestException)
                 {
                     logger.LogWarning(error, "Could not download Agent package.");
-                    return Results.Redirect("/settings/agent-packages?releases=1&download=error");
+                    return Results.Redirect(location.Url(download: "error"));
                 }
             }, allowApiCredential: false)).RequireAuthorization(AccessPolicies.Administrator).RequireRateLimiting("api-client");
 
         app.MapPost("/settings/agent-packages/{id:guid}/remove", async (Guid id, HttpContext context, IAgentPackageLibrary library,
             ILogger<RemoteAgentPackageLibrary> logger, CancellationToken token) => await ApiMutation.ExecuteAsync(context, async _ =>
         {
+            AgentPackageNavigation location = AgentPackageNavigation.Read(context.Request.Query);
             try
             {
-                var result = await library.RemoveAsync(id, token);
-                return Results.Redirect(result switch
+                AgentPackageRemovalResult result = await library.RemoveAsync(id, token);
+                return Results.Redirect(location.Url(remove: result switch
                 {
-                    AgentPackageRemovalResult.Removed => "/settings/agent-packages?remove=removed",
-                    AgentPackageRemovalResult.InUse => "/settings/agent-packages?remove=in-use",
-                    _ => "/settings/agent-packages?remove=missing"
-                });
+                    AgentPackageRemovalResult.Removed => "removed",
+                    AgentPackageRemovalResult.InUse => "in-use",
+                    _ => "missing"
+                }));
             }
             catch (IOException error)
             {
                 logger.LogWarning(error, "Could not remove cached Agent package.");
-                return Results.Redirect("/settings/agent-packages?remove=error");
+                return Results.Redirect(location.Url(remove: "error"));
             }
         }, allowApiCredential: false)).RequireAuthorization(AccessPolicies.Administrator).RequireRateLimiting("api-client");
     }

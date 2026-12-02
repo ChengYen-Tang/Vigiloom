@@ -726,6 +726,7 @@
   <data name="套件清單分頁" xml:space="preserve"><value>Package list pagination</value></data>
   <data name="目前沒有已下載的版本。" xml:space="preserve"><value>No downloaded versions.</value></data>
   <data name="套件已下載。" xml:space="preserve"><value>Package downloaded.</value></data>
+  <data name="返回 Agent 版本" xml:space="preserve"><value>Back to Agent version</value></data>
   <data name="找不到指定的套件。" xml:space="preserve"><value>The specified package was not found.</value></data>
   <data name="版本內容已變更，或舊套件資訊遺失但仍被指派。請確認版本，必要時先清除指派。" xml:space="preserve"><value>The version content changed, or old package information is missing while still assigned. Check the version and clear assignments if needed.</value></data>
   <data name="下載或驗證失敗，請稍後重試。" xml:space="preserve"><value>Download or verification failed. Try again later.</value></data>

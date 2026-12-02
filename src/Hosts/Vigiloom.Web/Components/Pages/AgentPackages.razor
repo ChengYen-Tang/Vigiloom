@@ -11,6 +11,7 @@
 <PageTitle>@L["Agent 套件管理"] - Vigiloom</PageTitle>
 <main class="device-page package-page">
     <header class="device-heading"><div><h1>@L["Agent 套件管理"]</h1><p>@L["從 GitHub 下載需要的版本，供設備更新或回滾。"]</p></div>
+        @if (location.VersionUrl is string versionUrl) { <a href="@versionUrl">@L["返回 Agent 版本"]</a> }
         <a href="/devices/agent-install">@L["安裝 Agent"]</a>
     </header>
     <section class="device-panel" aria-labelledby="release-title">
@@ -25,19 +26,19 @@
             {
                 <div class="device-table-wrap" role="region" aria-label="@L["GitHub Agent 發布版本"]" tabindex="0"><table>
                     <thead><tr><th>@L["版本"]</th><th>@L["類型"]</th><th>@L["平台與下載"]</th></tr></thead>
-                    <tbody>@foreach (var release in releases.Items)
+                    <tbody>@foreach (AgentRelease release in releases.Items)
                     {
                         <tr @key="release.Version"><td>@release.Version</td><td>@(release.Preview ? "Preview" : L["正式版"].Value)</td><td>
                             @if (release.Assets.Count == 0) { <span>@L["此版本沒有可下載的更新套件。"]</span> }
                             else
                             {
-                                @foreach (var asset in release.Assets)
+                                @foreach (AgentReleaseAsset asset in release.Assets)
                                 {
-                                    var cached = releasePackages.Any(item => item.Version == release.Version && item.RuntimeIdentifier == asset.RuntimeIdentifier && item.Cached);
+                                    bool cached = releasePackages.Any(item => item.Version == release.Version && item.RuntimeIdentifier == asset.RuntimeIdentifier && item.Cached);
                                     <div>@asset.RuntimeIdentifier · @(cached ? L["已下載"].Value : L["未下載"].Value)
                                         @if (!cached)
                                         {
-                                            <form method="post" action="/settings/agent-packages/download" data-pending="@L["下載中…"]" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent=this.dataset.pending">
+                                            <form method="post" action="@(location.Url("/settings/agent-packages/download"))" data-pending="@L["下載中…"]" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent=this.dataset.pending">
                                                 <AntiforgeryToken />
                                                 <input type="hidden" name="version" value="@release.Version" />
                                                 <input type="hidden" name="runtimeIdentifier" value="@asset.RuntimeIdentifier" />
@@ -63,31 +64,30 @@
         {
             <div class="device-table-wrap" role="region" aria-label="@L["已下載的 Agent 套件"]" tabindex="0"><table>
                 <thead><tr><th>@L["版本"]</th><th>@L["平台"]</th><th>@L["大小"]</th><th>@L["狀態"]</th><th>@L["操作"]</th></tr></thead>
-                <tbody>@foreach (var item in page.Items)
+                <tbody>@foreach (AgentPackageView item in page.Items)
                 {
                     <tr @key="item.Id"><td>@item.Version</td><td>@item.RuntimeIdentifier</td><td>@((item.Size / 1048576d).ToString("N1")) MiB</td><td>@(item.Cached ? L["已下載"].Value : L["未下載"].Value)</td><td>
-                        @if (item.Cached) { <form method="post" action="@($"/settings/agent-packages/{item.Id:D}/remove")"><AntiforgeryToken /><button type="submit" aria-label="@L["刪除 {0} {1}", item.Version, item.RuntimeIdentifier]">@L["刪除"]</button></form> }
+                        @if (item.Cached) { <form method="post" action="@(location.Url($"/settings/agent-packages/{item.Id:D}/remove"))"><AntiforgeryToken /><button type="submit" aria-label="@L["刪除 {0} {1}", item.Version, item.RuntimeIdentifier]">@L["刪除"]</button></form> }
                     </td></tr>
                 }</tbody>
             </table></div>
+        }
+        else { <p>@L[page?.Page > 1 ? "本頁沒有已下載的版本。" : "目前沒有已下載的版本。"]</p> }
+        @if (page is not null && (page.Page > 1 || page.HasMore))
+        {
             <nav class="device-pagination" aria-label="@L["套件清單分頁"]">@if (page.Page > 1) { <a href="@PackagePageUrl(page.Page - 1, ReleasePageNumber)">@L["上一頁"]</a> }<span>@L["第 {0} 頁", page.Page]</span>@if (page.HasMore) { <a href="@PackagePageUrl(page.Page + 1, ReleasePageNumber)">@L["下一頁"]</a> }</nav>
         }
-        else { <p>@L["目前沒有已下載的版本。"]</p> }
     </section>
 </main>
 
 @code {
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
-    [SupplyParameterFromQuery(Name = "page")] private int? PageNumber { get; set; }
-    [SupplyParameterFromQuery(Name = "releases")] private int? ReleasePageNumber { get; set; }
+    private int? PageNumber => location.Page;
+    private int? ReleasePageNumber => location.Releases;
     [SupplyParameterFromQuery(Name = "download")] private string? DownloadResult { get; set; }
     [SupplyParameterFromQuery(Name = "remove")] private string? RemoveResult { get; set; }
-    private static string PackagePageUrl(int? page, int? releases) =>
-        Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString("/settings/agent-packages", new Dictionary<string, string?>
-        {
-            ["page"] = page?.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            ["releases"] = releases?.ToString(System.Globalization.CultureInfo.InvariantCulture)
-        });
+    private AgentPackageNavigation location = new(null, null, null);
+    private string PackagePageUrl(int? page, int? releases) => (location with { Page = page, Releases = releases }).Url();
 
     private AgentPackagePage? page;
     private AgentReleasePage? releases;
@@ -95,10 +95,11 @@
     private bool releaseError;
     private bool packageError;
     private string? downloadMessage => DownloadResult switch { "saved" => L["套件已下載。"].Value, "unavailable" => L["找不到指定的套件。"].Value, "conflict" => L["版本內容已變更，或舊套件資訊遺失但仍被指派。請確認版本，必要時先清除指派。"].Value, "error" => L["下載或驗證失敗，請稍後重試。"].Value, _ => null };
-    private string? removeMessage => RemoveResult switch { "removed" => L["已刪除套件。"].Value, "in-use" => L["此版本仍在使用或已被指派，無法刪除。"].Value, "error" => L["無法刪除套件，請稍後重試。"].Value, _ => null };
+    private string? removeMessage => RemoveResult switch { "removed" => L["已刪除套件。"].Value, "missing" => L["找不到指定的套件。"].Value, "in-use" => L["此版本仍在使用或已被指派，無法刪除。"].Value, "error" => L["無法刪除套件，請稍後重試。"].Value, _ => null };
 
     protected override async Task OnInitializedAsync()
     {
+        location = AgentPackageNavigation.Read(HttpContext.Request.Query);
         try { page = await Packages.GetAsync(PageNumber.GetValueOrDefault(1), HttpContext.RequestAborted); }
         catch (Exception error) when (error is not OperationCanceledException) { Logger.LogWarning(error, "Could not read Agent packages."); packageError = true; }
         if (ReleasePageNumber is null) return;

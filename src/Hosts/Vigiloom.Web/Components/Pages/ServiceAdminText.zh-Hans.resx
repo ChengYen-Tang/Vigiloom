@@ -726,6 +726,7 @@
   <data name="套件清單分頁" xml:space="preserve"><value>软件包列表分页</value></data>
   <data name="目前沒有已下載的版本。" xml:space="preserve"><value>目前没有已下载的版本。</value></data>
   <data name="套件已下載。" xml:space="preserve"><value>软件包已下载。</value></data>
+  <data name="返回 Agent 版本" xml:space="preserve"><value>返回 Agent 版本</value></data>
   <data name="找不到指定的套件。" xml:space="preserve"><value>找不到指定的软件包。</value></data>
   <data name="版本內容已變更，或舊套件資訊遺失但仍被指派。請確認版本，必要時先清除指派。" xml:space="preserve"><value>版本内容已更改，或旧软件包信息丢失但仍被指派。请确认版本，必要时先清除指派。</value></data>
   <data name="下載或驗證失敗，請稍後重試。" xml:space="preserve"><value>下载或验证失败，请稍后重试。</value></data>

@@ -64,7 +64,7 @@
                     <div class="version-actions">
                         <button type="button" @onclick="AssignAsync" disabled="@(saving || paging || !RendererInfo.IsInteractive || string.IsNullOrEmpty(selected))">@(saving ? L["處理中…"].Value : L["指派版本"].Value)</button>
                         <button type="button" @onclick="CancelAsync" disabled="@(saving || paging || !RendererInfo.IsInteractive || current?.PackageId is null)">@L["取消指派"]</button>
-                        <a href="/settings/agent-packages">@L["管理套件"]</a>
+                        <a href="@PackageManagementUrl">@L["管理套件"]</a>
                     </div>
                 </section>
             </Authorized>
@@ -76,6 +76,7 @@
 @code {
     [Parameter, EditorRequired] public Guid AgentId { get; set; }
     [Parameter, EditorRequired] public Guid DeviceId { get; set; }
+    [Parameter] public string PackageManagementUrl { get; set; } = "/settings/agent-packages";
     [Parameter] public AgentConnectionState? ConnectionState { get; set; }
     private readonly CancellationTokenSource lifetime = new();
     private AgentVersionAssignmentView? current;

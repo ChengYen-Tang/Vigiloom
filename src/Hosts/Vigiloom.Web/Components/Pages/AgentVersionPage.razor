@@ -1,5 +1,6 @@
 @inherits GroupContextPage
 @using Vigiloom.Web.AgentVersions
+@using Vigiloom.Web.AgentPackages
 @page "/devices/{Id:guid}/agent-version"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.MonitoringRead)]
 @attribute [ExcludeFromInteractiveRouting]
@@ -20,7 +21,7 @@
     else
     {
         <section class="device-panel"><h2>@name</h2></section>
-        <Vigiloom.Web.Client.Components.AgentVersions.VersionAssignment DeviceId="Id" AgentId="agentId.Value" ConnectionState="connectionState" @rendermode="InteractiveAuto" />
+        <Vigiloom.Web.Client.Components.AgentVersions.VersionAssignment DeviceId="Id" AgentId="agentId.Value" ConnectionState="connectionState" PackageManagementUrl="@(new AgentPackageNavigation(Id, OriginGroup, ListQuery).Url())" @rendermode="InteractiveAuto" />
     }
 </main>
 

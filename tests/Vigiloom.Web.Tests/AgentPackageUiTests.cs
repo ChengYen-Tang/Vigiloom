@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using AngleSharp.Dom;
+using AngleSharp.Html.Dom;
 using AngleSharp.Html.Parser;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -80,13 +82,28 @@ public sealed class AgentPackageUiTests(TestContext context)
             Assert.Contains("Preview", html.Body!.TextContent);
             Assert.AreEqual("/settings/agent-packages?releases=2", html.QuerySelectorAll("section[aria-labelledby='release-title'] a")[1].GetAttribute("href"));
             Assert.AreEqual("/settings/agent-packages?page=2&releases=1", html.QuerySelector("section[aria-labelledby='cached-title'] nav a")!.GetAttribute("href"));
-            var form = html.QuerySelector("form[action='/settings/agent-packages/download']");
+            IElement? form = html.QuerySelector("form[action='/settings/agent-packages/download?releases=1']");
             Assert.IsNotNull(form);
             Assert.AreEqual("linux-x64", form.QuerySelector("input[name='runtimeIdentifier']")!.GetAttribute("value"));
             var fields = form.QuerySelectorAll("input[name]").ToDictionary(input => input.GetAttribute("name")!, input => input.GetAttribute("value") ?? "");
             using var download = await client.PostAsync(form.GetAttribute("action"), new FormUrlEncodedContent(fields), token);
             Assert.AreEqual(HttpStatusCode.Redirect, download.StatusCode);
             Assert.AreEqual("/settings/agent-packages?releases=1&download=unavailable", download.Headers.Location?.OriginalString);
+            Guid device = Guid.CreateVersion7();
+            Guid group = Guid.CreateVersion7();
+            string grouped = $"/settings/agent-packages?page=2&releases=3&device={device:D}&group={group:D}";
+            IHtmlDocument scoped = await new HtmlParser().ParseDocumentAsync(await client.GetStringAsync(grouped, token), token);
+            Assert.IsNotNull(scoped.QuerySelector($"main header a[href='/devices/{device:D}/agent-version?group={group:D}']"));
+            Assert.Contains("本頁沒有已下載的版本。", scoped.Body!.TextContent);
+            Assert.IsNotNull(scoped.QuerySelector($"nav a[href='/settings/agent-packages?page=1&releases=3&device={device:D}&group={group:D}']"));
+            IElement scopedDownload = scoped.QuerySelector("form[action*='/download?']")!;
+            using FormUrlEncodedContent values = new(scopedDownload.QuerySelectorAll("input[name]").Select(input =>
+                new KeyValuePair<string, string>(input.GetAttribute("name")!, input.GetAttribute("value") ?? "")));
+            using HttpResponseMessage scopedResult = await client.PostAsync(scopedDownload.GetAttribute("action"), values, token);
+            Assert.AreEqual(grouped + "&download=unavailable", scopedResult.Headers.Location?.OriginalString);
+            IHtmlDocument untrusted = await new HtmlParser().ParseDocumentAsync(await client.GetStringAsync(
+                $"/settings/agent-packages?device={device:D}&list=https%3A%2F%2Fexample.invalid&returnUrl=https%3A%2F%2Fexample.invalid", token), token);
+            Assert.IsNotNull(untrusted.QuerySelector($"main header a[href='/devices/{device:D}/agent-version']"));
         }, context.CancellationToken);
 
     private static HttpResponseMessage Json<T>(T value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
