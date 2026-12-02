@@ -181,6 +181,9 @@ public sealed class AgentSettingsFormTests(TestContext context)
                 fields["Input.ReplaySeconds"] = "86400"; fields["Input.RetentionDays"] = "2";
                 using var preview = await admin.PostAsync(globalPath, new FormUrlEncodedContent(fields), token);
                 Assert.AreEqual(HttpStatusCode.OK, preview.StatusCode);
+                AngleSharp.Html.Dom.IHtmlDocument confirmation = await new HtmlParser().ParseDocumentAsync(await preview.Content.ReadAsStringAsync(token), token);
+                Assert.IsNull(confirmation.QuerySelector("#inbox-replay"));
+                Assert.IsNull(confirmation.QuerySelector("#inbox-days"));
                 inboxConfirmation = await FormFields(preview, token, "agent-inbox-retention");
                 Assert.AreEqual("confirm", inboxConfirmation["Input.ConfirmationToken"]);
             }

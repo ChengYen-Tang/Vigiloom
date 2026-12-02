@@ -569,9 +569,9 @@
   <data name="Agent 收據保存與清理" xml:space="preserve"><value>Agent 收据保留与清理</value></data>
   <data name="平台保留收據以辨識重送的批次。符合條件的收據每小時分批清理；清理不會刪除 Agent 已提交的觀測資料。" xml:space="preserve"><value>平台保留收据以辨识重传的批次。符合条件的收据每小时分批清理；清理不会删除 Agent 已提交的观测数据。</value></data>
   <data name="目前重送期限：{0} 秒；收據保存：{1} 天。已清理 {2} 筆收據。" xml:space="preserve"><value>当前重传期限：{0} 秒；收据保留：{1} 天。已清理 {2} 条收据。</value></data>
-  <data name="最近一次清理資料（UTC）：{0}。" xml:space="preserve"><value>最近一次清理数据（UTC）：{0}。</value></data>
+  <data name="最近一次刪除收據（UTC）：{0}。" xml:space="preserve"><value>最近一次删除收据（UTC）：{0}。</value></data>
   <data name="尚無紀錄" xml:space="preserve"><value>尚无记录</value></data>
-  <data name="失敗紀錄可至" xml:space="preserve"><value>失败记录可至</value></data>
+  <data name="查看背景工作狀態" xml:space="preserve"><value>查看后台任务状态</value></data>
   <data name="背景工作" xml:space="preserve"><value>后台任务</value></data>
   <data name="查詢。" xml:space="preserve"><value>查询。</value></data>
   <data name="目前尚未啟用收據清理。" xml:space="preserve"><value>目前尚未启用收据清理。</value></data>

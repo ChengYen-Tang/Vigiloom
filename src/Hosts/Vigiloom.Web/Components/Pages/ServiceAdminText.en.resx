@@ -569,9 +569,9 @@
   <data name="Agent 收據保存與清理" xml:space="preserve"><value>Agent receipt retention and cleanup</value></data>
   <data name="平台保留收據以辨識重送的批次。符合條件的收據每小時分批清理；清理不會刪除 Agent 已提交的觀測資料。" xml:space="preserve"><value>The platform retains receipts to recognize retried batches. Eligible receipts are cleaned up in batches hourly; cleanup does not delete submitted observation data.</value></data>
   <data name="目前重送期限：{0} 秒；收據保存：{1} 天。已清理 {2} 筆收據。" xml:space="preserve"><value>Current replay deadline: {0} seconds; receipt retention: {1} days. {2} receipts cleaned up.</value></data>
-  <data name="最近一次清理資料（UTC）：{0}。" xml:space="preserve"><value>Last cleanup (UTC): {0}.</value></data>
+  <data name="最近一次刪除收據（UTC）：{0}。" xml:space="preserve"><value>Last receipt deletion (UTC): {0}.</value></data>
   <data name="尚無紀錄" xml:space="preserve"><value>No record yet</value></data>
-  <data name="失敗紀錄可至" xml:space="preserve"><value>Failure records are available in </value></data>
+  <data name="查看背景工作狀態" xml:space="preserve"><value>View background job status</value></data>
   <data name="背景工作" xml:space="preserve"><value>background jobs</value></data>
   <data name="查詢。" xml:space="preserve"><value>.</value></data>
   <data name="目前尚未啟用收據清理。" xml:space="preserve"><value>Receipt cleanup is not enabled.</value></data>
