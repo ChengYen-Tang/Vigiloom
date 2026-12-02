@@ -124,8 +124,8 @@ else
         @if (logs is not null)
         {
             <h3>@L["Logs（日誌）"]</h3>
-            @if (activeTraceId is not null) { <p>Trace ID：@activeTraceId <button type="button" @onclick="() => LoadEvidenceAsync(false, 1)">@L["清除篩選"]</button></p> }
-            @if (logs.Items.Count == 0) { <p>@L["這段時間沒有日誌資料。"]</p> }
+            @if (activeTraceId is not null) { <p>Trace ID：@activeTraceId <button type="button" @onclick="() => LoadEvidenceAsync(false, 1)">@L["查看同時段所有日誌"]</button></p> }
+            @if (logs.Items.Count == 0) { <p>@L[activeTraceId is null ? "這段時間沒有日誌資料。" : "此追蹤在選定時段沒有相關日誌。"]</p> }
             else { <p class="scroll-hint">@L["表格可左右滑動查看完整內容。"]</p><div class="service-table" tabindex="0" role="region" aria-label="@L["服務日誌表格，可左右滑動"]"><table><thead><tr><th>@L["時間（UTC）與來源"]</th><th>@L["等級"]</th><th>@L["內容"]</th><th>Trace ID</th></tr></thead><tbody>
                 @foreach (var item in logs.Items) { <tr><td>@Format(item.OccurredAt)<br /><small>@(item.UsedReceivedTime ? L["接收時間"].Value : item.UsedObservedTime ? L["觀察時間"].Value : L["來源時間"].Value)</small></td><td>@item.Severity</td><td class="evidence-body">@item.Body @if (item.BodyTruncated) { <span>@L["（內容已截短）"]</span> }</td><td>@(item.TraceId ?? "—")</td></tr> }
             </tbody></table></div> }

@@ -93,9 +93,10 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         Assert.AreEqual(traceRange, (data.LastTraceFrom, data.LastTraceTo));
         await overview.GetByRole(AriaRole.Button, new() { Name = "查看相關 Logs" }).ClickAsync();
         await overview.GetByText("correlated log", new() { Exact = true }).WaitForAsync();
-        await overview.GetByRole(AriaRole.Button, new() { Name = "清除篩選" }).ClickAsync();
-        await overview.GetByRole(AriaRole.Button, new() { Name = "清除篩選" }).WaitForAsync(new() { State = WaitForSelectorState.Hidden });
+        await overview.GetByRole(AriaRole.Button, new() { Name = "查看同時段所有日誌" }).ClickAsync();
+        await overview.GetByRole(AriaRole.Button, new() { Name = "查看同時段所有日誌" }).WaitForAsync(new() { State = WaitForSelectorState.Hidden });
         Assert.IsNull(data.LastTraceId);
+        Assert.AreEqual(traceRange, (data.LastLogFrom, data.LastLogTo));
         await overview.GetByLabel("開始時間（UTC）").FillAsync("2026-11-02T00:00");
         await overview.GetByLabel("結束時間（UTC）").FillAsync("2026-11-01T00:00");
         await overview.GetByRole(AriaRole.Button, new() { Name = "查詢", Exact = true }).ClickAsync();

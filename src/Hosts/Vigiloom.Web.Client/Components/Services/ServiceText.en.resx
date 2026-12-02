@@ -101,7 +101,8 @@
   <data name="查看 Traces" xml:space="preserve"><value>View traces</value></data>
   <data name="正在載入證據…" xml:space="preserve"><value>Loading evidence…</value></data>
   <data name="Logs（日誌）" xml:space="preserve"><value>Logs</value></data>
-  <data name="清除篩選" xml:space="preserve"><value>Clear filter</value></data>
+  <data name="查看同時段所有日誌" xml:space="preserve"><value>Show all logs in this time range</value></data>
+  <data name="此追蹤在選定時段沒有相關日誌。" xml:space="preserve"><value>No logs for this trace in the selected time range.</value></data>
   <data name="這段時間沒有日誌資料。" xml:space="preserve"><value>No logs in this time range.</value></data>
   <data name="服務日誌表格，可左右滑動" xml:space="preserve"><value>Service logs table, scroll horizontally</value></data>
   <data name="時間（UTC）與來源" xml:space="preserve"><value>Time (UTC) and source</value></data>
