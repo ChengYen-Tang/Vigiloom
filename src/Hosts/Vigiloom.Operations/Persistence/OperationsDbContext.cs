@@ -21,6 +21,12 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("operations");
+        modelBuilder.Entity<DeletedDevice>(entry =>
+        {
+            entry.ToTable("DeletedDevices");
+            entry.HasKey(x => x.DeviceId);
+            entry.Property(x => x.DeviceId).ValueGeneratedNever();
+        });
         modelBuilder.Entity<DeletedServiceInstance>(entry =>
         {
             entry.ToTable("DeletedServiceInstances");

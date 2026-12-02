@@ -9,6 +9,7 @@ using Vigiloom.Infrastructure.Work;
 using Vigiloom.Operations.Domain.Logs;
 using Vigiloom.Operations.Persistence;
 using Vigiloom.Operations.Application.Timeline;
+using Vigiloom.Operations.Application;
 using Admission = Vigiloom.Operations.LogAdmission.LogAdmission;
 using Vigiloom.Operations.LogAdmission;
 
@@ -26,6 +27,7 @@ public sealed class HostLogIngestion(IDbContextFactory<CentralLogsDbContext> con
         var batch = submission.Batch;
         await using var db = await contexts.CreateDbContextAsync(token);
         await using var transaction = await db.Database.BeginTransactionAsync(token);
+        if (await DeviceHistoryDeletion.IsDeletedAsync(db, submission.DeviceId, token)) return new(LogReceiptStatus.Invalid);
         await using (var command = db.Database.GetDbConnection().CreateCommand())
         {
             command.Transaction = transaction.GetDbTransaction();

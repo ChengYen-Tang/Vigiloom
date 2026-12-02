@@ -41,6 +41,7 @@ public sealed class TimelineWriter
         await db.Database.UseTransactionAsync(transaction, token);
         if (delivery.InstanceId is Guid instanceId &&
             (await InstanceHistoryDeletion.FindDeletedAsync(db, [instanceId], token)).Length != 0) return;
+        if (entry.ResourceKind == "device" && await DeviceHistoryDeletion.IsDeletedAsync(db, entry.ResourceId, token)) return;
         TimelineRecord? existing = await db.TimelineRecords.FromSqlInterpolated($"SELECT * FROM [operations].[TimelineRecords] WITH (UPDLOCK, HOLDLOCK) WHERE [MessageId] = {delivery.MessageId}")
             .SingleOrDefaultAsync(token);
         if (existing is not null)

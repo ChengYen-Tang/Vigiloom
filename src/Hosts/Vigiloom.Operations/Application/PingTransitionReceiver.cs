@@ -22,6 +22,7 @@ public sealed class PingTransitionReceiver
             sql => sql.UseCompatibilityLevel(SqlServerRegistration.CompatibilityLevel).MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
         await using var db = new OperationsDbContext(options);
         await db.Database.UseTransactionAsync(transaction, token);
+        if (await DeviceHistoryDeletion.IsDeletedAsync(db, transition.DeviceId, token)) return;
         var cursor = await db.Set<PingTransitionCursor>().FromSqlInterpolated($"SELECT * FROM operations.PingTransitionCursors WITH (UPDLOCK, HOLDLOCK) WHERE DeviceId = {transition.DeviceId} AND Target = {transition.Target}")
             .SingleOrDefaultAsync(token);
         var current = cursor?.Generation ?? 0;

@@ -70,6 +70,16 @@ namespace Vigiloom.Operations.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Vigiloom.Operations.Domain.DeletedDevice", b =>
+                {
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("DeviceId");
+
+                    b.ToTable("DeletedDevices", "operations");
+                });
+
             modelBuilder.Entity("Vigiloom.Operations.Domain.DeletedServiceInstance", b =>
                 {
                     b.Property<Guid>("InstanceId")
@@ -132,6 +142,9 @@ namespace Vigiloom.Operations.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(128)
                         .HasColumnType("nvarchar(128)");
+
+                    b.Property<string>("RemainingNotificationIds")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<long>("RowId")
                         .ValueGeneratedOnAdd()

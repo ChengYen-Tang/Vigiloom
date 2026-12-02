@@ -29,6 +29,14 @@ public sealed class NotificationWriter : INotificationWriter
                 .MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
         await using var db = new OperationsDbContext(options);
         await db.Database.UseTransactionAsync(transaction, token);
+        Guid[] subjects = unique.Values.Select(x => x.ResourceId).OfType<Guid>().Distinct().ToArray();
+        if (subjects.Length > 0)
+        {
+            HashSet<Guid> deleted = (await DeviceHistoryDeletion.FindDeletedAsync(db, subjects, token)).ToHashSet();
+            foreach (NotificationRequest request in requests)
+                if (request.ResourceId is Guid id && deleted.Contains(id)) unique.Remove(request.MessageId);
+            if (unique.Count == 0) return;
+        }
         var ids = unique.Keys.ToArray();
         var existing = await db.Notifications.AsNoTracking().Where(x => ids.Contains(x.MessageId)).ToArrayAsync(token);
         foreach (var item in existing)

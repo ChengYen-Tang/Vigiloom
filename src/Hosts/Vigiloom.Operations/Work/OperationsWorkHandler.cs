@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Vigiloom.Contracts.Notifications;
 using Vigiloom.Contracts.Network;
+using Vigiloom.Contracts.Resources;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Events;
@@ -19,7 +20,13 @@ public sealed class OperationsWorkHandler(IConfiguration configuration, Notifica
             ?? throw new InvalidOperationException("ConnectionStrings:Operations is required.");
         var handler = new TransactionalWorkHandler(connection, async (item, db, transaction, token) =>
         {
-            if (item.Kind == nameof(ServiceInstanceDeleted))
+            if (item.Kind == nameof(DeviceDeleted))
+            {
+                DeviceDeleted deleted = JsonSerializer.Deserialize<DeviceDeleted>(item.Payload)
+                    ?? throw new InvalidOperationException("Missing device deletion.");
+                await DeviceHistoryDeletion.ApplyAsync(deleted, db, transaction, token);
+            }
+            else if (item.Kind == nameof(ServiceInstanceDeleted))
             {
                 ServiceInstanceDeleted deleted = JsonSerializer.Deserialize<ServiceInstanceDeleted>(item.Payload)
                     ?? throw new InvalidOperationException("Missing instance deletion.");
