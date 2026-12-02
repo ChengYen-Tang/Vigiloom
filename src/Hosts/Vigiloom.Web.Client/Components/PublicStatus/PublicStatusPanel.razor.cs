@@ -27,7 +27,7 @@ public partial class PublicStatusPanel : IAsyncDisposable
     private readonly Dictionary<Guid, int> historyRevisions = [];
     private readonly Dictionary<Guid, DateTimeOffset> historyUpdatedAt = [];
     private readonly Dictionary<Guid, (DateTimeOffset From, DateTimeOffset To)> historyRanges = [];
-    private Guid? selectedGroup;
+    private PublicGroup? selectedGroup;
     private PublicDevice? selectedDevice;
     private PublicService? selectedService;
     private PublicDeviceHistory? deviceHistory;
@@ -96,11 +96,14 @@ public partial class PublicStatusPanel : IAsyncDisposable
         if (previousServices is null) { await StopHistoriesAsync(); ClearHistories(); }
         try
         {
-            if (selectedGroup is { } group && await Client.GroupAsync(group, lifetime.Token) is null)
-            { selectedGroup = null; devicePage = servicePage = 1; ClearDetail(); }
-            var groupTask = Client.GroupsAsync(null, groupPage, lifetime.Token);
-            var deviceTask = Client.DevicesAsync(search, devicePage, selectedGroup, lifetime.Token);
-            var serviceTask = Client.ServicesAsync(search, servicePage, selectedGroup, lifetime.Token);
+            if (selectedGroup is { } group)
+            {
+                selectedGroup = await Client.GroupAsync(group.Id, lifetime.Token);
+                if (selectedGroup is null) { devicePage = servicePage = 1; ClearDetail(); }
+            }
+            Task<PublicPage<PublicGroup>> groupTask = Client.GroupsAsync(null, groupPage, lifetime.Token);
+            Task<PublicPage<PublicDevice>> deviceTask = Client.DevicesAsync(search, devicePage, selectedGroup?.Id, lifetime.Token);
+            Task<PublicPage<PublicService>> serviceTask = Client.ServicesAsync(search, servicePage, selectedGroup?.Id, lifetime.Token);
             await Task.WhenAll(groupTask, deviceTask, serviceTask);
             if (currentListVersion != listVersion) { refreshPending = true; return; }
             groups = await groupTask; devices = await deviceTask; services = await serviceTask;
@@ -196,7 +199,16 @@ public partial class PublicStatusPanel : IAsyncDisposable
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
 
-    private async Task SelectGroupAsync(Guid? id) { if (loading || changingRange) return; selectedGroup = id; if (id is null) searchInput = search = ""; devicePage = servicePage = 1; devices = null; services = null; ClearDetail(); await RefreshAsync(); }
+    private async Task SelectGroupAsync(PublicGroup? group)
+    {
+        if (loading || changingRange || group?.Id == selectedGroup?.Id) return;
+        selectedGroup = group;
+        devicePage = servicePage = 1;
+        devices = null;
+        services = null;
+        ClearDetail();
+        await RefreshAsync();
+    }
     private Task ClearSearchAsync()
     {
         searchInput = "";
@@ -205,8 +217,20 @@ public partial class PublicStatusPanel : IAsyncDisposable
 
     private async Task SearchAsync() { if (loading || changingRange) return; search = searchInput.Trim(); devicePage = servicePage = 1; devices = null; services = null; ClearDetail(); await RefreshAsync(); }
     private async Task ChangeGroupPageAsync(int delta) { if (loading || changingRange) return; groupPage += delta; await RefreshAsync(); }
-    private async Task ChangeDevicePageAsync(int delta) { if (loading || changingRange) return; devicePage += delta; devices = null; services = null; ClearDetail(); await RefreshAsync(); }
-    private async Task ChangeServicePageAsync(int delta) { if (loading || changingRange) return; servicePage += delta; devices = null; services = null; ClearDetail(); await RefreshAsync(); }
+    private async Task ChangeDevicePageAsync(int delta)
+    {
+        if (loading || changingRange) return;
+        devicePage += delta;
+        if (selectedDevice is not null) ClearDetail();
+        await RefreshAsync();
+    }
+    private async Task ChangeServicePageAsync(int delta)
+    {
+        if (loading || changingRange) return;
+        servicePage += delta;
+        if (selectedService is not null) ClearDetail();
+        await RefreshAsync();
+    }
     private async Task ChangeHistoryRangeAsync(ChangeEventArgs args)
     {
         if (loading || changingRange) return;

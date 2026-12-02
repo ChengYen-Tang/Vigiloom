@@ -11,17 +11,21 @@
         <section class="public-groups" aria-labelledby="groups-title">
             <h2 id="groups-title">@L["公開群組"]</h2>
             <div class="group-list">
-                <button type="button" disabled="@(initialLoading || loading || changingRange)" class="@(selectedGroup is null ? "selected" : "")" @onclick="() => SelectGroupAsync(null)">@L["全部公開項目"]</button>
+                <button type="button" disabled="@(initialLoading || loading || changingRange)" aria-pressed="@(selectedGroup is null ? "true" : "false")" class="@(selectedGroup is null ? "selected" : "")" @onclick="() => SelectGroupAsync(null)">@L["全部公開項目"]</button>
                 @if (groups is not null)
                 {
-                    @foreach (var group in groups.Items)
+                    @foreach (PublicGroup group in groups.Items)
                     {
-                        <button type="button" disabled="@(initialLoading || loading || changingRange)" class="@(selectedGroup == group.Id ? "selected" : "")" @key="group.Id" @onclick="() => SelectGroupAsync(group.Id)">
+                        <button type="button" disabled="@(initialLoading || loading || changingRange)" aria-pressed="@(selectedGroup?.Id == group.Id ? "true" : "false")" class="@(selectedGroup?.Id == group.Id ? "selected" : "")" @key="group.Id" @onclick="() => SelectGroupAsync(group)">
                             <strong>@group.Name</strong><span>@L["{0} 個公開設備・{1} 個公開服務", group.DeviceCount, group.ServiceCount]</span>
                         </button>
                     }
                 }
             </div>
+            @if (selectedGroup is { } activeGroup && groups is not null && !groups.Items.Any(group => group.Id == activeGroup.Id))
+            {
+                <span>@L["目前群組：{0}", activeGroup.Name]</span>
+            }
             @if (groups is { } groupPage && (groupPage.Page > 1 || groupPage.HasMore))
             { <div class="paging"><button type="button" disabled="@(groupPage.Page <= 1 || loading)" @onclick="() => ChangeGroupPageAsync(-1)">@L["上一頁"]</button><span>@L["第 {0} 頁", groupPage.Page]</span><button type="button" disabled="@(!groupPage.HasMore || loading)" @onclick="() => ChangeGroupPageAsync(1)">@L["下一頁"]</button></div> }
         </section>

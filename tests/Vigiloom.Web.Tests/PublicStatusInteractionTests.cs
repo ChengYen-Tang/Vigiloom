@@ -116,6 +116,10 @@ public sealed class PublicStatusInteractionTests(TestContext context)
             await page.GetByLabel("搜尋公開名稱").FillAsync("no-match");
             await page.GetByRole(AriaRole.Button, new() { Name = "搜尋", Exact = true }).ClickAsync();
             await page.GetByText("找不到符合「no-match」的服務。", new() { Exact = true }).WaitForAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "External group", Exact = false }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "全部公開項目" }).ClickAsync();
+            await Assertions.Expect(page.GetByLabel("搜尋公開名稱")).ToHaveValueAsync("no-match");
+            await page.GetByText("找不到符合「no-match」的服務。", new() { Exact = true }).WaitForAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "清除搜尋" }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Public service", Exact = true }).WaitForAsync();
         }
