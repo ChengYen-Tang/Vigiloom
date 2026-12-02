@@ -13,7 +13,7 @@ namespace Vigiloom.Observability;
 
 internal sealed class TraceTimelineSink(OutboxWriter outbox) : ITraceTimelineSink
 {
-    public async Task RecordAsync(Guid serviceId, IEnumerable<Span> spans, DbConnection connection, DbTransaction transaction, CancellationToken token)
+    public async Task RecordAsync(Guid serviceId, Guid? instanceId, IEnumerable<Span> spans, DbConnection connection, DbTransaction transaction, CancellationToken token)
     {
         var failures = spans.Where(span => span.Status?.Code == Status.Types.StatusCode.Error)
             .DistinctBy(span => span.TraceId);
@@ -22,7 +22,7 @@ internal sealed class TraceTimelineSink(OutboxWriter outbox) : ITraceTimelineSin
             var items = batch.Select(span => new EventTimelineDelivery(Guid.CreateVersion7(),
                 new EventTimelineEntry("service-trace", DateTimeOffset.UnixEpoch.AddTicks((long)(span.StartTimeUnixNano / 100)),
                     serviceId, "service", "應用程式追蹤失敗", $"Trace {Convert.ToHexStringLower(span.TraceId.Span)}", $"/services/{serviceId:D}"))
-                { TraceId = span.TraceId.ToByteArray() }).ToArray();
+                { TraceId = span.TraceId.ToByteArray(), InstanceId = instanceId }).ToArray();
             var id = Guid.CreateVersion7();
             var work = new ServiceWork(EventTimelineWork.BatchKind, JsonSerializer.Serialize(new EventTimelineBatch(items)));
             await outbox.WriteAsync(EventOutbox.Wrap(id, work.Kind, work.Payload), (SqlConnection)connection, (SqlTransaction)transaction, token);

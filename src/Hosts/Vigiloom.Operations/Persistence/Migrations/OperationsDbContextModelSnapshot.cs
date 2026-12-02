@@ -634,6 +634,23 @@ namespace Vigiloom.Operations.Persistence.Migrations
                     b.ToTable("TimelineRecords", "operations");
                 });
 
+            modelBuilder.Entity("Vigiloom.Operations.Domain.TraceFailureInstance", b =>
+                {
+                    b.Property<long>("TimelineRowId")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("TimelineRowId", "InstanceId");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("TimelineRowId", "InstanceId"));
+
+                    b.HasIndex("InstanceId");
+
+                    b.ToTable("TraceFailureInstances", "operations");
+                });
+
             modelBuilder.Entity("Vigiloom.Operations.Domain.WorkerDiagnosticSlot", b =>
                 {
                     b.Property<int>("Slot")
@@ -689,6 +706,15 @@ namespace Vigiloom.Operations.Persistence.Migrations
                     b.HasOne("Vigiloom.Operations.Domain.PingAlert", null)
                         .WithMany()
                         .HasForeignKey("AlertId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Vigiloom.Operations.Domain.TraceFailureInstance", b =>
+                {
+                    b.HasOne("Vigiloom.Operations.Domain.TimelineRecord", null)
+                        .WithMany()
+                        .HasForeignKey("TimelineRowId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

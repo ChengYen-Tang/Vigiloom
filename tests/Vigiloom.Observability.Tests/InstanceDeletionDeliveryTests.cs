@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Vigiloom.Contracts.Events;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -94,6 +95,21 @@ public sealed class InstanceDeletionDeliveryTests(TestContext context)
             IConfiguration config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
                 { ["ConnectionStrings:Operations"] = database.ConnectionString }).Build();
             OperationsWorkHandler receiver = new(config, new NotificationWriter(), new OperationAuditWriter(), timeline);
+            Task RecordTraceAsync(Guid? contributor, byte number)
+            {
+                byte[] trace = new byte[16];
+                trace[15] = number;
+                EventTimelineDelivery delivery = new(Guid.CreateVersion7(), new("service-trace", now, service.Id, "service",
+                    "Trace failed", $"Trace {number}", $"/services/{service.Id:D}")) { TraceId = trace, InstanceId = contributor };
+                return receiver.ExecuteAsync(new(EventTimelineWork.Kind, JsonSerializer.Serialize(delivery), delivery.MessageId.ToString("D")), token);
+            }
+            await RecordTraceAsync(instance.Id, 1);
+            await RecordTraceAsync(instance.Id, 2);
+            await RecordTraceAsync(other.ServiceInstanceId, 2);
+            await RecordTraceAsync(null, 3);
+            await RecordTraceAsync(instance.Id, 3);
+            await RecordTraceAsync(instance.Id, 4);
+            await RecordTraceAsync(null, 4);
             ServiceWork Health(Guid id, Guid targetId, long generation) => new(HealthTransitionDelivery.Kind,
                 JsonSerializer.Serialize(new HealthTransitionDelivery(new(targetId, service.Id, id, generation,
                     ServiceHealthState.Unhealthy, now, "Orders", "prod"), generation - 1, [])), Guid.CreateVersion7().ToString("D"));
@@ -145,7 +161,11 @@ public sealed class InstanceDeletionDeliveryTests(TestContext context)
             Assert.AreEqual(otherTarget, await operations.Set<ServiceHealthAlert>().Select(x => x.TargetId).SingleAsync(token));
             Assert.AreEqual(otherTarget, await operations.Set<Notification>().Select(x => x.EvidenceId).SingleAsync(token));
             Assert.AreEqual(sharedDelivery.Id, await operations.Set<LineDelivery>().Select(x => x.Id).SingleAsync(token));
-            Assert.AreEqual(3, await operations.Set<TimelineRecord>().CountAsync(token));
+            await RecordTraceAsync(instance.Id, 1);
+            byte[][] retainedTraces = await operations.Set<TimelineRecord>().Where(x => x.Source == "service-trace")
+                .OrderBy(x => x.TraceId).Select(x => x.TraceId!).ToArrayAsync(token);
+            CollectionAssert.AreEqual(new byte[] { 2, 3, 4 }, retainedTraces.Select(trace => trace[15]).ToArray());
+            Assert.AreEqual(3, await operations.Set<TimelineRecord>().CountAsync(x => x.Source != "service-trace", token));
             Assert.AreEqual(instance.Id, await operations.Database.SqlQueryRaw<Guid>(
                 "SELECT ResourceId AS [Value] FROM operations.AuditEvents").SingleAsync(token));
         }, context.CancellationToken);

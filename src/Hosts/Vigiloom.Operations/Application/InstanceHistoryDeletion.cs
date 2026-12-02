@@ -27,6 +27,15 @@ internal static class InstanceHistoryDeletion
             IF NOT EXISTS (SELECT 1 FROM operations.DeletedServiceInstances WITH (UPDLOCK,HOLDLOCK) WHERE InstanceId=@instance)
                 INSERT operations.DeletedServiceInstances (InstanceId) VALUES (@instance);
 
+            DECLARE @traces TABLE (RowId bigint PRIMARY KEY);
+            INSERT @traces SELECT r.RowId FROM operations.TraceFailureInstances f
+                JOIN operations.TimelineRecords r WITH (UPDLOCK,HOLDLOCK) ON r.RowId=f.TimelineRowId
+                WHERE f.InstanceId=@instance AND r.ResourceId=@service;
+            DELETE f FROM operations.TraceFailureInstances f JOIN @traces t ON t.RowId=f.TimelineRowId
+                WHERE f.InstanceId=@instance;
+            DELETE r FROM operations.TimelineRecords r JOIN @traces t ON t.RowId=r.RowId
+                WHERE NOT EXISTS (SELECT 1 FROM operations.TraceFailureInstances f WHERE f.TimelineRowId=r.RowId);
+
             DECLARE @contexts TABLE (Id bigint PRIMARY KEY);
             INSERT @contexts SELECT DISTINCT ContextId FROM logs.LogRecords WHERE ServiceId=@service AND InstanceId=@instance;
             DELETE t FROM operations.TimelineRecords t JOIN logs.LogRecords l ON t.LocalLogRowId=l.RowId

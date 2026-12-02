@@ -55,14 +55,19 @@ internal static class ServiceInstanceDeletion
             INSERT @traces SELECT DISTINCT ContextId FROM service.TraceSpans WHERE ServiceId={serviceId} AND InstanceId={instanceId};
             INSERT @metrics SELECT DISTINCT ContextId FROM service.MetricPoints WHERE ServiceId={serviceId} AND InstanceId={instanceId};
 
+            DECLARE @sampleTimes TABLE (OccurredAt datetimeoffset(7) PRIMARY KEY);
+            INSERT @sampleTimes SELECT DISTINCT OccurredAt FROM service.MetricPoints
+                WHERE ServiceId={serviceId} AND InstanceId={instanceId};
+            INSERT @windows
+                SELECT WindowRowId FROM service.MetricRollupSeries WHERE ServiceId={serviceId} AND InstanceId={instanceId}
+                UNION
+                SELECT w.RowId FROM @sampleTimes p JOIN service.MetricRollupWindows w ON w.ServiceId={serviceId}
+                    AND w.WindowStart BETWEEN DATEADD(minute,-5,p.OccurredAt) AND p.OccurredAt
+                OPTION (RECOMPILE);
             -- Readers use the window rowversion to validate paged results. Keep pruned windows
             -- as ingestion boundaries even when their last remaining series is removed.
             UPDATE w SET InputRevision = CASE WHEN w.RawPruned=1 THEN w.InputRevision ELSE w.InputRevision+1 END
-            OUTPUT inserted.RowId INTO @windows
-            FROM service.MetricRollupWindows w WHERE w.ServiceId={serviceId} AND
-                (EXISTS (SELECT 1 FROM service.MetricRollupSeries s WHERE s.WindowRowId=w.RowId AND s.InstanceId={instanceId})
-                 OR EXISTS (SELECT 1 FROM service.MetricPoints p WHERE p.ServiceId=w.ServiceId AND p.InstanceId={instanceId}
-                            AND p.OccurredAt BETWEEN w.WindowStart AND DATEADD(minute,5,w.WindowStart)));
+            FROM service.MetricRollupWindows w JOIN @windows t ON t.Id=w.RowId;
             DELETE FROM service.MetricRollupSeries WHERE ServiceId={serviceId} AND InstanceId={instanceId};
             DELETE FROM service.MetricPoints WHERE ServiceId={serviceId} AND InstanceId={instanceId};
             DELETE w FROM service.MetricRollupWindows w JOIN @windows t ON t.Id=w.RowId

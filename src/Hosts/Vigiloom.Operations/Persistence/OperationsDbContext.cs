@@ -38,6 +38,13 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
         timeline.ToTable("TimelineRecords");
         timeline.HasKey(x => x.RowId).IsClustered();
         timeline.Property(x => x.RowId).UseIdentityColumn();
+        modelBuilder.Entity<TraceFailureInstance>(owner =>
+        {
+            owner.ToTable("TraceFailureInstances");
+            owner.HasKey(x => new { x.TimelineRowId, x.InstanceId }).IsClustered();
+            owner.HasIndex(x => x.InstanceId);
+            owner.HasOne<TimelineRecord>().WithMany().HasForeignKey(x => x.TimelineRowId).OnDelete(DeleteBehavior.Cascade);
+        });
         timeline.Property(x => x.MessageId).ValueGeneratedNever();
         timeline.Property(x => x.Source).HasMaxLength(32).IsRequired();
         timeline.Property(x => x.ResourceKind).HasMaxLength(16).IsRequired();

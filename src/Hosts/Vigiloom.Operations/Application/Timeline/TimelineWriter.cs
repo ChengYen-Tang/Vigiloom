@@ -30,15 +30,18 @@ public sealed class TimelineWriter
     public async Task AppendAsync(EventTimelineDelivery delivery, DbConnection connection, DbTransaction transaction, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(delivery);
-        var entry = delivery.Entry;
+        EventTimelineEntry entry = delivery.Entry;
         if (delivery.MessageId.Version != 7 || entry is null || entry.ResourceId.Version != 7 || entry.Time == default ||
             !TimelineReader.ValidSourceKind(entry.Source, entry.ResourceKind) ||
             entry.Summary is null || entry.Evidence is null || entry.Link is null ||
+            (delivery.InstanceId is Guid owner && (owner.Version != 7 || delivery.TraceId is null)) ||
             (delivery.TraceId is { } traceId && (entry.Source != "service-trace" || traceId.Length != 16 || traceId.AsSpan().IndexOfAnyExcept((byte)0) < 0)))
             throw new ArgumentException("Invalid timeline event.", nameof(delivery));
-        await using var db = new OperationsDbContext(Options(connection));
+        await using OperationsDbContext db = new(Options(connection));
         await db.Database.UseTransactionAsync(transaction, token);
-        var existing = await db.TimelineRecords.FromSqlInterpolated($"SELECT * FROM [operations].[TimelineRecords] WITH (UPDLOCK, HOLDLOCK) WHERE [MessageId] = {delivery.MessageId}")
+        if (delivery.InstanceId is Guid instanceId &&
+            (await InstanceHistoryDeletion.FindDeletedAsync(db, [instanceId], token)).Length != 0) return;
+        TimelineRecord? existing = await db.TimelineRecords.FromSqlInterpolated($"SELECT * FROM [operations].[TimelineRecords] WITH (UPDLOCK, HOLDLOCK) WHERE [MessageId] = {delivery.MessageId}")
             .SingleOrDefaultAsync(token);
         if (existing is not null)
         {
@@ -48,14 +51,36 @@ public sealed class TimelineWriter
                 throw new InvalidOperationException("A different timeline event already uses this message ID.");
             return;
         }
-        if (delivery.TraceId is { } correlation && await db.Database.SqlQuery<int>($"""
-            SELECT 1 AS [Value] FROM [operations].[TimelineRecords] WITH (UPDLOCK, HOLDLOCK)
-            WHERE [ResourceId] = {entry.ResourceId} AND [TraceId] = {correlation} AND [TraceId] IS NOT NULL
-            """).AnyAsync(token)) return;
-        db.TimelineRecords.Add(new TimelineRecord { MessageId = delivery.MessageId, Source = entry.Source, Time = entry.Time.ToUniversalTime(),
+        if (delivery.TraceId is byte[] correlation)
+        {
+            long? rowId = await db.Database.SqlQuery<long?>($"""
+                SELECT [RowId] AS [Value] FROM [operations].[TimelineRecords] WITH (UPDLOCK, HOLDLOCK)
+                WHERE [ResourceId] = {entry.ResourceId} AND [TraceId] = {correlation} AND [TraceId] IS NOT NULL
+                """).SingleOrDefaultAsync(token);
+            if (rowId is long existingRow)
+            {
+                IQueryable<TraceFailureInstance> owners = db.Set<TraceFailureInstance>().Where(x => x.TimelineRowId == existingRow);
+                // No owners means the trace includes unattributed or legacy evidence.
+                if (delivery.InstanceId is not Guid contributor)
+                    await owners.ExecuteDeleteAsync(token);
+                else if (await owners.AnyAsync(token) && !await owners.AnyAsync(x => x.InstanceId == contributor, token))
+                {
+                    db.Add(new TraceFailureInstance { TimelineRowId = existingRow, InstanceId = contributor });
+                    await db.SaveChangesAsync(token);
+                }
+                return;
+            }
+        }
+        TimelineRecord record = new() { MessageId = delivery.MessageId, Source = entry.Source, Time = entry.Time.ToUniversalTime(),
             ResourceId = entry.ResourceId, ResourceKind = entry.ResourceKind, Summary = entry.Summary, Evidence = entry.Evidence,
-            Link = entry.Link, RuleLink = entry.RuleLink, TraceId = delivery.TraceId });
+            Link = entry.Link, RuleLink = entry.RuleLink, TraceId = delivery.TraceId };
+        db.TimelineRecords.Add(record);
         await db.SaveChangesAsync(token);
+        if (delivery.InstanceId is Guid firstContributor)
+        {
+            db.Add(new TraceFailureInstance { TimelineRowId = record.RowId, InstanceId = firstContributor });
+            await db.SaveChangesAsync(token);
+        }
     }
 
     private static DbContextOptions<OperationsDbContext> Options(DbConnection connection) => new DbContextOptionsBuilder<OperationsDbContext>()

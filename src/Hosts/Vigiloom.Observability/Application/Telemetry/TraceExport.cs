@@ -56,7 +56,7 @@ internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContex
         var received = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
         var quota = new List<TraceSource>();
         var serviceNotAuthorized = false;
-        var accepted = new List<(Guid ServiceId, ScopeSpans Scope)>();
+        List<(Guid ServiceId, Guid? InstanceId, ScopeSpans Scope)> accepted = [];
         foreach (var group in groups)
         {
             var key = ServiceKey.From(group.Identity);
@@ -71,7 +71,7 @@ internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContex
             if (instance.Status is not (InstanceResolutionStatus.Resolved or InstanceResolutionStatus.Unidentified))
             { rejected += group.Scope.Spans.Count; continue; }
             await TraceIngestion.StageAsync(db, group.Resource, group.Scope, instance, received, token);
-            if (timeline is not null) accepted.Add((binding.ServiceId, group.Scope));
+            if (timeline is not null) accepted.Add((binding.ServiceId, instance.InstanceId, group.Scope));
             quota.Add(new(authenticatedSourceId, binding.ServiceId, group.Scope.Spans.Count));
         }
         if (quota.Count > 0)
@@ -80,7 +80,8 @@ internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContex
             if (admission.Status == LogAdmissionStatus.BatchTooLarge) return new(ExportStatus.BatchTooLarge, 0);
             if (admission.Status != LogAdmissionStatus.Accepted) return new(ExportStatus.Retry, 0, admission.RetryAfter);
             if (timeline is not null)
-                foreach (var group in accepted) await timeline.RecordAsync(group.ServiceId, group.Scope.Spans, connection, transaction, token);
+                foreach ((Guid serviceId, Guid? instanceId, ScopeSpans scope) in accepted)
+                    await timeline.RecordAsync(serviceId, instanceId, scope.Spans, connection, transaction, token);
             await db.SaveChangesAsync(token);
             await tx.CommitAsync(token);
         }

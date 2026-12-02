@@ -6,5 +6,5 @@ namespace Vigiloom.Observability.Application.Telemetry;
 /// <summary>Stages accepted trace summaries in the source transaction.</summary>
 public interface ITraceTimelineSink
 {
-    Task RecordAsync(Guid serviceId, IEnumerable<Span> spans, DbConnection connection, DbTransaction transaction, CancellationToken token);
+    Task RecordAsync(Guid serviceId, Guid? instanceId, IEnumerable<Span> spans, DbConnection connection, DbTransaction transaction, CancellationToken token);
 }

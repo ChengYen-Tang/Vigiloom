@@ -13,6 +13,8 @@ public sealed record EventTimelineDelivery(Guid MessageId, EventTimelineEntry En
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public byte[]? TraceId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? InstanceId { get; init; }
 }
 
 /// <summary>Temporal work type for a timeline summary.</summary>
