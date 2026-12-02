@@ -51,6 +51,14 @@ public sealed class ServiceInstanceFormTests(TestContext context)
             }
             var group = Guid.CreateVersion7();
             var focused = $"{path}&returnToService=true&group={group:D}";
+            using (HttpResponseMessage paged = await admin.GetAsync($"{path}&services=2&page=2", token))
+            {
+                paged.EnsureSuccessStatusCode();
+                AngleSharp.Dom.IDocument document = await new HtmlParser().ParseDocumentAsync(await paged.Content.ReadAsStringAsync(token), token);
+                Assert.IsEmpty(document.QuerySelectorAll("main li"));
+                Assert.AreEqual("所選服務：Orders", document.QuerySelector("section:has(tbody) p")?.TextContent);
+                Assert.AreEqual($"{path}&services=1&page=2", document.QuerySelector("main nav a")?.GetAttribute("href"));
+            }
             using (var page = await admin.GetAsync(focused, token))
             {
                 page.EnsureSuccessStatusCode();
@@ -145,7 +153,8 @@ public sealed class ServiceInstanceFormTests(TestContext context)
                 if (request.RequestUri!.AbsolutePath == $"/internal/v1/application-services/{service:D}")
                     return new(HttpStatusCode.OK) { Content = JsonContent.Create(summary) };
                 Assert.AreEqual("/internal/v1/application-services", request.RequestUri!.AbsolutePath);
-                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new[] { summary }) };
+                ManagedServiceSummary[] page = request.RequestUri.Query == "?page=2" ? [] : [summary];
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(page) };
             }
             Assert.AreEqual(HttpMethod.Post, request.Method);
             Assert.AreEqual($"/internal/v1/application-services/{service:D}/state", request.RequestUri!.AbsolutePath);

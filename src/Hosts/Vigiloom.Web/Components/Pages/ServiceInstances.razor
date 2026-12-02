@@ -45,7 +45,7 @@
             else
             {
                 <ul>
-                @foreach (var service in services)
+                @foreach (ManagedServiceSummary service in services)
                 {
                     <li><a href="@ServiceUrl(service.Id, servicePage, 1)">@service.Name（@service.Environment）</a> — @(service.ArchivedAt is not null ? L["已封存"].Value : service.StoppedAt is null ? L["已核准"].Value : L["已停收"].Value)
                         <details><summary>@L["來源識別碼"]</summary><small>@service.SourceId</small></details>
@@ -74,19 +74,19 @@
             }
             </EditForm>
             <nav aria-label="@L["服務清單分頁"]">
-                @if (servicePage > 1) { <a href="@ServiceUrl(SelectedService, servicePage - 1, 1)">@L["上一頁"]</a> }
+                @if (servicePage > 1) { <a href="@ServiceUrl(SelectedService, servicePage - 1, instancePage)">@L["上一頁"]</a> }
                 <span>@L["第 {0} 頁", servicePage]</span>
-                @if (services.Count == 50 && servicePage < 1000) { <a href="@ServiceUrl(SelectedService, servicePage + 1, 1)">@L["下一頁"]</a> }
+                @if (services.Count == 50 && servicePage < 1000) { <a href="@ServiceUrl(SelectedService, servicePage + 1, instancePage)">@L["下一頁"]</a> }
             </nav>
         </section>
         }
-        @if (Focused && selectedName is null)
+        @if (SelectedService is { Version: 7 } && selectedName is null)
         {
             <p role="status">@L["找不到服務或執行個體，請重新整理後再試。"]</p>
         }
         else if (SelectedService is { } selected && selected.Version == 7)
         {
-            <section class="device-panel"><h2>@L["執行個體清單"]</h2><p>@L["所選服務："]@(selectedName ?? services.FirstOrDefault(x => x.Id == selected)?.Name ?? selected.ToString("D"))</p>
+            <section class="device-panel"><h2>@L["執行個體清單"]</h2><p>@L["所選服務："]@selectedName</p>
                 <p>@L["退役後不會自動恢復；恢復保留原本的執行個體識別碼，也不會改變服務收集設定。"]</p>
                 <EditForm Model="InstanceForm" FormName="instance-action" method="post" OnValidSubmit="ChangeInstanceAsync">
                 @if (instances.Count == 0) { <p>@L["此頁沒有執行個體。"]</p> }
@@ -163,19 +163,21 @@
     {
         try
         {
-            if (Focused && SelectedService is { } focusedId)
+            CancellationToken token = HttpContext.RequestAborted;
+            if (!Focused)
             {
-                var token = HttpContext.RequestAborted;
-                selectedName = (await Collections.GetServiceAsync(focusedId, token))?.Name;
-                instances = selectedName is null ? [] : await Instances.ListAsync(focusedId, instancePage, token);
-                return;
+                InstancePolicySnapshot policy = await Policies.GetPolicyAsync(token);
+                bool isPolicyPost = HttpMethods.IsPost(HttpContext.Request.Method) && HttpContext.Request.HasFormContentType &&
+                    (await HttpContext.Request.ReadFormAsync(token))["_handler"] == "instance-policy";
+                if (!isPolicyPost) PolicyForm = new() { PerService = policy.PerService, Total = policy.Total, Version = policy.Version };
+                services = await Collections.ListServicesAsync(servicePage, token);
             }
-            var policy = await Policies.GetPolicyAsync(HttpContext.RequestAborted);
-            var isPolicyPost = HttpMethods.IsPost(HttpContext.Request.Method) && HttpContext.Request.HasFormContentType &&
-                (await HttpContext.Request.ReadFormAsync(HttpContext.RequestAborted))["_handler"] == "instance-policy";
-            if (!isPolicyPost) PolicyForm = new() { PerService = policy.PerService, Total = policy.Total, Version = policy.Version };
-            services = await Collections.ListServicesAsync(servicePage, HttpContext.RequestAborted);
-            if (SelectedService is { } id && id.Version == 7) instances = await Instances.ListAsync(id, instancePage, HttpContext.RequestAborted);
+            if (SelectedService is Guid id && id.Version == 7)
+            {
+                ManagedServiceSummary? selected = services.FirstOrDefault(service => service.Id == id) ?? await Collections.GetServiceAsync(id, token);
+                selectedName = selected?.Name;
+                instances = selected is null ? [] : await Instances.ListAsync(id, instancePage, token);
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         { Logger.LogWarning("Cannot load service instances: {ExceptionType}", ex.GetType().Name); loadError = true; }
