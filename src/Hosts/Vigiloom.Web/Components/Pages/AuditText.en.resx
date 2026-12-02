@@ -354,4 +354,10 @@
   <data name="執行資訊覆寫：" xml:space="preserve"><value>Execution information override: </value></data>
   <data name="收集路徑" xml:space="preserve"><value>Collect path</value></data>
   <data name="永久刪除實例" xml:space="preserve"><value>Permanently delete instance</value></data>
+  <data name="設備與網路" xml:space="preserve"><value>Devices and network</value></data>
+  <data name="Agent 與主機" xml:space="preserve"><value>Agent and host</value></data>
+  <data name="應用觀測" xml:space="preserve"><value>Application monitoring</value></data>
+  <data name="安全監控" xml:space="preserve"><value>Security monitoring</value></data>
+  <data name="公開與通知" xml:space="preserve"><value>Publishing and notifications</value></data>
+  <data name="系統管理" xml:space="preserve"><value>System administration</value></data>
 </root>

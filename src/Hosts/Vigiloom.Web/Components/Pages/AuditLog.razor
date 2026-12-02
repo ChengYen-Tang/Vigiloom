@@ -22,23 +22,15 @@
         <h2 id="audit-filter-title">@L["查詢紀錄"]</h2>
         <form method="get" action="/settings/audit">
             <div class="audit-date-field"><label for="audit-source">@L["紀錄來源"]</label><select id="audit-source" name="source">
-                <option value="instance-policy" selected="@(sourceText == "instance-policy")">@L["執行個體容量"]</option><option value="service-instances" selected="@(sourceText == "service-instances")">@L["服務執行個體"]</option>
-                <option value="log-quota" selected="@(sourceText == "log-quota")">@L["Log 配額"]</option>
-                <option value="trace-quota" selected="@(sourceText == "trace-quota")">@L["Trace 配額"]</option>
-                <option value="service-collections" selected="@(sourceText == "service-collections")">@L["服務收集"]</option>
-                <option value="health-targets" selected="@(sourceText == "health-targets")">@L["服務健康檢查"]</option>
-                <option value="health-networks" selected="@(sourceText == "health-networks")">@L["健康檢查網段"]</option>
-                <option value="publications" selected="@(sourceText == "publications")">@L["公開設定"]</option>
-                <option value="collectors" selected="@(sourceText == "collectors")">@L["Collector 管理"]</option>
-                <option value="agent-inbox" selected="@(sourceText == "agent-inbox")">@L["Agent 收據保存"]</option>
-                <option value="host-metric-retention" selected="@(sourceText == "host-metric-retention")">@L["主機效能資料保存"]</option>
-                <option value="telemetry-retention" selected="@(sourceText == "telemetry-retention")">@L["應用服務資料保存"]</option>
-                <option value="agent-packages" selected="@(sourceText == "agent-packages")">@L["Agent 套件管理"]</option>
-                <option value="intelligence" selected="@(sourceText == "intelligence")">@L["情報與安全基準"]</option><option value="line" selected="@(sourceText == "line")">@L["LINE 通知"]</option>
-                <option value="events" selected="@(sourceText == "events")">@L["事件查詢與匯出"]</option>
-                <option value="speed" selected="@(sourceText == "speed")">@L["網路測速設定"]</option><option value="audit-retention" selected="@(sourceText == "audit-retention")">@L["操作紀錄保存"]</option><option value="ping" selected="@(sourceText == "ping")">@L["Ping 設定"]</option><option value="accounts" selected="@(sourceText == "accounts")">@L["帳號"]</option><option value="api-credentials" selected="@(sourceText == "api-credentials")">@L["API 憑證"]</option>
-                <option value="devices" selected="@(sourceText == "devices")">@L["設備"]</option><option value="groups" selected="@(sourceText == "groups")">@L["群組"]</option><option value="agent-identity" selected="@(sourceText == "agent-identity")">@L["Agent 身分"]</option><option value="agent-settings" selected="@(sourceText == "agent-settings")">@L["Agent 設定"]</option><option value="agent-queue-capacity" selected="@(sourceText == "agent-queue-capacity")">@L["Agent 佇列容量"]</option><option value="agent-metric-settings" selected="@(sourceText == "agent-metric-settings")">@L["Agent 指標設定"]</option><option value="host-metric-thresholds" selected="@(sourceText == "host-metric-thresholds")">@L["主機效能閾值"]</option><option value="host-log-sources" selected="@(sourceText == "host-log-sources")">@L["主機日誌來源"]</option><option value="agent-replay" selected="@(sourceText == "agent-replay")">@L["Agent 補送政策"]</option><option value="service-approvals" selected="@(sourceText == "service-approvals")">@L["服務核准"]</option><option value="service-sources" selected="@(sourceText == "service-sources")">@L["服務來源憑證"]</option><option value="scheduling" selected="@(sourceText == "scheduling")">@L["背景工作"]</option>
-                <option value="inventory-settings" selected="@(sourceText == "inventory-settings")">@L["主機盤點設定"]</option>
+                @foreach ((string groupLabel, (string Value, string Label)[] options) in SourceGroups)
+                {
+                    <optgroup label="@L[groupLabel]">
+                        @foreach ((string value, string label) in options)
+                        {
+                            <option value="@value" selected="@(sourceText == value)">@L[label]</option>
+                        }
+                    </optgroup>
+                }
             </select></div>
             <div class="audit-date-field"><label for="audit-from">@L["開始日期（UTC）"]</label><input id="audit-from" name="from" type="date" value="@fromText" aria-invalid="@(dateError is not null ? "true" : null)" aria-describedby="@(dateError is not null ? "audit-date-error" : null)" required /></div>
             <div class="audit-date-field"><label for="audit-to">@L["結束日期（UTC）"]</label><input id="audit-to" name="to" type="date" value="@toText" aria-invalid="@(dateError is not null ? "true" : null)" aria-describedby="@(dateError is not null ? "audit-date-error" : null)" required /></div>
@@ -301,6 +293,62 @@
 </main>
 
 @code {
+    private static readonly (string Label, (string Value, string Label)[] Options)[] SourceGroups =
+    [
+        ("設備與網路",
+        [
+            ("devices", "設備"),
+            ("groups", "群組"),
+            ("ping", "Ping 設定"),
+            ("speed", "網路測速設定")
+        ]),
+        ("Agent 與主機",
+        [
+            ("agent-identity", "Agent 身分"),
+            ("agent-packages", "Agent 套件管理"),
+            ("agent-settings", "Agent 設定"),
+            ("agent-inbox", "Agent 收據保存"),
+            ("agent-replay", "Agent 補送政策"),
+            ("agent-queue-capacity", "Agent 佇列容量"),
+            ("agent-metric-settings", "Agent 指標設定"),
+            ("host-metric-thresholds", "主機效能閾值"),
+            ("host-metric-retention", "主機效能資料保存"),
+            ("host-log-sources", "主機日誌來源"),
+            ("inventory-settings", "主機盤點設定")
+        ]),
+        ("應用觀測",
+        [
+            ("service-instances", "服務執行個體"),
+            ("instance-policy", "執行個體容量"),
+            ("service-approvals", "服務核准"),
+            ("service-sources", "服務來源憑證"),
+            ("service-collections", "服務收集"),
+            ("collectors", "Collector 管理"),
+            ("health-targets", "服務健康檢查"),
+            ("health-networks", "健康檢查網段"),
+            ("log-quota", "Log 配額"),
+            ("trace-quota", "Trace 配額"),
+            ("telemetry-retention", "應用服務資料保存")
+        ]),
+        ("安全監控",
+        [
+            ("intelligence", "情報與安全基準")
+        ]),
+        ("公開與通知",
+        [
+            ("publications", "公開設定"),
+            ("line", "LINE 通知")
+        ]),
+        ("系統管理",
+        [
+            ("accounts", "帳號"),
+            ("api-credentials", "API 憑證"),
+            ("scheduling", "背景工作"),
+            ("events", "事件查詢與匯出"),
+            ("audit-retention", "操作紀錄保存")
+        ])
+    ];
+
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     [SupplyParameterFromQuery(Name = "from")] public string? From { get; set; }
     [SupplyParameterFromQuery(Name = "to")] public string? To { get; set; }
@@ -318,8 +366,12 @@
     {
         var today = DateOnly.FromDateTime(Clock.GetUtcNow().UtcDateTime);
         sourceText = Source ?? "speed";
-        var selected = AuditFeedReader.Parse(sourceText);
-        if (sourceText is not ("speed" or "audit-retention" or "host-metric-retention" or "telemetry-retention" or "ping" or "agent-replay" or "agent-inbox" or "agent-packages" or "service-approvals" or "service-sources" or "groups" or "publications" or "instance-policy" or "log-quota" or "trace-quota" or "service-instances" or "service-collections" or "health-targets" or "health-networks" or "collectors" or "intelligence" or "line" or "events") && selected is null) { pageError = L["紀錄來源無效，請重新查詢。"].Value; return; }
+        AuditFeedSource? selected = AuditFeedReader.Parse(sourceText);
+        if (!SourceGroups.Any(group => group.Options.Any(option => option.Value == sourceText)))
+        {
+            pageError = L["紀錄來源無效，請重新查詢。"].Value;
+            return;
+        }
         fromText = From ?? today.AddDays(-6).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         toText = To ?? today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         if (!DateOnly.TryParseExact(fromText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var from) ||
@@ -337,7 +389,7 @@
         try
         {
             Guid[] ids;
-            if (sourceText is "speed" or "audit-retention" or "host-metric-retention" or "telemetry-retention" or "ping" or "agent-replay" or "agent-inbox" or "agent-packages" or "service-approvals" or "service-sources" or "groups" or "publications" or "instance-policy" or "log-quota" or "trace-quota" or "service-instances" or "service-collections" or "health-targets" or "health-networks" or "collectors" or "intelligence" or "line" or "events")
+            if (selected is null)
             {
                 result = sourceText switch
                 {
@@ -363,15 +415,17 @@
                     "intelligence" => await Audit.QueryIntelligenceAsync(query, HttpContext.RequestAborted),
                     "events" => await Audit.QueryEventTimelineAsync(query, HttpContext.RequestAborted),
                     "line" => await Audit.QueryLineAsync(query, HttpContext.RequestAborted),
-                    _ => await Audit.QueryAsync(query, HttpContext.RequestAborted)
+                    "speed" => await Audit.QueryAsync(query, HttpContext.RequestAborted),
+                    _ => throw new InvalidOperationException("No query registered for this audit source.")
                 };
                 ids = result.Items.Select(x => x.ActorId).Distinct().ToArray();
             }
             else
             {
-                feedResult = await Feeds.QueryAsync(HttpContext.User, selected!.Value, query, HttpContext.RequestAborted);
+                feedResult = await Feeds.QueryAsync(HttpContext.User, selected.Value, query, HttpContext.RequestAborted);
                 ids = feedResult.Items.Where(x => x.ActorId.HasValue).Select(x => x.ActorId!.Value).Distinct().ToArray();
             }
+            if (ids.Length == 0) return;
             try
             {
                 actors = await Identities.NamesAsync(HttpContext.User, ids, HttpContext.RequestAborted);
