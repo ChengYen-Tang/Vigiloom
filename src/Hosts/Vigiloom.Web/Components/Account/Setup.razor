@@ -4,6 +4,7 @@
 @attribute [ExcludeFromInteractiveRouting]
 @layout AccountLayout
 @using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Http.HttpResults
 @using Vigiloom.Web.Authentication
 @inject Vigiloom.Web.Authentication.AccountPasswordOperations SetupAdministrator
 @inject NavigationManager Navigation
@@ -47,6 +48,7 @@
 
 @code {
     [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+    private string Destination => RedirectHttpResult.IsLocalUrl(ReturnUrl) ? ReturnUrl! : "/workspace";
     private string? error;
     [SupplyParameterFromForm] private SetupInput Input { get; set; } = default!;
 
@@ -58,7 +60,10 @@
         if (HttpMethods.IsGet(HttpContext.Request.Method) &&
             await SetupAdministrator.GetSetupRequiredAsync(HttpContext.RequestAborted) == false)
         {
-            Navigation.NavigateTo(AccountNavigation.WithReturnUrl("/account/login", ReturnUrl), forceLoad: true);
+            string destination = HttpContext.User.Identity?.IsAuthenticated == true
+                ? Destination
+                : AccountNavigation.WithReturnUrl("/account/login", ReturnUrl);
+            Navigation.NavigateTo(destination, forceLoad: true);
         }
     }
 
@@ -68,7 +73,7 @@
         Input.SetupToken = Input.Password = Input.ConfirmPassword = string.Empty;
         if (result.Status == InitialAdministratorStatus.Created)
         {
-            Navigation.NavigateTo(AccountNavigation.WithReturnUrl("/account/login?setup=complete", ReturnUrl), forceLoad: true);
+            Navigation.NavigateTo(AccountNavigation.WithReturnUrl("/account/login?setup=complete", Destination), forceLoad: true);
             return;
         }
         error = result.Status switch

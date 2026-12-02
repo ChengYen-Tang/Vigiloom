@@ -75,7 +75,7 @@ public sealed class InitialAdministratorTests
             setup["Input.ConfirmPassword"] = "short";
             using var setupResponse = await client.PostAsync("/account/setup", new FormUrlEncodedContent(setup), token);
             Assert.AreEqual(HttpStatusCode.Redirect, setupResponse.StatusCode, await setupResponse.Content.ReadAsStringAsync(token));
-            Assert.AreEqual("/account/login?setup=complete", setupResponse.Headers.Location?.PathAndQuery);
+            Assert.AreEqual("/account/login?setup=complete&ReturnUrl=%2Fworkspace", setupResponse.Headers.Location?.PathAndQuery);
 
             var after = await parser.ParseDocumentAsync(await client.GetStringAsync("/account/login", token), token);
             Assert.IsNull(after.QuerySelector("a[href='/account/setup']"));
@@ -122,6 +122,10 @@ public sealed class InitialAdministratorTests
                 AllowAutoRedirect = false, HandleCookies = false, BaseAddress = new Uri("https://localhost")
             });
             staleClient.DefaultRequestHeaders.Add("Cookie", sessionCookie);
+            using HttpResponseMessage completedSetup = await staleClient.GetAsync("/account/setup", token);
+            Assert.AreEqual("/workspace", completedSetup.Headers.Location?.PathAndQuery);
+            using HttpResponseMessage scopedSetup = await staleClient.GetAsync("/account/setup?ReturnUrl=%2Fgroups", token);
+            Assert.AreEqual("/groups", scopedSetup.Headers.Location?.PathAndQuery);
             var logout = await HiddenFields("/account/logout");
             using var noTokenLogout = await client.PostAsync("/account/logout", new FormUrlEncodedContent(new Dictionary<string, string> { ["_handler"] = "logout" }), token);
             Assert.AreEqual(HttpStatusCode.BadRequest, noTokenLogout.StatusCode);

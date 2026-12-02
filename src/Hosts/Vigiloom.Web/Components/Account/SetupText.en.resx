@@ -22,7 +22,7 @@
     <value>Setup key</value>
   </data>
   <data xml:space="preserve" name="TokenHint">
-    <value>Enter the key configured during installation.</value>
+    <value>For Docker Compose, use the VIGILOOM_SETUP_TOKEN deployment setting. For other deployments, use the Identity service’s Vigiloom:SetupToken setting.</value>
   </data>
   <data xml:space="preserve" name="Administrator">
     <value>Administrator username</value>
