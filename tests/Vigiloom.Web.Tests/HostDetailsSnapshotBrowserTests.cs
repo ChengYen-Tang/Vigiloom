@@ -364,11 +364,15 @@ public sealed class HostDetailsSnapshotBrowserTests
         await page.GetByText("變更前", new() { Exact = true }).ClickAsync();
         await page.GetByText("old-owner", new() { Exact = true }).WaitForAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "查看基線", Exact = true }).ClickAsync();
-        await page.Locator(".host-details table").Nth(1).GetByText("original/file", new() { Exact = true }).WaitForAsync();
+        ILocator baselineTable = page.GetByRole(AriaRole.Region, new() { Name = "基線表格，可左右捲動" });
+        await baselineTable.GetByText("設定 › 訂單 +1.conf", new() { Exact = true }).WaitForAsync();
+        await baselineTable.GetByText("檔案", new() { Exact = true }).WaitForAsync();
+        await baselineTable.GetByText("查看證據", new() { Exact = true }).ClickAsync();
+        await baselineTable.GetByText(IntegrityKey.Create(IntegrityItemKind.File, ["設定", "訂單 +1.conf"]), new() { Exact = true }).WaitForAsync();
         await page.GetByText("基線版本若與目前設定不同，原始掃描路徑可能不同，歷史路徑未提供。", new() { Exact = false }).WaitForAsync();
         await page.Locator(".host-details").GetByRole(AriaRole.Button, new() { Name = "下一頁", Exact = true }).ClickAsync();
         await page.GetByText("基線已更新，請重新載入最新資料。", new() { Exact = true }).WaitForAsync();
-        Assert.AreEqual(0, await page.GetByText("original/file", new() { Exact = true }).CountAsync());
+        Assert.AreEqual(0, await baselineTable.CountAsync());
     }, TestContext.CancellationToken);
 
     [TestMethod]
@@ -502,7 +506,7 @@ public sealed class HostDetailsSnapshotBrowserTests
         public Task<DeviceIntegrityView?> GetIntegrityAsync(Guid deviceId, CancellationToken token) => Task.FromResult<DeviceIntegrityView?>(
             new(deviceId, agent, [new(scope, 2, IntegrityScopeKind.Directory, "/etc", true, now, IntegrityScanOutcome.Complete, IntegrityCompletion.Complete, null, false, now, snapshot, 1, now, 2, 2)]));
         public Task<IntegritySnapshotChunkView?> GetIntegrityChunkAsync(Guid deviceId, Guid scopeId, Guid snapshotId, int chunkIndex, CancellationToken token) => Task.FromResult<IntegritySnapshotChunkView?>(
-            chunkIndex == 0 ? new(snapshot, scope, 1, now, 0, 2, [new IntegrityItem("original/file", IntegrityItemKind.File)]) : null);
+            chunkIndex == 0 ? new(snapshot, scope, 1, now, 0, 2, [new IntegrityItem(IntegrityKey.Create(IntegrityItemKind.File, ["設定", "訂單 +1.conf"]), IntegrityItemKind.File)]) : null);
         public Task<IntegrityChangePage?> GetIntegrityChangesAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token) => Task.FromResult<IntegrityChangePage?>(
             new([new(agent, scope, 1, now, IntegrityChangeType.Modified, new("original/file", IntegrityItemKind.File, "old-digest", null, "old-owner"),
                 new("original/file", IntegrityItemKind.File, "new-digest", null, "new-owner"), false)], null));

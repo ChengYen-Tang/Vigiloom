@@ -427,4 +427,11 @@
   <data name="管理完整性監控" xml:space="preserve"><value>管理完整性监控</value></data>
   <data name="查看系統資訊" xml:space="preserve"><value>查看系统信息</value></data>
   <data name="此設備尚未回報系統資訊。" xml:space="preserve"><value>此设备尚未上报系统信息。</value></data>
+  <data name="檔案" xml:space="preserve"><value>文件</value></data>
+  <data name="目錄" xml:space="preserve"><value>目录</value></data>
+  <data name="登錄機碼" xml:space="preserve"><value>注册表项</value></data>
+  <data name="登錄值" xml:space="preserve"><value>注册表值</value></data>
+  <data name="範圍根節點" xml:space="preserve"><value>范围根节点</value></data>
+  <data name="（預設值）" xml:space="preserve"><value>（默认值）</value></data>
+  <data name="項目識別碼" xml:space="preserve"><value>项目标识符</value></data>
 </root>

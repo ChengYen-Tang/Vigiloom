@@ -334,6 +334,36 @@ public partial class HostDetails
     private string DisplayTime(DateTimeOffset? value) => value?.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? L["尚無資料"].Value;
     private static string AgeNotice(DateTimeOffset? value) => value is null ? "" : value > DateTimeOffset.UtcNow ? "（時間異常）" : DateTimeOffset.UtcNow - value > TimeSpan.FromHours(24) ? "（超過 24 小時）" : "";
     private static string OutcomeName(InventoryOutcome? value) => value switch { InventoryOutcome.Complete => "完整", InventoryOutcome.Partial => "部分", InventoryOutcome.PermissionDenied => "權限不足", InventoryOutcome.Unsupported => "不支援", InventoryOutcome.Error => "採集失敗", _ => "尚無回報" };
+    private string IntegrityItemName(IntegrityItem? item)
+    {
+        if (item is null) return "—";
+        if (!IntegrityKey.IsValid(item.Kind, item.Key)) return item.Key;
+        if (item.Key.Length == 1) return L["範圍根節點"].Value;
+        string[] parts = item.Key.Split('/');
+        for (int index = 1; index < parts.Length; index++)
+        {
+            string component = parts[index][1..];
+            parts[index] = component.Length == 0 ? L["（預設值）"].Value : Uri.UnescapeDataString(component);
+        }
+        return string.Join(" › ", parts, 1, parts.Length - 1);
+    }
+
+    private static string IntegrityKindName(IntegrityItemKind value) => value switch
+    {
+        IntegrityItemKind.File => "檔案",
+        IntegrityItemKind.Directory => "目錄",
+        IntegrityItemKind.RegistryKey => "登錄機碼",
+        IntegrityItemKind.RegistryValue => "登錄值",
+        _ => "未知"
+    };
+
+    private static string IntegrityChangeName(IntegrityChangeType value) => value switch
+    {
+        IntegrityChangeType.Added => "新增",
+        IntegrityChangeType.Modified => "修改",
+        IntegrityChangeType.Removed => "移除",
+        _ => "未知"
+    };
     private static string IntegrityOutcomeName(IntegrityScanOutcome? value) => value switch { IntegrityScanOutcome.Complete => "完整", IntegrityScanOutcome.Partial => "部分", IntegrityScanOutcome.PermissionDenied => "權限不足", IntegrityScanOutcome.Unsupported => "不支援", IntegrityScanOutcome.Error => "掃描失敗", _ => "尚無回報" };
     private static string InventoryStatusName(InventoryCompletion? value) => value switch { InventoryCompletion.Complete => "已接受完整資料", InventoryCompletion.Partial => "部分資料", InventoryCompletion.Expired => "接收逾期", InventoryCompletion.Rejected => "已拒收", _ => "尚未完成" };
     private static string IntegrityStatusName(IntegrityCompletion? value) => value switch { IntegrityCompletion.Complete => "已接受完整資料", IntegrityCompletion.Partial => "部分資料", IntegrityCompletion.Expired => "接收逾期", IntegrityCompletion.Rejected => "已拒收", _ => "尚未完成" };

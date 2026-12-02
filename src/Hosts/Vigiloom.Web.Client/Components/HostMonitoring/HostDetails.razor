@@ -1,5 +1,6 @@
 @using Microsoft.AspNetCore.Components.Authorization
 @using Vigiloom.Contracts.Agent
+@using Vigiloom.Contracts.Agent.Integrity
 @using Vigiloom.Contracts.Agent.Inventory
 @using Vigiloom.Contracts.Intelligence
 @using Vigiloom.Web.Client.Components
@@ -198,7 +199,7 @@
             {
                 <h3>@L["基線項目"]</h3><p>@L["範圍 ID：{0} · 基線設定版本：{1} · 觀察時間（UTC）：{2} · 第 {3} / {4} 頁", baselinePage.ScopeId, baselinePage.ScopeRevision, DisplayTime(baselinePage.ObservedAt), baselinePage.ChunkIndex + 1, baselinePage.ChunkCount]</p>
                 <p>@L["目前設定的路徑：{0}。基線版本若與目前設定不同，原始掃描路徑可能不同，歷史路徑未提供。", integrity.Scopes.FirstOrDefault(x => x.ScopeId == baselinePage.ScopeId)?.Root ?? "—"]</p>
-                <div class="host-table" tabindex="0" role="region" aria-label="@L["基線表格，可左右捲動"]"><table><thead><tr><th>@L["項目"]</th><th>@L["類型"]</th><th>@L["證據"]</th></tr></thead><tbody>@foreach (var item in baselinePage.Items) { <tr @key="item.Key"><td>@item.Key</td><td>@item.Kind</td><td><IntegrityEvidence Item="item" /></td></tr> }</tbody></table></div>
+                <div class="host-table" tabindex="0" role="region" aria-label="@L["基線表格，可左右捲動"]"><table><thead><tr><th>@L["項目"]</th><th>@L["類型"]</th><th>@L["證據"]</th></tr></thead><tbody>@foreach (IntegrityItem item in baselinePage.Items) { <tr @key="item.Key"><td>@IntegrityItemName(item)</td><td>@L[IntegrityKindName(item.Kind)]</td><td><IntegrityEvidence Item="item" /></td></tr> }</tbody></table></div>
                 <button type="button" disabled="@(baselinePage.ChunkIndex == 0)" @onclick="() => LoadBaselineAsync(baselinePage.ChunkIndex - 1)">@L["上一頁"]</button><button type="button" disabled="@(baselinePage.ChunkIndex + 1 >= baselinePage.ChunkCount)" @onclick="() => LoadBaselineAsync(baselinePage.ChunkIndex + 1)">@L["下一頁"]</button>
             }
         }
@@ -207,7 +208,7 @@
         @if (changes?.Items.Count > 0)
         {
             <div class="host-table" tabindex="0" role="region" aria-label="@L["完整性變更表格，可左右捲動"]"><table><thead><tr><th>@L["觀察時間（UTC）"]</th><th>@L["類型"]</th><th>@L["項目"]</th><th>@L["覆蓋"]</th><th>@L["變更證據"]</th></tr></thead><tbody>
-                @foreach (var change in changes.Items) { <tr><td>@DisplayTime(change.ObservedAt)</td><td>@change.Kind</td><td>@(change.After?.Key ?? change.Before?.Key ?? "—")</td><td>@(change.CoverageGap ? L["有缺口"].Value : "—")</td><td><IntegrityEvidence Item="change.Before" Label="@L["變更前"].Value" /><IntegrityEvidence Item="change.After" Label="@L["變更後"].Value" /></td></tr> }
+                @foreach (IntegrityChangeView change in changes.Items) { <tr><td>@DisplayTime(change.ObservedAt)</td><td>@L[IntegrityChangeName(change.Kind)]</td><td>@IntegrityItemName(change.After ?? change.Before)</td><td>@(change.CoverageGap ? L["有缺口"].Value : "—")</td><td><IntegrityEvidence Item="change.Before" Label="@L["變更前"].Value" /><IntegrityEvidence Item="change.After" Label="@L["變更後"].Value" /></td></tr> }
             </tbody></table></div>
         }
         else { <p>@L["這段時間沒有可用的變更紀錄。"]</p> }

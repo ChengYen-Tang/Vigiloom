@@ -5,7 +5,7 @@
     @if (Item is null) { <p>@L["無此項目。"]</p> }
     else
     {
-        <dl><dt>@L["擁有者"]</dt><dd>@(Item.Owner ?? L["未提供"].Value)</dd><dt>@L["內容雜湊"]</dt><dd>@(Item.ContentDigest ?? L["未提供"].Value)</dd><dt>@L["安全性雜湊"]</dt><dd>@(Item.SecurityDigest ?? L["未提供"].Value)</dd></dl>
+        <dl><dt>@L["項目識別碼"]</dt><dd>@Item.Key</dd><dt>@L["擁有者"]</dt><dd>@(Item.Owner ?? L["未提供"].Value)</dd><dt>@L["內容雜湊"]</dt><dd>@(Item.ContentDigest ?? L["未提供"].Value)</dd><dt>@L["安全性雜湊"]</dt><dd>@(Item.SecurityDigest ?? L["未提供"].Value)</dd></dl>
     }
 </details>
 
