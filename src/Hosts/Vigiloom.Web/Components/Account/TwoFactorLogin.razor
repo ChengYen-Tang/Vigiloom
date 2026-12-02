@@ -14,25 +14,28 @@
 <section class="account-card" aria-labelledby="two-factor-title">
     <h1 id="two-factor-title">@L["Title"]</h1>
     <p class="account-description">@L["Description"]</p>
-    @if (error is not null) { <p class="account-error" role="alert">@error</p> }
+    @if (!recoveryExpanded && error is not null) { <p class="account-error" role="alert">@error</p> }
     <EditForm Model="TotpInput" FormName="totp-login" method="post" OnValidSubmit="LoginWithAuthenticatorAsync">
         <DataAnnotationsValidator />
         <div class="account-field"><label for="totp-code">@L["VerificationCode"]</label><input id="totp-code" name="TotpInput.Code" inputmode="numeric" autocomplete="one-time-code" maxlength="16" required /><ValidationMessage For="() => TotpInput.Code" /></div>
         <button class="account-primary" type="submit">@L["VerifyAndSignIn"]</button>
     </EditForm>
-    <details class="account-secondary"><summary>@L["UseRecovery"]</summary>
-        <EditForm Model="RecoveryInput" FormName="recovery-login" method="post" OnValidSubmit="LoginWithRecoveryAsync">
+    <details class="account-secondary" open="@recoveryExpanded"><summary>@L["UseRecovery"]</summary>
+        @if (recoveryExpanded && error is not null) { <p class="account-error" role="alert">@error</p> }
+        <EditForm Model="RecoveryInput" FormName="recovery-login" method="post" OnValidSubmit="LoginWithRecoveryAsync" OnInvalidSubmit="@(() => recoveryExpanded = true)">
             <DataAnnotationsValidator />
             <div class="account-field"><label for="recovery-code">@L["RecoveryCode"]</label><input id="recovery-code" name="RecoveryInput.Code" autocomplete="off" maxlength="64" required /><ValidationMessage For="() => RecoveryInput.Code" /></div>
             <button class="management-button" type="submit">@L["SignInWithRecovery"]</button>
         </EditForm>
     </details>
-    <p class="account-footer"><a href="/account/login">@L["BackToSignIn"]</a></p>
+    <p class="account-footer"><a href="@LoginUrl">@L["BackToSignIn"]</a></p>
 </section>
 
 @code {
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private string? error;
+    private bool recoveryExpanded;
+    private string LoginUrl => AccountNavigation.WithReturnUrl("/account/login", ReturnUrl);
     [SupplyParameterFromForm(FormName = "totp-login")] private CodeModel TotpInput { get; set; } = default!;
     [SupplyParameterFromForm(FormName = "recovery-login")] private CodeModel RecoveryInput { get; set; } = default!;
     [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
@@ -41,17 +44,18 @@
     {
         TotpInput ??= new(); RecoveryInput ??= new();
         if (!await Challenge.HasPendingAsync(HttpContext))
-            Navigation.NavigateTo("/account/login", forceLoad: true);
+            Navigation.NavigateTo(LoginUrl, forceLoad: true);
     }
     private async Task LoginWithAuthenticatorAsync()
     {
-        var code = TotpInput.Code.Replace(" ", "", StringComparison.Ordinal).Replace("-", "", StringComparison.Ordinal);
-        var result = await Challenge.CompleteAsync(HttpContext, code, recovery: false, Remember, HttpContext.RequestAborted);
+        string code = TotpInput.Code.Replace(" ", "", StringComparison.Ordinal).Replace("-", "", StringComparison.Ordinal);
+        SignInResult result = await Challenge.CompleteAsync(HttpContext, code, recovery: false, Remember, HttpContext.RequestAborted);
         Complete(result);
     }
     private async Task LoginWithRecoveryAsync()
     {
-        var result = await Challenge.CompleteAsync(HttpContext, RecoveryInput.Code.Trim(), recovery: true, Remember, HttpContext.RequestAborted);
+        recoveryExpanded = true;
+        SignInResult result = await Challenge.CompleteAsync(HttpContext, RecoveryInput.Code.Trim(), recovery: true, Remember, HttpContext.RequestAborted);
         Complete(result);
     }
     private void Complete(SignInResult result)

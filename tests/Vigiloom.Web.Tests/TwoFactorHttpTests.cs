@@ -11,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using OtpNet;
 using IdentityHost::Vigiloom.Identity.Persistence;
 using IdentityHost::Vigiloom.Identity.Domain;
@@ -65,7 +66,19 @@ public sealed class TwoFactorHttpTests
                 else fields[field] = value;
                 return await client.PostAsync(url, new FormUrlEncodedContent(fields), token);
             }
-            using var login = await Post("/account/login", "login", "", "");
+            const string returnUrl = "/groups?search=Self";
+            string loginUrl = "/account/login?ReturnUrl=" + Uri.EscapeDataString(returnUrl);
+            using (HttpResponseMessage noChallenge = await client.GetAsync("/account/two-factor?ReturnUrl=" + Uri.EscapeDataString(returnUrl), token))
+            {
+                Assert.AreEqual(HttpStatusCode.Redirect, noChallenge.StatusCode);
+                Assert.AreEqual(loginUrl, noChallenge.Headers.Location!.PathAndQuery);
+            }
+            using (HttpResponseMessage external = await client.GetAsync("/account/two-factor?ReturnUrl=https%3A%2F%2Fexample.invalid", token))
+            {
+                Assert.AreEqual(HttpStatusCode.Redirect, external.StatusCode);
+                Assert.AreEqual("/account/login", external.Headers.Location!.PathAndQuery);
+            }
+            using HttpResponseMessage login = await Post(loginUrl, "login", "", "");
             Assert.AreEqual(HttpStatusCode.Redirect, login.StatusCode);
             Assert.IsNotNull(login.Headers.Location);
             var challenge = login.Headers.Location.PathAndQuery;
@@ -75,12 +88,15 @@ public sealed class TwoFactorHttpTests
                 var document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
                 Assert.Contains("Two-factor authentication", document.Body!.TextContent);
                 Assert.Contains("Sign in with a recovery code", document.Body.TextContent);
+                Assert.AreEqual(loginUrl, document.QuerySelector(".account-footer a")?.GetAttribute("href"));
+                Assert.IsFalse(document.QuerySelector("details.account-secondary")!.HasAttribute("open"));
             }
             using (var empty = await Post(challenge, recovery ? "recovery-login" : "totp-login",
                 recovery ? "RecoveryInput.Code" : "TotpInput.Code", ""))
             {
                 var document = await new HtmlParser().ParseDocumentAsync(await empty.Content.ReadAsStringAsync(token), token);
                 Assert.Contains("Enter a code.", document.Body!.TextContent);
+                Assert.AreEqual(recovery, document.QuerySelector("details.account-secondary")!.HasAttribute("open"));
             }
             var invalid = validCode == "000000" ? "111111" : "000000";
             for (var attempt = 0; attempt < 5; attempt++)
@@ -88,6 +104,8 @@ public sealed class TwoFactorHttpTests
                 using var failed = await Post(challenge, recovery ? "recovery-login" : "totp-login",
                     recovery ? "RecoveryInput.Code" : "TotpInput.Code", invalid);
                 Assert.AreEqual(HttpStatusCode.OK, failed.StatusCode);
+                IDocument failedDocument = await new HtmlParser().ParseDocumentAsync(await failed.Content.ReadAsStringAsync(token), token);
+                Assert.AreEqual(recovery, failedDocument.QuerySelector("details.account-secondary")!.HasAttribute("open"));
             }
             await using var verify = identity.Services.CreateAsyncScope();
             var userManager = verify.ServiceProvider.GetRequiredService<UserManager<Account>>();
@@ -101,9 +119,12 @@ public sealed class TwoFactorHttpTests
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             using var identity = await Fixtures.IdentityTestService.StartAsync(database.ConnectionString, token);
-            using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            FakeTimeProvider challengeClock = new(DateTimeOffset.UtcNow);
+            using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment("Development");
+                builder.ConfigureServices(services => services.PostConfigure<CookieAuthenticationOptions>(
+                    IdentityConstants.TwoFactorUserIdScheme, options => options.TimeProvider = challengeClock));
                 builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
                     ["Services:Identity:Url"] = identity.Address,
@@ -131,9 +152,9 @@ public sealed class TwoFactorHttpTests
                 using var response = await Post("/account/logout", "logout");
                 Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode);
             }
-            async Task<string> BeginLogin()
+            async Task<string> BeginLogin(string loginUrl = "/account/login")
             {
-                using var response = await Post("/account/login", "login", ("Input.UserName", "admin"), ("Input.Password", "Strong-Password-123"));
+                using HttpResponseMessage response = await Post(loginUrl, "login", ("Input.UserName", "admin"), ("Input.Password", "Strong-Password-123"));
                 Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode);
                 Assert.IsNotNull(response.Headers.Location);
                 Assert.AreEqual("/account/two-factor", response.Headers.Location.AbsolutePath);
@@ -166,7 +187,17 @@ public sealed class TwoFactorHttpTests
             Assert.IsNotNull(recovery);
             Assert.HasCount(10, recovery);
             await Logout();
-            var challenge = await BeginLogin();
+            const string contextualLogin = "/account/login?ReturnUrl=%2Fgroups%3Fsearch%3DSelf";
+            string pending = await BeginLogin(contextualLogin);
+            CookieAuthenticationOptions challengeOptions = factory.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+                .Get(IdentityConstants.TwoFactorUserIdScheme);
+            challengeClock.Advance(challengeOptions.ExpireTimeSpan + TimeSpan.FromSeconds(1));
+            using (HttpResponseMessage expired = await client.GetAsync(pending, token))
+            {
+                Assert.AreEqual(HttpStatusCode.Redirect, expired.StatusCode);
+                Assert.AreEqual(contextualLogin, expired.Headers.Location!.PathAndQuery);
+            }
+            string challenge = await BeginLogin();
             var staleFields = await Form(challenge, "totp-login");
             staleFields["TotpInput.Code"] = totp.ComputeTotp();
             await using (var rotate = identity.Services.CreateAsyncScope())
