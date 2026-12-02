@@ -642,8 +642,6 @@
   <data name="來源類型" xml:space="preserve"><value>来源类型</value></data>
   <data name="Windows 事件記錄" xml:space="preserve"><value>Windows 事件日志</value></data>
   <data name="文字檔" xml:space="preserve"><value>文本文件</value></data>
-  <data name="例如 System 或 /var/log/syslog" xml:space="preserve"><value>例如 System 或 /var/log/syslog</value></data>
-  <data name="Windows 請輸入事件記錄名稱，文字檔請輸入絕對路徑；journald 不需填寫。" xml:space="preserve"><value>Windows 请输入事件日志名称，文本文件请输入绝对路径；journald 无需填写。</value></data>
   <data name="只用於文字檔；文字檔須為 UTF-8。" xml:space="preserve"><value>仅用于文本文件；文本文件须为 UTF-8。</value></data>
   <data name="無法確認目前帳號。" xml:space="preserve"><value>无法确认当前账号。</value></data>
   <data name="來源數量已達上限。" xml:space="preserve"><value>来源数量已达上限。</value></data>
@@ -1166,4 +1164,7 @@
   <data name="確認永久刪除" xml:space="preserve"><value>确认永久删除</value></data>
   <data name="已刪除「{0}」。相關服務將在背景清除專屬紀錄。" xml:space="preserve"><value>已删除“{0}”。相关服务将在后台清除专属记录。</value></data>
   <data name="選擇由平台檢查 HTTP 端點，或由應用主動回報健康狀態。" xml:space="preserve"><value>选择由平台检查 HTTP 端点，或由应用主动上报健康状态。</value></data>
+  <data name="輸入 Windows 事件通道名稱，例如 System。" xml:space="preserve"><value>输入 Windows 事件通道名称，例如 System。</value></data>
+  <data name="輸入文字檔的絕對路徑，例如 /var/log/syslog。" xml:space="preserve"><value>输入文本文件的绝对路径，例如 /var/log/syslog。</value></data>
+  <data name="此來源會讀取本機的 systemd journal，無需指定位置。" xml:space="preserve"><value>此来源读取本机的 systemd journal，无需指定位置。</value></data>
 </root>

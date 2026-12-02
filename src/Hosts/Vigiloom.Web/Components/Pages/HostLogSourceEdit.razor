@@ -16,7 +16,11 @@
     <section class="device-panel">
         @if (source is null) { <p role="alert">@L["找不到來源或暫時無法讀取，請返回後重試。"]</p> }
         <div hidden="@(source is null)">
-            <p>@L["目前來源位置：{0}", source?.Settings.Target ?? ""]</p>
+            @if (source?.Settings.Kind == AgentLogSourceKind.Journal)
+            {
+                <p>@L["此來源會讀取本機的 systemd journal，無需指定位置。"]</p>
+            }
+            else { <p>@L["目前來源位置：{0}", source?.Settings.Target ?? ""]</p> }
             <p>@L["設定儲存後會定期同步；設備可能尚未套用。"]</p>
             @if (message is not null) { <p class="device-alert" role="alert">@message</p> }
             <EditForm Model="Input" FormName="log-source-edit" method="post" OnSubmit="SaveAsync">

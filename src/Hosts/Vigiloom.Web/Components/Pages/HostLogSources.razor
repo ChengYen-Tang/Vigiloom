@@ -58,8 +58,9 @@
             <EditForm Model="Input" FormName="log-source-create" method="post" OnSubmit="CreateAsync">
                 <label for="source-name">@L["來源名稱"]</label><InputText id="source-name" @bind-Value="Input.Name" maxlength="256" />
                 <label for="source-kind">@L["來源類型"]</label><InputSelect id="source-kind" @bind-Value="Input.Kind"><option value="WindowsEvent">@L["Windows 事件記錄"]</option><option value="Journal">Linux journald</option><option value="TextFile">@L["文字檔"]</option></InputSelect>
-                <label for="source-target">@L["來源位置"]</label><InputText id="source-target" @bind-Value="Input.Target" maxlength="1024" placeholder="@L["例如 System 或 /var/log/syslog"]" />
-                <small>@L["Windows 請輸入事件記錄名稱，文字檔請輸入絕對路徑；journald 不需填寫。"]</small>
+                <label for="source-target">@L["來源位置"]</label><InputText id="source-target" @bind-Value="Input.Target" maxlength="1024" aria-describedby="source-target-help" />
+                <small id="source-target-help"><span class="event-target-help">@L["輸入 Windows 事件通道名稱，例如 System。"]</span><span class="file-target-help">@L["輸入文字檔的絕對路徑，例如 /var/log/syslog。"]</span></small>
+                <small class="journal-target-help">@L["此來源會讀取本機的 systemd journal，無需指定位置。"]</small>
                 <label for="source-mode">@L["文字檔格式"]</label><InputSelect id="source-mode" @bind-Value="Input.TextMode"><option value="SingleLine">@L["每行一筆"]</option><option value="IndentedContinuation">@L["縮排行接續前一筆"]</option></InputSelect>
                 <small>@L["只用於文字檔；文字檔須為 UTF-8。"]</small>
                 <label class="device-checkbox"><InputCheckbox @bind-Value="Input.Enabled" /> @L["啟用來源"]</label>

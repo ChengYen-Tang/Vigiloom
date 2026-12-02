@@ -18,3 +18,8 @@
     .host-log-page ::deep form .device-checkbox,
     .host-log-page ::deep form .device-actions { grid-column: 1; }
 }
+
+.host-log-page ::deep form:not(:has(#source-kind option[value="Journal"]:checked)) .journal-target-help,
+.host-log-page ::deep form:has(#source-kind option[value="Journal"]:checked) :is(label[for="source-target"], #source-target, #source-target-help),
+.host-log-page ::deep form:not(:has(#source-kind option[value="TextFile"]:checked)) :is(label[for="source-mode"], #source-mode, .file-target-help),
+.host-log-page ::deep form:not(:has(#source-kind option[value="WindowsEvent"]:checked)) .event-target-help { display: none; }
