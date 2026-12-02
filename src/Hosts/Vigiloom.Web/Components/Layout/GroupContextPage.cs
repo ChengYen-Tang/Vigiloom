@@ -12,6 +12,8 @@ public abstract class GroupContextPage : ComponentBase
     [SupplyParameterFromQuery(Name = "list")]
     public string? ListQuery { get; set; }
 
+    protected bool FromList(string path) => ListQuery == path || ListQuery?.StartsWith(path + "?", StringComparison.Ordinal) == true;
+
     protected string InGroup(string path) => OriginGroup is { } id
         ? QueryHelpers.AddQueryString(path, "group", id.ToString("D"))
         : path;
@@ -19,10 +21,10 @@ public abstract class GroupContextPage : ComponentBase
     protected string WithDeviceOrigin(string path)
     {
         if (OriginGroup.HasValue) return InGroup(path);
-        if (ListQuery is { Length: > 0 } && ListQuery[0] == '?' &&
+        if (ListQuery is { Length: > 0 } origin && (origin[0] == '?' || FromList("/groups/ungrouped")) &&
             (path.StartsWith("/devices/", StringComparison.Ordinal) ||
              path.StartsWith("/settings/publication/devices/", StringComparison.Ordinal)))
-            return QueryHelpers.AddQueryString(path, "list", ListQuery);
+            return QueryHelpers.AddQueryString(path, "list", origin);
         return path;
     }
 }

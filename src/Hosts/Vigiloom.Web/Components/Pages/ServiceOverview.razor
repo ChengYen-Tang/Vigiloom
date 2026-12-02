@@ -13,6 +13,7 @@
 <PageTitle>@L["應用服務"] - Vigiloom</PageTitle>
 <main class="device-page">
     @if (OriginGroup is { } groupId) { <a class="scope-back" href="@($"/groups/{groupId:D}/monitor")">@ScopeText["返回群組監控"]</a> }
+    else if (FromServiceList) { <a href="@ListQuery">← @L[FromList("/services") ? "應用服務" : "未分組服務"]</a> }
     else { <a href="/groups">@L["查看所有群組"]</a> }
     <AuthorizeView Policy="Administrator"><Authorized><p><a href="@InGroup($"/settings/publication/services/{Id:D}")">@L["公開設定"]</a></p></Authorized></AuthorizeView>
     <Vigiloom.Web.Client.Components.Services.ServiceOverviewPanel @key="Id" ServiceId="Id" Joining="Joining" OriginGroup="@OriginGroup" @rendermode="InteractiveAuto" />
@@ -41,7 +42,10 @@
     private ServiceGroupLinkPage? groups;
     private bool groupError;
     private int CurrentPage => Math.Clamp(GroupPage ?? 1, 1, 1000);
-    private string PageUrl(int page) => $"/services/{Id:D}?groupPage={page}" + (OriginGroup is { } id ? $"&group={id:D}" : "");
+    private bool FromServiceList => FromList("/services") || FromList("/groups/ungrouped-services");
+    private string PageUrl(int page) => OriginGroup is null && ListQuery is string origin && FromServiceList
+        ? Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString($"/services/{Id:D}?groupPage={page}", "list", origin)
+        : InGroup($"/services/{Id:D}?groupPage={page}");
 
     protected override async Task OnParametersSetAsync()
     {

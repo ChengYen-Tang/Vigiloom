@@ -19,10 +19,11 @@
         else if (result is not null && result.Items.Count == 0) { <p class="device-empty">@L[Ungrouped ? "沒有符合條件的未分組服務。" : "沒有符合條件的服務。"]</p> }
         else if (result is not null)
         {
+            string origin = Uri.EscapeDataString(Navigation.ToAbsoluteUri(PageUrl(result.Page)).PathAndQuery);
             <p class="device-count">@L["共 {0} 個服務", result.Total]</p>
             <p class="group-scroll-hint">@L["左右滑動查看完整表格。"]</p>
             <div class="device-table-wrap"><table><thead><tr><th>@L["名稱"]</th><th>@L["環境"]</th></tr></thead><tbody>
-                @foreach (var service in result.Items) { <tr @key="service.Id"><td><a href="@($"/services/{service.Id:D}")">@service.Name</a></td><td>@service.Environment</td></tr> }
+                @foreach (GroupService service in result.Items) { <tr @key="service.Id"><td><a href="@($"/services/{service.Id:D}?list={origin}")">@service.Name</a></td><td>@service.Environment</td></tr> }
             </tbody></table></div>
             <nav class="device-pagination" aria-label="@L["服務分頁"]">
                 @if (result.Page > 1) { <a href="@PageUrl(result.Page - 1)">@L["上一頁"]</a> }

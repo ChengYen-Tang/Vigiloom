@@ -17,10 +17,11 @@
         else if (result is not null && result.Items.Count == 0) { <p class="device-empty">@L["沒有符合條件的未分組設備。"]</p> }
         else if (result is not null)
         {
+            string origin = Uri.EscapeDataString(Navigation.ToAbsoluteUri(PageUrl(result.Page)).PathAndQuery);
             <p class="device-count">@L["共 {0} 台設備", result.Total]</p>
             <p class="group-scroll-hint">@L["左右滑動查看完整表格。"]</p>
             <div class="device-table-wrap"><table><thead><tr><th>@L["名稱"]</th><th>@L["主要目標"]</th><th>@L["監控模式"]</th></tr></thead><tbody>
-                @foreach (var device in result.Items) { <tr @key="device.Id"><td><a href="@($"/devices/{device.Id:D}")">@device.Name</a></td><td>@device.Address</td><td>@(device.DeepMonitoring ? L["深入監控"].Value : L["僅 Ping"].Value)</td></tr> }
+                @foreach (GroupDevice device in result.Items) { <tr @key="device.Id"><td><a href="@($"/devices/{device.Id:D}?list={origin}")">@device.Name</a></td><td>@device.Address</td><td>@(device.DeepMonitoring ? L["深入監控"].Value : L["僅 Ping"].Value)</td></tr> }
             </tbody></table></div>
             <nav class="device-pagination" aria-label="@L["設備分頁"]">
                 @if (result.Page > 1) { <a href="@PageUrl(result.Page - 1)">@L["上一頁"]</a> }
