@@ -21,7 +21,7 @@ x-platform-env: &platform-env
 
 x-platform: &platform
   configs: [compose-instance]
-  entrypoint: ["/bin/sh", "/compose-instance"]
+  entrypoint: ["/bin/bash", "/compose-instance"]
   image: ${VIGILOOM_SERVER_IMAGE:-vigiloom-server:local}
   build: .
   restart: unless-stopped

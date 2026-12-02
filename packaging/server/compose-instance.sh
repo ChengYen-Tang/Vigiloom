@@ -1,4 +1,5 @@
-#!/bin/sh
+#!/bin/bash
+# Bash preserves .NET discovery variables whose service names contain hyphens.
 # The container hostname changes on recreation. Docker DNS also publishes the
 # Compose project/service/replica name, which survives replacement of a replica.
 if [ -z "${Vigiloom__SelfTelemetry__InstanceId:-}" ]; then

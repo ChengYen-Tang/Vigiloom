@@ -21,7 +21,7 @@ x-platform-env: &platform-env
 
 x-platform: &platform
   configs: [compose-instance]
-  entrypoint: ["/bin/sh", "/compose-instance"]
+  entrypoint: ["/bin/bash", "/compose-instance"]
   restart: unless-stopped
   user: "0:0"
   volumes:
