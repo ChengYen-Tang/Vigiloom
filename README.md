@@ -50,7 +50,7 @@ Vigiloom 是一個開源的集中監控平台。從網路設備、伺服器到�
 docker compose up -d --build
 ```
 
-第一次會從原始碼建置服務，下載 SQL Server、PostgreSQL、Temporal 和 RabbitMQ 映像並初始化資料庫，需要一些時間。完成後，從瀏覽器開啟 `http://<電腦的 IP>:5044`，進入首次設定頁面建立管理員；預設設定代碼為 `VigiloomPreviewSetupToken-ChangeMe-2026`。要讓其他電腦或 Agent 連線，請使用這台電腦可連線的 IP 或網域，而不是 `localhost`。
+第一次會從原始碼建置服務，下載 SQL Server、PostgreSQL、Temporal、RabbitMQ 和 Garnet 映像並初始化資料庫，需要一些時間。完成後，從瀏覽器開啟 `http://<電腦的 IP>:5044`，進入首次設定頁面建立管理員；預設設定代碼為 `VigiloomPreviewSetupToken-ChangeMe-2026`。要讓其他電腦或 Agent 連線，請使用這台電腦可連線的 IP 或網域，而不是 `localhost`。
 
 更新原始碼後，使用相同的 `docker compose up -d --build` 重建服務與資料庫移轉程式，並在服務啟動前套用必要移轉。
 

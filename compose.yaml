@@ -11,6 +11,7 @@ x-platform-env: &platform-env
   Services__Security__Url: http://vigiloom-security:8080
   Services__Web__Url: http://vigiloom-web:8080
   Temporal__Address: temporal:7233
+  ConnectionStrings__Garnet: garnet:6379
   RabbitMQ__HostName: ${VIGILOOM_RABBITMQ_HOST:-rabbitmq}
   RabbitMQ__UserName: ${VIGILOOM_RABBITMQ_USER:-vigiloom}
   RabbitMQ__Password: ${VIGILOOM_RABBITMQ_PASSWORD:-P@ssw0rd}
@@ -75,6 +76,13 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+
+  garnet:
+    image: ghcr.io/microsoft/garnet:2.2.14
+    restart: unless-stopped
+    command: ["--memory", "128m", "--page", "4m", "--index", "8m"]
+    tmpfs:
+      - /data
 
   rabbitmq:
     image: rabbitmq:4.1-alpine

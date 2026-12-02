@@ -2,7 +2,9 @@
 
 The package contains the Web, Migrator, Gateway and service hosts. The
 Linux archive includes `compose.microservices.yaml`, which starts the services,
-RabbitMQ, Temporal and PostgreSQL. SQL Server databases must be created separately with
+RabbitMQ, Temporal, PostgreSQL and Garnet. Garnet is an in-memory cache available
+to services at `garnet:6379` through `ConnectionStrings:Garnet`.
+SQL Server databases must be created separately with
 compatibility level 150 or higher. The self-contained binaries include the .NET
 runtime but still require operating-system dependencies such as ICU on Linux.
 
