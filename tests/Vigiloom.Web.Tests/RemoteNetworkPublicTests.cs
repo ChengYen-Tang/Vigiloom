@@ -82,7 +82,7 @@ public sealed class RemoteNetworkPublicTests(TestContext context)
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
         var json = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(cancellationToken: context.CancellationToken);
         Assert.AreEqual("Public device", json.GetProperty("name").GetString());
-        CollectionAssert.AreEquivalent(new[] { "id", "name", "state", "latencyMilliseconds", "observedAt" },
+        CollectionAssert.AreEquivalent(new[] { "id", "name", "state", "latencyMilliseconds", "observedAt", "hasPublicHistory", "unknownReason" },
             json.EnumerateObject().Select(property => property.Name).ToArray());
         Assert.DoesNotContain("10.8.7.6", json.ToString());
     }

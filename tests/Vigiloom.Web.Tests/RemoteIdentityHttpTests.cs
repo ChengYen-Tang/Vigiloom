@@ -93,7 +93,10 @@ public sealed class RemoteIdentityHttpTests
                 builder.ConfigureTestServices(services => services.AddHttpClient(nameof(RemoteAccountManagement))
                     .ConfigurePrimaryHttpMessageHandler(() => new CountingHandler(identity.Server.CreateHandler(), _ => Interlocked.Increment(ref accountManagementRequests))));
                 builder.ConfigureTestServices(services => services.AddHttpClient(nameof(RemoteAccountPasswordOperations))
-                    .ConfigurePrimaryHttpMessageHandler(() => new CountingHandler(identity.Server.CreateHandler(), _ => Interlocked.Increment(ref passwordOperationRequests))));
+                    .ConfigurePrimaryHttpMessageHandler(() => new CountingHandler(identity.Server.CreateHandler(), request =>
+                    {
+                        if (request.Method == HttpMethod.Post) Interlocked.Increment(ref passwordOperationRequests);
+                    })));
                 builder.ConfigureTestServices(services => services.AddHttpClient(nameof(RemoteTwoFactorSettings))
                     .ConfigurePrimaryHttpMessageHandler(() => new CountingHandler(identity.Server.CreateHandler(), _ => Interlocked.Increment(ref twoFactorSettingRequests))));
                 builder.ConfigureTestServices(services => services.AddHttpClient(nameof(RemoteIdentityAuditReader))

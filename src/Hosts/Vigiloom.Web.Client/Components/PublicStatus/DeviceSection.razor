@@ -6,19 +6,29 @@
     <p>@L["顯示管理員允許公開的連線狀態與延遲。"]</p>
     @if (Items.Count == 0)
     {
-        <p>@L["目前沒有可顯示的公開設備。"]</p>
+        <p>@(Search.Length == 0 ? L["目前沒有可顯示的公開設備。"] : L["找不到符合「{0}」的設備。", Search])</p>
     }
     else
     {
-        <div class="public-head" aria-hidden="true"><span>@L["設備名稱"]</span><span>@L["目前狀態"]</span><span>@L["延遲與觀測時間"]</span></div>
+        <div class="public-head" aria-hidden="true"><span>@L["設備名稱"]</span><span>@L["連線狀態"]</span><span>@L["最近一次 Ping"]</span></div>
         <ul class="public-rows">
             @foreach (var device in Items)
             {
                 <li @key="device.Id">
-                    <button type="button" class="name" aria-label="@device.Name" aria-expanded="@(SelectedId == device.Id ? "true" : "false")" aria-controls="@(SelectedId == device.Id ? $"device-history-{device.Id:D}" : null)" @onclick="() => OnSelect.InvokeAsync(device.Id)">@device.Name<span class="history-hint">@L["查看延遲歷史"]</span></button>
-                    <StatusLabel State="device.State" />
-                    @if (device.LatencyMilliseconds is { } latency) { <span>@latency.ToString("0.##") ms</span> }
-                    @if (device.ObservedAt is { } observed) { <time datetime="@observed.ToString("O")">@observed.ToUniversalTime().ToString("yyyy-MM-dd HH:mm") UTC</time> }
+                    @if (device.HasPublicHistory)
+                    {
+                        <button type="button" class="name" aria-expanded="@(SelectedId == device.Id ? "true" : "false")" aria-controls="@(SelectedId == device.Id ? $"device-history-{device.Id:D}" : null)" @onclick="() => OnSelect.InvokeAsync(device.Id)">@device.Name<span class="history-hint">@L["查看延遲歷史"]</span></button>
+                    }
+                    else
+                    {
+                        <div class="device-name"><strong>@device.Name</strong><a class="history-hint" href="@($"/devices/{device.Id:D}")">@L["登入後查看設備詳情"]</a></div>
+                    }
+                    <StatusLabel State="@device.State" UnknownReason="@device.UnknownReason" />
+                    <div class="last-ping"><span class="mobile-label">@L["最近一次 Ping"]</span>
+                        @if (device.LatencyMilliseconds is { } latency) { <span>@latency.ToString("0.##") ms</span> }
+                        @if (device.ObservedAt is { } observed) { <time datetime="@observed.ToString("O")">@observed.ToUniversalTime().ToString("yyyy-MM-dd HH:mm") UTC</time> }
+                        @if (device.LatencyMilliseconds is null && device.ObservedAt is null) { <span>—</span> }
+                    </div>
                     @if (SelectedId == device.Id && ChildContent is not null)
                     { <div id="@($"device-history-{device.Id:D}")" class="device-history">@ChildContent</div> }
                 </li>
@@ -29,6 +39,7 @@
 
 @code {
     [Parameter, EditorRequired] public IReadOnlyList<PublicDevice> Items { get; set; } = [];
+    [Parameter] public string Search { get; set; } = "";
     [Parameter] public Guid? SelectedId { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
     [Parameter] public EventCallback<Guid> OnSelect { get; set; }

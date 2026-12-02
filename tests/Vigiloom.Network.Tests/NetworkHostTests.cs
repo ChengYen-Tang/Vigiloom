@@ -31,11 +31,9 @@ using Vigiloom.Contracts.Resources;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Operations.Persistence;
 using Vigiloom.Contracts.SpeedTests;
-using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Authentication;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Scheduling;
-using Vigiloom.Infrastructure.Work;
 using Vigiloom.Network.Application;
 using Vigiloom.Network.Application.SpeedTests;
 using Vigiloom.Network.Domain;
@@ -183,8 +181,6 @@ public sealed class NetworkHostTests(TestContext context)
                 services.AddSingleton<IDevicePingSource>(new Source(id, version));
                 services.RemoveAll<IPingProbe>();
                 services.AddSingleton<IPingProbe, Probe>();
-                services.RemoveAll<IOutboxHandler>();
-                services.AddSingleton<IOutboxHandler, Handler>();
                 foreach (var item in services.Where(item => item.ImplementationType?.Name is "WorkDispatcher" or "SpeedWorker").ToArray()) services.Remove(item);
             });
         });
@@ -323,6 +319,7 @@ public sealed class NetworkHostTests(TestContext context)
             var result = await response.Content.ReadFromJsonAsync<PublicDevice>(cancellationToken: token);
             Assert.IsNotNull(result);
             Assert.AreEqual("Public Example", result.Name);
+            Assert.IsTrue(result.HasPublicHistory);
             Assert.IsNull(result.LatencyMilliseconds);
             Assert.IsNull(result.ObservedAt);
         }
@@ -393,11 +390,6 @@ public sealed class NetworkHostTests(TestContext context)
     private sealed class Probe : IPingProbe
     {
         public Task<PingMeasurement> MeasureAsync(string target, int timeoutSeconds, CancellationToken token) => Task.FromResult(new PingMeasurement(PingOutcome.Success, target, 1));
-    }
-    private sealed class Handler : IOutboxHandler
-    {
-        public string MessageType => TemporalOutboxHandler.Type;
-        public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
     private sealed class CredentialValidation : IApiCredentialValidation
     {

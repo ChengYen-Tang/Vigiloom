@@ -37,7 +37,7 @@
     <value>登入</value>
   </data>
   <data xml:space="preserve" name="ResetPassword">
-    <value>使用代碼設定密碼</value>
+    <value>啟用帳號或使用代碼重設密碼</value>
   </data>
   <data xml:space="preserve" name="FirstSetup">
     <value>首次設定</value>

@@ -3,11 +3,14 @@
 
 @code {
     [Parameter, EditorRequired] public string State { get; set; } = "Unknown";
-    private string Text => State switch
+    [Parameter] public string? UnknownReason { get; set; }
+    private string Text => (State == "Unknown" ? UnknownReason ?? State : State) switch
     {
         "Healthy" or "Operational" => L["正常"].Value,
         "Degraded" => L["部分影響"].Value,
         "Unhealthy" or "Unavailable" => L["異常"].Value,
+        "Pending" => L["等待判定"].Value,
+        "Stale" => L["資料已過期"].Value,
         _ => L["未知或無資料"].Value
     };
     private string Css => State switch

@@ -49,7 +49,17 @@
     private string? error;
     [SupplyParameterFromForm] private SetupInput Input { get; set; } = default!;
 
-    protected override void OnInitialized() => Input ??= new();
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Input ??= new();
+        if (HttpMethods.IsGet(HttpContext.Request.Method) &&
+            await SetupAdministrator.GetSetupRequiredAsync(HttpContext.RequestAborted) == false)
+        {
+            Navigation.NavigateTo("/account/login", forceLoad: true);
+        }
+    }
 
     private async Task CreateAsync()
     {

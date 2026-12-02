@@ -84,7 +84,7 @@ public interface IPublicationClient
 public sealed record PublicPage<T>(IReadOnlyList<T> Items, int Page, bool HasMore);
 
 /// <summary>Public Ping data without network addresses or host information.</summary>
-public sealed record PublicDevice(Guid Id, string Name, string State, double? LatencyMilliseconds, DateTimeOffset? ObservedAt);
+public sealed record PublicDevice(Guid Id, string Name, string State, double? LatencyMilliseconds, DateTimeOffset? ObservedAt, bool HasPublicHistory = false, string? UnknownReason = null);
 
 /// <summary>An elapsed five-minute UTC bucket without target or host information.</summary>
 public sealed record PublicDeviceHistoryPoint(DateTimeOffset From, double? AverageLatencyMilliseconds);

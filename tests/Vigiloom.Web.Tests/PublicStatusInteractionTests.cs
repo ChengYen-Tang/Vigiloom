@@ -72,18 +72,19 @@ public sealed class PublicStatusInteractionTests(TestContext context)
             await using var gate = await AutoRenderGate.HoldAsync(page);
             await page.GotoAsync(web.ClientOptions.BaseAddress.ToString());
             await page.Locator(".public-status[data-runtime='Server']").WaitForAsync(new() { Timeout = 60000 });
+            await Assertions.Expect(page.Locator(".public-rows li").Filter(new() { HasText = "Public network" }).Locator(".public-state")).ToHaveTextAsync("正常");
             await page.GetByRole(AriaRole.Button, new() { Name = "External group", Exact = false }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Public service", Exact = true }).ClickAsync();
             await page.GetByRole(AriaRole.Heading, new() { Name = "Public service", Exact = true }).WaitForAsync();
             await Assertions.Expect(page.GetByRole(AriaRole.Link, new() { Name = "登入後查看服務詳情" })).ToHaveAttributeAsync("href", $"/services/{data.ServiceId:D}");
-            await page.GetByRole(AriaRole.Button, new() { Name = "Public network", Exact = true }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Public network", Exact = false }).ClickAsync();
             closeServiceStream.TrySetResult();
             await page.GetByRole(AriaRole.Heading, new() { Name = "Public network", Exact = true }).WaitForAsync();
             await Assertions.Expect(page.GetByRole(AriaRole.Link, new() { Name = "登入後查看設備詳情" })).ToHaveAttributeAsync("href", $"/devices/{data.DeviceId:D}");
             await streamConnected.Task.WaitAsync(TimeSpan.FromSeconds(30), token);
             data.ShowDevice = false;
             revoke.TrySetResult();
-            await page.GetByRole(AriaRole.Button, new() { Name = "Public network", Exact = true }).WaitForAsync(new() { State = WaitForSelectorState.Hidden });
+            await page.GetByRole(AriaRole.Button, new() { Name = "Public network", Exact = false }).WaitForAsync(new() { State = WaitForSelectorState.Hidden });
             await page.GetByRole(AriaRole.Heading, new() { Name = "Public network", Exact = true }).WaitForAsync(new() { State = WaitForSelectorState.Hidden });
             await gate.ReleaseAsync();
             await AutoRenderGate.WaitForWebAssemblyCachedAsync(page);
@@ -93,16 +94,18 @@ public sealed class PublicStatusInteractionTests(TestContext context)
             await page.ReloadAsync();
             await page.Locator(".public-status[data-runtime='WebAssembly']").WaitForAsync(new() { Timeout = 60000 });
             await page.GetByRole(AriaRole.Button, new() { Name = "Public service", Exact = true }).WaitForAsync();
-            await page.GetByRole(AriaRole.Button, new() { Name = "Public network", Exact = true }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Public network", Exact = false }).ClickAsync();
             await page.GetByRole(AriaRole.Heading, new() { Name = "Public network", Exact = true }).WaitForAsync();
             await streamConnected.Task.WaitAsync(TimeSpan.FromSeconds(30), token);
             data.ShowDevice = false;
             revoke.TrySetResult();
-            await page.GetByRole(AriaRole.Button, new() { Name = "Public network", Exact = true }).WaitForAsync(new() { State = WaitForSelectorState.Hidden });
+            await page.GetByRole(AriaRole.Button, new() { Name = "Public network", Exact = false }).WaitForAsync(new() { State = WaitForSelectorState.Hidden });
             await page.GetByRole(AriaRole.Heading, new() { Name = "Public network", Exact = true }).WaitForAsync(new() { State = WaitForSelectorState.Hidden });
             await page.GetByLabel("搜尋公開名稱").FillAsync("no-match");
             await page.GetByRole(AriaRole.Button, new() { Name = "搜尋", Exact = true }).ClickAsync();
-            await page.GetByText("目前沒有可顯示的公開服務。", new() { Exact = true }).WaitForAsync();
+            await page.GetByText("找不到符合「no-match」的服務。", new() { Exact = true }).WaitForAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "清除搜尋" }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Public service", Exact = true }).WaitForAsync();
         }
         finally
         {
@@ -118,7 +121,7 @@ public sealed class PublicStatusInteractionTests(TestContext context)
         public Guid ServiceId { get; } = Guid.CreateVersion7();
         public bool ShowDevice { get; set; } = true;
         private PublicGroup Group => new(GroupId, "External group", ShowDevice ? 1 : 0, 1);
-        private PublicDevice Device => new(DeviceId, "Public network", "Operational", 12, DateTimeOffset.UtcNow);
+        private PublicDevice Device => new(DeviceId, "Public network", "Operational", 12, DateTimeOffset.UtcNow, HasPublicHistory: true);
         private PublicService Service => new(ServiceId, "Public service", "Healthy");
         public Task<PublicPage<PublicGroup>> GroupsAsync(string? search, int page, CancellationToken cancellationToken) => Task.FromResult(new PublicPage<PublicGroup>([Group], page, false));
         public Task<PublicGroup?> GroupAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult<PublicGroup?>(id == GroupId ? Group : null);

@@ -240,4 +240,12 @@
   <data xml:space="preserve" name="資料涵蓋率 {0}；可用率 {1}。">
     <value>Data coverage {0}; availability {1}.</value>
   </data>
+  <data xml:space="preserve" name="連線狀態"><value>Connection status</value></data>
+  <data xml:space="preserve" name="最近一次 Ping"><value>Latest ping</value></data>
+  <data xml:space="preserve" name="資料已過期"><value>Stale data</value></data>
+  <data xml:space="preserve" name="歷史範圍"><value>History range</value></data>
+  <data xml:space="preserve" name="清除搜尋"><value>Clear search</value></data>
+  <data xml:space="preserve" name="找不到符合「{0}」的設備。"><value>No devices match “{0}”.</value></data>
+  <data xml:space="preserve" name="找不到符合「{0}」的服務。"><value>No services match “{0}”.</value></data>
+  <data xml:space="preserve" name="等待判定"><value>Awaiting confirmation</value></data>
 </root>

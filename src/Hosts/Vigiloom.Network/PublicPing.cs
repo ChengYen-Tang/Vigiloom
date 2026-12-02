@@ -17,20 +17,29 @@ internal sealed class PublicPing(HttpClient resources, PingStore ping, IDbContex
         if (policy is null) return null;
         DevicePingStatus? status = policy.Enabled ? await ping.GetStatusAsync(id, [policy.Target], policy.Version, token) : null;
         if (policy != await PolicyAsync(id, token)) return null;
-        if (status is null) return new(id, policy.Name, "Unknown", null, null);
+        if (status is null) return new(id, policy.Name, "Unknown", null, null, HasPublicHistory(policy));
         var target = status.Targets[0];
         var state = target.State switch { Reachability.Reachable => "Operational", Reachability.Unreachable => "Unavailable", _ => "Unknown" };
+        var reason = target switch
+        {
+            { Stale: true } => "Stale",
+            { State: Reachability.Unknown, LastOutcome: null or PingOutcome.Success or PingOutcome.Timeout or PingOutcome.Unreachable } => "Pending",
+            _ => null
+        };
         var latency = target.State == Reachability.Reachable && target.LastOutcome == PingOutcome.Success && !target.Stale ? target.LatencyMilliseconds : null;
-        return new(id, policy.Name, state, policy.ShowLatency ? latency : null, policy.ShowObservedAt ? target.MeasuredAt : null);
+        return new(id, policy.Name, state, policy.ShowLatency ? latency : null, policy.ShowObservedAt ? target.MeasuredAt : null, HasPublicHistory(policy), reason);
     }
+
+    private static bool HasPublicHistory(PublishedDevicePolicy policy) =>
+        policy.PublicSince.HasValue && policy.HistorySince.HasValue && policy.HistoryDays is >= 1 and <= 7;
 
     public async Task<PublicDeviceHistory?> HistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token)
     {
         var policy = await PolicyAsync(id, token);
-        if (policy?.PublicSince is not { } publicSince || policy.HistorySince is not { } historySince || policy.HistoryDays is < 1 or > 7) return null;
+        if (policy is null || !HasPublicHistory(policy)) return null;
         await using var db = await contexts.CreateDbContextAsync(token);
         var now = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
-        var start = new[] { from, publicSince, historySince, now.AddDays(-policy.HistoryDays) }.Max();
+        var start = new[] { from, policy.PublicSince!.Value, policy.HistorySince!.Value, now.AddDays(-policy.HistoryDays) }.Max();
         var end = to < now ? to : now;
         var points = await ReadBucketsAsync(db, id, policy.Target, start, end, token);
         return policy == await PolicyAsync(id, token) ? new(points, now) : null;

@@ -6,7 +6,7 @@
     <p>@L["應用服務的健康狀態獨立於設備連線。"]</p>
     @if (Items.Count == 0)
     {
-        <p>@L["目前沒有可顯示的公開服務。"]</p>
+        <p>@(Search.Length == 0 ? L["目前沒有可顯示的公開服務。"] : L["找不到符合「{0}」的服務。", Search])</p>
     }
     else
     {
@@ -17,7 +17,7 @@
                 <li @key="service.Id">
                     <div class="public-row-heading">
                         <button class="name" type="button" @onclick="() => OnSelect.InvokeAsync(service.Id)">@service.Name</button>
-                        <StatusLabel State="service.State" />
+                        <StatusLabel State="@service.State" />
                     </div>
                     <div class="history-content">
                     @if (HistoryRevisions.TryGetValue(service.Id, out var revision) && revision == CurrentRevision && Histories.TryGetValue(service.Id, out var history))
@@ -46,6 +46,7 @@
     [Parameter, EditorRequired] public IReadOnlyDictionary<Guid, int> HistoryRevisions { get; set; } = new Dictionary<Guid, int>();
     [Parameter, EditorRequired] public IReadOnlyDictionary<Guid, DateTimeOffset> HistoryUpdatedAt { get; set; } = new Dictionary<Guid, DateTimeOffset>();
     [Parameter, EditorRequired] public IReadOnlyDictionary<Guid, (DateTimeOffset From, DateTimeOffset To)> HistoryRanges { get; set; } = new Dictionary<Guid, (DateTimeOffset, DateTimeOffset)>();
+    [Parameter] public string Search { get; set; } = "";
     [Parameter] public int CurrentRevision { get; set; }
     [Parameter] public EventCallback<Guid> OnSelect { get; set; }
     [Parameter] public EventCallback<(Guid ServiceId, PublicHealthDay Day)> OnSelectDay { get; set; }

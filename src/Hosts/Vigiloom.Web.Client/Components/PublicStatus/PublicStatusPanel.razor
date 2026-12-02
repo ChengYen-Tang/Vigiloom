@@ -6,40 +6,35 @@
     <header class="public-heading"><h1>@L["公開監測狀態"]</h1>
     <p>@L["僅顯示管理員公開的設備與應用服務；狀態依目前可用資料顯示。"]</p></header>
     @if (subscriptionWarning) { <p role="status">@L["即時連線暫時中斷，頁面會重新確認公開狀態。"]</p> }
-    <section class="public-groups" aria-labelledby="groups-title">
-        <h2 id="groups-title">@L["公開群組"]</h2>
-        <div class="group-list">
-            <button type="button" disabled="@(initialLoading || loading || changingRange)" class="@(selectedGroup is null ? "selected" : "")" @onclick="() => SelectGroupAsync(null)">@L["全部公開項目"]</button>
-            @if (groups is not null)
-            {
-                @foreach (var group in groups.Items)
+    @if (groups is { Items.Count: > 0 } or { Page: > 1 } or { HasMore: true })
+    {
+        <section class="public-groups" aria-labelledby="groups-title">
+            <h2 id="groups-title">@L["公開群組"]</h2>
+            <div class="group-list">
+                <button type="button" disabled="@(initialLoading || loading || changingRange)" class="@(selectedGroup is null ? "selected" : "")" @onclick="() => SelectGroupAsync(null)">@L["全部公開項目"]</button>
+                @if (groups is not null)
                 {
-                    <button type="button" disabled="@(initialLoading || loading || changingRange)" class="@(selectedGroup == group.Id ? "selected" : "")" @key="group.Id" @onclick="() => SelectGroupAsync(group.Id)">
-                        <strong>@group.Name</strong><span>@L["{0} 個公開設備・{1} 個公開服務", group.DeviceCount, group.ServiceCount]</span>
-                    </button>
+                    @foreach (var group in groups.Items)
+                    {
+                        <button type="button" disabled="@(initialLoading || loading || changingRange)" class="@(selectedGroup == group.Id ? "selected" : "")" @key="group.Id" @onclick="() => SelectGroupAsync(group.Id)">
+                            <strong>@group.Name</strong><span>@L["{0} 個公開設備・{1} 個公開服務", group.DeviceCount, group.ServiceCount]</span>
+                        </button>
+                    }
                 }
-            }
-        </div>
-        @if (groups is { } groupPage && (groupPage.Page > 1 || groupPage.HasMore))
-        { <div class="paging"><button type="button" disabled="@(groupPage.Page <= 1 || loading)" @onclick="() => ChangeGroupPageAsync(-1)">@L["上一頁"]</button><span>@L["第 {0} 頁", groupPage.Page]</span><button type="button" disabled="@(!groupPage.HasMore || loading)" @onclick="() => ChangeGroupPageAsync(1)">@L["下一頁"]</button></div> }
-    </section>
-    <section class="public-filters" aria-label="@L["查詢條件"]">
+            </div>
+            @if (groups is { } groupPage && (groupPage.Page > 1 || groupPage.HasMore))
+            { <div class="paging"><button type="button" disabled="@(groupPage.Page <= 1 || loading)" @onclick="() => ChangeGroupPageAsync(-1)">@L["上一頁"]</button><span>@L["第 {0} 頁", groupPage.Page]</span><button type="button" disabled="@(!groupPage.HasMore || loading)" @onclick="() => ChangeGroupPageAsync(1)">@L["下一頁"]</button></div> }
+        </section>
+    }
+    <form class="public-filters" @onsubmit="SearchAsync" @onsubmit:preventDefault aria-label="@L["查詢條件"]">
         <label for="public-search">@L["搜尋公開名稱"]</label>
         <input id="public-search" disabled="@initialLoading" @bind="searchInput" @bind:event="oninput" maxlength="256" />
-        <button type="button" disabled="@(initialLoading || loading || changingRange)" @onclick="SearchAsync">@L["搜尋"]</button>
-        <label for="public-history-range">@L["服務歷史"]</label>
-        <select id="public-history-range" disabled="@(initialLoading || loading || changingRange)" value="@rangeChoice" @onchange="ChangeHistoryRangeAsync">
-            <option value="7">@L["最近 7 天"]</option><option value="30">@L["最近 30 天"]</option><option value="90">@L["最近 90 天"]</option><option value="custom">@L["自訂範圍"]</option>
-        </select>
-        <span>@L["時間以 UTC 顯示"]</span>
-        @if (rangeChoice == "custom")
+        <button type="submit" disabled="@(initialLoading || loading || changingRange)">@L["搜尋"]</button>
+        @if (search.Length > 0)
         {
-            <label for="public-from">@L["開始時間（UTC）"]</label><input id="public-from" type="datetime-local" value="@customStart" @oninput="e => customStart = e.Value?.ToString() ?? string.Empty" />
-            <label for="public-to">@L["結束時間（UTC）"]</label><input id="public-to" type="datetime-local" value="@customEnd" @oninput="e => customEnd = e.Value?.ToString() ?? string.Empty" />
-            <button type="button" disabled="@(loading || changingRange)" @onclick="ApplyCustomRangeAsync">@L["套用時間範圍"]</button>
-            @if (rangeError is not null) { <span role="alert">@rangeError</span> }
+            <button type="button" disabled="@(loading || changingRange)" @onclick="ClearSearchAsync">@L["清除搜尋"]</button>
         }
-    </section>
+    </form>
     <p class="public-legend">@L["狀態圖例："]<StatusLabel State="Healthy" />・<StatusLabel State="Degraded" />・<StatusLabel State="Unhealthy" />・<StatusLabel State="Unknown" /></p>
     @if ((initialLoading || loading) && devices is null && services is null) { <p role="status">@L["正在載入公開狀態…"]</p> }
     else if (loadError)
@@ -48,11 +43,11 @@
     }
     else if (devices is not null && services is not null)
     {
-        <DeviceSection Items="devices.Items" SelectedId="selectedDevice?.Id" OnSelect="SelectDeviceAsync">
+        <DeviceSection Search="@search" Items="devices.Items" SelectedId="selectedDevice?.Id" OnSelect="SelectDeviceAsync">
             @if (selectedDevice is not null)
             {
                 <section class="public-detail" aria-labelledby="device-detail-title">
-                    <h2 id="device-detail-title">@selectedDevice.Name</h2><StatusLabel State="selectedDevice.State" />
+                    <h2 id="device-detail-title">@selectedDevice.Name</h2><StatusLabel State="@selectedDevice.State" UnknownReason="@selectedDevice.UnknownReason" />
                     @if (detailLoading) { <p role="status">@L["正在讀取延遲歷史…"]</p> }
                     else if (detailError) { <p role="alert">@L["延遲歷史暫時無法讀取，請稍後重試。"]</p> }
                     else if (deviceHistory is null) { <p>@L["此設備未提供公開延遲歷史。"]</p> }
@@ -62,16 +57,33 @@
             }
         </DeviceSection>
         @if (devices.Page > 1 || devices.HasMore) { <div class="paging"><button type="button" disabled="@(devices.Page <= 1 || loading)" @onclick="() => ChangeDevicePageAsync(-1)">@L["上一頁"]</button><span>@L["設備第 {0} 頁", devices.Page]</span><button type="button" disabled="@(!devices.HasMore || loading)" @onclick="() => ChangeDevicePageAsync(1)">@L["下一頁"]</button></div> }
-        <ServiceSection Items="services.Items" Histories="histories" FailedHistories="failedHistories" HistoryRevisions="historyRevisions" HistoryUpdatedAt="historyUpdatedAt" HistoryRanges="historyRanges" CurrentRevision="historyRevision" OnSelect="SelectServiceAsync" OnSelectDay="SelectServiceDayAsync" />
+        @if (selectedDevice?.HasPublicHistory == true || histories.Values.Any(history => history is not null))
+        {
+            <section class="public-filters" aria-label="@L["歷史範圍"]">
+                <label for="public-history-range">@L["歷史範圍"]</label>
+                <select id="public-history-range" disabled="@(initialLoading || loading || changingRange)" value="@rangeChoice" @onchange="ChangeHistoryRangeAsync">
+                    <option value="7">@L["最近 7 天"]</option><option value="30">@L["最近 30 天"]</option><option value="90">@L["最近 90 天"]</option><option value="custom">@L["自訂範圍"]</option>
+                </select>
+                <span>@L["時間以 UTC 顯示"]</span>
+                @if (rangeChoice == "custom")
+                {
+                    <label for="public-from">@L["開始時間（UTC）"]</label><input id="public-from" type="datetime-local" value="@customStart" @oninput="e => customStart = e.Value?.ToString() ?? string.Empty" />
+                    <label for="public-to">@L["結束時間（UTC）"]</label><input id="public-to" type="datetime-local" value="@customEnd" @oninput="e => customEnd = e.Value?.ToString() ?? string.Empty" />
+                    <button type="button" disabled="@(loading || changingRange)" @onclick="ApplyCustomRangeAsync">@L["套用時間範圍"]</button>
+                    @if (rangeError is not null) { <span role="alert">@rangeError</span> }
+                }
+            </section>
+        }
+        <ServiceSection Search="@search" Items="services.Items" Histories="histories" FailedHistories="failedHistories" HistoryRevisions="historyRevisions" HistoryUpdatedAt="historyUpdatedAt" HistoryRanges="historyRanges" CurrentRevision="historyRevision" OnSelect="SelectServiceAsync" OnSelectDay="SelectServiceDayAsync" />
         @if (services.Page > 1 || services.HasMore) { <div class="paging"><button type="button" disabled="@(services.Page <= 1 || loading)" @onclick="() => ChangeServicePageAsync(-1)">@L["上一頁"]</button><span>@L["服務第 {0} 頁", services.Page]</span><button type="button" disabled="@(!services.HasMore || loading)" @onclick="() => ChangeServicePageAsync(1)">@L["下一頁"]</button></div> }
     }
     @if (selectedService is not null)
     {
         <section class="public-detail" aria-labelledby="service-detail-title">
-            <h2 id="service-detail-title">@selectedService.Name</h2><StatusLabel State="selectedService.State" />
+            <h2 id="service-detail-title">@selectedService.Name</h2><StatusLabel State="@selectedService.State" />
             @if (selectedDay is { } day)
             {
-                <p>@day.From.ToUniversalTime().ToString("yyyy-MM-dd HH:mm") @L["至"] @day.To.ToUniversalTime().ToString("yyyy-MM-dd HH:mm") UTC・<StatusLabel State="day.State" /></p>
+                <p>@day.From.ToUniversalTime().ToString("yyyy-MM-dd HH:mm") @L["至"] @day.To.ToUniversalTime().ToString("yyyy-MM-dd HH:mm") UTC・<StatusLabel State="@day.State" /></p>
                 <p>@L["資料涵蓋率 {0}；可用率 {1}。", day.Coverage.ToString("P1"), day.Availability is { } availability ? availability.ToString("P2") : L["無資料"].Value]</p>
                 @if (detailLoading) { <p role="status">@L["正在讀取允許公開的狀態時間…"]</p> }
                 else if (detailError) { <p role="alert">@L["狀態時間暫時無法讀取，請稍後重試。"]</p> }
@@ -79,7 +91,7 @@
                 else if (servicePeriods.Periods.Count == 0) { <p>@L["此時段沒有可公開的狀態時間。"]</p> }
                 else
                 {
-                    <ul>@foreach (var period in servicePeriods.Periods) { <li>@(period.IsStateChange ? L["狀態變更"].Value : L["區間起點"].Value) @period.From.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss") UTC：<StatusLabel State="period.State" /></li> }</ul>
+                    <ul>@foreach (var period in servicePeriods.Periods) { <li>@(period.IsStateChange ? L["狀態變更"].Value : L["區間起點"].Value) @period.From.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss") UTC：<StatusLabel State="@period.State" /></li> }</ul>
                 }
             }
             else if (detailLoading) { <p role="status">@L["正在確認可公開的歷史…"]</p> }

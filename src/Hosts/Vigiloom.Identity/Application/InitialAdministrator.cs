@@ -14,6 +14,10 @@ public sealed class InitialAdministrator(
     UserManager<Account> users,
     IConfiguration configuration)
 {
+    public async Task<bool> IsSetupRequiredAsync(CancellationToken token) =>
+        !await db.Users.AnyAsync(token) &&
+        !await db.AccountAuditEvents.AnyAsync(entry => entry.Action == "InitialAdministratorCreated", token);
+
     public async Task<InitialAdministratorResult> CreateAsync(
         string? setupToken, string userName, string password, CancellationToken cancellationToken = default)
     {
@@ -28,8 +32,7 @@ public sealed class InitialAdministrator(
                 @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 30000;
             IF @result < 0 THROW 50000, 'Could not acquire initial administrator lock.', 1;
             """, cancellationToken);
-        if (await db.Users.AnyAsync(cancellationToken) ||
-            await db.AccountAuditEvents.AnyAsync(entry => entry.Action == "InitialAdministratorCreated", cancellationToken))
+        if (!await IsSetupRequiredAsync(cancellationToken))
             return new(InitialAdministratorStatus.AlreadyInitialized, []);
 
         var account = new Account { UserName = userName };

@@ -7,6 +7,7 @@
 @using Microsoft.AspNetCore.Http.HttpResults
 @using Microsoft.AspNetCore.Identity
 @inject Vigiloom.Web.Authentication.AccountLogin AccountLogin
+@inject Vigiloom.Web.Authentication.AccountPasswordOperations Accounts
 @inject NavigationManager Navigation
 @inject Microsoft.Extensions.Localization.IStringLocalizer<LoginText> L
 
@@ -37,7 +38,9 @@
         <label class="account-checkbox"><InputCheckbox @bind-Value="Input.RememberMe" /> @L["RememberMe"]</label>
         <button class="account-primary" type="submit">@L["SignIn"]</button>
     </EditForm>
-    <p class="account-footer"><a href="/account/reset-password">@L["ResetPassword"]</a> · <a href="/account/setup">@L["FirstSetup"]</a></p>
+    <p class="account-footer"><a href="/account/reset-password">@L["ResetPassword"]</a>
+        @if (setupRequired) { <span> · </span><a href="/account/setup">@L["FirstSetup"]</a> }
+    </p>
 </section>
 
 @code {
@@ -48,7 +51,13 @@
     [SupplyParameterFromQuery] private string? Setup { get; set; }
     [SupplyParameterFromQuery] private string? Password { get; set; }
 
-    protected override void OnInitialized() => Input ??= new();
+    private bool setupRequired;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Input ??= new();
+        setupRequired = await Accounts.GetSetupRequiredAsync(HttpContext.RequestAborted) == true;
+    }
 
     private async Task LoginAsync()
     {

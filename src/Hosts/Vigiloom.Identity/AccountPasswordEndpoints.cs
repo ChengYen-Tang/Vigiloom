@@ -12,6 +12,11 @@ internal static class AccountPasswordEndpoints
 {
     public static void MapAccountPasswordEndpoints(this WebApplication app)
     {
+        app.MapGet("/internal/identity/accounts/setup-required", async (InitialAdministrator setup, HttpContext context, CancellationToken token) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await setup.IsSetupRequiredAsync(token));
+        });
         app.MapPost("/internal/identity/accounts/initialize", async (InitialAdministratorRequest request, HttpContext context,
             InitialAdministrator setup, CancellationToken token) =>
         {

@@ -111,7 +111,7 @@ public partial class PublicStatusPanel : IAsyncDisposable
                 if (deviceId is { } id)
                 {
                     selectedDevice = devices.Items.FirstOrDefault(x => x.Id == id);
-                    if (selectedDevice is null) ClearDetail();
+                    if (selectedDevice?.HasPublicHistory != true) ClearDetail();
                 }
                 else if (serviceId is { } selectedServiceId)
                 {
@@ -196,7 +196,13 @@ public partial class PublicStatusPanel : IAsyncDisposable
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
 
-    private async Task SelectGroupAsync(Guid? id) { if (loading || changingRange) return; selectedGroup = id; devicePage = servicePage = 1; devices = null; services = null; ClearDetail(); await RefreshAsync(); }
+    private async Task SelectGroupAsync(Guid? id) { if (loading || changingRange) return; selectedGroup = id; if (id is null) searchInput = search = ""; devicePage = servicePage = 1; devices = null; services = null; ClearDetail(); await RefreshAsync(); }
+    private Task ClearSearchAsync()
+    {
+        searchInput = "";
+        return SearchAsync();
+    }
+
     private async Task SearchAsync() { if (loading || changingRange) return; search = searchInput.Trim(); devicePage = servicePage = 1; devices = null; services = null; ClearDetail(); await RefreshAsync(); }
     private async Task ChangeGroupPageAsync(int delta) { if (loading || changingRange) return; groupPage += delta; await RefreshAsync(); }
     private async Task ChangeDevicePageAsync(int delta) { if (loading || changingRange) return; devicePage += delta; devices = null; services = null; ClearDetail(); await RefreshAsync(); }
@@ -212,7 +218,8 @@ public partial class PublicStatusPanel : IAsyncDisposable
         {
             await StopHistoriesAsync();
             rangeChoice = choice; rangeError = null; customFrom = customTo = null;
-            historyDays = value; ClearDetail();
+            historyDays = value;
+            if (selectedService is not null) ClearDetail();
         }
         finally { changingRange = false; }
         await RefreshAsync();
@@ -233,7 +240,7 @@ public partial class PublicStatusPanel : IAsyncDisposable
         {
             await StopHistoriesAsync();
             customFrom = from; customTo = to; rangeError = null;
-            ClearDetail();
+            if (selectedService is not null) ClearDetail();
         }
         finally { changingRange = false; }
         await RefreshAsync();
@@ -259,7 +266,7 @@ public partial class PublicStatusPanel : IAsyncDisposable
         try
         {
             var device = await Client.DeviceAsync(id, lifetime.Token);
-            if (device is null || version != detailVersion) return;
+            if (device?.HasPublicHistory != true || version != detailVersion) return;
             selectedDevice = device;
             await StartSubscriptionAsync("devices", id);
             if (version != detailVersion) return;
@@ -268,7 +275,7 @@ public partial class PublicStatusPanel : IAsyncDisposable
             if (version != detailVersion) return;
             var currentDevice = await Client.DeviceAsync(id, lifetime.Token);
             if (version != detailVersion) return;
-            if (currentDevice is null) { ClearDetail(); return; }
+            if (currentDevice?.HasPublicHistory != true) { ClearDetail(); return; }
             selectedDevice = currentDevice;
             deviceHistory = history;
             devicePoints = history?.Points.Select(x => new TimeSeriesPoint(x.From, x.AverageLatencyMilliseconds)).ToArray() ?? [];
@@ -317,7 +324,7 @@ public partial class PublicStatusPanel : IAsyncDisposable
             var history = await Client.DeviceHistoryAsync(id, from, to, lifetime.Token);
             var current = await Client.DeviceAsync(id, lifetime.Token);
             if (version != detailVersion) return;
-            if (current is null) { ClearDetail(); return; }
+            if (current?.HasPublicHistory != true) { ClearDetail(); return; }
             selectedDevice = current; deviceHistory = history;
             devicePoints = history?.Points.Select(x => new TimeSeriesPoint(x.From, x.AverageLatencyMilliseconds)).ToArray() ?? [];
         }
@@ -394,7 +401,7 @@ public partial class PublicStatusPanel : IAsyncDisposable
         if (eventType == "disconnected")
         {
             subscriptionWarning = true;
-            if (selectedDevice is not null) selectedDevice = selectedDevice with { State = "Unknown" };
+            if (selectedDevice is not null) selectedDevice = selectedDevice with { State = "Unknown", UnknownReason = null };
             if (selectedService is not null) selectedService = selectedService with { State = "Unknown" };
             deviceHistory = null; devicePoints = []; selectedDay = null; servicePeriods = null;
             await RefreshAsync(); if (!disposed) StateHasChanged(); return;
@@ -405,7 +412,12 @@ public partial class PublicStatusPanel : IAsyncDisposable
         catch (JsonException) { subscriptionWarning = true; StateHasChanged(); return; }
         if (generation != selectionVersion || update is null) return;
         subscriptionWarning = false;
-        if (selectedDevice is { } device && update.Device is { } nextDevice && nextDevice.Id == device.Id) selectedDevice = nextDevice;
+        if (selectedDevice is { } device && update.Device is { } nextDevice && nextDevice.Id == device.Id)
+        {
+            if (devices is not null) devices = devices with { Items = devices.Items.Select(item => item.Id == device.Id ? nextDevice : item).ToArray() };
+            if (nextDevice.HasPublicHistory) selectedDevice = nextDevice;
+            else ClearDetail();
+        }
         if (selectedService is { } service && update.Service is { } nextService && nextService.Id == service.Id) selectedService = nextService;
         StateHasChanged();
     });

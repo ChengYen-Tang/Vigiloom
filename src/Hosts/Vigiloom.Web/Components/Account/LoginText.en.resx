@@ -37,7 +37,7 @@
     <value>Sign in</value>
   </data>
   <data xml:space="preserve" name="ResetPassword">
-    <value>Set password using a code</value>
+    <value>Activate account or reset password with a code</value>
   </data>
   <data xml:space="preserve" name="FirstSetup">
     <value>First-time setup</value>

@@ -65,6 +65,9 @@ public sealed class InitialAdministratorTests
                 return document.QuerySelectorAll("form input[type=hidden][name]")
                     .ToDictionary(element => element.GetAttribute("name")!, element => element.GetAttribute("value") ?? "");
             }
+            var parser = new HtmlParser();
+            var before = await parser.ParseDocumentAsync(await client.GetStringAsync("/account/login", token), token);
+            Assert.IsNotNull(before.QuerySelector("a[href='/account/setup']"));
             var setup = await HiddenFields("/account/setup");
             setup["Input.SetupToken"] = Token;
             setup["Input.UserName"] = "admin";
@@ -73,6 +76,12 @@ public sealed class InitialAdministratorTests
             using var setupResponse = await client.PostAsync("/account/setup", new FormUrlEncodedContent(setup), token);
             Assert.AreEqual(HttpStatusCode.Redirect, setupResponse.StatusCode, await setupResponse.Content.ReadAsStringAsync(token));
             Assert.AreEqual("/account/login?setup=complete", setupResponse.Headers.Location?.PathAndQuery);
+
+            var after = await parser.ParseDocumentAsync(await client.GetStringAsync("/account/login", token), token);
+            Assert.IsNull(after.QuerySelector("a[href='/account/setup']"));
+            Assert.IsNotNull(after.QuerySelector("a[href='/account/reset-password']"));
+            using var closedSetup = await client.GetAsync("/account/setup", token);
+            Assert.AreEqual("/account/login", closedSetup.Headers.Location?.PathAndQuery);
 
             const string loginUrl = "/account/login?ReturnUrl=https%3A%2F%2Fevil.example";
             async Task<string> BadLogin(string name, string password)
