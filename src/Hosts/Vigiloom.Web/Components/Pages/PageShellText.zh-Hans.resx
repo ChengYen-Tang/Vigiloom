@@ -25,7 +25,9 @@
   <data name="公開範本" xml:space="preserve"><value>公开模板</value></data>
   <data name="管理設備公開欄位與預設範本。" xml:space="preserve"><value>管理设备公开字段与默认模板。</value></data>
   <data name="主機日誌證據 - Vigiloom" xml:space="preserve"><value>主机日志证据 - Vigiloom</value></data>
-  <data name="← 返回設備日誌" xml:space="preserve"><value>← 返回设备日志</value></data>
+  <data name="查看設備日誌" xml:space="preserve"><value>查看设备日志</value></data>
+  <data name="返回事件清單" xml:space="preserve"><value>返回事件列表</value></data>
+  <data name="返回通知紀錄" xml:space="preserve"><value>返回通知记录</value></data>
   <data name="主機日誌證據" xml:space="preserve"><value>主机日志证据</value></data>
   <data name="找不到此事件；資料可能已超過保存期限。" xml:space="preserve"><value>找不到此事件；数据可能已超过保存期限。</value></data>
   <data name="來源：{0} · 解析版本：{1} · 平台接收：{2}" xml:space="preserve"><value>来源：{0} · 解析版本：{1} · 平台接收：{2}</value></data>

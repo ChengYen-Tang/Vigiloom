@@ -4,6 +4,7 @@
 @inject Microsoft.Extensions.Localization.IStringLocalizer<MainLayout> ScopeText
 @using System.Globalization
 @using System.Security.Claims
+@using Microsoft.AspNetCore.WebUtilities
 @using Vigiloom.Contracts.Events
 @using Vigiloom.Web.Events
 @inject EventTimelineReader Reader
@@ -39,7 +40,7 @@
                     <table><thead><tr><th>@L["時間（UTC）"]</th><th>@L["來源"]</th><th>@L["事件"]</th><th>@L["證據"]</th><th>@L["相關對象"]</th></tr></thead><tbody>
                     @foreach (var item in result.Items)
                     {
-                        <tr><td>@item.Time.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)</td><td><span class="badge">@L[Label(item.Source)]</span></td><td>@EventSummary.Format(item, L)</td><td>@EventEvidence.Format(item, L)</td><td><a href="@EvidenceUrl(item.Link)">@(item.Source is "host-log" or "sigma" ? L["查看原始事件"].Value : item.Source == "yara" ? L["查看掃描"].Value : item.ResourceKind == "service" ? L["查看服務"].Value : L["查看設備"].Value)</a>@if (item.RuleLink is { } ruleLink) { <span> · </span><a href="@ruleLink">@L["查看規則依據"]</a> }</td></tr>
+                        <tr><td>@item.Time.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)</td><td><span class="badge">@L[Label(item.Source)]</span></td><td>@EventSummary.Format(item, L)</td><td>@EventEvidence.Format(item, L)</td><td><a href="@EvidenceUrl(item)">@(item.Source is "host-log" or "sigma" ? L["查看原始事件"].Value : item.Source == "yara" ? L["查看掃描"].Value : item.ResourceKind == "service" ? L["查看服務"].Value : L["查看設備"].Value)</a>@if (item.RuleLink is { } ruleLink) { <span> · </span><a href="@ruleLink">@L["查看規則依據"]</a> }</td></tr>
                     }
                     </tbody></table>
                 </div>
@@ -96,7 +97,11 @@
         catch (ArgumentException) { error = L["請確認篩選條件與頁碼。"].Value; }
         catch (Exception ex) when (ex is not OperationCanceledException) { Logger.LogWarning("Event query failed: {ExceptionType}", ex.GetType().Name); error = L["無法載入事件，請稍後再試。"].Value; }
     }
-    private string EvidenceUrl(string path) => Guid.TryParse(Group, out var id) ? Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(path, "group", id.ToString("D")) : path;
+    private string EvidenceUrl(EventTimelineEntry item)
+    {
+        string path = Guid.TryParse(Group, out Guid id) ? QueryHelpers.AddQueryString(item.Link, "group", id.ToString("D")) : item.Link;
+        return item.Source is "host-log" or "sigma" ? QueryHelpers.AddQueryString(path, "list", "/events" + HttpContext.Request.QueryString) : path;
+    }
     private static string Label(string value) => Sources.FirstOrDefault(x => x.Key == value).Value ?? value;
     private string PageUrl(int page) => Navigation.GetUriWithQueryParameters("/events", new Dictionary<string, object?> { ["from"] = fromText, ["to"] = toText, ["group"] = Group, ["source"] = Source, ["page"] = page });
     private string ExportUrl()

@@ -25,7 +25,9 @@
   <data name="公開範本" xml:space="preserve"><value>Publication templates</value></data>
   <data name="管理設備公開欄位與預設範本。" xml:space="preserve"><value>Manage public device fields and the default template.</value></data>
   <data name="主機日誌證據 - Vigiloom" xml:space="preserve"><value>Host log evidence - Vigiloom</value></data>
-  <data name="← 返回設備日誌" xml:space="preserve"><value>← Back to device logs</value></data>
+  <data name="查看設備日誌" xml:space="preserve"><value>View device logs</value></data>
+  <data name="返回事件清單" xml:space="preserve"><value>Back to events</value></data>
+  <data name="返回通知紀錄" xml:space="preserve"><value>Back to notification history</value></data>
   <data name="主機日誌證據" xml:space="preserve"><value>Host log evidence</value></data>
   <data name="找不到此事件；資料可能已超過保存期限。" xml:space="preserve"><value>Event not found; its retention period may have expired.</value></data>
   <data name="來源：{0} · 解析版本：{1} · 平台接收：{2}" xml:space="preserve"><value>Source: {0} · Parser version: {1} · Received by platform: {2}</value></data>

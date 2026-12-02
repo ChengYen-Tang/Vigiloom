@@ -1,7 +1,9 @@
 @page "/devices/{DeviceId:guid}/host-logs/{AgentId:guid}/{MessageId:guid}"
+@inherits GroupContextPage
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.MonitoringRead)]
 @attribute [ExcludeFromInteractiveRouting]
 @using System.Security.Claims
+@using Microsoft.AspNetCore.Http.HttpResults
 @using Vigiloom.Contracts.Agent
 @using Vigiloom.Contracts.Operations
 @using Vigiloom.Web.Events
@@ -12,7 +14,13 @@
 
 <PageTitle>@L["主機日誌證據 - Vigiloom"]</PageTitle>
 <main class="evidence-page">
-    <a href="@($"/devices/{DeviceId:D}?tab=logs")">@L["← 返回設備日誌"]</a>
+    <div class="evidence-links">
+        @if (SourceListLabel is string label)
+        {
+            <a href="@ListQuery">← @L[label]</a>
+        }
+        <a href="@(InGroup($"/devices/{DeviceId:D}?tab=logs#host-monitoring"))">@L["查看設備日誌"]</a>
+    </div>
     <h1>@L["主機日誌證據"]</h1>
     @if (error is not null) { <p role="alert">@error</p> }
     else if (entry is null) { <p>@L["找不到此事件；資料可能已超過保存期限。"]</p> }
@@ -32,6 +40,15 @@
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private HostLogEvidenceView? entry;
     private string? error;
+    private string? SourceListLabel
+    {
+        get
+        {
+            if (!RedirectHttpResult.IsLocalUrl(ListQuery)) return null;
+            if (FromList("/events")) return "返回事件清單";
+            return FromList("/notifications") ? "返回通知紀錄" : null;
+        }
+    }
 
     protected override async Task OnParametersSetAsync()
     {

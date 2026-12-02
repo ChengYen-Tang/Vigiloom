@@ -5,6 +5,7 @@
     color: var(--vigiloom-ink);
 }
 .evidence-page a { color: var(--vigiloom-primary); }
+.evidence-links { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; }
 .evidence-panel {
     background: var(--vigiloom-surface);
     border: 1px solid var(--vigiloom-border);

@@ -1,4 +1,6 @@
 using System.Net;
+using System.Net.Http.Json;
+using AngleSharp.Dom;
 using AngleSharp.Html.Parser;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -6,7 +8,10 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vigiloom.Contracts.Notifications;
+using Vigiloom.Contracts.Agent;
 using Vigiloom.Testing.SqlServer;
+using Vigiloom.Web.Events;
+using Vigiloom.Web.HostMonitoring;
 using Vigiloom.Web.Tests.Fixtures;
 
 namespace Vigiloom.Web.Tests;
@@ -25,7 +30,14 @@ public sealed class NotificationPageTests(TestContext context)
         {
             builder.UseSetting("Services:Identity:Url", identity.Address);
             builder.UseSetting("Hangfire:Enabled", "false");
-            builder.ConfigureTestServices(services => { services.RemoveAll<INotificationReader>(); services.AddSingleton<INotificationReader>(data); });
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<INotificationReader>();
+                services.AddSingleton<INotificationReader>(data);
+                services.AddHttpClient<HostLogEvidenceReader>().ConfigurePrimaryHttpMessageHandler(() => new EvidenceOperations());
+                services.AddHttpClient<RemoteTimelineReader>(client => client.BaseAddress = new Uri("http://test-operations"))
+                    .ConfigurePrimaryHttpMessageHandler(() => new EvidenceOperations());
+            });
         });
         using var anonymous = PingTestSite.Client(web);
         using (var denied = await anonymous.GetAsync("/notifications", token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
@@ -41,13 +53,36 @@ public sealed class NotificationPageTests(TestContext context)
         Assert.Contains("192.0.2.1", document.Body.TextContent);
         Assert.Contains("此處的紀錄不代表通知已送達", document.Body.TextContent);
         Assert.Contains("尚未恢復", document.Body.TextContent);
-        using var sigma = await reader.GetAsync("/notifications?source=sigma", token);
-        var sigmaDocument = await new HtmlParser().ParseDocumentAsync(await sigma.Content.ReadAsStringAsync(token), token);
-        Assert.IsNotNull(sigmaDocument.QuerySelector($"a[href='/devices/{data.Device:D}/host-logs/{data.Agent:D}/{data.Message:D}']"));
+        const string list = "/notifications?source=sigma&page=2&alertPage=3";
+        using HttpResponseMessage sigma = await reader.GetAsync(list, token);
+        IDocument sigmaDocument = await new HtmlParser().ParseDocumentAsync(await sigma.Content.ReadAsStringAsync(token), token);
+        string evidencePath = $"/devices/{data.Device:D}/host-logs/{data.Agent:D}/{data.Message:D}";
+        string? link = sigmaDocument.QuerySelector($"a[href^='{evidencePath}?']")?.GetAttribute("href");
+        Assert.IsNotNull(link);
+        using HttpResponseMessage evidence = await reader.GetAsync(link, token);
+        IDocument evidencePage = await new HtmlParser().ParseDocumentAsync(await evidence.Content.ReadAsStringAsync(token), token);
+        Assert.AreEqual("Fixture event", evidencePage.QuerySelector(".evidence-content")?.TextContent);
+        Assert.IsNotNull(evidencePage.QuerySelector($".evidence-links a[href='{list}']"));
+        Assert.IsNotNull(evidencePage.QuerySelector($".evidence-links a[href='/devices/{data.Device:D}?tab=logs#host-monitoring']"));
+        foreach (string other in new[] { "//example.invalid/events", "/events-other", "/account/login" })
+        {
+            using HttpResponseMessage response = await reader.GetAsync(evidencePath + "?list=" + Uri.EscapeDataString(other), token);
+            IDocument direct = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
+            Assert.HasCount(1, direct.QuerySelectorAll(".evidence-links a"));
+            Assert.IsNotNull(direct.QuerySelector($".evidence-links a[href='/devices/{data.Device:D}?tab=logs#host-monitoring']"));
+        }
         Assert.IsNotNull(sigmaDocument.QuerySelector($"a[href='/events/rules/{data.Rule:D}']"));
         using var invalid = await reader.GetAsync("/notifications?from=2026-11-03&to=2026-11-01", token);
         Assert.Contains("開始日期不能晚於結束日期", (await new HtmlParser().ParseDocumentAsync(await invalid.Content.ReadAsStringAsync(token), token)).Body!.TextContent);
     }, context.CancellationToken);
+
+    private sealed class EvidenceOperations : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(request.Method == HttpMethod.Post
+                ? new HttpResponseMessage(HttpStatusCode.NoContent)
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new HostLogEvidenceView("fixture", 1, DateTimeOffset.UtcNow, "Fixture event")) });
+    }
 
     private sealed class Notifications : INotificationReader
     {
