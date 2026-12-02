@@ -154,7 +154,7 @@ public static class OperationAuditValidation
         (change.PreviousVersion == "" || IsVersion(change.PreviousVersion)) && IsVersion(change.CurrentVersion);
 
     public static bool IsValid(ServiceInstanceChanged change) => change.ServiceId.Version == 7 &&
-        change.Action is ServiceInstanceAction.Retired or ServiceInstanceAction.Restored;
+        change.Action is ServiceInstanceAction.Retired or ServiceInstanceAction.Restored or ServiceInstanceAction.Deleted;
     public static bool IsValid(DeploymentLinkChanged change) => change.DeviceId.Version == 7 && change.ServiceInstanceId.Version == 7 &&
         change.Action is DeploymentLinkAction.Created or DeploymentLinkAction.Ended;
     public static bool IsValid(ServiceCollectionChanged change) => change.Action is ServiceCollectionAction.Stopped or ServiceCollectionAction.Resumed or ServiceCollectionAction.Archived or ServiceCollectionAction.Restored;

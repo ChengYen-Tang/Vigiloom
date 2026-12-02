@@ -409,6 +409,7 @@
         ServiceSourceAction.CredentialRotated => "更換來源憑證",
         _ when entry.ServiceInstance?.Action == ServiceInstanceAction.Retired => "退役",
         _ when entry.ServiceInstance?.Action == ServiceInstanceAction.Restored => "恢復",
+        _ when entry.ServiceInstance?.Action == ServiceInstanceAction.Deleted => "永久刪除實例",
         _ when entry.DeploymentLink?.Action == DeploymentLinkAction.Created => "建立部署關聯",
         _ when entry.DeploymentLink?.Action == DeploymentLinkAction.Ended => "結束部署關聯",
         _ when entry.ServiceCollection?.Action == ServiceCollectionAction.Stopped => "停止收集",

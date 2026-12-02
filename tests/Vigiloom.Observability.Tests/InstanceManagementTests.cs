@@ -1,4 +1,7 @@
 using System.Data.Common;
+using OpenTelemetry.Proto.Common.V1;
+using OpenTelemetry.Proto.Metrics.V1;
+using OpenTelemetry.Proto.Resource.V1;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -9,8 +12,11 @@ using Vigiloom.Contracts.Services;
 using Vigiloom.Operations.Application;
 using Vigiloom.Operations.Persistence;
 using Vigiloom.Observability.Application;
+using Vigiloom.Observability.Application.Telemetry;
+using Vigiloom.Observability.Application.Telemetry.Rollups;
 using Vigiloom.Observability.Domain;
 using Vigiloom.Observability.Domain.Health;
+using Vigiloom.Observability.Domain.Telemetry;
 using Vigiloom.Observability.Persistence;
 using Vigiloom.Testing.SqlServer;
 
@@ -417,6 +423,147 @@ public sealed class InstanceManagementTests(TestContext context)
             var query = new OperationAuditQuery(now.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(1));
             Assert.HasCount(1, (await audit.QueryInstancePoliciesAsync(query, token)).Items);
             Assert.HasCount(2, (await audit.QueryServiceInstancesAsync(query, token)).Items);
+        }, context.CancellationToken);
+
+    [TestMethod]
+    [Timeout(120000, CooperativeCancellation = true)]
+    public Task DeleteInstance_RemovesItsHistoryAndKeepsSharedEvidenceAndAudit() =>
+        Fixtures.ReusableServiceDatabase.ExecuteAsync(async (database, token) =>
+        {
+            var options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString).Options;
+            var now = DateTimeOffset.UtcNow;
+            var source = new ServiceSource("source", new byte[32], now);
+            var service = new MonitoredService(new ServiceCandidate(source.Id, "orders", "prod", "Orders", now), now);
+            await using var db = new ServiceObservabilityDbContext(options);
+            db.Sources.Add(source);
+            db.Services.Add(service);
+            await db.SaveChangesAsync(token);
+            async Task<Guid> RegisterAsync(string name)
+            {
+                await using var tx = await db.Database.BeginTransactionAsync(token);
+                var result = await ServiceInstanceResolver.ResolveAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(),
+                    source.Id, "orders", "prod", name, token);
+                await tx.CommitAsync(token);
+                return result.InstanceId!.Value;
+            }
+            var remove = await RegisterAsync("old");
+            var keep = await RegisterAsync("live");
+            var target = new HealthTarget(service.Id, remove, "http://old/health", 30, 5, 3, 2, now);
+            db.HealthTargets.Add(target);
+            db.HealthSchedules.Add(new HealthSchedule(target.Id, true, now));
+            db.HealthStateIntervals.Add(new HealthStateInterval(target.Id, 0, 0, now));
+            var shared = Context();
+            var exclusive = Context();
+            db.TraceSpans.AddRange(Span(remove, exclusive), Span(remove, shared), Span(keep, shared));
+            var window = new MetricRollupWindow
+            {
+                ServiceId = service.Id, WindowStart = DateTimeOffset.UnixEpoch, ProjectedAt = now,
+                InputRevision = 1, ProjectedRevision = 1, ProjectionVersion = 2, IsComplete = true, RawPruned = true
+            };
+            db.MetricRollupWindows.Add(window);
+            await db.SaveChangesAsync(token);
+            db.MetricRollupSeries.AddRange(Series(remove, 1), Series(keep, 2));
+            await db.SaveChangesAsync(token);
+            db.ChangeTracker.Clear();
+            var version = Convert.ToBase64String(await db.Instances.Where(x => x.Id == remove).Select(x => x.Version).SingleAsync(token));
+            var actor = Guid.CreateVersion7();
+            async Task<InstanceChangeStatus> DeleteAsync(string expected, IOperationAuditWriter<OperationAudit> writer)
+            {
+                await using var tx = await db.Database.BeginTransactionAsync(token);
+                var result = await ServiceInstanceDeletion.ApplyAsync(db, service.Id, remove, expected, actor, writer, token);
+                await tx.CommitAsync(token);
+                return result;
+            }
+            Assert.AreEqual(InstanceChangeStatus.Conflict, await DeleteAsync(Convert.ToBase64String(new byte[8]), new OperationAuditWriter()));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => DeleteAsync(version, new FailAudit()));
+            Assert.AreEqual(3, await db.TraceSpans.CountAsync(token));
+            Assert.AreEqual(InstanceChangeStatus.Updated, await DeleteAsync(version, new OperationAuditWriter()));
+            Assert.AreEqual(keep, await db.Instances.Select(x => x.Id).SingleAsync(token));
+            Assert.AreEqual(keep, await db.TraceSpans.Select(x => x.InstanceId).SingleAsync(token));
+            Assert.AreEqual(shared.RowId, await db.TraceContexts.Select(x => x.RowId).SingleAsync(token));
+            Assert.AreEqual(keep, await db.MetricRollupSeries.Select(x => x.InstanceId).SingleAsync(token));
+            var remainingWindow = await db.MetricRollupWindows.AsNoTracking().SingleAsync(token);
+            Assert.IsTrue(remainingWindow.RawPruned);
+            Assert.AreEqual(remainingWindow.InputRevision, remainingWindow.ProjectedRevision);
+            Assert.IsFalse(window.Version.SequenceEqual(remainingWindow.Version));
+            Assert.IsFalse(await db.HealthTargets.AnyAsync(token));
+            var ops = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString).Options;
+            var entries = await new OperationAuditQueryService(new OperationsFactory(ops)).QueryServiceInstancesAsync(
+                new(now.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(1)), token);
+            var audit = entries.Items.Single();
+            Assert.AreEqual(actor, audit.ActorId);
+            Assert.AreEqual(remove, audit.ResourceId);
+            Assert.AreEqual(ServiceInstanceAction.Deleted, audit.ServiceInstance?.Action);
+
+            TraceContext Context() => new()
+            {
+                ServiceId = service.Id, ResourcePayload = [], ScopePayload = [], ResourceSchemaUrl = "", ScopeSchemaUrl = ""
+            };
+            TraceSpan Span(Guid id, TraceContext context) => new()
+            {
+                ServiceId = service.Id, InstanceId = id, Context = context, StartedAt = now, EndedAt = now, ReceivedAt = now,
+                TraceId = new byte[16], SpanId = new byte[8], SpanPayload = []
+            };
+            MetricRollupSeries Series(Guid id, int ordinal) => new()
+            {
+                ServiceId = service.Id, InstanceId = id, WindowRowId = window.RowId, IdentityHash = new byte[32],
+                IdentityBytes = [(byte)ordinal], CollisionOrdinal = ordinal, Mode = MetricRollupMode.GaugeSnapshot,
+                InputCount = 1, ResultVersion = 1, ResultPayload = [1]
+            };
+        }, context.CancellationToken);
+
+    [TestMethod]
+    [Timeout(120000, CooperativeCancellation = true)]
+    public Task DeleteInstance_RebuildsSharedRawWindowAndRemovesExclusiveWindowAndLogContext() =>
+        Fixtures.ReusableServiceDatabase.ExecuteAsync(async (database, token) =>
+        {
+            var options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString).Options;
+            var factory = new Factory(options);
+            var now = DateTimeOffset.UtcNow;
+            var start = DateTimeOffset.FromUnixTimeSeconds(now.ToUnixTimeSeconds() / 300 * 300 - 1200);
+            var source = new ServiceSource("test", new byte[32], start);
+            var service = new MonitoredService(new ServiceCandidate(source.Id, "orders", "prod", "Orders", start), start);
+            await using var db = new ServiceObservabilityDbContext(options);
+            db.Sources.Add(source);
+            db.Services.Add(service);
+            await db.SaveChangesAsync(token);
+            var ingest = new MetricIngestion(factory);
+            var materializer = new MetricRollupMaterializer(factory);
+            await WriteGaugeAsync("old", 1);
+            await WriteGaugeAsync("live", 2);
+            await WriteGaugeAsync("old", 301);
+            Assert.AreEqual(MetricRollupStatus.Complete, await materializer.MaterializeAsync(service.Id, start, token));
+            Assert.AreEqual(MetricRollupStatus.Complete, await materializer.MaterializeAsync(service.Id, start.AddMinutes(5), token));
+            var old = await db.Instances.AsNoTracking().SingleAsync(x => x.ExternalInstanceId == "old", token);
+            var live = await db.Instances.AsNoTracking().SingleAsync(x => x.ExternalInstanceId == "live", token);
+            var shared = Context();
+            db.LogRecords.AddRange(Log(old.Id, shared), Log(live.Id, shared), Log(old.Id, Context()));
+            await db.SaveChangesAsync(token);
+            await using (var tx = await db.Database.BeginTransactionAsync(token))
+            {
+                Assert.AreEqual(InstanceChangeStatus.Updated, await ServiceInstanceDeletion.ApplyAsync(db, service.Id,
+                    old.Id, Convert.ToBase64String(old.Version), Guid.CreateVersion7(), new OperationAuditWriter(), token));
+                await tx.CommitAsync(token);
+            }
+            Assert.AreEqual(live.Id, await db.LogRecords.Select(x => x.InstanceId).SingleAsync(token));
+            Assert.AreEqual(shared.RowId, await db.LogContexts.Select(x => x.RowId).SingleAsync(token));
+            Assert.AreEqual(live.Id, await db.MetricPoints.Select(x => x.InstanceId).SingleAsync(token));
+            Assert.AreEqual(1, await db.MetricContexts.CountAsync(token));
+            Assert.AreEqual(start, await db.MetricRollupWindows.Select(x => x.WindowStart).SingleAsync(token));
+            Assert.AreEqual(MetricRollupStatus.Complete, await materializer.MaterializeAsync(service.Id, start, token));
+            Assert.AreEqual(live.Id, await db.MetricRollupSeries.Select(x => x.InstanceId).SingleAsync(token));
+
+            async Task WriteGaugeAsync(string name, int seconds)
+            {
+                var resource = new ResourceMetrics { Resource = new Resource() };
+                foreach (var (key, value) in new[] { ("service.name", "orders"), ("deployment.environment.name", "prod"), ("service.instance.id", name) })
+                    resource.Resource.Attributes.Add(new KeyValue { Key = key, Value = new AnyValue { StringValue = value } });
+                var point = new NumberDataPoint { TimeUnixNano = (ulong)start.AddSeconds(seconds).ToUnixTimeMilliseconds() * 1_000_000, AsInt = seconds };
+                var metric = new Metric { Name = "load", Gauge = new Gauge { DataPoints = { point } } };
+                Assert.AreEqual(MetricIngestionStatus.Accepted, await ingest.WriteAsync(source.Id, resource, new ScopeMetrics(), metric, token));
+            }
+            LogContext Context() => new() { ServiceId = service.Id, ResourcePayload = [], ScopePayload = [], ResourceSchemaUrl = "", ScopeSchemaUrl = "" };
+            LogRecord Log(Guid id, LogContext metadata) => new() { ServiceId = service.Id, InstanceId = id, Context = metadata, ReceivedAt = now, OccurredAt = now, RecordPayload = [] };
         }, context.CancellationToken);
 
     private sealed class Factory(DbContextOptions<ServiceObservabilityDbContext> options) : IDbContextFactory<ServiceObservabilityDbContext>

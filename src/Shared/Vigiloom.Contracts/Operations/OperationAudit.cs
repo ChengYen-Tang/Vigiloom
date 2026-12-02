@@ -145,7 +145,7 @@ public sealed record LogQuotaChanged(LogQuotaAuditValues Previous, LogQuotaAudit
     string PreviousVersion, string CurrentVersion) : OperationAuditDetails;
 public sealed record TraceQuotaChanged(LogQuotaAuditValues Previous, LogQuotaAuditValues Current,
     string PreviousVersion, string CurrentVersion) : OperationAuditDetails;
-public enum ServiceInstanceAction { Retired = 1, Restored = 2 }
+public enum ServiceInstanceAction { Retired = 1, Restored = 2, Deleted = 3 }
 public sealed record ServiceInstanceChanged(ServiceInstanceAction Action, Guid ServiceId) : OperationAuditDetails;
 public enum DeploymentLinkAction { Created = 1, Ended = 2 }
 /// <summary>Only resource identifiers are audited; the administrator's evidence text is excluded.</summary>
