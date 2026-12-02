@@ -102,7 +102,10 @@ public sealed class TemplateManagerBrowserTests(TestContext context)
         alpha = page.GetByRole(AriaRole.Row).Filter(new() { HasText = "Alpha" });
         await alpha.GetByRole(AriaRole.Button, new() { Name = "編輯" }).ClickAsync();
         await page.GetByRole(AriaRole.Heading, new() { Name = "編輯範本", Exact = true }).WaitForAsync();
-        Assert.AreEqual("rgb(23, 66, 124)", await alpha.GetByRole(AriaRole.Button, new() { Name = "刪除" }).EvaluateAsync<string>("element => getComputedStyle(element).color"));
+        string accent = await page.Locator(".panel-heading button").EvaluateAsync<string>("element => getComputedStyle(element).backgroundColor");
+        ILocator deleteButton = alpha.GetByRole(AriaRole.Button, new() { Name = "刪除" });
+        await Assertions.Expect(deleteButton).ToHaveCSSAsync("color", accent);
+        await Assertions.Expect(deleteButton).Not.ToHaveCSSAsync("background-color", accent);
         var evidence = Environment.GetEnvironmentVariable("VIGILOOM_TEMPLATE_UI_EVIDENCE_DIR");
         if (!string.IsNullOrEmpty(evidence))
         {
