@@ -94,14 +94,20 @@ public sealed class PublicStatusInteractionTests(TestContext context)
             await page.GetByRole(AriaRole.Heading, new() { Name = "Public network", Exact = true }).WaitForAsync(new() { State = WaitForSelectorState.Hidden });
             await gate.ReleaseAsync();
             await AutoRenderGate.WaitForWebAssemblyCachedAsync(page);
+            closeServiceStream = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             streamConnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             revoke = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             data.ShowDevice = true;
             await page.ReloadAsync();
             await page.Locator(".public-status[data-runtime='WebAssembly']").WaitForAsync(new() { Timeout = 60000 });
             await page.GetByRole(AriaRole.Button, new() { Name = "Public service", Exact = true }).WaitForAsync();
+            ILocator day = page.Locator(".history-day").First;
+            await day.ClickAsync();
+            await Assertions.Expect(day).ToHaveAttributeAsync("aria-pressed", "true");
             await page.GetByRole(AriaRole.Button, new() { Name = "Public network", Exact = false }).ClickAsync();
+            closeServiceStream.TrySetResult();
             await page.GetByRole(AriaRole.Heading, new() { Name = "Public network", Exact = true }).WaitForAsync();
+            await Assertions.Expect(day).ToHaveAttributeAsync("aria-pressed", "false");
             await streamConnected.Task.WaitAsync(TimeSpan.FromSeconds(30), token);
             data.ShowDevice = false;
             revoke.TrySetResult();
@@ -136,7 +142,11 @@ public sealed class PublicStatusInteractionTests(TestContext context)
         public Task<PublicPage<PublicService>> ServicesAsync(string? search, int page, Guid? groupId, CancellationToken cancellationToken) => Task.FromResult(new PublicPage<PublicService>(Matches(Service.Name, search) ? [Service] : [], page, false));
         public Task<PublicService?> ServiceAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult<PublicService?>(id == ServiceId ? Service : null);
         public Task<PublicDeviceHistory?> DeviceHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken) => Task.FromResult<PublicDeviceHistory?>(new([]));
-        public Task<PublicServiceHistory?> ServiceHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken) => Task.FromResult<PublicServiceHistory?>(new([]));
+        public Task<PublicServiceHistory?> ServiceHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken)
+        {
+            DateTimeOffset yesterday = DateTime.UtcNow.Date.AddDays(-1);
+            return Task.FromResult<PublicServiceHistory?>(new([new(yesterday, yesterday.AddDays(1), "Healthy", 1, 1)]));
+        }
         public Task<PublicServiceHealthPeriods?> ServicePeriodsAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken) => Task.FromResult<PublicServiceHealthPeriods?>(new([], DateTimeOffset.UtcNow));
         private static bool Matches(string value, string? search) => string.IsNullOrWhiteSpace(search) || value.Contains(search, StringComparison.OrdinalIgnoreCase);
     }

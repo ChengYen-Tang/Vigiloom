@@ -78,7 +78,8 @@
                 }
             </section>
         }
-        <ServiceSection Search="@search" Items="services.Items" Histories="histories" FailedHistories="failedHistories" HistoryRevisions="historyRevisions" HistoryUpdatedAt="historyUpdatedAt" HistoryRanges="historyRanges" CurrentRevision="historyRevision" OnSelect="SelectServiceAsync" OnSelectDay="SelectServiceDayAsync" />
+        <ServiceSection Search="@search" Items="services.Items" Histories="histories" FailedHistories="failedHistories" HistoryRevisions="historyRevisions" HistoryUpdatedAt="historyUpdatedAt" HistoryRanges="historyRanges" CurrentRevision="historyRevision"
+                        SelectedServiceId="selectedService?.Id" SelectedDay="selectedDay?.From" OnSelect="SelectServiceAsync" OnSelectDay="SelectServiceDayAsync" />
         @if (services.Page > 1 || services.HasMore) { <div class="paging"><button type="button" disabled="@(services.Page <= 1 || loading)" @onclick="() => ChangeServicePageAsync(-1)">@L["上一頁"]</button><span>@L["服務第 {0} 頁", services.Page]</span><button type="button" disabled="@(!services.HasMore || loading)" @onclick="() => ChangeServicePageAsync(1)">@L["下一頁"]</button></div> }
     }
     @if (selectedService is not null)
