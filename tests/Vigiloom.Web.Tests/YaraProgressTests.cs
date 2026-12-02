@@ -51,10 +51,12 @@ public sealed class YaraProgressTests(TestContext context)
         using var reader = PingTestSite.Client(factory);
         await PingTestSite.LoginAsync(reader, "reader", token);
         reader.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en");
-        using var response = await reader.GetAsync($"/devices/{device:D}/yara-scans", token);
+        var group = Guid.CreateVersion7();
+        using var response = await reader.GetAsync($"/devices/{device:D}/yara-scans?group={group:D}", token);
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
         var document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
         var articles = document.QuerySelectorAll("article").ToDictionary(x => x.QuerySelector("h3")!.TextContent.Trim());
+        Assert.IsNotNull(document.QuerySelector($"a[href='/devices/{device:D}?tab=detections&group={group:D}#host-monitoring']"));
         Assert.Contains("Waiting for the Agent", articles["/pending"].TextContent);
         Assert.Contains("Scan in progress", articles["/running"].TextContent);
         Assert.Contains("Completed", articles["/finished"].TextContent);

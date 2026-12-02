@@ -50,7 +50,7 @@
         </section>
         @if (device.DeepMonitoring)
         {
-            <Vigiloom.Web.Client.Components.HostMonitoring.HostDetails DeviceId="Id" InitialTab="@Tab" InitialSearch="@Search" @rendermode="InteractiveAuto" />
+            <Vigiloom.Web.Client.Components.HostMonitoring.HostDetails DeviceId="Id" InitialTab="@Tab" InitialSearch="@Search" YaraScansUrl="@InGroup($"/devices/{Id:D}/yara-scans")" @rendermode="InteractiveAuto" />
             <BaselinePanel DeviceId="Id" />
             <section class="device-panel">
                 <h2>@L["Agent 本機傳送佇列"]</h2>

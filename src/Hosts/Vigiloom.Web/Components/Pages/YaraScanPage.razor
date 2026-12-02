@@ -1,4 +1,5 @@
 @page "/devices/{Id:guid}/yara-scans"
+@inherits GroupContextPage
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.MonitoringRead)]
 @attribute [ExcludeFromInteractiveRouting]
 @using System.Security.Claims
@@ -16,7 +17,7 @@
 
 <PageTitle>@L["YARA 掃描"] - Vigiloom</PageTitle>
 <main class="device-page">
-    <a href="@($"/devices/{Id:D}")">← @L["返回設備詳情"]</a>
+    <a href="@(InGroup($"/devices/{Id:D}?tab=detections") + "#host-monitoring")">← @L["返回設備詳情"]</a>
     <header class="device-heading"><div><h1>@L["YARA 掃描"]</h1><p>@L["{0} · 掃描指定的單一檔案；命中是調查線索，並不代表已入侵。", name ?? ""]</p></div></header>
     @if (error is not null) { <p class="device-alert" role="alert">@error</p> }
     @if (name is not null)
@@ -37,7 +38,7 @@
         </Authorized></AuthorizeView>
         <section class="device-panel">
             <h2>@L["掃描紀錄"]</h2>
-            @if (ScanId is not null) { <a href="@($"/devices/{Id:D}/yara-scans")">@L["查看最近的掃描"]</a> }
+            @if (ScanId is not null) { <a href="@ScanListUrl">@L["查看最近的掃描"]</a> }
             <p>@L["已完成的掃描依操作紀錄政策保存 {0} 天；等待執行的工作會保留。", retentionDays]</p>
             @if (jobs.Count == 0) { <p>@L["尚無掃描紀錄。"]</p> }
             @foreach (var job in jobs)
@@ -80,6 +81,7 @@
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     [SupplyParameterFromForm(FormName = "yara-scan-create")] private ScanForm Input { get; set; } = default!;
     private string? name, error;
+    private string ScanListUrl => InGroup($"/devices/{Id:D}/yara-scans");
     private int retentionDays;
     private IReadOnlyList<YaraScanJob> jobs = [];
 
@@ -120,7 +122,7 @@
         {
             var request = new YaraScanRequest(Input.FilePath.Trim(), Input.Rules, (long)Input.MaximumMiB * 1024 * 1024, Input.TimeoutSeconds);
             if (await Scans.CreateAsync(Id, request, actor, HttpContext.RequestAborted) is null) { error = L["此設備沒有可用的 Agent。"].Value; return; }
-            Navigation.NavigateTo($"/devices/{Id:D}/yara-scans", forceLoad: true);
+            Navigation.NavigateTo(ScanListUrl, forceLoad: true);
         }
         catch (ArgumentException) { error = L["掃描設定無效，請確認輸入。"].Value; }
         catch (Exception ex) when (ex is not NavigationException and not OperationCanceledException) { Logger.LogWarning("Unable to create YARA scan: {ErrorType}.", ex.GetType().Name); error = L["無法建立掃描，請稍後重試。"].Value; }
@@ -132,7 +134,7 @@
         try
         {
             if (!await Scans.CancelAsync(Id, scanId, HttpContext.RequestAborted)) { error = L["掃描已結束或不存在，請重新整理。"].Value; return; }
-            Navigation.NavigateTo($"/devices/{Id:D}/yara-scans", forceLoad: true);
+            Navigation.NavigateTo(ScanListUrl, forceLoad: true);
         }
         catch (Exception ex) when (ex is not NavigationException and not OperationCanceledException) { Logger.LogWarning("Unable to cancel YARA scan: {ErrorType}.", ex.GetType().Name); error = L["無法取消掃描，請稍後重試。"].Value; }
     }
