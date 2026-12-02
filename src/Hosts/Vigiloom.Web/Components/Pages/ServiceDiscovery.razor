@@ -14,7 +14,7 @@
 <PageTitle>@L["新增應用服務"] - Vigiloom</PageTitle>
 <main class="device-page service-discovery">
     <header class="device-heading"><div><h1>@L["新增應用服務"]</h1><p>@L["建立應用服務並設定健康檢查與遙測來源；應用服務不需要綁定設備。"]</p></div></header>
-    <p class="management-notice">@L["加入後預設為私人；加入不代表已開始收集或服務正常。"]</p>
+    <p class="management-notice" id="operation-result">@L["加入後預設為私人；加入不代表已開始收集或服務正常。"]</p>
     @if (error is not null) { <p class="device-alert" role="alert">@error</p> }
     @if (message is not null) { <p role="status">@message</p> }
     @if (healthSettingsService is { } healthService)
@@ -30,8 +30,8 @@
 
         </section>
     }
-    <section class="device-panel"><h2>@L["新增應用服務"]</h2>
-        <EditForm Model="Register" FormName="service-register" method="post" OnValidSubmit="RegisterAsync">
+    <section class="device-panel" aria-labelledby="register-service"><h2 id="register-service">@L["新增應用服務"]</h2>
+        <EditForm Model="Register" FormName="service-register" method="post" action="@PostUrl" OnValidSubmit="RegisterAsync">
             <label for="service-name">@L["顯示名稱"]</label><InputText id="service-name" @bind-Value="Register.DisplayName" maxlength="128" required />
             <label for="service-key">@L["服務識別"]</label><InputText id="service-key" @bind-Value="Register.ServiceKey" maxlength="128" required />
             <label for="service-namespace">@L["命名空間（選填）"]</label><InputText id="service-namespace" @bind-Value="Register.ServiceNamespace" maxlength="128" />
@@ -46,13 +46,13 @@
             <button type="submit">@L["新增應用服務"]</button>
         </EditForm>
     </section>
-    <section class="device-panel"><h2>@L["來源憑證管理"]</h2>
+    <section class="device-panel" aria-labelledby="source-management"><h2 id="source-management">@L["來源憑證管理"]</h2>
         <p>@L["來源憑證用於接收應用遙測；撤銷後，該來源會立即失去回報授權。"]</p>
-        <EditForm Model="CreateSource" FormName="source-create" method="post" OnValidSubmit="CreateAsync">
+        <EditForm Model="CreateSource" FormName="source-create" method="post" action="@PostUrl" OnValidSubmit="CreateAsync">
             <label for="source-name">@L["來源名稱"]</label><InputText id="source-name" @bind-Value="CreateSource.Name" maxlength="128" required />
             <button type="submit">@L["建立來源"]</button>
         </EditForm>
-        <EditForm Model="ConfirmRevocation" FormName="source-revoke" method="post" OnValidSubmit="RevokeAsync">
+        <EditForm Model="ConfirmRevocation" FormName="source-revoke" method="post" action="@PostUrl" OnValidSubmit="RevokeAsync">
         @if (loadError) { <p role="alert">@L["無法讀取來源，請重新整理後再試。"]</p> }
         else if (sources.Count == 0) { <p>@L["此頁沒有來源。"]</p> }
         else
@@ -75,7 +75,7 @@
             </tbody></table></div>
         }
         </EditForm>
-        <EditForm Model="RotateSource" FormName="source-rotate" method="post" OnValidSubmit="RotateAsync">
+        <EditForm Model="RotateSource" FormName="source-rotate" method="post" action="@PostUrl" OnValidSubmit="RotateAsync">
             @if (!loadError && sources.Any(x => x.RevokedAt is null))
             {
                 <details><summary>@L["更換來源憑證"]</summary>
@@ -129,7 +129,8 @@
     }
 
     private Guid? Actor() => Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) ? actor : null;
-    private static string PageUrl(int sources) => $"/settings/service-discovery?sources={sources}";
+    private string PostUrl => $"/settings/service-discovery?sources={sourcePage}#operation-result";
+    private static string PageUrl(int sources) => $"/settings/service-discovery?sources={sources}#source-management";
 
     private async Task CreateAsync()
     {
