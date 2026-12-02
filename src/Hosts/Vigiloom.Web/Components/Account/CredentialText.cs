@@ -8,5 +8,4 @@ public sealed class CredentialText
     public static string RequiredName => Resources.GetString(nameof(RequiredName))!;
     public static string NameLength => Resources.GetString(nameof(NameLength))!;
     public static string ValidityRange => Resources.GetString(nameof(ValidityRange))!;
-    public static string RequiredSelection => Resources.GetString(nameof(RequiredSelection))!;
 }
