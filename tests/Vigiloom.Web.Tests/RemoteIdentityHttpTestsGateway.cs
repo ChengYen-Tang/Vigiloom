@@ -316,8 +316,11 @@ public sealed class RemoteIdentityHttpTestsGateway(TestContext context)
                         await page.GetByRole(AriaRole.Button, new() { Name = "複製指令" }).WaitForAsync();
                         await page.Context.GrantPermissionsAsync(["clipboard-read", "clipboard-write"]);
                         await page.GetByRole(AriaRole.Button, new() { Name = "複製指令" }).ClickAsync();
-                        var copied = await page.EvaluateAsync<string>("navigator.clipboard.readText()");
-                        Assert.Contains("install.ps1 -Server", copied);
+                        string copied = await page.EvaluateAsync<string>("navigator.clipboard.readText()");
+                        Assert.Contains("$ErrorActionPreference = 'Stop'", copied);
+                        Assert.Contains("vigiloom-agent-win-x64.zip", copied);
+                        Assert.Contains("[System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $destination)", copied);
+                        Assert.Contains("(Join-Path $destination 'install.ps1') -Server '" + Address(browserGateway.Services) + "'", copied);
                         if (Environment.GetEnvironmentVariable("VIGILOOM_AGENT_UI_SCREENSHOT") is { Length: > 0 } screenshot)
                             await page.ScreenshotAsync(new() { Path = screenshot, FullPage = true });
                     }

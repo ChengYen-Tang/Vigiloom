@@ -37,7 +37,7 @@
                         <p><a class="device-primary agent-install-download" href="@($"/api/v1/agent-installers/{Uri.EscapeDataString(item.Version)}/{item.RuntimeIdentifier}")">@L["下載安裝包"]</a></p>
                         <p>@L["以系統管理員或 root 執行以下指令，然後依提示輸入平台管理員帳密。"]</p>
                         <p>@L["指令使用目前瀏覽器的網址；請確認目標電腦可以連線。"]</p>
-                        <textarea readonly rows="3" aria-label="@L["安裝指令"]">@Command(item.RuntimeIdentifier)</textarea><button type="button" onclick="this.previousElementSibling.select();document.execCommand('copy')">@L["複製指令"]</button>
+                        <textarea readonly rows="@(item.RuntimeIdentifier.StartsWith("win-", StringComparison.Ordinal) ? 8 : 3)" aria-label="@L["安裝指令"]">@Command(item.RuntimeIdentifier)</textarea><button type="button" onclick="this.previousElementSibling.select();document.execCommand('copy')">@L["複製指令"]</button>
                     }
                 </details>
             }
@@ -87,9 +87,18 @@
     }
     private string Command(string rid)
     {
-        var server = Navigation.BaseUri.TrimEnd('/');
+        string server = Navigation.BaseUri.TrimEnd('/');
         return rid.StartsWith("win-", StringComparison.Ordinal)
-            ? $"Expand-Archive -Path \"$env:USERPROFILE\\Downloads\\vigiloom-agent-{rid}.zip\" -DestinationPath .\\VigiloomAgent\nSet-Location .\\VigiloomAgent\npowershell.exe -ExecutionPolicy Bypass -File .\\install.ps1 -Server '{server.Replace("'", "''", StringComparison.Ordinal)}'"
+            ? $$"""
+              & {
+                  $ErrorActionPreference = 'Stop'
+                  $archive = (Resolve-Path -LiteralPath "$env:USERPROFILE\Downloads\vigiloom-agent-{{rid}}.zip").ProviderPath
+                  Add-Type -AssemblyName System.IO.Compression.FileSystem
+                  $destination = (New-Item -ItemType Directory -Path (Join-Path (Get-Location).Path 'VigiloomAgent')).FullName
+                  [System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $destination)
+                  powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $destination 'install.ps1') -Server '{{server.Replace("'", "''", StringComparison.Ordinal)}}'
+              }
+              """
             : $"mkdir -p VigiloomAgent && tar -xzf \"$HOME/Downloads/vigiloom-agent-linux-x64.tar.gz\" -C VigiloomAgent\ncd VigiloomAgent\nsudo bash ./install.sh --server '{server.Replace("'", "'\\''", StringComparison.Ordinal)}'";
     }
 }
