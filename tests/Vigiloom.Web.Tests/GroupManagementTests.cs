@@ -134,6 +134,24 @@ public sealed class GroupManagementTests(TestContext context)
             Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode, await response.Content.ReadAsStringAsync(token));
         }
         Assert.AreEqual(0, (await groups.GetAsync(group.Id, token))!.ServiceCount);
+        var createUrl = $"/devices/new?group={group.Id:D}";
+        using (var page = await client.GetAsync(createUrl, token))
+        {
+            var document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
+            var form = FindForm(document, "device-edit");
+            Assert.IsNotNull(form.QuerySelector($"input[name='Input.SelectedGroups'][value='{group.Id:D}'][checked]"));
+            var fields = Hidden(form);
+            fields["Input.Name"] = "Grouped device";
+            fields["Input.Address"] = "grouped.example";
+            fields["Input.SelectedGroups"] = group.Id.ToString("D");
+            using var saved = await client.PostAsync(createUrl, new FormUrlEncodedContent(fields), token);
+            Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
+            var grouped = (await devices.FindAddressMatchesAsync(["grouped.example"], null, token)).Single();
+            Assert.AreEqual(group.Id, (await groups.ListForDeviceAsync(grouped.Id, 1, token)).Items.Single().Id);
+        }
+        var invalidGroup = new DeviceInput("Missing group", "rejected.example", [], false, GroupEdits: new([Guid.CreateVersion7()], []));
+        Assert.AreEqual(DeviceResultStatus.Invalid, (await devices.CreateAsync(invalidGroup, actor, token)).Status);
+        Assert.IsEmpty(await devices.FindAddressMatchesAsync(["rejected.example"], null, token));
         using (var page = await client.GetAsync($"/groups/{group.Id:D}", token))
         {
             var fields = await FieldsAsync(page, "group-delete", token);

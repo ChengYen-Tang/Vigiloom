@@ -14,6 +14,8 @@ internal static class InternalGroupEndpoints
             await service.GetAsync(id, token) is { } group ? Results.Ok(group) : Results.NotFound());
         groups.MapGet("/device/{id:guid}/options", async (Guid id, GroupManagement service, CancellationToken token) =>
             Results.Ok(await service.GetDeviceGroupOptionsAsync(id, token)));
+        groups.MapGet("/device/options", async (GroupManagement service, CancellationToken token) =>
+            Results.Ok(await service.GetDeviceGroupOptionsAsync(null, token)));
         groups.MapGet("/device/{id:guid}", async (Guid id, int page, GroupManagement service, CancellationToken token) =>
             Results.Ok(await service.ListForDeviceAsync(id, page, token)));
         groups.MapGet("/devices", async (Guid? groupId, bool ungrouped, bool? member, string? search, int page, GroupManagement service, CancellationToken token) =>

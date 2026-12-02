@@ -77,7 +77,8 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
     public async Task<DeviceResult> CreateAsync(DeviceInput input, Guid actor, CancellationToken token)
     {
         var validation = Validate(input, allowPublic: true);
-        if (input.GroupEdits is not null) validation.Errors["groups"] = ["請先建立設備，再編輯所屬群組。"];
+        if (input.GroupEdits is { } edits && (edits.Add is null || edits.Remove is not { Length: 0 } || edits.Add.Contains(Guid.Empty)))
+            validation.Errors["groups"] = ["所選群組無效，請重新整理後再試。"];
         if (input.Public && audit is null) validation.Errors["public"] = ["公開設定目前無法使用。"];
         if (actor == Guid.Empty) throw new ArgumentException("An authenticated actor is required.", nameof(actor));
         if (validation.Errors.Count != 0) return new(DeviceResultStatus.Invalid, Errors: validation.Errors);
@@ -90,6 +91,8 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
         db.Devices.Add(device);
         db.DeviceTargets.AddRange(validation.Targets.Select(address => new DeviceTarget(device.Id, address)));
         db.DeviceAudits.Add(new DeviceAudit(device.Id, actor, "created", now));
+        if (input.GroupEdits is { } membership && !await ApplyGroupEditsAsync(db, device.Id, membership, actor, now, token))
+            return new(DeviceResultStatus.Invalid, Errors: new Dictionary<string, string[]> { ["groups"] = ["所選群組無效，請重新整理後再試。"] });
         await db.SaveChangesAsync(token);
         if (input.Public)
         {

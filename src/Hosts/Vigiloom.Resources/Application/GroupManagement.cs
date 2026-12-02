@@ -36,12 +36,12 @@ public sealed class GroupManagement(IDbContextFactory<ResourcesDbContext> contex
         return row is null ? null : Map(row);
     }
 
-    public async Task<DeviceGroupOption[]> GetDeviceGroupOptionsAsync(Guid deviceId, CancellationToken token)
+    public async Task<DeviceGroupOption[]> GetDeviceGroupOptionsAsync(Guid? deviceId, CancellationToken token)
     {
         await using var db = await contexts.CreateDbContextAsync(token);
         return await db.Groups.OrderBy(group => group.Name).ThenBy(group => group.Id)
             .Select(group => new DeviceGroupOption(group.Id, group.Name,
-                db.DeviceGroups.Any(link => link.DeviceId == deviceId && link.GroupId == group.Id)))
+                deviceId.HasValue && db.DeviceGroups.Any(link => link.DeviceId == deviceId && link.GroupId == group.Id)))
             .ToArrayAsync(token);
     }
 

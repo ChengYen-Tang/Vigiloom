@@ -13,7 +13,7 @@
 
 <PageTitle>@(isNew ? L["新增設備"].Value : L["編輯設備"].Value) - Vigiloom</PageTitle>
 <main class="device-page device-form-page">
-    <a href="@(isNew ? "/devices" : InGroup($"/devices/{Id:D}"))">@L["← 返回"]</a>
+    <a href="@BackPath">@L["← 返回"]</a>
     <header class="device-heading"><div><h1>@(isNew ? L["新增設備"].Value : L["編輯設備"].Value)</h1><p>@L["設定設備的 Ping 目標；設備預設為私人。"]</p></div></header>
     @if (loadError) { <section class="device-panel"><p role="alert">@L["無法載入設備，請確認設備存在且未封存。"]</p></section> }
     else
@@ -38,27 +38,24 @@
                 {
                     <div class="device-alert"><p>@L["目標變更會用新目標進行未來量測；設備身分與歷史資料會保留。"]</p><label><InputCheckbox @bind-Value="Input.ConfirmAddress" /> @L["我了解目標變更的影響"]</label></div>
                 }
-                @if (!isNew)
-                {
-                    <fieldset class="device-groups">
-                        <legend>@L["所屬群組"]</legend>
-                        @if (groupsError) { <p role="alert">@L["無法載入所屬群組，請重新整理後再試。"]</p> }
-                        else if (groups.Length == 0) { <p>@L["目前沒有群組。"]</p> }
-                        else
+                <fieldset class="device-groups">
+                    <legend>@L["所屬群組"]</legend>
+                    @if (groupsError) { <p role="alert">@L["無法載入所屬群組，請重新整理後再試。"]</p> }
+                    else if (groups.Length == 0) { <p>@L["目前沒有群組。"]</p> }
+                    else
+                    {
+                        @foreach (var original in Input.OriginalGroups)
                         {
-                            @foreach (var original in Input.OriginalGroups)
-                            {
-                                <input type="hidden" name="Input.OriginalGroups" value="@original" />
-                            }
-                            @foreach (var group in groups)
-                            {
-                                <label @key="group.Id"><input type="checkbox" name="Input.SelectedGroups" value="@group.Id" checked="@selected.Contains(group.Id)" /> @group.Name</label>
-                            }
+                            <input type="hidden" name="Input.OriginalGroups" value="@original" />
                         }
-                        @if (errors.TryGetValue("groups", out var groupErrors)) { <p class="device-field-error">@string.Join(" ", groupErrors)</p> }
-                    </fieldset>
-                }
-                <div class="device-actions"><button type="submit" disabled="@groupsError">@L["儲存設備"]</button><a href="@(isNew ? "/devices" : InGroup($"/devices/{Id:D}"))">@L["取消"]</a></div>
+                        @foreach (var group in groups)
+                        {
+                            <label @key="group.Id"><input type="checkbox" name="Input.SelectedGroups" value="@group.Id" checked="@selected.Contains(group.Id)" /> @group.Name</label>
+                        }
+                    }
+                    @if (errors.TryGetValue("groups", out var groupErrors)) { <p class="device-field-error">@string.Join(" ", groupErrors)</p> }
+                </fieldset>
+                <div class="device-actions"><button type="submit" disabled="@CannotSave">@L["儲存設備"]</button><a href="@BackPath">@L["取消"]</a></div>
             </EditForm>
         </section>
 
@@ -85,36 +82,40 @@
         Input ??= new();
         Input.OriginalGroups ??= [];
         Input.SelectedGroups ??= [];
-        if (isNew) return;
+        var loadingForm = HttpMethods.IsGet(HttpContext.Request.Method);
         try
         {
-            current = await DevicesService.GetAsync(Id, HttpContext.RequestAborted);
-            if (current is null || current.Archived) { loadError = true; return; }
-            if (HttpMethods.IsGet(HttpContext.Request.Method))
-                Input = new DeviceForm { Name = current.Name, Address = current.Address, AdditionalTargets = string.Join("\n", current.AdditionalTargets), Enabled = current.Enabled, Version = current.Version };
-        }
-        catch (Exception exception) { Logger.LogWarning("Could not load a device for editing: {ExceptionType}", exception.GetType().Name); loadError = true; }
-        if (!loadError)
-        {
-            try
+            if (!isNew)
             {
-                groups = await GroupsService.GetDeviceGroupOptionsAsync(Id, HttpContext.RequestAborted);
-                if (HttpMethods.IsGet(HttpContext.Request.Method))
-                {
-                    Input.OriginalGroups = groups.Where(group => group.IsMember).Select(group => group.Id).ToArray();
-                    Input.SelectedGroups = Input.OriginalGroups;
-                }
-                selected = Input.SelectedGroups.ToHashSet();
+                current = await DevicesService.GetAsync(Id, HttpContext.RequestAborted);
+                if (current is null || current.Archived) { loadError = true; return; }
+                if (loadingForm)
+                    Input = new DeviceForm { Name = current.Name, Address = current.Address, AdditionalTargets = string.Join("\n", current.AdditionalTargets), Enabled = current.Enabled, Version = current.Version };
             }
-            catch (Exception exception) { Logger.LogWarning("Could not load device groups: {ExceptionType}", exception.GetType().Name); groupsError = true; }
         }
+        catch (Exception exception) { Logger.LogWarning("Could not load a device for editing: {ExceptionType}", exception.GetType().Name); loadError = true; return; }
+        try
+        {
+            groups = await GroupsService.GetDeviceGroupOptionsAsync(isNew ? null : Id, HttpContext.RequestAborted);
+            if (loadingForm)
+            {
+                Input.OriginalGroups = groups.Where(group => group.IsMember).Select(group => group.Id).ToArray();
+                Input.SelectedGroups = isNew && OriginGroup is { } origin && groups.Any(group => group.Id == origin) ? [origin] : Input.OriginalGroups;
+            }
+            selected = Input.SelectedGroups.ToHashSet();
+        }
+        catch (Exception exception) { Logger.LogWarning("Could not load device groups: {ExceptionType}", exception.GetType().Name); groupsError = true; }
     }
+    private string BackPath => isNew
+        ? OriginGroup is { } origin ? $"/groups/{origin:D}#devices" : "/devices"
+        : InGroup($"/devices/{Id:D}");
+    private bool CannotSave => groupsError && (!isNew || OriginGroup.HasValue || Input.SelectedGroups.Length != 0);
     private async Task SaveAsync()
     {
-        if (groupsError || !Guid.TryParse(HttpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var actor) || actor == Guid.Empty) return;
+        if (CannotSave || !Guid.TryParse(HttpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var actor) || actor == Guid.Empty) return;
         var targets = (Input.AdditionalTargets ?? "").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        var add = selected.Except(Input.OriginalGroups).ToArray();
-        var remove = Input.OriginalGroups.Except(selected).ToArray();
+        var add = isNew ? selected.ToArray() : selected.Except(Input.OriginalGroups).ToArray();
+        var remove = isNew ? [] : Input.OriginalGroups.Except(selected).ToArray();
         var edits = add.Length == 0 && remove.Length == 0 ? null : new DeviceGroupEdits(add, remove);
         var request = new DeviceInput(Input.Name, Input.Address, targets, current?.DeepMonitoring ?? false, Input.Enabled, Input.Version, GroupEdits: edits);
         Guid? savedId = null;
@@ -136,7 +137,7 @@
             else message = L["設備已變更或不存在，請重新整理後再試。"].Value;
         }
         catch (Exception exception) { Logger.LogWarning("Could not save a device: {ExceptionType}", exception.GetType().Name); message = L["無法確認儲存結果，請返回清單確認後再試。"].Value; }
-        if (savedId is { } id) Navigation.NavigateTo(isNew && Input.ConfigurePublication ? $"/settings/publication/devices/{id:D}" : InGroup($"/devices/{id:D}"), forceLoad: true);
+        if (savedId is { } id) Navigation.NavigateTo(isNew && Input.ConfigurePublication ? InGroup($"/settings/publication/devices/{id:D}") : InGroup($"/devices/{id:D}"), forceLoad: true);
     }
     private sealed class DeviceForm
     {

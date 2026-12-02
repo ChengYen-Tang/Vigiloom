@@ -12,6 +12,7 @@
 @inject NavigationManager Navigation
 @inject ILogger<GroupDetails> Logger
 @inject Microsoft.Extensions.Localization.IStringLocalizer<GroupText> L
+@inject Microsoft.Extensions.Localization.IStringLocalizer<DeviceText> DeviceLabels
 @inject Vigiloom.Web.Publishing.PublicObservationClient Observation
 
 <PageTitle>@L["群組詳情"] - Vigiloom</PageTitle>
@@ -34,6 +35,7 @@
             <div class="section-title">
                 <h2>@(AddingDevices ? L["將設備加入「{0}」", group.Name] : L["設備"])</h2>
                 <AuthorizeView Policy="Administrator">
+                    <a href="@($"/devices/new?group={Id:D}")">@DeviceLabels["新增 Ping 設備"]</a>
                     @if (AddingDevices) { <a href="@($"/groups/{Id:D}#devices")">@L["返回群組設備"]</a> }
                     else { <a class="device-primary" href="@($"/groups/{Id:D}?filter=available#devices")">@L["加入設備"]</a> }
                 </AuthorizeView>
