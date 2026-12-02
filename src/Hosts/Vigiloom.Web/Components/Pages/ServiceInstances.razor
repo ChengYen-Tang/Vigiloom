@@ -95,7 +95,7 @@
                     <p class="scroll-hint">@L["表格可左右滑動以查看完整資訊。"]</p>
                     <div class="table-scroll" tabindex="0" role="region" aria-label="@L["服務執行個體清單，可左右滑動"]">
                     <table><thead><tr><th>@L["來源識別值"]</th><th>@L["狀態"]</th><th>@L["健康狀態"]</th><th>@L["建立時間（UTC）"]</th><th>@L["操作"]</th></tr></thead><tbody>
-                    @foreach (var instance in instances)
+                    @foreach (ServiceInstanceSummary instance in instances)
                     {
                         <tr @key="instance.Id"><td>@instance.ExternalInstanceId<details><summary>@L["平台識別碼"]</summary><small>@instance.Id</small></details></td>
                             <td>@(instance.RetiredAt is null ? L["未退役"].Value : L["已退役"].Value)</td><td>@HealthName(instance.Health)</td><td class="timestamp">@instance.CreatedAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm")</td><td>
@@ -105,6 +105,11 @@
                                 <input type="hidden" name="@($"version-{instance.Id:N}")" value="@instance.Version" />
                                 <button type="submit" name="InstanceForm.Id" value="@instance.Id">@(instance.RetiredAt is null ? L["確認退役"].Value : L["確認恢復"].Value)</button>
                                 <input type="hidden" name="@($"retire-{instance.Id:N}")" value="@(instance.RetiredAt is null ? "true" : "false")" />
+                            </details>
+                            <details class="delete-instance"><summary>@L["永久刪除"]</summary>
+                                <p>@L["永久刪除「{0}」及其專屬監控歷史與部署關聯？此操作無法復原。平台會保留操作稽核。", instance.ExternalInstanceId]</p>
+                                <label><input type="checkbox" name="@($"delete-confirm-{instance.Id:N}")" value="true" /> @L["我確認永久刪除這個執行個體"]</label>
+                                <button type="submit" name="InstanceForm.DeleteId" value="@instance.Id">@L["確認永久刪除"]</button>
                             </details></td></tr>
                     }
                     </tbody></table></div>
@@ -197,7 +202,12 @@
 
     private async Task ChangeInstanceAsync()
     {
-        var form = await HttpContext.Request.ReadFormAsync(HttpContext.RequestAborted);
+        IFormCollection form = await HttpContext.Request.ReadFormAsync(HttpContext.RequestAborted);
+        if (form.ContainsKey("InstanceForm.DeleteId"))
+        {
+            await DeleteInstanceAsync(form);
+            return;
+        }
         if (!Guid.TryParse(form["InstanceForm.Id"], out var id) || id.Version != 7 || form[$"confirm-{id:N}"] != "true" ||
             !bool.TryParse(form[$"retire-{id:N}"], out var retired) || Actor() is not { } actor ||
             (Focused && !instances.Any(instance => instance.Id == id)))
@@ -210,6 +220,24 @@
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         { Logger.LogWarning("Cannot change instance: {ExceptionType}", ex.GetType().Name); error = L["無法確認操作結果，請重新整理後檢查。"].Value; }
+        await LoadAsync();
+    }
+
+    private async Task DeleteInstanceAsync(IFormCollection form)
+    {
+        if (form.ContainsKey("InstanceForm.Id") || SelectedService is not Guid serviceId ||
+            !Guid.TryParse(form["InstanceForm.DeleteId"], out Guid id) || form[$"delete-confirm-{id:N}"] != "true" ||
+            Actor() is not Guid actor || instances.FirstOrDefault(item => item.Id == id && item.ServiceId == serviceId) is not ServiceInstanceSummary instance)
+        { error = L["請確認操作影響。"].Value; return; }
+        try
+        {
+            InstanceChangeStatus result = await Instances.DeleteAsync(serviceId, id, form[$"version-{id:N}"].ToString(), actor, HttpContext.RequestAborted);
+            if (result == InstanceChangeStatus.Updated)
+                message = L["已刪除「{0}」。相關服務將在背景清除專屬紀錄。", instance.ExternalInstanceId].Value;
+            else error = result == InstanceChangeStatus.Conflict ? L["資料已變更，請重新整理後再操作。"].Value : L["無法完成操作，請重新整理後再試。"].Value;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        { Logger.LogWarning("Cannot confirm instance deletion: {ExceptionType}", ex.GetType().Name); error = L["無法確認操作結果，請重新整理後檢查。"].Value; }
         await LoadAsync();
     }
 
@@ -247,5 +275,5 @@
     }
 
     private sealed class PolicyInput { public int PerService { get; set; } public int Total { get; set; } public string Version { get; set; } = ""; }
-    private sealed class ActionInput { public Guid Id { get; set; } public Guid ArchiveId { get; set; } }
+    private sealed class ActionInput { public Guid Id { get; set; } public Guid ArchiveId { get; set; } public Guid DeleteId { get; set; } }
 }

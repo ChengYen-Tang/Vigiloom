@@ -99,7 +99,17 @@ public sealed class InstanceDeletionDeliveryTests(TestContext context)
                     ServiceHealthState.Unhealthy, now, "Orders", "prod"), generation - 1, [])), Guid.CreateVersion7().ToString("D"));
             Guid otherTarget = Guid.CreateVersion7();
             await receiver.ExecuteAsync(Health(instance.Id, target.Id, 1), token);
+            await receiver.ExecuteAsync(Health(instance.Id, Guid.CreateVersion7(), 1), token);
             await receiver.ExecuteAsync(Health(other.ServiceInstanceId, otherTarget, 1), token);
+            Notification[] notices = await operations.Set<Notification>().AsNoTracking().OrderBy(n => n.RowId).ToArrayAsync(token);
+            LineDelivery Delivery(int first, int count) => new()
+            {
+                NotificationId = notices[first].Id, GroupId = Guid.CreateVersion7(), Recipient = "isolated",
+                Text = string.Join("\n\n", notices.Skip(first).Take(count).Select(n => $"{n.Title}\n{n.Detail}")), CreatedAt = now
+            };
+            LineDelivery sharedDelivery = Delivery(0, 3);
+            operations.Set<LineDelivery>().AddRange(Delivery(0, 1), Delivery(0, 2), sharedDelivery);
+            await operations.SaveChangesAsync(token);
             OutboxWriter writer = new([new Fixtures.NoopTemporalOutboxHandler()]);
             ServiceInstanceAdministration admin = new(new PooledDbContextFactory<ServiceObservabilityDbContext>(observations),
                 new EventAuditWriter(writer));
@@ -134,6 +144,7 @@ public sealed class InstanceDeletionDeliveryTests(TestContext context)
             Assert.AreEqual(otherTarget, await operations.Set<HealthTransitionCursor>().Select(x => x.TargetId).SingleAsync(token));
             Assert.AreEqual(otherTarget, await operations.Set<ServiceHealthAlert>().Select(x => x.TargetId).SingleAsync(token));
             Assert.AreEqual(otherTarget, await operations.Set<Notification>().Select(x => x.EvidenceId).SingleAsync(token));
+            Assert.AreEqual(sharedDelivery.Id, await operations.Set<LineDelivery>().Select(x => x.Id).SingleAsync(token));
             Assert.AreEqual(3, await operations.Set<TimelineRecord>().CountAsync(token));
             Assert.AreEqual(instance.Id, await operations.Database.SqlQueryRaw<Guid>(
                 "SELECT ResourceId AS [Value] FROM operations.AuditEvents").SingleAsync(token));

@@ -12,6 +12,13 @@ internal sealed class InstanceManagement(HttpClient client)
     public async Task<IReadOnlyList<ServiceInstanceSummary>> GetInstancesAsync(Guid id, IReadOnlyCollection<Guid> ids, CancellationToken token) => await SendAsync<ServiceInstanceSummary[]>(HttpMethod.Post, $"internal/v1/instance-admin/services/{id:D}/lookup", ids, token) ?? throw new InvalidOperationException("Missing instances.");
     public async Task<InstanceChangeStatus> SetRetiredAsync(Guid id, string version, bool retired, Guid actor, CancellationToken token) => await SendAsync<InstanceChangeStatus>(HttpMethod.Post, $"internal/v1/instance-admin/{id:D}", new ChangeInstanceCommand(version, retired, actor), token);
     private async Task<T> RequiredAsync<T>(string path, CancellationToken token) => await client.GetFromJsonAsync<T>(path, token) ?? throw new InvalidOperationException("Missing instance data.");
+    public async Task<InstanceChangeStatus> DeleteAsync(Guid serviceId, Guid instanceId, string version, Guid actorId, CancellationToken token)
+    {
+        using HttpResponseMessage response = await client.PostAsJsonAsync(
+            $"internal/v1/instance-admin/services/{serviceId:D}/instances/{instanceId:D}/delete", new DeleteInstanceCommand(version, actorId), token);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<InstanceChangeStatus>(cancellationToken: token);
+    }
     private async Task<T?> SendAsync<T>(HttpMethod method, string path, object body, CancellationToken token)
     {
         using var request = new HttpRequestMessage(method, path) { Content = JsonContent.Create(body) };

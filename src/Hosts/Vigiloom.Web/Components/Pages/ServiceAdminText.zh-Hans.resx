@@ -1153,4 +1153,9 @@
   <data name="查看主機日誌" xml:space="preserve"><value>查看主机日志</value></data>
   <data name="查看檔案完整性" xml:space="preserve"><value>查看文件完整性</value></data>
   <data name="返回服務詳情" xml:space="preserve"><value>返回服务详情</value></data>
+  <data name="永久刪除" xml:space="preserve"><value>永久删除</value></data>
+  <data name="永久刪除「{0}」及其專屬監控歷史與部署關聯？此操作無法復原。平台會保留操作稽核。" xml:space="preserve"><value>永久删除“{0}”及其专属监控历史与部署关联？此操作无法撤销。平台会保留操作审计。</value></data>
+  <data name="我確認永久刪除這個執行個體" xml:space="preserve"><value>我确认永久删除这个实例</value></data>
+  <data name="確認永久刪除" xml:space="preserve"><value>确认永久删除</value></data>
+  <data name="已刪除「{0}」。相關服務將在背景清除專屬紀錄。" xml:space="preserve"><value>已删除“{0}”。相关服务将在后台清除专属记录。</value></data>
 </root>

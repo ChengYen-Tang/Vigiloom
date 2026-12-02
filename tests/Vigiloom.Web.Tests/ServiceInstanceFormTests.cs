@@ -99,6 +99,29 @@ public sealed class ServiceInstanceFormTests(TestContext context)
             await ChangeServiceAsync(true);
             Assert.IsFalse(resources.Archived);
             Assert.IsTrue(resources.Stopped);
+            string scopedPath = path + $"&returnToService=true&group={group:D}";
+            using HttpResponseMessage beforeDelete = await admin.GetAsync(scopedPath, token);
+            Dictionary<string, string> deleteFields = await HiddenFields(beforeDelete, "instance-action", token);
+            deleteFields["InstanceForm.DeleteId"] = instance.ToString("D");
+            deleteFields[$"confirm-{instance:N}"] = "true";
+            using HttpResponseMessage unconfirmed = await admin.PostAsync(scopedPath, new FormUrlEncodedContent(deleteFields), token);
+            Assert.IsFalse(observation.Deleted);
+            deleteFields[$"delete-confirm-{instance:N}"] = "true";
+            using HttpResponseMessage readerDelete = await reader.PostAsync(scopedPath, new FormUrlEncodedContent(deleteFields), token);
+            Assert.AreEqual(HttpStatusCode.Redirect, readerDelete.StatusCode);
+            Assert.Contains("/account/access-denied", readerDelete.Headers.Location!.OriginalString);
+            Dictionary<string, string> missingToken = new(deleteFields);
+            Assert.IsTrue(missingToken.Remove("__RequestVerificationToken"));
+            using HttpResponseMessage invalidDelete = await admin.PostAsync(scopedPath, new FormUrlEncodedContent(missingToken), token);
+            Assert.AreEqual(HttpStatusCode.BadRequest, invalidDelete.StatusCode);
+            Assert.IsFalse(observation.Deleted);
+            using HttpResponseMessage deletion = await admin.PostAsync(scopedPath, new FormUrlEncodedContent(deleteFields), token);
+            Assert.AreEqual(HttpStatusCode.OK, deletion.StatusCode);
+            Assert.IsTrue(observation.Deleted);
+            AngleSharp.Dom.IDocument documentAfterDelete = await new HtmlParser().ParseDocumentAsync(await deletion.Content.ReadAsStringAsync(token), token);
+            Assert.Contains("node-1", documentAfterDelete.QuerySelector("[role=status]")!.TextContent);
+            Assert.IsEmpty(documentAfterDelete.QuerySelectorAll("tbody tr"));
+            Assert.Contains(group.ToString("D"), documentAfterDelete.QuerySelector(".scope-back")!.GetAttribute("href")!);
         }, context.CancellationToken);
 
     private static async Task<Dictionary<string, string>> HiddenFields(HttpResponseMessage response, string name, CancellationToken token)
@@ -144,6 +167,7 @@ public sealed class ServiceInstanceFormTests(TestContext context)
     {
         public InstancePolicySnapshot Policy { get; private set; } = new(10, 200, "policy-version");
         public bool Retired { get; private set; }
+        public bool Deleted { get; private set; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             var path = request.RequestUri!.AbsolutePath;
@@ -155,9 +179,17 @@ public sealed class ServiceInstanceFormTests(TestContext context)
             if (request.Method == HttpMethod.Get)
             {
                 Assert.AreEqual($"/internal/v1/instance-admin/services/{service:D}", path);
+                if (Deleted) return Json(Array.Empty<ServiceInstanceSummary>());
                 return Json(new[] { new ServiceInstanceSummary(instance, service, "node-1", DateTimeOffset.UtcNow, Retired ? DateTimeOffset.UtcNow : null, "instance-version", ServiceHealthState.Unhealthy) });
             }
             var body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken: token);
+            if (request.Method == HttpMethod.Post && path == $"/internal/v1/instance-admin/services/{service:D}/instances/{instance:D}/delete")
+            {
+                Assert.AreEqual("instance-version", body.GetProperty("version").GetString());
+                Assert.AreEqual(7, body.GetProperty("actorId").GetGuid().Version);
+                Deleted = true;
+                return Json(InstanceChangeStatus.Updated);
+            }
             if (request.Method == HttpMethod.Put)
             {
                 Assert.AreEqual("/internal/v1/instance-admin/policy", path);

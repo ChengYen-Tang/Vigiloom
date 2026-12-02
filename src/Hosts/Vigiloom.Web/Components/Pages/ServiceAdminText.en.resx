@@ -1153,4 +1153,9 @@
   <data name="查看主機日誌" xml:space="preserve"><value>View host logs</value></data>
   <data name="查看檔案完整性" xml:space="preserve"><value>View file integrity</value></data>
   <data name="返回服務詳情" xml:space="preserve"><value>Back to service details</value></data>
+  <data name="永久刪除" xml:space="preserve"><value>Delete permanently</value></data>
+  <data name="永久刪除「{0}」及其專屬監控歷史與部署關聯？此操作無法復原。平台會保留操作稽核。" xml:space="preserve"><value>Permanently delete “{0}”, its monitoring history, and its deployment links? This cannot be undone. The platform keeps the operation audit.</value></data>
+  <data name="我確認永久刪除這個執行個體" xml:space="preserve"><value>I confirm permanent deletion of this instance</value></data>
+  <data name="確認永久刪除" xml:space="preserve"><value>Confirm permanent deletion</value></data>
+  <data name="已刪除「{0}」。相關服務將在背景清除專屬紀錄。" xml:space="preserve"><value>Deleted “{0}”. Related services will clear its records in the background.</value></data>
 </root>

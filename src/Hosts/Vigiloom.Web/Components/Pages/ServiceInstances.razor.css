@@ -6,6 +6,8 @@
 .instance-management li details { margin-top: .2rem; }
 .instance-management .archive-confirmation { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
 .instance-management summary { cursor: pointer; }
+.delete-instance { margin-top: .5rem; }
+.delete-instance summary { color: var(--danger); }
 .instance-management small { overflow-wrap: anywhere; }
 .table-scroll { max-width: 100%; overflow-x: auto; }
 .table-scroll table { min-width: 42rem; width: 100%; table-layout: fixed; border-collapse: collapse; }

@@ -1,4 +1,5 @@
 using Vigiloom.Contracts.Services;
+using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Observability.Application;
 
 namespace Vigiloom.Observability;
@@ -22,5 +23,9 @@ internal static class InstanceAdministrationEndpoints
             id.Version != 7 ? Results.BadRequest() : Results.Ok(await instances.GetInstancesAsync(id, ids, token)));
         group.MapPost("/{id:guid}", async (Guid id, ChangeInstanceCommand command, ServiceInstanceAdministration instances, CancellationToken token) =>
             Results.Ok(await instances.SetRetiredAsync(id, command.Version, command.Retired, command.ActorId, token)));
+        group.MapPost("/services/{serviceId:guid}/instances/{instanceId:guid}/delete", async (Guid serviceId, Guid instanceId,
+            DeleteInstanceCommand command, ServiceInstanceAdministration instances, EventOutbox events, CancellationToken token) =>
+            serviceId.Version != 7 || instanceId.Version != 7 || command.ActorId.Version != 7
+                ? Results.BadRequest() : Results.Ok(await instances.DeleteAsync(serviceId, instanceId, command.Version, command.ActorId, events, token)));
     }
 }
