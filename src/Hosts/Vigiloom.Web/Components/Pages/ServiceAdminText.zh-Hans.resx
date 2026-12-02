@@ -1149,4 +1149,5 @@
   <data name="確認 Agent 已連線" xml:space="preserve"><value>确认 Agent 已连接</value></data>
   <data name="在設備清單選擇剛安裝的主機。設備詳情會顯示 Agent 狀態與最後回報時間。" xml:space="preserve"><value>在设备列表中选择刚安装的主机。设备详情会显示 Agent 状态和最后上报时间。</value></data>
   <data name="查看最新加入的設備" xml:space="preserve"><value>查看最新加入的设备</value></data>
+  <data name="更新掃描進度" xml:space="preserve"><value>刷新扫描进度</value></data>
 </root>

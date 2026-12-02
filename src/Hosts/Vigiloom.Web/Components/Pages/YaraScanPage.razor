@@ -22,6 +22,8 @@
     @if (error is not null) { <p class="device-alert" role="alert">@error</p> }
     @if (name is not null)
     {
+        @if (ScanId is null)
+        {
         <AuthorizeView Roles="Administrator" Context="authorization"><Authorized>
             <section class="device-panel">
                 <h2>@L["新增掃描"]</h2>
@@ -36,7 +38,8 @@
                 </EditForm>
             </section>
         </Authorized></AuthorizeView>
-        <section class="device-panel">
+        }
+        <section id="scan-record" class="device-panel">
             <h2>@L["掃描紀錄"]</h2>
             @if (ScanId is not null) { <a href="@ScanListUrl">@L["查看最近的掃描"]</a> }
             <p>@L["已完成的掃描依操作紀錄政策保存 {0} 天；等待執行的工作會保留。", retentionDays]</p>
@@ -62,6 +65,7 @@
                         {
                             <p>@L["等待 Agent 執行或回報。"]</p>
                         }
+                        <a data-enhance-nav="false" href="@ScanUrl(job.Id)">@L["更新掃描進度"]</a>
                         <AuthorizeView Roles="Administrator" Context="cancelAuthorization"><Authorized>
                             <EditForm Model="job" FormName="@($"yara-scan-cancel-{job.Id:D}")" method="post" OnSubmit="@(() => CancelAsync(job.Id))">
                                 <button type="submit">@L["取消掃描"]</button>
@@ -82,6 +86,7 @@
     [SupplyParameterFromForm(FormName = "yara-scan-create")] private ScanForm Input { get; set; } = default!;
     private string? name, error;
     private string ScanListUrl => InGroup($"/devices/{Id:D}/yara-scans");
+    private string ScanUrl(Guid id) => InGroup($"/devices/{Id:D}/yara-scans?scan={id:D}");
     private int retentionDays;
     private IReadOnlyList<YaraScanJob> jobs = [];
 
@@ -121,8 +126,9 @@
         try
         {
             var request = new YaraScanRequest(Input.FilePath.Trim(), Input.Rules, (long)Input.MaximumMiB * 1024 * 1024, Input.TimeoutSeconds);
-            if (await Scans.CreateAsync(Id, request, actor, HttpContext.RequestAborted) is null) { error = L["此設備沒有可用的 Agent。"].Value; return; }
-            Navigation.NavigateTo(ScanListUrl, forceLoad: true);
+            var job = await Scans.CreateAsync(Id, request, actor, HttpContext.RequestAborted);
+            if (job is null) { error = L["此設備沒有可用的 Agent。"].Value; return; }
+            Navigation.NavigateTo(ScanUrl(job.Id), forceLoad: true);
         }
         catch (ArgumentException) { error = L["掃描設定無效，請確認輸入。"].Value; }
         catch (Exception ex) when (ex is not NavigationException and not OperationCanceledException) { Logger.LogWarning("Unable to create YARA scan: {ErrorType}.", ex.GetType().Name); error = L["無法建立掃描，請稍後重試。"].Value; }
@@ -134,7 +140,7 @@
         try
         {
             if (!await Scans.CancelAsync(Id, scanId, HttpContext.RequestAborted)) { error = L["掃描已結束或不存在，請重新整理。"].Value; return; }
-            Navigation.NavigateTo(ScanListUrl, forceLoad: true);
+            Navigation.NavigateTo(ScanUrl(scanId), forceLoad: true);
         }
         catch (Exception ex) when (ex is not NavigationException and not OperationCanceledException) { Logger.LogWarning("Unable to cancel YARA scan: {ErrorType}.", ex.GetType().Name); error = L["無法取消掃描，請稍後重試。"].Value; }
     }

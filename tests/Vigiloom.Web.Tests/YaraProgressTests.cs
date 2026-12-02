@@ -58,8 +58,11 @@ public sealed class YaraProgressTests(TestContext context)
         var articles = document.QuerySelectorAll("article").ToDictionary(x => x.QuerySelector("h3")!.TextContent.Trim());
         Assert.IsNotNull(document.QuerySelector($"a[href='/devices/{device:D}?tab=detections&group={group:D}#host-monitoring']"));
         Assert.Contains("Waiting for the Agent", articles["/pending"].TextContent);
+        var refresh = articles["/pending"].QuerySelector("a[data-enhance-nav='false']")!;
+        Assert.AreEqual($"/devices/{device:D}/yara-scans?scan={jobs[0].Id:D}&group={group:D}", refresh.GetAttribute("href"));
         Assert.Contains("Scan in progress", articles["/running"].TextContent);
         Assert.Contains("Completed", articles["/finished"].TextContent);
+        Assert.IsNull(articles["/finished"].QuerySelector("a[data-enhance-nav='false']"));
         Assert.DoesNotContain("Scan in progress", articles["/finished"].TextContent);
     }, context.CancellationToken);
 
