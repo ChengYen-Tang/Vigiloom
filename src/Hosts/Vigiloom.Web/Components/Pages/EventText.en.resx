@@ -110,4 +110,5 @@
   <data name="情報版本 {0}；狀態 {1}" xml:space="preserve"><value>Intelligence version {0}; Status {1}</value></data>
   <data name="版本 {0}；結果 {1}" xml:space="preserve"><value>Version {0}; Result {1}</value></data>
   <data name="已移除" xml:space="preserve"><value>Removed</value></data>
+  <data name="查看最近 LINE 派送" xml:space="preserve"><value>View recent LINE deliveries</value></data>
 </root>

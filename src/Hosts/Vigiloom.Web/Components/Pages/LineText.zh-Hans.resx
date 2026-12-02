@@ -51,4 +51,5 @@
   <data name="派送失敗，請檢查群組、憑證與背景工作" xml:space="preserve"><value>派送失败，请检查群组、凭证与后台工作</value></data>
   <data name="等待處理" xml:space="preserve"><value>等待处理</value></data>
   <data name="狀態無法確認" xml:space="preserve"><value>状态无法确认</value></data>
+  <data name="返回通知紀錄" xml:space="preserve"><value>返回通知记录</value></data>
 </root>

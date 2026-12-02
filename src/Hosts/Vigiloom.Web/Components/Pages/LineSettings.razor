@@ -71,8 +71,19 @@
                 @if (test.Status == "pending") { <a href="@($"/settings/line?test={test.Id:D}")">@L["重新整理結果"]</a> }
             </section>
         }
-        <section class="device-panel line-panel">
-            <div class="line-heading"><div><h2>@L["最近派送"]</h2><p>@L["顯示最近 20 筆；LINE 已受理不代表訊息已送達。"]</p></div><a href="/settings/line">@L["重新整理"]</a></div>
+        <section id="recent-deliveries" class="device-panel line-panel">
+            @if (NotificationQuery is not null)
+            {
+                <a href="@NotificationHistoryUrl">@L["返回通知紀錄"]</a>
+            }
+            <div class="line-heading">
+                <div><h2>@L["最近派送"]</h2><p>@L["顯示最近 20 筆；LINE 已受理不代表訊息已送達。"]</p></div>
+                <form method="get" action="/settings/line">
+                    @if (NotificationQuery is not null) { <input type="hidden" name="notificationQuery" value="@NotificationQuery" /> }
+                    <input type="hidden" name="focus" value="deliveries" />
+                    <button class="line-secondary" type="submit" autofocus="@(Focus == "deliveries")">@L["重新整理"]</button>
+                </form>
+            </div>
             @if (recent.Count == 0) { <p>@L["尚無派送紀錄。"]</p> }
             else
             {
@@ -92,6 +103,10 @@
     [SupplyParameterFromForm(FormName = "line-settings")] private ChannelForm Input { get; set; } = default!;
     [SupplyParameterFromQuery(Name = "saved")] private string? Saved { get; set; }
     [SupplyParameterFromQuery(Name = "test")] private Guid? TestId { get; set; }
+    [SupplyParameterFromQuery(Name = "notificationQuery")] private string? NotificationQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "focus")] private string? Focus { get; set; }
+    private string NotificationHistoryUrl => "/notifications" +
+        (NotificationQuery?.StartsWith('?') == true ? NotificationQuery : "");
     private LineChannelView? view;
     private LineDeliveryView? test;
     private IReadOnlyList<LineDeliverySummary> recent = [];

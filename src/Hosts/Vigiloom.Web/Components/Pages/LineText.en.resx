@@ -51,4 +51,5 @@
   <data name="派送失敗，請檢查群組、憑證與背景工作" xml:space="preserve"><value>Delivery failed; check the group, credentials and background jobs</value></data>
   <data name="等待處理" xml:space="preserve"><value>Pending</value></data>
   <data name="狀態無法確認" xml:space="preserve"><value>Status unavailable</value></data>
+  <data name="返回通知紀錄" xml:space="preserve"><value>Back to notification history</value></data>
 </root>

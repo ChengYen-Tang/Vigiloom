@@ -75,12 +75,11 @@ public partial class Notifications
         _ => null
     };
 
-    private string PageUrl(int page) => QueryHelpers.AddQueryString("/notifications", new Dictionary<string, string?>
+    private string DeliveryHistoryUrl => QueryHelpers.AddQueryString("/settings/line", "notificationQuery", FilterQuery(Page, AlertPage)) + "#recent-deliveries";
+    private string PageUrl(int page) => "/notifications" + FilterQuery(page.ToString(CultureInfo.InvariantCulture), AlertPage);
+    private string AlertPageUrl(int page) => "/notifications" + FilterQuery(Page, page.ToString(CultureInfo.InvariantCulture));
+    private string FilterQuery(string? page, string? alertPage) => QueryHelpers.AddQueryString("", new Dictionary<string, string?>
     {
-        ["source"] = Source, ["from"] = From, ["to"] = To, ["page"] = page.ToString(CultureInfo.InvariantCulture), ["alertPage"] = AlertPage
-    });
-    private string AlertPageUrl(int page) => QueryHelpers.AddQueryString("/notifications", new Dictionary<string, string?>
-    {
-        ["source"] = Source, ["from"] = From, ["to"] = To, ["page"] = Page, ["alertPage"] = page.ToString(CultureInfo.InvariantCulture)
+        ["source"] = Source, ["from"] = From, ["to"] = To, ["page"] = page, ["alertPage"] = alertPage
     });
 }

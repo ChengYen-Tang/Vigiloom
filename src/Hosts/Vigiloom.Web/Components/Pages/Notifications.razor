@@ -2,6 +2,7 @@
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.MonitoringRead)]
 @attribute [ExcludeFromInteractiveRouting]
 @using System.Globalization
+@using Microsoft.AspNetCore.Components.Authorization
 @using Vigiloom.Contracts.Notifications
 @inject INotificationReader Reader
 @inject ILogger<Notifications> Logger
@@ -16,6 +17,9 @@
     <section class="delivery-notice" aria-label="@L["通知派送狀態"]">
         <strong>@L["LINE 通知"]</strong>
         <p>@L["管理員可設定 LINE 群組接收通知；此處的紀錄不代表通知已送達。"]</p>
+        <AuthorizeView Policy="Administrator"><Authorized>
+            <a href="@DeliveryHistoryUrl">@L["查看最近 LINE 派送"]</a>
+        </Authorized></AuthorizeView>
     </section>
     <section class="notifications-panel" aria-label="@L["篩選通知"]">
         <form method="get" action="/notifications">
