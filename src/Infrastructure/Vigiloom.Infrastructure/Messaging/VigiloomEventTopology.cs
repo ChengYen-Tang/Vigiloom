@@ -27,7 +27,7 @@ public static class VigiloomEventTopology
         new(Queue(configuration, Agent), [nameof(AgentDeviceChanged), nameof(AgentAssignmentChanged), nameof(AgentRegistrationChanged), nameof(YaraScanChanged)]),
         new(Queue(configuration, Observability), [nameof(ApplicationApproved), nameof(ApplicationStateChanged), nameof(ApplicationPublicationChanged)]),
         new(Queue(configuration, Security), [nameof(YaraScanStarted)]),
-        new(Queue(configuration, Operations), [PingTransitionDelivery.Kind, HealthTransitionDelivery.Kind, EventTimelineWork.Kind,
+        new(Queue(configuration, Operations), [nameof(ServiceInstanceDeleted), PingTransitionDelivery.Kind, HealthTransitionDelivery.Kind, EventTimelineWork.Kind,
             EventTimelineWork.BatchKind, NotificationWork.Kind, OperationAuditWork.Kind, nameof(GroupAuditRecorded), nameof(AgentRegistrationAudit),
             nameof(AgentVersionAssignmentAudit), nameof(PublicTemplateAuditRecorded), nameof(PublicationSettingAudit),
             nameof(ApplicationApprovalAudit), nameof(ApplicationStateAudit)])

@@ -11,7 +11,7 @@ namespace Vigiloom.Observability.Application;
 /// <summary>Removes the instance data owned by Observability within the caller's deletion transaction.</summary>
 internal static class ServiceInstanceDeletion
 {
-    internal static async Task<InstanceChangeStatus> ApplyAsync(ServiceObservabilityDbContext db,
+    internal static async Task<(InstanceChangeStatus Status, Guid[] HealthTargetIds)> ApplyAsync(ServiceObservabilityDbContext db,
         Guid serviceId, Guid instanceId, string version, Guid actor, IOperationAuditWriter<OperationAudit> audit, CancellationToken token)
     {
         var transaction = db.Database.CurrentTransaction?.GetDbTransaction()
@@ -20,19 +20,19 @@ internal static class ServiceInstanceDeletion
             throw new ArgumentException("A service, instance and administrator are required.");
         var expected = new byte[8];
         if (version is null || !Convert.TryFromBase64String(version, expected, out var written) || written != expected.Length)
-            return InstanceChangeStatus.Conflict;
+            return (InstanceChangeStatus.Conflict, []);
         if (await HealthTargetAdministration.LockServiceAsync(db, serviceId, null, false, token) != HealthTargetStatus.Saved)
-            return InstanceChangeStatus.NotFound;
+            return (InstanceChangeStatus.NotFound, []);
         var connection = db.Database.GetDbConnection();
         if (!await ServiceInstanceResolver.LockServiceAsync(connection, transaction, serviceId, token))
-            return InstanceChangeStatus.Busy;
+            return (InstanceChangeStatus.Busy, []);
         var instance = db.Instances.Where(x => x.ServiceId == serviceId && x.Id == instanceId);
         var current = await instance.Select(x => x.Version).SingleOrDefaultAsync(token);
-        if (current is null) return InstanceChangeStatus.NotFound;
-        if (!current.AsSpan().SequenceEqual(expected)) return InstanceChangeStatus.Conflict;
+        if (current is null) return (InstanceChangeStatus.NotFound, []);
+        if (!current.AsSpan().SequenceEqual(expected)) return (InstanceChangeStatus.Conflict, []);
 
         var targets = db.HealthTargets.Where(x => x.ServiceId == serviceId && x.InstanceId == instanceId);
-        var targetIds = targets.Select(x => x.Id);
+        Guid[] targetIds = await targets.Select(x => x.Id).ToArrayAsync(token);
         await db.HealthObservations.Where(x => targetIds.Contains(x.TargetId)).ExecuteDeleteAsync(token);
         await db.HealthStateIntervals.Where(x => targetIds.Contains(x.TargetId)).ExecuteDeleteAsync(token);
         await db.HealthSchedules.Where(x => targetIds.Contains(x.TargetId)).ExecuteDeleteAsync(token);
@@ -42,7 +42,7 @@ internal static class ServiceInstanceDeletion
         var at = await DiscoveryTransaction.NowAsync(db, token);
         await audit.AppendAsync(connection, transaction,
             new OperationAudit(actor, instanceId, at, new ServiceInstanceChanged(ServiceInstanceAction.Deleted, serviceId)), token);
-        return InstanceChangeStatus.Updated;
+        return (InstanceChangeStatus.Updated, targetIds);
     }
 
     private static Task RemoveTelemetryAsync(ServiceObservabilityDbContext db, Guid serviceId, Guid instanceId, CancellationToken token)

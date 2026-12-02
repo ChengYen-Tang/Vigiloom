@@ -2,15 +2,24 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Configuration;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Infrastructure.Messaging;
+using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Work;
 using Vigiloom.Observability.Application;
 using Vigiloom.Observability.Domain;
 using Vigiloom.Observability.Persistence;
+using Vigiloom.Observability.Domain.Health;
+using Vigiloom.Operations.Application;
+using Vigiloom.Operations.Application.Timeline;
+using Vigiloom.Operations.ApplicationLogs;
+using Vigiloom.Operations.Domain;
+using Vigiloom.Operations.Persistence;
+using Vigiloom.Operations.Work;
 using Vigiloom.Resources.DeploymentLinks;
 using Vigiloom.Resources.Domain;
 using Vigiloom.Resources.Persistence;
@@ -38,10 +47,17 @@ public sealed class InstanceDeletionDeliveryTests(TestContext context)
             await using ResourcesDbContext resources = new(Options<ResourcesDbContext>("resources"));
             await using ResourceDeploymentLinksDbContext links = new(deployments);
             await using SchedulingDbContext scheduling = new(Options<SchedulingDbContext>("scheduling"));
+            await using OperationsDbContext operations = new(Options<OperationsDbContext>("operations"));
+            DbContextOptions<CentralLogsDbContext> logsOptions = Options<CentralLogsDbContext>("logs", "__EFMigrationsHistory_CentralLogs");
+            await using CentralLogsDbContext logs = new(logsOptions);
+            await using LogAdmissionDbContext quota = new(Options<LogAdmissionDbContext>("logquota"));
             await db.Database.MigrateAsync(token);
             await resources.Database.MigrateAsync(token);
             await links.Database.MigrateAsync(token);
             await scheduling.Database.MigrateAsync(token);
+            await operations.Database.MigrateAsync(token);
+            await logs.Database.MigrateAsync(token);
+            await quota.Database.MigrateAsync(token);
 
             DateTimeOffset now = DateTimeOffset.UtcNow;
             Guid actor = Guid.CreateVersion7();
@@ -57,6 +73,9 @@ public sealed class InstanceDeletionDeliveryTests(TestContext context)
                 await transaction.CommitAsync(token);
             }
             ServiceInstance instance = await db.Instances.AsNoTracking().SingleAsync(token);
+            HealthTarget target = new(service.Id, instance.Id, "http://old/health", 30, 5, 3, 2, now);
+            db.HealthTargets.Add(target);
+            await db.SaveChangesAsync(token);
             string version = Convert.ToBase64String(instance.Version);
             Device device = new("Router", "router.example", false, now);
             resources.Devices.Add(device);
@@ -66,6 +85,21 @@ public sealed class InstanceDeletionDeliveryTests(TestContext context)
             DeploymentLink other = new(device.Id, Guid.CreateVersion7(), actor, "keep", now);
             links.Links.AddRange(ended, other, new DeploymentLink(device.Id, instance.Id, actor, "current", now));
             await links.SaveChangesAsync(token);
+            TimelineWriter timeline = new();
+            ApplicationLogIngestion ingestion = new(new PooledDbContextFactory<CentralLogsDbContext>(logsOptions), timeline);
+            ApplicationLogSubmission Report(Guid id) => new(source.Id, service.Id, id, [], [], "", "",
+                [new(now, false, false, null, null, [1])]);
+            ApplicationLogSubmission[] mixed = [Report(instance.Id), Report(other.ServiceInstanceId)];
+            Assert.AreEqual(LogReceiptStatus.Accepted, (await ingestion.ReceiveBatchAsync(mixed, token)).Status);
+            IConfiguration config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                { ["ConnectionStrings:Operations"] = database.ConnectionString }).Build();
+            OperationsWorkHandler receiver = new(config, new NotificationWriter(), new OperationAuditWriter(), timeline);
+            ServiceWork Health(Guid id, Guid targetId, long generation) => new(HealthTransitionDelivery.Kind,
+                JsonSerializer.Serialize(new HealthTransitionDelivery(new(targetId, service.Id, id, generation,
+                    ServiceHealthState.Unhealthy, now, "Orders", "prod"), generation - 1, [])), Guid.CreateVersion7().ToString("D"));
+            Guid otherTarget = Guid.CreateVersion7();
+            await receiver.ExecuteAsync(Health(instance.Id, target.Id, 1), token);
+            await receiver.ExecuteAsync(Health(other.ServiceInstanceId, otherTarget, 1), token);
             OutboxWriter writer = new([new Fixtures.NoopTemporalOutboxHandler()]);
             ServiceInstanceAdministration admin = new(new PooledDbContextFactory<ServiceObservabilityDbContext>(observations),
                 new EventAuditWriter(writer));
@@ -85,5 +119,23 @@ public sealed class InstanceDeletionDeliveryTests(TestContext context)
             await cleanup.HandleAsync(deletion, token);
             Assert.AreEqual(other.Id, await links.Links.Select(x => x.Id).SingleAsync(token));
             Assert.IsTrue(await resources.Devices.AnyAsync(x => x.Id == device.Id, token));
+            // Previously queued messages identify the instance without enumerating its health targets.
+            string previousPayload = JsonSerializer.Serialize(new { ServiceId = service.Id, InstanceId = instance.Id });
+            await receiver.ExecuteAsync(new(nameof(ServiceInstanceDeleted), previousPayload, Guid.CreateVersion7().ToString("D")), token);
+            Assert.AreEqual(otherTarget, await operations.Set<HealthTransitionCursor>().Select(x => x.TargetId).SingleAsync(token));
+            Assert.AreEqual(target.Id, JsonSerializer.Deserialize<ServiceInstanceDeleted>(deletion.Payload)!.HealthTargetIds.Single());
+            foreach (ServiceEvent message in events)
+                await receiver.ExecuteAsync(new(message.Kind, message.Payload, message.Id.ToString("D")), token);
+            await receiver.ExecuteAsync(Health(instance.Id, target.Id, 2), token);
+            Assert.AreEqual(LogReceiptStatus.Accepted, (await ingestion.ReceiveBatchAsync(mixed, token)).Status);
+            Assert.AreEqual(2, await logs.LogRecords.CountAsync(token));
+            Assert.AreEqual(2, await logs.LogContexts.CountAsync(token));
+            Assert.IsFalse(await logs.LogRecords.AnyAsync(x => x.InstanceId != other.ServiceInstanceId, token));
+            Assert.AreEqual(otherTarget, await operations.Set<HealthTransitionCursor>().Select(x => x.TargetId).SingleAsync(token));
+            Assert.AreEqual(otherTarget, await operations.Set<ServiceHealthAlert>().Select(x => x.TargetId).SingleAsync(token));
+            Assert.AreEqual(otherTarget, await operations.Set<Notification>().Select(x => x.EvidenceId).SingleAsync(token));
+            Assert.AreEqual(3, await operations.Set<TimelineRecord>().CountAsync(token));
+            Assert.AreEqual(instance.Id, await operations.Database.SqlQueryRaw<Guid>(
+                "SELECT ResourceId AS [Value] FROM operations.AuditEvents").SingleAsync(token));
         }, context.CancellationToken);
 }

@@ -470,7 +470,7 @@ public sealed class InstanceManagementTests(TestContext context)
             async Task<InstanceChangeStatus> DeleteAsync(string expected, IOperationAuditWriter<OperationAudit> writer)
             {
                 await using var tx = await db.Database.BeginTransactionAsync(token);
-                var result = await ServiceInstanceDeletion.ApplyAsync(db, service.Id, remove, expected, actor, writer, token);
+                (InstanceChangeStatus result, _) = await ServiceInstanceDeletion.ApplyAsync(db, service.Id, remove, expected, actor, writer, token);
                 await tx.CommitAsync(token);
                 return result;
             }
@@ -541,8 +541,8 @@ public sealed class InstanceManagementTests(TestContext context)
             await db.SaveChangesAsync(token);
             await using (var tx = await db.Database.BeginTransactionAsync(token))
             {
-                Assert.AreEqual(InstanceChangeStatus.Updated, await ServiceInstanceDeletion.ApplyAsync(db, service.Id,
-                    old.Id, Convert.ToBase64String(old.Version), Guid.CreateVersion7(), new OperationAuditWriter(), token));
+                Assert.AreEqual(InstanceChangeStatus.Updated, (await ServiceInstanceDeletion.ApplyAsync(db, service.Id,
+                    old.Id, Convert.ToBase64String(old.Version), Guid.CreateVersion7(), new OperationAuditWriter(), token)).Status);
                 await tx.CommitAsync(token);
             }
             Assert.AreEqual(live.Id, await db.LogRecords.Select(x => x.InstanceId).SingleAsync(token));

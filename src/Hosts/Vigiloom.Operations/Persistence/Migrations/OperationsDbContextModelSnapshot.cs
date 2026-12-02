@@ -70,6 +70,16 @@ namespace Vigiloom.Operations.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Vigiloom.Operations.Domain.DeletedServiceInstance", b =>
+                {
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("InstanceId");
+
+                    b.ToTable("DeletedServiceInstances", "operations");
+                });
+
             modelBuilder.Entity("Vigiloom.Operations.Domain.HealthTransitionCursor", b =>
                 {
                     b.Property<long>("RowId")

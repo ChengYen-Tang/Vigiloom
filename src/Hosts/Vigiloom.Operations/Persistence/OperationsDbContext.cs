@@ -21,6 +21,12 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("operations");
+        modelBuilder.Entity<DeletedServiceInstance>(entry =>
+        {
+            entry.ToTable("DeletedServiceInstances");
+            entry.HasKey(x => x.InstanceId);
+            entry.Property(x => x.InstanceId).ValueGeneratedNever();
+        });
         var networkDiagnostic = modelBuilder.Entity<NetworkDiagnostic>();
         networkDiagnostic.ToTable("NetworkDiagnostics");
         networkDiagnostic.HasKey(x => x.Id).IsClustered(false);

@@ -76,9 +76,9 @@ public sealed class ServiceInstanceAdministration(IDbContextFactory<ServiceObser
     {
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-        InstanceChangeStatus result = await ServiceInstanceDeletion.ApplyAsync(db, serviceId, instanceId, version, actor, audit, token);
+        (InstanceChangeStatus result, Guid[] targets) = await ServiceInstanceDeletion.ApplyAsync(db, serviceId, instanceId, version, actor, audit, token);
         if (result != InstanceChangeStatus.Updated) return result;
-        ServiceInstanceDeleted deleted = new(serviceId, instanceId);
+        ServiceInstanceDeleted deleted = new(serviceId, instanceId) { HealthTargetIds = targets };
         await events.WriteAsync(new ServiceEvent(Guid.CreateVersion7(), nameof(ServiceInstanceDeleted),
             JsonSerializer.Serialize(deleted)), db, token);
         await transaction.CommitAsync(token);

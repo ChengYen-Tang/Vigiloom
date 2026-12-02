@@ -4,6 +4,7 @@ using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Events;
 using Vigiloom.Infrastructure.LogAdmission;
 using Vigiloom.Operations.Domain.Logs;
+using Vigiloom.Operations.Application;
 using Vigiloom.Operations.Persistence;
 using Vigiloom.Operations.Application.Timeline;
 using Admission = Vigiloom.Operations.LogAdmission.LogAdmission;
@@ -57,10 +58,13 @@ public sealed class ApplicationLogIngestion(IDbContextFactory<CentralLogsDbConte
         }
         await using var db = await contexts.CreateDbContextAsync(token);
         await using var transaction = await db.Database.BeginTransactionAsync(token);
+        Guid[] instanceIds = submissions.Where(s => s.InstanceId.HasValue).Select(s => s.InstanceId!.Value).Distinct().ToArray();
+        HashSet<Guid> deleted = (await InstanceHistoryDeletion.FindDeletedAsync(db, instanceIds, token)).ToHashSet();
         var received = DateTimeOffset.UtcNow;
         var logs = new List<LogRecord>(count);
         foreach (var submission in submissions)
         {
+            if (submission.InstanceId is Guid instanceId && deleted.Contains(instanceId)) continue;
             var context = new LogContext
             {
                 ServiceId = submission.ServiceId, ResourcePayload = submission.ResourcePayload, ScopePayload = submission.ScopePayload,
@@ -78,9 +82,10 @@ public sealed class ApplicationLogIngestion(IDbContextFactory<CentralLogsDbConte
                 db.LogRecords.Add(log);
             }
         }
+        if (logs.Count == 0) return new(LogReceiptStatus.Accepted);
         await db.SaveChangesAsync(token);
         var admission = await Admission.AdmitAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(),
-            new(LogSourceKind.Application, sourceId), count, token);
+            new(LogSourceKind.Application, sourceId), logs.Count, token);
         if (admission.Status != LogAdmissionStatus.Accepted)
             return new(admission.Status switch
             {

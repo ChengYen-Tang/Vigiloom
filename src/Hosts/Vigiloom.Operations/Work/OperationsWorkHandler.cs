@@ -19,7 +19,13 @@ public sealed class OperationsWorkHandler(IConfiguration configuration, Notifica
             ?? throw new InvalidOperationException("ConnectionStrings:Operations is required.");
         var handler = new TransactionalWorkHandler(connection, async (item, db, transaction, token) =>
         {
-            if (item.Kind == NotificationWork.Kind)
+            if (item.Kind == nameof(ServiceInstanceDeleted))
+            {
+                ServiceInstanceDeleted deleted = JsonSerializer.Deserialize<ServiceInstanceDeleted>(item.Payload)
+                    ?? throw new InvalidOperationException("Missing instance deletion.");
+                await InstanceHistoryDeletion.ApplyAsync(deleted, db, transaction, token);
+            }
+            else if (item.Kind == NotificationWork.Kind)
             {
                 var request = JsonSerializer.Deserialize<NotificationRequest>(item.Payload)
                     ?? throw new InvalidOperationException("Notification work is empty.");

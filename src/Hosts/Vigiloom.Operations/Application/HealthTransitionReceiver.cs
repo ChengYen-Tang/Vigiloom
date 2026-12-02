@@ -26,6 +26,8 @@ public sealed class HealthTransitionReceiver(TimelineWriter timeline)
             sql => sql.UseCompatibilityLevel(SqlServerRegistration.CompatibilityLevel).MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
         await using var db = new OperationsDbContext(options);
         await db.Database.UseTransactionAsync(transaction, token);
+        if (transition.InstanceId is Guid instanceId &&
+            (await InstanceHistoryDeletion.FindDeletedAsync(db, [instanceId], token)).Length != 0) return;
         var cursor = await db.Set<HealthTransitionCursor>().FromSqlInterpolated($"SELECT * FROM operations.HealthTransitionCursors WITH (UPDLOCK, HOLDLOCK) WHERE TargetId = {transition.TargetId}")
             .SingleOrDefaultAsync(token);
         var current = cursor?.Generation ?? 0;
