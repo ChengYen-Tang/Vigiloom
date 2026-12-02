@@ -239,7 +239,7 @@
   <data name="服務發現" xml:space="preserve"><value>Service discovery</value></data>
   <data name="查看最近三分鐘仍有回報的服務；應用服務不需要綁定設備。" xml:space="preserve"><value>View services that have reported in the last three minutes; application services do not need to be bound to devices.</value></data>
   <data name="加入後預設為私人；加入不代表已開始收集或服務正常。" xml:space="preserve"><value>Added services are private by default. Adding a service does not mean collection has started or that it is healthy.</value></data>
-  <data name="立即保存來源憑證" xml:space="preserve"><value>Save the source credential now</value></data>
+  <data name="請保存「{0}」的來源憑證" xml:space="preserve"><value>Save the credential for {0}</value></data>
   <data name="憑證只顯示這一次。請安全保存，不要貼到網址或公開紀錄；遺失時可再次更換憑證。" xml:space="preserve"><value>The credential is shown only once. Store it securely; do not put it in URLs or public records. If lost, rotate it again.</value></data>
   <data name="來源憑證" xml:space="preserve"><value>Source credential</value></data>
   <data name="請將憑證安全交給負責設定應用來源的人員。來源開始回報後，最近三分鐘內有回報的服務會出現在下方清單，供管理員確認加入。" xml:space="preserve"><value>Securely provide the credential to the person configuring the application source. Once reporting begins, services that reported within the last three minutes appear below for administrator approval.</value></data>

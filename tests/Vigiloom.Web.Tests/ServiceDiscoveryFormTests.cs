@@ -65,7 +65,10 @@ public sealed class ServiceDiscoveryFormTests(TestContext context)
                 fields["CreateSource.Name"] = "Collector";
                 using var created = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
                 Assert.AreEqual(HttpStatusCode.OK, created.StatusCode);
-                Assert.Contains("test-once-only-secret", await created.Content.ReadAsStringAsync(token));
+                AngleSharp.Html.Dom.IHtmlDocument issued = await new HtmlParser().ParseDocumentAsync(await created.Content.ReadAsStringAsync(token), token);
+                Assert.AreEqual("test-once-only-secret", issued.QuerySelector("textarea[readonly]")?.TextContent);
+                Assert.Contains("Collector", issued.QuerySelector("textarea[readonly]")?.ParentElement?.QuerySelector("h2")?.TextContent ?? "");
+                Assert.AreEqual(source.ToString("D"), issued.QuerySelector("#service-source option[selected]")?.GetAttribute("value"));
             }
             using (var page = await admin.GetAsync(path, token))
             {
@@ -146,7 +149,9 @@ public sealed class ServiceDiscoveryFormTests(TestContext context)
                 fields["RotateSource.Confirm"] = "true";
                 using var rotated = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
                 Assert.AreEqual(HttpStatusCode.OK, rotated.StatusCode);
-                Assert.Contains("test-rotated-secret", await rotated.Content.ReadAsStringAsync(token));
+                AngleSharp.Html.Dom.IHtmlDocument replacement = await new HtmlParser().ParseDocumentAsync(await rotated.Content.ReadAsStringAsync(token), token);
+                Assert.AreEqual("test-rotated-secret", replacement.QuerySelector("textarea[readonly]")?.TextContent);
+                Assert.Contains("Collector", replacement.QuerySelector("textarea[readonly]")?.ParentElement?.QuerySelector("h2")?.TextContent ?? "");
                 Assert.IsTrue(sources.Rotated);
             }
             using (var page = await admin.GetAsync(path, token))

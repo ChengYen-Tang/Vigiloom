@@ -24,7 +24,7 @@
     }
     @if (secret is not null)
     {
-        <section class="device-panel"><h2>@L["立即保存來源憑證"]</h2><p>@L["憑證只顯示這一次。請安全保存，不要貼到網址或公開紀錄；遺失時可再次更換憑證。"]</p>
+        <section class="device-panel"><h2>@L["請保存「{0}」的來源憑證", credentialSource]</h2><p>@L["憑證只顯示這一次。請安全保存，不要貼到網址或公開紀錄；遺失時可再次更換憑證。"]</p>
             <textarea readonly rows="3" aria-label="@L["來源憑證"]">@secret</textarea>
             <p>@L["請將憑證安全交給負責設定應用來源的人員。建立應用服務時選擇此來源。"]</p>
 
@@ -48,7 +48,7 @@
     </section>
     <section class="device-panel" aria-labelledby="source-management"><h2 id="source-management">@L["來源憑證管理"]</h2>
         <p>@L["來源憑證用於接收應用遙測；撤銷後，該來源會立即失去回報授權。"]</p>
-        <EditForm Model="CreateSource" FormName="source-create" method="post" action="@PostUrl" OnValidSubmit="CreateAsync">
+        <EditForm Model="CreateSource" FormName="source-create" method="post" action="/settings/service-discovery?sources=1#operation-result" OnValidSubmit="CreateAsync">
             <label for="source-name">@L["來源名稱"]</label><InputText id="source-name" @bind-Value="CreateSource.Name" maxlength="128" required />
             <button type="submit">@L["建立來源"]</button>
         </EditForm>
@@ -109,6 +109,7 @@
     [SupplyParameterFromForm(FormName = "service-register")] private RegisterForm Register { get; set; } = default!;
     private IReadOnlyList<ServiceSourceSummary> sources = [];
     private string? error, message, secret;
+    private string credentialSource = "";
     private string? pendingHealthEndpoint;
     private Guid? healthSettingsService;
     private bool loadError;
@@ -135,7 +136,15 @@
     private async Task CreateAsync()
     {
         if (string.IsNullOrWhiteSpace(CreateSource.Name) || CreateSource.Name.Length > 128 || Actor() is not { } actor) { error = L["請輸入 1 至 128 字的來源名稱。"].Value; return; }
-        try { var result = await Sources.IssueAsync(CreateSource.Name, actor, HttpContext.RequestAborted); secret = result.Secret; CreateSource.Name = ""; await LoadAsync(); }
+        try
+        {
+            SourceCredentialIssue issued = await Sources.IssueAsync(CreateSource.Name, actor, HttpContext.RequestAborted);
+            credentialSource = CreateSource.Name.Trim();
+            secret = issued.Secret;
+            Register.SourceId = issued.SourceId;
+            CreateSource.Name = "";
+            await LoadAsync();
+        }
         catch (Exception ex) { Logger.LogWarning("Cannot issue source: {ExceptionType}", ex.GetType().Name); error = L["無法確認建立結果，請重新整理並檢查來源。"].Value; }
     }
 
@@ -203,17 +212,22 @@
     }
     private async Task RotateAsync()
     {
-        var form = await HttpContext.Request.ReadFormAsync(HttpContext.RequestAborted);
-        var parts = form["RotateSource.Selection"].ToString().Split(':', 2);
+        IFormCollection form = await HttpContext.Request.ReadFormAsync(HttpContext.RequestAborted);
+        string[] parts = form["RotateSource.Selection"].ToString().Split(':', 2);
         Span<byte> version = stackalloc byte[8];
-        if (parts.Length != 2 || !Guid.TryParse(parts[0], out var id) || id.Version != 7 ||
-            !Convert.TryFromBase64String(parts[1], version, out var written) || written != 8 ||
+        if (parts.Length != 2 || !Guid.TryParse(parts[0], out Guid id) || id.Version != 7 ||
+            !Convert.TryFromBase64String(parts[1], version, out int written) || written != 8 ||
             form["RotateSource.Confirm"] != "true" || Actor() is not { } actor)
         { error = L["請選擇來源並確認更換憑證的影響。"].Value; return; }
         try
         {
-            var result = await Sources.RotateAsync(id, version.ToArray(), actor, HttpContext.RequestAborted);
-            if (result.Status == SourceRotationStatus.Rotated) { secret = result.Credential; message = L["來源憑證已更換，請立即保存並更新 Collector 設定。"].Value; }
+            SourceRotationResult result = await Sources.RotateAsync(id, version.ToArray(), actor, HttpContext.RequestAborted);
+            if (result.Status == SourceRotationStatus.Rotated)
+            {
+                credentialSource = sources.FirstOrDefault(source => source.Id == id)?.Name ?? id.ToString("D");
+                secret = result.Credential;
+                message = L["來源憑證已更換，請立即保存並更新 Collector 設定。"].Value;
+            }
             else error = L["來源已變更、撤銷或不存在，請重新整理後確認。"].Value;
             await LoadAsync();
         }

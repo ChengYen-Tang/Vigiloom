@@ -239,7 +239,7 @@
   <data name="服務發現" xml:space="preserve"><value>服务发现</value></data>
   <data name="查看最近三分鐘仍有回報的服務；應用服務不需要綁定設備。" xml:space="preserve"><value>查看最近三分钟仍有回报的服务；应用服务不需要绑定设备。</value></data>
   <data name="加入後預設為私人；加入不代表已開始收集或服務正常。" xml:space="preserve"><value>加入后默认为私有；加入不代表已开始收集或服务正常。</value></data>
-  <data name="立即保存來源憑證" xml:space="preserve"><value>立即保存来源凭证</value></data>
+  <data name="請保存「{0}」的來源憑證" xml:space="preserve"><value>请保存“{0}”的来源凭证</value></data>
   <data name="憑證只顯示這一次。請安全保存，不要貼到網址或公開紀錄；遺失時可再次更換憑證。" xml:space="preserve"><value>凭证只显示这一次。请安全保存，不要贴到网址或公开记录；丢失时可再次更换凭证。</value></data>
   <data name="來源憑證" xml:space="preserve"><value>来源凭证</value></data>
   <data name="請將憑證安全交給負責設定應用來源的人員。來源開始回報後，最近三分鐘內有回報的服務會出現在下方清單，供管理員確認加入。" xml:space="preserve"><value>请将凭证安全交给负责设置应用来源的人员。来源开始回报后，最近三分钟内有回报的服务会出现在下方清单，供管理员确认加入。</value></data>
