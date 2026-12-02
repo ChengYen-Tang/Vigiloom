@@ -30,7 +30,7 @@
     else
     {
         <header class="device-heading"><div><h1>@device.Name</h1><p>@(device.DeepMonitoring ? L["深入監控"].Value : L["僅 Ping"].Value) · @(device.Archived ? L["已封存"].Value : device.Enabled ? L["監控已啟用"].Value : L["監控已停用"].Value)</p></div>
-            <AuthorizeView Policy="Administrator"><Authorized>@if (!device.Archived) { <div class="device-actions"><a href="@InGroup($"/settings/publication/devices/{Id:D}")">@L["公開設定"]</a><a class="device-primary" href="@InGroup($"/devices/{Id:D}/edit")">@L["編輯設備"]</a></div> }</Authorized></AuthorizeView>
+            <AuthorizeView Policy="Administrator"><Authorized>@if (!device.Archived) { <div class="device-actions"><a href="@WithDeviceOrigin($"/settings/publication/devices/{Id:D}")">@L["公開設定"]</a><a class="device-primary" href="@WithDeviceOrigin($"/devices/{Id:D}/edit")">@L["編輯設備"]</a></div> }</Authorized></AuthorizeView>
         </header>
         <AuthorizeView Policy="Administrator"><Authorized Context="deleteAdministrator">
             <details class="device-panel delete-device" open="@(deleteError is not null)">
@@ -43,7 +43,7 @@
                 </EditForm>
             </details>
         </Authorized></AuthorizeView>
-        <section class="device-panel"><h2>@L["監測資訊"]</h2><p><a href="@InGroup($"/devices/{Id:D}/ping-history")">@L["查看 Ping 歷史"]</a></p><dl class="device-details"><div><dt>@L["主要目標"]</dt><dd>@device.Address</dd></div><div><dt>@L["額外目標"]</dt><dd>@(device.AdditionalTargets.Count == 0 ? L["無"].Value : string.Join(", ", device.AdditionalTargets))</dd></div><div><dt>@L["Ping 狀態"]</dt><dd>@L[device.Archived ? "已封存" : !device.Enabled ? "已停用" : pingError ? "無法讀取" : pingStatus?.Targets.FirstOrDefault(x => x.Target == device.Address)?.DisplayState ?? "尚無量測資料"]</dd></div><div><dt>@L["建立時間（UTC）"]</dt><dd>@device.CreatedAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss")</dd></div>
+        <section class="device-panel"><h2>@L["監測資訊"]</h2><p><a href="@WithDeviceOrigin($"/devices/{Id:D}/ping-history")">@L["查看 Ping 歷史"]</a></p><dl class="device-details"><div><dt>@L["主要目標"]</dt><dd>@device.Address</dd></div><div><dt>@L["額外目標"]</dt><dd>@(device.AdditionalTargets.Count == 0 ? L["無"].Value : string.Join(", ", device.AdditionalTargets))</dd></div><div><dt>@L["Ping 狀態"]</dt><dd>@L[device.Archived ? "已封存" : !device.Enabled ? "已停用" : pingError ? "無法讀取" : pingStatus?.Targets.FirstOrDefault(x => x.Target == device.Address)?.DisplayState ?? "尚無量測資料"]</dd></div><div><dt>@L["建立時間（UTC）"]</dt><dd>@device.CreatedAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss")</dd></div>
             @if (device.DeepMonitoring)
             {
                 <div><dt>@L["Agent 狀態"]</dt><dd>@L[agentError ? "無法讀取" : AgentState(agentStatus?.State)]</dd></div>
@@ -60,11 +60,11 @@
                 else if (failures.Count == 0) { <p>@L["尚無回報的採集錯誤。"]</p> }
                 else { <ul>@foreach (var failure in failures) { <li>@L[ModuleName(failure.Module)]：@failure.OccurredAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss") UTC</li> }</ul> }
             }
-            @if (device.DeepMonitoring) { <p>@L["Agent 狀態與設備 Ping 分開判斷；{0} 秒未回報顯示失聯。重新整理頁面可查看最新狀態。", agentStatus?.OfflineAfterSeconds ?? 90]</p><a href="@InGroup($"/devices/{Id:D}/agent-version")">@L["查看 Agent 版本"]</a> <AuthorizeView Policy="Administrator"><Authorized><a href="@InGroup($"/devices/{Id:D}/agent")">@L["管理 Agent 身分"]</a> <a href="@InGroup($"/devices/{Id:D}/log-sources")">@L["管理主機日誌來源"]</a> <a href="@InGroup($"/devices/{Id:D}/integrity-scopes")">@L["管理完整性監控"]</a></Authorized></AuthorizeView> }
+            @if (device.DeepMonitoring) { <p>@L["Agent 狀態與設備 Ping 分開判斷；{0} 秒未回報顯示失聯。重新整理頁面可查看最新狀態。", agentStatus?.OfflineAfterSeconds ?? 90]</p><a href="@WithDeviceOrigin($"/devices/{Id:D}/agent-version")">@L["查看 Agent 版本"]</a> <AuthorizeView Policy="Administrator"><Authorized><a href="@WithDeviceOrigin($"/devices/{Id:D}/agent")">@L["管理 Agent 身分"]</a> <a href="@WithDeviceOrigin($"/devices/{Id:D}/log-sources")">@L["管理主機日誌來源"]</a> <a href="@WithDeviceOrigin($"/devices/{Id:D}/integrity-scopes")">@L["管理完整性監控"]</a></Authorized></AuthorizeView> }
         </section>
         @if (device.DeepMonitoring)
         {
-            <Vigiloom.Web.Client.Components.HostMonitoring.HostDetails DeviceId="Id" InitialTab="@Tab" InitialMetric="@RequestedMetric" InitialHours="Hours" OriginGroup="OriginGroup" InitialSearch="@Search" YaraScansUrl="@InGroup($"/devices/{Id:D}/yara-scans")" @rendermode="InteractiveAuto" />
+            <Vigiloom.Web.Client.Components.HostMonitoring.HostDetails DeviceId="Id" InitialTab="@Tab" InitialMetric="@RequestedMetric" InitialHours="Hours" OriginGroup="OriginGroup" DeviceListQuery="@ListQuery" InitialSearch="@Search" YaraScansUrl="@WithDeviceOrigin($"/devices/{Id:D}/yara-scans")" @rendermode="InteractiveAuto" />
             <BaselinePanel DeviceId="Id" />
             <section class="device-panel">
                 <h2>@L["Agent 本機傳送佇列"]</h2>
@@ -193,7 +193,7 @@
                     @if (settingsStatus.Failure is { } failure) { <p class="device-alert" role="status">@L[SettingsFailure(failure)]</p> }
                     <p>@L["設定由 Agent 定期同步；離線時顯示最後回報的狀態，不代表設定已更新。"]</p>
                 }
-                <AuthorizeView Policy="Administrator"><Authorized><a href="@InGroup($"/devices/{Id:D}/agent-settings")">@L["編輯此設備的 Agent 設定"]</a></Authorized></AuthorizeView>
+                <AuthorizeView Policy="Administrator"><Authorized><a href="@WithDeviceOrigin($"/devices/{Id:D}/agent-settings")">@L["編輯此設備的 Agent 設定"]</a></Authorized></AuthorizeView>
             </section>
         }
         <section class="device-panel"><h2>@L["Ping 量測"]</h2>
@@ -228,7 +228,6 @@
 @inject Microsoft.Extensions.Localization.IStringLocalizer<MainLayout> ScopeText
 @code {
     [Parameter] public Guid Id { get; set; }
-    [SupplyParameterFromQuery(Name = "list")] public string? ListQuery { get; set; }
     private string ListUrl => ListQuery is { Length: > 0 } && ListQuery[0] == '?' ? "/devices" + ListQuery : device?.Archived == true ? "/devices?archived=true" : "/devices";
     [SupplyParameterFromQuery] public Guid? AgentId { get; set; }
     [SupplyParameterFromQuery] public int? Kind { get; set; }
@@ -299,7 +298,7 @@
             else actionError = L["設備狀態已變更，請重新整理後再試。"].Value;
         }
         catch (Exception exception) { Logger.LogWarning("Could not change device archival state: {ExceptionType}", exception.GetType().Name); actionError = L["無法確認操作結果，請重新整理並檢查設備狀態。"].Value; }
-        if (succeeded) Navigation.NavigateTo(InGroup($"/devices/{Id:D}"), forceLoad: true);
+        if (succeeded) Navigation.NavigateTo(WithDeviceOrigin($"/devices/{Id:D}"), forceLoad: true);
     }
     private async Task DeleteAsync()
     {

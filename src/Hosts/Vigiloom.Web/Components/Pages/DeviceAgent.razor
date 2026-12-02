@@ -14,7 +14,7 @@
 
 <PageTitle>@L["Agent 身分"] - Vigiloom</PageTitle>
 <main class="device-page">
-    <a href="@InGroup($"/devices/{Id:D}")">@L["返回設備詳情"]</a>
+    <a href="@WithDeviceOrigin($"/devices/{Id:D}")">@L["返回設備詳情"]</a>
     @if (error is not null) { <p class="device-alert" role="alert">@error</p> }
     @if (message is not null) { <p role="status">@message</p> }
     @if (device is null) { <section class="device-panel"><h1>@L["無法載入設備"]</h1><p>@L["設備可能不存在或暫時無法讀取。"]</p></section> }

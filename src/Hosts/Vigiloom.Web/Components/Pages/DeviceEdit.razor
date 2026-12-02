@@ -108,7 +108,7 @@
     }
     private string BackPath => isNew
         ? OriginGroup is { } origin ? $"/groups/{origin:D}#devices" : "/devices"
-        : InGroup($"/devices/{Id:D}");
+        : WithDeviceOrigin($"/devices/{Id:D}");
     private bool CannotSave => groupsError && (!isNew || OriginGroup.HasValue || Input.SelectedGroups.Length != 0);
     private async Task SaveAsync()
     {
@@ -137,7 +137,7 @@
             else message = L["設備已變更或不存在，請重新整理後再試。"].Value;
         }
         catch (Exception exception) { Logger.LogWarning("Could not save a device: {ExceptionType}", exception.GetType().Name); message = L["無法確認儲存結果，請返回清單確認後再試。"].Value; }
-        if (savedId is { } id) Navigation.NavigateTo(isNew && Input.ConfigurePublication ? InGroup($"/settings/publication/devices/{id:D}") : InGroup($"/devices/{id:D}"), forceLoad: true);
+        if (savedId is { } id) Navigation.NavigateTo(isNew && Input.ConfigurePublication ? WithDeviceOrigin($"/settings/publication/devices/{id:D}") : WithDeviceOrigin($"/devices/{id:D}"), forceLoad: true);
     }
     private sealed class DeviceForm
     {

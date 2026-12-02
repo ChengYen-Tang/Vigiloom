@@ -9,6 +9,6 @@ public abstract class HostMonitoringSettingsPage : GroupContextPage
     [SupplyParameterFromQuery] public int? Hours { get; set; }
 
     protected string InHostView(string path) => Hours is 24 or 168 or 720
-        ? QueryHelpers.AddQueryString(InGroup(path), "hours", Hours.Value.ToString(CultureInfo.InvariantCulture))
-        : InGroup(path);
+        ? QueryHelpers.AddQueryString(WithDeviceOrigin(path), "hours", Hours.Value.ToString(CultureInfo.InvariantCulture))
+        : WithDeviceOrigin(path);
 }

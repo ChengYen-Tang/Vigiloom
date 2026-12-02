@@ -47,7 +47,7 @@
     [SupplyParameterFromQuery] public int? Hours { get; set; }
     [SupplyParameterFromQuery] public int? Page { get; set; }
     private string ReturnUrl => new MetricSelection(new(AgentId, Source ?? "", Dimension), (AgentMetricKind)Kind, Hours ?? 24, Page ?? 0)
-        .Link(Navigation, Id, OriginGroup, edit: false);
+        .Link(Navigation, Id, OriginGroup, edit: false, deviceListQuery: ListQuery);
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     [SupplyParameterFromForm(FormName = "metric-threshold-edit")] private EditInput Input { get; set; } = default!;
     private HostMetricThresholdStatus? status;

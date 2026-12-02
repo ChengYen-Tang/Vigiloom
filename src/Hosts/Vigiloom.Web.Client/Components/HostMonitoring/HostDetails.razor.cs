@@ -15,6 +15,7 @@ public partial class HostDetails
     [Parameter] public string? InitialSearch { get; set; }
     [Parameter] public int? InitialHours { get; set; }
     [Parameter] public Guid? OriginGroup { get; set; }
+    [Parameter] public string? DeviceListQuery { get; set; }
     [Parameter] public MetricSelection? InitialMetric { get; set; }
     private static readonly (string Key, string Label)[] Tabs = [("inventory", "資產盤點"), ("metrics", "效能"), ("process", "程序與服務"), ("logs", "主機日誌"), ("detections", "行為偵測"), ("vulnerabilities", "漏洞"), ("integrity", "檔案完整性")];
     private static readonly (AgentMetricKind Kind, string Label)[] MetricKinds = Enum.GetValues<AgentMetricKind>()
@@ -267,10 +268,10 @@ public partial class HostDetails
     }
     private string SettingsLink(string section) => Navigation.GetUriWithQueryParameters(
         Navigation.ToAbsoluteUri($"/devices/{DeviceId:D}/{section}").AbsoluteUri,
-        new Dictionary<string, object?> { ["group"] = OriginGroup, ["hours"] = rangeHours });
+        new Dictionary<string, object?> { ["group"] = OriginGroup, ["hours"] = rangeHours, ["list"] = OriginGroup.HasValue ? null : DeviceListQuery });
 
     private string ThresholdEditUrl(HostMetricSeries item) =>
-        new MetricSelection(item, metricKind, rangeHours, metricPageNumber).Link(Navigation, DeviceId, OriginGroup, edit: true);
+        new MetricSelection(item, metricKind, rangeHours, metricPageNumber).Link(Navigation, DeviceId, OriginGroup, edit: true, deviceListQuery: DeviceListQuery);
     private static string ThresholdStateName(HostMetricThresholdStatus status) => status.State switch
     {
         HostMetricThresholdState.NotConfigured => "未設定閾值",

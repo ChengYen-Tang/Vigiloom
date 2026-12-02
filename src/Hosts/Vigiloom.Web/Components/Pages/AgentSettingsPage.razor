@@ -18,7 +18,7 @@
 
 <PageTitle>@L["Agent 設定"] - Vigiloom</PageTitle>
 <main class="device-page device-form-page">
-    @if (Id is { } id) { <a href="@InGroup($"/devices/{id:D}")">← @L["返回設備詳情"]</a> }
+    @if (Id is { } id) { <a href="@WithDeviceOrigin($"/devices/{id:D}")">← @L["返回設備詳情"]</a> }
     <header class="device-heading">
         <div><h1>@(Id is null ? L["Agent 平台設定"].Value : L["此設備的 Agent 設定"].Value)</h1>
             <p>@(Id is null ? L["設定 Agent 同步、心跳與資料傳送的預設週期。"].Value : L["{0} · 覆寫此設備的週期；未覆寫的項目會跟隨平台設定。", deviceName ?? L["設備"].Value].Value)</p></div>

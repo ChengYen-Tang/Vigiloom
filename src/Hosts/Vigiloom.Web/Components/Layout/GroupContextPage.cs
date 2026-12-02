@@ -9,7 +9,20 @@ public abstract class GroupContextPage : ComponentBase
     [SupplyParameterFromQuery(Name = "group")]
     public Guid? OriginGroup { get; set; }
 
+    [SupplyParameterFromQuery(Name = "list")]
+    public string? ListQuery { get; set; }
+
     protected string InGroup(string path) => OriginGroup is { } id
         ? QueryHelpers.AddQueryString(path, "group", id.ToString("D"))
         : path;
+
+    protected string WithDeviceOrigin(string path)
+    {
+        if (OriginGroup.HasValue) return InGroup(path);
+        if (ListQuery is { Length: > 0 } && ListQuery[0] == '?' &&
+            (path.StartsWith("/devices/", StringComparison.Ordinal) ||
+             path.StartsWith("/settings/publication/devices/", StringComparison.Ordinal)))
+            return QueryHelpers.AddQueryString(path, "list", ListQuery);
+        return path;
+    }
 }

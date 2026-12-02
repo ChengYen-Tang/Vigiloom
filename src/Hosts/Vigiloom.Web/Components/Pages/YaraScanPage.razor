@@ -17,7 +17,7 @@
 
 <PageTitle>@L["YARA 掃描"] - Vigiloom</PageTitle>
 <main class="device-page">
-    <a href="@(InGroup($"/devices/{Id:D}?tab=detections") + "#host-monitoring")">← @L["返回設備詳情"]</a>
+    <a href="@(WithDeviceOrigin($"/devices/{Id:D}?tab=detections") + "#host-monitoring")">← @L["返回設備詳情"]</a>
     <header class="device-heading"><div><h1>@L["YARA 掃描"]</h1><p>@L["{0} · 掃描指定的單一檔案；命中是調查線索，並不代表已入侵。", name ?? ""]</p></div></header>
     @if (error is not null) { <p class="device-alert" role="alert">@error</p> }
     @if (name is not null)
@@ -85,8 +85,8 @@
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     [SupplyParameterFromForm(FormName = "yara-scan-create")] private ScanForm Input { get; set; } = default!;
     private string? name, error;
-    private string ScanListUrl => InGroup($"/devices/{Id:D}/yara-scans");
-    private string ScanUrl(Guid id) => InGroup($"/devices/{Id:D}/yara-scans?scan={id:D}");
+    private string ScanListUrl => WithDeviceOrigin($"/devices/{Id:D}/yara-scans");
+    private string ScanUrl(Guid id) => WithDeviceOrigin($"/devices/{Id:D}/yara-scans?scan={id:D}");
     private int retentionDays;
     private IReadOnlyList<YaraScanJob> jobs = [];
 
