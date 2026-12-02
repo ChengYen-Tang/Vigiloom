@@ -57,4 +57,5 @@
   <data xml:space="preserve" name="PasswordLength">
     <value>密碼不能超過 {1} 個字元。</value>
   </data>
+  <data name="PasswordChanged" xml:space="preserve"><value>密碼已變更。請使用新密碼重新登入。</value></data>
 </root>

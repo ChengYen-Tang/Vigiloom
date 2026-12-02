@@ -17,7 +17,7 @@
     <p class="account-description">@L["Description"]</p>
     @if ((Setup == "complete" || Password == "changed") && error is null)
     {
-        <p class="account-success" role="status">@L["SetupComplete"]</p>
+        <p class="account-success" role="status">@L[Password == "changed" ? "PasswordChanged" : "SetupComplete"]</p>
     }
     @if (error is not null)
     {

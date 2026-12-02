@@ -57,4 +57,5 @@
   <data xml:space="preserve" name="PasswordLength">
     <value>Password must be at most {1} characters.</value>
   </data>
+  <data name="PasswordChanged" xml:space="preserve"><value>Your password has been changed. Sign in with your new password.</value></data>
 </root>
