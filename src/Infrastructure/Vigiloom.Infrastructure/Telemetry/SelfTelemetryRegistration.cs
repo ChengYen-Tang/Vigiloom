@@ -33,7 +33,8 @@ public static class SelfTelemetryRegistration
         var endpoint = new Uri(address.TrimEnd('/') + "/internal/v1/self-otlp/");
         var configuredInstance = builder.Configuration["Vigiloom:SelfTelemetry:InstanceId"]?.Trim();
         var inContainer = bool.TryParse(builder.Configuration["DOTNET_RUNNING_IN_CONTAINER"], out var container) && container;
-        var instance = !string.IsNullOrEmpty(configuredInstance) ? configuredInstance
+        var instance = !string.IsNullOrEmpty(configuredInstance)
+            ? configuredInstance.Replace("{MachineName}", Environment.MachineName, StringComparison.Ordinal)
             : inContainer ? Environment.MachineName : $"{Environment.MachineName}-{Guid.CreateVersion7():N}";
         if (instance.Length > 256) throw new ArgumentException("The self telemetry instance ID must not exceed 256 characters.");
         builder.Services.AddSingleton(new SelfTelemetryIdentity(serviceName, builder.Environment.EnvironmentName, instance, new Uri(address.TrimEnd('/') + "/")));

@@ -63,3 +63,32 @@ legacy Worker, stop the existing deployment and its orphaned containers with
 
 The full fresh-install Compose startup has been checked with isolated SQL
 databases. Upgrades and backup restoration still require deployment validation.
+
+## Self monitoring on Windows and in clusters
+
+Self uses `Vigiloom:SelfTelemetry:InstanceId` to keep a service replica's history
+across replacements. The supplied Compose files use Docker's replica name.
+Keep the Compose project name stable during updates. Use distinct project names
+when multiple Docker hosts report identically named services to the same platform.
+
+For an active-active IIS farm, set the following variable under the
+application's `aspNetCore/environmentVariables` in `web.config` on every node:
+
+```xml
+<environmentVariable name="Vigiloom__SelfTelemetry__InstanceId"
+                     value="orders-site/{MachineName}" />
+```
+
+Vigiloom expands `{MachineName}` at startup. Use a distinct site/application label
+for each independently monitored installation of the same service on one node.
+An app pool recycle retains the node's history. Adding another server with the
+same site configuration creates another monitored replica. This monitors each
+site on each node as a unit, including during overlapped recycling.
+
+For a single active role that moves between primary and standby, configure the
+same fixed ID on its eligible nodes when its history should follow that role.
+Only the current role owner should run the reporting service with that ID.
+If both nodes run the service and report readiness, use the node-specific pattern
+even when the load balancer sends traffic to only one of them.
+For Kubernetes StatefulSets, inject the pod name using the Downward API and
+include a cluster/namespace prefix if deployments share one monitoring platform.

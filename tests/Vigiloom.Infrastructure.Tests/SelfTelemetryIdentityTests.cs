@@ -49,6 +49,15 @@ public sealed class SelfTelemetryIdentityTests
     }
 
     [TestMethod]
+    public void SharedIisSiteConfigurationExpandsTheNodeAndDistinguishesSites()
+    {
+        var site = CreateIdentity("orders/{MachineName}", false);
+        Assert.AreEqual($"orders/{Environment.MachineName}", site.InstanceId);
+        Assert.AreEqual(site.InstanceId, CreateIdentity("orders/{MachineName}", false).InstanceId);
+        Assert.AreNotEqual(site.InstanceId, CreateIdentity("internal/{MachineName}", false).InstanceId);
+    }
+
+    [TestMethod]
     public void ContainerIdentityIsStableAndUnconfiguredProcessIsNotReused()
     {
         Assert.AreEqual(CreateIdentity(null, true).InstanceId, CreateIdentity(null, true).InstanceId);

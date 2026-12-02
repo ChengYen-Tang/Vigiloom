@@ -1,4 +1,5 @@
 x-platform-env: &platform-env
+  VIGILOOM_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME}
   ASPNETCORE_URLS: http://+:8080
   Services__Identity__Url: http://vigiloom-identity:8080
   Services__Resources__Url: http://vigiloom-resources:8080
@@ -18,6 +19,8 @@ x-platform-env: &platform-env
   Vigiloom__Gateway__TrustedProxies__0: ${VIGILOOM_GATEWAY_IP:-172.29.81.10}
 
 x-platform: &platform
+  configs: [compose-instance]
+  entrypoint: ["/bin/sh", "/compose-instance"]
   restart: unless-stopped
   user: "0:0"
   volumes:
@@ -125,6 +128,7 @@ services:
 
   gateway:
     <<: *platform
+    command: ["dotnet", "Vigiloom.Gateway.dll"]
     image: vigiloom-preview-gateway:local
     build:
       context: .
@@ -152,6 +156,7 @@ services:
 
   vigiloom-web:
     <<: *platform
+    command: ["dotnet", "Vigiloom.Web.dll"]
     image: vigiloom-preview-web:local
     build:
       context: .
@@ -167,6 +172,7 @@ services:
 
   vigiloom-identity:
     <<: *platform
+    command: ["dotnet", "Vigiloom.Identity.dll"]
     image: vigiloom-preview-identity:local
     build:
       context: .
@@ -178,6 +184,7 @@ services:
 
   vigiloom-resources:
     <<: *platform
+    command: ["dotnet", "Vigiloom.Resources.dll"]
     image: vigiloom-preview-resources:local
     build:
       context: .
@@ -192,6 +199,7 @@ services:
 
   vigiloom-network:
     <<: *platform
+    command: ["dotnet", "Vigiloom.Network.dll"]
     image: vigiloom-preview-network:local
     build:
       context: .
@@ -202,6 +210,7 @@ services:
 
   vigiloom-host-monitoring:
     <<: *platform
+    command: ["dotnet", "Vigiloom.HostMonitoring.dll"]
     image: vigiloom-preview-hostmonitoring:local
     build:
       context: .
@@ -212,6 +221,7 @@ services:
 
   vigiloom-observability:
     <<: *platform
+    command: ["dotnet", "Vigiloom.Observability.dll"]
     image: vigiloom-preview-observability:local
     build:
       context: .
@@ -222,6 +232,7 @@ services:
 
   vigiloom-operations:
     <<: *platform
+    command: ["dotnet", "Vigiloom.Operations.dll"]
     image: vigiloom-preview-operations:local
     build:
       context: .
@@ -232,6 +243,7 @@ services:
 
   vigiloom-security:
     <<: *platform
+    command: ["dotnet", "Vigiloom.Security.dll"]
     image: vigiloom-preview-security:local
     build:
       context: .
@@ -240,6 +252,10 @@ services:
       <<: *platform-env
       ConnectionStrings__Security: "Server=sqlserver;Database=VigiloomSecurity;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-P@ssw0rd};TrustServerCertificate=True"
       Hangfire__Enabled: "true"
+
+configs:
+  compose-instance:
+    file: ./packaging/server/compose-instance.sh
 
 volumes:
   rabbitmq-data:

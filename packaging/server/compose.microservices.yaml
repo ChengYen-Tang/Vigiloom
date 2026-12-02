@@ -1,4 +1,5 @@
 x-platform-env: &platform-env
+  VIGILOOM_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME}
   ASPNETCORE_URLS: http://+:8080
   Services__Identity__Url: http://vigiloom-identity:8080
   Services__Resources__Url: http://vigiloom-resources:8080
@@ -18,6 +19,8 @@ x-platform-env: &platform-env
   Vigiloom__Gateway__TrustedProxies__0: ${VIGILOOM_GATEWAY_IP:-172.29.81.10}
 
 x-platform: &platform
+  configs: [compose-instance]
+  entrypoint: ["/bin/sh", "/compose-instance"]
   image: ${VIGILOOM_SERVER_IMAGE:-vigiloom-server:local}
   build: .
   restart: unless-stopped
@@ -28,7 +31,7 @@ x-platform: &platform
 services:
   gateway:
     <<: *platform
-    entrypoint: ["/app/gateway/Vigiloom.Gateway"]
+    command: ["/app/gateway/Vigiloom.Gateway"]
     working_dir: /app/gateway
     environment:
       <<: *platform-env
@@ -51,6 +54,7 @@ services:
       default: { ipv4_address: "${VIGILOOM_GATEWAY_IP:-172.29.81.10}" }
   vigiloom-web:
     <<: *platform
+    command: ["/app/web/Vigiloom.Web"]
     environment:
       <<: *platform-env
       ConnectionStrings__Vigiloom: ${VIGILOOM_RUNTIME_SQL_CONNECTION}
@@ -59,7 +63,7 @@ services:
     volumes: ["${VIGILOOM_DATA_PATH:-./data}/keys:/data/keys", "${VIGILOOM_DATA_PATH:-./data}/packages:/data/packages"]
   vigiloom-identity:
     <<: *platform
-    entrypoint: ["/app/identity/Vigiloom.Identity"]
+    command: ["/app/identity/Vigiloom.Identity"]
     working_dir: /app/identity
     environment:
       <<: *platform-env
@@ -67,7 +71,7 @@ services:
       Vigiloom__SetupToken: ${VIGILOOM_SETUP_TOKEN:-}
   vigiloom-resources:
     <<: *platform
-    entrypoint: ["/app/resources/Vigiloom.Resources"]
+    command: ["/app/resources/Vigiloom.Resources"]
     working_dir: /app/resources
     environment:
       <<: *platform-env
@@ -76,35 +80,35 @@ services:
     volumes: ["${VIGILOOM_DATA_PATH:-./data}/keys:/data/keys", "${VIGILOOM_DATA_PATH:-./data}/packages:/data/packages"]
   vigiloom-network:
     <<: *platform
-    entrypoint: ["/app/network/Vigiloom.Network"]
+    command: ["/app/network/Vigiloom.Network"]
     working_dir: /app/network
     environment:
       <<: *platform-env
       ConnectionStrings__Network: ${VIGILOOM_NETWORK_SQL_CONNECTION:?Set Network SQL connection}
   vigiloom-host-monitoring:
     <<: *platform
-    entrypoint: ["/app/hostmonitoring/Vigiloom.HostMonitoring"]
+    command: ["/app/hostmonitoring/Vigiloom.HostMonitoring"]
     working_dir: /app/hostmonitoring
     environment:
       <<: *platform-env
       ConnectionStrings__HostMonitoring: ${VIGILOOM_HOST_SQL_CONNECTION:?Set Host SQL connection}
   vigiloom-observability:
     <<: *platform
-    entrypoint: ["/app/observability/Vigiloom.Observability"]
+    command: ["/app/observability/Vigiloom.Observability"]
     working_dir: /app/observability
     environment:
       <<: *platform-env
       ConnectionStrings__Observability: ${VIGILOOM_OBSERVABILITY_SQL_CONNECTION:?Set Observability SQL connection}
   vigiloom-operations:
     <<: *platform
-    entrypoint: ["/app/operations/Vigiloom.Operations"]
+    command: ["/app/operations/Vigiloom.Operations"]
     working_dir: /app/operations
     environment:
       <<: *platform-env
       ConnectionStrings__Operations: ${VIGILOOM_OPERATIONS_SQL_CONNECTION:?Set Operations SQL connection}
   vigiloom-security:
     <<: *platform
-    entrypoint: ["/app/security/Vigiloom.Security"]
+    command: ["/app/security/Vigiloom.Security"]
     working_dir: /app/security
     environment:
       <<: *platform-env
@@ -166,6 +170,10 @@ services:
       interval: 5s
       timeout: 5s
       retries: 30
+
+configs:
+  compose-instance:
+    file: ./compose-instance.sh
 
 volumes:
   rabbitmq-data:
