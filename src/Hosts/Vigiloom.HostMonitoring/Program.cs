@@ -6,6 +6,7 @@ using Vigiloom.HostMonitoring;
 using Vigiloom.Infrastructure.Work;
 using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.HostMonitoring.Persistence;
+using Vigiloom.HostMonitoring.Domain;
 using Vigiloom.HostMonitoring.Application;
 using Vigiloom.HostMonitoring.Application.HostMetrics;
 using Hangfire;
@@ -275,19 +276,24 @@ app.MapGet("/api/v1/agent/settings", async (HttpContext context, HostAgentConfig
     return Results.Ok(snapshot);
 }).Produces<AgentSettingsSnapshot>().Produces(StatusCodes.Status304NotModified).ProducesProblem(401).ProducesProblem(503)
     .WithSummary("Read effective settings for the authenticated Agent");
-app.MapGet("/internal/v1/security-batches/{agentId:guid}/{batchId:guid}", async (Guid agentId, Guid batchId,
+app.MapGet("/internal/v1/security-batches/{agentId:guid}/{batchId:guid}", async (Guid agentId, Guid batchId, Guid? deviceId,
     IDbContextFactory<HostMonitoringDbContext> contexts, CancellationToken token) =>
 {
-    await using var db = await contexts.CreateDbContextAsync(token);
-    var payload = await db.HostSecurityBatches.AsNoTracking().Where(x => x.AgentId == agentId && x.BatchId == batchId)
+    await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
+    byte[]? payload = await db.HostSecurityBatches.AsNoTracking().Where(x => x.AgentId == agentId && x.BatchId == batchId &&
+            (deviceId == null || x.DeviceId == deviceId))
         .Select(x => x.Payload).SingleOrDefaultAsync(token);
-    return payload is null ? Results.NotFound() : Results.File(payload, "application/json");
+    if (payload is not null) return Results.File(payload, "application/json");
+    if (deviceId is Guid device && await db.Set<DeletedHostDevice>().AnyAsync(x => x.DeviceId == device, token))
+        return Results.StatusCode(StatusCodes.Status410Gone);
+    return Results.NotFound();
 });
-app.MapDelete("/internal/v1/security-batches/{agentId:guid}/{batchId:guid}", async (Guid agentId, Guid batchId,
+app.MapDelete("/internal/v1/security-batches/{agentId:guid}/{batchId:guid}", async (Guid agentId, Guid batchId, Guid? deviceId,
     IDbContextFactory<HostMonitoringDbContext> contexts, CancellationToken token) =>
 {
     await using var db = await contexts.CreateDbContextAsync(token);
-    await db.HostSecurityBatches.Where(x => x.AgentId == agentId && x.BatchId == batchId).ExecuteDeleteAsync(token);
+    await db.HostSecurityBatches.Where(x => x.AgentId == agentId && x.BatchId == batchId &&
+        (deviceId == null || x.DeviceId == deviceId)).ExecuteDeleteAsync(token);
     return Results.NoContent();
 });
 app.MapPost("/internal/v1/agents/{id:guid}/notifications/{kind}", async (Guid id, string kind, IHubContext<AgentChannel> hub, CancellationToken token) =>

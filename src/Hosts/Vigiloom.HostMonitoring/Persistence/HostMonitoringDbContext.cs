@@ -24,6 +24,12 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("agent");
+        modelBuilder.Entity<DeletedHostDevice>(device =>
+        {
+            device.ToTable("DeletedHostDevices");
+            device.HasKey(x => x.DeviceId);
+            device.Property(x => x.DeviceId).ValueGeneratedNever();
+        });
         var status = modelBuilder.Entity<HostAgentStatus>();
         status.ToTable("HostAgentStatuses");
         status.HasKey(x => x.Id).IsClustered(false);
@@ -174,7 +180,6 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
         logSourceAudit.Property(x => x.Version).HasColumnType("binary(8)").IsRequired();
         logSourceAudit.HasIndex(x => new { x.DeviceId, x.OccurredAt, x.RowId });
         logSourceAudit.HasIndex(x => new { x.OccurredAt, x.RowId });
-        logSourceAudit.HasOne<HostLogSource>().WithMany().HasForeignKey(x => x.SourceId).OnDelete(DeleteBehavior.NoAction);
 
         var setting = modelBuilder.Entity<AgentSetting>();
         setting.ToTable("Settings", table => table.HasCheckConstraint("CK_AgentSettings_Id_NotEmpty", "[Id] <> '00000000-0000-0000-0000-000000000000'"));
@@ -193,7 +198,6 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
         settingAudit.Property(x => x.ChangeVersion).HasColumnType("binary(8)").IsRequired();
         settingAudit.HasIndex(x => new { x.DeviceId, x.OccurredAt, x.RowId });
         settingAudit.HasIndex(x => new { x.OccurredAt, x.RowId });
-        settingAudit.HasOne<AgentSetting>().WithMany().HasForeignKey(x => x.SettingId).OnDelete(DeleteBehavior.NoAction);
 
         var capacity = modelBuilder.Entity<AgentQueueCapacitySetting>();
         capacity.ToTable("QueueCapacitySettings", table => table.HasCheckConstraint("CK_QueueCapacitySettings_Id_NotEmpty", "[Id] <> '00000000-0000-0000-0000-000000000000'"));
@@ -212,7 +216,6 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
         capacityAudit.Property(x => x.ChangeVersion).HasColumnType("binary(8)").IsRequired();
         capacityAudit.HasIndex(x => new { x.DeviceId, x.OccurredAt, x.RowId });
         capacityAudit.HasIndex(x => new { x.OccurredAt, x.RowId });
-        capacityAudit.HasOne<AgentQueueCapacitySetting>().WithMany().HasForeignKey(x => x.SettingId).OnDelete(DeleteBehavior.NoAction);
 
         var threshold = modelBuilder.Entity<HostMetricThreshold>();
         threshold.ToTable("HostMetricThresholds", table =>
@@ -236,9 +239,10 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
         thresholdAudit.ToTable("HostMetricThresholdAudits");
         thresholdAudit.HasKey(x => x.RowId).IsClustered();
         thresholdAudit.Property(x => x.RowId).UseIdentityColumn();
+        thresholdAudit.Property(x => x.Source).HasMaxLength(128);
+        thresholdAudit.Property(x => x.Dimension).HasMaxLength(256);
         thresholdAudit.Property(x => x.Version).HasColumnType("binary(8)").IsRequired();
         thresholdAudit.HasIndex(x => new { x.DeviceId, x.OccurredAt, x.RowId });
-        thresholdAudit.HasOne<HostMetricThreshold>().WithMany().HasForeignKey(x => x.ThresholdId).OnDelete(DeleteBehavior.NoAction);
 
         var metricSetting = modelBuilder.Entity<AgentMetricSetting>();
         metricSetting.ToTable("MetricSettings", table => table.HasCheckConstraint("CK_MetricSettings_Id_NotEmpty", "[Id] <> '00000000-0000-0000-0000-000000000000'"));
@@ -261,7 +265,6 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
         metricAudit.Property(x => x.ChangeVersion).HasColumnType("binary(8)").IsRequired();
         metricAudit.HasIndex(x => new { x.DeviceId, x.OccurredAt, x.RowId });
         metricAudit.HasIndex(x => new { x.OccurredAt, x.RowId });
-        metricAudit.HasOne<AgentMetricSetting>().WithMany().HasForeignKey(x => x.SettingId).OnDelete(DeleteBehavior.NoAction);
     }
 }
 

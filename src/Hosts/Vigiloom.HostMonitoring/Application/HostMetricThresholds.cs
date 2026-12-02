@@ -74,6 +74,7 @@ public abstract class HostMetricThresholdCore<TContext>(IDbContextFactory<TConte
         await using var db = await contexts.CreateDbContextAsync(token);
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
         await AgentDeviceLock.AcquireAsync(db, deviceId, token);
+        if (await HostDeviceDeletion.IsDeletedAsync(db, deviceId, token)) return null;
         if (!await agentExists(db, deviceId, agentId, token)) return null;
         var hash = HashSeries(agentId, kind, source, dimension);
         var row = await db.Set<HostMetricThreshold>().SingleOrDefaultAsync(x => x.DeviceId == deviceId && x.SeriesHash == hash, token);
@@ -100,6 +101,7 @@ public abstract class HostMetricThresholdCore<TContext>(IDbContextFactory<TConte
         {
             await db.SaveChangesAsync(token);
             db.Set<HostMetricThresholdAudit>().Add(new HostMetricThresholdAudit { ThresholdId = row.Id, DeviceId = deviceId,
+                AgentId = row.AgentId, Kind = row.Kind, Source = row.Source, Dimension = row.Dimension,
                 ActorId = actorId, OccurredAt = clock.GetUtcNow(), Enabled = row.Enabled, Comparison = row.Comparison,
                 Value = row.Value, FreshnessSeconds = row.FreshnessSeconds, Version = row.Version.ToArray() });
             await db.SaveChangesAsync(token);

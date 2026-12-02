@@ -13,6 +13,7 @@ internal static class AgentTransportSettingsWriter
         Guid actorId, DateTimeOffset now, byte[] version, CancellationToken token)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        if (deviceId is Guid device && await HostDeviceDeletion.IsDeletedAsync(db, device, token)) return null;
         // Update locks serialize competing edits, including the missing platform or device row.
         var rows = await db.Set<AgentSetting>().FromSqlInterpolated($"SELECT * FROM [agent].[Settings] WITH (UPDLOCK, HOLDLOCK) WHERE [DeviceId] IS NULL OR [DeviceId] = {deviceId}")
             .ToListAsync(token);

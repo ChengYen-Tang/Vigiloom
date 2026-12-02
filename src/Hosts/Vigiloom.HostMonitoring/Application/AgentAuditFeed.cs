@@ -20,6 +20,10 @@ public sealed class HostAuditFeed(IDbContextFactory<HostMonitoringDbContext> con
 
 internal static class AgentAuditFeedCore
 {
+    private sealed record ThresholdAuditRow(DateTimeOffset OccurredAt, Guid ActorId, Guid DeviceId, Guid ThresholdId,
+        bool Enabled, HostMetricComparison Comparison, double Value, int FreshnessSeconds, byte[] Version,
+        Guid AgentId, AgentMetricKind Kind, string Source, string? Dimension);
+
     public static async Task<AuditFeedPage> QueryAsync(DbContext db, AuditFeedSource source, OperationAuditQuery query, CancellationToken token)
     {
         if (!AuditFeedLimits.Valid(query) || source is not (AuditFeedSource.AgentSettings or AuditFeedSource.AgentQueueCapacity or AuditFeedSource.AgentMetricSettings or AuditFeedSource.HostLogSources or AuditFeedSource.HostMetricThresholds))
@@ -29,12 +33,15 @@ internal static class AgentAuditFeedCore
         bool more;
         if (source == AuditFeedSource.HostMetricThresholds)
         {
-            var rows = await (from audit in db.Set<HostMetricThresholdAudit>().AsNoTracking()
-                join threshold in db.Set<HostMetricThreshold>().AsNoTracking() on audit.ThresholdId equals threshold.Id
+            ThresholdAuditRow[] rows = await (from audit in db.Set<HostMetricThresholdAudit>().AsNoTracking()
+                join threshold in db.Set<HostMetricThreshold>().AsNoTracking() on audit.ThresholdId equals threshold.Id into thresholds
+                from live in thresholds.DefaultIfEmpty()
                 where audit.OccurredAt >= query.From && audit.OccurredAt < query.To
                 orderby audit.OccurredAt descending, audit.RowId descending
-                select new { audit.OccurredAt, audit.ActorId, audit.DeviceId, audit.ThresholdId, audit.Enabled, audit.Comparison,
-                    audit.Value, audit.FreshnessSeconds, audit.Version, threshold.AgentId, threshold.Kind, threshold.Source, threshold.Dimension })
+                select new ThresholdAuditRow(audit.OccurredAt, audit.ActorId, audit.DeviceId, audit.ThresholdId, audit.Enabled, audit.Comparison,
+                    audit.Value, audit.FreshnessSeconds, audit.Version, audit.AgentId ?? (Guid?)live.AgentId ?? Guid.Empty,
+                    audit.Kind ?? (AgentMetricKind?)live.Kind ?? default, audit.Source ?? live.Source ?? "",
+                    audit.AgentId.HasValue ? audit.Dimension : live.Dimension))
                 .Skip(skip).Take(AuditFeedLimits.PageSize + 1).ToArrayAsync(token);
             more = rows.Length > AuditFeedLimits.PageSize;
             entries = rows.Take(AuditFeedLimits.PageSize).Select(row =>

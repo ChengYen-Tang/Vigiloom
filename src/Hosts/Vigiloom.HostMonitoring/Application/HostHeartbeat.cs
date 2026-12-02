@@ -61,7 +61,8 @@ public sealed class HostHeartbeat(IDbContextFactory<HostMonitoringDbContext> con
 
     internal async Task<HostAgentStatus?> GetOrCreateAsync(HostMonitoringDbContext db, RegisteredAgentIdentity identity, CancellationToken token)
     {
-        var agent = await db.AgentStatuses.SingleOrDefaultAsync(x => x.Id == identity.AgentId, token);
+        if (await HostDeviceDeletion.IsDeletedAsync(db, identity.DeviceId, token)) return null;
+        HostAgentStatus? agent = await db.AgentStatuses.SingleOrDefaultAsync(x => x.Id == identity.AgentId, token);
         if (agent is not null) return agent.DeviceId == identity.DeviceId && agent.DeviceGeneration == identity.DeviceGeneration ? agent : null;
         return db.AgentStatuses.Add(new HostAgentStatus(identity.AgentId, identity.DeviceId, identity.DeviceGeneration, clock.GetUtcNow())).Entity;
     }

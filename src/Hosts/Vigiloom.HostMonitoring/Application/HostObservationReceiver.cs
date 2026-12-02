@@ -94,6 +94,7 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
         await using var db = await contexts.CreateDbContextAsync(token);
         await using var transaction = await db.Database.BeginTransactionAsync(token);
         await AgentDeviceLock.AcquireReceiptAsync(db, agentId, token);
+        if (await HostDeviceDeletion.IsDeletedAsync(db, identity.DeviceId, token)) return BatchReceiptStatus.Unauthorized;
         var state = await db.InboxStates.SingleOrDefaultAsync(x => x.Id == agentId, token);
         if (state is not null && (state.DeviceId != identity.DeviceId || state.DeviceGeneration != identity.DeviceGeneration))
             return BatchReceiptStatus.Unauthorized;

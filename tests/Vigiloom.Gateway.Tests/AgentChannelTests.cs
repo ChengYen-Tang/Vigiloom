@@ -1,6 +1,8 @@
 extern alias HostMonitoring;
 
 using System.Net;
+using Microsoft.EntityFrameworkCore;
+using HostMonitoring::Vigiloom.HostMonitoring.Persistence;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -41,7 +43,8 @@ public sealed class AgentChannelTests
         connection.On("UpdateAvailable", () => received.TrySetResult());
         await connection.StartAsync(TestContext.CancellationToken);
         var handler = new HostMonitoring::Vigiloom.HostMonitoring.AgentChangeHandler(
-            second.Services.GetRequiredService<IHubContext<HostMonitoring::Vigiloom.HostMonitoring.AgentChannel>>());
+            second.Services.GetRequiredService<IHubContext<HostMonitoring::Vigiloom.HostMonitoring.AgentChannel>>(),
+            second.Services.GetRequiredService<IDbContextFactory<HostMonitoringDbContext>>());
         await handler.ExecuteAsync(new ServiceWork(nameof(AgentAssignmentChanged),
             JsonSerializer.Serialize(new AgentAssignmentChanged(agent, Guid.CreateVersion7()))), TestContext.CancellationToken);
         await received.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.CancellationToken);
@@ -109,7 +112,8 @@ public sealed class AgentChannelTests
         using var probeResult = await probe.GetAsync(new Uri(gatewayAddress, "/internal"), TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.NotFound, probeResult.StatusCode);
         var handler = new HostMonitoring::Vigiloom.HostMonitoring.AgentChangeHandler(
-            host.Services.GetRequiredService<IHubContext<HostMonitoring::Vigiloom.HostMonitoring.AgentChannel>>());
+            host.Services.GetRequiredService<IHubContext<HostMonitoring::Vigiloom.HostMonitoring.AgentChannel>>(),
+            host.Services.GetRequiredService<IDbContextFactory<HostMonitoringDbContext>>());
         var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var receipt = first;
@@ -167,7 +171,8 @@ public sealed class AgentChannelTests
         await first.StartAsync(TestContext.CancellationToken);
         await second.StartAsync(TestContext.CancellationToken);
         var handler = new HostMonitoring::Vigiloom.HostMonitoring.AgentChangeHandler(
-            app.Services.GetRequiredService<IHubContext<HostMonitoring::Vigiloom.HostMonitoring.AgentChannel>>());
+            app.Services.GetRequiredService<IHubContext<HostMonitoring::Vigiloom.HostMonitoring.AgentChannel>>(),
+            app.Services.GetRequiredService<IDbContextFactory<HostMonitoringDbContext>>());
         var device = Guid.CreateVersion7();
         await handler.ExecuteAsync(new ServiceWork(nameof(AgentDeviceChanged),
             JsonSerializer.Serialize(new AgentDeviceChanged(device, [1]))), TestContext.CancellationToken);

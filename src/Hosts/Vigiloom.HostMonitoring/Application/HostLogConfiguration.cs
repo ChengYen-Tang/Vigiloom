@@ -46,6 +46,7 @@ public abstract class HostLogConfigurationCore<TContext>(IDbContextFactory<TCont
         if (!await deviceExists(deviceId, token)) return new(HostLogConfigurationStatus.NotFound);
         await using var db = await Contexts.CreateDbContextAsync(token);
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        if (await HostDeviceDeletion.IsDeletedAsync(db, deviceId, token)) return new(HostLogConfigurationStatus.NotFound);
         var active = await db.Set<HostLogSource>().FromSqlInterpolated($"SELECT * FROM [agent].[HostLogSources] WITH (UPDLOCK, HOLDLOCK) WHERE [DeviceId] = {deviceId} AND [RetiredAt] IS NULL").ToListAsync(token);
         if (active.Count >= AgentLogSettingsSnapshot.MaximumSources) return new(HostLogConfigurationStatus.LimitReached);
         db.Set<HostLogSource>().Add(source);

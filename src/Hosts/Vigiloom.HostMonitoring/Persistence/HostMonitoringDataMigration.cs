@@ -10,7 +10,7 @@ public static class HostMonitoringDataMigration
     {
         string[] tables = ["ReplayPolicies", "ReplayGenerations", "RuntimeObservations", "UpdateReceipts", "HostMetrics", "HostMetricRollups", "HostMetricRetentionSettings",
             "HostLogSources", "HostLogSourceAudits", "Settings", "SettingAudits", "QueueCapacitySettings", "QueueCapacityAudits",
-            "HostMetricThresholds", "HostMetricThresholdAudits", "MetricSettings", "MetricSettingAudits"];
+            "HostMetricThresholds", "MetricSettings", "MetricSettingAudits"];
         var mappings = new List<SqlTableDataMigration.TableMapping>
         {
             new("agent", "Agents", "agent", "HostInboxStates"),
@@ -19,6 +19,8 @@ public static class HostMonitoringDataMigration
             new("agent", "HostLogs", "agent", "HostLogMessageIds")
         };
         mappings.AddRange(tables.Select(name => new SqlTableDataMigration.TableMapping("agent", name, "agent", name)));
+        mappings.Add(new("agent", "HostMetricThresholdAudits", "agent", "HostMetricThresholdAudits",
+            OptionalSourceColumns: ["AgentId", "Kind", "Source", "Dimension"]));
         return SqlTableDataMigration.CopyAsync(source, target, mappings, token);
     }
 

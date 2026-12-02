@@ -230,6 +230,16 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                 var work = new ServiceWork(nameof(HostSecurityBatchReady), JsonSerializer.Serialize(reference), Guid.CreateVersion7().ToString());
                 await worker.ExecuteAsync(work, token);
                 await worker.ExecuteAsync(work, token);
+
+                // Missing payloads retry until the owning Host confirms this specific device was deleted.
+                HostSecurityBatchReady missing = reference with { AgentId = Guid.CreateVersion7(), DeviceId = Guid.CreateVersion7(), BatchId = Guid.CreateVersion7() };
+                ServiceWork queued = new(nameof(HostSecurityBatchReady), JsonSerializer.Serialize(missing), Guid.CreateVersion7().ToString());
+                HttpRequestException missingPayload = await Assert.ThrowsAsync<HttpRequestException>(() => worker.ExecuteAsync(queued, token));
+                Assert.AreEqual(HttpStatusCode.NotFound, missingPayload.StatusCode);
+                await using HostMonitoringDbContext owner = new(hostOptions);
+                await HostDeviceDeletion.ExecuteAsync(owner, new(missing.DeviceId, [missing.AgentId]), token);
+                await worker.ExecuteAsync(queued, token);
+                await worker.ExecuteAsync(queued, token);
             }
             else
             {

@@ -71,12 +71,13 @@ public sealed class SecurityWorkHandler(IConfiguration configuration, IHttpClien
         }
         if (work.Kind != nameof(HostSecurityBatchReady)) throw new InvalidOperationException("Unknown security work type.");
         var batch = JsonSerializer.Deserialize<HostSecurityBatchReady>(work.Payload) ?? throw new InvalidOperationException("Missing security batch.");
-        var path = $"internal/v1/security-batches/{batch.AgentId:D}/{batch.BatchId:D}";
+        string path = $"internal/v1/security-batches/{batch.AgentId:D}/{batch.BatchId:D}?deviceId={batch.DeviceId:D}";
         var host = clients.CreateClient("host");
         var connection = configuration.GetConnectionString("Security") ?? throw new InvalidOperationException("ConnectionStrings:Security is required.");
         var handler = new TransactionalWorkHandler(connection, async (_, sql, transaction, token) =>
         {
-            using var response = await host.GetAsync(path, HttpCompletionOption.ResponseHeadersRead, token);
+            using HttpResponseMessage response = await host.GetAsync(path, HttpCompletionOption.ResponseHeadersRead, token);
+            if (response.StatusCode == System.Net.HttpStatusCode.Gone) return null;
             response.EnsureSuccessStatusCode();
             await response.Content.LoadIntoBufferAsync(AgentBatchCodec.MaximumBytes, token);
             var payload = await response.Content.ReadAsByteArrayAsync(token);

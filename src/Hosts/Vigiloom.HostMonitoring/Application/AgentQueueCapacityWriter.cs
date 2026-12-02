@@ -13,6 +13,7 @@ internal static class AgentQueueCapacityWriter
         Guid actorId, DateTimeOffset now, byte[] version, CancellationToken token)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        if (deviceId is Guid device && await HostDeviceDeletion.IsDeletedAsync(db, device, token)) return null;
         var rows = await db.Set<AgentQueueCapacitySetting>().FromSqlInterpolated($"SELECT * FROM [agent].[QueueCapacitySettings] WITH (UPDLOCK, HOLDLOCK) WHERE [DeviceId] IS NULL OR [DeviceId] = {deviceId}").ToListAsync(token);
         var setting = rows.SingleOrDefault(x => x.DeviceId == deviceId);
         if (setting is null)
