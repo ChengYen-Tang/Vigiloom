@@ -2,5 +2,11 @@
 @layout MainLayout
 @inject Microsoft.Extensions.Localization.IStringLocalizer<PageShellText> L
 
-<h3>@L["找不到頁面"]</h3>
-<p>@L["找不到你要尋找的內容。"]</p>
+<PageTitle>@L["找不到頁面"] - Vigiloom</PageTitle>
+<main class="device-page">
+    <section class="device-panel">
+        <h1>@L["找不到頁面"]</h1>
+        <p>@L["找不到你要尋找的內容。"]</p>
+        <a href="/">@L["返回 Vigiloom 首頁"]</a>
+    </section>
+</main>

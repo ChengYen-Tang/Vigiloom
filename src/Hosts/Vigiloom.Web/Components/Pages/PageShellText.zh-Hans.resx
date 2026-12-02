@@ -38,8 +38,6 @@
   <data name="錯誤" xml:space="preserve"><value>错误</value></data>
   <data name="處理要求時發生錯誤。" xml:space="preserve"><value>处理请求时发生错误。</value></data>
   <data name="要求 ID：" xml:space="preserve"><value>请求 ID：</value></data>
-  <data name="開發模式" xml:space="preserve"><value>开发模式</value></data>
-  <data name="切換至 Development 環境會顯示更詳細的錯誤資訊。" xml:space="preserve"><value>切换至 Development 环境会显示更详细的错误信息。</value></data>
-  <data name="已部署的應用程式不應啟用 Development 環境。" xml:space="preserve"><value>已部署的应用程序不应启用 Development 环境。</value></data>
-  <data name="這可能向使用者顯示例外中的敏感資訊。本機偵錯時，可將 ASPNETCORE_ENVIRONMENT 環境變數設為 Development 並重新啟動應用程式。" xml:space="preserve"><value>这可能向用户显示异常中的敏感信息。本地调试时，可将 ASPNETCORE_ENVIRONMENT 环境变量设为 Development 并重启应用程序。</value></data>
+  <data name="返回 Vigiloom 首頁" xml:space="preserve"><value>返回 Vigiloom 首页</value></data>
+  <data name="如果問題持續發生，請將下方的要求 ID 提供給管理員。" xml:space="preserve"><value>如果问题持续发生，请将下方的请求 ID 提供给管理员。</value></data>
 </root>

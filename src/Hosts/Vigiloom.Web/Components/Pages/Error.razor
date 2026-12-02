@@ -2,26 +2,19 @@
 @using System.Diagnostics
 @inject Microsoft.Extensions.Localization.IStringLocalizer<PageShellText> L
 
-<PageTitle>@L["錯誤"]</PageTitle>
+<PageTitle>@L["錯誤"] - Vigiloom</PageTitle>
 
-<h1 class="text-danger">@L["錯誤"]</h1>
-<h2 class="text-danger">@L["處理要求時發生錯誤。"]</h2>
-
-@if (ShowRequestId)
-{
-    <p>
-        <strong>@L["要求 ID："]</strong> <code>@RequestId</code>
-    </p>
-}
-
-<h3>@L["開發模式"]</h3>
-<p>
-    @L["切換至 Development 環境會顯示更詳細的錯誤資訊。"]
-</p>
-<p>
-    <strong>@L["已部署的應用程式不應啟用 Development 環境。"]</strong>
-    @L["這可能向使用者顯示例外中的敏感資訊。本機偵錯時，可將 ASPNETCORE_ENVIRONMENT 環境變數設為 Development 並重新啟動應用程式。"]
-</p>
+<main class="device-page">
+    <section class="device-panel">
+        <h1>@L["處理要求時發生錯誤。"]</h1>
+        @if (ShowRequestId)
+        {
+            <p>@L["如果問題持續發生，請將下方的要求 ID 提供給管理員。"]</p>
+            <p>@L["要求 ID："] <code>@RequestId</code></p>
+        }
+        <a href="/">@L["返回 Vigiloom 首頁"]</a>
+    </section>
+</main>
 
 @code{
     [CascadingParameter]
