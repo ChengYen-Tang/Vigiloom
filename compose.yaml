@@ -51,7 +51,12 @@ services:
       - |
         until /opt/mssql-tools18/bin/sqlcmd -S sqlserver -U sa -C -b -Q 'SELECT 1' > /dev/null 2>&1; do sleep 3; done
         for db in Vigiloom VigiloomIdentity VigiloomResources VigiloomNetwork VigiloomHost VigiloomObservability VigiloomOperations VigiloomSecurity; do
-          /opt/mssql-tools18/bin/sqlcmd -S sqlserver -U sa -C -b -Q "IF DB_ID(N'$$db') IS NULL CREATE DATABASE [$$db]"
+          /opt/mssql-tools18/bin/sqlcmd -S sqlserver -U sa -d master -C -b -Q "
+            IF DB_ID(N'$$db') IS NULL
+            BEGIN
+              CREATE DATABASE [$$db];
+              ALTER DATABASE [$$db] SET AUTO_SHRINK ON;
+            END"
         done
 
   postgres:
