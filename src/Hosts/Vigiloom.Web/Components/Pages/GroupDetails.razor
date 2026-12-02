@@ -1,6 +1,7 @@
 @page "/groups/{Id:guid}"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.MonitoringRead)]
 @attribute [ExcludeFromInteractiveRouting]
+@inherits Vigiloom.Web.Groups.GroupDirectoryPage
 @using Vigiloom.Contracts.Groups
 @using Microsoft.AspNetCore.Components.Authorization
 @using GroupDto = Vigiloom.Contracts.Groups.GroupDetails
@@ -17,16 +18,16 @@
 
 <PageTitle>@L["群組詳情"] - Vigiloom</PageTitle>
 <main class="device-page">
-    <a href="/groups">@L["← 返回群組"]</a>
+    <a href="@DirectoryUrl">@L["← 返回群組"]</a>
     @if (loadError) { <section class="device-panel"><p role="alert">@L["無法載入群組，請稍後再試。"]</p></section> }
     else if (group is null) { <section class="device-panel"><h1>@L["找不到群組"]</h1><p>@L["此群組不存在。"]</p></section> }
     else
     {
         <header class="device-heading"><div><h1>@group.Name</h1><p>@(group.Description ?? L["尚無說明"].Value)</p></div>
-            <AuthorizeView Policy="Administrator"><Authorized Context="administrator"><div class="device-actions"><a href="@($"/settings/publication/groups/{Id:D}")">@L["公開設定"]</a><a class="device-primary" href="@($"/groups/{Id:D}/edit")">@L["編輯群組"]</a></div></Authorized></AuthorizeView>
+            <AuthorizeView Policy="Administrator"><Authorized Context="administrator"><div class="device-actions"><a href="@(FromDirectory($"/settings/publication/groups/{Id:D}"))">@L["公開設定"]</a><a class="device-primary" href="@(FromDirectory($"/groups/{Id:D}/edit"))">@L["編輯群組"]</a></div></Authorized></AuthorizeView>
         </header>
         <nav class="scope-tabs" aria-label="@L["群組"]">
-            <a href="@($"/groups/{Id:D}/monitor")">@L["監控總覽"]</a>
+            <a href="@(FromDirectory($"/groups/{Id:D}/monitor"))">@L["監控總覽"]</a>
             <a data-enhance-nav="false" href="@(PagePathAndQuery + "#devices")">@L["群組設備"]</a>
             <a data-enhance-nav="false" href="@(PagePathAndQuery + "#services")">@L["群組服務"]</a>
             <a href="@($"/events?group={Id:D}")">@L["群組事件"]</a>
@@ -36,13 +37,15 @@
                 <h2>@(AddingDevices ? L["將設備加入「{0}」", group.Name] : L["設備"])</h2>
                 <AuthorizeView Policy="Administrator">
                     <a href="@($"/devices/new?group={Id:D}")">@DeviceLabels["新增 Ping 設備"]</a>
-                    @if (AddingDevices) { <a href="@($"/groups/{Id:D}#devices")">@L["返回群組設備"]</a> }
-                    else { <a class="device-primary" href="@($"/groups/{Id:D}?filter=available#devices")">@L["加入設備"]</a> }
+                    @if (AddingDevices) { <a href="@(FromDirectory($"/groups/{Id:D}#devices"))">@L["返回群組設備"]</a> }
+                    else { <a class="device-primary" href="@(FromDirectory($"/groups/{Id:D}?filter=available#devices"))">@L["加入設備"]</a> }
                 </AuthorizeView>
             </div>
             @if (AddingDevices) { <p>@L["勾選要加入的設備，再按「加入所選設備」。"]</p> }
             <p>@L["群組中有 {0} 台設備。", group.DeviceCount] @if (group.ArchivedDeviceCount > 0) { <span>@L["另有 {0} 台已封存。", group.ArchivedDeviceCount]</span> }</p>
             <form method="get" action="@($"/groups/{Id:D}#devices")" class="device-filters">
+                @if (ListSearch is { Length: > 0 and <= 256 }) { <input type="hidden" name="listSearch" value="@ListSearch" /> }
+                @if (ListPage > 1) { <input type="hidden" name="listPage" value="@ListPage" /> }
                 <input type="hidden" name="serviceSearch" value="@ServiceSearch" />
                 <input type="hidden" name="serviceFilter" value="@ServiceFilter" />
                 <input type="hidden" name="servicePage" value="@Math.Max(1, ServicePage)" />
@@ -91,6 +94,8 @@
             </div>
             <p>@L["群組中有 {0} 個服務。", group.ServiceCount]</p>
             <form method="get" action="@($"/groups/{Id:D}#services")" class="device-filters">
+                @if (ListSearch is { Length: > 0 and <= 256 }) { <input type="hidden" name="listSearch" value="@ListSearch" /> }
+                @if (ListPage > 1) { <input type="hidden" name="listPage" value="@ListPage" /> }
                 <input type="hidden" name="search" value="@Search" />
                 <input type="hidden" name="filter" value="@Filter" />
                 <input type="hidden" name="page" value="@Math.Max(1, Page)" />
@@ -244,7 +249,7 @@
             else message = result.Status == GroupResultStatus.Invalid ? string.Join(" ", result.Errors!.Values.SelectMany(x => x).Select(text => L[text].Value)) : L["群組已變更或不存在，請重新整理後再試。"].Value;
         }
         catch (Exception exception) { Logger.LogWarning("Could not change group members: {ExceptionType}", exception.GetType().Name); message = L["無法確認操作結果，請重新整理並檢查。"].Value; }
-        if (changed) Navigation.NavigateTo($"/groups/{Id:D}#devices", forceLoad: true);
+        if (changed) Navigation.NavigateTo(FromDirectory($"/groups/{Id:D}#devices"), forceLoad: true);
     }
     private async Task DeleteAsync()
     {
@@ -258,16 +263,16 @@
             else deleteError = L["群組已變更或不存在，請重新整理後再試。"].Value;
         }
         catch (Exception exception) { Logger.LogWarning("Could not delete group: {ExceptionType}", exception.GetType().Name); deleteError = L["無法確認操作結果，請重新整理並檢查。"].Value; }
-        if (deleted) Navigation.NavigateTo("/groups", forceLoad: true);
+        if (deleted) Navigation.NavigateTo(DirectoryUrl, forceLoad: true);
     }
     private bool AddingDevices => Filter == "available" && HttpContext.User.IsInRole(Vigiloom.Contracts.Workspace.WorkspaceAccess.Administrator);
     private bool AddingServices => ServiceFilter == "available" && HttpContext.User.IsInRole(Vigiloom.Contracts.Workspace.WorkspaceAccess.Administrator);
-    private string ServiceListUrl(string? serviceFilter) => Navigation.GetUriWithQueryParameters($"/groups/{Id:D}", new Dictionary<string, object?>
+    private string ServiceListUrl(string? serviceFilter) => Navigation.GetUriWithQueryParameters(FromDirectory($"/groups/{Id:D}"), new Dictionary<string, object?>
         { ["search"] = Search, ["filter"] = Filter, ["page"] = Page > 1 ? Page : null, ["serviceFilter"] = serviceFilter }) + "#services";
     private string PagePathAndQuery => new Uri(Navigation.Uri).PathAndQuery;
     private string PageUrl(int page) => QueryUrl(page, Math.Max(1, ServicePage)) + "#devices";
     private string ServicePageUrl(int page) => QueryUrl(Math.Max(1, Page), page) + "#services";
-    private string QueryUrl(int page, int servicePage) => Navigation.GetUriWithQueryParameters($"/groups/{Id:D}", new Dictionary<string, object?>
+    private string QueryUrl(int page, int servicePage) => Navigation.GetUriWithQueryParameters(FromDirectory($"/groups/{Id:D}"), new Dictionary<string, object?>
         { ["search"] = Search, ["filter"] = Filter, ["page"] = page, ["serviceSearch"] = ServiceSearch, ["serviceFilter"] = ServiceFilter, ["servicePage"] = servicePage });
     private Guid? Actor() => Guid.TryParse(HttpContext.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var actor) && actor != Guid.Empty ? actor : null;
     private sealed class SelectionForm { public string? Version { get; set; } }

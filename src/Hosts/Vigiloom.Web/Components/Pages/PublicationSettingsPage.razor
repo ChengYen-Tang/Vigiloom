@@ -25,6 +25,8 @@
 @code {
     [Parameter] public string Kind { get; set; } = "";
     [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromQuery(Name = "listSearch")] public string? ListSearch { get; set; }
+    [SupplyParameterFromQuery(Name = "listPage")] public int ListPage { get; set; } = 1;
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private string? name;
     private string back = "/workspace";
@@ -48,7 +50,7 @@
                     name = (await Services.GetServiceAsync(Id, HttpContext.RequestAborted))?.Name;
                     break;
                 case "groups":
-                    back = $"/groups/{Id:D}";
+                    back = Vigiloom.Web.Groups.GroupDirectoryPage.FromDirectory($"/groups/{Id:D}", ListSearch, ListPage);
                     name = (await Groups.GetAsync(Id, HttpContext.RequestAborted))?.Name;
                     break;
             }

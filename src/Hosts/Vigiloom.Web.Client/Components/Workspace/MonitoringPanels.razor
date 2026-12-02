@@ -16,9 +16,11 @@
 @code {
     [Parameter, EditorRequired] public WorkspaceOverview Overview { get; set; } = default!;
     [Parameter] public Guid? GroupId { get; set; }
-    private string Devices => GroupId is { } id ? $"/groups/{id:D}#devices" : "/devices";
-    private string Services => GroupId is { } id ? $"/groups/{id:D}#services" : "/services";
-    private string OverviewPath => GroupId is { } id ? $"/groups/{id:D}/monitor" : "/workspace";
+    [Parameter] public string? GroupMonitorHref { get; set; }
+    [Parameter] public string? GroupDetailsHref { get; set; }
+    private string Devices => GroupDetailsHref is null ? "/devices" : GroupDetailsHref + "#devices";
+    private string Services => GroupDetailsHref is null ? "/services" : GroupDetailsHref + "#services";
+    private string OverviewPath => GroupMonitorHref ?? "/workspace";
     private RenderFragment Metric(string label, WorkspaceSection section, string anchor, string icon) => @<a class="metric" href="@($"{OverviewPath}#{anchor}")">
         <span class="metric-label"><MudIcon Icon="@icon" /> @L[label]</span><b class="@(section.Attention > 0 ? "watch" : null)">@(section.Unavailable ? "—" : section.Attention.ToString("N0"))</b>
         <small class="@(section.Attention > 0 ? "watch" : null)">@(section.Unavailable ? L["無法讀取"].Value : L["需要留意 / 共 {0} 筆", section.Total].Value)</small>

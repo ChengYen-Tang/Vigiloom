@@ -152,12 +152,17 @@ public sealed class GroupManagementTests(TestContext context)
         var invalidGroup = new DeviceInput("Missing group", "rejected.example", [], false, GroupEdits: new([Guid.CreateVersion7()], []));
         Assert.AreEqual(DeviceResultStatus.Invalid, (await devices.CreateAsync(invalidGroup, actor, token)).Status);
         Assert.IsEmpty(await devices.FindAddressMatchesAsync(["rejected.example"], null, token));
-        using (var page = await client.GetAsync($"/groups/{group.Id:D}", token))
+        string managedGroupUrl = $"/groups/{group.Id:D}?listSearch=Office&listPage=2";
+        using (HttpResponseMessage page = await client.GetAsync(managedGroupUrl, token))
         {
-            var fields = await FieldsAsync(page, "group-delete", token);
+            IDocument document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
+            Assert.AreEqual("/groups?search=Office&page=2", document.QuerySelector("main > a")!.GetAttribute("href"));
+            Assert.IsNotNull(document.QuerySelector($"a[href='/groups/{group.Id:D}/edit?listSearch=Office&listPage=2']"));
+            Dictionary<string, string> fields = Hidden(FindForm(document, "group-delete"));
             fields["Deletion.Confirm"] = "true";
-            using var response = await client.PostAsync($"/groups/{group.Id:D}", new FormUrlEncodedContent(fields), token);
+            using HttpResponseMessage response = await client.PostAsync(managedGroupUrl, new FormUrlEncodedContent(fields), token);
             Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode, await response.Content.ReadAsStringAsync(token));
+            Assert.AreEqual("/groups?search=Office&page=2", new Uri(client.BaseAddress!, response.Headers.Location!).PathAndQuery);
         }
         Assert.IsNull(await groups.GetAsync(group.Id, token));
         await using var selfDb = await resources.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token);

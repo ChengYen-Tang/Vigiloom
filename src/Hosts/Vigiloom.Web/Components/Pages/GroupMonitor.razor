@@ -1,6 +1,7 @@
 @page "/groups/{Id:guid}/monitor"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.MonitoringRead)]
 @attribute [ExcludeFromInteractiveRouting]
+@inherits Vigiloom.Web.Groups.GroupDirectoryPage
 @using Vigiloom.Contracts.Workspace
 @using Vigiloom.Contracts.Events
 @using System.Security.Claims
@@ -16,24 +17,24 @@
 
 <PageTitle>@(group?.Name ?? L["群組"].Value) · Vigiloom</PageTitle>
 <main class="device-page">
-    <a href="/groups">@L["← 返回群組"]</a>
+    <a href="@DirectoryUrl">@L["← 返回群組"]</a>
     @if (failed) { <p role="alert">@L["無法載入群組，請稍後再試。"]</p> }
     else if (group is null) { <h1>@L["找不到群組"]</h1> }
     else if (overview is not null)
     {
         <header class="device-heading"><div><h1>@group.Name</h1>@if (!string.IsNullOrWhiteSpace(group.Description)) { <p>@group.Description</p> }</div>
             <div class="device-actions">
-                <AuthorizeView Policy="Administrator"><a class="device-primary" href="@($"/groups/{Id:D}?filter=available#devices")">@L["加入設備"]</a></AuthorizeView>
-                <a href="@($"/groups/{Id:D}/monitor")">@L["重新整理"]</a>
+                <AuthorizeView Policy="Administrator"><a class="device-primary" href="@(FromDirectory($"/groups/{Id:D}?filter=available#devices"))">@L["加入設備"]</a></AuthorizeView>
+                <a href="@(FromDirectory($"/groups/{Id:D}/monitor"))">@L["重新整理"]</a>
             </div>
         </header>
         <nav class="scope-tabs" aria-label="@L["群組"]">
-            <a aria-current="page" href="@($"/groups/{Id:D}/monitor")">@L["監控總覽"]</a>
-            <a data-enhance-nav="false" href="@($"/groups/{Id:D}#devices")">@L["群組設備"]</a>
-            <a data-enhance-nav="false" href="@($"/groups/{Id:D}#services")">@L["群組服務"]</a>
+            <a aria-current="page" href="@(FromDirectory($"/groups/{Id:D}/monitor"))">@L["監控總覽"]</a>
+            <a data-enhance-nav="false" href="@(FromDirectory($"/groups/{Id:D}#devices"))">@L["群組設備"]</a>
+            <a data-enhance-nav="false" href="@(FromDirectory($"/groups/{Id:D}#services"))">@L["群組服務"]</a>
             <a href="@($"/events?group={Id:D}")">@L["群組事件"]</a>
         </nav>
-        <MonitoringPanels Overview="@overview" GroupId="@Id" />
+        <MonitoringPanels Overview="@overview" GroupId="@Id" GroupMonitorHref="@(FromDirectory($"/groups/{Id:D}/monitor"))" GroupDetailsHref="@(FromDirectory($"/groups/{Id:D}"))" />
         <section class="device-panel">
             <div class="section-title"><h2>@L["群組事件"]</h2><a href="@($"/events?group={Id:D}")">@L["查看全部事件"]</a></div>
             @if (events is null) { <p role="alert">@E["無法載入事件，請稍後再試。"]</p> }
