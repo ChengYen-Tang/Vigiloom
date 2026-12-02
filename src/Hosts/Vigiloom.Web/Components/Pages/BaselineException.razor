@@ -1,4 +1,5 @@
 @page "/devices/{DeviceId:guid}/baseline-exception"
+@inherits GroupContextPage
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.Administrator)]
 @attribute [ExcludeFromInteractiveRouting]
 @using System.ComponentModel.DataAnnotations
@@ -13,7 +14,7 @@
 <PageTitle>@L["新增基準例外說明"] - Vigiloom</PageTitle>
 <main class="device-page">
     <header class="device-heading"><div><h1>@L["新增基準例外說明"]</h1><p>@L["記錄此設備的原因；不會變更檢查結果或停止檢查。"]</p></div></header>
-    <p><a href="@($"/devices/{DeviceId:D}")">@L["返回設備"]</a></p>
+    <p><a href="@DeviceBaselineUrl">@L["返回安全設定基準"]</a></p>
     @if (message is not null) { <p class="device-alert" role="alert">@message</p> }
     @if (check is not null)
     {
@@ -39,6 +40,7 @@
     [SupplyParameterFromForm(FormName = "baseline-exception")] private ExceptionForm Input { get; set; } = default!;
     private BaselineCheckView? check;
     private string? message;
+    private string DeviceBaselineUrl => WithDeviceOrigin($"/devices/{DeviceId:D}#baseline-title");
 
     protected override async Task OnInitializedAsync()
     {
@@ -64,7 +66,7 @@
         try
         {
             var result = await Exceptions.RecordAsync(DeviceId, SourceKey!, revision, Input.Reason, actor, HttpContext.RequestAborted);
-            if (result == BaselineExceptionStatus.Recorded) { Navigation.NavigateTo($"/devices/{DeviceId:D}"); return; }
+            if (result == BaselineExceptionStatus.Recorded) { Navigation.NavigateTo(DeviceBaselineUrl); return; }
             message = result == BaselineExceptionStatus.VersionChanged ? L["基準版本已變更，請回設備頁重新選擇。"].Value : L["無法儲存說明，請檢查內容後再試。"].Value;
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException || ex is OperationCanceledException && !HttpContext.RequestAborted.IsCancellationRequested)

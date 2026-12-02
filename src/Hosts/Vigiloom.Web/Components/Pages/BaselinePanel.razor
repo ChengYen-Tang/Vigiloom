@@ -1,5 +1,6 @@
 @using Vigiloom.Contracts.Agent.Baseline
 @using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.WebUtilities
 @using Vigiloom.Contracts.Intelligence
 @inject Vigiloom.Web.HostMonitoring.BaselineAccess Query
 @inject ILogger<BaselinePanel> Logger
@@ -61,7 +62,7 @@
                             }
                             @if (check.ActiveRevisionId is { } revision && check.SourceAvailability == BaselineSourceAvailability.Ready)
                             {
-                                <AuthorizeView Policy="Administrator"><Authorized><a href="@($"/devices/{DeviceId:D}/baseline-exception?source={Uri.EscapeDataString(check.SourceKey)}&revision={revision:D}")">@L["新增例外說明"]</a></Authorized></AuthorizeView>
+                                <AuthorizeView Policy="Administrator"><Authorized><a href="@QueryHelpers.AddQueryString(ExceptionPath, new Dictionary<string, string?> { ["source"] = check.SourceKey, ["revision"] = revision.ToString("D") })">@L["新增例外說明"]</a></Authorized></AuthorizeView>
                             }
                         </td>
                         <td><span class="baseline-status @StatusClass(check)">@Status(check, view.AgentId)</span></td>
@@ -77,6 +78,7 @@
 
 @code {
     [Parameter, EditorRequired] public Guid DeviceId { get; set; }
+    [Parameter, EditorRequired] public string ExceptionPath { get; set; } = "";
     private DeviceBaselineView? view;
     private bool error;
 

@@ -998,6 +998,7 @@
   <data name="無法啟用版本，請確認檢查狀態並重新整理。" xml:space="preserve"><value>无法启用版本，请确认检查状态并刷新。</value></data>
   <data name="無法啟用版本，請稍後再試。" xml:space="preserve"><value>无法启用版本，请稍后重试。</value></data>
   <data name="安全設定基準" xml:space="preserve"><value>安全设置基准</value></data>
+  <data name="返回安全設定基準" xml:space="preserve"><value>返回安全设置基准</value></data>
   <data name="唯讀檢查已選用的安全設定，不會自動修改設備；檢查結果不代表設備沒有其他風險。" xml:space="preserve"><value>只读检查已选用的安全设置，不会自动修改设备；检查结果不代表设备没有其他风险。</value></data>
   <data name="無法載入基準檢查結果，請稍後重新整理。" xml:space="preserve"><value>无法加载基准检查结果，请稍后刷新。</value></data>
   <data name="目前沒有基準檢查資料。" xml:space="preserve"><value>目前没有基准检查数据。</value></data>
@@ -1164,4 +1165,5 @@
   <data name="我確認永久刪除這個執行個體" xml:space="preserve"><value>我确认永久删除这个实例</value></data>
   <data name="確認永久刪除" xml:space="preserve"><value>确认永久删除</value></data>
   <data name="已刪除「{0}」。相關服務將在背景清除專屬紀錄。" xml:space="preserve"><value>已删除“{0}”。相关服务将在后台清除专属记录。</value></data>
+  <data name="選擇由平台檢查 HTTP 端點，或由應用主動回報健康狀態。" xml:space="preserve"><value>选择由平台检查 HTTP 端点，或由应用主动上报健康状态。</value></data>
 </root>

@@ -48,11 +48,22 @@ public sealed class CustomBaselineFormTests(TestContext context)
                 Assert.Contains("版本已啟用", WebUtility.HtmlDecode(await approved.Content.ReadAsStringAsync(token)));
             Assert.IsTrue(security.Approved);
             var key = $"{BaselineSources.LocalPrefix}{source:D}";
-            var exceptionPath = $"/devices/{device:D}/baseline-exception?source={Uri.EscapeDataString(key)}&revision={revision:D}";
-            using var exceptionPage = await admin.GetAsync(exceptionPath, token);
+            Guid group = Guid.CreateVersion7();
+            string exceptionPath = $"/devices/{device:D}/baseline-exception?source={Uri.EscapeDataString(key)}&revision={revision:D}&group={group:D}";
+            string expectedReturn = $"/devices/{device:D}?group={group:D}#baseline-title";
+            using HttpResponseMessage exceptionPage = await admin.GetAsync(exceptionPath, token);
+            string markup = await exceptionPage.Content.ReadAsStringAsync(token);
+            Assert.Contains(expectedReturn, WebUtility.HtmlDecode(markup));
+            using (HttpResponseMessage denied = await reader.GetAsync(exceptionPath, token))
+                Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
             var exception = await Fields(exceptionPage, "baseline-exception", token);
             exception["Input.Reason"] = "Temporary exception";
-            using (var saved = await admin.PostAsync(exceptionPath, new FormUrlEncodedContent(exception), token)) Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
+            using (HttpResponseMessage saved = await admin.PostAsync(exceptionPath, new FormUrlEncodedContent(exception), token))
+            {
+                Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
+                Uri destination = new(admin.BaseAddress!, saved.Headers.Location!);
+                Assert.AreEqual(expectedReturn, destination.PathAndQuery + destination.Fragment);
+            }
             Assert.IsTrue(security.ExceptionRecorded);
         }, context.CancellationToken);
 
