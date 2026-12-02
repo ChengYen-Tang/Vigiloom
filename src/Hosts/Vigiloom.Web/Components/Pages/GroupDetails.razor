@@ -37,8 +37,8 @@
                 <h2>@(AddingDevices ? L["將設備加入「{0}」", group.Name] : L["設備"])</h2>
                 <AuthorizeView Policy="Administrator">
                     <a href="@($"/devices/new?group={Id:D}")">@DeviceLabels["新增 Ping 設備"]</a>
-                    @if (AddingDevices) { <a href="@(FromDirectory($"/groups/{Id:D}#devices"))">@L["返回群組設備"]</a> }
-                    else { <a class="device-primary" href="@(FromDirectory($"/groups/{Id:D}?filter=available#devices"))">@L["加入設備"]</a> }
+                    @if (AddingDevices) { <a href="@DeviceListUrl(null)">@L["返回群組設備"]</a> }
+                    else { <a class="device-primary" href="@DeviceListUrl("available")">@L["加入設備"]</a> }
                 </AuthorizeView>
             </div>
             @if (AddingDevices) { <p>@L["勾選要加入的設備，再按「加入所選設備」。"]</p> }
@@ -249,7 +249,7 @@
             else message = result.Status == GroupResultStatus.Invalid ? string.Join(" ", result.Errors!.Values.SelectMany(x => x).Select(text => L[text].Value)) : L["群組已變更或不存在，請重新整理後再試。"].Value;
         }
         catch (Exception exception) { Logger.LogWarning("Could not change group members: {ExceptionType}", exception.GetType().Name); message = L["無法確認操作結果，請重新整理並檢查。"].Value; }
-        if (changed) Navigation.NavigateTo(FromDirectory($"/groups/{Id:D}#devices"), forceLoad: true);
+        if (changed) Navigation.NavigateTo(DeviceListUrl(null), forceLoad: true);
     }
     private async Task DeleteAsync()
     {
@@ -267,6 +267,8 @@
     }
     private bool AddingDevices => Filter == "available" && HttpContext.User.IsInRole(Vigiloom.Contracts.Workspace.WorkspaceAccess.Administrator);
     private bool AddingServices => ServiceFilter == "available" && HttpContext.User.IsInRole(Vigiloom.Contracts.Workspace.WorkspaceAccess.Administrator);
+    private string DeviceListUrl(string? filter) => Navigation.GetUriWithQueryParameters(FromDirectory($"/groups/{Id:D}"), new Dictionary<string, object?>
+        { ["filter"] = filter, ["serviceSearch"] = ServiceSearch, ["serviceFilter"] = ServiceFilter, ["servicePage"] = ServicePage > 1 ? ServicePage : null }) + "#devices";
     private string ServiceListUrl(string? serviceFilter) => Navigation.GetUriWithQueryParameters(FromDirectory($"/groups/{Id:D}"), new Dictionary<string, object?>
         { ["search"] = Search, ["filter"] = Filter, ["page"] = Page > 1 ? Page : null, ["serviceFilter"] = serviceFilter }) + "#services";
     private string PagePathAndQuery => new Uri(Navigation.Uri).PathAndQuery;

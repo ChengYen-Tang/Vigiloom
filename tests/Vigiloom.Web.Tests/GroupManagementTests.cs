@@ -60,18 +60,24 @@ public sealed class GroupManagementTests(TestContext context)
             Assert.AreEqual("Original description", document.QuerySelector("#group-description")!.TextContent);
             Assert.IsNotNull(document.QuerySelector(".device-field-error"));
         }
-        using (var available = await client.GetAsync($"/groups/{group.Id:D}?filter=available", token))
+        string availableDevices = $"/groups/{group.Id:D}?filter=available&serviceSearch=orders&serviceFilter=all&servicePage=2";
+        using (HttpResponseMessage available = await client.GetAsync(availableDevices, token))
         {
             var document = await new HtmlParser().ParseDocumentAsync(await available.Content.ReadAsStringAsync(token), token);
-            Assert.IsNotNull(document.QuerySelector($".scope-tabs a[href='/groups/{group.Id:D}?filter=available#devices']"));
-            Assert.IsNotNull(document.QuerySelector($".scope-tabs a[href='/groups/{group.Id:D}?filter=available#services']"));
+            Assert.IsNotNull(document.QuerySelector($".scope-tabs a[href='{availableDevices}#devices']"));
+            Assert.IsNotNull(document.QuerySelector($".scope-tabs a[href='{availableDevices}#services']"));
+            string expectedMemberList = $"/groups/{group.Id:D}?serviceSearch=orders&serviceFilter=all&servicePage=2#devices";
+            string? cancelHref = document.QuerySelector("#devices .section-title a[href$='#devices']")?.GetAttribute("href");
+            Assert.IsNotNull(cancelHref);
+            Assert.AreEqual(new Uri(client.BaseAddress!, expectedMemberList), new Uri(client.BaseAddress!, cancelHref));
             var form = FindForm(document, "group-members");
             Assert.IsNotNull(form.QuerySelector($"input[name='deviceIds'][value='{device.Device.Id:D}']"));
             var fields = Hidden(form);
             fields["deviceIds"] = device.Device.Id.ToString("D");
             fields["operation"] = "add";
-            using var response = await client.PostAsync($"/groups/{group.Id:D}?filter=available", new FormUrlEncodedContent(fields), token);
+            using HttpResponseMessage response = await client.PostAsync(availableDevices, new FormUrlEncodedContent(fields), token);
             Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode, await response.Content.ReadAsStringAsync(token));
+            Assert.AreEqual(new Uri(client.BaseAddress!, expectedMemberList), new Uri(client.BaseAddress!, response.Headers.Location!));
         }
         Assert.AreEqual(1, (await groups.GetAsync(group.Id, token))!.DeviceCount);
         Assert.AreEqual(device.Device.Id, (await devices.ListForOverviewAsync(1, token, group.Id)).Items.Single().Id);
