@@ -64,7 +64,8 @@
   <data name="無法載入測速結果，請稍後重新整理。" xml:space="preserve"><value>无法加载测速结果，请稍后刷新。</value></data>
   <data name="找不到測速結果" xml:space="preserve"><value>找不到测速结果</value></data>
   <data name="此筆紀錄不存在。" xml:space="preserve"><value>此笔记录不存在。</value></data>
-  <data name="測試尚未完成，請重新整理查看最新狀態。" xml:space="preserve"><value>测试尚未完成，请刷新查看最新状态。</value></data>
+  <data name="測試尚未完成。" xml:space="preserve"><value>测试尚未完成。</value></data>
+  <data name="重新整理狀態" xml:space="preserve"><value>刷新状态</value></data>
   <data name="此測試未完整完成；已觀測數值僅代表部分結果，缺資料不代表 0。" xml:space="preserve"><value>此测试未完整完成；已观察数值仅代表部分结果，缺数据不代表 0。</value></data>
   <data name="測試時間不足以取得完整結果；請檢查網路與測速限制。" xml:space="preserve"><value>测试时间不足以取得完整结果；请检查网络与测速限制。</value></data>
   <data name="其中一個方向的測試逾時，結果可能不完整。" xml:space="preserve"><value>其中一个方向的测试超时，结果可能不完整。</value></data>

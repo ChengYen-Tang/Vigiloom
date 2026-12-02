@@ -1,5 +1,6 @@
 @inject Microsoft.Extensions.Localization.IStringLocalizer<Vigiloom.Web.Client.Components.SpeedTests.SpeedText> L
 @using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.WebUtilities
 @page "/speed-tests/{Id:guid}"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.MonitoringRead)]
 @attribute [ExcludeFromInteractiveRouting]
@@ -17,7 +18,14 @@
     else
     {
         <header class="device-heading"><div><h1>@L["測速結果"]</h1><p>@result.Summary.RequestedAt.ToString("yyyy-MM-dd HH:mm:ss") UTC · @(result.Summary.Automatic ? L["自動"].Value : L["手動"].Value) · @result.Summary.Location</p></div><SpeedStateBadge State="result.Summary.State" /></header>
-        @if (result.Summary.State != SpeedTestState.Success) { <p class="device-alert">@(result.Summary.State is SpeedTestState.Queued or SpeedTestState.Running ? L["測試尚未完成，請重新整理查看最新狀態。"].Value : L["此測試未完整完成；已觀測數值僅代表部分結果，缺資料不代表 0。"].Value)</p> }
+        @if (result.Summary.State is SpeedTestState.Queued or SpeedTestState.Running)
+        {
+            <p class="device-alert">@L["測試尚未完成。"] <a href="@DetailsUrl">@L["重新整理狀態"]</a></p>
+        }
+        else if (result.Summary.State != SpeedTestState.Success)
+        {
+            <p class="device-alert">@L["此測試未完整完成；已觀測數值僅代表部分結果，缺資料不代表 0。"]</p>
+        }
         @if (result.DiagnosticCode == "short_sample") { <p>@L["測試時間不足以取得完整結果；請檢查網路與測速限制。"]</p> }
         @if (result.DiagnosticCode == "phase_timeout") { <p>@L["其中一個方向的測試逾時，結果可能不完整。"]</p> }
         @if (result.Summary.CancellationRequested && result.Summary.State == SpeedTestState.Running) { <p role="status">@L["已要求取消，Worker 正在停止測試。"]</p> }
@@ -44,6 +52,7 @@
 @code {
     [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
     private string BackUrl => ReturnUrl is { Length: <= 2048 } && ReturnUrl.StartsWith("/speed-tests?", StringComparison.Ordinal) ? ReturnUrl : "/speed-tests";
+    private string DetailsUrl => BackUrl == "/speed-tests" ? $"/speed-tests/{Id:D}" : QueryHelpers.AddQueryString($"/speed-tests/{Id:D}", "returnUrl", BackUrl);
     [Parameter] public Guid Id { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     [SupplyParameterFromForm(FormName = "speed-cancel")] private CancelForm Input { get; set; } = default!;
@@ -60,10 +69,21 @@
     {
         if (!HttpContext.User.IsInRole("Administrator")) return;
         if (!Input.Confirm) { message = L["請先確認取消影響。"].Value; return; }
-        var success = false;
-        try { success = await Queue.CancelAsync(Id, HttpContext.RequestAborted); }
-        catch (Exception ex) { Logger.LogWarning("Could not cancel speed result: {ExceptionType}", ex.GetType().Name); message = L["無法確認取消結果，請重新整理檢查。"].Value; }
-        if (success) Navigation.NavigateTo($"/speed-tests/{Id:D}", forceLoad: true);
+        try
+        {
+            if (!await Queue.CancelAsync(Id, HttpContext.RequestAborted))
+            {
+                result = null;
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning("Could not cancel speed result: {ExceptionType}", ex.GetType().Name);
+            message = L["無法確認取消結果，請重新整理檢查。"].Value;
+            return;
+        }
+        Navigation.NavigateTo(DetailsUrl, forceLoad: true);
     }
     private sealed class CancelForm { public bool Confirm { get; set; } }
 }

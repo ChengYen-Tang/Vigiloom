@@ -34,7 +34,8 @@ public sealed class SpeedDetailsPageTests(TestContext context)
         });
         using var admin = PingTestSite.Client(web);
         await PingTestSite.LoginAsync(admin, "admin", token);
-        var url = $"/speed-tests/{id:D}";
+        const string historyUrl = "/speed-tests?search=central&sort=download&page=2";
+        string url = Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString($"/speed-tests/{id:D}", "returnUrl", historyUrl);
         using var page = await admin.GetAsync(url, token);
         var document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
         var form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "speed-cancel");
@@ -43,11 +44,17 @@ public sealed class SpeedDetailsPageTests(TestContext context)
             Assert.Contains("請先確認取消影響", WebUtility.HtmlDecode(await rejected.Content.ReadAsStringAsync(token)));
         Assert.IsFalse(queued.Cancelled);
         fields["Input.Confirm"] = "true";
-        using (var cancelled = await admin.PostAsync(url, new FormUrlEncodedContent(fields), token))
+        using (HttpResponseMessage cancelled = await admin.PostAsync(url, new FormUrlEncodedContent(fields), token))
+        {
             Assert.AreEqual(HttpStatusCode.Redirect, cancelled.StatusCode);
+            Assert.AreEqual(new Uri(admin.BaseAddress!, url), new Uri(admin.BaseAddress!, cancelled.Headers.Location!));
+        }
         Assert.IsTrue(queued.Cancelled);
         using var result = await admin.GetAsync(url, token);
-        Assert.Contains("已取消", WebUtility.HtmlDecode(await result.Content.ReadAsStringAsync(token)));
+        AngleSharp.Html.Dom.IHtmlDocument completed = await new HtmlParser().ParseDocumentAsync(await result.Content.ReadAsStringAsync(token), token);
+        Assert.Contains("已取消", completed.Body!.TextContent);
+        Assert.AreEqual(historyUrl, completed.QuerySelector("main > a")!.GetAttribute("href"));
+        Assert.AreEqual(url, document.QuerySelector(".device-alert a")!.GetAttribute("href"));
     }, context.CancellationToken);
 
     [TestMethod]

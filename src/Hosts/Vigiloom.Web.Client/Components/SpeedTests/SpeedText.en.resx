@@ -64,7 +64,8 @@
   <data name="無法載入測速結果，請稍後重新整理。" xml:space="preserve"><value>Unable to load the result. Refresh later.</value></data>
   <data name="找不到測速結果" xml:space="preserve"><value>Result not found</value></data>
   <data name="此筆紀錄不存在。" xml:space="preserve"><value>This record does not exist.</value></data>
-  <data name="測試尚未完成，請重新整理查看最新狀態。" xml:space="preserve"><value>The test is not complete. Refresh to see its latest status.</value></data>
+  <data name="測試尚未完成。" xml:space="preserve"><value>The test is not complete.</value></data>
+  <data name="重新整理狀態" xml:space="preserve"><value>Refresh status</value></data>
   <data name="此測試未完整完成；已觀測數值僅代表部分結果，缺資料不代表 0。" xml:space="preserve"><value>This test did not complete; observed values are partial results and missing data does not mean zero.</value></data>
   <data name="測試時間不足以取得完整結果；請檢查網路與測速限制。" xml:space="preserve"><value>The test duration was too short for a complete result; check the network and test limits.</value></data>
   <data name="其中一個方向的測試逾時，結果可能不完整。" xml:space="preserve"><value>One direction timed out; results may be incomplete.</value></data>
