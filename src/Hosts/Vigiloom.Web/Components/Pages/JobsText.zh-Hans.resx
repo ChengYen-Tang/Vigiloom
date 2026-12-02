@@ -99,4 +99,5 @@
   <data name="背景資料處理逾時" xml:space="preserve"><value>后台数据处理超时</value></data>
   <data name="背景資料處理失敗" xml:space="preserve"><value>后台数据处理失败</value></data>
   <data name="{0}（嘗試 {1} 次）" xml:space="preserve"><value>{0}（尝试 {1} 次）</value></data>
+  <data name="查看失敗工作" xml:space="preserve"><value>查看失败作业</value></data>
 </root>

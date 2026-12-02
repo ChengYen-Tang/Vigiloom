@@ -99,4 +99,5 @@
   <data name="背景資料處理逾時" xml:space="preserve"><value>Background data processing timed out</value></data>
   <data name="背景資料處理失敗" xml:space="preserve"><value>Background data processing failed</value></data>
   <data name="{0}（嘗試 {1} 次）" xml:space="preserve"><value>{0} ({1} attempts)</value></data>
+  <data name="查看失敗工作" xml:space="preserve"><value>View failed jobs</value></data>
 </root>

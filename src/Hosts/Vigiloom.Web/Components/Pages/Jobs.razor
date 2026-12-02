@@ -80,7 +80,10 @@
             <div><span>@L["已連線背景服務"]</span><strong>@overview.Workers</strong></div>
             <div><span>@L["排程工作等待中"]</span><strong>@overview.Queued</strong></div>
             <div><span>@L["執行中"]</span><strong>@overview.Processing</strong></div>
-            <div><span>@L["排程工作失敗"]</span><strong>@overview.Failed</strong></div>
+            <div>
+                <span>@L["排程工作失敗"]</span><strong>@overview.Failed</strong>
+                @if (overview.Failed > 0) { <a href="/admin/jobs/jobs/failed" data-enhance-nav="false">@L["查看失敗工作"]</a> }
+            </div>
             <div><span>@L["待處理內部工作"]</span><strong>@overview.PendingMessages</strong></div>
             <div><span>@L["內部工作失敗"]</span><strong>@overview.FailedMessages</strong></div>
         </section>
