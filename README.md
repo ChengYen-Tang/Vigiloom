@@ -54,6 +54,8 @@ docker compose up -d
 
 資料預設保存在專案的 `data` 目錄，包含 SQL Server、PostgreSQL、平台金鑰與 Agent 套件；可透過 `VIGILOOM_DATA_PATH` 指定其他位置。RabbitMQ 資料保存在 Docker volume。使用 `docker compose down` 停止服務不會刪除這些資料。
 
+若部署多個應用觀測服務實例，升級至支援指標彙總壓縮的版本時，請先停止所有應用觀測實例，完成資料庫升級後再一起啟動新版。若需降版，須先停止所有實例並執行對應的資料庫降版移轉，將已壓縮的彙總還原後再啟動舊版。
+
 RabbitMQ 預設帳號為 `vigiloom`，密碼為 `P@ssw0rd`；可透過 `VIGILOOM_RABBITMQ_USER` 和 `VIGILOOM_RABBITMQ_PASSWORD` 設定。初始化後若要更改帳密，需先在 RabbitMQ 更新，再同步修改設定。
 
 Windows Docker Desktop 直接掛載 Windows 磁碟目錄時，SQL Server 可能無法啟動；這種部署方式尚未通過驗證，請使用 Linux 檔案系統中的資料目錄。

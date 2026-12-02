@@ -40,6 +40,7 @@ public sealed class MetricRollupMaterializerTests(TestContext context)
             var resource = new ResourceMetrics { Resource = new Resource() };
             resource.Resource.Attributes.Add(new KeyValue { Key = "service.name", Value = new AnyValue { StringValue = "test" } });
             resource.Resource.Attributes.Add(new KeyValue { Key = "deployment.environment.name", Value = new AnyValue { StringValue = "prod" } });
+            resource.Resource.Attributes.Add(new KeyValue { Key = "test.compression", Value = new AnyValue { StringValue = new string('a', 256) } });
             var factory = new PooledDbContextFactory<ServiceObservabilityDbContext>(options);
             var ingest = new MetricIngestion(factory);
             var materializer = new MetricRollupMaterializer(factory);
@@ -58,7 +59,9 @@ public sealed class MetricRollupMaterializerTests(TestContext context)
                 Assert.IsTrue(window.IsComplete);
                 var series = await verify.MetricRollupSeries.SingleAsync(token);
                 Assert.IsFalse(series.RequiresRaw);
-                var result = ResourceMetrics.Parser.ParseFrom(series.ResultPayload);
+                Assert.AreEqual(MetricRollupStorage.CompressedVersion, series.ResultVersion);
+                Assert.IsNotNull(series.UncompressedPayloadBytes);
+                var result = ResourceMetrics.Parser.ParseFrom(MetricRollupStorage.Decode(series.ResultVersion, series.ResultPayload!, series.UncompressedPayloadBytes));
                 Assert.AreEqual(8L, result.ScopeMetrics.Single().Metrics.Single().Gauge.DataPoints.Single().AsInt);
             }
             Assert.AreEqual(MetricIngestionStatus.Accepted, await ingest.WriteAsync(source.Id, resource, new ScopeMetrics(), Gauge(3, 12), token));
@@ -74,7 +77,7 @@ public sealed class MetricRollupMaterializerTests(TestContext context)
                 Assert.AreEqual(3L, window.InputRevision);
                 Assert.AreEqual(2L, window.ProjectedRevision);
                 var saved = await verify.MetricRollupSeries.SingleAsync(token);
-                Assert.AreEqual(8L, ResourceMetrics.Parser.ParseFrom(saved.ResultPayload).ScopeMetrics.Single().Metrics.Single().Gauge.DataPoints.Single().AsInt);
+                Assert.AreEqual(8L, ResourceMetrics.Parser.ParseFrom(MetricRollupStorage.Decode(saved.ResultVersion, saved.ResultPayload!, saved.UncompressedPayloadBytes)).ScopeMetrics.Single().Metrics.Single().Gauge.DataPoints.Single().AsInt);
             }
             await using (var legacy = new ServiceObservabilityDbContext(options))
             {
@@ -87,7 +90,7 @@ public sealed class MetricRollupMaterializerTests(TestContext context)
             await using (var backfill = new ServiceObservabilityDbContext(options))
             {
                 var saved = await backfill.MetricRollupSeries.SingleAsync(token);
-                Assert.AreEqual(12L, ResourceMetrics.Parser.ParseFrom(saved.ResultPayload).ScopeMetrics.Single().Metrics.Single().Gauge.DataPoints.Single().AsInt);
+                Assert.AreEqual(12L, ResourceMetrics.Parser.ParseFrom(MetricRollupStorage.Decode(saved.ResultVersion, saved.ResultPayload!, saved.UncompressedPayloadBytes)).ScopeMetrics.Single().Metrics.Single().Gauge.DataPoints.Single().AsInt);
                 Assert.AreEqual(1L, (await backfill.MetricRollupWindows.SingleAsync(token)).InputRevision);
                 var window = await backfill.MetricRollupWindows.SingleAsync(token);
                 window.ProjectionVersion = 1;
@@ -115,7 +118,7 @@ public sealed class MetricRollupMaterializerTests(TestContext context)
             {
                 Assert.AreEqual(1, (await retained.MetricRollupWindows.SingleAsync(token)).ProjectionVersion);
                 var saved = await retained.MetricRollupSeries.SingleAsync(token);
-                Assert.AreEqual(12L, ResourceMetrics.Parser.ParseFrom(saved.ResultPayload).ScopeMetrics.Single().Metrics.Single().Gauge.DataPoints.Single().AsInt);
+                Assert.AreEqual(12L, ResourceMetrics.Parser.ParseFrom(MetricRollupStorage.Decode(saved.ResultVersion, saved.ResultPayload!, saved.UncompressedPayloadBytes)).ScopeMetrics.Single().Metrics.Single().Gauge.DataPoints.Single().AsInt);
             }
             Assert.AreEqual(MetricRollupStatus.WindowOpen, await materializer.MaterializeAsync(service.Id, start.AddDays(1), token));
         }, context.CancellationToken);
@@ -153,7 +156,7 @@ public sealed class MetricRollupMaterializerTests(TestContext context)
             var series = await verify.MetricRollupSeries.SingleAsync(token);
             Assert.AreEqual(Vigiloom.Observability.Domain.Telemetry.MetricRollupMode.CumulativeHistogramSnapshots, series.Mode);
             Assert.IsFalse(series.RequiresRaw);
-            var points = ResourceMetrics.Parser.ParseFrom(series.ResultPayload).ScopeMetrics.Single().Metrics.Single().Histogram.DataPoints;
+            var points = ResourceMetrics.Parser.ParseFrom(MetricRollupStorage.Decode(series.ResultVersion, series.ResultPayload!, series.UncompressedPayloadBytes)).ScopeMetrics.Single().Metrics.Single().Histogram.DataPoints;
             CollectionAssert.AreEqual(new ulong[] { 1, 3 }, points.Select(x => x.Count).ToArray());
             CollectionAssert.AreEqual(new ulong[] { 2, 1 }, points[1].BucketCounts.ToArray());
         }, context.CancellationToken);

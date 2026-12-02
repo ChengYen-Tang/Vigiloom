@@ -59,6 +59,13 @@ public sealed class MetricRollupMaterializer(IDbContextFactory<ServiceObservabil
         {
             var result = MetricRollupEncoding.Encode(series, window);
             if (result is null) { complete = false; continue; }
+            if (result.ResultPayload is { } payload)
+            {
+                var stored = MetricRollupStorage.Encode(payload);
+                result.ResultPayload = stored.Payload;
+                result.ResultVersion = stored.Version;
+                result.UncompressedPayloadBytes = stored.OriginalLength;
+            }
             if (!collisions.TryGetValue(series.Identity.Fingerprint, out var ordinal)) ordinal = 0;
             collisions[series.Identity.Fingerprint] = checked(ordinal + 1);
             result.CollisionOrdinal = ordinal;
