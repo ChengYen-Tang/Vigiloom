@@ -196,6 +196,21 @@ public sealed class ServiceHttpMetricsTests(TestContext context)
                         InputCount = cumulative ? 2 : 1, ResultVersion = status == 500 ? 2 : 1, ResultPayload = payload,
                         UncompressedPayloadBytes = status == 500 ? originalLength : null });
                 }
+                if (staggered)
+                {
+                    for (var i = 0; i < 201; i++)
+                    {
+                        var payload = new ResourceMetrics { ScopeMetrics = { new ScopeMetrics
+                        {
+                            Metrics = { new Metric { Name = $"unrelated.metric.{i}", Gauge = new Gauge() } }
+                        } } }.ToByteArray();
+                        var hash = new byte[32];
+                        BitConverter.GetBytes(10_000 + i).CopyTo(hash, 0);
+                        db.MetricRollupSeries.Add(new MetricRollupSeries { WindowRowId = window.RowId, ServiceId = service.Id,
+                            IdentityHash = hash, IdentityBytes = [1], Mode = MetricRollupMode.GaugeSnapshot,
+                            InputCount = 1, ResultVersion = 1, ResultPayload = payload });
+                    }
+                }
                 await db.SaveChangesAsync(token);
             }
             var reader = new ServiceHttpMetricsReader(new PooledDbContextFactory<ServiceObservabilityDbContext>(options));
@@ -232,7 +247,7 @@ public sealed class ServiceHttpMetricsTests(TestContext context)
 
             await using (var db = new ServiceObservabilityDbContext(options))
             {
-                var series = await db.MetricRollupSeries.FirstAsync(token);
+                var series = await db.MetricRollupSeries.SingleAsync(x => x.ResultVersion == 2, token);
                 series.QualityFlags = (long)MetricRollupQuality.Overlap;
                 await db.SaveChangesAsync(token);
             }
