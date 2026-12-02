@@ -53,7 +53,7 @@ public sealed class OperationsWorkHandler(IConfiguration configuration, Notifica
             {
                 var delivery = JsonSerializer.Deserialize<HealthTransitionDelivery>(item.Payload)
                     ?? throw new InvalidOperationException("Health transition is empty.");
-                await new HealthTransitionReceiver().ApplyAsync(delivery, db, transaction, token);
+                await new HealthTransitionReceiver(timeline).ApplyAsync(delivery, Guid.Parse(item.DeliveryId!), db, transaction, token);
             }
             else await audits.AppendAsync(db, transaction, ResourceAudit.Convert(item), token);
             return null;

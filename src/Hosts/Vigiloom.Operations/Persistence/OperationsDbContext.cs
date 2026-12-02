@@ -39,6 +39,8 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
         timeline.Property(x => x.Evidence).IsRequired();
         timeline.Property(x => x.Link).IsRequired();
         timeline.HasIndex(x => x.MessageId).IsUnique();
+        timeline.Property(x => x.TraceId).HasColumnType("binary(16)");
+        timeline.HasIndex(x => new { x.ResourceId, x.TraceId }).IsUnique().HasFilter("[TraceId] IS NOT NULL");
         timeline.HasIndex(x => new { x.Time, x.RowId });
         timeline.HasIndex(x => new { x.ResourceId, x.Time, x.RowId });
         var audit = modelBuilder.Entity<OperationAuditRecord>();

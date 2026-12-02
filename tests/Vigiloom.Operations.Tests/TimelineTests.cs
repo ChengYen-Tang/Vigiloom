@@ -48,10 +48,15 @@ public sealed class TimelineTests(TestContext context)
             var payload = JsonSerializer.Serialize(delivery);
             await handler.ExecuteAsync(new(EventTimelineWork.BatchKind, payload, Guid.CreateVersion7().ToString("D")), token);
             await handler.ExecuteAsync(new(EventTimelineWork.BatchKind, payload, Guid.CreateVersion7().ToString("D")), token);
+            var correlated = delivery.Items[0] with { MessageId = Guid.CreateVersion7(), TraceId = new byte[16] };
+            correlated.TraceId[0] = 1;
+            foreach (var item in new[] { correlated, correlated with { MessageId = Guid.CreateVersion7() } })
+                await handler.ExecuteAsync(new(EventTimelineWork.Kind, JsonSerializer.Serialize(item), Guid.CreateVersion7().ToString("D")), token);
             await using var verify = await contexts.CreateDbContextAsync(token);
-            Assert.AreEqual(33, await verify.Set<TimelineRecord>().CountAsync(token));
+            Assert.AreEqual(34, await verify.Set<TimelineRecord>().CountAsync(token));
+            Assert.AreEqual(1, await verify.Set<TimelineRecord>().CountAsync(x => x.TraceId != null, token));
             var beforeCompression = (await verify.Database.GetAppliedMigrationsAsync(token))
-                .Last(x => !x.EndsWith("_CompressTimelineRecords", StringComparison.Ordinal));
+                .TakeWhile(x => !x.EndsWith("_CompressTimelineRecords", StringComparison.Ordinal)).Last();
             var migrator = verify.GetService<IMigrator>();
             await migrator.MigrateAsync(beforeCompression, token);
             Assert.AreEqual("NONE", await verify.Database.SqlQueryRaw<string>(
@@ -60,7 +65,7 @@ public sealed class TimelineTests(TestContext context)
             Assert.AreEqual("PAGE", await verify.Database.SqlQueryRaw<string>(
                 "SELECT data_compression_desc AS [Value] FROM sys.partitions WHERE object_id = OBJECT_ID('operations.TimelineRecords') AND index_id = 1").SingleAsync(token));
             var entries = await verify.Set<TimelineRecord>().AsNoTracking().OrderBy(x => x.Summary).ToArrayAsync(token);
-            Assert.HasCount(33, entries);
+            Assert.HasCount(34, entries);
             Assert.IsTrue(entries.All(x => x.Evidence == "evidence" && x.Link == "/services"));
         }, context.CancellationToken);
 

@@ -56,6 +56,8 @@ docker compose up -d
 
 若部署多個應用觀測服務實例，升級至支援指標彙總壓縮的版本時，請先停止所有應用觀測實例，完成資料庫升級後再一起啟動新版。若需降版，須先停止所有實例並執行對應的資料庫降版移轉，將已壓縮的彙總還原後再啟動舊版。
 
+Self 群組的服務預設收集執行狀態與 HTTP 請求指標。需要排查 DNS、連線或其他 ASP.NET Core 指標時，可在要診斷的服務設定 `Vigiloom__SelfTelemetry__DetailedMetrics=true` 並重新啟動該服務。
+
 RabbitMQ 預設帳號為 `vigiloom`，密碼為 `P@ssw0rd`；可透過 `VIGILOOM_RABBITMQ_USER` 和 `VIGILOOM_RABBITMQ_PASSWORD` 設定。初始化後若要更改帳密，需先在 RabbitMQ 更新，再同步修改設定。
 
 Windows Docker Desktop 直接掛載 Windows 磁碟目錄時，SQL Server 可能無法啟動；這種部署方式尚未通過驗證，請使用 Linux 檔案系統中的資料目錄。

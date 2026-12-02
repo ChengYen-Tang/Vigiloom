@@ -151,7 +151,6 @@ builder.Services.AddScoped<TelemetryExports>();
 builder.Services.AddScoped<ITraceTimelineSink, TraceTimelineSink>();
 builder.Services.AddSingleton<OtlpConcurrency>();
 builder.Services.AddSingleton<IHealthTransitionSink, HealthTransitionDispatcher>();
-builder.Services.AddSingleton<IHealthObservationSink, HealthTimelineSink>();
 builder.Services.AddSingleton<HealthRunner>();
 builder.Services.AddScoped<HealthStatusReader>();
 builder.Services.AddScoped<HealthHistoryReader>();

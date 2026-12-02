@@ -406,7 +406,7 @@ public sealed class HealthRunnerTests(TestContext context)
                     }
                 }
                 await using var verify = new ServiceObservabilityDbContext(options);
-                Assert.AreEqual(3, await verify.HealthObservations.CountAsync(token));
+                Assert.AreEqual(HealthObservationKind.Healthy, (await verify.HealthObservations.SingleAsync(token)).Kind);
                 Assert.AreEqual((byte)EvaluatedHealth.Healthy, (await verify.HealthSchedules.SingleAsync(token)).State);
             }
             catch (Exception ex) { failure = ex; }
@@ -488,8 +488,8 @@ public sealed class HealthRunnerTests(TestContext context)
                 Assert.AreEqual(2, await verify.Instances.CountAsync(token));
                 Assert.AreEqual(healthyInstance, (await verify.HealthTargets.SingleAsync(x => x.Id == healthyTarget, token)).InstanceId);
                 Assert.AreEqual(degradedInstance, (await verify.HealthTargets.SingleAsync(x => x.Id == degradedTarget, token)).InstanceId);
-                Assert.AreEqual(2, await verify.HealthObservations.CountAsync(x => x.TargetId == healthyTarget && x.Kind == HealthObservationKind.Healthy, token));
-                Assert.AreEqual(2, await verify.HealthObservations.CountAsync(x => x.TargetId == degradedTarget && x.Kind == HealthObservationKind.Degraded, token));
+                Assert.AreEqual(HealthObservationKind.Healthy, (await verify.HealthObservations.SingleAsync(x => x.TargetId == healthyTarget, token)).Kind);
+                Assert.AreEqual(HealthObservationKind.Degraded, (await verify.HealthObservations.SingleAsync(x => x.TargetId == degradedTarget, token)).Kind);
                 Assert.AreEqual((byte)EvaluatedHealth.Healthy, (await verify.HealthSchedules.SingleAsync(x => x.TargetId == healthyTarget, token)).State);
                 Assert.AreEqual((byte)EvaluatedHealth.Degraded, (await verify.HealthSchedules.SingleAsync(x => x.TargetId == degradedTarget, token)).State);
                 var status = await new HealthStatusReader(factory).ReadAsync(serviceId, token);
@@ -550,7 +550,7 @@ public sealed class HealthRunnerTests(TestContext context)
                 Assert.AreEqual((byte)EvaluatedHealth.Healthy, intervals[1].State);
                 Assert.AreEqual(intervals[0].EndedAt, intervals[1].StartedAt);
                 Assert.IsNull(intervals[1].EndedAt);
-                Assert.AreEqual(2, await verify.HealthObservations.CountAsync(token));
+                Assert.AreEqual(HealthObservationKind.Healthy, (await verify.HealthObservations.SingleAsync(token)).Kind);
                 Assert.AreEqual((byte)EvaluatedHealth.Healthy, (await verify.HealthSchedules.SingleAsync(token)).State);
                 var serviceId = (await verify.HealthTargets.SingleAsync(token)).ServiceId;
                 var factory = new PooledDbContextFactory<ServiceObservabilityDbContext>(options);

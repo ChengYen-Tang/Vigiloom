@@ -76,7 +76,6 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
         await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (observabilityDb, middle) =>
         await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (operationsDb, token) =>
         {
-            var temporalAddress = Environment.GetEnvironmentVariable("VIGILOOM_TEST_TEMPORAL");
             var taskQueue = "vigiloom-req48-test-" + Guid.CreateVersion7().ToString("N");
             using var resources = new WebApplicationFactory<ResourcesHost::Program>().WithWebHostBuilder(web =>
             {
@@ -204,7 +203,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 var page = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(webToken), webToken);
                 Assert.Contains("Self", page.Body!.TextContent);
                 Assert.Contains("Vigiloom.Web", page.Body.TextContent);
-                var serviceLink = page.QuerySelector($"a[href='/services/{serviceId:D}']");
+                var serviceLink = page.QuerySelector($"a[href='/services/{serviceId:D}?group={selfGroupId:D}']");
                 Assert.IsNotNull(serviceLink);
                 var row = serviceLink.Closest("tr");
                 Assert.IsNotNull(row);
@@ -269,6 +268,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
             {
                 var extra = span.Clone();
                 extra.SpanId = ByteString.CopyFrom(Enumerable.Repeat((byte)(i + 2), 8).ToArray());
+                if (i < 3) extra.Status = new Status { Code = Status.Types.StatusCode.Error };
                 traceRequest.ResourceSpans[0].ScopeSpans[0].Spans.Add(extra);
             }
             using (var traceBody = new ByteArrayContent(traceRequest.ToByteArray()))
@@ -441,6 +441,9 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
             idleBuilder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
             { ["Services:Observability:Url"] = observationAddress, ["Vigiloom:SelfTelemetry:Enabled"] = "true" });
             idleBuilder.AddVigiloomSelfTelemetry("Vigiloom.Network");
+            using var meter = new System.Diagnostics.Metrics.Meter("Microsoft.AspNetCore.Hosting");
+            var duration = meter.CreateHistogram<double>("http.server.request.duration", "s");
+            var diagnostic = meter.CreateCounter<long>("vigiloom.test.diagnostic");
             using (var idleHost = idleBuilder.Build())
             {
                 await idleHost.StartAsync(token);
@@ -455,8 +458,12 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                     workerServiceId = worker.Id;
                 }
                 await ProjectAsync(workerServiceId);
+                duration.Record(0.1);
+                diagnostic.Add(1);
                 Assert.IsTrue(await Task.Run(() => metrics.ForceFlush(10000), token));
                 Assert.IsTrue(await verify.MetricContexts.AnyAsync(row => row.ServiceId == workerServiceId && row.MetricName == "vigiloom.service.running", token));
+                Assert.IsTrue(await verify.MetricContexts.AnyAsync(row => row.ServiceId == workerServiceId && row.MetricName == "http.server.request.duration", token));
+                Assert.IsFalse(await verify.MetricContexts.AnyAsync(row => row.ServiceId == workerServiceId && row.MetricName == "vigiloom.test.diagnostic", token));
                 await idleHost.StopAsync(token);
             }
             using var versionResponse = await client.PostAsJsonAsync("/internal/v1/public-observation/versions", new[] { serviceId }, token);
@@ -470,7 +477,6 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
             statuses.EnsureSuccessStatusCode();
             var statusMap = await statuses.Content.ReadFromJsonAsync<Dictionary<Guid, ObservabilityHost::Vigiloom.Observability.Application.Health.HealthStatusReader.OverviewStatus>>(cancellationToken: token);
             Assert.AreEqual(ServiceHealthState.Unknown, statusMap![serviceId].Status.State);
-            if (!string.IsNullOrWhiteSpace(temporalAddress))
             {
                 var targetSchedule = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(operationsDb.ConnectionString,
                     sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
@@ -483,8 +489,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 var target = await scope.ServiceProvider.GetRequiredService<HealthTargetAdministration>()
                     .CreateAsync(new(serviceId, null, new("http://127.0.0.1:12345/health", 30, 5, 1, 1, true, "")), actor, token);
                 Assert.AreEqual(HealthTargetStatus.Saved, target.Status);
-                var store = new HealthStore(observationContexts, observation.Services.GetServices<IHealthTransitionSink>(),
-                    observation.Services.GetRequiredService<IHealthObservationSink>());
+                var store = new HealthStore(observationContexts, observation.Services.GetServices<IHealthTransitionSink>());
                 var lease = Assert.ContainsSingle(await store.ClaimAsync(1, token));
                 var work = await store.LoadAsync(lease, token);
                 var network = await store.NetworkAsync(token);
@@ -511,8 +516,8 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 Assert.IsTrue(await saved.Set<TimelineRecord>().AnyAsync(row => row.ResourceId == serviceId && row.Source == "service-health", token));
                 Assert.IsTrue(await saved.Set<TimelineRecord>().AnyAsync(row => row.ResourceId == serviceId && row.Source == "service-trace", token));
                 Assert.IsTrue(await saved.Set<TimelineRecord>().AnyAsync(row => row.ResourceId == approval.ServiceId && row.Source == "service-trace", token));
-                Assert.AreEqual(33, await saved.Set<TimelineRecord>().CountAsync(row => row.ResourceId == serviceId && row.Source == "service-trace", token));
-                Assert.AreEqual(33, await saved.Set<TimelineRecord>().CountAsync(row => row.ResourceId == approval.ServiceId && row.Source == "service-trace", token));
+                Assert.AreEqual(1, await saved.Set<TimelineRecord>().CountAsync(row => row.ResourceId == serviceId && row.Source == "service-trace", token));
+                Assert.AreEqual(1, await saved.Set<TimelineRecord>().CountAsync(row => row.ResourceId == approval.ServiceId && row.Source == "service-trace", token));
             }
             async Task ProjectAsync(Guid id, string kind = nameof(ApplicationApproved))
             {
