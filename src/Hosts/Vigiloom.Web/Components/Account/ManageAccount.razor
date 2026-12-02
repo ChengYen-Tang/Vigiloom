@@ -71,14 +71,12 @@
 
     protected override async Task OnInitializedAsync()
     {
-        NameInput ??= new(); RoleInput ??= new(); ResetTwoFactorInput ??= new(); DeleteInput ??= new();
         HttpContext.Response.Headers.CacheControl = "no-store";
         account = await Administration.GetAsync(HttpContext.User, Id);
-        if (HttpMethods.IsGet(HttpContext.Request.Method))
-        {
-            NameInput.UserName = account?.UserName ?? "";
-            RoleInput.Role = account?.Roles.FirstOrDefault() ?? Vigiloom.Contracts.Workspace.WorkspaceAccess.ReadOnly;
-        }
+        NameInput ??= new() { UserName = account?.UserName ?? "" };
+        RoleInput ??= new() { Role = account?.Roles.FirstOrDefault() ?? Vigiloom.Contracts.Workspace.WorkspaceAccess.ReadOnly };
+        ResetTwoFactorInput ??= new();
+        DeleteInput ??= new();
     }
     private async Task RenameAsync()
     {

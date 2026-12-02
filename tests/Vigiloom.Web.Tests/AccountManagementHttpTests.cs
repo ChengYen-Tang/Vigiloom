@@ -164,8 +164,12 @@ public sealed class AccountManagementHttpTests
                 Assert.AreEqual(HttpStatusCode.Redirect, forged.StatusCode);
                 Assert.Contains("/account/access-denied", forged.Headers.Location?.OriginalString ?? "");
             }
-            using (var promote = await Post(admin, detailUrl, "change-role", ("RoleInput.Role", "Administrator")))
+            using (HttpResponseMessage promote = await Post(admin, detailUrl, "change-role", ("RoleInput.Role", "Administrator")))
+            {
                 Assert.AreEqual(HttpStatusCode.OK, promote.StatusCode);
+                IDocument promoted = await new HtmlParser().ParseDocumentAsync(await promote.Content.ReadAsStringAsync(token), token);
+                Assert.AreEqual("reader2", promoted.QuerySelector("#account-name")?.GetAttribute("value"));
+            }
             using (var stale = await reader.GetAsync("/account/change-password", token))
             {
                 Assert.AreEqual(HttpStatusCode.Redirect, stale.StatusCode);
@@ -176,6 +180,7 @@ public sealed class AccountManagementHttpTests
             using var resetIssued = await Post(admin, detailUrl, "reset-code");
             Assert.AreEqual(HttpStatusCode.OK, resetIssued.StatusCode);
             var resetDocument = await new HtmlParser().ParseDocumentAsync(await resetIssued.Content.ReadAsStringAsync(token), token);
+            Assert.AreEqual("reader2", resetDocument.QuerySelector("#account-name")?.GetAttribute("value"));
             var resetCode = resetDocument.QuerySelector("textarea[aria-label='一次性設定密碼代碼']")?.TextContent;
             Assert.IsFalse(string.IsNullOrWhiteSpace(resetCode));
             using (var resetAgain = await Post(reader, "/account/reset-password", "reset-password", ("Input.UserName", "reader2"),
