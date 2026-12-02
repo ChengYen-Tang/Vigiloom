@@ -13,6 +13,7 @@ public partial class HostDetails
     [Parameter, EditorRequired] public string YaraScansUrl { get; set; } = default!;
     [Parameter] public string? InitialTab { get; set; }
     [Parameter] public string? InitialSearch { get; set; }
+    [Parameter] public int? InitialHours { get; set; }
     [Parameter] public Guid? OriginGroup { get; set; }
     [Parameter] public MetricSelection? InitialMetric { get; set; }
     private static readonly (string Key, string Label)[] Tabs = [("inventory", "資產盤點"), ("metrics", "效能"), ("process", "程序與服務"), ("logs", "主機日誌"), ("detections", "行為偵測"), ("vulnerabilities", "漏洞"), ("integrity", "檔案完整性")];
@@ -69,7 +70,8 @@ public partial class HostDetails
         loadedDevice = DeviceId;
         restoreSelection = InitialMetric;
         metricKind = restoreSelection?.Kind ?? AgentMetricKind.CpuTotalPercent;
-        rangeHours = restoreSelection?.Hours ?? 24;
+        rangeHours = restoreSelection?.Hours ??
+            (InitialTab is "logs" or "integrity" && InitialHours is 168 or 720 ? InitialHours.Value : 24);
         tab = Tabs.Any(x => x.Key == InitialTab) ? InitialTab! : "inventory";
         await ReloadAsync();
     }
@@ -254,6 +256,10 @@ public partial class HostDetails
         metricIncomplete = result.HasIncompleteBuckets;
         metricThreshold = threshold ?? throw new InvalidOperationException("Agent missing");
     }
+    private string SettingsLink(string section) => Navigation.GetUriWithQueryParameters(
+        Navigation.ToAbsoluteUri($"/devices/{DeviceId:D}/{section}").AbsoluteUri,
+        new Dictionary<string, object?> { ["group"] = OriginGroup, ["hours"] = rangeHours });
+
     private string ThresholdEditUrl(HostMetricSeries item) =>
         new MetricSelection(item, metricKind, rangeHours, metricPageNumber).Link(Navigation, DeviceId, OriginGroup, edit: true);
     private static string ThresholdStateName(HostMetricThresholdStatus status) => status.State switch

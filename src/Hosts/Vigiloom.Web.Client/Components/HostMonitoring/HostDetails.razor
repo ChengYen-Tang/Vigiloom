@@ -123,6 +123,7 @@
     }
     else if (tab == "logs")
     {
+        <AuthorizeView Roles="Administrator"><Authorized><a href="@SettingsLink("log-sources")">@L["管理主機日誌來源"]</a></Authorized></AuthorizeView>
         <p>@L["依中央接收時間排序；記錄來源時間可能未知。"] @if (logs is not null) { <text>@L["保存期限 {0} 天；安全偵測所需資料可能延長保留。", logs.RetentionDays]</text> }</p>
         @if (logs?.Items.Count > 0)
         {
@@ -183,6 +184,7 @@
     }
     else if (tab == "integrity")
     {
+        <AuthorizeView Roles="Administrator"><Authorized><a href="@SettingsLink("integrity-scopes")">@L["管理完整性監控"]</a></Authorized></AuthorizeView>
         <p>@L["顯示最後一次掃描與保留基線；覆蓋缺口不代表檔案完整無異常。"]</p>
         @if (integrity?.Scopes.Count > 0)
         {
