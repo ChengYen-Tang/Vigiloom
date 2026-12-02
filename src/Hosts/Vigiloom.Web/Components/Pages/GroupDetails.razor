@@ -81,13 +81,22 @@
                 </nav> }
             }
         </section>
-        <section id="services" class="device-panel"><h2>@L["應用服務"]</h2><p>@L["群組中有 {0} 個服務。", group.ServiceCount]</p>
-            <form method="get" action="@($"/groups/{Id:D}")" class="device-filters">
+        <section id="services" class="device-panel">
+            <div class="section-title">
+                <h2>@(AddingServices ? L["將服務加入「{0}」", group.Name] : L["應用服務"])</h2>
+                <AuthorizeView Policy="Administrator">
+                    @if (AddingServices) { <a href="@ServiceListUrl(null)">@L["返回群組服務"]</a> }
+                    else { <a class="device-primary" href="@ServiceListUrl("available")">@L["加入服務"]</a> }
+                </AuthorizeView>
+            </div>
+            <p>@L["群組中有 {0} 個服務。", group.ServiceCount]</p>
+            <form method="get" action="@($"/groups/{Id:D}#services")" class="device-filters">
                 <input type="hidden" name="search" value="@Search" />
                 <input type="hidden" name="filter" value="@Filter" />
                 <input type="hidden" name="page" value="@Math.Max(1, Page)" />
                 <label>@L["搜尋服務或環境"] <input name="serviceSearch" value="@ServiceSearch" maxlength="256" /></label>
-                <label>@L["範圍"] <select name="serviceFilter"><option value="members" selected="@(ServiceFilter is null or "members")">@L["群組服務"]</option><option value="available" selected="@(ServiceFilter == "available")">@L["可加入服務"]</option><option value="all" selected="@(ServiceFilter == "all")">@L["全部服務"]</option></select></label>
+                @if (AddingServices) { <input type="hidden" name="serviceFilter" value="available" /> }
+                else { <label>@L["範圍"] <select name="serviceFilter"><option value="members" selected="@(ServiceFilter is null or "members")">@L["群組服務"]</option><option value="available" selected="@(ServiceFilter == "available")">@L["可加入服務"]</option><option value="all" selected="@(ServiceFilter == "all")">@L["全部服務"]</option></select></label> }
                 <button type="submit">@L["搜尋"]</button>
             </form>
             @if (serviceMessage is not null) { <p class="device-alert" role="alert">@serviceMessage</p> }
@@ -215,7 +224,7 @@
             else serviceMessage = result.Status == GroupResultStatus.Invalid ? string.Join(" ", result.Errors!.Values.SelectMany(x => x).Select(text => L[text].Value)) : L["群組已變更或不存在，請重新整理後再試。"].Value;
         }
         catch (Exception exception) { Logger.LogWarning("Could not change service members: {ExceptionType}", exception.GetType().Name); serviceMessage = L["無法確認操作結果，請重新整理並檢查。"].Value; }
-        if (changed) Navigation.NavigateTo($"/groups/{Id:D}", forceLoad: true);
+        if (changed) Navigation.NavigateTo(ServiceListUrl(null), forceLoad: true);
     }
     private async Task ChangeMembersAsync()
     {
@@ -252,9 +261,12 @@
         if (deleted) Navigation.NavigateTo("/groups", forceLoad: true);
     }
     private bool AddingDevices => Filter == "available" && HttpContext.User.IsInRole(Vigiloom.Contracts.Workspace.WorkspaceAccess.Administrator);
+    private bool AddingServices => ServiceFilter == "available" && HttpContext.User.IsInRole(Vigiloom.Contracts.Workspace.WorkspaceAccess.Administrator);
+    private string ServiceListUrl(string? serviceFilter) => Navigation.GetUriWithQueryParameters($"/groups/{Id:D}", new Dictionary<string, object?>
+        { ["search"] = Search, ["filter"] = Filter, ["page"] = Page > 1 ? Page : null, ["serviceFilter"] = serviceFilter }) + "#services";
     private string PagePathAndQuery => new Uri(Navigation.Uri).PathAndQuery;
     private string PageUrl(int page) => QueryUrl(page, Math.Max(1, ServicePage)) + "#devices";
-    private string ServicePageUrl(int page) => QueryUrl(Math.Max(1, Page), page);
+    private string ServicePageUrl(int page) => QueryUrl(Math.Max(1, Page), page) + "#services";
     private string QueryUrl(int page, int servicePage) => Navigation.GetUriWithQueryParameters($"/groups/{Id:D}", new Dictionary<string, object?>
         { ["search"] = Search, ["filter"] = Filter, ["page"] = page, ["serviceSearch"] = ServiceSearch, ["serviceFilter"] = ServiceFilter, ["servicePage"] = servicePage });
     private Guid? Actor() => Guid.TryParse(HttpContext.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var actor) && actor != Guid.Empty ? actor : null;
