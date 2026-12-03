@@ -577,17 +577,34 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                     Assert.AreEqual(HttpStatusCode.NoContent, sent.StatusCode);
                 workerHealth = await client.GetFromJsonAsync<ServiceHealthStatus>($"/internal/v1/health/{workerServiceId:D}/status", token);
                 Assert.AreEqual(ServiceHealthState.Unhealthy, workerHealth!.State);
+                using (HttpResponseMessage sent = await client.PostAsJsonAsync("/internal/v1/self-health",
+                    selfHealth with { ReportId = Guid.CreateVersion7(), ObservedAt = DateTimeOffset.UtcNow }, token))
+                    Assert.AreEqual(HttpStatusCode.NoContent, sent.StatusCode);
+                workerHealth = await client.GetFromJsonAsync<ServiceHealthStatus>($"/internal/v1/health/{workerServiceId:D}/status", token);
+                Assert.AreEqual(ServiceHealthState.Degraded, workerHealth!.State);
                 await using (var scope = observation.Services.CreateAsyncScope())
                 {
                     var admin = scope.ServiceProvider.GetRequiredService<ServiceInstanceAdministration>();
-                    var secondInstance = (await admin.ListAsync(workerServiceId, 1, token)).Single(x => x.ExternalInstanceId == "second-instance");
+                    ServiceInstanceSummary secondInstance = (await admin.ListAsync(workerServiceId, 1, token))
+                        .Single(x => x.ExternalInstanceId == "second-instance");
+                    Assert.IsNull(secondInstance.RetiredAt);
+                    Assert.AreEqual(ServiceHealthState.Unhealthy, secondInstance.Health);
                     Assert.AreEqual(InstanceChangeStatus.Updated, await admin.SetRetiredAsync(secondInstance.Id, secondInstance.Version, true, Guid.CreateVersion7(), token));
                     workerHealth = await client.GetFromJsonAsync<ServiceHealthStatus>($"/internal/v1/health/{workerServiceId:D}/status", token);
                     Assert.AreEqual(1, workerHealth!.Participants);
+                    Assert.AreEqual(ServiceHealthState.Healthy, workerHealth.State);
                     using var ignored = await client.PostAsJsonAsync("/internal/v1/self-health", second with { ReportId = Guid.CreateVersion7(), ObservedAt = DateTimeOffset.UtcNow }, token);
                     Assert.AreEqual(HttpStatusCode.NotFound, ignored.StatusCode);
                     secondInstance = (await admin.ListAsync(workerServiceId, 1, token)).Single(x => x.Id == secondInstance.Id);
                     Assert.IsNotNull(secondInstance.RetiredAt);
+                    ServiceHealthHistory? retainedHistory = await new HealthHistoryReader(observationContexts)
+                        .ReadAsync(workerServiceId, oldEvidence.AddSeconds(1), DateTimeOffset.UtcNow.AddSeconds(-1), token);
+                    Assert.IsNotNull(retainedHistory);
+                    Assert.AreEqual(ServiceHealthState.Unhealthy, retainedHistory.Intervals
+                        .Single(x => x.Start <= afterExpiry && x.End > afterExpiry).State);
+                    RecordingSelfHealthSink afterRetirement = new();
+                    await new HealthStore(observationContexts, [afterRetirement]).ExpireDueAsync(token);
+                    Assert.IsFalse(afterRetirement.Transitions.Any(x => x.TargetId == secondTarget));
                     Assert.AreEqual(InstanceChangeStatus.Updated, await admin.SetRetiredAsync(secondInstance.Id, secondInstance.Version, false, Guid.CreateVersion7(), token));
                 }
                 var targets = await client.GetFromJsonAsync<HealthTargetSnapshot[]>($"/internal/v1/health-admin/targets?serviceId={workerServiceId:D}", token);
