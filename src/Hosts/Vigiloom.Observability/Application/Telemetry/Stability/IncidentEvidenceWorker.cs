@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Vigiloom.Contracts.Services;
@@ -37,12 +38,10 @@ internal sealed class IncidentEvidenceWorker(IDbContextFactory<ServiceObservabil
         DateTimeOffset newest = FloorMinute(now.AddMinutes(-1));
         await PublishMetricTransitionsAsync(read, oldest, newest, policy, token);
         DateTimeOffset firstIncident = oldest.AddMinutes(-policy.AfterMinutes);
-        Incident[] intervals = await (
-            from interval in read.HealthStateIntervals.AsNoTracking()
-            join target in read.HealthTargets on interval.TargetId equals target.Id
-            where (interval.State == (byte)EvaluatedHealth.Degraded || interval.State == (byte)EvaluatedHealth.Unhealthy)
-                && (interval.EndedAt == null || interval.EndedAt >= firstIncident)
-            select new Incident(target.ServiceId, interval.StartedAt, interval.EndedAt))
+        Incident[] intervals = await HealthIntervalHistory.Read(read)
+            .Where(x => (x.State == EvaluatedHealth.Degraded || x.State == EvaluatedHealth.Unhealthy) &&
+                (x.Interval.EndedAt == null || x.Interval.EndedAt >= firstIncident))
+            .Select(x => new Incident(x.Target.ServiceId, x.Interval.StartedAt, x.Interval.EndedAt))
             .ToArrayAsync(token);
         Incident[] metricIncidents = await read.StabilityMetrics.AsNoTracking()
             .Where(x => !x.Daily && x.Abnormal && x.Start >= firstIncident && x.Start < newest)
@@ -90,31 +89,52 @@ internal sealed class IncidentEvidenceWorker(IDbContextFactory<ServiceObservabil
             DateTimeOffset start = state?.EvaluatedAt ?? oldest;
             if (start < oldest) start = oldest;
             StabilityMetric[] minutes = await db.StabilityMetrics.AsNoTracking().Where(x =>
-                !x.Daily && x.ServiceId == serviceId && x.Start >= start && x.Start < newest).ToArrayAsync(token);
+                !x.Daily && x.ServiceId == serviceId && x.Start >= start && x.Start < newest &&
+                (x.InstanceId == null || db.Instances.Any(instance => instance.Id == x.InstanceId && instance.RetiredAt == null)))
+                .ToArrayAsync(token);
             if (minutes.Length == 0) continue;
             if (state is null)
             {
                 state = new() { ServiceId = serviceId, EvaluatedAt = start };
                 db.StabilityServiceStates.Add(state);
             }
+            Dictionary<Guid, StabilityThresholds> causes = state.InstanceCausesJson is string json
+                ? JsonSerializer.Deserialize<Dictionary<Guid, StabilityThresholds>>(json)! : [];
+            // An explicitly retired or removed instance no longer participates in this service.
+            Guid[] previousIds = causes.Keys.Where(id => id != Guid.Empty).ToArray();
+            if (previousIds.Length > 0)
+            {
+                Guid[] activeIds = await db.Instances.AsNoTracking().Where(x => x.ServiceId == serviceId &&
+                    x.RetiredAt == null && previousIds.Contains(x.Id)).Select(x => x.Id).ToArrayAsync(token);
+                HashSet<Guid> active = [.. activeIds];
+                foreach (Guid id in previousIds)
+                    if (!active.Contains(id)) causes.Remove(id);
+            }
+            StabilityThresholds enabled = policy.EnabledThresholds;
+            foreach (Guid id in causes.Keys.ToArray())
+            {
+                StabilityThresholds retained = causes[id] & enabled;
+                if (retained == StabilityThresholds.None) causes.Remove(id);
+                else causes[id] = retained;
+            }
             foreach (IGrouping<DateTimeOffset, StabilityMetric> minute in minutes.GroupBy(x => x.Start).OrderBy(x => x.Key))
             {
                 state.EvaluatedAt = minute.Key;
-                StabilityThresholds observed = StabilityThresholds.None;
-                StabilityThresholds exceeded = StabilityThresholds.None;
                 foreach (StabilityMetric row in minute)
                 {
-                    (StabilityThresholds available, StabilityThresholds breaches) = policy.Evaluate(row.Requests,
+                    (StabilityThresholds observed, StabilityThresholds exceeded) = policy.Evaluate(row.Requests,
                         row.RequestsWithStatus, row.Errors, row.Seconds, row.PeakCpu, row.PeakMemory);
-                    exceeded |= breaches;
-                    if (!row.Incomplete) observed |= available;
+                    Guid instanceKey = row.InstanceId.GetValueOrDefault();
+                    StabilityThresholds retained = causes.GetValueOrDefault(instanceKey);
+                    if (!row.Incomplete) retained &= ~observed;
+                    StabilityThresholds current = retained | exceeded;
+                    if (current == StabilityThresholds.None) causes.Remove(instanceKey);
+                    else causes[instanceKey] = current;
                 }
-                // An absent metric cannot confirm recovery of its previously breached threshold.
-                StabilityThresholds previousCauses = (StabilityThresholds)state.Causes;
-                StabilityThresholds stillActive = previousCauses & policy.EnabledThresholds & ~observed;
-                state.Causes = (byte)(exceeded | stillActive);
-                bool abnormal = state.Causes != 0;
-                if ((previousCauses != StabilityThresholds.None) == abnormal) continue;
+                bool wasAbnormal = state.Causes != 0;
+                state.Causes = (byte)causes.Values.Aggregate(StabilityThresholds.None, (all, cause) => all | cause);
+                bool abnormal = causes.Count > 0;
+                if (wasAbnormal == abnormal) continue;
                 long previous = state.Generation;
                 state.Generation++;
                 HealthTransition transition = new(service.Id, service.Id, null, state.Generation,
@@ -123,6 +143,7 @@ internal sealed class IncidentEvidenceWorker(IDbContextFactory<ServiceObservabil
                 foreach (IHealthTransitionSink sink in sinks)
                     await sink.RecordAsync(transition, db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
             }
+            state.InstanceCausesJson = causes.Count > 0 ? JsonSerializer.Serialize(causes) : null;
             await db.SaveChangesAsync(token);
             await transaction.CommitAsync(token);
         }

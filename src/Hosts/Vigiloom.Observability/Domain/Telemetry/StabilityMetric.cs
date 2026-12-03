@@ -23,7 +23,9 @@ internal sealed class StabilityServiceState
 {
     public Guid ServiceId { get; init; }
     public DateTimeOffset EvaluatedAt { get; set; }
+    public DateTimeOffset? FirstHttpMinute { get; set; }
     public byte Causes { get; set; }
+    public string? InstanceCausesJson { get; set; }
     public long Generation { get; set; }
 }
 

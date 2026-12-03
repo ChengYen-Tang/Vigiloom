@@ -18,22 +18,27 @@ internal sealed class StabilityReader(IDbContextFactory<ServiceObservabilityDbCo
     {
         ServiceHttpMetrics? current = await ReadAsync(serviceId, from, to, token);
         return current is null ? await legacy.ReadAsync(serviceId, from, to, token)
-            : await WithLegacyAsync(current, serviceId, from, legacy, token);
+            : await WithLegacyAsync(current, serviceId, from, to, legacy, token);
     }
 
-    internal static async Task<ServiceHttpMetrics> WithLegacyAsync(ServiceHttpMetrics current, Guid serviceId,
-        DateTimeOffset from, HttpMetricRangeReader legacy, CancellationToken token)
+    internal async Task<ServiceHttpMetrics> WithLegacyAsync(ServiceHttpMetrics current, Guid serviceId,
+        DateTimeOffset from, DateTimeOffset to, HttpMetricRangeReader legacy, CancellationToken token)
     {
-        if (current.ObservedFrom is not DateTimeOffset cutover || cutover <= from) return current;
-        // Keep legacy and new buckets disjoint even while different replicas are being rolled out.
-        ServiceHttpMetrics earlier = await legacy.ReadAsync(serviceId, from, cutover, token);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        DateTimeOffset? boundary = await db.StabilityServiceStates.AsNoTracking().Where(x => x.ServiceId == serviceId)
+            .Select(x => x.FirstHttpMinute).SingleOrDefaultAsync(token);
+        DateTimeOffset cutover = boundary ?? current.ObservedFrom ?? to;
+        DateTimeOffset legacyEnd = cutover < to ? cutover : to;
+        if (legacyEnd <= from) return current;
+        ServiceHttpMetrics earlier = await legacy.ReadAsync(serviceId, from, legacyEnd, token);
         if (earlier.State != "Available" || earlier.RequestCount is not long previousCount || previousCount <= 0)
             return current;
         long recentCount = current.RequestCount.GetValueOrDefault();
         long count = checked(previousCount + recentCount);
         return current with
         {
-            ObservedFrom = earlier.ObservedFrom ?? current.ObservedFrom,
+            ObservedFrom = earlier.ObservedFrom is DateTimeOffset earlierStart && earlierStart < current.ObservedFrom
+                ? earlierStart : current.ObservedFrom,
             RequestCount = count,
             MeanDurationMilliseconds = Weighted(earlier.MeanDurationMilliseconds, previousCount,
                 current.MeanDurationMilliseconds, recentCount, count),

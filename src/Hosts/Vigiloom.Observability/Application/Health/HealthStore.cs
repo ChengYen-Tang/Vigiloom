@@ -139,7 +139,7 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
             (HealthStreak)schedule.Streak, schedule.StreakCount, schedule.StreakAt, schedule.LastEvaluatedAt);
         var result = HealthEvaluation.Expire(state, now, target.IntervalSeconds, target.TimeoutSeconds);
         if (result.ExpiredAt is not { } expired) return;
-        var reason = (byte)8;
+        byte reason = HealthIntervalHistory.MissingEvidence;
         if (target.Mode == HealthCollectionMode.Http && policy is not null && state.LastObservationAt is { } prior && !SameVersion(schedule.NetworkVersion, policy.Version))
         {
             var boundary = await PolicyBoundaryAsync(db, targetId, policy.Id, policy.Generation, prior, token);
@@ -279,17 +279,20 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
             if (boundary > observedAt)
                 throw new InvalidOperationException("The health network policy change boundary is missing or out of order.");
             var expiryAtBoundary = HealthEvaluation.Expire(previous, boundary, work.IntervalSeconds, work.TimeoutSeconds);
-            if (expiryAtBoundary.ExpiredAt is { } expiredBoundary) transitions.Add(((byte)EvaluatedHealth.Unknown, 8, expiredBoundary));
+            if (expiryAtBoundary.ExpiredAt is { } expiredBoundary)
+                transitions.Add(((byte)EvaluatedHealth.Unknown, HealthIntervalHistory.MissingEvidence, expiredBoundary));
             else if (previous.State != EvaluatedHealth.Unknown) transitions.Add(((byte)EvaluatedHealth.Unknown, 9, boundary));
             previous = HealthEvaluationState.Initial with { LastObservationAt = prior };
         }
         var result = HealthEvaluation.Apply(previous, outcome, observedAt, work.IntervalSeconds, work.TimeoutSeconds,
             work.FailureThreshold, work.RecoveryThreshold);
         if (result.Ignored) return false;
-        if (result.ExpiredAt is { } expired) transitions.Add(((byte)EvaluatedHealth.Unknown, 8, expired));
+        if (result.ExpiredAt is { } expired)
+            transitions.Add(((byte)EvaluatedHealth.Unknown, HealthIntervalHistory.MissingEvidence, expired));
         if (result.ChangedAtObservation) transitions.Add(((byte)result.State.State, (byte)outcome, observedAt));
         var expiry = HealthEvaluation.Expire(result.State, receivedAt, work.IntervalSeconds, work.TimeoutSeconds);
-        if (expiry.ExpiredAt is { } lateExpiry) transitions.Add(((byte)EvaluatedHealth.Unknown, 8, lateExpiry));
+        if (expiry.ExpiredAt is { } lateExpiry)
+            transitions.Add(((byte)EvaluatedHealth.Unknown, HealthIntervalHistory.MissingEvidence, lateExpiry));
         if (transitions.Count != 0)
         {
             var closedAt = transitions[0].At;

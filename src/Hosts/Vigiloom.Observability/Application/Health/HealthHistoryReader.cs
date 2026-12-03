@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using System.Runtime.ExceptionServices;
 using Vigiloom.Contracts.Services;
+using Vigiloom.Observability.Domain.Health;
 using Vigiloom.Observability.Persistence;
 
 namespace Vigiloom.Observability.Application.Health;
@@ -42,13 +43,13 @@ public sealed class HealthHistoryReader(IDbContextFactory<ServiceObservabilityDb
         var isSelf = await (from service in db.Services.AsNoTracking()
                             join source in db.Sources.AsNoTracking() on service.SourceId equals source.Id
                             where service.Id == serviceId select source.IsSelf).SingleAsync(token);
-        var rows = await (from interval in db.HealthStateIntervals.AsNoTracking()
-                          join target in db.HealthTargets.AsNoTracking() on interval.TargetId equals target.Id
-                          join schedule in db.HealthSchedules.AsNoTracking() on target.Id equals schedule.TargetId into schedules
+        HistoryRow[] rows = await (from entry in HealthIntervalHistory.Read(db)
+                          join schedule in db.HealthSchedules.AsNoTracking() on entry.Target.Id equals schedule.TargetId into schedules
                           from schedule in schedules.DefaultIfEmpty()
-                          where target.ServiceId == serviceId && (!isSelf || target.InstanceId != null) && interval.StartedAt < endAt && (interval.EndedAt == null || interval.EndedAt > startAt)
-                          orderby interval.StartedAt, interval.RowId
-                          select new { Interval = interval, target.IntervalSeconds, target.TimeoutSeconds, target.Mode, Schedule = schedule })
+                          where entry.Target.ServiceId == serviceId && entry.Interval.StartedAt < endAt &&
+                              (entry.Interval.EndedAt == null || entry.Interval.EndedAt > startAt)
+                          orderby entry.Interval.StartedAt, entry.Interval.RowId
+                          select new HistoryRow(entry.Interval, entry.State, entry.Target.IntervalSeconds, entry.Target.TimeoutSeconds, entry.Target.Mode, schedule))
             .Take(MaximumIntervals + 1).ToArrayAsync(token);
         if (rows.Length > MaximumIntervals) throw new HealthHistoryTooLargeException();
         var policy = await db.HealthNetworkPolicies.AsNoTracking().SingleOrDefaultAsync(x => x.Name == "central", token);
@@ -79,7 +80,7 @@ public sealed class HealthHistoryReader(IDbContextFactory<ServiceObservabilityDb
             spans.Add((interval.StartedAt, end));
             // State 4 is an explicit disabled period, not an Unknown participant.
             if (interval.State == 4) continue;
-            var state = isSelf && interval.State == 0 && interval.Reason == 8 ? EvaluatedHealth.Unhealthy : (EvaluatedHealth)interval.State;
+            EvaluatedHealth state = row.State;
             var boundary = end;
             var tailState = EvaluatedHealth.Unknown;
             if (interval.EndedAt is null && interval.State != (byte)EvaluatedHealth.Unknown)
@@ -153,6 +154,9 @@ public sealed class HealthHistoryReader(IDbContextFactory<ServiceObservabilityDb
     }
 
     private static bool Same(byte[]? a, byte[]? b) => a is null ? b is null : b is not null && a.AsSpan().SequenceEqual(b);
+
+    private sealed record HistoryRow(HealthStateInterval Interval, EvaluatedHealth State, int IntervalSeconds,
+        int TimeoutSeconds, HealthCollectionMode Mode, HealthSchedule? Schedule);
 }
 
 /// <summary>The requested history exceeds the bounded query size and should be queried in shorter windows.</summary>

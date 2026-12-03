@@ -58,7 +58,7 @@ internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContex
         var received = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
         var quota = new List<TraceSource>();
         var serviceNotAuthorized = false;
-        List<(Guid ServiceId, Guid? InstanceId, ScopeSpans Scope)> accepted = [];
+        List<(Group Group, InstanceResolution Instance)> accepted = [];
         List<(Guid ServiceId, DiagnosticBatch Batch)> buffered = [];
         StabilityOptions? policy = diagnostics is null ? null :
             await StabilityPolicy.CurrentAsync(db, diagnostics.Options, token);
@@ -75,30 +75,42 @@ internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContex
             if (instance.Status is InstanceResolutionStatus.Busy or InstanceResolutionStatus.CapacityReached) return new(ExportStatus.Retry, 0);
             if (instance.Status is not (InstanceResolutionStatus.Resolved or InstanceResolutionStatus.Unidentified))
             { rejected += group.Scope.Spans.Count; continue; }
-            if (diagnostics is not null)
-            {
-                ExportTraceServiceRequest payload = new()
-                {
-                    ResourceSpans = { new ResourceSpans { Resource = group.Resource.Resource,
-                        SchemaUrl = group.Resource.SchemaUrl, ScopeSpans = { group.Scope } } }
-                };
-                buffered.Add((binding.ServiceId, new(DiagnosticSignal.Trace, instance.InstanceId, payload.ToByteArray())));
-            }
-            else
-            {
-                await TraceIngestion.StageAsync(db, group.Resource, group.Scope, instance, received, token);
-                if (timeline is not null) accepted.Add((binding.ServiceId, instance.InstanceId, group.Scope));
-            }
+            accepted.Add((group, instance));
             quota.Add(new(authenticatedSourceId, binding.ServiceId, group.Scope.Spans.Count));
         }
         if (quota.Count > 0)
         {
-            var admission = await TraceAdmission.AdmitAsync(connection, transaction, quota, token);
+            LogAdmissionResult admission = await TraceAdmission.AdmitAsync(connection, transaction, quota, token);
             if (admission.Status == LogAdmissionStatus.BatchTooLarge) return new(ExportStatus.BatchTooLarge, 0);
             if (admission.Status != LogAdmissionStatus.Accepted) return new(ExportStatus.Retry, 0, admission.RetryAfter);
-            if (timeline is not null)
-                foreach ((Guid serviceId, Guid? instanceId, ScopeSpans scope) in accepted)
-                    await timeline.RecordAsync(serviceId, instanceId, scope.Spans, connection, transaction, token);
+
+            HashSet<(Guid ServiceId, ByteString TraceId)> retained = [];
+            if (diagnostics is not null)
+                foreach ((Group group, InstanceResolution instance) in accepted)
+                    foreach (Span span in group.Scope.Spans)
+                        if (TraceEvidence.ShouldRetain(span)) retained.Add((instance.Service!.ServiceId, span.TraceId));
+
+            foreach ((Group group, InstanceResolution instance) in accepted)
+            {
+                Guid serviceId = instance.Service!.ServiceId;
+                ScopeSpans durable = group.Scope;
+                if (diagnostics is not null)
+                {
+                    ExportTraceServiceRequest payload = new()
+                    {
+                        ResourceSpans = { new ResourceSpans { Resource = group.Resource.Resource,
+                            SchemaUrl = group.Resource.SchemaUrl, ScopeSpans = { group.Scope } } }
+                    };
+                    buffered.Add((serviceId, new(DiagnosticSignal.Trace, instance.InstanceId, payload.ToByteArray())));
+                    durable = new() { Scope = group.Scope.Scope, SchemaUrl = group.Scope.SchemaUrl };
+                    foreach (Span span in group.Scope.Spans)
+                        if (retained.Contains((serviceId, span.TraceId))) durable.Spans.Add(span);
+                }
+                if (durable.Spans.Count == 0) continue;
+                await TraceIngestion.StageAsync(db, group.Resource, durable, instance, received, token);
+                if (timeline is not null)
+                    await timeline.RecordAsync(serviceId, instance.InstanceId, durable.Spans, connection, transaction, token);
+            }
             await db.SaveChangesAsync(token);
             await tx.CommitAsync(token);
         }

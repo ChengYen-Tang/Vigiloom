@@ -1,17 +1,20 @@
 using Google.Protobuf;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using OpenTelemetry.Proto.Collector.Logs.V1;
 using OpenTelemetry.Proto.Collector.Metrics.V1;
 using OpenTelemetry.Proto.Collector.Trace.V1;
 using OpenTelemetry.Proto.Common.V1;
 using OpenTelemetry.Proto.Logs.V1;
 using OpenTelemetry.Proto.Trace.V1;
+using Vigiloom.Observability.Application;
 using Vigiloom.Observability.Application.Health;
 using System.Data.Common;
 using Microsoft.Extensions.Logging.Abstractions;
 using OpenTelemetry.Proto.Metrics.V1;
 using StackExchange.Redis;
 using Vigiloom.Contracts.Services;
+using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Observability.Application.Telemetry;
 using Vigiloom.Observability.Application.Telemetry.Stability;
 using Vigiloom.Observability.Domain;
@@ -19,6 +22,7 @@ using Vigiloom.Observability.Domain.Health;
 using Vigiloom.Observability.Domain.Telemetry;
 using Vigiloom.Observability.Persistence;
 using Vigiloom.Observability.Tests.Fixtures;
+using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Observability.Tests;
 
@@ -89,9 +93,11 @@ public sealed class StabilityTests(TestContext context)
         }, context.CancellationToken);
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
     [TestCategory("Integration")]
     [TestCategory("Database")]
-    public Task SharedBufferAndTwoWorkersCaptureOneCopyOfIncidentEvidence()
+    public Task SharedBufferAndTwoWorkersCaptureOneCopyOfIncidentEvidence(bool self)
     {
         string? endpoint = Environment.GetEnvironmentVariable("VIGILOOM_TEST_GARNET");
         if (string.IsNullOrWhiteSpace(endpoint)) Assert.Inconclusive("Set VIGILOOM_TEST_GARNET to an isolated Garnet endpoint.");
@@ -103,10 +109,17 @@ public sealed class StabilityTests(TestContext context)
                 .UseSqlServer(database.ConnectionString).Options);
             await using ServiceObservabilityDbContext db = factory.CreateDbContext();
             DateTimeOffset minute = IncidentEvidenceWorker.FloorMinute(DateTimeOffset.UtcNow.AddMinutes(-3));
-            (_, MonitoredService service) = await AddServiceAsync(db, minute.AddMinutes(-5), token);
-            HealthTarget target = new(service.Id, null, "http://health.example/ready", 30, 5, 3, 2, minute);
+            DateTimeOffset old = new(minute.UtcDateTime.Date.AddDays(-4).AddHours(12));
+            (ServiceSource source, MonitoredService service) = await AddServiceAsync(db, old.AddMinutes(-5), token, self);
+            Guid? instance = self ? await AddInstanceAsync(db, source.Id, "self-node", token) : null;
+            HealthTarget target = new(service.Id, instance, "http://health.example/ready", 30, 5, 3, 2, old);
+            byte state = self ? (byte)EvaluatedHealth.Unknown : (byte)EvaluatedHealth.Unhealthy;
+            byte reason = self ? HealthIntervalHistory.MissingEvidence : (byte)0;
             db.HealthTargets.Add(target);
-            db.HealthStateIntervals.Add(new(target.Id, 3, 0, minute));
+            HealthStateInterval previous = new(target.Id, state, reason, old);
+            previous.Close(old.AddMinutes(1));
+            db.HealthStateIntervals.AddRange(previous, new(target.Id, state, reason, minute));
+            db.StabilityMetrics.Add(new() { ServiceId = service.Id, InstanceId = instance, Start = old, Requests = 2 });
             await db.SaveChangesAsync(token);
             StabilityOptions options = new();
             DiagnosticBuffer first = new(sender, options), second = new(receiver, options);
@@ -116,7 +129,7 @@ public sealed class StabilityTests(TestContext context)
             {
                 ResourceSpans = { new ResourceSpans { ScopeSpans = { new ScopeSpans { Spans = { span } } } } }
             };
-            DiagnosticBatch batch = new(DiagnosticSignal.Trace, null, traces.ToByteArray());
+            DiagnosticBatch batch = new(DiagnosticSignal.Trace, instance, traces.ToByteArray());
             await first.AppendAsync(service.Id, minute, batch, token);
             await second.AppendAsync(service.Id, minute, batch, token);
             Assert.HasCount(1, await second.ReadMinuteAsync(service.Id, minute, token));
@@ -144,6 +157,14 @@ public sealed class StabilityTests(TestContext context)
             Assert.HasCount(2, retained.Items);
             Assert.AreEqual(retained.Items[0].TraceId, retained.Items[1].TraceId);
             Assert.IsTrue(retained.Truncated);
+            StabilityMetricRetention retention = new(factory);
+            await retention.RunAsync(token);
+            await retention.RunAsync(token);
+            Assert.AreEqual(1, await db.StabilityMetrics.CountAsync(x => x.Daily, token));
+            Assert.IsTrue(await db.StabilityMetrics.AnyAsync(x => x.Start == old && !x.Daily && x.Abnormal, token));
+            ServiceHealthHistory? history = await new HealthHistoryReader(factory).ReadAsync(service.Id, old, old.AddMinutes(1), token);
+            Assert.IsNotNull(history);
+            Assert.AreEqual(ServiceHealthState.Unhealthy, Assert.ContainsSingle(history.Intervals).State);
             long pages = await db.Database.SqlQueryRaw<long>("""
                 SELECT COALESCE(SUM([used_page_count]), 0) AS [Value] FROM sys.dm_db_partition_stats
                 WHERE [object_id] = OBJECT_ID(N'service.IncidentEvidence')
@@ -242,9 +263,11 @@ public sealed class StabilityTests(TestContext context)
                 .UseSqlServer(database.ConnectionString).Options);
             await using ServiceObservabilityDbContext db = factory.CreateDbContext();
             DateTimeOffset minute = IncidentEvidenceWorker.FloorMinute(DateTimeOffset.UtcNow.AddMinutes(-5));
-            (_, MonitoredService service) = await AddServiceAsync(db, minute.AddMinutes(-5), token);
+            (ServiceSource source, MonitoredService service) = await AddServiceAsync(db, minute.AddMinutes(-5), token);
+            Guid firstInstance = await AddInstanceAsync(db, source.Id, "node-a", token);
+            Guid secondInstance = await AddInstanceAsync(db, source.Id, "node-b", token);
             byte[] originalVersion = service.Version;
-            StabilityMetric first = new() { ServiceId = service.Id, Start = minute, Requests = 15 };
+            StabilityMetric first = new() { ServiceId = service.Id, InstanceId = firstInstance, Start = minute, Requests = 15 };
             db.StabilityMetrics.Add(first);
             await db.SaveChangesAsync(token);
             Transitions sink = new();
@@ -262,8 +285,12 @@ public sealed class StabilityTests(TestContext context)
             Assert.AreEqual(ServiceHealthState.Degraded, sink.Items[0].State);
             Assert.IsTrue(sink.Items[0].FromMetrics);
 
-            StabilityMetric later = new() { ServiceId = service.Id, Start = minute.AddMinutes(2), PeakMemory = 512 };
+            StabilityMetric later = new() { ServiceId = service.Id, InstanceId = firstInstance, Start = minute.AddMinutes(2), PeakMemory = 512 };
             db.StabilityMetrics.Add(later);
+            await db.SaveChangesAsync(token);
+            await worker.CollectAsync(token);
+            Assert.HasCount(1, sink.Items);
+            db.StabilityMetrics.Add(new() { ServiceId = service.Id, InstanceId = secondInstance, Start = later.Start, PeakCpu = 0.4 });
             await db.SaveChangesAsync(token);
             await worker.CollectAsync(token);
             Assert.HasCount(1, sink.Items);
@@ -278,6 +305,109 @@ public sealed class StabilityTests(TestContext context)
             byte[] after = await db.Services.AsNoTracking().Where(x => x.Id == service.Id).Select(x => x.Version).SingleAsync(token);
             CollectionAssert.AreEqual(originalVersion, after, "Metric evaluation must keep Health Checks' service version valid.");
         }, context.CancellationToken);
+    }
+
+    [TestMethod]
+    [TestCategory("Integration")]
+    [TestCategory("Database")]
+    public Task HistoricalJoinUsesTheFirstHttpMinuteAfterDailyCompaction() =>
+        ReusableServiceDatabase.ExecuteAsync(async (database, token) =>
+        {
+            Factory factory = new(new DbContextOptionsBuilder<ServiceObservabilityDbContext>()
+                .UseSqlServer(database.ConnectionString).Options);
+            await using ServiceObservabilityDbContext db = factory.CreateDbContext();
+            DateTimeOffset day = new(DateTime.UtcNow.Date.AddDays(-4));
+            DateTimeOffset cutover = day.AddHours(12);
+            (ServiceSource source, MonitoredService service) = await AddServiceAsync(db, day.AddDays(-1), token);
+            Guid instance = await AddInstanceAsync(db, source.Id, "node", token);
+            MetricExport legacy = new(factory, new RecordingCandidateObserver());
+            ExportMetricsServiceRequest before = new() { ResourceMetrics = { ResourceFor("node", cutover.AddMinutes(-1), 5) } };
+            Assert.AreEqual(ExportStatus.Complete, (await legacy.WriteAsync(source.Id, before, token)).Status);
+            ResourceMetrics resource = ResourceFor("node", cutover, 10);
+            ScopeMetrics scope = Assert.ContainsSingle(resource.ScopeMetrics);
+            Assert.IsTrue(MetricIngestion.TryPrepare(resource, scope, Assert.ContainsSingle(scope.Metrics), out MetricIngestion.MetricGroup? data));
+            Assert.IsNotNull(data);
+            await StabilityMetricWriter.RecordAsync(db, source.Id, service.Id, instance, resource, scope, data, cutover.AddMinutes(1), new(), token);
+            await db.SaveChangesAsync(token);
+            await new StabilityMetricRetention(factory).RunAsync(token);
+            Assert.AreEqual(day, await db.StabilityMetrics.AsNoTracking().Where(x => x.Daily).Select(x => x.Start).SingleAsync(token));
+            ServiceHttpMetrics combined = await new StabilityReader(factory).ReadRangeAsync(service.Id, day, day.AddDays(1),
+                new HttpMetricRangeReader(factory), token);
+            Assert.AreEqual(15L, combined.RequestCount);
+            Assert.AreEqual(1d, combined.ErrorRatio);
+        }, context.CancellationToken);
+
+    [TestMethod]
+    [TestCategory("Integration")]
+    [TestCategory("Database")]
+    public Task IndependentErrorAndSlowTracesPersistWithoutServiceIncident()
+    {
+        string? endpoint = Environment.GetEnvironmentVariable("VIGILOOM_TEST_GARNET");
+        if (string.IsNullOrWhiteSpace(endpoint)) Assert.Inconclusive("Set VIGILOOM_TEST_GARNET to an isolated Garnet endpoint.");
+        return SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            using ConnectionMultiplexer redis = await ConnectionMultiplexer.ConnectAsync(endpoint!);
+            Factory factory = new(new DbContextOptionsBuilder<ServiceObservabilityDbContext>()
+                .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options);
+            DbContextOptions<LogAdmissionDbContext> quotaOptions = new DbContextOptionsBuilder<LogAdmissionDbContext>()
+                .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "logquota")).Options;
+            await using (LogAdmissionDbContext quota = new(quotaOptions))
+                await quota.Database.MigrateAsync(token);
+            await using ServiceObservabilityDbContext db = factory.CreateDbContext();
+            await db.Database.MigrateAsync(token);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            (ServiceSource source, MonitoredService service) = await AddServiceAsync(db, now.AddMinutes(-5), token);
+            ulong start = (ulong)now.AddSeconds(-10).ToUnixTimeMilliseconds() * 1_000_000;
+            Span SpanFor(byte trace, byte span, ulong duration) => new()
+            {
+                Name = $"Span {span}", TraceId = ByteString.CopyFrom(Enumerable.Repeat(trace, 16).ToArray()),
+                SpanId = ByteString.CopyFrom(Enumerable.Repeat(span, 8).ToArray()), Kind = Span.Types.SpanKind.Server,
+                StartTimeUnixNano = start, EndTimeUnixNano = start + duration
+            };
+            Span error = SpanFor(1, 1, 10_000_000);
+            error.Status = new() { Code = Status.Types.StatusCode.Error };
+            Span related = SpanFor(1, 2, 5_000_000);
+            Span slow = SpanFor(2, 3, 2_000_000_000);
+            Span normal = SpanFor(3, 4, 10_000_000);
+            ExportTraceServiceRequest request = new()
+            {
+                ResourceSpans = { new ResourceSpans { Resource = ResourceFor("node", now, 0).Resource,
+                    ScopeSpans = { new ScopeSpans { Spans = { error, slow, normal } },
+                        new ScopeSpans { Scope = new() { Name = "child" }, Spans = { related } } } } }
+            };
+            DiagnosticBuffer buffer = new(redis, new());
+            TraceEvidenceDelivery timeline = new();
+            TraceExport export = new(factory, new RecordingCandidateObserver(), timeline, buffer);
+            Assert.AreEqual(ExportStatus.Complete, (await export.WriteAsync(source.Id, request, token)).Status);
+            Assert.AreEqual(3, await db.TraceSpans.CountAsync(token));
+            Assert.IsFalse(await db.TraceSpans.AnyAsync(x => x.TraceId == normal.TraceId.ToByteArray(), token));
+            Assert.AreEqual(2, await db.TraceSpans.CountAsync(x => x.TraceId == error.TraceId.ToByteArray(), token));
+            CollectionAssert.AreEquivalent(new[] { error.TraceId, slow.TraceId }, timeline.TraceIds.ToArray());
+            Assert.IsFalse(await db.IncidentEvidence.AnyAsync(x => x.ServiceId == service.Id, token));
+        }, context.CancellationToken);
+    }
+
+    private static async Task<Guid> AddInstanceAsync(ServiceObservabilityDbContext db, Guid sourceId, string name,
+        CancellationToken token)
+    {
+        await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
+        InstanceResolution instance = await ServiceInstanceResolver.ResolveAsync(db.Database.GetDbConnection(),
+            tx.GetDbTransaction(), sourceId, "orders", "prod", name, token);
+        await tx.CommitAsync(token);
+        Assert.IsNotNull(instance.InstanceId);
+        return instance.InstanceId.Value;
+    }
+
+    private sealed class TraceEvidenceDelivery : ITraceTimelineSink
+    {
+        public HashSet<ByteString> TraceIds { get; } = [];
+
+        public Task RecordAsync(Guid serviceId, Guid? instanceId, IEnumerable<Span> spans, DbConnection connection,
+            DbTransaction transaction, CancellationToken token)
+        {
+            TraceIds.UnionWith(spans.Where(TraceEvidence.ShouldRetain).Select(x => x.TraceId));
+            return Task.CompletedTask;
+        }
     }
 
     private static ResourceMetrics ResourceFor(string instance, DateTimeOffset minute, int count)
@@ -316,9 +446,9 @@ public sealed class StabilityTests(TestContext context)
     }
 
     private static async Task<(ServiceSource, MonitoredService)> AddServiceAsync(ServiceObservabilityDbContext db,
-        DateTimeOffset start, CancellationToken token)
+        DateTimeOffset start, CancellationToken token, bool self = false)
     {
-        ServiceSource source = new("stability", new byte[32], start);
+        ServiceSource source = self ? ServiceSource.CreateSelf(start) : new("stability", new byte[32], start);
         MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", start), start);
         db.AddRange(source, service);
         await db.SaveChangesAsync(token);

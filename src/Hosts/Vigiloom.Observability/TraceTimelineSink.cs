@@ -15,16 +15,17 @@ internal sealed class TraceTimelineSink(OutboxWriter outbox) : ITraceTimelineSin
 {
     public async Task RecordAsync(Guid serviceId, Guid? instanceId, IEnumerable<Span> spans, DbConnection connection, DbTransaction transaction, CancellationToken token)
     {
-        var failures = spans.Where(span => span.Status?.Code == Status.Types.StatusCode.Error)
-            .DistinctBy(span => span.TraceId);
-        foreach (var batch in failures.Chunk(32))
+        IEnumerable<Span> important = spans.Where(TraceEvidence.ShouldRetain).GroupBy(span => span.TraceId)
+            .Select(group => group.FirstOrDefault(TraceEvidence.Failed) ?? group.First());
+        foreach (Span[] batch in important.Chunk(32))
         {
-            var items = batch.Select(span => new EventTimelineDelivery(Guid.CreateVersion7(),
+            EventTimelineDelivery[] items = batch.Select(span => new EventTimelineDelivery(Guid.CreateVersion7(),
                 new EventTimelineEntry("service-trace", DateTimeOffset.UnixEpoch.AddTicks((long)(span.StartTimeUnixNano / 100)),
-                    serviceId, "service", "應用程式追蹤失敗", $"Trace {Convert.ToHexStringLower(span.TraceId.Span)}", $"/services/{serviceId:D}"))
+                    serviceId, "service", TraceEvidence.Failed(span) ? "應用程式追蹤失敗" : "應用程式請求延遲",
+                    $"Trace {Convert.ToHexStringLower(span.TraceId.Span)}", $"/services/{serviceId:D}"))
                 { TraceId = span.TraceId.ToByteArray(), InstanceId = instanceId }).ToArray();
-            var id = Guid.CreateVersion7();
-            var work = new ServiceWork(EventTimelineWork.BatchKind, JsonSerializer.Serialize(new EventTimelineBatch(items)));
+            Guid id = Guid.CreateVersion7();
+            ServiceWork work = new(EventTimelineWork.BatchKind, JsonSerializer.Serialize(new EventTimelineBatch(items)));
             await outbox.WriteAsync(EventOutbox.Wrap(id, work.Kind, work.Payload), (SqlConnection)connection, (SqlTransaction)transaction, token);
         }
     }

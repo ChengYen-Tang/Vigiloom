@@ -18,6 +18,11 @@ internal static class StabilityMetricWriter
         Metric metric = group.Metadata;
         if (metric.Name is not ("http.server.request.duration" or "process.cpu.utilization" or
             "process.memory.usage" or "process.memory.working_set")) return;
+        bool isHttp = metric.Name == "http.server.request.duration" && metric.Histogram is not null && metric.Unit == "s";
+        StabilityServiceState? state = isHttp
+            ? db.StabilityServiceStates.Local.FirstOrDefault(x => x.ServiceId == serviceId)
+                ?? await db.StabilityServiceStates.SingleOrDefaultAsync(x => x.ServiceId == serviceId, token)
+            : null;
 
         foreach (MetricIngestion.MetricValue value in group.Points.OrderBy(x => x.Time))
         {
@@ -58,8 +63,19 @@ internal static class StabilityMetricWriter
             summary.Incomplete |= minute.AddMinutes(2) < receivedAt;
             if (cursor is not null && cursor.LastAt >= at) { summary.Incomplete = true; continue; }
             byte[]? previous = cursor?.Point;
-            if (value.Message is HistogramDataPoint histogram && metric.Unit == "s")
-                AddHistogram(summary, histogram, previous, metric.Histogram.AggregationTemporality);
+            if (isHttp && value.Message is HistogramDataPoint histogram)
+            {
+                AddHistogram(summary, histogram, previous, metric.Histogram!.AggregationTemporality);
+                if (summary.HasHttpData && (state?.FirstHttpMinute is null || minute < state.FirstHttpMinute))
+                {
+                    if (state is null)
+                    {
+                        state = new() { ServiceId = serviceId };
+                        db.StabilityServiceStates.Add(state);
+                    }
+                    state.FirstHttpMinute = minute;
+                }
+            }
             else if (value.Message is NumberDataPoint number && metric.Gauge is not null && number.Flags == 0)
                 AddLoad(summary, metric, number);
             summary.Abnormal = options.Evaluate(summary.Requests, summary.RequestsWithStatus, summary.Errors,

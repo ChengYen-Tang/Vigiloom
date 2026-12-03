@@ -18,11 +18,12 @@ internal sealed class StabilityMetricRetention(IDbContextFactory<ServiceObservab
         DateTimeOffset now = await DiscoveryTransaction.NowAsync(db, token);
         DateTimeOffset compactBefore = new(now.UtcDateTime.Date.AddDays(-2));
         DateTimeOffset keepMetrics = now.AddDays(-policy.MetricRollupDays);
-        DateTimeOffset? first = await db.StabilityMetrics.Where(x => !x.Daily && x.Start < compactBefore && x.Start >= keepMetrics)
+        IQueryable<StabilityMetric> pending = PendingMinutes(db).Where(x => x.Start < compactBefore && x.Start >= keepMetrics);
+        DateTimeOffset? first = await pending
             .MinAsync(x => (DateTimeOffset?)x.Start, token);
         for (DateTimeOffset day = new(first.GetValueOrDefault(compactBefore).UtcDateTime.Date); day < compactBefore; day = day.AddDays(1))
         {
-            Guid[] services = await db.StabilityMetrics.Where(x => !x.Daily && x.Start >= day && x.Start < day.AddDays(1))
+            Guid[] services = await pending.Where(x => x.Start >= day && x.Start < day.AddDays(1))
                 .Select(x => x.ServiceId).Distinct().ToArrayAsync(token);
             foreach (Guid serviceId in services) await CompactAsync(serviceId, day, token);
         }
@@ -48,20 +49,15 @@ internal sealed class StabilityMetricRetention(IDbContextFactory<ServiceObservab
         if (!await ServiceInstanceResolver.LockServiceAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(), serviceId, token))
             return;
         DateTimeOffset next = day.AddDays(1);
-        (DateTimeOffset Start, DateTimeOffset? End)[] health = await (
-            from interval in db.HealthStateIntervals.AsNoTracking()
-            join target in db.HealthTargets on interval.TargetId equals target.Id
-            where target.ServiceId == serviceId && (interval.State == (byte)EvaluatedHealth.Degraded ||
-                interval.State == (byte)EvaluatedHealth.Unhealthy) && interval.StartedAt < next && (interval.EndedAt == null || interval.EndedAt > day)
-            select new ValueTuple<DateTimeOffset, DateTimeOffset?>(interval.StartedAt, interval.EndedAt)).ToArrayAsync(token);
-        StabilityMetric[] minutes = await db.StabilityMetrics.Where(x => x.ServiceId == serviceId && !x.Daily &&
+        StabilityMetric[] minutes = await PendingMinutes(db).Where(x => x.ServiceId == serviceId &&
             x.Start >= day && x.Start < next).OrderBy(x => x.Start).ToArrayAsync(token);
-        Guid?[] ids = await db.StabilityMetrics.Where(x => x.ServiceId == serviceId && x.Daily && x.Start == day)
-            .Select(x => x.InstanceId).ToArrayAsync(token);
-        HashSet<Guid?> completed = [.. ids];
+        if (minutes.Length == 0) return;
+        (DateTimeOffset Start, DateTimeOffset? End)[] health = await HealthIntervalHistory.Read(db)
+            .Where(x => x.Target.ServiceId == serviceId && (x.State == EvaluatedHealth.Degraded || x.State == EvaluatedHealth.Unhealthy) &&
+                x.Interval.StartedAt < next && (x.Interval.EndedAt == null || x.Interval.EndedAt > day))
+            .Select(x => new ValueTuple<DateTimeOffset, DateTimeOffset?>(x.Interval.StartedAt, x.Interval.EndedAt)).ToArrayAsync(token);
         foreach (IGrouping<Guid?, StabilityMetric> instance in minutes.GroupBy(x => x.InstanceId))
         {
-            if (completed.Contains(instance.Key)) continue;
             StabilityMetric daily = new() { ServiceId = serviceId, InstanceId = instance.Key, Start = day, Daily = true };
             DateTimeOffset expected = day;
             foreach (StabilityMetric minute in instance)
@@ -79,6 +75,11 @@ internal sealed class StabilityMetricRetention(IDbContextFactory<ServiceObservab
         await db.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
     }
+
+    private static IQueryable<StabilityMetric> PendingMinutes(ServiceObservabilityDbContext db) =>
+        db.StabilityMetrics.Where(minute => !minute.Daily && !db.StabilityMetrics.Any(day => day.Daily &&
+            day.ServiceId == minute.ServiceId && day.InstanceId == minute.InstanceId &&
+            day.Start <= minute.Start && minute.Start < day.Start.AddDays(1)));
 
     internal static void Add(StabilityMetric total, StabilityMetric row, bool mergeDistribution = true)
     {

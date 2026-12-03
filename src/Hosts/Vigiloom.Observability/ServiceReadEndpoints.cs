@@ -52,7 +52,7 @@ internal static class ServiceReadEndpoints
             DateTimeOffset now = DateTimeOffset.UtcNow;
             ServiceHttpMetrics? latest = await stability.ReadAsync(id, now.AddMinutes(-5), now, token);
             return Results.Ok(latest is null ? await reader.ReadAsync(id, token)
-                : await StabilityReader.WithLegacyAsync(latest, id, now.AddMinutes(-5), ranges, token));
+                : await stability.WithLegacyAsync(latest, id, now.AddMinutes(-5), now, ranges, token));
         }).Produces<ServiceHttpMetrics>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).WithSummary("Summarize received HTTP duration histograms");
         group.MapGet("/incident-evidence", async (Guid id, DateTimeOffset from, DateTimeOffset to, StabilityReader reader,
             HttpContext context, CancellationToken token, int page = 1) =>
