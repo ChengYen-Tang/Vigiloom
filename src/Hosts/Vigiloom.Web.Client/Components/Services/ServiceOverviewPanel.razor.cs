@@ -29,6 +29,8 @@ public partial class ServiceOverviewPanel
     private bool changingInstancePage;
     private long evidenceGeneration;
     private CancellationTokenSource? evidenceRequest;
+    private ElementReference evidenceHeading;
+    private bool focusIntervalEvidence;
     private bool showTraces, evidenceLoading;
     private int? traceReturnPage;
     private bool EvidenceHasMore => showTraces ? traces?.HasMore == true : logs?.HasMore == true;
@@ -36,6 +38,7 @@ public partial class ServiceOverviewPanel
 
     protected override async Task OnParametersSetAsync()
     {
+        focusIntervalEvidence = false;
         traceReturnPage = null;
         ClearEvidence();
         healthEvidence = null; healthEvidencePage = 1;
@@ -46,6 +49,12 @@ public partial class ServiceOverviewPanel
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender) { interactive = true; StateHasChanged(); }
+        if (focusIntervalEvidence && !loading)
+        {
+            focusIntervalEvidence = false;
+            if (service is not null && error is null)
+                await evidenceHeading.FocusAsync();
+        }
         if (metricsLoading && metricsRequest is null && metricsRange is { } range)
             await LoadHttpMetricsAsync(range);
     }
@@ -168,11 +177,12 @@ public partial class ServiceOverviewPanel
     private async Task ApplyRangeAsync() { if (TryRange(out _, out _)) { historyPage = 1; ClearEvidence(); await LoadAsync(); } }
     private async Task ShowIntervalLogsAsync(ServiceHealthInterval interval)
     {
-        var start = interval.Start.ToUniversalTime();
-        var end = interval.End.ToUniversalTime();
+        DateTimeOffset start = interval.Start.ToUniversalTime();
+        DateTimeOffset end = interval.End.ToUniversalTime();
         startText = start.AddTicks(-(start.Ticks % TimeSpan.TicksPerSecond)).ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
         endText = (end.Ticks % TimeSpan.TicksPerSecond == 0 ? end : end.AddSeconds(1)).ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
         selectedRange = 0;
+        focusIntervalEvidence = true;
         historyPage = 1;
         traceReturnPage = null;
         ClearEvidence();

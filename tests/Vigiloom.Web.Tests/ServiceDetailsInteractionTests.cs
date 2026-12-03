@@ -30,8 +30,9 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
     {
         using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
         var id = Guid.CreateVersion7(); var data = new Details(id);
-        using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
+            builder.UseUrls("http://127.0.0.1:0");
             builder.UseSetting("Services:Identity:Url", identity.Address); builder.UseSetting("Services:Resources:Url", "http://resources");
             builder.UseSetting("Services:Observability:Url", "http://observability"); builder.UseSetting("Hangfire:Enabled", "false");
             builder.ConfigureTestServices(services =>
@@ -75,6 +76,7 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         await data.FirstMetricsStarted.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
         await overview.Locator(".health-timeline button").First.ClickAsync();
         await overview.GetByText("correlated log", new() { Exact = true }).WaitForAsync();
+        await Assertions.Expect(overview.Locator("#evidence-heading")).ToBeFocusedAsync();
         await data.FirstMetricsCancelled.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
         var intervalRange = (data.LastLogFrom, data.LastLogTo);
         Assert.AreEqual(TimeSpan.FromMinutes(1), intervalRange.LastLogTo - intervalRange.LastLogFrom);

@@ -114,7 +114,7 @@ else
         @if (page > 1 || instances?.HasMore == true) { <div class="service-actions"><button type="button" disabled="@(!interactive || changingInstancePage || page == 1)" @onclick="() => ChangeInstancePageAsync(page - 1)">@L["上一頁"]</button><span>@L["第 {0} 頁", page]</span><button type="button" disabled="@(!interactive || changingInstancePage || instances?.HasMore != true)" @onclick="() => ChangeInstancePageAsync(page + 1)">@L["下一頁"]</button></div> }
     </section>
     <section class="service-card" aria-labelledby="evidence-heading">
-        <h2 id="evidence-heading">@L["觀測與證據"]</h2>
+        <h2 id="evidence-heading" tabindex="-1" @ref="evidenceHeading">@L["觀測與證據"]</h2>
         <p>@L["最後接收（UTC）：Logs {0} · Metrics {1} · Traces {2}", service.LastLogReceivedAt is { } logTime ? LastReceived(logTime) : L["尚無資料或目前無法取得"].Value, LastReceived(service.LastMetricReceivedAt), LastReceived(service.LastTraceReceivedAt)]</p>
         <p>@L["使用上方 UTC 時間範圍查詢日誌或追蹤；每次最多 31 天。Logs 保存 {0} 天，Traces 保存 {1} 天；實際資料依接收及清理狀況而定。", service.LogRetentionDays, service.TraceRetentionDays]</p>
         <div class="service-actions"><button type="button" disabled="@(!interactive)" @onclick="() => LoadEvidenceAsync(false, 1)">@L["查看 Logs"]</button><button type="button" disabled="@(!interactive)" @onclick="() => LoadEvidenceAsync(true, 1)">@L["查看 Traces"]</button></div>
