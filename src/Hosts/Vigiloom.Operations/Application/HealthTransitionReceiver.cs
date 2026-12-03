@@ -40,8 +40,12 @@ public sealed class HealthTransitionReceiver(TimelineWriter timeline)
         await new ServiceHealthAlertSink().RecordAsync(transition, delivery.Groups, connection, transaction, token);
         if (current != 0 || transition.State != ServiceHealthState.Healthy)
         {
-            var entry = new EventTimelineEntry("service-health", transition.ObservedAt, transition.ServiceId, "service",
-                $"服務健康檢查：{transition.State}", $"檢查 {transition.TargetId:D}", $"/services/{transition.ServiceId:D}");
+            string summary = transition.FromMetrics ? $"服務指標：{transition.State}" : $"服務健康檢查：{transition.State}";
+            string link = transition.FromMetrics
+                ? $"/services/{transition.ServiceId:D}/incident-evidence?fromUnix={transition.ObservedAt.AddMinutes(-30).ToUnixTimeSeconds()}&toUnix={transition.ObservedAt.AddMinutes(31).ToUnixTimeSeconds()}"
+                : $"/services/{transition.ServiceId:D}";
+            EventTimelineEntry entry = new("service-health", transition.ObservedAt, transition.ServiceId, "service",
+                summary, $"檢查 {transition.TargetId:D}", link);
             await timeline.AppendAsync(new(deliveryId, entry), connection, transaction, token);
         }
     }

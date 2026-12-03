@@ -2,6 +2,7 @@ using Vigiloom.Contracts.Services;
 using Vigiloom.Observability.Application;
 using Vigiloom.Observability.Application.Health;
 using Vigiloom.Observability.Application.Telemetry;
+using Vigiloom.Observability.Application.Telemetry.Stability;
 
 namespace Vigiloom.Observability;
 
@@ -36,7 +37,7 @@ internal static class ServiceReadEndpoints
             try { return Results.Ok(await reader.TracesAsync(id, from.ToUniversalTime(), to.ToUniversalTime(), page, token)); }
             catch (ArgumentException) { return Results.BadRequest(); }
         }).Produces<ServiceEvidencePage<ServiceTraceEvidence>>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).WithSummary("Read retained service trace evidence");
-        group.MapGet("/http-metrics", async (Guid id, ServiceHttpMetricsReader reader, HttpMetricRangeReader ranges,
+        group.MapGet("/http-metrics", async (Guid id, ServiceHttpMetricsReader reader, HttpMetricRangeReader ranges, StabilityReader stability,
             HttpContext context, CancellationToken token, DateTimeOffset? from = null, DateTimeOffset? to = null) =>
         {
             if (id.Version != 7) return Results.BadRequest();
@@ -44,10 +45,24 @@ internal static class ServiceReadEndpoints
             if (from is not null || to is not null)
             {
                 if (from is null || to is null || from >= to || to - from > TimeSpan.FromDays(366)) return Results.BadRequest();
-                return Results.Ok(await ranges.ReadAsync(id, from.Value.ToUniversalTime(), to.Value.ToUniversalTime(), token));
+                DateTimeOffset start = from.Value.ToUniversalTime();
+                DateTimeOffset end = to.Value.ToUniversalTime();
+                return Results.Ok(await stability.ReadRangeAsync(id, start, end, ranges, token));
             }
-            return Results.Ok(await reader.ReadAsync(id, token));
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            ServiceHttpMetrics? latest = await stability.ReadAsync(id, now.AddMinutes(-5), now, token);
+            return Results.Ok(latest is null ? await reader.ReadAsync(id, token)
+                : await StabilityReader.WithLegacyAsync(latest, id, now.AddMinutes(-5), ranges, token));
         }).Produces<ServiceHttpMetrics>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).WithSummary("Summarize received HTTP duration histograms");
+        group.MapGet("/incident-evidence", async (Guid id, DateTimeOffset from, DateTimeOffset to, StabilityReader reader,
+            HttpContext context, CancellationToken token, int page = 1) =>
+        {
+            if (id.Version != 7 || from >= to || to - from > TimeSpan.FromDays(31) || page is < 1 or > 100)
+                return Results.BadRequest();
+            context.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await reader.EvidenceAsync(id, from.ToUniversalTime(), to.ToUniversalTime(), page, token));
+        }).Produces<ServiceEvidencePage<ServiceIncidentEvidence>>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403)
+            .WithSummary("Read retained incident evidence");
         group.MapGet("/health-observations", async (Guid id, HealthObservationReader reader, HttpContext context, CancellationToken token, int page = 1) =>
         {
             if (id.Version != 7 || page is < 1 or > 1000) return Results.BadRequest();

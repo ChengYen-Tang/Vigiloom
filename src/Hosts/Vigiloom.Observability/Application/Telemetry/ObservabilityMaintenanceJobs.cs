@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Observability.Application.Telemetry.Retention;
+using Vigiloom.Observability.Application.Telemetry.Stability;
 using Vigiloom.Observability.Application.Telemetry.Rollups;
 using Vigiloom.Observability.Persistence;
 
@@ -22,6 +23,7 @@ public sealed class ObservabilityRetentionJob(TelemetryRetentionCleanup cleanup,
     {
         await cleanup.RunAsync(token);
         await cleanup.RunMetricsAsync(token);
+        await new StabilityMetricRetention(contexts).RunAsync(token);
         await cleanup.RunHealthAsync(token);
         await cleanup.RunHostLogsAsync(token);
         var client = clients.CreateClient("operations");

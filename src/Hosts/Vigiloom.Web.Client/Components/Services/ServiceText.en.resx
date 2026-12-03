@@ -145,4 +145,16 @@
   <data name="返回追蹤" xml:space="preserve"><value>Back to traces</value></data>
   <data name="管理執行個體" xml:space="preserve"><value>Manage instances</value></data>
   <data name="正在載入 HTTP 指標…" xml:space="preserve"><value>Loading HTTP metrics…</value></data>
+  <data name="每日統計" xml:space="preserve"><value>Daily statistics</value></data>
+  <data name="混合分鐘與每日統計" xml:space="preserve"><value>Minute and daily statistics</value></data>
+  <data name="分鐘統計" xml:space="preserve"><value>Minute statistics</value></data>
+  <data name="此區間的統計資料不完整。" xml:space="preserve"><value>Statistics are incomplete for this interval.</value></data>
+  <data name="最高 CPU 使用率" xml:space="preserve"><value>Peak CPU utilization</value></data>
+  <data name="最高記憶體使用量" xml:space="preserve"><value>Peak memory usage</value></data>
+  <data name="查看異常證據" xml:space="preserve"><value>View incident evidence</value></data>
+  <data name="此區間有指標異常。" xml:space="preserve"><value>This interval contains a metric anomaly.</value></data>
+  <data name="統計歷史" xml:space="preserve"><value>Metric history</value></data>
+  <data name="保留的異常分鐘" xml:space="preserve"><value>Retained incident minutes</value></data>
+  <data name="粒度" xml:space="preserve"><value>Resolution</value></data>
+  <data name="錯誤數" xml:space="preserve"><value>Errors</value></data>
 </root>

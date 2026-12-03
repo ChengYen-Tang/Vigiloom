@@ -99,7 +99,24 @@ else
         {
             <p>@L["收到的觀測區間（UTC）：{0} 至 {1}", Format(httpMetrics.ObservedFrom!.Value), Format(httpMetrics.ObservedTo!.Value)]</p>
             <p>@L["各執行個體的觀測起訖可能不同，數值為各自區間的合計。"]</p>
-            <div class="metric-cards"><div><span>@L["請求數"]</span><strong>@httpMetrics.RequestCount</strong></div><div><span>@L["平均回應延遲"]</span><strong>@(httpMetrics.MeanDurationMilliseconds is { } duration ? $"{duration:F2} ms" : L["無有效請求"].Value)</strong></div><div><span>@L["錯誤率"]</span><strong>@(httpMetrics.ErrorRatio is { } ratio ? ratio.ToString("P2") : L["資料不足"].Value)</strong></div></div>
+            <div class="metric-cards"><div><span>@L["請求數"]</span><strong>@(httpMetrics.RequestCount?.ToString("N0") ?? L["尚無資料"].Value)</strong></div><div><span>@L["平均回應延遲"]</span><strong>@(httpMetrics.MeanDurationMilliseconds is { } duration ? $"{duration:F2} ms" : L["無有效請求"].Value)</strong></div><div><span>@L["錯誤率"]</span><strong>@(httpMetrics.ErrorRatio is { } ratio ? ratio.ToString("P2") : L["資料不足"].Value)</strong></div></div>
+            @if (httpMetrics.Resolution is string resolution)
+            {
+                <p>@L[resolution switch { "Day" => "每日統計", "Mixed" => "混合分鐘與每日統計", _ => "分鐘統計" }]</p>
+                @if (httpMetrics.Abnormal) { <p role="status">@L["此區間有指標異常。"]</p> }
+                @if (httpMetrics.Incomplete) { <p role="status">@L["此區間的統計資料不完整。"]</p> }
+                <dl class="service-facts">
+                    <dt>P95</dt><dd>@(httpMetrics.P95Milliseconds is double p95 ? $"{p95:F2} ms" : L["尚無資料"].Value)</dd>
+                    <dt>P99</dt><dd>@(httpMetrics.P99Milliseconds is double p99 ? $"{p99:F2} ms" : L["尚無資料"].Value)</dd>
+                    <dt>@L["最高 CPU 使用率"]</dt><dd>@(httpMetrics.PeakCpuUtilization is double cpu ? cpu.ToString("P1") : L["尚無資料"].Value)</dd>
+                    <dt>@L["最高記憶體使用量"]</dt><dd>@(httpMetrics.PeakMemoryBytes is double memory ? $"{memory / 1048576:F1} MiB" : L["尚無資料"].Value)</dd>
+                </dl>
+            }
+            @if (httpMetrics.Buckets.Count > 0)
+            {
+                <ServiceStabilityHistory Buckets="httpMetrics.Buckets" IncidentMinutes="httpMetrics.IncidentMinutes"
+                    ServiceId="ServiceId" GroupQuery="GroupQuery" />
+            }
             <p>@L["依收到的 HTTP duration histogram 計算；錯誤包含 HTTP 5xx 或 error.type。資料缺漏或來源重送可能影響觀測，不能保證涵蓋所有請求。"]</p>
         }
     </section>
@@ -115,6 +132,10 @@ else
     </section>
     <section class="service-card" aria-labelledby="evidence-heading">
         <h2 id="evidence-heading" tabindex="-1" @ref="evidenceHeading">@L["觀測與證據"]</h2>
+        @if (TryRange(out DateTimeOffset incidentFrom, out DateTimeOffset incidentTo) && incidentTo - incidentFrom <= TimeSpan.FromDays(31))
+        {
+            <p><a href="@($"/services/{ServiceId:D}/incident-evidence?fromUnix={incidentFrom.ToUnixTimeSeconds()}&toUnix={incidentTo.ToUnixTimeSeconds()}{GroupQuery}")">@L["查看異常證據"]</a></p>
+        }
         <p>@L["最後接收（UTC）：Logs {0} · Metrics {1} · Traces {2}", service.LastLogReceivedAt is { } logTime ? LastReceived(logTime) : L["尚無資料或目前無法取得"].Value, LastReceived(service.LastMetricReceivedAt), LastReceived(service.LastTraceReceivedAt)]</p>
         <p>@L["使用上方 UTC 時間範圍查詢日誌或追蹤；每次最多 31 天。Logs 保存 {0} 天，Traces 保存 {1} 天；實際資料依接收及清理狀況而定。", service.LogRetentionDays, service.TraceRetentionDays]</p>
         <div class="service-actions"><button type="button" disabled="@(!interactive)" @onclick="() => LoadEvidenceAsync(false, 1)">@L["查看 Logs"]</button><button type="button" disabled="@(!interactive)" @onclick="() => LoadEvidenceAsync(true, 1)">@L["查看 Traces"]</button></div>

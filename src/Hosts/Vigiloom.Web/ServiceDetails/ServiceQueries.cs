@@ -43,6 +43,9 @@ internal sealed class ServiceQueries(HttpClient client)
     public Task<ServiceEvidencePage<ServiceTraceEvidence>> TracesAsync(Guid id, DateTimeOffset from, DateTimeOffset to, int page, CancellationToken token) =>
         GetRequiredAsync<ServiceEvidencePage<ServiceTraceEvidence>>(EvidencePath(id, "traces", from, to, page, null), token);
 
+    public Task<ServiceEvidencePage<ServiceIncidentEvidence>> IncidentEvidenceAsync(Guid id, DateTimeOffset from, DateTimeOffset to, int page, CancellationToken token) =>
+        GetRequiredAsync<ServiceEvidencePage<ServiceIncidentEvidence>>(EvidencePath(id, "incident-evidence", from, to, page, null), token);
+
     private static string EvidencePath(Guid id, string type, DateTimeOffset from, DateTimeOffset to, int page, string? traceId) =>
         QueryHelpers.AddQueryString($"internal/v1/services/{id:D}/{type}", new Dictionary<string, string?>
         {

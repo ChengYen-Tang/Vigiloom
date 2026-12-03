@@ -15,6 +15,17 @@ namespace Vigiloom.Operations.ApplicationLogs;
 /// <summary>Stores an authorized application Log scope and charges the shared quota atomically.</summary>
 public sealed class ApplicationLogIngestion(IDbContextFactory<CentralLogsDbContext> contexts, TimelineWriter timeline)
 {
+    public async Task<LogReceipt> ReserveAsync(ApplicationLogReservation input, CancellationToken token)
+    {
+        if (input.SourceId.Version != 7 || input.Count is < 1 or > 10_000) return new(LogReceiptStatus.Invalid);
+        await using CentralLogsDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        LogAdmissionResult admission = await Admission.AdmitAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(),
+            new(LogSourceKind.Application, input.SourceId), input.Count, token);
+        if (admission.Status == LogAdmissionStatus.Accepted) await transaction.CommitAsync(token);
+        return Receipt(admission);
+    }
+
     public Task<LogReceipt> ReceiveAsync(ApplicationLogSubmission submission, CancellationToken token) => ReceiveBatchAsync([submission], token);
 
     public Task<LogReceipt> ReceiveGroupedAsync(ApplicationLogBatch batch, CancellationToken token)
@@ -87,12 +98,7 @@ public sealed class ApplicationLogIngestion(IDbContextFactory<CentralLogsDbConte
         var admission = await Admission.AdmitAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(),
             new(LogSourceKind.Application, sourceId), logs.Count, token);
         if (admission.Status != LogAdmissionStatus.Accepted)
-            return new(admission.Status switch
-            {
-                LogAdmissionStatus.RateLimited => LogReceiptStatus.RateLimited,
-                LogAdmissionStatus.BatchTooLarge => LogReceiptStatus.BatchTooLarge,
-                _ => LogReceiptStatus.Busy
-            }, admission.RetryAfter);
+            return Receipt(admission);
         var entries = logs.Select(item => (new EventTimelineEntry("service-log", item.OccurredAt, item.ServiceId, "service",
             "應用程式日誌", item.TraceId is { Length: > 0 } ? $"Trace {Convert.ToHexStringLower(item.TraceId)}" :
                 $"服務實例 {item.InstanceId?.ToString("D") ?? "未指定"}", $"/services/{item.ServiceId:D}"), item.RowId));
@@ -100,6 +106,14 @@ public sealed class ApplicationLogIngestion(IDbContextFactory<CentralLogsDbConte
         await transaction.CommitAsync(token);
         return new(LogReceiptStatus.Accepted);
     }
+
+    private static LogReceipt Receipt(LogAdmissionResult admission) => new(admission.Status switch
+    {
+        LogAdmissionStatus.Accepted => LogReceiptStatus.Accepted,
+        LogAdmissionStatus.RateLimited => LogReceiptStatus.RateLimited,
+        LogAdmissionStatus.BatchTooLarge => LogReceiptStatus.BatchTooLarge,
+        _ => LogReceiptStatus.Busy
+    }, admission.RetryAfter);
 
     private static bool ValidId(byte[]? value, int length) => value is null || value.Length == length && value.AsSpan().IndexOfAnyExcept((byte)0) >= 0;
 }

@@ -145,4 +145,16 @@
   <data name="返回追蹤" xml:space="preserve"><value>返回追踪</value></data>
   <data name="管理執行個體" xml:space="preserve"><value>管理实例</value></data>
   <data name="正在載入 HTTP 指標…" xml:space="preserve"><value>正在加载 HTTP 指标…</value></data>
+  <data name="每日統計" xml:space="preserve"><value>每日统计</value></data>
+  <data name="混合分鐘與每日統計" xml:space="preserve"><value>分钟与每日统计</value></data>
+  <data name="分鐘統計" xml:space="preserve"><value>分钟统计</value></data>
+  <data name="此區間的統計資料不完整。" xml:space="preserve"><value>此区间的统计数据不完整。</value></data>
+  <data name="最高 CPU 使用率" xml:space="preserve"><value>最高 CPU 使用率</value></data>
+  <data name="最高記憶體使用量" xml:space="preserve"><value>最高内存使用量</value></data>
+  <data name="查看異常證據" xml:space="preserve"><value>查看异常证据</value></data>
+  <data name="此區間有指標異常。" xml:space="preserve"><value>此区间有指标异常。</value></data>
+  <data name="統計歷史" xml:space="preserve"><value>统计历史</value></data>
+  <data name="保留的異常分鐘" xml:space="preserve"><value>保留的异常分钟</value></data>
+  <data name="粒度" xml:space="preserve"><value>粒度</value></data>
+  <data name="錯誤數" xml:space="preserve"><value>错误数</value></data>
 </root>

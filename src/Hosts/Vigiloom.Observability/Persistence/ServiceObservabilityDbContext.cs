@@ -30,10 +30,46 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
     public DbSet<HealthSchedule> HealthSchedules => Set<HealthSchedule>();
     public DbSet<HealthObservation> HealthObservations => Set<HealthObservation>();
     public DbSet<HealthStateInterval> HealthStateIntervals => Set<HealthStateInterval>();
+    internal DbSet<IncidentEvidence> IncidentEvidence => Set<IncidentEvidence>();
+    internal DbSet<StabilityMetric> StabilityMetrics => Set<StabilityMetric>();
+    internal DbSet<StabilityServiceState> StabilityServiceStates => Set<StabilityServiceState>();
+    internal DbSet<StabilityMetricCursor> StabilityMetricCursors => Set<StabilityMetricCursor>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("service");
+        modelBuilder.Entity<StabilityServiceState>(entity =>
+        {
+            entity.HasKey(x => x.ServiceId).IsClustered();
+            entity.Property(x => x.ServiceId).ValueGeneratedNever();
+            entity.HasOne<MonitoredService>().WithOne().HasForeignKey<StabilityServiceState>(x => x.ServiceId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<IncidentEvidence>(entity =>
+        {
+            entity.ToTable("IncidentEvidence");
+            entity.HasKey(x => x.RowId).IsClustered();
+            entity.HasIndex(x => new { x.ServiceId, x.Minute, x.Signal });
+            entity.HasIndex(x => x.Minute);
+            entity.HasIndex(x => new { x.InstanceId, x.ServiceId });
+            entity.HasOne<MonitoredService>().WithMany().HasForeignKey(x => x.ServiceId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<StabilityMetric>(entity =>
+        {
+            entity.HasKey(x => x.RowId).IsClustered();
+            entity.HasIndex(x => new { x.ServiceId, x.Start, x.Daily, x.InstanceId }).IsUnique().HasFilter(null);
+            entity.HasIndex(x => x.Start);
+            entity.HasOne<MonitoredService>().WithMany().HasForeignKey(x => x.ServiceId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<StabilityMetricCursor>(entity =>
+        {
+            entity.HasKey(x => x.RowId).IsClustered();
+            entity.Property(x => x.SeriesHash).HasColumnType("binary(32)");
+            entity.HasIndex(x => new { x.ServiceId, x.SeriesHash }).IsUnique();
+            entity.HasIndex(x => x.LastAt);
+            entity.HasOne<MonitoredService>().WithMany().HasForeignKey(x => x.ServiceId).OnDelete(DeleteBehavior.Cascade);
+        });
 
         var healthNetworkPolicy = modelBuilder.Entity<HealthNetworkPolicy>();
         healthNetworkPolicy.ToTable("HealthNetworkPolicies", table =>

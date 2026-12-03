@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="異常證據" xml:space="preserve"><value>Incident evidence</value></data>
+  <data name="返回服務詳情" xml:space="preserve"><value>Return to service details</value></data>
+  <data name="無法讀取異常證據。" xml:space="preserve"><value>Unable to load incident evidence.</value></data>
+  <data name="接收區間（UTC）：{0} 至 {1}" xml:space="preserve"><value>Receipt window (UTC): {0} to {1}</value></data>
+  <data name="部分證據無法取得或已截短。" xml:space="preserve"><value>Some evidence is unavailable or truncated.</value></data>
+  <data name="此區間沒有已保存的異常證據。" xml:space="preserve"><value>No incident evidence was retained for this interval.</value></data>
+  <data name="接收時間（UTC）" xml:space="preserve"><value>Received (UTC)</value></data>
+  <data name="類型" xml:space="preserve"><value>Type</value></data>
+  <data name="內容" xml:space="preserve"><value>Content</value></data>
+  <data name="上一頁" xml:space="preserve"><value>Previous</value></data>
+  <data name="下一頁" xml:space="preserve"><value>Next</value></data>
+  <data name="服務穩定性設定" xml:space="preserve"><value>Service stability settings</value></data>
+  <data name="返回保存設定" xml:space="preserve"><value>Return to retention settings</value></data>
+  <data name="設定已儲存。" xml:space="preserve"><value>Settings saved.</value></data>
+  <data name="異常前資料（分鐘）" xml:space="preserve"><value>Evidence before an incident (minutes)</value></data>
+  <data name="異常後資料（分鐘）" xml:space="preserve"><value>Evidence after an incident (minutes)</value></data>
+  <data name="暫存期限（分鐘）" xml:space="preserve"><value>Buffer lifetime (minutes)</value></data>
+  <data name="暫存期限至少要比異常前後分鐘數的總和多 3 分鐘。" xml:space="preserve"><value>Set the buffer lifetime to at least 3 minutes more than the combined before and after intervals.</value></data>
+  <data name="錯誤率門檻（%）" xml:space="preserve"><value>Error rate threshold (%)</value></data>
+  <data name="平均延遲門檻（ms）" xml:space="preserve"><value>Mean latency threshold (ms)</value></data>
+  <data name="CPU 使用率門檻（%）" xml:space="preserve"><value>CPU utilization threshold (%)</value></data>
+  <data name="記憶體用量門檻（MiB）" xml:space="preserve"><value>Memory usage threshold (MiB)</value></data>
+  <data name="每分鐘最低請求數" xml:space="preserve"><value>Minimum requests per minute</value></data>
+  <data name="留空的門檻不啟用。CPU 或記憶體有回報時才納入判斷。" xml:space="preserve"><value>Leave a threshold blank to disable it. CPU and memory checks use reported values when available.</value></data>
+  <data name="儲存設定" xml:space="preserve"><value>Save settings</value></data>
+  <data name="無法讀取設定。" xml:space="preserve"><value>Unable to load settings.</value></data>
+  <data name="設定已被變更，請重新載入。" xml:space="preserve"><value>Settings changed. Reload and try again.</value></data>
+  <data name="請檢查暫存期限和門檻。" xml:space="preserve"><value>Check the buffer lifetime and thresholds.</value></data>
+  <data name="無法儲存設定。" xml:space="preserve"><value>Unable to save settings.</value></data>
+</root>

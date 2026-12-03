@@ -1,0 +1,94 @@
+@page "/settings/service-reception/stability"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.Administrator)]
+@attribute [ExcludeFromInteractiveRouting]
+@using Vigiloom.Contracts.Services
+@inject Vigiloom.Web.ServiceDetails.TelemetryRetentionAccess Retention
+@inject Microsoft.Extensions.Localization.IStringLocalizer<ServiceIncidentText> L
+@inject NavigationManager Navigation
+
+<PageTitle>@L["服務穩定性設定"] - Vigiloom</PageTitle>
+<main class="device-page device-form-page">
+    <a href="/settings/service-reception/retention">← @L["返回保存設定"]</a>
+    <h1>@L["服務穩定性設定"]</h1>
+    @if (error is not null) { <p role="alert">@error</p> }
+    @if (Saved && HttpMethods.IsGet(HttpContext.Request.Method) && error is null) { <p role="status">@L["設定已儲存。"]</p> }
+    @if (Input is { } settings)
+    {
+        <EditForm Model="settings" FormName="stability" method="post" OnSubmit="SaveAsync">
+            <ValidationSummary />
+            <input type="hidden" name="Input.Version" value="@settings.Version" />
+            <label for="stability-before">@L["異常前資料（分鐘）"]</label>
+            <InputNumber id="stability-before" @bind-Value="settings.Before" min="0" max="30" />
+            <label for="stability-after">@L["異常後資料（分鐘）"]</label>
+            <InputNumber id="stability-after" @bind-Value="settings.After" min="0" max="30" />
+            <label for="stability-buffer">@L["暫存期限（分鐘）"]</label>
+            <InputNumber id="stability-buffer" @bind-Value="settings.Buffer" min="3" max="120" />
+            <p>@L["暫存期限至少要比異常前後分鐘數的總和多 3 分鐘。"]</p>
+            <label for="stability-errors">@L["錯誤率門檻（%）"]</label>
+            <InputNumber id="stability-errors" @bind-Value="settings.ErrorPercent" min="0" max="100" />
+            <label for="stability-latency">@L["平均延遲門檻（ms）"]</label>
+            <InputNumber id="stability-latency" @bind-Value="settings.Latency" min="0" />
+            <label for="stability-cpu">@L["CPU 使用率門檻（%）"]</label>
+            <InputNumber id="stability-cpu" @bind-Value="settings.CpuPercent" min="0" max="100" />
+            <label for="stability-memory">@L["記憶體用量門檻（MiB）"]</label>
+            <InputNumber id="stability-memory" @bind-Value="settings.MemoryMiB" min="0" />
+            <label for="stability-minimum">@L["每分鐘最低請求數"]</label>
+            <InputNumber id="stability-minimum" @bind-Value="settings.MinimumRequests" min="1" />
+            <p>@L["留空的門檻不啟用。CPU 或記憶體有回報時才納入判斷。"]</p>
+            <button type="submit">@L["儲存設定"]</button>
+        </EditForm>
+    }
+</main>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    [SupplyParameterFromQuery] private bool Saved { get; set; }
+    [SupplyParameterFromForm(FormName = "stability")] private SettingsForm? Input { get; set; }
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Input is not null) return;
+        try
+        {
+            StabilitySettingsView view = await Retention.GetStabilityAsync(HttpContext.RequestAborted);
+            StabilitySettings settings = view.Settings;
+            Input = new() { Version = view.Version, Before = settings.BeforeMinutes, After = settings.AfterMinutes,
+                Buffer = settings.BufferMinutes, ErrorPercent = settings.ErrorRateThreshold * 100,
+                CpuPercent = settings.CpuUtilizationThreshold * 100, MemoryMiB = settings.MemoryBytesThreshold / 1048576,
+                Latency = settings.MeanLatencyMillisecondsThreshold, MinimumRequests = settings.MinimumRequests };
+        }
+        catch (HttpRequestException) { error = L["無法讀取設定。"]; }
+    }
+
+    private async Task SaveAsync(EditContext context)
+    {
+        if (!context.Validate() || Input is not SettingsForm input) return;
+        StabilitySettings settings = new(input.Before, input.After, input.Buffer, input.ErrorPercent / 100,
+            input.Latency, input.CpuPercent / 100, input.MemoryMiB * 1048576, input.MinimumRequests);
+        try
+        {
+            if (!await Retention.SaveStabilityAsync(new(settings, input.Version), HttpContext.RequestAborted))
+            {
+                error = L["設定已被變更，請重新載入。"];
+                return;
+            }
+        }
+        catch (ArgumentException) { error = L["請檢查暫存期限和門檻。"]; return; }
+        catch (HttpRequestException) { error = L["無法儲存設定。"]; return; }
+        Navigation.NavigateTo("/settings/service-reception/stability?saved=true");
+    }
+
+    private sealed class SettingsForm
+    {
+        public string Version { get; set; } = "";
+        public int Before { get; set; }
+        public int After { get; set; }
+        public int Buffer { get; set; }
+        public int MinimumRequests { get; set; }
+        public double? ErrorPercent { get; set; }
+        public double? Latency { get; set; }
+        public double? CpuPercent { get; set; }
+        public double? MemoryMiB { get; set; }
+    }
+}

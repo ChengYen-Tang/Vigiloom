@@ -3,9 +3,9 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Google.Protobuf;
 using OpenTelemetry.Proto.Collector.Logs.V1;
 using OpenTelemetry.Proto.Logs.V1;
-using Vigiloom.Infrastructure.LogAdmission;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Observability.Persistence;
+using Vigiloom.Observability.Application.Telemetry.Stability;
 
 namespace Vigiloom.Observability.Application.Telemetry;
 
@@ -14,7 +14,7 @@ public sealed record ExportResult(ExportStatus Status, long Rejected, TimeSpan? 
 
 /// <summary>Atomically commits all accepted groups in an OTLP Log request.</summary>
 internal sealed class LogExport(IDbContextFactory<ServiceObservabilityDbContext> contexts, ICandidateObserver candidates,
-    IApplicationLogDelivery delivery)
+    IApplicationLogDelivery delivery, DiagnosticBuffer? diagnostics = null)
 {
     private const int MaximumRequestBytes = 4 * 1024 * 1024;
     private const int MaximumGroups = 256;
@@ -70,7 +70,10 @@ internal sealed class LogExport(IDbContextFactory<ServiceObservabilityDbContext>
         var accepted = 0;
         var serviceNotAuthorized = false;
         var remoteGroups = new Dictionary<ResourceLogs, List<ApplicationLogScope>>(ReferenceEqualityComparer.Instance);
-        foreach (var group in groups)
+        List<(Guid ServiceId, DiagnosticBatch Batch)> buffered = [];
+        StabilityOptions? policy = diagnostics is null ? null :
+            await StabilityPolicy.CurrentAsync(db, diagnostics.Options, token);
+        foreach (Group group in groups)
         {
             var key = ServiceKey.From(group.Identity);
             var binding = bindings[key];
@@ -83,6 +86,17 @@ internal sealed class LogExport(IDbContextFactory<ServiceObservabilityDbContext>
             if (instance.Status is InstanceResolutionStatus.Busy or InstanceResolutionStatus.CapacityReached) return new(ExportStatus.Retry, 0);
             if (instance.Status is not (InstanceResolutionStatus.Resolved or InstanceResolutionStatus.Unidentified))
             { rejected += group.Scope.LogRecords.Count; continue; }
+            if (diagnostics is not null)
+            {
+                ExportLogsServiceRequest payload = new()
+                {
+                    ResourceLogs = { new ResourceLogs { Resource = group.Resource.Resource,
+                        SchemaUrl = group.Resource.SchemaUrl, ScopeLogs = { group.Scope } } }
+                };
+                buffered.Add((binding.ServiceId, new(DiagnosticSignal.Log, instance.InstanceId, payload.ToByteArray())));
+                accepted += group.Scope.LogRecords.Count;
+                continue;
+            }
             if (!remoteGroups.TryGetValue(group.Resource, out var scopes))
                 remoteGroups.Add(group.Resource, scopes = []);
             scopes.Add(new ApplicationLogScope(binding.ServiceId, instance.InstanceId, group.Scope.Scope?.ToByteArray() ?? [],
@@ -91,9 +105,15 @@ internal sealed class LogExport(IDbContextFactory<ServiceObservabilityDbContext>
         }
         if (accepted > 0)
         {
-            var resources = remoteGroups.Select(entry => new ApplicationLogResource(entry.Key.Resource.ToByteArray(),
-                entry.Key.SchemaUrl, entry.Value)).ToArray();
-            var receipt = await delivery.SendAsync(new ApplicationLogBatch(authenticatedSourceId, resources), token);
+            LogReceipt receipt;
+            if (diagnostics is not null)
+                receipt = await delivery.ReserveAsync(new(authenticatedSourceId, accepted), token);
+            else
+            {
+                ApplicationLogResource[] resources = remoteGroups.Select(entry => new ApplicationLogResource(entry.Key.Resource.ToByteArray(),
+                    entry.Key.SchemaUrl, entry.Value)).ToArray();
+                receipt = await delivery.SendAsync(new ApplicationLogBatch(authenticatedSourceId, resources), token);
+            }
             if (receipt.Status != LogReceiptStatus.Accepted)
                 return receipt.Status switch
                 {
@@ -104,6 +124,8 @@ internal sealed class LogExport(IDbContextFactory<ServiceObservabilityDbContext>
             await db.SaveChangesAsync(token);
             await tx.CommitAsync(token);
         }
+        if (diagnostics is not null && buffered.Count > 0)
+            await diagnostics.AppendExportAsync(buffered, received, policy, token);
         return new(rejected == 0 ? ExportStatus.Complete : ExportStatus.Partial, rejected, ServiceNotAuthorized: serviceNotAuthorized);
     }
 }

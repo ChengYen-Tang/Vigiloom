@@ -37,6 +37,9 @@ internal static class ServiceInstanceDeletion
         await db.HealthStateIntervals.Where(x => targetIds.Contains(x.TargetId)).ExecuteDeleteAsync(token);
         await db.HealthSchedules.Where(x => targetIds.Contains(x.TargetId)).ExecuteDeleteAsync(token);
         await targets.ExecuteDeleteAsync(token);
+        await db.IncidentEvidence.Where(x => x.ServiceId == serviceId && x.InstanceId == instanceId).ExecuteDeleteAsync(token);
+        await db.StabilityMetrics.Where(x => x.ServiceId == serviceId && x.InstanceId == instanceId).ExecuteDeleteAsync(token);
+        await db.StabilityMetricCursors.Where(x => x.ServiceId == serviceId && x.InstanceId == instanceId).ExecuteDeleteAsync(token);
         await RemoveTelemetryAsync(db, serviceId, instanceId, token);
         await instance.ExecuteDeleteAsync(token);
         var at = await DiscoveryTransaction.NowAsync(db, token);

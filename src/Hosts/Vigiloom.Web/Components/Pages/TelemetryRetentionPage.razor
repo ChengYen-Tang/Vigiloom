@@ -5,10 +5,12 @@
 @using Vigiloom.Contracts.Services
 @inject Vigiloom.Web.ServiceDetails.TelemetryRetentionAccess Retention
 @inject ILogger<TelemetryRetentionPage> Logger
+@inject Microsoft.Extensions.Localization.IStringLocalizer<ServiceIncidentText> StabilityText
 @inject Microsoft.Extensions.Localization.IStringLocalizer<ServiceAdminText> L
 
 <PageTitle>@L["應用服務資料保存"] - Vigiloom</PageTitle>
 <main class="device-page device-form-page">
+    <p><a href="/settings/service-reception/stability">@StabilityText["服務穩定性設定"]</a></p>
     <header class="device-heading"><div><h1>@L["應用服務資料保存"]</h1><p>@L["設定服務健康、指標、Logs 與 Traces 的保存期限；Logs 期限也適用於主機日誌。"]</p></div></header>
     <section class="device-panel">
         <p>@L["過期資料會定期清理；刪除後，延長期限無法還原資料。主機效能指標不受此設定影響。Logs 期限也適用於 IOC 與 Sigma 偵測紀錄；安全偵測所需的主機日誌與 Sigma 紀錄可能延長保留。"]</p>

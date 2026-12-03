@@ -28,6 +28,8 @@ using Vigiloom.Observability.Persistence;
 using Vigiloom.Observability;
 using Vigiloom.Observability.Authentication;
 using Vigiloom.Observability.Telemetry;
+using Vigiloom.Observability.Application.Telemetry.Stability;
+using StackExchange.Redis;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddOpenApi(options =>
@@ -135,6 +137,7 @@ builder.Services.AddSingleton<MetricRollupPayloadGate>();
 builder.Services.AddScoped<TelemetryHistory>();
 builder.Services.AddScoped<ServiceEvidenceReader>();
 builder.Services.AddScoped<ServiceHttpMetricsReader>();
+builder.Services.AddScoped<StabilityReader>();
 builder.Services.AddScoped<HttpMetricRangeReader>();
 builder.Services.AddScoped<HealthObservationReader>();
 builder.Services.AddScoped<HealthTargetAdministration>();
@@ -149,7 +152,32 @@ builder.Services.AddHttpClient<IReceptionLogTimes, ReceptionLogTimes>((services,
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<ReceptionOverview>();
 builder.Services.AddScoped<ReceptionRejectionReader>();
-builder.Services.AddScoped<TelemetryExports>();
+StabilityOptions stability = new();
+builder.Configuration.GetSection("Vigiloom:Stability").Bind(stability);
+stability.Validate();
+builder.Services.AddSingleton(stability);
+builder.Services.AddScoped<StabilityPolicy>();
+builder.Services.AddSingleton<IConnectionMultiplexer>(services =>
+{
+    string? address = services.GetRequiredService<IConfiguration>().GetConnectionString("Garnet");
+    if (string.IsNullOrWhiteSpace(address)) return null!;
+    ConfigurationOptions options = ConfigurationOptions.Parse(address);
+    options.AbortOnConnectFail = false;
+    return ConnectionMultiplexer.Connect(options);
+});
+builder.Services.AddSingleton<DiagnosticBuffer>(services =>
+    services.GetService<IConnectionMultiplexer>() is { } connection
+        ? new DiagnosticBuffer(connection, services.GetRequiredService<StabilityOptions>(),
+            services.GetRequiredService<ILogger<DiagnosticBuffer>>())
+        : null!);
+builder.Services.AddHostedService<IncidentEvidenceWorker>();
+builder.Services.AddScoped(services => new TelemetryExports(
+    services.GetRequiredService<IDbContextFactory<ServiceObservabilityDbContext>>(),
+    services.GetRequiredService<ICandidateObserver>(), services.GetRequiredService<IApplicationLogDelivery>(),
+    services.GetRequiredService<ITraceTimelineSink>())
+{
+    Diagnostics = services.GetService<DiagnosticBuffer>()
+});
 builder.Services.AddScoped<ITraceTimelineSink, TraceTimelineSink>();
 builder.Services.AddSingleton<OtlpConcurrency>();
 builder.Services.AddSingleton<IHealthTransitionSink, HealthTransitionDispatcher>();
@@ -158,7 +186,12 @@ builder.Services.AddScoped<HealthStore>();
 builder.Services.AddScoped<SelfHealthRegistration>();
 builder.Services.AddScoped<HealthStatusReader>();
 builder.Services.AddScoped<HealthHistoryReader>();
-builder.Services.AddScoped<ServiceDetailsReader>();
+builder.Services.AddScoped(services => new ServiceDetailsReader(
+    services.GetRequiredService<IDbContextFactory<ServiceObservabilityDbContext>>(),
+    services.GetService<IApplicationLogOverview>())
+{
+    Diagnostics = services.GetService<DiagnosticBuffer>()
+});
 builder.Services.AddScoped(provider => new OutboxDispatcher(provider.GetRequiredService<IConfiguration>().GetConnectionString("Observability")
     ?? throw new InvalidOperationException("ConnectionStrings:Observability is required."), provider.GetServices<IOutboxHandler>(),
     provider.GetRequiredService<ILogger<OutboxDispatcher>>()));
@@ -220,6 +253,12 @@ app.MapGet("/internal/telemetry/source/identity", (HttpContext context) =>
     return Results.Ok(new { SourceId = context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)!.Value });
 }).RequireAuthorization("ServiceSource");
 var internalApi = app.MapGroup("/internal/v1");
+internalApi.MapGet("/stability/settings", (StabilityPolicy policy, CancellationToken token) => policy.ReadAsync(token));
+internalApi.MapPut("/stability/settings", async (StabilitySettingsView input, StabilityPolicy policy, CancellationToken token) =>
+{
+    try { return await policy.SaveAsync(input, token) ? Results.NoContent() : Results.Conflict(); }
+    catch (ArgumentException) { return Results.BadRequest(); }
+});
 app.MapOtlpHttpEndpoints();
 app.MapSelfOtlpEndpoints();
 app.MapPost("/internal/v1/self-health", async (SelfHealthReport report, SelfSourceProvider selfSource,

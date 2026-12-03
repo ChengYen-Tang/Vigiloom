@@ -70,9 +70,14 @@ namespace Vigiloom.Web.Tests;
 public sealed class SelfTelemetryIntegrationTests(TestContext context)
 {
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
     [Timeout(120000, CooperativeCancellation = true)]
-    public Task AcceptsSelfAndApprovedApplicationTelemetryAfterProjection() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (resourcesDb, outer) =>
+    public Task AcceptsSelfAndApprovedApplicationTelemetryAfterProjection(bool stability)
+    {
+        string? garnet = stability ? Environment.GetEnvironmentVariable("VIGILOOM_TEST_GARNET") : null;
+        if (stability && string.IsNullOrWhiteSpace(garnet)) Assert.Inconclusive("Set VIGILOOM_TEST_GARNET for the stability path.");
+        return SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (resourcesDb, outer) =>
         await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (observabilityDb, middle) =>
         await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (operationsDb, token) =>
         {
@@ -131,7 +136,8 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 web.UseEnvironment("Production");
                 web.UseUrls("http://127.0.0.1:0");
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
-                { ["ConnectionStrings:Observability"] = observabilityDb.ConnectionString, ["Services:Resources:Url"] = resourceAddress, ["Services:Operations:Url"] = operationsAddress, ["Work:OperationsQueue"] = taskQueue + "-operations", ["Work:AuditQueue"] = taskQueue + "-operations", ["Vigiloom:Gateway:TrustedProxies:0"] = "127.0.0.1" }));
+                { ["ConnectionStrings:Observability"] = observabilityDb.ConnectionString, ["ConnectionStrings:Garnet"] = garnet,
+                    ["Services:Resources:Url"] = resourceAddress, ["Services:Operations:Url"] = operationsAddress, ["Work:OperationsQueue"] = taskQueue + "-operations", ["Work:AuditQueue"] = taskQueue + "-operations", ["Vigiloom:Gateway:TrustedProxies:0"] = "127.0.0.1" }));
                 web.ConfigureTestServices(services =>
                 {
                     RemoveWorkers(services);
@@ -162,6 +168,11 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                     ["Vigiloom:Gateway:SourceIdentityAddress"] = observationAddress,
                     ["ReverseProxy:Clusters:observability:Destinations:observability:Address"] = observationAddress.TrimEnd('/') + "/"
                 }));
+                web.ConfigureTestServices(services =>
+                {
+                    services.RemoveAll<IApiCredentialValidation>();
+                    services.AddSingleton<IApiCredentialValidation, TestApiCredential>();
+                });
             });
             using var gatewayClient = gateway.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
             using (var blocked = await gatewayClient.GetAsync("/internal/v1/self-otlp/v1/metrics", token)) Assert.AreEqual(HttpStatusCode.NotFound, blocked.StatusCode);
@@ -179,6 +190,54 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 Assert.IsTrue(await db.ServiceGroups.AnyAsync(x => x.ServiceId == service.Id && x.GroupId == group.Id, token));
             }
             await ProjectAsync(serviceId);
+            if (stability)
+            {
+                using HttpResponseMessage posted = await PostMetricsAsync(client, token, useLoadMetric: true);
+                Assert.AreEqual(HttpStatusCode.OK, posted.StatusCode);
+                Assert.IsNull(ExportMetricsServiceResponse.Parser.ParseFrom(await posted.Content.ReadAsByteArrayAsync(token)).PartialSuccess);
+                ServiceHttpMetrics? self = await client.GetFromJsonAsync<ServiceHttpMetrics>($"/internal/v1/services/{serviceId:D}/http-metrics", token);
+                Assert.IsNotNull(self);
+                Assert.AreEqual(512d, self.PeakMemoryBytes);
+                Assert.IsNull(self.RequestCount);
+                ExportLogsServiceRequest logBatch = new()
+                {
+                    ResourceLogs = { new ResourceLogs { Resource = SelfResource(),
+                        ScopeLogs = { new ScopeLogs { LogRecords = { new LogRecord { Body = new() { StringValue = "normal" } } } } } } }
+                };
+                using ByteArrayContent content = new(logBatch.ToByteArray());
+                content.Headers.ContentType = new MediaTypeHeaderValue("application/x-protobuf");
+                using HttpResponseMessage logResponse = await client.PostAsync("/internal/v1/self-otlp/v1/logs", content, token);
+                Assert.AreEqual(HttpStatusCode.OK, logResponse.StatusCode);
+                Assert.IsNull(ExportLogsServiceResponse.Parser.ParseFrom(await logResponse.Content.ReadAsByteArrayAsync(token)).PartialSuccess);
+                await using (CentralLogsDbContext stored = await logContexts.CreateDbContextAsync(token))
+                    Assert.AreEqual(0, await stored.LogRecords.CountAsync(token));
+                Vigiloom.Contracts.Services.ServiceDetails? detail = await client.GetFromJsonAsync<Vigiloom.Contracts.Services.ServiceDetails>($"/internal/v1/services/{serviceId:D}/", token);
+                Assert.IsNotNull(detail?.LastLogReceivedAt);
+
+                await using AsyncServiceScope scope = observation.Services.CreateAsyncScope();
+                SourceCredentialIssue source = await scope.ServiceProvider.GetRequiredService<SourceAdministration>()
+                    .IssueAsync("External stability", Guid.CreateVersion7(), token);
+                using HttpResponseMessage added = await resourcesClient.PostAsJsonAsync("/internal/v1/application-services",
+                    new RegisterApplicationRequest(source.SourceId, "External.App", "Production", "External.App", "", Guid.CreateVersion7()), token);
+                added.EnsureSuccessStatusCode();
+                RegisterApplicationResult? application = await added.Content.ReadFromJsonAsync<RegisterApplicationResult>(cancellationToken: token);
+                Assert.IsNotNull(application);
+                await ProjectAsync(application.ServiceId);
+                using HttpResponseMessage report = await PostExternalMetricsAsync(gatewayClient, source.Secret, token, useLoadMetric: true);
+                Assert.AreEqual(HttpStatusCode.OK, report.StatusCode);
+                Assert.IsNull(ExportMetricsServiceResponse.Parser.ParseFrom(await report.Content.ReadAsByteArrayAsync(token)).PartialSuccess);
+                ServiceHttpMetrics? external = await client.GetFromJsonAsync<ServiceHttpMetrics>(
+                    $"/internal/v1/services/{application.ServiceId:D}/http-metrics", token);
+                Assert.IsNotNull(external);
+                Assert.AreEqual(1024d, external.PeakMemoryBytes);
+                Assert.IsNull(external.RequestCount);
+                using HttpResponseMessage incident = await gatewayClient.GetAsync(
+                    $"/api/v1/service-details/{application.ServiceId:D}/incident-evidence", token);
+                Assert.AreEqual(HttpStatusCode.Unauthorized, incident.StatusCode);
+                await using ServiceObservabilityDbContext database = await observationContexts.CreateDbContextAsync(token);
+                Assert.AreEqual(0, await database.MetricPoints.CountAsync(token));
+                return;
+            }
             await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (identityDb, identityToken) =>
             await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (webDb, webToken) =>
             {
@@ -622,12 +681,14 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
             Assert.AreEqual(HttpStatusCode.OK, internalStatus.StatusCode);
 
         }, middle), outer), context.CancellationToken);
+    }
 
-    private static async Task<HttpResponseMessage> PostMetricsAsync(HttpClient client, CancellationToken token)
+    private static async Task<HttpResponseMessage> PostMetricsAsync(HttpClient client, CancellationToken token, bool useLoadMetric = false)
     {
         var resource = SelfResource();
-        var metric = new Metric { Name = "self.test", Gauge = new Gauge { DataPoints = { new NumberDataPoint
-            { TimeUnixNano = (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() * 1_000_000, AsDouble = 1 } } } };
+        Metric metric = new() { Name = useLoadMetric ? "process.memory.working_set" : "self.test", Unit = useLoadMetric ? "By" : "",
+            Gauge = new() { DataPoints = { new NumberDataPoint
+            { TimeUnixNano = (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() * 1_000_000, AsDouble = useLoadMetric ? 512 : 1 } } } };
         var request = new ExportMetricsServiceRequest { ResourceMetrics = { new ResourceMetrics
             { Resource = resource, ScopeMetrics = { new ScopeMetrics { Metrics = { metric } } } } } };
         using var body = new ByteArrayContent(request.ToByteArray());
@@ -635,13 +696,14 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
         return await client.PostAsync("/internal/v1/self-otlp/v1/metrics", body, token);
     }
 
-    private static async Task<HttpResponseMessage> PostExternalMetricsAsync(HttpClient client, string secret, CancellationToken token, string name = "External.App", string? serviceNamespace = null)
+    private static async Task<HttpResponseMessage> PostExternalMetricsAsync(HttpClient client, string secret, CancellationToken token, string name = "External.App", string? serviceNamespace = null, bool useLoadMetric = false)
     {
         var resource = ExternalResource(name);
         if (serviceNamespace is not null)
             resource.Attributes.Add(new KeyValue { Key = "service.namespace", Value = new AnyValue { StringValue = serviceNamespace } });
-        var metric = new Metric { Name = "external.test", Gauge = new Gauge { DataPoints = { new NumberDataPoint
-            { TimeUnixNano = (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() * 1_000_000, AsDouble = 2 } } } };
+        Metric metric = new() { Name = useLoadMetric ? "process.memory.working_set" : "external.test", Unit = useLoadMetric ? "By" : "",
+            Gauge = new() { DataPoints = { new NumberDataPoint
+            { TimeUnixNano = (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() * 1_000_000, AsDouble = useLoadMetric ? 1024 : 2 } } } };
         var payload = new ExportMetricsServiceRequest { ResourceMetrics = { new ResourceMetrics
             { Resource = resource, ScopeMetrics = { new ScopeMetrics { Metrics = { metric } } } } } };
         return await PostExternalPayloadAsync(client, "metrics", secret, payload.ToByteArray(), token);

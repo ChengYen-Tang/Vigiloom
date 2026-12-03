@@ -12,5 +12,6 @@ public sealed class TelemetryRetentionSetting
     public int MetricRawDays { get; set; } = 30;
     public int MetricRollupDays { get; set; } = 365;
     public int HealthDays { get; set; } = 365;
+    public string? StabilitySettingsJson { get; set; }
     public byte[] Version { get; private set; } = [];
 }

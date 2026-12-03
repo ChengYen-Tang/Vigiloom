@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="異常證據" xml:space="preserve"><value>异常证据</value></data>
+  <data name="返回服務詳情" xml:space="preserve"><value>返回服务详情</value></data>
+  <data name="無法讀取異常證據。" xml:space="preserve"><value>无法读取异常证据。</value></data>
+  <data name="接收區間（UTC）：{0} 至 {1}" xml:space="preserve"><value>接收区间（UTC）：{0} 至 {1}</value></data>
+  <data name="部分證據無法取得或已截短。" xml:space="preserve"><value>部分证据无法获取或已截短。</value></data>
+  <data name="此區間沒有已保存的異常證據。" xml:space="preserve"><value>此区间没有已保存的异常证据。</value></data>
+  <data name="接收時間（UTC）" xml:space="preserve"><value>接收时间（UTC）</value></data>
+  <data name="類型" xml:space="preserve"><value>类型</value></data>
+  <data name="內容" xml:space="preserve"><value>内容</value></data>
+  <data name="上一頁" xml:space="preserve"><value>上一页</value></data>
+  <data name="下一頁" xml:space="preserve"><value>下一页</value></data>
+  <data name="服務穩定性設定" xml:space="preserve"><value>服务稳定性设置</value></data>
+  <data name="返回保存設定" xml:space="preserve"><value>返回保留设置</value></data>
+  <data name="設定已儲存。" xml:space="preserve"><value>设置已保存。</value></data>
+  <data name="異常前資料（分鐘）" xml:space="preserve"><value>异常前数据（分钟）</value></data>
+  <data name="異常後資料（分鐘）" xml:space="preserve"><value>异常后数据（分钟）</value></data>
+  <data name="暫存期限（分鐘）" xml:space="preserve"><value>暂存期限（分钟）</value></data>
+  <data name="暫存期限至少要比異常前後分鐘數的總和多 3 分鐘。" xml:space="preserve"><value>暂存期限至少要比异常前后分钟数的总和多 3 分钟。</value></data>
+  <data name="錯誤率門檻（%）" xml:space="preserve"><value>错误率阈值（%）</value></data>
+  <data name="平均延遲門檻（ms）" xml:space="preserve"><value>平均延迟阈值（ms）</value></data>
+  <data name="CPU 使用率門檻（%）" xml:space="preserve"><value>CPU 使用率阈值（%）</value></data>
+  <data name="記憶體用量門檻（MiB）" xml:space="preserve"><value>内存用量阈值（MiB）</value></data>
+  <data name="每分鐘最低請求數" xml:space="preserve"><value>每分钟最低请求数</value></data>
+  <data name="留空的門檻不啟用。CPU 或記憶體有回報時才納入判斷。" xml:space="preserve"><value>留空的阈值不启用。CPU 或内存有报告时才纳入判断。</value></data>
+  <data name="儲存設定" xml:space="preserve"><value>保存设置</value></data>
+  <data name="無法讀取設定。" xml:space="preserve"><value>无法读取设置。</value></data>
+  <data name="設定已被變更，請重新載入。" xml:space="preserve"><value>设置已变更，请重新加载。</value></data>
+  <data name="請檢查暫存期限和門檻。" xml:space="preserve"><value>请检查暂存期限和阈值。</value></data>
+  <data name="無法儲存設定。" xml:space="preserve"><value>无法保存设置。</value></data>
+</root>

@@ -11,6 +11,19 @@ internal sealed class TelemetryRetentionAccess(HttpClient client)
         await client.GetFromJsonAsync<TelemetryRetentionSnapshot>("internal/v1/telemetry-retention", token)
         ?? throw new InvalidOperationException("Observation service returned an empty retention policy.");
 
+    public async Task<StabilitySettingsView> GetStabilityAsync(CancellationToken token) =>
+        await client.GetFromJsonAsync<StabilitySettingsView>("internal/v1/stability/settings", token)
+        ?? throw new InvalidOperationException("Observation service returned an empty stability policy.");
+
+    public async Task<bool> SaveStabilityAsync(StabilitySettingsView input, CancellationToken token)
+    {
+        using HttpResponseMessage response = await client.PutAsJsonAsync("internal/v1/stability/settings", input, token);
+        if (response.StatusCode == HttpStatusCode.Conflict) return false;
+        if (response.StatusCode == HttpStatusCode.BadRequest) throw new ArgumentException("Invalid stability settings.");
+        response.EnsureSuccessStatusCode();
+        return true;
+    }
+
     public Task<TelemetryRetentionPreview?> PreviewAsync(TelemetryRetentionPreviewRequest input, Guid actor, CancellationToken token) =>
         SendAsync<TelemetryRetentionPreview>(HttpMethod.Post, "internal/v1/telemetry-retention/preview", new TelemetryRetentionPreviewCommand(actor, input), token);
 

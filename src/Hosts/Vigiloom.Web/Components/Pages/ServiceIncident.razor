@@ -1,0 +1,78 @@
+@page "/services/{Id:guid}/incident-evidence"
+@inherits GroupContextPage
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = Vigiloom.Web.Authentication.AccessPolicies.MonitoringRead)]
+@attribute [ExcludeFromInteractiveRouting]
+@using Microsoft.AspNetCore.WebUtilities
+@using Vigiloom.Contracts.Services
+@inject Vigiloom.Web.ServiceDetails.ServiceQueries Queries
+@inject Microsoft.Extensions.Localization.IStringLocalizer<ServiceIncidentText> L
+
+<PageTitle>@L["異常證據"] - Vigiloom</PageTitle>
+<main class="device-page">
+    <a href="@WithServiceOrigin($"/services/{Id:D}")">← @L["返回服務詳情"]</a>
+    <h1>@L["異常證據"]</h1>
+    @if (failed)
+    {
+        <p role="alert">@L["無法讀取異常證據。"]</p>
+    }
+    else if (evidence is { } result)
+    {
+        <p>@L["接收區間（UTC）：{0} 至 {1}", from.UtcDateTime.ToString("u"), to.UtcDateTime.ToString("u")]</p>
+        @if (result.Truncated) { <p role="status">@L["部分證據無法取得或已截短。"]</p> }
+        @if (result.Items.Count == 0) { <p>@L["此區間沒有已保存的異常證據。"]</p> }
+        else
+        {
+            <div class="service-table">
+                <table>
+                    <thead><tr><th>@L["接收時間（UTC）"]</th><th>@L["類型"]</th><th>@L["內容"]</th><th>Trace ID</th></tr></thead>
+                    <tbody>
+                        @foreach (ServiceIncidentEvidence item in result.Items)
+                        {
+                            <tr><td>@item.Minute.UtcDateTime.ToString("u")</td><td>@item.Kind</td><td>@item.Description</td><td>@item.TraceId</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        <nav class="device-actions" aria-label="@L["異常證據"]">
+            @if (page > 1) { <a href="@PageUrl(page - 1)">@L["上一頁"]</a> }
+            @if (result.HasMore) { <a href="@PageUrl(page + 1)">@L["下一頁"]</a> }
+        </nav>
+    }
+</main>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    [SupplyParameterFromQuery] private long? FromUnix { get; set; }
+    [SupplyParameterFromQuery] private long? ToUnix { get; set; }
+    [SupplyParameterFromQuery] private int? Page { get; set; }
+    private ServiceEvidencePage<ServiceIncidentEvidence>? evidence;
+    private DateTimeOffset from, to;
+    private int page;
+    private bool failed;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        evidence = null;
+        failed = false;
+        try
+        {
+            to = ToUnix is long end ? DateTimeOffset.FromUnixTimeSeconds(end) : DateTimeOffset.UtcNow;
+            from = FromUnix is long start ? DateTimeOffset.FromUnixTimeSeconds(start) : to.AddDays(-1);
+            page = Math.Clamp(Page ?? 1, 1, 100);
+            evidence = await Queries.IncidentEvidenceAsync(Id, from, to, page, HttpContext.RequestAborted);
+        }
+        catch (Exception error) when (error is HttpRequestException or ArgumentException or InvalidOperationException)
+        {
+            failed = true;
+        }
+    }
+
+    private string PageUrl(int target) => WithServiceOrigin(QueryHelpers.AddQueryString($"/services/{Id:D}/incident-evidence",
+        new Dictionary<string, string?> {
+            ["fromUnix"] = from.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["toUnix"] = to.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["page"] = target.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        }));
+}

@@ -274,6 +274,8 @@ app.MapPost("/internal/v1/application-logs/batch", async (ApplicationLogSubmissi
 app.MapPost("/internal/v1/application-logs/grouped", async (ApplicationLogBatch input, ApplicationLogIngestion ingestion, CancellationToken token) =>
     MapReceipt(await ingestion.ReceiveGroupedAsync(input, token)))
     .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(8 * 1024 * 1024));
+app.MapPost("/internal/v1/application-logs/reservations", async (ApplicationLogReservation input, ApplicationLogIngestion ingestion, CancellationToken token) =>
+    MapReceipt(await ingestion.ReserveAsync(input, token)));
 app.MapGet("/internal/v1/application-logs/{serviceId:guid}", async (Guid serviceId, DateTimeOffset from, DateTimeOffset to,
     int? page, string? traceId, ApplicationLogHistory history, CancellationToken token) =>
 {

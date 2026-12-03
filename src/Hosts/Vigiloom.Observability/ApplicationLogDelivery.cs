@@ -7,9 +7,15 @@ namespace Vigiloom.Observability;
 
 internal sealed class ApplicationLogDelivery(HttpClient client) : IApplicationLogDelivery
 {
-    public async Task<LogReceipt> SendAsync(ApplicationLogBatch batch, CancellationToken token)
+    public Task<LogReceipt> SendAsync(ApplicationLogBatch batch, CancellationToken token) =>
+        SubmitAsync("internal/v1/application-logs/grouped", batch, token);
+
+    public Task<LogReceipt> ReserveAsync(ApplicationLogReservation request, CancellationToken token) =>
+        SubmitAsync("internal/v1/application-logs/reservations", request, token);
+
+    private async Task<LogReceipt> SubmitAsync<T>(string route, T request, CancellationToken token)
     {
-        using var response = await client.PostAsJsonAsync("internal/v1/application-logs/grouped", batch, token);
+        using HttpResponseMessage response = await client.PostAsJsonAsync(route, request, token);
         try
         {
             var receipt = await response.Content.ReadFromJsonAsync<LogReceipt>(cancellationToken: token)

@@ -1,0 +1,163 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Vigiloom.Contracts.Services;
+using Vigiloom.Observability.Application.Health;
+using Vigiloom.Observability.Domain;
+using Vigiloom.Observability.Domain.Telemetry;
+using Vigiloom.Observability.Persistence;
+
+namespace Vigiloom.Observability.Application.Telemetry.Stability;
+
+internal sealed class IncidentEvidenceWorker(IDbContextFactory<ServiceObservabilityDbContext> contexts,
+    DiagnosticBuffer? buffer, StabilityOptions options, TimeProvider clock, IEnumerable<IHealthTransitionSink> sinks,
+    ILogger<IncidentEvidenceWorker> logger)
+    : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (buffer is null) return;
+        using PeriodicTimer timer = new(TimeSpan.FromSeconds(20), clock);
+        while (await timer.WaitForNextTickAsync(stoppingToken))
+        {
+            try { await CollectAsync(stoppingToken); }
+            catch (Exception error) when (!stoppingToken.IsCancellationRequested)
+            {
+                logger.LogWarning("Could not collect incident evidence: {ErrorType}", error.GetType().Name);
+            }
+        }
+    }
+
+    internal async Task CollectAsync(CancellationToken token)
+    {
+        if (buffer is null) return;
+        await using ServiceObservabilityDbContext read = await contexts.CreateDbContextAsync(token);
+        DateTimeOffset now = await DiscoveryTransaction.NowAsync(read, token);
+        StabilityOptions policy = await StabilityPolicy.CurrentAsync(read, options, token);
+        DateTimeOffset oldest = FloorMinute(now.AddMinutes(-policy.BufferMinutes));
+        DateTimeOffset newest = FloorMinute(now.AddMinutes(-1));
+        await PublishMetricTransitionsAsync(read, oldest, newest, policy, token);
+        DateTimeOffset firstIncident = oldest.AddMinutes(-policy.AfterMinutes);
+        Incident[] intervals = await (
+            from interval in read.HealthStateIntervals.AsNoTracking()
+            join target in read.HealthTargets on interval.TargetId equals target.Id
+            where (interval.State == (byte)EvaluatedHealth.Degraded || interval.State == (byte)EvaluatedHealth.Unhealthy)
+                && (interval.EndedAt == null || interval.EndedAt >= firstIncident)
+            select new Incident(target.ServiceId, interval.StartedAt, interval.EndedAt))
+            .ToArrayAsync(token);
+        Incident[] metricIncidents = await read.StabilityMetrics.AsNoTracking()
+            .Where(x => !x.Daily && x.Abnormal && x.Start >= firstIncident && x.Start < newest)
+            .Select(x => new Incident(x.ServiceId, x.Start, x.Start.AddMinutes(1))).Distinct().ToArrayAsync(token);
+        foreach (IGrouping<Guid, Incident> service in intervals.Concat(metricIncidents).GroupBy(x => x.ServiceId))
+        {
+            HashSet<DateTimeOffset> minutes = [];
+            foreach (Incident interval in service)
+            {
+                DateTimeOffset start = FloorMinute(interval.StartedAt.AddMinutes(-policy.BeforeMinutes));
+                DateTimeOffset end = interval.EndedAt?.AddMinutes(policy.AfterMinutes) ?? newest;
+                for (DateTimeOffset minute = start < oldest ? oldest : start; minute <= end && minute < newest;
+                    minute = minute.AddMinutes(1))
+                    minutes.Add(minute);
+            }
+
+            DateTimeOffset[] captured = await read.IncidentEvidence.AsNoTracking()
+                .Where(x => x.ServiceId == service.Key && x.Signal == 0 && x.Minute >= oldest && x.Minute < newest)
+                .Select(x => x.Minute).ToArrayAsync(token);
+            minutes.ExceptWith(captured);
+            foreach (DateTimeOffset minute in minutes.Order())
+            {
+                IReadOnlyList<DiagnosticBatch> batches = await buffer.ReadMinuteAsync(service.Key, minute, token);
+                await SaveAsync(service.Key, minute, batches, token);
+            }
+        }
+    }
+
+    private async Task PublishMetricTransitionsAsync(ServiceObservabilityDbContext read, DateTimeOffset oldest,
+        DateTimeOffset newest, StabilityOptions policy, CancellationToken token)
+    {
+        Guid[] services = await read.StabilityMetrics.AsNoTracking().Where(x => !x.Daily && x.Start >= oldest && x.Start < newest)
+            .Select(x => x.ServiceId).Distinct().ToArrayAsync(token);
+        foreach (Guid serviceId in services)
+        {
+            await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+            await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+            if (!await ServiceInstanceResolver.LockServiceAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(), serviceId, token))
+                continue;
+            MonitoredService? service = await db.Services.AsNoTracking().SingleOrDefaultAsync(x => x.Id == serviceId && x.RevokedAt == null &&
+                x.ArchivedAt == null, token);
+            if (service is null) continue;
+            // Recheck the latest settled minute for late arrivals without reopening a superseded alert.
+            StabilityServiceState? state = await db.StabilityServiceStates.SingleOrDefaultAsync(x => x.ServiceId == serviceId, token);
+            DateTimeOffset start = state?.EvaluatedAt ?? oldest;
+            if (start < oldest) start = oldest;
+            StabilityMetric[] minutes = await db.StabilityMetrics.AsNoTracking().Where(x =>
+                !x.Daily && x.ServiceId == serviceId && x.Start >= start && x.Start < newest).ToArrayAsync(token);
+            if (minutes.Length == 0) continue;
+            if (state is null)
+            {
+                state = new() { ServiceId = serviceId, EvaluatedAt = start };
+                db.StabilityServiceStates.Add(state);
+            }
+            foreach (IGrouping<DateTimeOffset, StabilityMetric> minute in minutes.GroupBy(x => x.Start).OrderBy(x => x.Key))
+            {
+                state.EvaluatedAt = minute.Key;
+                StabilityThresholds observed = StabilityThresholds.None;
+                StabilityThresholds exceeded = StabilityThresholds.None;
+                foreach (StabilityMetric row in minute)
+                {
+                    (StabilityThresholds available, StabilityThresholds breaches) = policy.Evaluate(row.Requests,
+                        row.RequestsWithStatus, row.Errors, row.Seconds, row.PeakCpu, row.PeakMemory);
+                    exceeded |= breaches;
+                    if (!row.Incomplete) observed |= available;
+                }
+                // An absent metric cannot confirm recovery of its previously breached threshold.
+                StabilityThresholds previousCauses = (StabilityThresholds)state.Causes;
+                StabilityThresholds stillActive = previousCauses & policy.EnabledThresholds & ~observed;
+                state.Causes = (byte)(exceeded | stillActive);
+                bool abnormal = state.Causes != 0;
+                if ((previousCauses != StabilityThresholds.None) == abnormal) continue;
+                long previous = state.Generation;
+                state.Generation++;
+                HealthTransition transition = new(service.Id, service.Id, null, state.Generation,
+                    abnormal ? ServiceHealthState.Degraded : ServiceHealthState.Healthy, minute.Key,
+                    service.DisplayName, service.Environment, previous) { FromMetrics = true };
+                foreach (IHealthTransitionSink sink in sinks)
+                    await sink.RecordAsync(transition, db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
+            }
+            await db.SaveChangesAsync(token);
+            await transaction.CommitAsync(token);
+        }
+    }
+
+    private async Task SaveAsync(Guid serviceId, DateTimeOffset minute, IReadOnlyList<DiagnosticBatch> batches,
+        CancellationToken token)
+    {
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        if (!await ServiceInstanceResolver.LockServiceAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(), serviceId, token))
+            return;
+        if (!await db.Services.AnyAsync(x => x.Id == serviceId && x.RevokedAt == null, token) ||
+            await db.IncidentEvidence.AnyAsync(x => x.ServiceId == serviceId && x.Minute == minute && x.Signal == 0, token))
+            return;
+
+        Guid[] ids = batches.Where(x => x.InstanceId.HasValue).Select(x => x.InstanceId!.Value).Distinct().ToArray();
+        Guid[] existing = await db.Instances.Where(x => ids.Contains(x.Id) && x.ServiceId == serviceId)
+            .Select(x => x.Id).ToArrayAsync(token);
+        HashSet<Guid> instances = [.. existing];
+        // One marker per captured minute coordinates replicas and represents minutes with missing evidence.
+        db.IncidentEvidence.Add(new() { ServiceId = serviceId, Minute = minute,
+            Payload = [batches.Count == 0 || batches.Count >= options.BatchesPerMinute || batches.Any(x => x.Payload.Length == 0) ? (byte)1 : (byte)0] });
+        foreach (DiagnosticBatch batch in batches)
+        {
+            if (batch.Payload.Length == 0 || batch.InstanceId is Guid instance && !instances.Contains(instance)) continue;
+            db.IncidentEvidence.Add(new() { ServiceId = serviceId, Minute = minute, InstanceId = batch.InstanceId,
+                Signal = (byte)batch.Signal, Payload = batch.Payload });
+        }
+        await db.SaveChangesAsync(token);
+        await transaction.CommitAsync(token);
+    }
+
+    internal static DateTimeOffset FloorMinute(DateTimeOffset value) =>
+        DateTimeOffset.FromUnixTimeSeconds(value.ToUnixTimeSeconds() / 60 * 60);
+
+    private sealed record Incident(Guid ServiceId, DateTimeOffset StartedAt, DateTimeOffset? EndedAt);
+}

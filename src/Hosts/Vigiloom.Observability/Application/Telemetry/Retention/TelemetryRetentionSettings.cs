@@ -9,6 +9,7 @@ using Vigiloom.BuildingBlocks.Retention;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Observability.Domain.Telemetry;
+using Vigiloom.Observability.Application.Telemetry.Stability;
 using Vigiloom.Observability.Persistence;
 
 namespace Vigiloom.Observability.Application.Telemetry.Retention;
@@ -52,6 +53,10 @@ public sealed class TelemetryRetentionSettings(IDbContextFactory<ServiceObservab
         var spans = await db.TraceSpans.LongCountAsync(x => x.StartedAt < now.AddDays(-input.TraceDays), token);
         var points = await db.MetricPoints.LongCountAsync(x => x.OccurredAt < now.AddDays(-rawDays), token);
         var windows = await db.MetricRollupWindows.LongCountAsync(x => x.WindowStart < now.AddDays(-rollupDays), token);
+        logs += await db.IncidentEvidence.LongCountAsync(x => x.Signal == (byte)DiagnosticSignal.Log && x.Minute < cutoff, token);
+        spans += await db.IncidentEvidence.LongCountAsync(x => x.Signal == (byte)DiagnosticSignal.Trace && x.Minute < now.AddDays(-input.TraceDays), token);
+        windows += await db.StabilityMetrics.LongCountAsync(x => x.Daily ? x.Start.AddDays(1) <= now.AddDays(-rollupDays)
+            : x.Start.AddMinutes(1) <= now.AddDays(-rollupDays), token);
         var healthCutoff = now.AddDays(-healthDays);
         var intervals = await db.HealthStateIntervals.LongCountAsync(x => x.EndedAt != null && x.EndedAt < healthCutoff, token);
         var observations = await db.HealthObservations.LongCountAsync(x => x.ObservedAt < healthCutoff &&
