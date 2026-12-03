@@ -16,16 +16,23 @@ internal sealed class DeltaIntervals
     internal static DeltaIntervals Read(StabilityMetricCursor cursor, ulong cutoff)
     {
         DeltaIntervals coverage = new();
-        if (cursor.DeltaIntervals is { } bytes)
+        if (cursor.DeltaIntervals is { Length: >= BytesPerInterval } bytes)
         {
-            for (int offset = 0; offset < bytes.Length; offset += BytesPerInterval)
+            ulong lastEnd = BinaryPrimitives.ReadUInt64LittleEndian(bytes.AsSpan(bytes.Length - sizeof(ulong)));
+            DateTimeOffset coveredThrough = DateTimeOffset.UnixEpoch.AddTicks((long)(lastEnd / 100));
+            // An older binary can advance LastAt without updating the persisted intervals.
+            if (coveredThrough >= cursor.LastAt)
             {
-                ulong end = BinaryPrimitives.ReadUInt64LittleEndian(bytes.AsSpan(offset + sizeof(ulong)));
-                if (end >= cutoff)
-                    coverage.intervals.Add(new(BinaryPrimitives.ReadUInt64LittleEndian(bytes.AsSpan(offset)), end));
+                for (int offset = 0; offset < bytes.Length; offset += BytesPerInterval)
+                {
+                    ulong end = BinaryPrimitives.ReadUInt64LittleEndian(bytes.AsSpan(offset + sizeof(ulong)));
+                    if (end >= cutoff)
+                        coverage.intervals.Add(new(BinaryPrimitives.ReadUInt64LittleEndian(bytes.AsSpan(offset)), end));
+                }
+                return coverage;
             }
         }
-        else if (cursor.Point.Length > 0)
+        if (cursor.Point.Length > 0)
         {
             // Legacy cursors cannot identify which earlier points were already counted.
             ulong end = HistogramDataPoint.Parser.ParseFrom(cursor.Point).TimeUnixNano;

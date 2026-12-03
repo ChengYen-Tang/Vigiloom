@@ -169,6 +169,55 @@ public sealed class StabilityTests(TestContext context)
     }
 
     [TestMethod]
+    [TestCategory("Integration")]
+    [TestCategory("Database")]
+    public Task DeltaRetryAfterBinaryRollbackWithTheSameDatabaseIsNotRecounted()
+    {
+        string? endpoint = Environment.GetEnvironmentVariable("VIGILOOM_TEST_GARNET");
+        if (string.IsNullOrWhiteSpace(endpoint)) Assert.Inconclusive("Set VIGILOOM_TEST_GARNET to an isolated Garnet endpoint.");
+        return ReusableServiceDatabase.ExecuteAsync(async (database, token) =>
+        {
+            using ConnectionMultiplexer redis = await ConnectionMultiplexer.ConnectAsync(endpoint!);
+            Factory factory = new(new DbContextOptionsBuilder<ServiceObservabilityDbContext>()
+                .UseSqlServer(database.ConnectionString).Options);
+            await using ServiceObservabilityDbContext db = factory.CreateDbContext();
+            DateTimeOffset minute = IncidentEvidenceWorker.FloorMinute(DateTimeOffset.UtcNow.AddMinutes(-4));
+            (ServiceSource source, MonitoredService service) = await AddServiceAsync(db, minute.AddMinutes(-1), token);
+            MetricExport exporter = new(factory, new RecordingCandidateObserver(), new DiagnosticBuffer(redis, new()));
+            await ExportAsync(ResourceFor("node", minute, 1));
+
+            // Model the legacy writer counting a point with the newer database schema still in place.
+            DateTimeOffset secondMinute = minute.AddMinutes(1);
+            ResourceMetrics second = ResourceFor("node", secondMinute, 1);
+            HistogramDataPoint point = second.ScopeMetrics[0].Metrics[0].Histogram.DataPoints[0];
+            StabilityMetricCursor cursor = await db.StabilityMetricCursors.SingleAsync(token);
+            Assert.IsNotNull(cursor.DeltaIntervals);
+            cursor.LastAt = DateTimeOffset.UnixEpoch.AddTicks((long)(point.TimeUnixNano / 100));
+            cursor.Point = point.ToByteArray();
+            db.StabilityMetrics.Add(new() { ServiceId = service.Id, InstanceId = cursor.InstanceId,
+                Start = secondMinute, HasHttpData = true, Requests = 1, Errors = 1, RequestsWithStatus = 1, Seconds = point.Sum });
+            await db.SaveChangesAsync(token);
+
+            await ExportAsync(second);
+            Assert.AreEqual(1L, await db.StabilityMetrics.AsNoTracking().Where(row => row.Start == secondMinute)
+                .Select(row => row.Requests).SingleAsync(token));
+
+            await ExportAsync(ResourceFor("node", minute.AddMinutes(2), 1));
+            await ExportAsync(second);
+            ServiceHttpMetrics? result = await new StabilityReader(factory).ReadAsync(service.Id, minute, minute.AddMinutes(3), token);
+            Assert.IsNotNull(result);
+            Assert.AreEqual(3L, result.RequestCount);
+            Assert.AreEqual(3L, result.Buckets.Sum(row => row.Errors));
+
+            async Task ExportAsync(ResourceMetrics resource)
+            {
+                ExportMetricsServiceRequest request = new() { ResourceMetrics = { resource } };
+                Assert.AreEqual(ExportStatus.Complete, (await exporter.WriteAsync(source.Id, request, token)).Status);
+            }
+        }, context.CancellationToken);
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     [TestCategory("Integration")]
