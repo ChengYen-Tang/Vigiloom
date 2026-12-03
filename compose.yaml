@@ -60,6 +60,7 @@ services:
             BEGIN
               CREATE DATABASE [$$db];
               ALTER DATABASE [$$db] SET AUTO_SHRINK ON;
+              ALTER DATABASE [$$db] SET RECOVERY SIMPLE;
             END"
         done
 
