@@ -71,9 +71,19 @@ public sealed class AgentSettingsFormTests(TestContext context)
                 fields["Input.HeartbeatSeconds"] = "90";
                 fields["Input.SettingsPollSeconds"] = "";
                 fields["Input.BatchIntervalSeconds"] = "";
-                using var saved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
-                Assert.AreEqual(HttpStatusCode.OK, saved.StatusCode);
+                using HttpResponseMessage saved = await SaveAndReadAsync(admin, path, fields, "transport", token);
                 Assert.AreEqual(90, settings.Overrides.HeartbeatSeconds);
+                Assert.Contains("設定已儲存", WebUtility.HtmlDecode(await saved.Content.ReadAsStringAsync(token)));
+                int version = settings.Version;
+                using HttpResponseMessage refreshed = await admin.GetAsync(saved.RequestMessage!.RequestUri, token);
+                Assert.AreEqual(HttpStatusCode.OK, refreshed.StatusCode);
+                Assert.AreEqual(version, settings.Version);
+                using FormUrlEncodedContent staleForm = new(fields);
+                using HttpResponseMessage conflict = await admin.PostAsync(saved.RequestMessage.RequestUri, staleForm, token);
+                string conflictText = WebUtility.HtmlDecode(await conflict.Content.ReadAsStringAsync(token));
+                Assert.Contains("設定已被其他操作變更", conflictText);
+                Assert.DoesNotContain("設定已儲存", conflictText);
+                Assert.AreEqual(version, settings.Version);
             }
             using (var page = await admin.GetAsync(path, token))
             {
@@ -82,8 +92,7 @@ public sealed class AgentSettingsFormTests(TestContext context)
                 fields["Input.HeartbeatSeconds"] = "";
                 fields["Input.SettingsPollSeconds"] = "";
                 fields["Input.BatchIntervalSeconds"] = "";
-                using var reset = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
-                Assert.AreEqual(HttpStatusCode.OK, reset.StatusCode);
+                using HttpResponseMessage reset = await SaveAndReadAsync(admin, path, fields, "transport", token);
                 Assert.IsNull(settings.Overrides.HeartbeatSeconds);
             }
             using (var page = await admin.GetAsync(path, token))
@@ -91,8 +100,7 @@ public sealed class AgentSettingsFormTests(TestContext context)
                 var fields = await FormFields(page, token, "agent-metrics");
                 var settingsVersion = settings.Version;
                 fields["MetricInput.HostIntervalSeconds"] = "50";
-                using var saved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
-                Assert.AreEqual(HttpStatusCode.OK, saved.StatusCode);
+                using HttpResponseMessage saved = await SaveAndReadAsync(admin, path, fields, "metrics", token);
                 Assert.AreEqual(50, metrics.Overrides.HostIntervalSeconds);
                 Assert.IsNull(settings.Overrides.HeartbeatSeconds);
                 Assert.AreEqual(settingsVersion, settings.Version);
@@ -102,8 +110,7 @@ public sealed class AgentSettingsFormTests(TestContext context)
                 var fields = await FormFields(page, token, "agent-capacity");
                 fields["CapacityInput.PayloadMiB"] = "128";
                 fields["CapacityInput.BatchCount"] = "200";
-                using var saved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
-                Assert.AreEqual(HttpStatusCode.OK, saved.StatusCode);
+                using HttpResponseMessage saved = await SaveAndReadAsync(admin, path, fields, "capacity", token);
                 Assert.AreEqual(128L * 1024 * 1024, capacity.Overrides.PayloadBytes);
                 Assert.AreEqual(200, capacity.Overrides.BatchCount);
             }
@@ -112,8 +119,7 @@ public sealed class AgentSettingsFormTests(TestContext context)
                 var fields = await FormFields(page, token, "agent-inventory");
                 fields["InventoryInput.ScanIntervalSeconds"] = "3600";
                 fields["InventoryInput.CollectCommandLine"] = "true";
-                using var saved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
-                Assert.AreEqual(HttpStatusCode.OK, saved.StatusCode);
+                using HttpResponseMessage saved = await SaveAndReadAsync(admin, path, fields, "inventory", token);
                 Assert.AreEqual(3600, inventory.Overrides.ScanIntervalSeconds);
                 Assert.IsTrue(inventory.Overrides.CollectCommandLine);
             }
@@ -122,8 +128,7 @@ public sealed class AgentSettingsFormTests(TestContext context)
                 var fields = await FormFields(page, token, "agent-inventory");
                 fields["InventoryInput.ScanIntervalSeconds"] = "";
                 fields["InventoryInput.CollectCommandLine"] = "";
-                using var reset = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
-                Assert.AreEqual(HttpStatusCode.OK, reset.StatusCode);
+                using HttpResponseMessage reset = await SaveAndReadAsync(admin, path, fields, "inventory", token);
                 Assert.IsNull(inventory.Overrides.ScanIntervalSeconds);
                 Assert.IsNull(inventory.Overrides.CollectCommandLine);
             }
@@ -134,8 +139,7 @@ public sealed class AgentSettingsFormTests(TestContext context)
                 var fields = await FormFields(page, token, "agent-inventory");
                 fields["InventoryInput.ScanIntervalSeconds"] = "3600";
                 fields["InventoryInput.CollectCommandLine"] = "true";
-                using var saved = await admin.PostAsync(globalPath, new FormUrlEncodedContent(fields), token);
-                Assert.AreEqual(HttpStatusCode.OK, saved.StatusCode);
+                using HttpResponseMessage saved = await SaveAndReadAsync(admin, globalPath, fields, "inventory", token);
                 var body = (await new HtmlParser().ParseDocumentAsync(await saved.Content.ReadAsStringAsync(token), token)).Body!.TextContent;
                 Assert.Contains("目前目標值：收集路徑，所有參數遮罩", body);
                 Assert.IsTrue(inventory.Overrides.CollectCommandLine);
@@ -145,16 +149,14 @@ public sealed class AgentSettingsFormTests(TestContext context)
                 var fields = await FormFields(page, token, "agent-capacity");
                 fields["CapacityInput.PayloadMiB"] = "128";
                 fields["CapacityInput.BatchCount"] = "200";
-                using var saved = await admin.PostAsync(globalPath, new FormUrlEncodedContent(fields), token);
-                Assert.AreEqual(HttpStatusCode.OK, saved.StatusCode);
+                using HttpResponseMessage saved = await SaveAndReadAsync(admin, globalPath, fields, "capacity", token);
                 Assert.IsNull(capacity.LastDeviceId);
             }
             using (var page = await admin.GetAsync(globalPath, token))
             {
                 var fields = await FormFields(page, token, "agent-replay");
                 fields["ReplayInput.Confirmed"] = "true";
-                using var changed = await admin.PostAsync(globalPath, new FormUrlEncodedContent(fields), token);
-                Assert.AreEqual(HttpStatusCode.OK, changed.StatusCode);
+                using HttpResponseMessage changed = await SaveAndReadAsync(admin, globalPath, fields, "replay", token);
                 Assert.AreEqual(AgentReplayPhase.Grace, replay.Current.Phase);
                 Assert.Contains("過渡期已開始", WebUtility.HtmlDecode(await changed.Content.ReadAsStringAsync(token)));
             }
@@ -162,8 +164,7 @@ public sealed class AgentSettingsFormTests(TestContext context)
             {
                 var fields = await FormFields(page, token, "agent-replay");
                 fields["ReplayInput.Confirmed"] = "true";
-                using var changed = await admin.PostAsync(globalPath, new FormUrlEncodedContent(fields), token);
-                Assert.AreEqual(HttpStatusCode.OK, changed.StatusCode);
+                using HttpResponseMessage changed = await SaveAndReadAsync(admin, globalPath, fields, "replay", token);
                 Assert.AreEqual(AgentReplayPhase.Enforced, replay.Current.Phase);
             }
             using (var page = await admin.GetAsync(globalPath, token))
@@ -193,6 +194,18 @@ public sealed class AgentSettingsFormTests(TestContext context)
                 Assert.AreEqual(2, inbox.Current.RetentionDays);
             }
         }, context.CancellationToken);
+
+    private static async Task<HttpResponseMessage> SaveAndReadAsync(HttpClient client, string path,
+        Dictionary<string, string> fields, string section, CancellationToken token)
+    {
+        using FormUrlEncodedContent form = new(fields);
+        using HttpResponseMessage post = await client.PostAsync(path, form, token);
+        Assert.AreEqual(HttpStatusCode.Redirect, post.StatusCode);
+        Uri destination = new(client.BaseAddress!, post.Headers.Location!);
+        Assert.AreEqual(path + "?saved=" + section, destination.PathAndQuery);
+        Assert.AreEqual("#agent-" + section + "-section", destination.Fragment);
+        return await client.GetAsync(destination, token);
+    }
 
     private static async Task<Dictionary<string, string>> FormFields(HttpResponseMessage response, CancellationToken token, string name = "agent-settings")
     {

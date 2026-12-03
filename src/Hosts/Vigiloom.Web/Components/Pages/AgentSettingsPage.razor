@@ -6,6 +6,7 @@
 @using System.ComponentModel.DataAnnotations
 @using Vigiloom.Contracts.Agent
 @using Vigiloom.Contracts.Agent.Inventory
+@inject NavigationManager Navigation
 @inject IAgentSettings Settings
 @inject IAgentQueueCapacitySettings CapacitySettings
 @inject IAgentMetricSettings MetricSettings
@@ -23,7 +24,7 @@
         <div><h1>@(Id is null ? L["Agent 平台設定"].Value : L["此設備的 Agent 設定"].Value)</h1>
             <p>@(Id is null ? L["設定 Agent 同步、心跳與資料傳送的預設週期。"].Value : L["{0} · 覆寫此設備的週期；未覆寫的項目會跟隨平台設定。", deviceName ?? L["設備"].Value].Value)</p></div>
     </header>
-    <section class="device-panel">
+    <section class="device-panel" id="agent-transport-section">
         @if (loadError) { <p class="device-alert" role="alert">@L["無法讀取設定，請稍後重新整理。"]</p> }
         else if (current is null) { <p role="alert">@L["找不到此設備。"]</p> }
         else
@@ -48,7 +49,7 @@
             </EditForm>
         }
     </section>
-    <section class="device-panel">
+    <section class="device-panel" id="agent-metrics-section">
         <h2>@L["主機效能採樣"]</h2>
         @if (Id is null) { <p><a href="/settings/agents/metric-retention">@L["管理主機效能資料保存期限"]</a></p> }
         @if (metricLoadError) { <p class="device-alert" role="alert">@L["無法讀取採樣設定，請稍後重新整理。"]</p> }
@@ -84,7 +85,7 @@
             </EditForm>
         }
     </section>
-    <section class="device-panel">
+    <section class="device-panel" id="agent-inventory-section">
         <h2>@L["主機盤點"]</h2>
         @if (inventoryLoadError) { <p class="device-alert" role="alert">@L["無法讀取盤點設定，請稍後重新整理。"]</p> }
         else if (inventoryCurrent is null) { <p role="alert">@L["找不到此設備。"]</p> }
@@ -120,7 +121,7 @@
             </EditForm>
         }
     </section>
-    <section class="device-panel">
+    <section class="device-panel" id="agent-capacity-section">
         <h2>@L["本機佇列容量"]</h2>
         @if (capacityLoadError) { <p class="device-alert" role="alert">@L["無法讀取佇列容量設定，請稍後重新整理。"]</p> }
         else if (capacityCurrent is null) { <p role="alert">@L["找不到此設備。"]</p> }
@@ -147,7 +148,7 @@
     </section>
     @if (Id is null)
     {
-        <section class="device-panel replay-policy" aria-labelledby="replay-policy-title">
+        <section class="device-panel replay-policy" id="agent-replay-section" aria-labelledby="replay-policy-title">
             <h2 id="replay-policy-title">@L["離線資料補送"]</h2>
             @if (replayLoadError) { <p class="device-alert" role="alert">@L["無法讀取補送政策，請稍後重新整理。"]</p> }
             else if (replay is not null)
@@ -172,6 +173,7 @@
 </main>
 
 @code {
+    [SupplyParameterFromQuery(Name = "saved")] private string? SavedSection { get; set; }
     [Parameter] public Guid? Id { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     [SupplyParameterFromForm(FormName = "agent-settings")] private SettingsForm Input { get; set; } = default!;
@@ -258,25 +260,47 @@
             }
             catch (Exception exception) { Logger.LogWarning("Could not read Agent replay policy: {ExceptionType}", exception.GetType().Name); replayLoadError = true; }
         }
+        if (HttpMethods.IsGet(HttpContext.Request.Method))
+        {
+            string saved = L["設定已儲存；Agent 會在下一次同步時更新。"].Value;
+            switch (SavedSection)
+            {
+                case "transport": message = saved; break;
+                case "metrics": metricMessage = saved; break;
+                case "inventory": inventoryMessage = saved; break;
+                case "capacity": capacityMessage = saved; break;
+                case "replay" when replay?.Phase == AgentReplayPhase.Grace: replayMessage = L["過渡期已開始。請在結束後啟用期限。"].Value; break;
+                case "replay" when replay?.Phase == AgentReplayPhase.Enforced: replayMessage = L["24 小時補送期限已啟用。"].Value; break;
+            }
+        }
+    }
+
+    private void RedirectAfterSave(string section)
+    {
+        string path = Id is Guid deviceId ? $"/devices/{deviceId:D}/agent-settings" : "/settings/agents";
+        Navigation.NavigateTo(WithDeviceOrigin($"{path}?saved={section}") + $"#agent-{section}-section", forceLoad: true);
     }
 
     private async Task SaveReplayAsync(EditContext context)
     {
         if (Id is not null || replay is null || !ReplayInput.Confirmed) { replayMessage = L["請先確認所有接收節點完成更新。"].Value; return; }
-        if (!Guid.TryParse(HttpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var actor)) return;
-        var target = replay.Phase == AgentReplayPhase.Disabled ? AgentReplayPhase.Grace : AgentReplayPhase.Enforced;
+        if (!Guid.TryParse(HttpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out Guid actor)) return;
+        AgentReplayPhase target = replay.Phase == AgentReplayPhase.Disabled ? AgentReplayPhase.Grace : AgentReplayPhase.Enforced;
         try
         {
-            if (await ReplayPolicy.TransitionAsync(target, ReplayInput.Version ?? "", actor, HttpContext.RequestAborted) is { } saved)
+            if (await ReplayPolicy.TransitionAsync(target, ReplayInput.Version ?? "", actor, HttpContext.RequestAborted) is null)
             {
-                replay = saved;
-                ReplayInput.Version = saved.Version;
-                ReplayInput.Confirmed = false;
-                replayMessage = target == AgentReplayPhase.Grace ? L["過渡期已開始。請在結束後啟用期限。"].Value : L["24 小時補送期限已啟用。"].Value;
+                replayMessage = L["政策狀態已變更或過渡期尚未結束，請重新整理後再試。"].Value;
+                return;
             }
-            else replayMessage = L["政策狀態已變更或過渡期尚未結束，請重新整理後再試。"].Value;
         }
-        catch (Exception exception) { Logger.LogWarning("Could not change Agent replay policy: {ExceptionType}", exception.GetType().Name); replayMessage = L["無法確認政策是否已儲存，請重新整理並檢查。"].Value; }
+        catch (Exception exception)
+        {
+            Logger.LogWarning("Could not change Agent replay policy: {ExceptionType}", exception.GetType().Name);
+            replayMessage = L["無法確認政策是否已儲存，請重新整理並檢查。"].Value;
+            return;
+        }
+        RedirectAfterSave("replay");
     }
 
     private sealed class ReplayForm
@@ -288,64 +312,71 @@
     private async Task SaveCapacityAsync(EditContext context)
     {
         if (!context.Validate() || capacityCurrent is null) return;
-        if (!Guid.TryParse(HttpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var actor)) return;
-        var input = new AgentQueueCapacityUpdate(new(CapacityInput.PayloadMiB is { } mib ? (long)mib * 1024 * 1024 : null,
+        if (!Guid.TryParse(HttpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out Guid actor)) return;
+        AgentQueueCapacityUpdate input = new(new(CapacityInput.PayloadMiB is { } mib ? (long)mib * 1024 * 1024 : null,
             CapacityInput.BatchCount), CapacityInput.Version ?? "");
         if (!AgentOverridesValidation.Valid(input.Overrides)) { capacityMessage = L["請檢查佇列容量的允許範圍。"].Value; return; }
         try
         {
-            if (await CapacitySettings.UpdateAsync(Id, input, actor, HttpContext.RequestAborted) is { } saved)
+            if (await CapacitySettings.UpdateAsync(Id, input, actor, HttpContext.RequestAborted) is null)
             {
-                capacityCurrent = saved;
-                CapacityInput.Version = saved.Version;
-                capacityMessage = L["設定已儲存；Agent 會在下一次同步時更新。"].Value;
+                capacityMessage = L["設定已被其他操作變更，請重新整理後再試。"].Value;
+                return;
             }
-            else capacityMessage = L["設定已被其他操作變更，請重新整理後再試。"].Value;
         }
-        catch (Exception exception) { Logger.LogWarning("Could not save Agent queue capacity: {ExceptionType}", exception.GetType().Name); capacityMessage = L["無法確認儲存結果，請重新整理並檢查。"].Value; }
+        catch (Exception exception)
+        {
+            Logger.LogWarning("Could not save Agent queue capacity: {ExceptionType}", exception.GetType().Name);
+            capacityMessage = L["無法確認儲存結果，請重新整理並檢查。"].Value;
+            return;
+        }
+        RedirectAfterSave("capacity");
     }
 
     private async Task SaveMetricsAsync(EditContext context)
     {
         if (!context.Validate() || metricCurrent is null) return;
-        if (!Guid.TryParse(HttpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var actor)) return;
-        var input = new AgentMetricSettingsUpdate(new(MetricInput.HostIntervalSeconds, MetricInput.ProcessIntervalSeconds, MetricInput.CpuMillisecondsPerMinute, MetricInput.WorkingSetLimitMiB, MetricInput.ProcessCollectionBudgetMs, MetricInput.IoLimitMiBPerMinute), MetricInput.Version ?? "");
+        if (!Guid.TryParse(HttpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out Guid actor)) return;
+        AgentMetricSettingsUpdate input = new(new(MetricInput.HostIntervalSeconds, MetricInput.ProcessIntervalSeconds, MetricInput.CpuMillisecondsPerMinute, MetricInput.WorkingSetLimitMiB, MetricInput.ProcessCollectionBudgetMs, MetricInput.IoLimitMiBPerMinute), MetricInput.Version ?? "");
         if (!AgentOverridesValidation.Valid(input.Overrides)) { metricMessage = L["請檢查採樣設定的允許範圍。"].Value; return; }
         try
         {
-            if (await MetricSettings.UpdateAsync(Id, input, actor, HttpContext.RequestAborted) is { } saved)
+            if (await MetricSettings.UpdateAsync(Id, input, actor, HttpContext.RequestAborted) is null)
             {
-                metricCurrent = saved;
-                MetricInput.Version = saved.Version;
-                metricMessage = L["設定已儲存；Agent 會在下一次同步時更新。"].Value;
+                metricMessage = L["設定已被其他操作變更，請重新整理後再試。"].Value;
+                return;
             }
-            else metricMessage = L["設定已被其他操作變更，請重新整理後再試。"].Value;
         }
-        catch (Exception exception) { Logger.LogWarning("Could not save Agent metric settings: {ExceptionType}", exception.GetType().Name); metricMessage = L["無法確認儲存結果，請重新整理並檢查。"].Value; }
+        catch (Exception exception)
+        {
+            Logger.LogWarning("Could not save Agent metric settings: {ExceptionType}", exception.GetType().Name);
+            metricMessage = L["無法確認儲存結果，請重新整理並檢查。"].Value;
+            return;
+        }
+        RedirectAfterSave("metrics");
     }
 
     private async Task SaveInventoryAsync(EditContext context)
     {
         if (!context.Validate() || inventoryCurrent is null) return;
-        if (!Guid.TryParse(HttpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var actor)) return;
-        var input = new InventorySettingsUpdate(new(InventoryInput.ScanIntervalSeconds, InventoryInput.CollectCommandLine), InventoryInput.Version ?? "");
+        if (!Guid.TryParse(HttpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out Guid actor)) return;
+        InventorySettingsUpdate input = new(new(InventoryInput.ScanIntervalSeconds, InventoryInput.CollectCommandLine), InventoryInput.Version ?? "");
         if (!AgentOverridesValidation.Valid(input.Overrides)) { inventoryMessage = L["請檢查盤點間隔的允許範圍。"].Value; return; }
         try
         {
-            if (await InventorySettings.UpdateAsync(Id, input, actor, HttpContext.RequestAborted) is { } saved)
+            if (await InventorySettings.UpdateAsync(Id, input, actor, HttpContext.RequestAborted) is null)
             {
-                inventoryCurrent = saved;
-                InventoryInput.Version = saved.Version;
-                inventoryMessage = L["設定已儲存；Agent 會在下一次同步時更新。"].Value;
-                if (Id is { } deviceId)
-                {
-                    try { inventoryStatus = await InventoryMonitoring.GetAsync(deviceId, HttpContext.RequestAborted); inventoryStatusLoadError = false; }
-                    catch (Exception exception) { Logger.LogWarning("Could not refresh inventory settings status: {ExceptionType}", exception.GetType().Name); inventoryStatus = null; inventoryStatusLoadError = true; }
-                }
+                inventoryMessage = L["設定已被其他操作變更，請重新整理後再試。"].Value;
+                return;
             }
-            else inventoryMessage = L["設定已被其他操作變更，請重新整理後再試。"].Value;
         }
-        catch (Exception exception) { Logger.LogWarning("Could not save inventory settings: {ExceptionType}", exception.GetType().Name); inventoryMessage = L["無法確認儲存結果，請重新整理並檢查。"].Value; }
+        catch (Exception exception)
+        {
+            Logger.LogWarning("Could not save inventory settings: {ExceptionType}", exception.GetType().Name);
+            inventoryMessage = L["無法確認儲存結果，請重新整理並檢查。"].Value;
+            return;
+        }
+        RedirectAfterSave("inventory");
     }
 
     private string InventoryStateText(AgentSettingsApplyState? state) => state switch
@@ -366,20 +397,24 @@
     private async Task SaveAsync(EditContext context)
     {
         if (!context.Validate() || current is null) return;
-        if (!Guid.TryParse(HttpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var actor)) return;
-        var input = new AgentSettingsUpdate(new(Input.HeartbeatSeconds, Input.SettingsPollSeconds, Input.BatchIntervalSeconds), Input.Version ?? "");
+        if (!Guid.TryParse(HttpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out Guid actor)) return;
+        AgentSettingsUpdate input = new(new(Input.HeartbeatSeconds, Input.SettingsPollSeconds, Input.BatchIntervalSeconds), Input.Version ?? "");
         if (!AgentOverridesValidation.Valid(input.Overrides)) { message = L["請檢查各項設定的允許範圍。"].Value; return; }
         try
         {
-            if (await Settings.UpdateAsync(Id, input, actor, HttpContext.RequestAborted) is { } saved)
+            if (await Settings.UpdateAsync(Id, input, actor, HttpContext.RequestAborted) is null)
             {
-                current = saved;
-                Input.Version = saved.Version;
-                message = L["設定已儲存；Agent 會在下一次同步時更新。"].Value;
+                message = L["設定已被其他操作變更，請重新整理後再試。"].Value;
+                return;
             }
-            else message = L["設定已被其他操作變更，請重新整理後再試。"].Value;
         }
-        catch (Exception exception) { Logger.LogWarning("Could not save Agent settings: {ExceptionType}", exception.GetType().Name); message = L["無法確認儲存結果，請重新整理並檢查。"].Value; }
+        catch (Exception exception)
+        {
+            Logger.LogWarning("Could not save Agent settings: {ExceptionType}", exception.GetType().Name);
+            message = L["無法確認儲存結果，請重新整理並檢查。"].Value;
+            return;
+        }
+        RedirectAfterSave("transport");
     }
 
     private sealed class SettingsForm
