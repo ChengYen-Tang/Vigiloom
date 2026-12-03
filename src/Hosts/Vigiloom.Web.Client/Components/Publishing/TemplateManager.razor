@@ -228,12 +228,17 @@
         if (updatePreview is not null) await LoadSampleAsync(impactPage);
     });
     private RenderFragment ImpactList() => @<div class="impact-list">
-        <h4>@L["受影響設備"]</h4>
         @if (impactPage is null || impactPage.Count == 0) { <p>@L["沒有指派設備。"]</p> }
         else
         {
-            <ul>@foreach (var item in impactPage.Items) { <li>@item.Name（@(item.Public ? L["目前公開"].Value : L["不公開"].Value)）</li> }</ul>
-            <div class="actions"><button disabled="@(Disabled || impactPage.Page <= 1)" @onclick="() => ChangeImpactPageAsync(impactPage.Page - 1)">@L["上一頁"]</button><span>@L["第 {0} 頁", impactPage.Page]</span><button disabled="@(Disabled || impactPage.Page * 50 >= impactPage.Count)" @onclick="() => ChangeImpactPageAsync(impactPage.Page + 1)">@L["下一頁"]</button></div>
+            <details>
+                <summary>@L["受影響設備"] (@impactPage.Count)</summary>
+                <ul>@foreach (PublicationImpactItem item in impactPage.Items) { <li>@item.Name（@(item.Public ? L["目前公開"].Value : L["不公開"].Value)）</li> }</ul>
+                @if (impactPage.Count > 50)
+                {
+                    <nav class="actions" aria-label="@L["受影響設備"]"><button disabled="@(Disabled || impactPage.Page <= 1)" @onclick="() => ChangeImpactPageAsync(impactPage.Page - 1)">@L["上一頁"]</button><span>@L["第 {0} 頁", impactPage.Page]</span><button disabled="@(Disabled || impactPage.Page * 50 >= impactPage.Count)" @onclick="() => ChangeImpactPageAsync(impactPage.Page + 1)">@L["下一頁"]</button></nav>
+                }
+            </details>
         }
     </div>;
     private RenderFragment SamplePreview(bool oldLatency, bool oldTime, bool newLatency, bool newTime) => @<div class="comparison">

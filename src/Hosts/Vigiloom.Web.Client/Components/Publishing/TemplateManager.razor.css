@@ -3,6 +3,7 @@
 .templates.editing > .notice { grid-column: 1 / -1; }
 .panel { background: var(--vigiloom-surface); border: 1px solid var(--vigiloom-border); border-radius: 8px; padding: 24px; min-width: 0; overflow-wrap: anywhere; }
 .impact-list li { overflow-wrap: anywhere; }
+.impact-list summary { cursor: pointer; color: var(--vigiloom-primary); font-weight: 600; padding-block: .5rem; }
 .panel-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 16px; }
 h2 { margin: 0 0 8px; font-size: 1.25rem; font-weight: 700; } p { color: var(--vigiloom-muted); line-height: 1.5; }
 button { border: 1px solid var(--vigiloom-border); border-radius: 6px; background: var(--vigiloom-surface); color: var(--vigiloom-primary) !important; min-height: 40px; padding: 8px 14px; font: inherit; cursor: pointer; }

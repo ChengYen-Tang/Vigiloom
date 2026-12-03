@@ -47,6 +47,13 @@ public sealed class TemplateManagerBrowserTests(TestContext context)
         await page.GetByRole(AriaRole.Row).Filter(new() { HasText = "Network history" }).GetByRole(AriaRole.Button, new() { Name = "編輯" }).ClickAsync();
         await page.GetByLabel("歷史平均延遲").SelectOptionAsync("3");
         await page.GetByRole(AriaRole.Button, new() { Name = "預覽變更" }).ClickAsync();
+        ILocator impact = page.Locator(".impact-list");
+        await Assertions.Expect(impact.Locator("summary")).ToHaveTextAsync("受影響設備 (1)");
+        await Assertions.Expect(impact.Locator("ul")).ToBeHiddenAsync();
+        await impact.Locator("summary").ClickAsync();
+        await Assertions.Expect(impact.GetByText("Internal router", new() { Exact = false })).ToBeVisibleAsync();
+        await Assertions.Expect(impact.GetByRole(AriaRole.Navigation)).ToHaveCountAsync(0);
+        await impact.Locator("summary").ClickAsync();
         await page.Locator(".history-comparison").GetByText("12.34 ms", new() { Exact = false }).First.WaitForAsync();
         await page.Locator(".history-comparison > div").Last.GetByText("12.34 ms", new() { Exact = false }).WaitForAsync();
         Assert.DoesNotContain(device.Address, await page.Locator(".history-comparison").InnerTextAsync());
