@@ -93,6 +93,82 @@ public sealed class StabilityTests(TestContext context)
         }, context.CancellationToken);
 
     [TestMethod]
+    [DataRow(false, 6L)]
+    [DataRow(true, 4L)]
+    [TestCategory("Integration")]
+    [TestCategory("Database")]
+    public Task LateDeltaFillsHistoryAndRetriesAreCountedOnce(bool legacyCursor, long expected)
+    {
+        string? endpoint = Environment.GetEnvironmentVariable("VIGILOOM_TEST_GARNET");
+        if (string.IsNullOrWhiteSpace(endpoint)) Assert.Inconclusive("Set VIGILOOM_TEST_GARNET to an isolated Garnet endpoint.");
+        return ReusableServiceDatabase.ExecuteAsync(async (database, token) =>
+        {
+            using ConnectionMultiplexer firstConnection = await ConnectionMultiplexer.ConnectAsync(endpoint!);
+            using ConnectionMultiplexer secondConnection = await ConnectionMultiplexer.ConnectAsync(endpoint!);
+            Factory factory = new(new DbContextOptionsBuilder<ServiceObservabilityDbContext>()
+                .UseSqlServer(database.ConnectionString).Options);
+            await using ServiceObservabilityDbContext db = factory.CreateDbContext();
+            DateTimeOffset minute = IncidentEvidenceWorker.FloorMinute(DateTimeOffset.UtcNow.AddMinutes(-6));
+            (ServiceSource source, MonitoredService service) = await AddServiceAsync(db, minute.AddMinutes(-1), token);
+            MetricExport first = new(factory, new RecordingCandidateObserver(), new DiagnosticBuffer(firstConnection, new()));
+            MetricExport second = new(factory, new RecordingCandidateObserver(), new DiagnosticBuffer(secondConnection, new()));
+            await ExportAsync(first, ResourceFor("node", minute, 1));
+            ResourceMetrics latest = ResourceFor("node", minute.AddMinutes(2), 3);
+            await ExportAsync(first, latest);
+
+            if (legacyCursor)
+            {
+                StabilityMetricCursor cursor = await db.StabilityMetricCursors.SingleAsync(token);
+                cursor.Point = latest.ScopeMetrics[0].Metrics[0].Histogram.DataPoints[^1].ToByteArray();
+                cursor.DeltaIntervals = null;
+                await db.SaveChangesAsync(token);
+                // The previous version only saved the latest point. Replaying covered history must not inflate it.
+                await ExportAsync(second, latest);
+            }
+
+            ResourceMetrics late = ResourceFor("node", minute.AddMinutes(1), 2);
+            await ExportAsync(second, late);
+            await ExportAsync(first, late);
+            StabilityMetric[] rows = await db.StabilityMetrics.AsNoTracking().OrderBy(row => row.Start).ToArrayAsync(token);
+            Assert.AreEqual(expected, rows.Sum(row => row.Requests));
+            Assert.AreEqual(legacyCursor ? 0L : 2L, rows.Where(row => row.Start == minute.AddMinutes(1)).Sum(row => row.Requests));
+            Assert.AreEqual(3L, rows.Single(row => row.Start == minute.AddMinutes(2)).Requests);
+
+            ResourceMetrics newest = ResourceFor("node", minute.AddMinutes(4), 1);
+            ResourceMetrics delayed = ResourceFor("node", minute.AddMinutes(3), 1);
+            await ExportAsync(second, newest);
+            await ExportAsync(first, delayed);
+            await ExportAsync(second, delayed);
+
+            ResourceMetrics overlapping = ResourceFor("node", minute.AddMinutes(4), 1);
+            HistogramDataPoint overlap = overlapping.ScopeMetrics[0].Metrics[0].Histogram.DataPoints[0];
+            overlap.StartTimeUnixNano += 50_000_000;
+            overlap.TimeUnixNano += 50_000_000;
+            await ExportAsync(first, overlapping);
+
+            if (legacyCursor)
+            {
+                // A downgrade followed by an upgrade discards the new column but preserves the old snapshot.
+                await db.StabilityMetricCursors.ExecuteUpdateAsync(update =>
+                    update.SetProperty(row => row.DeltaIntervals, (byte[]?)null), token);
+                await ExportAsync(second, newest);
+                await ExportAsync(first, delayed);
+            }
+
+            ServiceHttpMetrics? result = await new StabilityReader(factory).ReadAsync(service.Id, minute, minute.AddMinutes(5), token);
+            Assert.IsNotNull(result);
+            Assert.AreEqual(expected + 2, result.RequestCount);
+            Assert.AreEqual(expected + 2, result.Buckets.Sum(row => row.Errors));
+
+            async Task ExportAsync(MetricExport exporter, ResourceMetrics resource)
+            {
+                ExportMetricsServiceRequest request = new() { ResourceMetrics = { resource } };
+                Assert.AreEqual(ExportStatus.Complete, (await exporter.WriteAsync(source.Id, request, token)).Status);
+            }
+        }, context.CancellationToken);
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     [TestCategory("Integration")]

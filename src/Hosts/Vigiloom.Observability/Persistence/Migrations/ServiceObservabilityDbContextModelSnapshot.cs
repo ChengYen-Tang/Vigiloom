@@ -1335,6 +1335,9 @@ namespace Vigiloom.Observability.Persistence.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("RowId"));
 
+                    b.Property<byte[]>("DeltaIntervals")
+                        .HasColumnType("varbinary(max)");
+
                     b.Property<Guid?>("InstanceId")
                         .HasColumnType("uniqueidentifier");
 

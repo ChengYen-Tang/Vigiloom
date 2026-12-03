@@ -19,6 +19,10 @@ internal static class StabilityMetricWriter
         if (metric.Name is not ("http.server.request.duration" or "process.cpu.utilization" or
             "process.memory.usage" or "process.memory.working_set")) return;
         bool isHttp = metric.Name == "http.server.request.duration" && metric.Histogram is not null && metric.Unit == "s";
+        bool isDelta = isHttp && metric.Histogram!.AggregationTemporality == AggregationTemporality.Delta;
+        DateTimeOffset cutoff = receivedAt.AddDays(-2);
+        ulong cutoffNanos = (ulong)Math.Max(0, (cutoff - DateTimeOffset.UnixEpoch).Ticks) * 100;
+        Dictionary<StabilityMetricCursor, DeltaIntervals> deltaCursors = [];
         StabilityServiceState? state = isHttp
             ? db.StabilityServiceStates.Local.FirstOrDefault(x => x.ServiceId == serviceId)
                 ?? await db.StabilityServiceStates.SingleOrDefaultAsync(x => x.ServiceId == serviceId, token)
@@ -30,21 +34,22 @@ internal static class StabilityMetricWriter
         foreach (MetricIngestion.MetricValue value in group.Points.OrderBy(x => x.Time))
         {
             DateTimeOffset at = DateTimeOffset.UnixEpoch.AddTicks((long)(value.Time / 100));
-            if (at < receivedAt.AddDays(-2)) continue;
+            if (at < cutoff) continue;
             DateTimeOffset minute = IncidentEvidenceWorker.FloorMinute(at);
             if (value.Message is HistogramDataPoint && value.Time % 60_000_000_000 == 0)
                 minute = minute.AddMinutes(-1);
-            if (minute.AddMinutes(1) <= receivedAt.AddDays(-2)) continue;
+            if (minute.AddMinutes(1) <= cutoff) continue;
             // Legacy history owns the earlier minutes. A late export remains available in the diagnostic buffer.
             if (minute < committedBoundary) continue;
 
-            (IEnumerable<KeyValue> attributes, byte[] payload) = value.Message switch
+            (IEnumerable<KeyValue> attributes, byte[]? payload) = value.Message switch
             {
+                HistogramDataPoint point when isDelta => (point.Attributes, null),
                 HistogramDataPoint point => (point.Attributes, Compact(point)),
                 NumberDataPoint point => (point.Attributes, point.ToByteArray()),
                 _ => ([], [])
             };
-            if (payload.Length == 0 || !MetricSeriesIdentity.TryCreate(sourceId, serviceId, instanceId,
+            if (payload is { Length: 0 } || !MetricSeriesIdentity.TryCreate(sourceId, serviceId, instanceId,
                 resource.Resource, scope.Scope, resource.SchemaUrl, scope.SchemaUrl, metric, attributes,
                 out MetricSeriesIdentity? identity) || identity is null) continue;
 
@@ -52,8 +57,21 @@ internal static class StabilityMetricWriter
             StabilityMetricCursor? cursor = db.StabilityMetricCursors.Local.FirstOrDefault(
                 x => x.ServiceId == serviceId && x.SeriesHash.AsSpan().SequenceEqual(hash))
                 ?? await db.StabilityMetricCursors.SingleOrDefaultAsync(x => x.ServiceId == serviceId && x.SeriesHash == hash, token);
-            if (cursor is not null && at == cursor.LastAt && cursor.Point.AsSpan().SequenceEqual(payload))
+            if (payload is not null && cursor is not null && at == cursor.LastAt && cursor.Point.AsSpan().SequenceEqual(payload))
                 continue;
+
+            int insertion = 0;
+            bool overlaps = false;
+            DeltaIntervals? intervals = null;
+            if (isDelta && value.Message is HistogramDataPoint delta && delta.TimeUnixNano > delta.StartTimeUnixNano)
+            {
+                if (cursor is null) intervals = new();
+                else if (!deltaCursors.TryGetValue(cursor, out intervals))
+                    deltaCursors.Add(cursor, intervals = DeltaIntervals.Read(cursor, cutoffNanos));
+                bool covered;
+                (insertion, overlaps, covered) = intervals.Find(delta.StartTimeUnixNano, delta.TimeUnixNano);
+                if (covered) continue;
+            }
 
             StabilityMetric? summary = db.StabilityMetrics.Local.FirstOrDefault(x =>
                 x.ServiceId == serviceId && x.InstanceId == instanceId && x.Start == minute && !x.Daily)
@@ -65,13 +83,18 @@ internal static class StabilityMetricWriter
                 db.StabilityMetrics.Add(summary);
             }
 
-            // Late points can improve retained history. Flag timing gaps and leave older alert transitions settled.
+            // Late points can improve retained history without reopening settled alert transitions.
             summary.Incomplete |= minute.AddMinutes(2) < receivedAt;
-            if (cursor is not null && cursor.LastAt >= at) { summary.Incomplete = true; continue; }
-            byte[]? previous = cursor?.Point;
+            if (overlaps || !isDelta && cursor is not null && cursor.LastAt >= at)
+            { summary.Incomplete = true; continue; }
             if (isHttp && value.Message is HistogramDataPoint histogram)
             {
-                AddHistogram(summary, histogram, previous, metric.Histogram!.AggregationTemporality);
+                bool added = AddHistogram(summary, histogram, isDelta ? null : cursor?.Point, metric.Histogram!.AggregationTemporality);
+                if (isDelta)
+                {
+                    if (!added) continue;
+                    intervals!.Add(insertion, histogram.StartTimeUnixNano, histogram.TimeUnixNano);
+                }
                 if (summary.HasHttpData && (state?.FirstHttpMinute is null || minute < state.FirstHttpMinute))
                 {
                     if (state is null)
@@ -92,8 +115,20 @@ internal static class StabilityMetricWriter
                 cursor = new() { ServiceId = serviceId, InstanceId = instanceId, SeriesHash = hash };
                 db.StabilityMetricCursors.Add(cursor);
             }
-            cursor.LastAt = at;
-            cursor.Point = payload;
+            if (at > cursor.LastAt)
+            {
+                cursor.LastAt = at;
+                if (intervals is not null) intervals.LatestPoint = (HistogramDataPoint)value.Message;
+            }
+            if (intervals is not null) deltaCursors[cursor] = intervals;
+            else if (payload is not null) cursor.Point = payload;
+        }
+        foreach ((StabilityMetricCursor cursor, DeltaIntervals intervals) in deltaCursors)
+        {
+            if (!intervals.Changed) continue;
+            cursor.DeltaIntervals = intervals.Write();
+            // Keep the latest point readable by versions that predate interval tracking.
+            if (intervals.LatestPoint is { } latest) cursor.Point = Compact(latest);
         }
     }
 
@@ -112,14 +147,14 @@ internal static class StabilityMetricWriter
             summary.PeakMemory = Math.Max(summary.PeakMemory ?? number, number);
     }
 
-    private static void AddHistogram(StabilityMetric summary, HistogramDataPoint point, byte[]? previous,
+    private static bool AddHistogram(StabilityMetric summary, HistogramDataPoint point, byte[]? previous,
         AggregationTemporality temporality)
     {
         if (point.Flags != 0 || !point.HasSum || !HistogramValidation.Valid(point, out _) || point.Count > long.MaxValue ||
             point.Sum < 0 || point.TimeUnixNano <= point.StartTimeUnixNano || point.StartTimeUnixNano == 0)
         {
             summary.Incomplete = true;
-            return;
+            return false;
         }
 
         HistogramDataPoint? prior = previous is null ? null : HistogramDataPoint.Parser.ParseFrom(previous);
@@ -132,7 +167,7 @@ internal static class StabilityMetricWriter
             if (prior.Count > count || prior.Sum > seconds || !prior.HasSum || prior.Flags != 0)
             {
                 summary.Incomplete = true;
-                return;
+                return false;
             }
             start = prior.TimeUnixNano;
             count -= prior.Count;
@@ -153,20 +188,20 @@ internal static class StabilityMetricWriter
             prior is not null && prior.TimeUnixNano > start)
         {
             summary.Incomplete = true;
-            return;
+            return false;
         }
         // Attribute each observed interval to the minute in which it ends.
         // A long export gap makes the minute incomplete even when its totals are usable.
         if (point.TimeUnixNano - start > 90_000_000_000)
         {
             summary.Incomplete = true;
-            return;
+            return false;
         }
         long requests = (long)count;
         if (summary.Requests > long.MaxValue - requests || !double.IsFinite(summary.Seconds + seconds))
         {
             summary.Incomplete = true;
-            return;
+            return false;
         }
         if (requests > 0) summary.Distribution = MetricDistribution.Merge(summary.Distribution,
             counts is null ? null : new(bounds, counts), summary.Requests);
@@ -176,6 +211,7 @@ internal static class StabilityMetricWriter
         bool? error = ServiceHttpMetricsReader.IsError(point.Attributes);
         if (error.HasValue) summary.RequestsWithStatus += requests;
         if (error == true) summary.Errors += requests;
+        return true;
     }
 
     private static byte[] Compact(HistogramDataPoint point)

@@ -37,4 +37,5 @@ internal sealed class StabilityMetricCursor
     public byte[] SeriesHash { get; init; } = [];
     public DateTimeOffset LastAt { get; set; }
     public byte[] Point { get; set; } = [];
+    public byte[]? DeltaIntervals { get; set; }
 }
