@@ -88,6 +88,8 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         var traceRange = (data.LastTraceFrom, data.LastTraceTo);
         await overview.GetByRole(AriaRole.Button, new() { Name = "查看相關 Logs" }).ClickAsync();
         await overview.GetByText("correlated log", new() { Exact = true }).WaitForAsync();
+        await Assertions.Expect(overview.GetByText("接收時間（僅知分鐘）", new() { Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(overview.GetByText("所選時段的診斷資料可能不完整。", new() { Exact = true })).ToBeVisibleAsync();
         Assert.AreEqual(Details.TraceId, data.LastTraceId);
         await overview.GetByRole(AriaRole.Button, new() { Name = "返回追蹤" }).ClickAsync();
         await overview.GetByText("order request", new() { Exact = true }).WaitForAsync();
@@ -171,8 +173,12 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         }
         public Task<ServiceEvidencePage<ServiceLogEvidence>> GetLogsAsync(Guid id, DateTimeOffset from, DateTimeOffset to, int page, string? traceId, CancellationToken token)
         {
-            LastTraceId = traceId; LastLogFrom = from; LastLogTo = to; var now = DateTimeOffset.UtcNow;
-            return Task.FromResult(new ServiceEvidencePage<ServiceLogEvidence>([new(now, now, false, false, null, "info", "correlated log", false, TraceId, "0202020202020202")], false, false));
+            LastTraceId = traceId; LastLogFrom = from; LastLogTo = to; DateTimeOffset now = DateTimeOffset.UtcNow;
+            ServiceLogEvidence log = new(now, now, true, false, null, "info", "correlated log", false, TraceId, "0202020202020202")
+            {
+                ReceivedTimeApproximate = true
+            };
+            return Task.FromResult(new ServiceEvidencePage<ServiceLogEvidence>([log], false, false) { Incomplete = true });
         }
         public Task<ServiceEvidencePage<ServiceTraceEvidence>> GetTracesAsync(Guid id, DateTimeOffset from, DateTimeOffset to, int page, CancellationToken token)
         {

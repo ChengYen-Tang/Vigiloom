@@ -1,4 +1,5 @@
 using Google.Protobuf;
+using OpenTelemetry.Proto.Collector.Logs.V1;
 using OpenTelemetry.Proto.Logs.V1;
 using Vigiloom.Contracts.Operations;
 
@@ -28,12 +29,35 @@ internal static class LogIngestion
 
     internal static ApplicationLogItem ToItem(OpenTelemetry.Proto.Logs.V1.LogRecord log, DateTimeOffset received)
     {
-        var eventTime = EffectiveTime(log);
-        TryEventTime(eventTime, out var occurred);
-        return new(eventTime == 0 ? received : occurred, eventTime == 0,
-            log.TimeUnixNano == 0 && log.ObservedTimeUnixNano != 0,
+        (DateTimeOffset occurred, bool usedReceived, bool usedObserved) = ReadTime(log, received);
+        return new(occurred, usedReceived, usedObserved,
             log.TraceId.Length == 0 ? null : log.TraceId.ToByteArray(),
             log.SpanId.Length == 0 ? null : log.SpanId.ToByteArray(), log.ToByteArray());
+    }
+
+    internal static (DateTimeOffset Occurred, bool UsedReceived, bool UsedObserved) ReadTime(LogRecord log, DateTimeOffset received)
+    {
+        ulong nanos = EffectiveTime(log);
+        return nanos == 0 || !TryEventTime(nanos, out DateTimeOffset occurred)
+            ? (received, true, false)
+            : (occurred, false, log.TimeUnixNano == 0);
+    }
+
+    internal static IEnumerable<LogRecord> ReadBatch(byte[] payload) =>
+        ExportLogsServiceRequest.Parser.ParseFrom(payload).ResourceLogs
+            .SelectMany(resource => resource.ScopeLogs).SelectMany(scope => scope.LogRecords);
+
+    internal static (DateTimeOffset? First, DateTimeOffset? Last) TimeRange(byte[] payload, DateTimeOffset received)
+    {
+        DateTimeOffset? first = null;
+        DateTimeOffset? last = null;
+        foreach (LogRecord log in ReadBatch(payload))
+        {
+            DateTimeOffset at = ReadTime(log, received).Occurred;
+            if (first is null || at < first) first = at;
+            if (last is null || at > last) last = at;
+        }
+        return (first, last);
     }
 
     internal static LogIngestionStatus CheckTimes(ScopeLogs scope, DateTimeOffset approvedAt, DateTimeOffset received)

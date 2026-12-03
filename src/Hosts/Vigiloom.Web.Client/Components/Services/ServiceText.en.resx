@@ -157,4 +157,7 @@
   <data name="保留的異常分鐘" xml:space="preserve"><value>Retained incident minutes</value></data>
   <data name="粒度" xml:space="preserve"><value>Resolution</value></data>
   <data name="錯誤數" xml:space="preserve"><value>Errors</value></data>
+  <data name="異常分鐘達到顯示上限，請縮短查詢範圍。" xml:space="preserve"><value>Only the latest incident minutes are shown. Select a shorter time range.</value></data>
+  <data name="接收時間（僅知分鐘）" xml:space="preserve"><value>Receipt time (minute precision only)</value></data>
+  <data name="所選時段的診斷資料可能不完整。" xml:space="preserve"><value>Diagnostic data for the selected time range may be incomplete.</value></data>
 </root>

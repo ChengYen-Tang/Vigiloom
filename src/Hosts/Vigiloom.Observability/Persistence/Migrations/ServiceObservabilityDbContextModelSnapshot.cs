@@ -869,8 +869,14 @@ namespace Vigiloom.Observability.Persistence.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("RowId"));
 
+                    b.Property<DateTimeOffset?>("FirstLogAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<Guid?>("InstanceId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("LastLogAt")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<DateTimeOffset>("Minute")
                         .HasColumnType("datetimeoffset");
@@ -878,6 +884,9 @@ namespace Vigiloom.Observability.Persistence.Migrations
                     b.Property<byte[]>("Payload")
                         .IsRequired()
                         .HasColumnType("varbinary(max)");
+
+                    b.Property<DateTimeOffset?>("ReceivedAt")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<Guid>("ServiceId")
                         .HasColumnType("uniqueidentifier");

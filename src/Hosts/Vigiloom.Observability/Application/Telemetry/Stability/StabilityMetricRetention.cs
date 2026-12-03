@@ -52,6 +52,7 @@ internal sealed class StabilityMetricRetention(IDbContextFactory<ServiceObservab
         StabilityMetric[] minutes = await PendingMinutes(db).Where(x => x.ServiceId == serviceId &&
             x.Start >= day && x.Start < next).OrderBy(x => x.Start).ToArrayAsync(token);
         if (minutes.Length == 0) return;
+        HashSet<DateTimeOffset> abnormalStarts = minutes.Where(x => x.Abnormal).Select(x => x.Start).ToHashSet();
         (DateTimeOffset Start, DateTimeOffset? End)[] health = await HealthIntervalHistory.Read(db)
             .Where(x => x.Target.ServiceId == serviceId && (x.State == EvaluatedHealth.Degraded || x.State == EvaluatedHealth.Unhealthy) &&
                 x.Interval.StartedAt < next && (x.Interval.EndedAt == null || x.Interval.EndedAt > day))
@@ -64,7 +65,7 @@ internal sealed class StabilityMetricRetention(IDbContextFactory<ServiceObservab
             {
                 daily.Incomplete |= minute.Start != expected;
                 expected = minute.Start.AddMinutes(1);
-                minute.Abnormal |= health.Any(x => x.Start < minute.Start.AddMinutes(1) &&
+                minute.Abnormal |= abnormalStarts.Contains(minute.Start) || health.Any(x => x.Start < minute.Start.AddMinutes(1) &&
                     (x.End == null || x.End > minute.Start));
                 Add(daily, minute);
                 if (!minute.Abnormal) db.StabilityMetrics.Remove(minute);

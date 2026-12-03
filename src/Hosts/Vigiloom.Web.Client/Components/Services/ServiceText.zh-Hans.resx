@@ -157,4 +157,7 @@
   <data name="保留的異常分鐘" xml:space="preserve"><value>保留的异常分钟</value></data>
   <data name="粒度" xml:space="preserve"><value>粒度</value></data>
   <data name="錯誤數" xml:space="preserve"><value>错误数</value></data>
+  <data name="異常分鐘達到顯示上限，請縮短查詢範圍。" xml:space="preserve"><value>仅显示最近的异常分钟，请缩短查询范围。</value></data>
+  <data name="接收時間（僅知分鐘）" xml:space="preserve"><value>接收时间（仅知分钟）</value></data>
+  <data name="所選時段的診斷資料可能不完整。" xml:space="preserve"><value>所选时段的诊断数据可能不完整。</value></data>
 </root>

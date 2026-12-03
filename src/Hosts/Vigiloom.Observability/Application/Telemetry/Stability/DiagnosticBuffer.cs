@@ -4,7 +4,10 @@ namespace Vigiloom.Observability.Application.Telemetry.Stability;
 
 internal enum DiagnosticSignal : byte { Trace = 1, Log = 2, Metric = 3 }
 
-internal sealed record DiagnosticBatch(DiagnosticSignal Signal, Guid? InstanceId, byte[] Payload);
+internal sealed record DiagnosticBatch(DiagnosticSignal Signal, Guid? InstanceId, byte[] Payload)
+{
+    internal DateTimeOffset? ReceivedAt { get; init; }
+}
 
 /// <summary>Shares recent diagnostic batches between Observability replicas.</summary>
 internal sealed class DiagnosticBuffer(IConnectionMultiplexer connection, StabilityOptions options,
@@ -84,7 +87,7 @@ internal sealed class DiagnosticBuffer(IConnectionMultiplexer connection, Stabil
         DateTime expires = DateTimeOffset.FromUnixTimeSeconds((minute + 1) * 60)
             .AddMinutes(current.BufferMinutes).UtcDateTime;
         ITransaction transaction = connection.GetDatabase().CreateTransaction();
-        Task<bool> added = transaction.SortedSetAddAsync(key, member, 0, When.NotExists);
+        Task<bool> added = transaction.SortedSetAddAsync(key, member, receivedAt.ToUnixTimeMilliseconds(), When.NotExists);
         // Identical exports occupy the same entry. Rank keeps memory bounded even if all writers hit one key.
         Task<long> trimmed = transaction.SortedSetRemoveRangeByRankAsync(key, options.BatchesPerMinute, -1);
         Task<bool> expiry = transaction.KeyExpireAsync(key, expires);
@@ -98,17 +101,20 @@ internal sealed class DiagnosticBuffer(IConnectionMultiplexer connection, Stabil
     internal async Task<IReadOnlyList<DiagnosticBatch>> ReadMinuteAsync(Guid serviceId, DateTimeOffset at,
         CancellationToken token)
     {
-        RedisValue[] values = await connection.GetDatabase()
-            .SortedSetRangeByRankAsync(Key(serviceId, Minute(at)), 0, options.BatchesPerMinute - 1)
+        SortedSetEntry[] values = await connection.GetDatabase()
+            .SortedSetRangeByRankWithScoresAsync(Key(serviceId, Minute(at)), 0, options.BatchesPerMinute - 1)
             .WaitAsync(token);
         List<DiagnosticBatch> batches = new(values.Length);
-        foreach (RedisValue value in values)
+        foreach (SortedSetEntry value in values)
         {
-            byte[] bytes = (byte[])value!;
+            byte[] bytes = (byte[])value.Element!;
             if (bytes.Length < HeaderSize) continue;
             Guid instanceId = new(bytes.AsSpan(1, 16));
             batches.Add(new((DiagnosticSignal)bytes[0], instanceId == Guid.Empty ? null : instanceId,
-                bytes.AsSpan(HeaderSize).ToArray()));
+                bytes.AsSpan(HeaderSize).ToArray())
+            {
+                ReceivedAt = value.Score == 0 ? null : DateTimeOffset.FromUnixTimeMilliseconds((long)value.Score)
+            });
         }
         return batches;
     }

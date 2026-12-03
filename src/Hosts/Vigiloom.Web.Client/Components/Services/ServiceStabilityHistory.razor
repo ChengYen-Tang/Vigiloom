@@ -13,6 +13,10 @@
 {
     <details>
         <summary>@L["保留的異常分鐘"]</summary>
+        @if (IncidentMinutesTruncated)
+        {
+            <p>@L["異常分鐘達到顯示上限，請縮短查詢範圍。"]</p>
+        }
         @Table(IncidentMinutes)
     </details>
 }
@@ -20,6 +24,7 @@
 @code {
     [Parameter, EditorRequired] public IReadOnlyList<ServiceStabilityBucket> Buckets { get; set; } = [];
     [Parameter, EditorRequired] public IReadOnlyList<ServiceStabilityBucket> IncidentMinutes { get; set; } = [];
+    [Parameter] public bool IncidentMinutesTruncated { get; set; }
     [Parameter] public Guid ServiceId { get; set; }
     [Parameter] public string? GroupQuery { get; set; }
 

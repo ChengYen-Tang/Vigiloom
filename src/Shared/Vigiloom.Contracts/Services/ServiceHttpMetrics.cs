@@ -13,6 +13,7 @@ public sealed record ServiceHttpMetrics(string State, DateTimeOffset? ObservedFr
     public double? PeakMemoryBytes { get; init; }
     public IReadOnlyList<ServiceStabilityBucket> Buckets { get; init; } = [];
     public IReadOnlyList<ServiceStabilityBucket> IncidentMinutes { get; init; } = [];
+    public bool IncidentMinutesTruncated { get; init; }
 }
 
 public sealed record ServiceStabilityBucket(DateTimeOffset Start, bool Daily, long? Requests, long? Errors,

@@ -104,13 +104,14 @@ internal sealed class IncidentEvidenceWorker(IDbContextFactory<ServiceObservabil
                 ? JsonSerializer.Deserialize<Dictionary<Guid, StabilityThresholds>>(json)! : [];
             // An explicitly retired or removed instance no longer participates in this service.
             Guid[] previousIds = causes.Keys.Where(id => id != Guid.Empty).ToArray();
+            bool removedInstanceCause = false;
             if (previousIds.Length > 0)
             {
                 Guid[] activeIds = await db.Instances.AsNoTracking().Where(x => x.ServiceId == serviceId &&
                     x.RetiredAt == null && previousIds.Contains(x.Id)).Select(x => x.Id).ToArrayAsync(token);
                 HashSet<Guid> active = [.. activeIds];
                 foreach (Guid id in previousIds)
-                    if (!active.Contains(id)) causes.Remove(id);
+                    if (!active.Contains(id)) removedInstanceCause |= causes.Remove(id);
             }
             StabilityThresholds enabled = policy.EnabledThresholds;
             foreach (Guid id in causes.Keys.ToArray())
@@ -119,6 +120,7 @@ internal sealed class IncidentEvidenceWorker(IDbContextFactory<ServiceObservabil
                 if (retained == StabilityThresholds.None) causes.Remove(id);
                 else causes[id] = retained;
             }
+            DateTimeOffset? removalObservedAt = removedInstanceCause ? await DiscoveryTransaction.NowAsync(db, token) : null;
             foreach (IGrouping<DateTimeOffset, StabilityMetric> minute in minutes.GroupBy(x => x.Start).OrderBy(x => x.Key))
             {
                 state.EvaluatedAt = minute.Key;
@@ -146,10 +148,11 @@ internal sealed class IncidentEvidenceWorker(IDbContextFactory<ServiceObservabil
                 state.Causes = (byte)causes.Values.Aggregate(StabilityThresholds.None, (all, cause) => all | cause);
                 bool abnormal = state.Causes != 0;
                 if (wasAbnormal == abnormal) return;
+                DateTimeOffset transitionAt = removalObservedAt is DateTimeOffset removal && observedAt < removal ? removal : observedAt;
                 long previous = state.Generation;
                 state.Generation++;
                 HealthTransition transition = new(service.Id, service.Id, null, state.Generation,
-                    abnormal ? ServiceHealthState.Degraded : ServiceHealthState.Healthy, observedAt,
+                    abnormal ? ServiceHealthState.Degraded : ServiceHealthState.Healthy, transitionAt,
                     service.DisplayName, service.Environment, previous) { FromMetrics = true };
                 foreach (IHealthTransitionSink sink in sinks)
                     await sink.RecordAsync(transition, db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
@@ -178,7 +181,10 @@ internal sealed class IncidentEvidenceWorker(IDbContextFactory<ServiceObservabil
         foreach (DiagnosticBatch batch in batches)
         {
             if (batch.Payload.Length == 0 || batch.InstanceId is Guid instance && !instances.Contains(instance)) continue;
+            (DateTimeOffset? first, DateTimeOffset? last) = batch.Signal == DiagnosticSignal.Log && batch.ReceivedAt is DateTimeOffset received
+                ? LogIngestion.TimeRange(batch.Payload, received) : (null, null);
             db.IncidentEvidence.Add(new() { ServiceId = serviceId, Minute = minute, InstanceId = batch.InstanceId,
+                ReceivedAt = batch.ReceivedAt, FirstLogAt = first, LastLogAt = last,
                 Signal = (byte)batch.Signal, Payload = batch.Payload });
         }
         await db.SaveChangesAsync(token);

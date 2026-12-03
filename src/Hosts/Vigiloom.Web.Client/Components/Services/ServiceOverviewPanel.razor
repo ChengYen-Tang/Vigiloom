@@ -115,7 +115,7 @@ else
             @if (httpMetrics.Buckets.Count > 0)
             {
                 <ServiceStabilityHistory Buckets="httpMetrics.Buckets" IncidentMinutes="httpMetrics.IncidentMinutes"
-                    ServiceId="ServiceId" GroupQuery="GroupQuery" />
+                    IncidentMinutesTruncated="httpMetrics.IncidentMinutesTruncated" ServiceId="ServiceId" GroupQuery="GroupQuery" />
             }
             <p>@L["依收到的 HTTP duration histogram 計算；錯誤包含 HTTP 5xx 或 error.type。資料缺漏或來源重送可能影響觀測，不能保證涵蓋所有請求。"]</p>
         }
@@ -146,10 +146,11 @@ else
         {
             <h3>@L["Logs（日誌）"]</h3>
             @if (activeTraceId is not null) { <p>Trace ID：@activeTraceId <button type="button" @onclick="() => LoadEvidenceAsync(false, 1)">@L["查看同時段所有日誌"]</button></p> }
-            @if (logs.Items.Count == 0) { <p>@L[activeTraceId is null ? "這段時間沒有日誌資料。" : "此追蹤在選定時段沒有相關日誌。"]</p> }
-            else { <p class="scroll-hint">@L["表格可左右滑動查看完整內容。"]</p><div class="service-table" tabindex="0" role="region" aria-label="@L["服務日誌表格，可左右滑動"]"><table><thead><tr><th>@L["時間（UTC）與來源"]</th><th>@L["等級"]</th><th>@L["內容"]</th><th>Trace ID</th></tr></thead><tbody>
-                @foreach (var item in logs.Items) { <tr><td>@Format(item.OccurredAt)<br /><small>@(item.UsedReceivedTime ? L["接收時間"].Value : item.UsedObservedTime ? L["觀察時間"].Value : L["來源時間"].Value)</small></td><td>@item.Severity</td><td class="evidence-body">@item.Body @if (item.BodyTruncated) { <span>@L["（內容已截短）"]</span> }</td><td>@(item.TraceId ?? "—")</td></tr> }
+            @if (logs.Items.Count == 0 && !logs.Incomplete) { <p>@L[activeTraceId is null ? "這段時間沒有日誌資料。" : "此追蹤在選定時段沒有相關日誌。"]</p> }
+            @if (logs.Items.Count > 0) { <p class="scroll-hint">@L["表格可左右滑動查看完整內容。"]</p><div class="service-table" tabindex="0" role="region" aria-label="@L["服務日誌表格，可左右滑動"]"><table><thead><tr><th>@L["時間（UTC）與來源"]</th><th>@L["等級"]</th><th>@L["內容"]</th><th>Trace ID</th></tr></thead><tbody>
+                @foreach (ServiceLogEvidence item in logs.Items) { <tr><td>@Format(item.OccurredAt)<br /><small>@L[item.ReceivedTimeApproximate ? "接收時間（僅知分鐘）" : item.UsedReceivedTime ? "接收時間" : item.UsedObservedTime ? "觀察時間" : "來源時間"]</small></td><td>@item.Severity</td><td class="evidence-body">@item.Body @if (item.BodyTruncated) { <span>@L["（內容已截短）"]</span> }</td><td>@(item.TraceId ?? "—")</td></tr> }
             </tbody></table></div> }
+            @if (logs.Incomplete) { <p>@L["所選時段的診斷資料可能不完整。"]</p> }
             @if (logs.Truncated) { <p>@L["結果達到查詢上限，請縮短時間範圍。"]</p> }
         }
         @if (traces is not null)

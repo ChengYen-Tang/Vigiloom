@@ -23,6 +23,9 @@ internal static class StabilityMetricWriter
             ? db.StabilityServiceStates.Local.FirstOrDefault(x => x.ServiceId == serviceId)
                 ?? await db.StabilityServiceStates.SingleOrDefaultAsync(x => x.ServiceId == serviceId, token)
             : null;
+        // Only a committed boundary excludes legacy minutes. The first export can span several scopes or instances.
+        DateTimeOffset? committedBoundary = state is null || db.Entry(state).State == EntityState.Added
+            ? null : db.Entry(state).Property(x => x.FirstHttpMinute).OriginalValue;
 
         foreach (MetricIngestion.MetricValue value in group.Points.OrderBy(x => x.Time))
         {
@@ -33,7 +36,7 @@ internal static class StabilityMetricWriter
                 minute = minute.AddMinutes(-1);
             if (minute.AddMinutes(1) <= receivedAt.AddDays(-2)) continue;
             // Legacy history owns the earlier minutes. A late export remains available in the diagnostic buffer.
-            if (state?.FirstHttpMinute is DateTimeOffset firstHttpMinute && minute < firstHttpMinute) continue;
+            if (minute < committedBoundary) continue;
 
             (IEnumerable<KeyValue> attributes, byte[] payload) = value.Message switch
             {
@@ -69,7 +72,7 @@ internal static class StabilityMetricWriter
             if (isHttp && value.Message is HistogramDataPoint histogram)
             {
                 AddHistogram(summary, histogram, previous, metric.Histogram!.AggregationTemporality);
-                if (summary.HasHttpData && state?.FirstHttpMinute is null)
+                if (summary.HasHttpData && (state?.FirstHttpMinute is null || minute < state.FirstHttpMinute))
                 {
                     if (state is null)
                     {

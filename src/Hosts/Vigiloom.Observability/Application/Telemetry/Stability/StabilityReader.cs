@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using OpenTelemetry.Proto.Collector.Logs.V1;
 using OpenTelemetry.Proto.Collector.Metrics.V1;
 using OpenTelemetry.Proto.Collector.Trace.V1;
 using OpenTelemetry.Proto.Metrics.V1;
@@ -89,9 +88,21 @@ internal sealed class StabilityReader(IDbContextFactory<ServiceObservabilityDbCo
         if (first is null) return null;
         MetricDistribution? distribution = total.Distribution is null ? null :
             JsonSerializer.Deserialize<MetricDistribution>(total.Distribution);
-        StabilityMetric[] incident = await rows.Where(x => !x.Daily && x.Abnormal && x.Start >= from && x.Start < to &&
-                days.Any(day => day.InstanceId == x.InstanceId && x.Start >= day.Start && x.Start < day.Start.AddDays(1)))
-            .OrderByDescending(x => x.Start).Take(1000).ToArrayAsync(token);
+        const int incidentMinuteLimit = 1000;
+        IQueryable<StabilityMetric> retainedMinutes = rows.Where(x => !x.Daily && x.Start >= from && x.Start < to &&
+            days.Any(day => day.InstanceId == x.InstanceId && x.Start >= day.Start && x.Start < day.Start.AddDays(1)));
+        DateTimeOffset[] incidentStarts = await retainedMinutes.Where(x => x.Abnormal).Select(x => x.Start).Distinct()
+            .OrderByDescending(x => x).Take(incidentMinuteLimit + 1).ToArrayAsync(token);
+        DateTimeOffset[] shownMinutes = incidentStarts.Take(incidentMinuteLimit).ToArray();
+        Dictionary<DateTimeOffset, StabilityMetric> incident = [];
+        if (shownMinutes.Length > 0)
+            await foreach (StabilityMetric row in retainedMinutes.Where(x => shownMinutes.Contains(x.Start))
+                .AsAsyncEnumerable().WithCancellation(token))
+            {
+                if (!incident.TryGetValue(row.Start, out StabilityMetric? aggregate))
+                    incident.Add(row.Start, aggregate = new() { Start = row.Start });
+                StabilityMetricRetention.Add(aggregate, row, mergeDistribution: false);
+            }
         return new("Available", first, last, total.HasHttpData ? total.Requests : null,
             total.Requests > 0 ? total.Seconds / total.Requests * 1000 : null,
             total.Requests > 0 && total.Requests == total.RequestsWithStatus ? (double)total.Errors / total.Requests : null)
@@ -104,13 +115,8 @@ internal sealed class StabilityReader(IDbContextFactory<ServiceObservabilityDbCo
             PeakCpuUtilization = total.PeakCpu,
             PeakMemoryBytes = total.PeakMemory,
             Buckets = buckets.Values.Select(ToBucket).ToArray(),
-            IncidentMinutes = incident.GroupBy(x => x.Start).OrderBy(x => x.Key).Select(group =>
-            {
-                StabilityMetric minuteTotal = new() { Start = group.Key };
-                foreach (StabilityMetric row in group)
-                    StabilityMetricRetention.Add(minuteTotal, row, mergeDistribution: false);
-                return ToBucket(minuteTotal);
-            }).ToArray()
+            IncidentMinutes = incident.OrderBy(x => x.Key).Select(x => ToBucket(x.Value)).ToArray(),
+            IncidentMinutesTruncated = incidentStarts.Length > incidentMinuteLimit
         };
     }
 
@@ -144,8 +150,7 @@ internal sealed class StabilityReader(IDbContextFactory<ServiceObservabilityDbCo
                     incomplete |= spans.Length > 24;
                     break;
                 case DiagnosticSignal.Log:
-                    OpenTelemetry.Proto.Logs.V1.LogRecord[] logs = ExportLogsServiceRequest.Parser.ParseFrom(row.Payload).ResourceLogs
-                        .SelectMany(x => x.ScopeLogs).SelectMany(x => x.LogRecords).ToArray();
+                    OpenTelemetry.Proto.Logs.V1.LogRecord[] logs = LogIngestion.ReadBatch(row.Payload).Take(25).ToArray();
                     foreach (OpenTelemetry.Proto.Logs.V1.LogRecord log in logs.Take(24))
                     {
                         (string body, bool truncated) = LogBodyFormatter.Format(log.Body);
