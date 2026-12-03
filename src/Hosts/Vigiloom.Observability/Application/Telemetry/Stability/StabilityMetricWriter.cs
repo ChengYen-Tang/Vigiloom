@@ -28,6 +28,13 @@ internal static class StabilityMetricWriter
         {
             DateTimeOffset at = DateTimeOffset.UnixEpoch.AddTicks((long)(value.Time / 100));
             if (at < receivedAt.AddDays(-2)) continue;
+            DateTimeOffset minute = IncidentEvidenceWorker.FloorMinute(at);
+            if (value.Message is HistogramDataPoint && value.Time % 60_000_000_000 == 0)
+                minute = minute.AddMinutes(-1);
+            if (minute.AddMinutes(1) <= receivedAt.AddDays(-2)) continue;
+            // Legacy history owns the earlier minutes. A late export remains available in the diagnostic buffer.
+            if (state?.FirstHttpMinute is DateTimeOffset firstHttpMinute && minute < firstHttpMinute) continue;
+
             (IEnumerable<KeyValue> attributes, byte[] payload) = value.Message switch
             {
                 HistogramDataPoint point => (point.Attributes, Compact(point)),
@@ -45,10 +52,6 @@ internal static class StabilityMetricWriter
             if (cursor is not null && at == cursor.LastAt && cursor.Point.AsSpan().SequenceEqual(payload))
                 continue;
 
-            DateTimeOffset minute = IncidentEvidenceWorker.FloorMinute(at);
-            if (value.Message is HistogramDataPoint && value.Time % 60_000_000_000 == 0)
-                minute = minute.AddMinutes(-1);
-            if (minute.AddMinutes(1) <= receivedAt.AddDays(-2)) continue;
             StabilityMetric? summary = db.StabilityMetrics.Local.FirstOrDefault(x =>
                 x.ServiceId == serviceId && x.InstanceId == instanceId && x.Start == minute && !x.Daily)
                 ?? await db.StabilityMetrics.SingleOrDefaultAsync(x =>
@@ -66,7 +69,7 @@ internal static class StabilityMetricWriter
             if (isHttp && value.Message is HistogramDataPoint histogram)
             {
                 AddHistogram(summary, histogram, previous, metric.Histogram!.AggregationTemporality);
-                if (summary.HasHttpData && (state?.FirstHttpMinute is null || minute < state.FirstHttpMinute))
+                if (summary.HasHttpData && state?.FirstHttpMinute is null)
                 {
                     if (state is null)
                     {

@@ -47,28 +47,29 @@ public sealed class TimelineWriter
         if (existing is not null)
         {
             if (existing.Source != entry.Source || existing.Time != entry.Time || existing.ResourceId != entry.ResourceId ||
-                existing.ResourceKind != entry.ResourceKind || existing.Summary != entry.Summary || existing.Evidence != entry.Evidence ||
+                existing.ResourceKind != entry.ResourceKind ||
+                (existing.Summary != entry.Summary && !(delivery.TraceId is not null &&
+                    IsTraceUpgrade(entry.Summary, existing.Summary))) || existing.Evidence != entry.Evidence ||
                 existing.Link != entry.Link || existing.RuleLink != entry.RuleLink || !existing.TraceId.AsSpan().SequenceEqual(delivery.TraceId))
                 throw new InvalidOperationException("A different timeline event already uses this message ID.");
             return;
         }
         if (delivery.TraceId is byte[] correlation)
         {
-            long? rowId = await db.Database.SqlQuery<long?>($"""
-                SELECT [RowId] AS [Value] FROM [operations].[TimelineRecords] WITH (UPDLOCK, HOLDLOCK)
+            TimelineRecord? trace = await db.TimelineRecords.FromSqlInterpolated($"""
+                SELECT * FROM [operations].[TimelineRecords] WITH (UPDLOCK, HOLDLOCK)
                 WHERE [ResourceId] = {entry.ResourceId} AND [TraceId] = {correlation} AND [TraceId] IS NOT NULL
                 """).SingleOrDefaultAsync(token);
-            if (rowId is long existingRow)
+            if (trace is not null)
             {
-                IQueryable<TraceFailureInstance> owners = db.Set<TraceFailureInstance>().Where(x => x.TimelineRowId == existingRow);
+                if (IsTraceUpgrade(trace.Summary, entry.Summary)) trace.Summary = entry.Summary;
+                IQueryable<TraceFailureInstance> owners = db.Set<TraceFailureInstance>().Where(x => x.TimelineRowId == trace.RowId);
                 // No owners means the trace includes unattributed or legacy evidence.
                 if (delivery.InstanceId is not Guid contributor)
                     await owners.ExecuteDeleteAsync(token);
                 else if (await owners.AnyAsync(token) && !await owners.AnyAsync(x => x.InstanceId == contributor, token))
-                {
-                    db.Add(new TraceFailureInstance { TimelineRowId = existingRow, InstanceId = contributor });
-                    await db.SaveChangesAsync(token);
-                }
+                    db.Add(new TraceFailureInstance { TimelineRowId = trace.RowId, InstanceId = contributor });
+                await db.SaveChangesAsync(token);
                 return;
             }
         }
@@ -83,6 +84,9 @@ public sealed class TimelineWriter
             await db.SaveChangesAsync(token);
         }
     }
+
+    private static bool IsTraceUpgrade(string current, string incoming) =>
+        current == TraceTimelineSummary.Slow && incoming == TraceTimelineSummary.Failed;
 
     private static DbContextOptions<OperationsDbContext> Options(DbConnection connection) => new DbContextOptionsBuilder<OperationsDbContext>()
         .UseSqlServer(connection, sql => sql.UseCompatibilityLevel(SqlServerRegistration.CompatibilityLevel)

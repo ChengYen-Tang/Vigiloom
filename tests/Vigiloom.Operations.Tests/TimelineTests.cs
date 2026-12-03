@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Vigiloom.Contracts.Events;
@@ -67,6 +68,41 @@ public sealed class TimelineTests(TestContext context)
             var entries = await verify.Set<TimelineRecord>().AsNoTracking().OrderBy(x => x.Summary).ToArrayAsync(token);
             Assert.HasCount(34, entries);
             Assert.IsTrue(entries.All(x => x.Evidence == "evidence" && x.Link == "/services"));
+        }, context.CancellationToken);
+
+    [TestMethod]
+    public Task ErrorTraceUpgradesSlowSummaryAndSlowReplayDoesNotDowngrade() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            DbContextOptions<OperationsDbContext> options = new DbContextOptionsBuilder<OperationsDbContext>()
+                .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
+            await using OperationsDbContext db = new(options);
+            await db.Database.MigrateAsync(token);
+            Guid service = Guid.CreateVersion7();
+            Guid slowInstance = Guid.CreateVersion7(), errorInstance = Guid.CreateVersion7();
+            byte[] traceId = new byte[16];
+            traceId[0] = 1;
+            DateTimeOffset at = DateTimeOffset.UtcNow;
+            EventTimelineDelivery slow = new(Guid.CreateVersion7(),
+                new("service-trace", at, service, "service", TraceTimelineSummary.Slow, "Trace evidence", "/services"))
+                { TraceId = traceId, InstanceId = slowInstance };
+            EventTimelineDelivery error = slow with { MessageId = Guid.CreateVersion7(), InstanceId = errorInstance,
+                Entry = slow.Entry with { Summary = TraceTimelineSummary.Failed, Time = at.AddSeconds(1) } };
+            TimelineWriter writer = new();
+            await using (IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token))
+            {
+                foreach (EventTimelineDelivery delivery in new[] { slow, error, slow, slow with { MessageId = Guid.CreateVersion7() } })
+                    await writer.AppendAsync(delivery, db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
+                await transaction.CommitAsync(token);
+            }
+            TimelineRecord saved = await db.Set<TimelineRecord>().AsNoTracking().SingleAsync(token);
+            Assert.AreEqual(slow.MessageId, saved.MessageId);
+            Assert.AreEqual(TraceTimelineSummary.Failed, saved.Summary);
+            Assert.AreEqual(at, saved.Time);
+            Guid[] owners = await db.Database.SqlQuery<Guid>($"""
+                SELECT [InstanceId] AS [Value] FROM [operations].[TraceFailureInstances] WHERE [TimelineRowId] = {saved.RowId}
+                """).ToArrayAsync(token);
+            CollectionAssert.AreEquivalent(new[] { slowInstance, errorInstance }, owners);
         }, context.CancellationToken);
 
     [TestMethod]

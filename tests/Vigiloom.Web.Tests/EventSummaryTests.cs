@@ -10,11 +10,11 @@ namespace Vigiloom.Web.Tests;
 public sealed class EventSummaryTests
 {
     [TestMethod]
-    [DataRow("en", "Application logs: 來源：原文 版本")]
-    [DataRow("zh-Hans", "应用程序日志：來源：原文 版本")]
-    public void LocalizesOnlySystemLabel(string culture, string expected)
+    [DataRow("en", "Application logs: 來源：原文 版本", "Slow application request")]
+    [DataRow("zh-Hans", "应用程序日志：來源：原文 版本", "应用程序请求延迟")]
+    public void LocalizesOnlySystemLabel(string culture, string expected, string slowSummary)
     {
-        var previous = CultureInfo.CurrentUICulture;
+        CultureInfo previous = CultureInfo.CurrentUICulture;
         try
         {
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(culture);
@@ -25,6 +25,7 @@ public sealed class EventSummaryTests
 
             Assert.AreEqual(expected, EventSummary.Format(entry, localizer));
             Assert.AreEqual("未知：原文", EventSummary.Format(entry with { Summary = "未知：原文" }, localizer));
+            Assert.AreEqual(slowSummary, EventSummary.Format(entry with { Source = "service-trace", Summary = TraceTimelineSummary.Slow }, localizer));
         }
         finally { CultureInfo.CurrentUICulture = previous; }
     }

@@ -36,7 +36,7 @@ internal sealed class IncidentEvidenceWorker(IDbContextFactory<ServiceObservabil
         StabilityOptions policy = await StabilityPolicy.CurrentAsync(read, options, token);
         DateTimeOffset oldest = FloorMinute(now.AddMinutes(-policy.BufferMinutes));
         DateTimeOffset newest = FloorMinute(now.AddMinutes(-1));
-        await PublishMetricTransitionsAsync(read, oldest, newest, policy, token);
+        await PublishMetricTransitionsAsync(read, now, oldest, newest, policy, token);
         DateTimeOffset firstIncident = oldest.AddMinutes(-policy.AfterMinutes);
         Incident[] intervals = await HealthIntervalHistory.Read(read)
             .Where(x => (x.State == EvaluatedHealth.Degraded || x.State == EvaluatedHealth.Unhealthy) &&
@@ -70,11 +70,13 @@ internal sealed class IncidentEvidenceWorker(IDbContextFactory<ServiceObservabil
         }
     }
 
-    private async Task PublishMetricTransitionsAsync(ServiceObservabilityDbContext read, DateTimeOffset oldest,
+    private async Task PublishMetricTransitionsAsync(ServiceObservabilityDbContext read, DateTimeOffset now, DateTimeOffset oldest,
         DateTimeOffset newest, StabilityOptions policy, CancellationToken token)
     {
         Guid[] services = await read.StabilityMetrics.AsNoTracking().Where(x => !x.Daily && x.Start >= oldest && x.Start < newest)
-            .Select(x => x.ServiceId).Distinct().ToArrayAsync(token);
+            .Select(x => x.ServiceId)
+            .Union(read.StabilityServiceStates.AsNoTracking().Where(x => x.Causes != 0).Select(x => x.ServiceId))
+            .ToArrayAsync(token);
         foreach (Guid serviceId in services)
         {
             await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
@@ -92,9 +94,9 @@ internal sealed class IncidentEvidenceWorker(IDbContextFactory<ServiceObservabil
                 !x.Daily && x.ServiceId == serviceId && x.Start >= start && x.Start < newest &&
                 (x.InstanceId == null || db.Instances.Any(instance => instance.Id == x.InstanceId && instance.RetiredAt == null)))
                 .ToArrayAsync(token);
-            if (minutes.Length == 0) continue;
             if (state is null)
             {
+                if (minutes.Length == 0) continue;
                 state = new() { ServiceId = serviceId, EvaluatedAt = start };
                 db.StabilityServiceStates.Add(state);
             }
@@ -131,21 +133,27 @@ internal sealed class IncidentEvidenceWorker(IDbContextFactory<ServiceObservabil
                     if (current == StabilityThresholds.None) causes.Remove(instanceKey);
                     else causes[instanceKey] = current;
                 }
+                await RecordTransitionAsync(minute.Key);
+            }
+            if (minutes.Length == 0) await RecordTransitionAsync(now);
+            state.InstanceCausesJson = causes.Count > 0 ? JsonSerializer.Serialize(causes) : null;
+            await db.SaveChangesAsync(token);
+            await transaction.CommitAsync(token);
+
+            async Task RecordTransitionAsync(DateTimeOffset observedAt)
+            {
                 bool wasAbnormal = state.Causes != 0;
                 state.Causes = (byte)causes.Values.Aggregate(StabilityThresholds.None, (all, cause) => all | cause);
-                bool abnormal = causes.Count > 0;
-                if (wasAbnormal == abnormal) continue;
+                bool abnormal = state.Causes != 0;
+                if (wasAbnormal == abnormal) return;
                 long previous = state.Generation;
                 state.Generation++;
                 HealthTransition transition = new(service.Id, service.Id, null, state.Generation,
-                    abnormal ? ServiceHealthState.Degraded : ServiceHealthState.Healthy, minute.Key,
+                    abnormal ? ServiceHealthState.Degraded : ServiceHealthState.Healthy, observedAt,
                     service.DisplayName, service.Environment, previous) { FromMetrics = true };
                 foreach (IHealthTransitionSink sink in sinks)
                     await sink.RecordAsync(transition, db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
             }
-            state.InstanceCausesJson = causes.Count > 0 ? JsonSerializer.Serialize(causes) : null;
-            await db.SaveChangesAsync(token);
-            await transaction.CommitAsync(token);
         }
     }
 

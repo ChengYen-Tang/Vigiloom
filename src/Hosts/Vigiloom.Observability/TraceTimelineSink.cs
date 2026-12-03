@@ -21,7 +21,7 @@ internal sealed class TraceTimelineSink(OutboxWriter outbox) : ITraceTimelineSin
         {
             EventTimelineDelivery[] items = batch.Select(span => new EventTimelineDelivery(Guid.CreateVersion7(),
                 new EventTimelineEntry("service-trace", DateTimeOffset.UnixEpoch.AddTicks((long)(span.StartTimeUnixNano / 100)),
-                    serviceId, "service", TraceEvidence.Failed(span) ? "應用程式追蹤失敗" : "應用程式請求延遲",
+                    serviceId, "service", TraceEvidence.Failed(span) ? TraceTimelineSummary.Failed : TraceTimelineSummary.Slow,
                     $"Trace {Convert.ToHexStringLower(span.TraceId.Span)}", $"/services/{serviceId:D}"))
                 { TraceId = span.TraceId.ToByteArray(), InstanceId = instanceId }).ToArray();
             Guid id = Guid.CreateVersion7();

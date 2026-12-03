@@ -17,6 +17,12 @@ public sealed record EventTimelineDelivery(Guid MessageId, EventTimelineEntry En
     public Guid? InstanceId { get; init; }
 }
 
+public static class TraceTimelineSummary
+{
+    public const string Failed = "應用程式追蹤失敗";
+    public const string Slow = "應用程式請求延遲";
+}
+
 /// <summary>Temporal work type for a timeline summary.</summary>
 public static class EventTimelineWork
 {
