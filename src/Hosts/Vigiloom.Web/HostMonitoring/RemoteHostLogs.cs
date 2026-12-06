@@ -8,15 +8,16 @@ namespace Vigiloom.Web.HostMonitoring;
 
 internal sealed class RemoteHostLogs(HttpClient client, IDeviceManagement devices) : IHostLogHistory
 {
-    public async Task<HostLogPage?> GetAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, Guid? sourceId, CancellationToken token)
+    public async Task<HostLogPage?> GetAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, Guid? sourceId, CancellationToken token, HostLogFilter? filter = null)
     {
         if (deviceId == Guid.Empty || until <= from || until - from > TimeSpan.FromDays(31) || sourceId is { Version: not 7 })
             throw new ArgumentException("Invalid host log query.");
         if (await devices.GetAsync(deviceId, token) is null) return null;
-        var path = QueryHelpers.AddQueryString($"internal/v1/host-logs/{deviceId:D}", new Dictionary<string, string?>
+        string path = QueryHelpers.AddQueryString($"internal/v1/host-logs/{deviceId:D}", new Dictionary<string, string?>
         {
             ["from"] = from.ToUniversalTime().ToString("O"), ["until"] = until.ToUniversalTime().ToString("O"),
-            ["cursor"] = cursor, ["sourceId"] = sourceId?.ToString("D")
+            ["cursor"] = cursor, ["sourceId"] = sourceId?.ToString("D"), ["kind"] = filter?.SourceKind?.ToString(),
+            ["level"] = filter?.Level, ["search"] = filter?.Search
         });
         using var response = await client.GetAsync(path, token);
         if (response.StatusCode == HttpStatusCode.BadRequest) throw new ArgumentException("Invalid host log query.");

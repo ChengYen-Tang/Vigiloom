@@ -1,6 +1,0 @@
-.account-shell { min-height: 100vh; background: var(--vigiloom-background); color: var(--vigiloom-ink); font-family: system-ui, sans-serif; }
-.account-header { display: flex; align-items: center; height: 68px; padding: 0 24px; background: var(--vigiloom-surface); border-bottom: 1px solid var(--vigiloom-border); }
-.account-brand { color: var(--vigiloom-ink); font-size: 1.4rem; font-weight: 750; text-decoration: none; }
-.account-main { display: flex; justify-content: center; padding: clamp(32px, 8vh, 80px) 16px; }
-
-.account-brand { display: flex; align-items: center; gap: 9px; }

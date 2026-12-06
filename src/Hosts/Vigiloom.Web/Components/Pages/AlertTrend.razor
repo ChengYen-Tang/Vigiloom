@@ -1,0 +1,54 @@
+@using Vigiloom.Web.Client.Components
+@using Vigiloom.Web.Workspace
+@using Microsoft.AspNetCore.WebUtilities
+@inject WorkspaceAlertHistory History
+@inject TimeProvider Clock
+@inject ILogger<AlertTrend> Logger
+
+<section class="card">
+    <div class="heading">
+        <div><h2>@Title</h2><small>@T("過去 24 小時 · 每 5 分鐘", "过去 24 小时 · 每 5 分钟", "Last 24 hours · 5-minute intervals")</small></div>
+        <a class="button" href="@TrendsLink">@T("查看群組趨勢", "查看群组趋势", "View group trends")</a>
+    </div>
+    @if (failed) { <p class="muted">@T("暫時無法取得告警趨勢", "暂时无法取得告警趋势", "Alert trends are temporarily unavailable")</p> }
+    else
+    {
+        <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Title" Points="points" ValueLabel="@T("設備", "设备", "Devices")"
+                         ComparisonLabel="@T("應用服務", "应用服务", "Applications")" ValueColor="#f6c776" ComparisonColor="#ff9b9f" ShowDataTable="false" />
+    }
+</section>
+
+@code {
+    [Parameter] public Guid? Group { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private TimeSeriesPoint[] points = [];
+    private bool failed;
+    private static string Title => T("新告警對象", "新告警对象", "Newly alerted resources");
+    private string TrendsLink => Group is Guid id ? QueryHelpers.AddQueryString("/workspace/trends", "group", id.ToString("D")) : "/workspace/trends";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        DateTimeOffset now = Clock.GetUtcNow();
+        TimeSpan width = TimeSpan.FromMinutes(5);
+        DateTimeOffset end = new(now.Ticks - now.Ticks % width.Ticks + width.Ticks, TimeSpan.Zero);
+        DateTimeOffset start = end.AddDays(-1);
+        try
+        {
+            WorkspaceAlert[] episodes = await History.ReadAsync(Group, start, end, token);
+            Dictionary<int, (int Devices, int Services)> buckets = episodes
+                .GroupBy(item => (int)((item.OpenedAt - start).Ticks / width.Ticks))
+                .ToDictionary(items => items.Key, items => (items.Where(item => item.IsDevice).Select(item => item.ResourceId).Distinct().Count(),
+                    items.Where(item => !item.IsDevice).Select(item => item.ResourceId).Distinct().Count()));
+            points = buckets.Count == 0 ? [] : Enumerable.Range(0, (int)((end - start).Ticks / width.Ticks))
+                .Select(index => new TimeSeriesPoint(start.AddTicks(width.Ticks * index), buckets.GetValueOrDefault(index).Devices,
+                    buckets.GetValueOrDefault(index).Services)).ToArray();
+            failed = false;
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested)
+        {
+            Logger.LogWarning(exception, "Could not load the scoped alert trend.");
+            failed = true;
+        }
+    }
+}

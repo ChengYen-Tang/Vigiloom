@@ -1,0 +1,61 @@
+@page "/settings/speed"
+@page "/settings/speed-tests"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
+@using System.Security.Claims
+@using Vigiloom.Contracts.SpeedTests
+@inject ISpeedSettings Schedule
+@inject NavigationManager Navigation
+
+<PageTitle>@Title - Vigiloom</PageTitle>
+<main class="page">
+    <div><small><a href="/settings">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div><div><a class="button" href="/settings/speed/retention">@T("資料保存", "数据保留", "Data retention")</a></div>
+    <section class="card">
+        @if (message is not null) { <p role="status">@message</p> }
+        <EditForm Model="Input" FormName="speed-schedule" method="post" OnValidSubmit="SaveAsync" class="form-grid">
+            <input type="hidden" name="Input.Version" value="@Input.Version" />
+            <label class="check"><InputCheckbox @bind-Value="Input.Automatic" />@T("啟用自動測速", "启用自动测速", "Enable automatic speed tests")</label>
+            <label>@T("間隔（小時）", "间隔（小时）", "Interval (hours)")<InputNumber @bind-Value="Input.IntervalHours" min="1" max="168" required /></label>
+            <label>@T("傳輸上限（MiB）", "传输上限（MiB）", "Transfer limit (MiB)")<InputNumber @bind-Value="Input.MaxMiB" min="2" max="2048" required /></label>
+            <label>@T("逾時（秒）", "超时（秒）", "Timeout (seconds)")<InputNumber @bind-Value="Input.TimeoutSeconds" min="40" max="60" required /></label>
+            <div class="actions"><button type="submit" class="button primary">@T("儲存", "保存", "Save")</button><a class="button" href="/settings">@T("返回", "返回", "Back")</a></div>
+        </EditForm>
+    </section>
+</main>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    [SupplyParameterFromForm] private Values Input { get; set; } = default!;
+    [SupplyParameterFromQuery] private bool Saved { get; set; }
+    private string? message;
+    private static string Title => T("測速排程", "测速调度", "Speed test schedule");
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Input is not null) return;
+        SpeedSettingsSnapshot current = await Schedule.GetAsync(HttpContext.RequestAborted);
+        Input = new() { Automatic = current.Automatic, IntervalHours = current.IntervalHours, MaxMiB = current.MaxMiB, TimeoutSeconds = current.TimeoutSeconds, Version = current.Version };
+        if (Saved) message = T("設定已儲存", "设置已保存", "Settings saved");
+    }
+
+    private async Task SaveAsync()
+    {
+        if (!Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return;
+        if (!SpeedSettingsLimits.IsValid(Input.IntervalHours, Input.MaxMiB, Input.TimeoutSeconds))
+        {
+            message = T("請輸入有效的排程設定", "请输入有效的调度设置", "Enter valid schedule settings");
+            return;
+        }
+        SpeedSettingsSnapshot? result = await Schedule.UpdateAsync(new(Input.Automatic, Input.IntervalHours, Input.MaxMiB, Input.TimeoutSeconds, Input.Version), actor, HttpContext.RequestAborted);
+        if (result is not null) Navigation.NavigateTo("/settings/speed?saved=true", forceLoad: true);
+        else message = T("設定已被變更，請重新開啟後再試。", "设置已被更改，请重新打开后重试。", "Settings changed. Reload and try again.");
+    }
+
+    private sealed class Values
+    {
+        public bool Automatic { get; set; }
+        public int IntervalHours { get; set; }
+        public int MaxMiB { get; set; }
+        public int TimeoutSeconds { get; set; }
+        public string? Version { get; set; }
+    }
+}

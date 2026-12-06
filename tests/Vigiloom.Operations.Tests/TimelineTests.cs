@@ -175,6 +175,8 @@ public sealed class TimelineTests(TestContext context)
             Assert.HasCount(2, all!.Items);
             var filtered = await client.GetFromJsonAsync<EventTimelinePage>($"/internal/v1/events?from={from}&until={until}&groupId={groupId:D}", token);
             Assert.AreEqual(device, filtered!.Items.Single().ResourceId);
+            EventTimelinePage? outsideSelf = await client.GetFromJsonAsync<EventTimelinePage>($"/internal/v1/events?from={from}&until={until}&excludeSelf=true", token);
+            Assert.AreEqual(service, Assert.ContainsSingle(outsideSelf!.Items).ResourceId);
             var actor = Guid.CreateVersion7();
             var access = new OperationAudit(actor, actor, now, new EventTimelineAccessed(now.AddMinutes(-1), now.AddMinutes(1), groupId, null, 1, 1, false));
             using (var saved = await client.PostAsJsonAsync("/internal/v1/audit/event-access", access, token))

@@ -1,0 +1,12 @@
+<section class="card stat">
+    <div class="heading"><small>@Title</small><span class="@Tone" aria-hidden="true">●</span></div>
+    <strong class="@($"value {Tone}")">@Value</strong>
+    @if (!string.IsNullOrWhiteSpace(Detail)) { <small>@Detail</small> }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public string Value { get; set; } = "";
+    [Parameter] public string? Detail { get; set; }
+    [Parameter] public string Tone { get; set; } = "";
+}

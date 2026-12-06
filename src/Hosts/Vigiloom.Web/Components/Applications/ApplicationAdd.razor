@@ -1,0 +1,111 @@
+@using System.ComponentModel.DataAnnotations
+@using System.Security.Claims
+@using Vigiloom.Contracts.Resources
+@using Vigiloom.Contracts.Services
+@using Vigiloom.Web.Services
+@inject SourceManagement Sources
+@inject ApplicationRegistrationClient Registration
+@inject HealthAdmin Health
+@inject NavigationManager Navigation
+@inject ILogger<ApplicationAdd> Logger
+
+<div class="overlay">
+    <section class="card dialog" role="dialog" aria-labelledby="app-add">
+        <div class="heading"><h2 id="app-add">@T("加入應用服務", "加入应用服务", "Add application")</h2><a class="button" href="@Close">@T("關閉", "关闭", "Close")</a></div>
+        @if (notice is not null) { <p role="status">@notice</p> }
+        @if (saved is Guid id) { <div><a class="button" href="@($"/services/{id:D}")">@T("開啟服務", "打开服务", "Open application")</a></div> }
+        else
+        {
+            <EditForm Model="Input" FormName="app-add" method="post" OnValidSubmit="AddAsync" class="form-grid">
+                <DataAnnotationsValidator />
+                <label>@T("顯示名稱", "显示名称", "Display name")<InputText @bind-Value="Input.Name" required maxlength="128" /></label>
+                <label>@T("遙測來源", "遥测来源", "Telemetry source")
+                    <InputSelect @bind-Value="Input.Source" required>
+                        <option value="">—</option>
+                        @foreach (ServiceSourceSummary source in sources) { <option value="@source.Id">@source.Name</option> }
+                    </InputSelect>
+                </label>
+                <div class="cards">
+                    <label>service.name<InputText @bind-Value="Input.Key" required maxlength="128" /></label>
+                    <label>service.namespace<InputText @bind-Value="Input.Namespace" maxlength="128" /></label>
+                    <label>deployment.environment.name<InputText @bind-Value="Input.Environment" required maxlength="128" /></label>
+                </div>
+                <label>@T("健康檢查方式", "健康检查方式", "Health check mode")
+                    <InputSelect @bind-Value="Input.Mode">
+                        <option value="Http">@T("平台檢查 HTTP", "平台检查 HTTP", "Platform HTTP check")</option>
+                        <option value="Push">@T("應用主動回報", "应用主动上报", "Application push")</option>
+                    </InputSelect>
+                </label>
+                <label>@T("HTTP 健康網址（選填）", "HTTP 健康网址（选填）", "Health URL (optional)")<InputText @bind-Value="Input.Endpoint" maxlength="2048" type="url" /></label>
+                <div><button type="submit" class="button primary">@T("加入", "加入", "Add")</button></div>
+            </EditForm>
+        }
+    </section>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Close { get; set; } = "/services";
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    [SupplyParameterFromForm(FormName = "app-add")] private Entry Input { get; set; } = default!;
+    private IReadOnlyList<ServiceSourceSummary> sources = [];
+    private string? notice;
+    private Guid? saved;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        Input ??= new();
+        sources = (await Sources.ListAsync(1, HttpContext.RequestAborted)).Where(item => !item.RevokedAt.HasValue).ToArray();
+    }
+
+    private async Task AddAsync()
+    {
+        if (Input.Source is not { Version: 7 } source || !Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor)) return;
+        string endpoint = Input.Mode == HealthCollectionMode.Push ? "" : (Input.Endpoint?.Trim() ?? "");
+        if (endpoint.Length > 0 &&
+            (!Uri.TryCreate(endpoint, UriKind.Absolute, out Uri? uri) || uri.Scheme is not ("http" or "https") || uri.Host.Length == 0 ||
+            uri.UserInfo.Length > 0 || uri.Fragment.Length > 0))
+        {
+            notice = T("請輸入有效的健康檢查網址。", "请输入有效的健康检查网址。", "Enter a valid health check URL.");
+            return;
+        }
+        CancellationToken token = HttpContext.RequestAborted;
+        try
+        {
+            RegisterApplicationResult application = await Registration.RegisterAsync(new(source, Input.Key.Trim(), Input.Environment.Trim(),
+                Input.Name.Trim(), Input.Namespace?.Trim() ?? "", actor), token);
+            saved = application.ServiceId;
+            if (!application.Created || endpoint.Length == 0 && Input.Mode != HealthCollectionMode.Push)
+            {
+                Navigation.NavigateTo($"/services/{application.ServiceId:D}", forceLoad: true);
+                return;
+            }
+            HealthTargetResult result = new(HealthTargetStatus.NotFound);
+            for (int attempt = 0; attempt < 5; attempt++)
+            {
+                result = await Health.CreateAsync(new(application.ServiceId, null, new(endpoint, 30, 5, 3, 2, true, "", Input.Mode)), actor, token);
+                if (result.Status is not (HealthTargetStatus.NotFound or HealthTargetStatus.Unavailable)) break;
+                if (attempt < 4) await Task.Delay(TimeSpan.FromSeconds(1), token);
+            }
+            if (result.Status == HealthTargetStatus.Saved) Navigation.NavigateTo($"/services/{application.ServiceId:D}", forceLoad: true);
+            else notice = T("服務已加入，健康檢查未儲存。", "服务已加入，健康检查未保存。", "Application added. Health check could not be saved.");
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogWarning("Application registration returned {StatusCode}.", exception.StatusCode);
+            notice = saved.HasValue
+                ? T("服務已加入，請確認健康檢查設定。", "服务已加入，请确认健康检查设置。", "Application added. Verify the health check settings.")
+                : T("無法加入應用服務。", "无法加入应用服务。", "Could not add the application.");
+        }
+    }
+
+    private sealed class Entry
+    {
+        [Required, StringLength(128)] public string Name { get; set; } = "";
+        [Required] public Guid? Source { get; set; }
+        [Required, StringLength(128)] public string Key { get; set; } = "";
+        [StringLength(128)] public string? Namespace { get; set; }
+        [Required, StringLength(128)] public string Environment { get; set; } = "";
+        [StringLength(2048)] public string? Endpoint { get; set; }
+        [EnumDataType(typeof(HealthCollectionMode))] public HealthCollectionMode Mode { get; set; }
+    }
+}

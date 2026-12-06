@@ -104,6 +104,14 @@ internal static class PublicationEndpoints
             .WithSummary("Change publication settings");
 
         var publicApi = app.MapGroup("/api/v1/public").AllowAnonymous().RequireRateLimiting("api-client");
+        publicApi.MapGet("/summary", (string? search, IPublicStatusClient client, CancellationToken token) =>
+            ReadPublicSummaryAsync(search, null, client, token))
+            .Produces<PublicStatusSummary>().ProducesProblem(400).ProducesProblem(503)
+            .WithSummary("Count published resources and affected statuses");
+        publicApi.MapGet("/groups/{id:guid}/summary", (Guid id, string? search, IPublicStatusClient client, CancellationToken token) =>
+            ReadPublicSummaryAsync(search, id, client, token))
+            .Produces<PublicStatusSummary>().ProducesProblem(400).ProducesProblem(503)
+            .WithSummary("Count published resources and affected statuses in a published group");
         publicApi.MapGet("/{kind}/{id:guid}/events", (string kind, Guid id, PublicReader reader, PublicStreamAdmission admission) =>
             TryKind(kind, out var resourceKind) ? (IResult)new PublicStatusStream(resourceKind, id, reader, admission) : Results.NotFound())
             .Produces(200, contentType: "text/event-stream").ProducesProblem(404).ProducesProblem(503)
@@ -183,6 +191,19 @@ internal static class PublicationEndpoints
     }
 
     private static bool Valid(string? search, int? page) => search?.Length is null or <= 256 && page is null or >= 1 and <= PublicReader.MaximumPage;
+
+    private static async Task<IResult> ReadPublicSummaryAsync(string? search, Guid? groupId,
+        IPublicStatusClient client, CancellationToken token)
+    {
+        if (!Valid(search, null)) return Results.BadRequest();
+        try
+        {
+            PublicStatusSummary? summary = await client.SummaryAsync(search, groupId, token);
+            return summary is null ? Results.StatusCode(StatusCodes.Status503ServiceUnavailable) : Results.Ok(summary);
+        }
+        catch (Exception exception) when (exception is TimeoutException or InvalidOperationException)
+        { return Results.StatusCode(StatusCodes.Status503ServiceUnavailable); }
+    }
 
     private static IResult RemoteResult<T>(TemplateOperationResult<T> result) => result.Status switch
     {

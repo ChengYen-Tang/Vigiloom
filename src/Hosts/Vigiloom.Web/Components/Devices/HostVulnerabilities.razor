@@ -1,0 +1,52 @@
+@page "/devices/{Id:guid}/vulnerabilities"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.MonitoringRead)]
+@using Vigiloom.Contracts.Vulnerabilities
+@inject IVulnerabilityClient Vulnerabilities
+@inject IDeviceManagement Devices
+@inject NavigationManager Navigation
+
+<PageTitle>@Title - Vigiloom</PageTitle>
+<main class="page">
+    <div><small><a href="@($"/devices/{Id:D}?tab=security")">@device?.Name</a></small><h1>@Title</h1></div>
+    <section class="card">
+        <div class="heading"><h2>@T("漏洞紀錄", "漏洞记录", "Findings")</h2>
+            <form class="actions" method="get">
+                <input aria-label="@T("搜尋漏洞", "搜索漏洞", "Search vulnerabilities")" name="search" value="@Search" maxlength="100" />
+                <button class="button" type="submit">@T("搜尋", "搜索", "Search")</button>
+            </form>
+        </div>
+        @if (page is { } view)
+        {
+            <div class="table"><table>
+                <thead><tr><th>@T("漏洞", "漏洞", "Advisory")</th><th>@T("套件", "软件包", "Package")</th><th>@T("目前版本", "当前版本", "Installed")</th><th>@T("修補版本", "修复版本", "Fixed")</th><th>UTC</th></tr></thead>
+                <tbody>@foreach (CurrentVulnerability row in view.Items)
+                {
+                    <tr @key="row.Id"><td>@row.AdvisoryId</td><td>@row.PackageKey</td><td>@row.BinaryVersion</td><td>@(row.FixedVersion ?? "—")</td><td>@ConsoleText.Time(row.LastEvaluatedAt)</td></tr>
+                }</tbody>
+            </table></div>
+            @if (view.Items.Count == 0) { <p class="muted">@T("沒有符合條件的紀錄", "没有符合条件的记录", "No matching findings")</p> }
+            <nav class="actions" aria-label="Pagination">
+                @if (view.Page > 1) { <a class="button" href="@Navigation.GetUriWithQueryParameter("page", view.Page - 1)">@T("上一頁", "上一页", "Previous")</a> }
+                @if (view.HasMore) { <a class="button" href="@Navigation.GetUriWithQueryParameter("page", view.Page + 1)">@T("下一頁", "下一页", "Next")</a> }
+            </nav>
+        }
+        else { <p class="muted">@T("尚無可用的漏洞資料", "暂无可用的漏洞数据", "No vulnerability data available")</p> }
+    </section>
+</main>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromQuery] private int? Page { get; set; }
+    [SupplyParameterFromQuery] private string? Search { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private DeviceDetails? device;
+    private CurrentVulnerabilityPage? page;
+    private static string Title => T("漏洞與修補", "漏洞与修复", "Vulnerabilities and fixes");
+    protected override async Task OnParametersSetAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        device = await Devices.GetAsync(Id, token);
+        if (device is not null)
+            page = await Vulnerabilities.GetCurrentAsync(Id, Math.Clamp(Page ?? 1, 1, 10000), Search is { Length: <= 100 } ? Search : null, null, token);
+    }
+}

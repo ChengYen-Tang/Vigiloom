@@ -157,6 +157,8 @@ internalApi.MapGet("/devices/{id:guid}/agent", async (Guid id, DeviceAgentSource
     await source.GetAsync(id, token) is { } device ? Results.Ok(device) : Results.NotFound());
 internalApi.MapGet("/groups/{id:guid}/members", async (Guid id, GroupMembersReader source, CancellationToken token) =>
     await source.GetAsync(id, token) is { } members ? Results.Ok(members) : Results.NotFound());
+internalApi.MapGet("/groups/self/members", async (GroupMembersReader source, CancellationToken token) =>
+    await source.GetSelfAsync(token) is { } members ? Results.Ok(members) : Results.NotFound());
 internalApi.MapGet("/application-services/{id:guid}/groups", (Guid id, ServiceGroupsReader source, CancellationToken token) =>
     source.ReadAsync(id, token));
 internalApi.MapGet("/publications/groups/{id:guid}", async (Guid id, PublishedPolicies policies, CancellationToken token) =>

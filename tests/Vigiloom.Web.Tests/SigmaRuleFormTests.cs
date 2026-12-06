@@ -99,7 +99,7 @@ public sealed class SigmaRuleFormTests(TestContext context)
     private sealed class Logs : IHostLogHistory
     {
         private readonly Guid agent = Guid.CreateVersion7(), first = Guid.CreateVersion7(), second = Guid.CreateVersion7();
-        public Task<HostLogPage?> GetAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, Guid? sourceId, CancellationToken token)
+        public Task<HostLogPage?> GetAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, Guid? sourceId, CancellationToken token, HostLogFilter? filter = null)
         {
             var now = DateTimeOffset.UtcNow;
             return Task.FromResult<HostLogPage?>(new([new(agent, cursor is null ? first : second, Guid.CreateVersion7(), AgentLogSourceKind.TextFile,

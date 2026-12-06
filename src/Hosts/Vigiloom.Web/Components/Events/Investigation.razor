@@ -1,0 +1,189 @@
+@page "/events"
+@page "/security"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.MonitoringRead)]
+@using System.Globalization
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Http.HttpResults
+@using Microsoft.AspNetCore.WebUtilities
+@using Vigiloom.Contracts.Events
+@using Vigiloom.Web.Events
+@inject EventTimelineReader Timeline
+@inject EventTimelineAudit Audit
+@inject NavigationManager Navigation
+@inject TimeProvider Clock
+@inject ILogger<Investigation> Logger
+
+<PageTitle>@Title - Vigiloom</PageTitle>
+<main class="page">
+    <div><small>@T("監控工作區", "监控工作区", "Monitoring workspace")</small><h1>@Title</h1></div>
+    @if (Security)
+    {
+        <nav class="tabs" aria-label="@Title">
+        @foreach ((string? source, string label) in SecurityTabs) { <a href="@Link(source: source, resetSource: true)" aria-current="@(Filter == source ? "page" : null)">@label</a> }
+        </nav>
+    }
+    <div class="actions">
+        <details class="navigation-select">
+            <summary>@(Filter is { } current ? SourceLabel(current) : T("全部來源", "全部来源", "All sources"))</summary>
+            <nav><a href="@Link(resetSource: true)">@T("全部來源", "全部来源", "All sources")</a>
+                @foreach (string source in Allowed) { <a href="@Link(source: source)">@SourceLabel(source)</a> }
+            </nav>
+        </details>
+        @if (Security)
+        {
+            <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" href="/settings/intelligence">@T("規則與情報來源", "规则与情报来源", "Rules and sources")</a></AuthorizeView>
+        }
+        <form class="actions" method="get" action="@Route">
+            @if (Group is Guid group) { <input type="hidden" name="group" value="@group" /> }
+            @if (Filter is { } selectedSource) { <input type="hidden" name="source" value="@selectedSource" /> }
+            @if (Resource is Guid resource) { <input type="hidden" name="resource" value="@resource" /> }
+            <input name="search" type="search" maxlength="100" value="@Search" aria-label="@T("搜尋事件", "搜索事件", "Search events")" placeholder="@T("搜尋事件", "搜索事件", "Search events")" />
+            <button class="button" type="submit">@T("搜尋", "搜索", "Search")</button>
+        </form>
+        <a class="button" href="/notifications">@T("通知與派送", "通知与派送", "Notifications")</a>
+        @if (!Security && data is { Items.Count: > 0 }) { <a class="button" href="@ExportLink">@T("匯出時間線", "导出时间线", "Export timeline")</a> }
+    </div>
+    @if (failed) { <p role="alert" class="card bad">@T("暫時無法取得事件", "暂时无法取得事件", "Events are temporarily unavailable")</p> }
+    else if (Security)
+    {
+        <section class="card">
+            <div class="heading"><h2>@T("優先處理", "优先处理", "Priorities")</h2><small>@T("過去 7 天", "过去 7 天", "Last 7 days")</small></div>
+            @if (items.Length == 0) { <p class="muted">@T("這段時間沒有安全事件", "这段时间没有安全事件", "No security events in this period")</p> }
+            else
+            {
+                <div class="table"><table>
+                    <thead><tr><th>@T("問題", "问题", "Issue")</th><th>@T("來源", "来源", "Source")</th><th>@T("最近更新", "最近更新", "Latest update") (UTC)</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
+                    <tbody>
+                        @for (int index = 0; index < items.Length; index++)
+                        {
+                            EventTimelineEntry entry = items[index];
+                            <tr><td>@entry.Summary</td><td>@SourceLabel(entry.Source)</td><td>@ConsoleText.Time(entry.Time, "MM/dd HH:mm")</td>
+                                <td><a class="button" href="@Link(Number, index)">@T("查看證據", "查看证据", "View evidence")</a></td></tr>
+                        }
+                    </tbody>
+                </table></div>
+            }
+            <nav class="actions" aria-label="@T("分頁", "分页", "Pages")">
+                @if (Number > 1) { <a class="button" href="@Link(Number - 1)">@T("上一頁", "上一页", "Previous")</a> }
+                @if (data?.HasMore == true && Number < 20) { <a class="button" href="@Link(Number + 1)">@T("下一頁", "下一页", "Next")</a> }
+            </nav>
+        </section>
+        <section class="card">
+            <h2>@T("查找其他證據", "查找其他证据", "Find related evidence")</h2>
+            <div class="actions">
+                <a class="button" href="@Link(source: "sigma")">@T("行為偵測與 Sigma", "行为检测与 Sigma", "Behavior detection and Sigma")</a>
+                <a class="button" href="@Link(source: "ioc")">IOC</a>
+                <a class="button" href="@Link(source: "yara")">@T("YARA 掃描", "YARA 扫描", "YARA scans")</a>
+                <a class="button" href="@QueryHelpers.AddQueryString("/events", "group", Group?.ToString("D") ?? "")">@T("群組事件", "群组事件", "Group events")</a>
+            </div>
+        </section>
+        @if (Selection.HasValue && items.Length > 0)
+        {
+            <div class="overlay"><section class="card dialog" role="dialog" aria-label="@T("事件證據", "事件证据", "Event evidence")">
+                <div class="actions"><a class="button" href="@Link(Number)">@T("關閉", "关闭", "Close")</a></div>
+                <InvestigationDetails Event="items[Selected]" Group="Group" />
+            </section></div>
+        }
+    }
+    else
+    {
+        <div class="split investigation-split">
+            <section class="card">
+                <div class="heading"><h2>@T("時間線", "时间线", "Timeline")</h2><small>@(Security ? T("過去 7 天", "过去 7 天", "Last 7 days") : T("過去 24 小時", "过去 24 小时", "Last 24 hours"))</small></div>
+                <ul class="list">
+                    @for (int index = 0; index < items.Length; index++)
+                    {
+                        EventTimelineEntry entry = items[index];
+                        <li><a href="@Link(Number, index)" aria-current="@(index == Selected ? "true" : null)">@entry.Summary</a><br /><small>@ConsoleText.Time(entry.Time, "HH:mm") UTC · @SourceLabel(entry.Source)</small></li>
+                    }
+                </ul>
+                @if (items.Length == 0) { <p class="muted">@T("這段時間沒有事件", "这段时间没有事件", "No events in this period")</p> }
+                <nav class="actions" aria-label="Pagination">
+                    @if (Number > 1) { <a class="button" href="@Link(Number - 1)">@T("上一頁", "上一页", "Previous")</a> }
+                    @if (data?.HasMore == true && Number < 20) { <a class="button" href="@Link(Number + 1)">@T("下一頁", "下一页", "Next")</a> }
+                </nav>
+            </section>
+            @if (items.Length > 0)
+            {
+                <InvestigationDetails Event="items[Selected]" Group="Group" />
+            }
+        </div>
+    }
+</main>
+
+@code {
+    private static readonly string[] AllSources = ["host-log", "service-log", "service-trace", "service-health", "inventory", "integrity", "sigma", "vulnerability", "baseline", "ioc", "yara"];
+    private static readonly string[] SecuritySources = ["vulnerability", "baseline", "integrity", "sigma", "ioc", "yara"];
+    [SupplyParameterFromQuery] private Guid? Group { get; set; }
+    [SupplyParameterFromQuery] private string? Source { get; set; }
+    [SupplyParameterFromQuery] private int? Page { get; set; }
+    [SupplyParameterFromQuery] private int? Selection { get; set; }
+    [SupplyParameterFromQuery] private string? Until { get; set; }
+    [SupplyParameterFromQuery] private Guid? Resource { get; set; }
+    [SupplyParameterFromQuery] private string? Search { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private EventTimelinePage? data;
+    private EventTimelineEntry[] items = [];
+    private bool failed;
+    private DateTimeOffset from;
+    private DateTimeOffset until;
+    private bool Security => new Uri(Navigation.Uri).AbsolutePath == "/security";
+    private string Route => Security ? "/security" : "/events";
+    private string Title => Security ? T("安全監控", "安全监控", "Security monitoring") : T("事件調查", "事件调查", "Event investigation");
+    private string[] Allowed => Security ? SecuritySources : AllSources;
+    private int Number => Math.Clamp(Page ?? 1, 1, 20);
+    private int Selected => Math.Clamp(Selection ?? 0, 0, Math.Max(0, items.Length - 1));
+    private string? Filter => Source is { } source && Allowed.Contains(source, StringComparer.Ordinal) ? source : null;
+    private static (string? Source, string Label)[] SecurityTabs =>
+        [(null, T("需處理", "需处理", "Review")), ("vulnerability", T("漏洞", "漏洞", "Vulnerabilities")),
+         ("baseline", T("基準", "基准", "Baseline")), ("integrity", T("完整性", "完整性", "Integrity")), ("yara", T("掃描", "扫描", "Scans"))];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        until = DateTimeOffset.TryParseExact(Until, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTimeOffset requested)
+            && requested > DateTimeOffset.MinValue.AddDays(7) ? requested.ToUniversalTime() : Clock.GetUtcNow();
+        from = until.AddDays(Security ? -7 : -1);
+        if (!Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return;
+        EventTimelineQuery query = new(from, until, Group, Filter, Number)
+        {
+            ExcludeSelf = Group is null && Resource is null,
+            SecurityOnly = Security,
+            ResourceId = Resource is { Version: 7 } ? Resource : null,
+            Search = Search?.Trim() is { Length: > 0 and <= 100 } search ? search : null
+        };
+        try
+        {
+            data = await Timeline.GetAsync(query, token);
+            await Audit.RecordAsync(actor, query, data.Items.Count, false, token);
+            items = data.Items.Where(entry => !Security || SecuritySources.Contains(entry.Source, StringComparer.Ordinal)).ToArray();
+            failed = false;
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested)
+        {
+            Logger.LogWarning(exception, "Could not read and audit the event timeline.");
+            failed = true;
+        }
+    }
+
+    private string Link(int page = 1, int? selection = null, string? source = null, bool resetSource = false) => QueryHelpers.AddQueryString(Route,
+        new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["source"] = resetSource ? source : source ?? Filter,
+            ["page"] = page.ToString(CultureInfo.InvariantCulture), ["selection"] = selection?.ToString(CultureInfo.InvariantCulture), ["until"] = until.ToString("O"),
+            ["resource"] = Resource?.ToString("D"), ["search"] = Search });
+    private string ExportLink => QueryHelpers.AddQueryString("/api/v1/events/export",
+        new Dictionary<string, string?> { ["groupId"] = Group?.ToString("D"), ["source"] = Filter, ["page"] = Number.ToString(CultureInfo.InvariantCulture),
+            ["from"] = from.ToString("O"), ["until"] = until.ToString("O"), ["excludeSelf"] = Resource is null ? "true" : null, ["localizedHeaders"] = "true", ["resourceId"] = Resource?.ToString("D"), ["search"] = Search });
+    internal static string SourceLabel(string source) => source switch
+    {
+        "host-log" => T("主機日誌", "主机日志", "Host logs"),
+        "service-log" => T("應用日誌", "应用日志", "Application logs"),
+        "service-trace" => "Trace",
+        "service-health" => T("服務健康", "服务健康", "Application health"),
+        "inventory" => T("主機盤點", "主机盘点", "Host inventory"),
+        "integrity" => T("完整性", "完整性", "Integrity"),
+        "vulnerability" => T("漏洞", "漏洞", "Vulnerabilities"),
+        "baseline" => T("安全基準", "安全基线", "Baseline"),
+        "sigma" => "Sigma", "ioc" => "IOC", "yara" => "YARA",
+        _ => source
+    };
+}

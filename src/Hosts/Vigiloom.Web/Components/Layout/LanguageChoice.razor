@@ -1,0 +1,18 @@
+@inject NavigationManager Navigation
+<details class="navigation-select">
+    <summary aria-label="@LanguageLabel">@(System.Globalization.CultureInfo.CurrentUICulture.Name switch { "zh-Hant" => "繁體中文", "zh-Hans" => "简体中文", _ => "English" })</summary>
+    <nav aria-label="@LanguageLabel" data-enhance-nav="false">
+        <a href="@Url("en")" lang="en">English</a>
+        <a href="@Url("zh-Hant")" lang="zh-Hant">繁體中文</a>
+        <a href="@Url("zh-Hans")" lang="zh-Hans">简体中文</a>
+    </nav>
+</details>
+@code {
+    private static string LanguageLabel => T("語言", "语言", "Language");
+
+    private string Url(string culture)
+    {
+        string clean = Navigation.GetUriWithQueryParameters(new Dictionary<string, object?> { ["culture"] = null, ["ui-culture"] = null });
+        return $"/culture/set?culture={culture}&returnUrl={Uri.EscapeDataString(new Uri(clean).PathAndQuery)}";
+    }
+}

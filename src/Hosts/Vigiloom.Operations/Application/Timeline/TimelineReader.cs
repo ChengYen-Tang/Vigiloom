@@ -10,6 +10,7 @@ namespace Vigiloom.Operations.Application.Timeline;
 public sealed class TimelineReader(IDbContextFactory<OperationsDbContext> contexts, IDbContextFactory<CentralLogsDbContext> logs)
 {
     private static readonly string[] Sources = ["host-log", "service-log", "service-trace", "service-health", "inventory", "integrity", "sigma", "vulnerability", "baseline", "ioc", "yara"];
+    private static readonly string[] SecuritySources = ["integrity", "sigma", "vulnerability", "baseline", "ioc", "yara"];
 
     public static bool ValidSource(string? source) => source is not null && Sources.Contains(source, StringComparer.Ordinal);
 
@@ -18,6 +19,7 @@ public sealed class TimelineReader(IDbContextFactory<OperationsDbContext> contex
 
     public static bool Valid(EventTimelineQuery query) => query.Until > query.From && query.Until - query.From <= TimeSpan.FromDays(31) &&
         query.Page is >= 1 and <= 20 && query.GroupId is null or { Version: 7 } &&
+        query.ResourceId is null or { Version: 7 } && query.Search?.Length is not > 100 &&
         (string.IsNullOrEmpty(query.Source) || ValidSource(query.Source));
 
     public async Task<EventTimelinePage> GetAsync(EventTimelineQuery query, GroupMembers? group, CancellationToken token)
@@ -28,12 +30,18 @@ public sealed class TimelineReader(IDbContextFactory<OperationsDbContext> contex
         var until = query.Until.ToUniversalTime();
         var selected = db.TimelineRecords.AsNoTracking().Where(x => x.Time >= from && x.Time < until);
         if (!string.IsNullOrEmpty(query.Source)) selected = selected.Where(x => x.Source == query.Source);
+        if (query.SecurityOnly) selected = selected.Where(x => SecuritySources.Contains(x.Source));
+        if (query.ResourceId is Guid resource) selected = selected.Where(x => x.ResourceId == resource);
+        if (query.Search is { Length: > 0 } search) selected = selected.Where(x => x.Summary.Contains(search));
         if (group is not null)
         {
-            var devices = group.DeviceIds.ToArray();
-            var services = group.ServiceIds.ToArray();
-            selected = selected.Where(x => x.ResourceKind == "device" && devices.Contains(x.ResourceId) ||
-                x.ResourceKind == "service" && services.Contains(x.ResourceId));
+            Guid[] devices = group.DeviceIds.ToArray();
+            Guid[] services = group.ServiceIds.ToArray();
+            selected = query.ExcludeSelf
+                ? selected.Where(x => (x.ResourceKind != "device" || !devices.Contains(x.ResourceId)) &&
+                    (x.ResourceKind != "service" || !services.Contains(x.ResourceId)))
+                : selected.Where(x => x.ResourceKind == "device" && devices.Contains(x.ResourceId) ||
+                    x.ResourceKind == "service" && services.Contains(x.ResourceId));
         }
         var rows = await selected.OrderByDescending(x => x.Time).ThenBy(x => x.Source).ThenByDescending(x => x.RowId)
             .Skip((query.Page - 1) * 50).Take(51)

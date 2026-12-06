@@ -1,0 +1,141 @@
+@page "/devices/{Id:guid}/yara-scans"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.MonitoringRead)]
+@using System.ComponentModel.DataAnnotations
+@using System.Security.Claims
+@using Vigiloom.Contracts.Agent.Security
+@using Vigiloom.Contracts.Operations
+@using Vigiloom.Web.AgentVersions
+@using Vigiloom.Web.Events
+@inject IDeviceManagement Devices
+@inject YaraScanAccess Scans
+@inject EventTimelineAudit Audit
+@inject NavigationManager Navigation
+@inject ILogger<ScanHistory> Logger
+
+<PageTitle>YARA - Vigiloom</PageTitle>
+<main class="page">
+    <div class="heading">
+        <div><small><a href="@Back">@device?.Name</a></small><h1>@T("YARA 掃描", "YARA 扫描", "YARA scans")</h1></div>
+        @if (device is { Archived: false, DeepMonitoring: true, Enabled: true })
+        {
+            <AuthorizeView Roles="@WorkspaceAccess.Administrator" Context="administrator">
+                <a class="button primary" href="@Navigation.GetUriWithQueryParameter("create", true)">@T("建立掃描", "创建扫描", "Create scan")</a>
+            </AuthorizeView>
+        }
+    </div>
+    @if (message is not null && !Create) { <p class="card bad" role="alert">@message</p> }
+    <section class="card">
+        <div class="table"><table>
+            <thead><tr><th>UTC</th><th>@T("檔案", "文件", "File")</th><th>@T("狀態", "状态", "State")</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
+            <tbody>
+                @foreach (YaraScanJob job in jobs)
+                {
+                    <tr @key="job.Id"><td>@ConsoleText.Time(job.RequestedAt)</td><td><a href="@($"{Url}?scan={job.Id:D}")">@job.Request.FilePath</a></td><td>@JobState(job)</td>
+                        <td>@if (job.Result is null)
+                        {
+                            <AuthorizeView Roles="@WorkspaceAccess.Administrator" Context="administrator">
+                                <form method="post" @formname="@($"yara-cancel-{job.Id:D}")" @onsubmit="@(() => CancelAsync(job.Id))">
+                                    <AntiforgeryToken /><button class="button" type="submit">@T("取消掃描", "取消扫描", "Cancel scan")</button>
+                                </form>
+                            </AuthorizeView>
+                        }</td></tr>
+                }
+            </tbody>
+        </table></div>
+        @if (jobs.Count == 0) { <p class="muted">@T("尚無掃描紀錄", "暂无扫描记录", "No scan history")</p> }
+        @if (Scan.HasValue && jobs.Count == 1 && jobs[0].Result is { } report)
+        {
+            <details open><summary>@T("掃描結果", "扫描结果", "Scan result")</summary>
+                <div class="log-text">@report.Output</div>
+                @if (report.Error.Length > 0) { <div class="log-text bad">@report.Error</div> }
+            </details>
+        }
+    </section>
+    @if (Create && device is { Archived: false, DeepMonitoring: true, Enabled: true })
+    {
+        <AuthorizeView Roles="@WorkspaceAccess.Administrator" Context="administrator">
+            <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="yara-create">
+                <div class="heading"><h2 id="yara-create">@T("建立 YARA 掃描", "创建 YARA 扫描", "Create YARA scan")</h2>
+                    <a class="button" href="@Url">@T("取消", "取消", "Cancel")</a></div>
+                @if (message is not null) { <p class="bad" role="alert">@message</p> }
+                <EditForm Model="Input" FormName="yara-create" method="post" OnValidSubmit="CreateAsync" class="form-grid">
+                    <DataAnnotationsValidator />
+                    <label>@T("檔案路徑", "文件路径", "File path")<InputText @bind-Value="Input.Path" required maxlength="4096" /></label>
+                    <label>@T("YARA 規則", "YARA 规则", "YARA rules")<InputTextArea @bind-Value="Input.Rules" rows="8" required /></label>
+                    <div class="cards">
+                        <label>@T("最高檔案大小（MiB）", "最大文件大小（MiB）", "Maximum file size (MiB)")<InputNumber @bind-Value="Input.MaximumMiB" min="1" required /></label>
+                        <label>@T("逾時（秒）", "超时（秒）", "Timeout (s)")<InputNumber @bind-Value="Input.TimeoutSeconds" min="1" required /></label>
+                    </div>
+                    <div><button type="submit" class="button primary">@T("建立掃描", "创建扫描", "Create scan")</button></div>
+                </EditForm>
+            </section></div>
+        </AuthorizeView>
+    }
+</main>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromQuery] private Guid? Scan { get; set; }
+    [SupplyParameterFromQuery] private bool Create { get; set; }
+    [SupplyParameterFromForm] private Entry Input { get; set; } = default!;
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private DeviceDetails? device;
+    private IReadOnlyList<YaraScanJob> jobs = [];
+    private string? message;
+    private string Url => $"/devices/{Id:D}/yara-scans";
+    private string Back => $"/devices/{Id:D}?tab=security";
+    private Guid? Actor => Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) && actor != Guid.Empty ? actor : null;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        Input ??= new();
+        if (Actor is not Guid actor) return;
+        try
+        {
+            device = await Devices.GetAsync(Id, token);
+            if (device is null) return;
+            IReadOnlyList<YaraScanJob> result = Scan is Guid id
+                ? await Scans.GetAsync(Id, id, token) is { } one ? [one] : []
+                : await Scans.ListAsync(Id, token);
+            await Audit.RecordEvidenceAsync(actor, new EventEvidenceAccessed(Scan.HasValue ? "yara-scan" : "yara-list", Scan ?? Id, Id), token);
+            jobs = result;
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested)
+        {
+            Logger.LogWarning(exception, "Could not load and audit YARA scan results.");
+            message = T("暫時無法取得掃描結果", "暂时无法获取扫描结果", "Scan results are temporarily unavailable");
+        }
+    }
+
+    private async Task CreateAsync()
+    {
+        if (!HttpContext.User.IsInRole(WorkspaceAccess.Administrator) || Actor is not Guid actor ||
+            device is not { Enabled: true, Archived: false, DeepMonitoring: true }) return;
+        try
+        {
+            YaraScanJob? result = await Scans.CreateAsync(Id, new(Input.Path, Input.Rules, Input.MaximumMiB * 1_048_576L, Input.TimeoutSeconds),
+                actor, HttpContext.RequestAborted);
+            if (result is not null) { Navigation.NavigateTo($"{Url}?scan={result.Id:D}", forceLoad: true); return; }
+        }
+        catch (ArgumentException) { }
+        message = T("無法建立掃描，請檢查規則、路徑和限制。", "无法创建扫描，请检查规则、路径和限制。", "Could not create the scan. Check the rules, path and limits.");
+    }
+
+    private async Task CancelAsync(Guid id)
+    {
+        if (!HttpContext.User.IsInRole(WorkspaceAccess.Administrator) || !jobs.Any(job => job.Id == id && job.Result is null)) return;
+        if (await Scans.CancelAsync(Id, id, HttpContext.RequestAborted)) Navigation.NavigateTo(Url, forceLoad: true);
+        else message = T("掃描已結束或不存在。", "扫描已结束或不存在。", "The scan has ended or is unavailable.");
+    }
+
+    private static string JobState(YaraScanJob item) => item.Result is { } result ? result.Outcome.ToString()
+        : item.StartedAt.HasValue ? T("執行中", "运行中", "Running") : T("等待執行", "等待运行", "Queued");
+    private sealed class Entry
+    {
+        [Required, StringLength(4096)] public string Path { get; set; } = "";
+        [Required] public string Rules { get; set; } = "";
+        public int MaximumMiB { get; set; } = 64;
+        public int TimeoutSeconds { get; set; } = 30;
+    }
+}

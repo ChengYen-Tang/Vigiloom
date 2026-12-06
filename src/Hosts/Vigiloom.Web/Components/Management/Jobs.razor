@@ -1,0 +1,52 @@
+@page "/settings/jobs"
+@page "/settings/health"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
+@using Vigiloom.Contracts.Operations
+@using Vigiloom.Web.Diagnostics
+@inject JobOverview JobsReader
+@inject PlatformStatus Platform
+@inject ILogger<Jobs> Logger
+
+<PageTitle>@Title - Vigiloom</PageTitle>
+<main class="page">
+    <div class="heading"><div><small><a href="/settings">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div><a class="button" href="/admin/jobs" data-enhance-nav="false">Hangfire Dashboard</a></div>
+    @if (status is { } health)
+    {
+        <div class="cards">
+            <StatCard Title="@T("資料庫", "数据库", "Database")" Value="@State(health.Database)" Tone="@Tone(health.Database)" />
+            <StatCard Title="@T("排程器", "调度器", "Scheduler")" Value="@State(health.Scheduler.State)" Tone="@Tone(health.Scheduler.State)" Detail="@ConsoleText.Time(health.Scheduler.LastHeartbeat)" />
+            <StatCard Title="@T("Agent 最近收件", "Agent 最近收件", "Latest Agent batch")" Value="@ConsoleText.Time(health.LastAgentBatch)" Detail="UTC" />
+        </div>
+    }
+    <section class="card">
+        <h2>@T("最近工作", "最近任务", "Recent jobs")</h2>
+        @if (failed) { <p class="bad" role="alert">@T("暫時無法取得排程資料", "暂时无法取得调度数据", "Job information is temporarily unavailable")</p> }
+        else
+        {
+            <div class="table"><table><thead><tr><th>UTC</th><th>@T("工作", "任务", "Job")</th><th>@T("結果", "结果", "Result")</th></tr></thead>
+            <tbody>@foreach (WorkEntry item in jobs?.Recent ?? []) { <tr><td>@ConsoleText.Time(item.OccurredAt)</td><td>@item.Name</td><td>@item.Result</td></tr> }</tbody></table></div>
+        }
+    </section>
+</main>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private PlatformStatusSnapshot? status;
+    private WorkOverview? jobs;
+    private bool failed;
+    private static string Title => T("平台健康與排程", "平台健康与调度", "Platform health and jobs");
+    protected override async Task OnInitializedAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        status = await Platform.GetAsync(token);
+        try { jobs = await JobsReader.GetAsync(token); }
+        catch (Exception exception) when (!token.IsCancellationRequested) { Logger.LogWarning(exception, "Could not read recent jobs."); failed = true; }
+    }
+    private static string Tone(ObservationState state) => state == ObservationState.Healthy ? "good" : state == ObservationState.Unhealthy ? "bad" : "";
+    private static string State(ObservationState state) => state switch
+    {
+        ObservationState.Healthy => T("正常", "正常", "Healthy"),
+        ObservationState.Unhealthy => T("異常", "异常", "Unhealthy"),
+        _ => T("無資料", "无数据", "No data")
+    };
+}

@@ -1,0 +1,76 @@
+@page "/settings/speed/retention"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
+@using System.Security.Claims
+@using Vigiloom.Contracts.SpeedTests
+@inject ISpeedRetentionSettings Retention
+@inject NavigationManager Navigation
+
+<PageTitle>@Title - Vigiloom</PageTitle>
+<main class="page">
+    <div><small><a href="/settings/speed">@T("返回排程設定", "返回调度设置", "Back to scheduling")</a></small><h1>@Title</h1></div>
+    <section class="card">
+        @if (message is not null) { <p role="status">@message</p> }
+        @if (preview is { } proposed)
+        {
+            <h2>@T("預覽清理影響", "预览清理影响", "Preview cleanup")</h2>
+            <p>@T("預計到期紀錄", "预计到期记录", "Expiring records") · @(proposed.AffectedResults)</p>
+            <form method="post" @formname="confirm-retention" @onsubmit="SaveAsync">
+                <AntiforgeryToken />
+                <input type="hidden" name="Input.Version" value="@proposed.Version" />
+                <input type="hidden" name="Input.Confirmation" value="@proposed.ConfirmationToken" />
+                <input type="hidden" name="Input.Days" value="@proposed.Days" />
+                <div class="actions"><button class="button primary" type="submit">@T("確認變更", "确认更改", "Confirm change")</button><a class="button" href="@PageUrl">@T("取消", "取消", "Cancel")</a></div>
+            </form>
+        }
+        else
+        {
+            <EditForm Model="Input" FormName="preview-retention" method="post" OnValidSubmit="PreviewAsync" class="form-grid">
+                <input type="hidden" name="Input.Version" value="@Input.Version" />
+                <label>@T("保存天數", "保留天数", "Retention days")<InputNumber @bind-Value="Input.Days" min="1" max="3650" required /></label>
+                <div><button class="button primary" type="submit">@T("預覽變更", "预览更改", "Preview changes")</button></div>
+            </EditForm>
+        }
+    </section>
+</main>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    [SupplyParameterFromForm] private Entry Input { get; set; } = default!;
+    [SupplyParameterFromQuery] private bool Saved { get; set; }
+    private SpeedRetentionPreview? preview;
+    private string? message;
+    private const string PageUrl = "/settings/speed/retention";
+    private static string Title => T("測速資料保存", "测速数据保留", "Speed test retention");
+    private Guid? Actor => Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) && actor != Guid.Empty ? actor : null;
+    private bool Valid => SpeedRetentionLimits.IsValid(Input.Days);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Input is not null) return;
+        SpeedRetentionSnapshot snapshot = await Retention.GetAsync(HttpContext.RequestAborted);
+        Input = new() { Version = snapshot.Version, Days = snapshot.Days };
+        if (Saved) message = T("設定已儲存", "设置已保存", "Settings saved");
+    }
+    private async Task PreviewAsync()
+    {
+        if (!Valid || Actor is not Guid actor) { Invalid(); return; }
+        CancellationToken token = HttpContext.RequestAborted;
+        preview = await Retention.PreviewAsync(Input.Days, Input.Version, actor, token);
+        if (preview is null) Invalid();
+    }
+    private async Task SaveAsync()
+    {
+        if (!Valid || string.IsNullOrEmpty(Input.Confirmation) || Actor is not Guid actor) { Invalid(); return; }
+        CancellationToken token = HttpContext.RequestAborted;
+        SpeedRetentionSnapshot? result = await Retention.UpdateAsync(new(Input.Days, Input.Version, Input.Confirmation), actor, token);
+        if (result is not null) Navigation.NavigateTo(PageUrl + "?saved=true", forceLoad: true);
+        else Invalid();
+    }
+    private void Invalid() => message = T("無法儲存保存設定，請確認天數或重新載入。", "无法保存保留设置，请确认天数或重新加载。", "Could not save retention settings. Check the dates or reload.");
+    private sealed class Entry
+    {
+        public int Days { get; set; }
+        public string Version { get; set; } = "";
+        public string? Confirmation { get; set; }
+    }
+}

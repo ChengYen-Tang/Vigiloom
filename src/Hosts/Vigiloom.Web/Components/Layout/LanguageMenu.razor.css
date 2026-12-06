@@ -1,4 +1,0 @@
-.language-menu { position: relative; margin-left: auto; white-space: nowrap; }
-.language-menu summary { cursor: pointer; color: var(--vigiloom-ink); }
-.language-menu nav { position: absolute; z-index: 10; right: 0; top: 100%; min-width: 160px; display: grid; padding: 8px; background: var(--vigiloom-surface); border: 1px solid var(--vigiloom-border); border-radius: 8px; box-shadow: 0 6px 24px #12213d1a; }
-.language-menu a { color: var(--vigiloom-primary); text-decoration: none; padding: 10px; }

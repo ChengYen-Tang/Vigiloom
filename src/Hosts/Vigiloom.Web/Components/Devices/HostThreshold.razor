@@ -1,0 +1,88 @@
+@page "/devices/{Id:guid}/metric-threshold"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
+@using System.ComponentModel.DataAnnotations
+@using System.Security.Claims
+@using Vigiloom.Contracts.Agent
+@inject IHostMonitoringClient Host
+@inject IHostMetricThresholds Thresholds
+@inject TimeProvider Clock
+@inject NavigationManager Navigation
+
+<PageTitle>@Title - Vigiloom</PageTitle>
+<main class="page">
+    <div><small><a href="@Back">@T("主機效能", "主机性能", "Host performance")</a></small><h1>@Title</h1></div>
+    <section class="card">
+        @if (message is not null) { <p role="status">@message</p> }
+        @if (sample is { } cpu && Input is not null)
+        {
+            <small>@cpu.Source · @ConsoleText.Time(cpu.OccurredAt) UTC</small>
+            <EditForm Model="Input" FormName="host-threshold" method="post" OnValidSubmit="SaveAsync" class="form-grid">
+                <DataAnnotationsValidator />
+                <input type="hidden" name="Input.Version" value="@Input.Version" />
+                <input type="hidden" name="Input.AgentId" value="@Input.AgentId" />
+                <input type="hidden" name="Input.Source" value="@Input.Source" />
+                <label class="check"><InputCheckbox @bind-Value="Input.Enabled" />@T("啟用閾值", "启用阈值", "Enable threshold")</label>
+                <label>@T("比較方式", "比较方式", "Comparison")<InputSelect @bind-Value="Input.Comparison">
+                    <option value="AtLeast">@T("大於或等於", "大于或等于", "At least")</option>
+                    <option value="AtMost">@T("小於或等於", "小于或等于", "At most")</option>
+                </InputSelect></label>
+                <label>CPU (%)<InputNumber @bind-Value="Input.Value" min="0" max="100" step="any" required /></label>
+                <label>@T("資料有效秒數", "数据有效秒数", "Sample freshness (s)")<InputNumber @bind-Value="Input.Freshness" min="1" required /></label>
+                <div><button class="button primary" type="submit">@T("儲存", "保存", "Save")</button></div>
+            </EditForm>
+        }
+        else { <p class="muted">@T("尚未收到 CPU 量測。", "尚未收到 CPU 测量。", "No CPU measurements received.")</p> }
+    </section>
+</main>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromForm] private Entry? Input { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private HostMetricValue? sample;
+    private string? message;
+    private string Back => $"/devices/{Id:D}?tab=performance";
+    private static string Title => T("CPU 效能閾值", "CPU 性能阈值", "CPU threshold");
+
+    protected override async Task OnParametersSetAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        DateTimeOffset now = Clock.GetUtcNow();
+        HostMetricPage? recent = await Host.GetMetricsAsync(Id, now.AddDays(-1), now, null, AgentMetricKind.CpuTotalPercent, token);
+        sample = recent?.Items.FirstOrDefault();
+        if (Input is not null || sample is not { } cpu) return;
+        HostMetricThresholdView? threshold = (await Thresholds.GetAsync(Id, cpu.AgentId, cpu.Kind, cpu.Source, cpu.Dimension, token))?.Threshold;
+        Input = new()
+        {
+            AgentId = cpu.AgentId, Source = cpu.Source, Version = threshold?.Version ?? "", Enabled = threshold?.Enabled ?? false,
+            Value = threshold?.Value ?? 90, Comparison = threshold?.Comparison ?? HostMetricComparison.AtLeast, Freshness = threshold?.FreshnessSeconds ?? 120
+        };
+    }
+
+    private async Task SaveAsync()
+    {
+        if (Input is not { } input || sample is not { } cpu || input.AgentId != cpu.AgentId || input.Source != cpu.Source ||
+            !Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return;
+        if (double.IsFinite(input.Value) && input.Value is >= 0 and <= 100 && Enum.IsDefined(input.Comparison))
+        {
+            HostMetricThresholdView? result = await Thresholds.UpdateAsync(Id, cpu.AgentId, cpu.Kind, cpu.Source, cpu.Dimension,
+                new(input.Enabled, input.Comparison, input.Value, input.Freshness, input.Version), actor, HttpContext.RequestAborted);
+            if (result is not null)
+            {
+                Navigation.NavigateTo(Back, forceLoad: true);
+                return;
+            }
+        }
+        message = T("無法儲存閾值，請檢查設定或重新載入。", "无法保存阈值，请检查设置或重新加载。", "Could not save the threshold. Check the values or reload.");
+    }
+    private sealed class Entry
+    {
+        public Guid AgentId { get; set; }
+        public string Source { get; set; } = "";
+        public string Version { get; set; } = "";
+        public bool Enabled { get; set; }
+        [EnumDataType(typeof(HostMetricComparison))] public HostMetricComparison Comparison { get; set; }
+        public double Value { get; set; }
+        public int Freshness { get; set; }
+    }
+}

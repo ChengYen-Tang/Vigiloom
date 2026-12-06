@@ -1,0 +1,193 @@
+@page "/services/{Id:guid}"
+@page "/services/{Id:guid}/instances"
+@page "/services/{Id:guid}/health"
+@page "/services/{Id:guid}/incident-evidence"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.MonitoringRead)]
+@using Vigiloom.Contracts.Services
+@using Vigiloom.Web.Client.Components
+@inject IServiceDetailsClient Applications
+@inject NavigationManager Navigation
+@inject TimeProvider Clock
+
+<PageTitle>@(service?.Name ?? "Vigiloom")</PageTitle>
+<main class="page">
+    @if (service is null) { <h1>@T("找不到服務", "找不到服务", "Application unavailable")</h1> }
+    else
+    {
+        <div class="heading">
+            <div><small><a href="@Back">@T("應用服務", "应用服务", "Applications")</a> / @service.Environment</small><h1>@service.Name</h1></div>
+            <div class="actions">
+                <span class="badge @ApplicationList.Tone(State)">@ApplicationList.Label(State)</span>
+                <AuthorizeView Roles="@WorkspaceAccess.Administrator">
+                    <a class="button primary" href="@Navigation.GetUriWithQueryParameter("edit", true)">@T("編輯服務", "编辑服务", "Edit application")</a>
+                    <a class="button" href="@($"/settings/publication/services/{Id:D}")">@T("公開設定", "公开设置", "Publication settings")</a>
+                </AuthorizeView>
+            </div>
+        </div>
+        <nav class="tabs" aria-label="@T("應用服務", "应用服务", "Applications")">
+            <a href="@Link("health")" aria-current="@(Active == "health" ? "page" : null)">@T("健康與穩定性", "健康与稳定性", "Health & stability")</a>
+            <a href="@Link("instances")" aria-current="@(Active == "instances" ? "page" : null)">@T("實例", "实例", "Instances")</a>
+            <a href="@Link("events")" aria-current="@(Active == "events" ? "page" : null)">@T("相關事件", "相关事件", "Related events")</a>
+        </nav>
+        @if (Active == "instances")
+        {
+            <section class="card">
+                <h2>@T("執行個體", "运行实例", "Instances")</h2>
+                <div class="table"><table>
+                    <thead><tr><th>@T("名稱", "名称", "Name")</th><th>@T("健康", "健康", "Health")</th><th>UTC</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
+                    <tbody>@foreach (ServiceInstanceDetails item in instances?.Items ?? [])
+                    {
+                        ServiceHealthState state = item.Health ?? ServiceHealthState.Unknown;
+                        <tr><td>@item.Name</td><td><span class="badge @ApplicationList.Tone(state)">@(item.Retired ? T("已移除", "已移除", "Retired") : ApplicationList.Label(state))</span></td>
+                            <td>@ConsoleText.Time(item.CreatedAt)</td><td>
+                            <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" href="@Navigation.GetUriWithQueryParameter("instance", item.Id)">@T("管理", "管理", "Manage")</a></AuthorizeView>
+                        </td></tr>
+                    }</tbody>
+                </table></div>
+                @if (instances?.Items.Count is null or 0) { <p class="muted">@T("尚無實例", "暂无实例", "No instances yet")</p> }
+                <nav class="actions" aria-label="Pagination">
+                    @if (Number > 1) { <a class="button" href="@Link("instances", Number - 1)">@T("上一頁", "上一页", "Previous")</a> }
+                    @if (instances?.HasMore == true) { <a class="button" href="@Link("instances", Number + 1)">@T("下一頁", "下一页", "Next")</a> }
+                </nav>
+            </section>
+        }
+        else if (Active == "events")
+        {
+            <section class="card">
+                <h2>@T("健康檢查", "健康检查", "Health checks")</h2>
+                <ul class="list">@foreach (HealthCheckObservation check in probes?.Items ?? []) { <li class="heading"><span>@check.Kind</span><small>@ConsoleText.Time(check.ObservedAt) UTC</small></li> }</ul>
+                @if (probes?.Items.Count is null or 0) { <p class="muted">@T("尚無健康檢查資料", "暂无健康检查数据", "No health check data")</p> }
+            </section>
+            <section class="card">
+                <h2>@T("關聯日誌", "关联日志", "Related logs")</h2>
+                <div class="table"><table><thead><tr><th>UTC</th><th>@T("嚴重度", "严重程度", "Severity")</th><th>@T("訊息", "消息", "Message")</th></tr></thead><tbody>
+                    @foreach (ServiceLogEvidence log in logs?.Items ?? []) { <tr><td>@ConsoleText.Time(log.OccurredAt)</td><td>@log.Severity</td><td class="log-text">@log.Body</td></tr> }
+                </tbody></table></div>
+                @if (logs?.Items.Count is null or 0) { <p class="muted">@T("這段時間沒有關聯日誌", "这段时间没有关联日志", "No logs in this period")</p> }
+            </section>
+            <section class="card">
+                <h2>Trace</h2>
+                <div class="table"><table><thead><tr><th>UTC</th><th>Span</th><th>@T("結果", "结果", "Result")</th><th>ms</th></tr></thead><tbody>
+                    @foreach (ServiceTraceEvidence trace in traces?.Items ?? []) { <tr><td>@ConsoleText.Time(trace.StartedAt)</td><td>@trace.Name</td><td>@trace.Status</td><td>@ConsoleText.Number((trace.EndedAt - trace.StartedAt).TotalMilliseconds)</td></tr> }
+                </tbody></table></div>
+                <small>@T("完整 Trace 檢視 · Coming soon", "完整 Trace 查看 · Coming soon", "Full trace view · Coming soon")</small>
+            </section>
+        }
+        else
+        {
+            <div class="cards">
+                <StatCard Title="@T("服務健康", "服务健康", "Application health")" Value="@ApplicationList.Label(State)" Tone="@ApplicationList.Tone(State)"
+                          Detail="@(health is null ? null : $"{health.Participants} {T("個檢查", "个检查", "checks")}")" />
+                <StatCard Title="@T("HTTP 錯誤率", "HTTP 错误率", "HTTP error rate")" Value="@(metrics?.ErrorRatio is double ratio ? ratio.ToString("P2") : "—")" Tone="warn"
+                          Detail="@(metrics?.RequestCount is long count ? $"{count:N0} {T("個請求", "个请求", "requests")}" : null)" />
+                <StatCard Title="@T("P95 延遲", "P95 延迟", "P95 latency")" Value="@ConsoleText.Number(metrics?.P95Milliseconds, "ms")" />
+                <StatCard Title="@T("最近遙測", "最近遥测", "Latest telemetry")" Value="@ConsoleText.Time(new[] { service.LastLogReceivedAt, service.LastTraceReceivedAt, service.LastMetricReceivedAt }.Max(), "HH:mm")" Tone="blue" Detail="UTC" />
+            </div>
+            <section class="card">
+                <div class="heading"><h2>@Latency</h2><small>@T("過去 30 分鐘", "过去 30 分钟", "Last 30 minutes") · UTC</small></div>
+                <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Latency" Points="points" Unit="ms" ShowSymbols="false" Height="190px" />
+            </section>
+            <section class="card">
+                <div class="heading"><h2>@T("健康歷史", "健康历史", "Health history")</h2><a class="button" href="@Link("events")">@T("相關事件", "相关事件", "Related events")</a></div>
+                @if (history is { Intervals.Count: > 0 })
+                {
+                    <div class="history-strip">
+                        @foreach (ServiceHealthInterval interval in history.Intervals)
+                        {
+                            <span class="@ApplicationList.Tone(interval.State)" title="@($"{interval.Start:HH:mm}–{interval.End:HH:mm} UTC · {ApplicationList.Label(interval.State)}")"></span>
+                        }
+                    </div>
+                }
+                else { <p class="muted">@T("尚無健康歷史", "暂无健康历史", "No health history")</p> }
+            </section>
+        }
+    }
+    @if (service is not null && Edit)
+    {
+        <AuthorizeView Roles="@WorkspaceAccess.Administrator"><ApplicationHealthForm Id="Id" Target="Target" Close="@Link(Active, Number)" /></AuthorizeView>
+    }
+    else if (service is not null && Instance is Guid instance)
+    {
+        <AuthorizeView Roles="@WorkspaceAccess.Administrator"><InstanceLifecycle ServiceId="Id" InstanceId="instance" Action="@Action" Close="@Link("instances", Number)" /></AuthorizeView>
+    }
+</main>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromQuery] private Guid? Group { get; set; }
+    [SupplyParameterFromQuery] private string? Tab { get; set; }
+    [SupplyParameterFromQuery] private bool Edit { get; set; }
+    [SupplyParameterFromQuery] private Guid? Target { get; set; }
+    [SupplyParameterFromQuery] private Guid? Instance { get; set; }
+    [SupplyParameterFromQuery] private string? Action { get; set; }
+    [SupplyParameterFromQuery] private long? FromUnix { get; set; }
+    [SupplyParameterFromQuery] private long? ToUnix { get; set; }
+    [SupplyParameterFromQuery] private int? Page { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private ServiceDetails? service;
+    private ServiceHealthStatus? health;
+    private ServiceHttpMetrics? metrics;
+    private ServiceHealthHistory? history;
+    private ServiceInstancePage? instances;
+    private HealthObservationPage? probes;
+    private ServiceEvidencePage<ServiceLogEvidence>? logs;
+    private ServiceEvidencePage<ServiceTraceEvidence>? traces;
+    private TimeSeriesPoint[] points = [];
+    private int Number => Math.Clamp(Page ?? 1, 1, 10000);
+    private string Active => Tab is "instances" or "events" ? Tab
+        : new Uri(Navigation.Uri).AbsolutePath.EndsWith("/instances", StringComparison.Ordinal) ? "instances" : new Uri(Navigation.Uri).AbsolutePath.EndsWith("/incident-evidence", StringComparison.Ordinal) ? "events" : "health";
+    private ServiceHealthState State => health?.State ?? ServiceHealthState.Unknown;
+    private string Back => Group is Guid group ? $"/services?group={group:D}" : "/services";
+    private static string Latency => T("P95 延遲", "P95 延迟", "P95 latency");
+
+    protected override async Task OnParametersSetAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        service = await Applications.GetServiceAsync(Id, token);
+        if (service is null) return;
+        DateTimeOffset until = Clock.GetUtcNow();
+        DateTimeOffset from = until.AddMinutes(-30);
+        if (Active == "events" && FromUnix is >= -62135596800 and <= 253402300799 && ToUnix is >= -62135596800 and <= 253402300799 &&
+            ToUnix > FromUnix && ToUnix - FromUnix <= 31 * 24 * 60 * 60)
+        {
+            from = DateTimeOffset.FromUnixTimeSeconds(FromUnix.Value);
+            until = DateTimeOffset.FromUnixTimeSeconds(ToUnix.Value);
+        }
+        health = await Applications.GetHealthAsync(Id, token);
+        switch (Active)
+        {
+            case "instances":
+                instances = await Applications.GetInstancesAsync(Id, Number, token);
+                break;
+            case "events":
+                probes = await Applications.GetHealthEvidenceAsync(Id, Number, token);
+                logs = await Applications.GetLogsAsync(Id, from, until, Number, null, token);
+                traces = await Applications.GetTracesAsync(Id, from, until, Number, token);
+                break;
+            default:
+                Task<ServiceHttpMetrics> measured = Applications.GetHttpMetricsAsync(Id, from, until, token);
+                Task<ServiceHealthHistory?> observed = Applications.GetHistoryAsync(Id, from, until, token);
+                await Task.WhenAll(measured, observed);
+                metrics = await measured;
+                history = await observed;
+                points = ChartPoints(metrics.Buckets);
+                break;
+        }
+    }
+
+    internal static TimeSeriesPoint[] ChartPoints(IReadOnlyList<ServiceStabilityBucket> buckets)
+    {
+        List<TimeSeriesPoint> output = [];
+        DateTimeOffset? next = null;
+        foreach (ServiceStabilityBucket bucket in buckets.OrderBy(item => item.Start))
+        {
+            if (next is { } missing && bucket.Start > missing) output.Add(new(missing, null));
+            output.Add(new(bucket.Start, bucket.P95Milliseconds));
+            next = bucket.Daily ? bucket.Start.AddDays(1) : bucket.Start.AddMinutes(1);
+        }
+        return output.ToArray();
+    }
+
+    private string Link(string tab, int page = 1) => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString($"/services/{Id:D}",
+        new Dictionary<string, string?> { ["tab"] = tab, ["group"] = Group?.ToString("D"), ["page"] = page == 1 ? null : page.ToString() });
+}

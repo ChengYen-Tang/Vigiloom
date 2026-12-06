@@ -11,20 +11,27 @@ internal static class TimelineEndpoints
     internal static void MapTimelineEndpoints(this WebApplication app)
     {
         app.MapGet("/internal/v1/events", async (DateTimeOffset from, DateTimeOffset until, Guid? groupId, string? source,
-            int? page, HttpContext context, TimelineReader reader, IHttpClientFactory clients, CancellationToken token) =>
+            int? page, bool? excludeSelf, bool? securityOnly, Guid? resourceId, string? search, HttpContext context, TimelineReader reader, IHttpClientFactory clients, CancellationToken token) =>
         {
-            var query = new EventTimelineQuery(from, until, groupId, source, page ?? 1);
+            EventTimelineQuery query = new(from, until, groupId, source, page ?? 1)
+            {
+                ExcludeSelf = groupId is null && excludeSelf == true,
+                SecurityOnly = securityOnly == true,
+                ResourceId = resourceId,
+                Search = search
+            };
             if (!TimelineReader.Valid(query)) return Results.BadRequest();
             GroupMembers? members = null;
-            if (groupId is { } id)
+            if (groupId.HasValue || query.ExcludeSelf)
             {
                 try
                 {
-                    using var response = await clients.CreateClient("Resources").GetAsync($"internal/v1/groups/{id:D}/members", token);
-                    if (response.StatusCode == HttpStatusCode.NotFound) members = new(id, [], []);
+                    string path = groupId is Guid id ? $"internal/v1/groups/{id:D}/members" : "internal/v1/groups/self/members";
+                    using HttpResponseMessage response = await clients.CreateClient("Resources").GetAsync(path, token);
+                    if (response.StatusCode == HttpStatusCode.NotFound) members = new(groupId ?? Guid.Empty, [], []);
                     else if (!response.IsSuccessStatusCode) return Results.StatusCode(503);
                     else members = await response.Content.ReadFromJsonAsync<GroupMembers>(cancellationToken: token);
-                    if (members is null || members.GroupId != id) return Results.StatusCode(503);
+                    if (members is null || groupId is Guid requested && members.GroupId != requested) return Results.StatusCode(503);
                 }
                 catch (HttpRequestException) { return Results.StatusCode(503); }
                 catch (OperationCanceledException) when (!token.IsCancellationRequested) { return Results.StatusCode(503); }

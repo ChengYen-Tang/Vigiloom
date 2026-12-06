@@ -1,12 +1,8 @@
 @page "/not-found"
-@layout MainLayout
-@inject Microsoft.Extensions.Localization.IStringLocalizer<PageShellText> L
-
-<PageTitle>@L["找不到頁面"] - Vigiloom</PageTitle>
-<main class="device-page">
-    <section class="device-panel">
-        <h1>@L["找不到頁面"]</h1>
-        <p>@L["找不到你要尋找的內容。"]</p>
-        <a href="/">@L["返回 Vigiloom 首頁"]</a>
-    </section>
+@page "/account/access-denied"
+@attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
+<PageTitle>Vigiloom</PageTitle>
+<main class="page">
+    <h1>@ConsoleText.Choose("無法開啟頁面", "无法打开页面", "Page unavailable")</h1>
+    <div><a class="button" href="/">@ConsoleText.Choose("返回監控總覽", "返回监控总览", "Back to overview")</a></div>
 </main>

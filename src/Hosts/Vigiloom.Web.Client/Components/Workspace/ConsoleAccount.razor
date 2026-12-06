@@ -1,0 +1,100 @@
+@using Vigiloom.Contracts.Workspace
+@implements IAsyncDisposable
+@inject IWorkspaceIdentityClient IdentityClient
+@inject Microsoft.Extensions.Localization.IStringLocalizer<WorkspaceText> L
+@inject ILogger<ConsoleAccount> Logger
+
+<div class="console-session" data-runtime="@RendererInfo.Name">
+    @if (identity is { } active)
+    {
+        <details class="navigation-select">
+            <summary>@L["帳號設定"]</summary>
+            <nav aria-label="@L["帳號設定"]">
+                <small class="account-name" id="workspace-user">@active.UserName</small>
+                <small class="account-name" data-account-role>@string.Join(", ", active.Roles.Select(role => L[role].Value))</small>
+                <button class="button" type="button" disabled="@refreshing" @onclick="RefreshAsync">@L["重新確認登入狀態"]</button>
+                <a href="/account/change-password">@L["修改密碼"]</a>
+                <a href="/account/two-factor-settings">@L["登入與安全"]</a>
+                <a href="/account/logout">@L["登出"]</a>
+            </nav>
+        </details>
+    }
+    else if (checkedSession)
+    {
+        <div class="overlay"><section class="card dialog" role="alertdialog" aria-modal="true" aria-labelledby="session-status">
+            @if (unavailable)
+            {
+                <h2 id="session-status">@L["暫時無法確認登入狀態"]</h2>
+                <button class="button" type="button" disabled="@refreshing" @onclick="RefreshAsync">@L["重新嘗試"]</button>
+            }
+            else
+            {
+                <h2 id="session-status">@L["登入已過期或權限已變更"]</h2>
+                <a class="button primary" href="@SignIn">@L["前往登入"]</a>
+            }
+        </section></div>
+    }
+</div>
+
+@code {
+    [Parameter] public WorkspaceIdentity? InitialIdentity { get; set; }
+    [Parameter] public string SignIn { get; set; } = "/account/login";
+    private readonly CancellationTokenSource lifetime = new();
+    private WorkspaceIdentity? identity;
+    private Task? refreshLoop;
+    private bool checkedSession;
+    private bool refreshing;
+    private bool unavailable;
+
+    protected override void OnInitialized() => identity = InitialIdentity;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender) refreshLoop = CheckSessionAsync(lifetime.Token);
+    }
+
+    private async Task CheckSessionAsync(CancellationToken token)
+    {
+        using PeriodicTimer timer = new(TimeSpan.FromSeconds(30));
+        try
+        {
+            do
+            {
+                await InvokeAsync(async () =>
+                {
+                    await RefreshAsync();
+                    StateHasChanged();
+                });
+            }
+            while (await timer.WaitForNextTickAsync(token));
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private async Task RefreshAsync()
+    {
+        if (refreshing) return;
+        refreshing = true;
+        try
+        {
+            identity = await IdentityClient.GetAsync(lifetime.Token);
+            unavailable = false;
+            checkedSession = true;
+        }
+        catch (Exception exception) when (!lifetime.IsCancellationRequested)
+        {
+            Logger.LogWarning(exception, "Could not verify the console session.");
+            identity = null;
+            unavailable = true;
+            checkedSession = true;
+        }
+        finally { refreshing = false; }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await lifetime.CancelAsync();
+        if (refreshLoop is not null) await refreshLoop;
+        lifetime.Dispose();
+    }
+}

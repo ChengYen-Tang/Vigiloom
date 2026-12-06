@@ -1,0 +1,170 @@
+@using Microsoft.AspNetCore.WebUtilities
+@using Vigiloom.Contracts.Agent
+@using Vigiloom.Contracts.Agent.Integrity
+@using Vigiloom.Web.AgentPackages
+@using Vigiloom.Web.AgentVersions
+@using Vigiloom.Web.HostMonitoring
+@inject IAgentVersionClient Versions
+@inject IDeviceInventoryAgent Ownership
+@inject IAgentSettings Settings
+@inject IAgentSettingsStatusReader SettingsStatus
+@inject IHostLogMonitoring LogMonitoring
+@inject IHostMonitoringClient Monitoring
+
+<div class="cards">
+    <StatCard Title="@T("目前版本", "当前版本", "Current version")" Value="@(assignment?.ReportedVersion ?? "—")"
+              Detail="@At(assignment?.ReportedAt)" />
+    <StatCard Title="@T("指派版本", "指派版本", "Assigned version")" Value="@(assignment?.PackageVersion ?? "—")"
+              Tone="@(Latest is { } result ? ResultTone(result.Result) : "")"
+              Detail="@(Latest is { } work ? JobLabel(work.Result) : assignment?.PackageId is not null ? At(assignment.AssignedAt) : null)" />
+    <StatCard Title="@T("設定套用", "设置应用", "Settings applied")" Value="@SettingsLabel"
+              Detail="@(settingsStatus?.AppliedAt is { } applied ? $"{T("上次套用", "上次应用", "Last applied")} {At(applied)}" : null)" />
+</div>
+<section class="card">
+    <div class="heading">
+        <h2>@T("採集能力", "采集能力", "Collection capabilities")</h2>
+        <AuthorizeView Roles="@WorkspaceAccess.Administrator">
+            <a class="button" href="@DeviceLink("/agent-settings")">@T("編輯採集設定", "编辑采集设置", "Edit collection settings")</a>
+        </AuthorizeView>
+    </div>
+    <div class="table"><table>
+        <thead><tr><th>@T("模組", "模块", "Module")</th><th>@T("最新狀態", "最新状态", "Latest state")</th><th>@T("最近回報", "最近上报", "Last reported") (UTC)</th></tr></thead>
+        <tbody>
+            @foreach (Capability item in capabilities)
+            {
+                <tr @key="item.Module"><td>@item.Module</td><td><span class="badge @item.Tone">@item.State</span></td><td>@ConsoleText.Time(item.At, "HH:mm")</td></tr>
+            }
+        </tbody>
+    </table></div>
+</section>
+<section class="card">
+    <div class="heading">
+        <h2>@T("版本工作", "版本任务", "Version jobs")</h2>
+        <AuthorizeView Roles="@WorkspaceAccess.Administrator">
+            <div class="actions">
+                <a class="button" href="@PackageLibrary">@T("套件庫", "软件包库", "Package library")</a>
+                <a class="button" href="@DeviceLink("/agent-version")">@T("指定版本", "指定版本", "Assign version")</a>
+                <a class="button primary" href="@DeviceLink("/agent-version", rollback: true)">@T("手動回滾", "手动回滚", "Roll back manually")</a>
+            </div>
+        </AuthorizeView>
+    </div>
+    @if (History.Count > 0)
+    {
+        <div class="table"><table>
+            <thead><tr><th>UTC</th><th>@T("工作", "任务", "Job")</th><th>@T("目標版本", "目标版本", "Target version")</th><th>@T("結果", "结果", "Result")</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
+            <tbody>
+                @foreach (AgentUpdateResultView item in History)
+                {
+                    <tr @key="item.UpdateId"><td>@At(item.OccurredAt)</td><td>@T("更新", "更新", "Update")</td><td>@item.PackageVersion</td>
+                        <td><span class="badge @ResultTone(item.Result)">@JobLabel(item.Result)</span></td>
+                        <td>@if (item.Failure is { } failure)
+                        {
+                            <details><summary>@T("查看原因", "查看原因", "View reason")</summary><small>@FailureLabel(failure)</small></details>
+                        }</td></tr>
+                }
+            </tbody>
+        </table></div>
+    }
+    else { <p class="muted">@T("沒有版本工作紀錄", "没有版本任务记录", "No update results")</p> }
+</section>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [Parameter] public Guid? Group { get; set; }
+    [Parameter] public AgentConnectionStatus? Connection { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private AgentVersionAssignmentView? assignment;
+    private AgentSettingsStatus? settingsStatus;
+    private AgentSettingsView? deviceSettings;
+    private Capability[] capabilities = [];
+    private AgentUpdateResultView? Latest => assignment?.LatestResult;
+    private IReadOnlyList<AgentUpdateResultView> History => assignment?.RecentResults is { Count: > 0 } items
+        ? items : Latest is { } latest ? [latest] : [];
+    private string PackageLibrary => new AgentPackageNavigation(Id, Group, null).Url();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        Task<AgentVersionAssignmentView?> version = ReadAssignmentAsync(token);
+        Task<AgentSettingsStatus?> apply = SettingsStatus.GetAsync(Id, token);
+        Task<HostLogStatusView?> logs = LogMonitoring.GetAsync(Id, token);
+        Task<DeviceIntegrityView?> integrity = Monitoring.GetIntegrityAsync(Id, token);
+        Task<AgentSettingsView?> settings = HttpContext.User.IsInRole(WorkspaceAccess.Administrator)
+            ? Settings.GetAsync(Id, token) : Task.FromResult<AgentSettingsView?>(null);
+        await Task.WhenAll(version, apply, logs, integrity, settings);
+        assignment = await version;
+        settingsStatus = await apply;
+        deviceSettings = await settings;
+        HostLogStatusView? logStatus = await logs;
+        DeviceIntegrityView? integrityStatus = await integrity;
+        DateTimeOffset? metricFailure = Connection?.Process?.ModuleFailures?.FirstOrDefault(item => item.Module == AgentModule.Metrics)?.OccurredAt;
+        bool logWarning = logStatus?.Report is { } report && (report.Throttled ||
+            report.Sources.Any(item => item.PermissionDenied || item.State is not (AgentLogSourceState.End or AgentLogSourceState.Collected)));
+        DateTimeOffset? integrityAt = integrityStatus?.Scopes.Select(item => item.LastAttemptAt).Max();
+        bool integrityWarning = integrityStatus?.Scopes.Any(item => item.CoverageGap == true) == true;
+        capabilities =
+        [
+            Row(T("效能", "性能", "Performance"), Connection?.Process?.ReceivedAt, metricFailure.HasValue),
+            Row(T("主機日誌", "主机日志", "Host logs"), logStatus?.ReceivedAt, logWarning),
+            Row(T("完整性", "完整性", "Integrity"), integrityAt, integrityWarning),
+            Row(T("離線佇列", "离线队列", "Offline queue"), Connection?.Queue?.ReportedAt, false, Connection?.Queue?.Snapshot is not null)
+        ];
+    }
+
+    private async Task<AgentVersionAssignmentView?> ReadAssignmentAsync(CancellationToken token)
+    {
+        (bool exists, Guid? agentId) = await Ownership.ResolveAsync(Id, token);
+        return exists && agentId is Guid agent ? await Versions.GetAsync(agent, token) : null;
+    }
+
+    private string SettingsLabel
+    {
+        get
+        {
+            if (settingsStatus is null) return "—";
+            if (settingsStatus.State == AgentSettingsApplyState.Applied)
+            {
+                int? count = deviceSettings?.Overrides is { } values
+                    ? (values.HeartbeatSeconds.HasValue ? 1 : 0) + (values.SettingsPollSeconds.HasValue ? 1 : 0) + (values.BatchIntervalSeconds.HasValue ? 1 : 0)
+                    : null;
+                return count is int overrides ? T($"{overrides} 項覆寫", $"{overrides} 项覆盖", $"{overrides} overrides") : T("已套用", "已应用", "Applied");
+            }
+            return settingsStatus.State switch
+            {
+                AgentSettingsApplyState.Failed => T("套用失敗", "应用失败", "Failed to apply"),
+                AgentSettingsApplyState.Offline => T("Agent 離線", "Agent 离线", "Agent offline"),
+                _ => T("等待套用", "等待应用", "Waiting to apply")
+            };
+        }
+    }
+
+    private static Capability Row(string module, DateTimeOffset? at, bool warning, bool known = true) =>
+        warning ? new(module, T("需注意", "需注意", "Attention"), "warn", at)
+        : at is null || !known ? new(module, T("目前未知", "目前未知", "Unknown"), "neutral", at)
+        : new(module, T("已回報", "已上报", "Reported"), "good", at);
+
+    private static string? At(DateTimeOffset? timestamp) => timestamp is { } time && time != default ? $"{ConsoleText.Time(time, "HH:mm")} UTC" : null;
+    private string DeviceLink(string suffix, bool rollback = false) => QueryHelpers.AddQueryString($"/devices/{Id:D}{suffix}",
+        new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["rollback"] = rollback ? "true" : null });
+    private static string ResultTone(AgentUpdateResultKind kind) => kind switch
+    {
+        AgentUpdateResultKind.Succeeded or AgentUpdateResultKind.RolledBack => "good",
+        AgentUpdateResultKind.Failed or AgentUpdateResultKind.RollbackFailed => "bad",
+        _ => "blue"
+    };
+    private static string JobLabel(AgentUpdateResultKind kind) => kind switch
+    {
+        AgentUpdateResultKind.Succeeded => T("成功", "成功", "Succeeded"),
+        AgentUpdateResultKind.Failed => T("失敗", "失败", "Failed"),
+        AgentUpdateResultKind.RolledBack => T("已回滾", "已回滚", "Rolled back"),
+        AgentUpdateResultKind.RollbackFailed => T("回滾失敗", "回滚失败", "Rollback failed"),
+        _ => T("處理中", "处理中", "In progress")
+    };
+    private static string FailureLabel(AgentUpdateFailure failure) => failure switch
+    {
+        AgentUpdateFailure.Interrupted => T("更新中斷", "更新中断", "Update interrupted"),
+        AgentUpdateFailure.AuthorizationUnavailable => T("無法確認更新授權", "无法确认更新授权", "Update authorization unavailable"),
+        _ => T("Agent 回報更新失敗", "Agent 上报更新失败", "Agent reported an update failure")
+    };
+    private sealed record Capability(string Module, string State, string Tone, DateTimeOffset? At);
+}

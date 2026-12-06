@@ -1,0 +1,92 @@
+@page "/settings/telemetry-retention"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
+@using System.Security.Claims
+@using Vigiloom.Contracts.Services
+@using Vigiloom.Web.ServiceDetails
+@inject TelemetryRetentionAccess Settings
+@inject NavigationManager Navigation
+
+<PageTitle>@Title - Vigiloom</PageTitle>
+<main class="page">
+    <div class="heading"><div><small><a href="/settings">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div><div class="actions"><a class="button" href="/settings/log-quota">@T("Log／Trace 配額", "Log／Trace 配额", "Log / trace quotas")</a><a class="button" href="/settings/stability">@T("應用穩定性條件", "应用稳定性条件", "Stability settings")</a></div></div>
+    <section class="card">
+        @if (message is not null) { <p role="status">@message</p> }
+        @if (preview is { } proposed)
+        {
+            <h2>@T("預覽保存調整", "预览保留调整", "Preview retention changes")</h2>
+            <dl class="data-list"><dt>Log</dt><dd>@proposed.Logs</dd><dt>Trace</dt><dd>@proposed.Spans</dd>
+                <dt>@T("指標樣本", "指标样本", "Metric points")</dt><dd>@proposed.MetricPoints</dd>
+                <dt>@T("健康檢查", "健康检查", "Health observations")</dt><dd>@proposed.HealthObservations</dd></dl>
+            <form method="post" @formname="confirm-telemetry" @onsubmit="SaveAsync">
+                <AntiforgeryToken />
+                <input type="hidden" name="Input.Version" value="@proposed.Version" /><input type="hidden" name="Input.LogDays" value="@proposed.LogDays" />
+                <input type="hidden" name="Input.TraceDays" value="@proposed.TraceDays" /><input type="hidden" name="Input.RawDays" value="@proposed.MetricRawDays" />
+                <input type="hidden" name="Input.RollupDays" value="@proposed.MetricRollupDays" /><input type="hidden" name="Input.HealthDays" value="@proposed.HealthDays" />
+                <input type="hidden" name="Input.Confirmation" value="@proposed.ConfirmationToken" />
+                <div class="actions"><button type="submit" class="button primary">@T("確認變更", "确认更改", "Confirm changes")</button><a class="button" href="/settings/telemetry-retention">@T("取消", "取消", "Cancel")</a></div>
+            </form>
+        }
+        else
+        {
+            <EditForm Model="Input" FormName="preview-telemetry" method="post" OnValidSubmit="PreviewAsync" class="form-grid">
+                <input type="hidden" name="Input.Version" value="@Input.Version" />
+                <label>Log @Days<InputNumber @bind-Value="Input.LogDays" required min="1" max="3650" /></label>
+                <label>Trace @Days<InputNumber @bind-Value="Input.TraceDays" required min="1" max="3650" /></label>
+                <label>@T("指標樣本", "指标样本", "Metric points") @Days<InputNumber @bind-Value="Input.RawDays" required min="1" max="3650" /></label>
+                <label>@T("指標摘要", "指标摘要", "Metric rollups") @Days<InputNumber @bind-Value="Input.RollupDays" required min="1" max="3650" /></label>
+                <label>@T("健康歷史", "健康历史", "Health history") @Days<InputNumber @bind-Value="Input.HealthDays" required min="1" max="3650" /></label>
+                <div><button type="submit" class="button primary">@T("預覽變更", "预览更改", "Preview changes")</button></div>
+            </EditForm>
+        }
+    </section>
+</main>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    [SupplyParameterFromForm] private Entry Input { get; set; } = default!;
+    [SupplyParameterFromQuery] private bool Saved { get; set; }
+    private TelemetryRetentionPreview? preview;
+    private string? message;
+    private static string Title => T("應用觀測與保存", "应用观测与保留", "Observability retention");
+    private static string Days => T("（天）", "（天）", "(days)");
+    private Guid? Actor => Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) && actor != Guid.Empty ? actor : null;
+    private bool Valid => TelemetryRetentionLimits.IsValid(Input.LogDays, Input.TraceDays) &&
+        TelemetryRetentionLimits.IsValidMetrics(Input.RawDays, Input.RollupDays) && TelemetryRetentionLimits.IsValidHealth(Input.HealthDays);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Input is not null) return;
+        TelemetryRetentionSnapshot current = await Settings.GetAsync(HttpContext.RequestAborted);
+        Input = new() { LogDays = current.LogDays, TraceDays = current.TraceDays, RawDays = current.MetricRawDays,
+            RollupDays = current.MetricRollupDays, HealthDays = current.HealthDays, Version = current.Version };
+        if (Saved) message = T("設定已儲存", "设置已保存", "Settings saved");
+    }
+
+    private async Task PreviewAsync()
+    {
+        if (!Valid || Actor is not Guid actor) { Invalid(); return; }
+        preview = await Settings.PreviewAsync(new(Input.LogDays, Input.TraceDays, Input.Version, Input.RawDays, Input.RollupDays, Input.HealthDays), actor, HttpContext.RequestAborted);
+        if (preview is null) Invalid();
+    }
+
+    private async Task SaveAsync()
+    {
+        if (!Valid || string.IsNullOrEmpty(Input.Confirmation) || Actor is not Guid actor) { Invalid(); return; }
+        TelemetryRetentionSnapshot? result = await Settings.UpdateAsync(new(Input.LogDays, Input.TraceDays, Input.Version,
+            Input.Confirmation, Input.RawDays, Input.RollupDays, Input.HealthDays), actor, HttpContext.RequestAborted);
+        if (result is null) Invalid();
+        else Navigation.NavigateTo("/settings/telemetry-retention?saved=true", forceLoad: true);
+    }
+
+    private void Invalid() => message = T("無法套用這組保存設定，請重新確認日期範圍與目前設定。", "无法应用这组保留设置，请重新确认日期范围与当前设置。", "Could not apply retention settings. Check the configured ranges and current policy.");
+    private sealed class Entry
+    {
+        public int LogDays { get; set; }
+        public int TraceDays { get; set; }
+        public int RawDays { get; set; }
+        public int RollupDays { get; set; }
+        public int HealthDays { get; set; }
+        public string Version { get; set; } = "";
+        public string? Confirmation { get; set; }
+    }
+}

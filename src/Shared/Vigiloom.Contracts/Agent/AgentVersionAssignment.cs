@@ -6,7 +6,10 @@ namespace Vigiloom.Contracts.Agent;
 public sealed record AgentVersionAssignmentView(Guid AgentId, Guid? PackageId, string? PackageVersion,
     string? RuntimeIdentifier, DateTimeOffset AssignedAt, string Revision, bool Available,
     string? ReportedVersion = null, string? ReportedRuntimeIdentifier = null, DateTimeOffset? ReportedAt = null,
-    AgentUpdateResultView? LatestResult = null);
+    AgentUpdateResultView? LatestResult = null)
+{
+    public IReadOnlyList<AgentUpdateResultView> RecentResults { get; init; } = [];
+}
 
 /// <summary>The latest received stage or terminal result for one previously assigned update.</summary>
 public sealed record AgentUpdateResultView(Guid UpdateId, string PackageVersion, AgentUpdateResultKind Result,
@@ -37,7 +40,13 @@ public sealed record RecordedAgentUpdateTarget(Guid UpdateId, Guid AgentId, Guid
 
 /// <summary>Agent-reported version and latest update result from host monitoring.</summary>
 public sealed record AgentVersionObservation(string? ReportedVersion, string? ReportedRuntimeIdentifier,
-    DateTimeOffset? ReportedAt, AgentUpdateResultView? LatestResult);
+    DateTimeOffset? ReportedAt, AgentUpdateResultView? LatestResult)
+{
+    public IReadOnlyList<AgentUpdateReceiptView> RecentReceipts { get; init; } = [];
+}
+
+public sealed record AgentUpdateReceiptView(Guid UpdateId, AgentUpdateResultKind Result, DateTimeOffset OccurredAt,
+    DateTimeOffset ReceivedAt, bool RetryAllowed, AgentUpdateFailure? Failure);
 
 public interface IAgentVersionClient
 {

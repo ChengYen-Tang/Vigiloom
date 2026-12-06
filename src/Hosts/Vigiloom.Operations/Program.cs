@@ -258,9 +258,9 @@ app.MapPost("/internal/v1/host-logs/identities", async (HostLogReadRequest input
         .Select(x => x.MessageId).ToArrayAsync(token));
 });
 app.MapGet("/internal/v1/host-logs/{deviceId:guid}", async (Guid deviceId, DateTimeOffset from, DateTimeOffset until,
-    string? cursor, Guid? sourceId, HostLogHistory history, CancellationToken token) =>
+    string? cursor, Guid? sourceId, Vigiloom.Contracts.Agent.AgentLogSourceKind? kind, string? level, string? search, HostLogHistory history, CancellationToken token) =>
 {
-    try { return Results.Ok(await history.GetAsync(deviceId, from, until, cursor, sourceId, token)); }
+    try { return Results.Ok(await history.GetAsync(deviceId, from, until, cursor, sourceId, token, new(kind, level, search))); }
     catch (ArgumentException) { return Results.BadRequest(); }
 });
 app.MapGet("/internal/v1/host-logs/{deviceId:guid}/{agentId:guid}/{messageId:guid}", async (Guid deviceId, Guid agentId, Guid messageId, HostLogHistory history, CancellationToken token) =>

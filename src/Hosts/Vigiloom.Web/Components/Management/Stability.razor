@@ -1,0 +1,83 @@
+@page "/settings/stability"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
+@using Vigiloom.Contracts.Services
+@using Vigiloom.Web.ServiceDetails
+@inject TelemetryRetentionAccess Retention
+@inject NavigationManager Navigation
+
+<PageTitle>@Title - Vigiloom</PageTitle>
+<main class="page">
+    <div><small><a href="/settings/telemetry-retention">@T("應用觀測與保存", "应用观测与保留", "Observability retention")</a></small><h1>@Title</h1></div>
+    <section class="card">
+        @if (notice is not null) { <p role="status">@notice</p> }
+        <EditForm Model="Input" FormName="stability" method="post" OnValidSubmit="SaveAsync" class="form-grid">
+            <input type="hidden" name="Input.Version" value="@Input.Version" />
+            <div class="cards">
+                <label>@T("異常前保存（分鐘）", "异常前保留（分钟）", "Minutes before incident")<InputNumber @bind-Value="Input.BeforeMinutes" min="0" required /></label>
+                <label>@T("異常後保存（分鐘）", "异常后保留（分钟）", "Minutes after incident")<InputNumber @bind-Value="Input.AfterMinutes" min="0" required /></label>
+                <label>@T("暫存時間（分鐘）", "暂存时间（分钟）", "Buffer minutes")<InputNumber @bind-Value="Input.BufferMinutes" min="0" required /></label>
+                <label>@T("最低請求數", "最低请求数", "Minimum requests")<InputNumber @bind-Value="Input.MinimumRequests" min="0" required /></label>
+                <label>@T("HTTP 錯誤比例（0–1）", "HTTP 错误比例（0–1）", "HTTP error ratio (0–1)")<InputNumber @bind-Value="Input.ErrorRateThreshold" min="0" step="any" /></label>
+                <label>@T("平均延遲門檻（ms）", "平均延迟阈值（ms）", "Mean latency threshold (ms)")<InputNumber @bind-Value="Input.MeanLatencyMillisecondsThreshold" min="0" step="any" /></label>
+                <label>@T("CPU 使用比例（0–1）", "CPU 使用比例（0–1）", "CPU ratio (0–1)")<InputNumber @bind-Value="Input.CpuUtilizationThreshold" min="0" step="any" /></label>
+                <label>@T("記憶體門檻（bytes）", "内存阈值（bytes）", "Memory threshold (bytes)")<InputNumber @bind-Value="Input.MemoryBytesThreshold" min="0" step="any" /></label>
+            </div>
+            <div><button class="button primary" type="submit">@T("儲存", "保存", "Save")</button></div>
+        </EditForm>
+    </section>
+</main>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    [SupplyParameterFromForm] private Entry Input { get; set; } = default!;
+    [SupplyParameterFromQuery] private bool Saved { get; set; }
+    private string? notice;
+    private static string Title => T("應用穩定性條件", "应用稳定性条件", "Application stability");
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Input is not null) return;
+        StabilitySettingsView current = await Retention.GetStabilityAsync(HttpContext.RequestAborted);
+        Input = new()
+        {
+            Version = current.Version,
+            BeforeMinutes = current.Settings.BeforeMinutes,
+            AfterMinutes = current.Settings.AfterMinutes,
+            BufferMinutes = current.Settings.BufferMinutes,
+            MinimumRequests = current.Settings.MinimumRequests,
+            ErrorRateThreshold = current.Settings.ErrorRateThreshold,
+            MeanLatencyMillisecondsThreshold = current.Settings.MeanLatencyMillisecondsThreshold,
+            CpuUtilizationThreshold = current.Settings.CpuUtilizationThreshold,
+            MemoryBytesThreshold = current.Settings.MemoryBytesThreshold,
+        };
+        if (Saved) notice = T("設定已儲存", "设置已保存", "Settings saved");
+    }
+
+    private async Task SaveAsync()
+    {
+        StabilitySettings settings = new(Input.BeforeMinutes, Input.AfterMinutes, Input.BufferMinutes, Input.ErrorRateThreshold,
+            Input.MeanLatencyMillisecondsThreshold, Input.CpuUtilizationThreshold, Input.MemoryBytesThreshold, Input.MinimumRequests);
+        try
+        {
+            if (await Retention.SaveStabilityAsync(new(settings, Input.Version), HttpContext.RequestAborted))
+            {
+                Navigation.NavigateTo("/settings/stability?saved=true", forceLoad: true);
+                return;
+            }
+        }
+        catch (ArgumentException) { }
+        notice = T("無法儲存設定，請確認數值或重新載入。", "无法保存设置，请确认数值或重新加载。", "Could not save settings. Check the values or reload.");
+    }
+    private sealed class Entry
+    {
+        public string Version { get; set; } = "";
+        public int BeforeMinutes { get; set; }
+        public int AfterMinutes { get; set; }
+        public int BufferMinutes { get; set; }
+        public int MinimumRequests { get; set; }
+        public double? ErrorRateThreshold { get; set; }
+        public double? MeanLatencyMillisecondsThreshold { get; set; }
+        public double? CpuUtilizationThreshold { get; set; }
+        public double? MemoryBytesThreshold { get; set; }
+    }
+}

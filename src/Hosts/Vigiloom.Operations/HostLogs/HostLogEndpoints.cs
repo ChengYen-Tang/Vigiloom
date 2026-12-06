@@ -16,7 +16,7 @@ internal static class HostLogEndpoints
     internal static void MapHostLogQuery(this WebApplication app)
     {
         app.MapGet("/api/v1/devices/{deviceId:guid}/host-logs", async (Guid deviceId, DateTimeOffset from, DateTimeOffset until,
-            string? cursor, Guid? sourceId, HttpContext context, HostLogHistory history, IHttpClientFactory clients,
+            string? cursor, Guid? sourceId, AgentLogSourceKind? kind, string? level, string? search, HttpContext context, HostLogHistory history, IHttpClientFactory clients,
             IDbContextFactory<OperationsDbContext> contexts, IOperationAuditWriter<OperationAudit> audit, TimeProvider clock, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "private, no-store";
@@ -28,7 +28,7 @@ internal static class HostLogEndpoints
                 using var device = await clients.CreateClient("Resources").GetAsync($"internal/v1/devices/{deviceId:D}/agent", token);
                 if (device.StatusCode == HttpStatusCode.NotFound) return Results.Problem(statusCode: 404, title: "Device not found");
                 device.EnsureSuccessStatusCode();
-                var page = await history.GetAsync(deviceId, from, until, cursor, sourceId, token);
+                HostLogPage page = await history.GetAsync(deviceId, from, until, cursor, sourceId, token, new(kind, level, search));
                 var retention = await clients.CreateClient("Observability").GetFromJsonAsync<TelemetryRetentionSnapshot>("internal/v1/telemetry-retention", token)
                     ?? throw new InvalidOperationException("Observation service returned an empty retention policy.");
                 await using var db = await contexts.CreateDbContextAsync(token);

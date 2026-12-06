@@ -1,0 +1,111 @@
+@using Microsoft.AspNetCore.WebUtilities
+@using Vigiloom.Contracts.Agent
+@using Vigiloom.Contracts.Agent.Inventory
+@inject IHostMonitoringClient Host
+
+@foreach (InventorySource source in Sources)
+{
+    InventorySnapshotChunkView? data = pages.GetValueOrDefault(source);
+    int page = source == selected ? sectionPage : 0;
+    const int rows = RowsPerPage;
+    bool hasMore = data is not null && (data.Items.Count > (page + 1) * rows || data.ChunkIndex + 1 < data.ChunkCount);
+    <section class="card" @key="source">
+        <div class="heading">
+            <h2>@Title(source)</h2>
+            @if (data is not null)
+            {
+                <div class="actions"><span class="badge blue">@T("最近一筆", "最近一笔", "Latest snapshot")</span><small>@ConsoleText.Time(data.ObservedAt) UTC</small></div>
+            }
+        </div>
+        <div class="table"><table><thead><tr>
+            @switch (source)
+            {
+                case InventorySource.HostProcesses:
+                    <th>@T("程序", "进程", "Process")</th><th>PID</th><th>@T("開始時間", "开始时间", "Started") (UTC)</th><th>@StateLabel</th> break;
+                case InventorySource.HostServices:
+                    <th>@T("服務", "服务", "Service")</th><th>@StateLabel</th><th>@T("啟動類型", "启动类型", "Startup type")</th> break;
+                default:
+                    <th>@T("協定", "协议", "Protocol")</th><th>@T("本機端點", "本地端点", "Local endpoint")</th><th>@T("程序", "进程", "Process")</th> break;
+            }
+        </tr></thead><tbody>
+        @foreach (InventoryEntry item in (data?.Items ?? []).Skip(page * rows).Take(rows))
+        {
+            <tr @key="item.Key">
+                @switch (source)
+                {
+                    case InventorySource.HostProcesses:
+                        <td>@item.Name</td><td>@item.NumericId</td><td>@ConsoleText.Time(item.ProcessStartedAt)</td>
+                        <td><span class="badge good">@T("快照時執行中", "快照时运行中", "Running at capture")</span></td> break;
+                    case InventorySource.HostServices:
+                        <td>@item.Name</td><td><span class="badge @ServiceTone(item.ServiceStatus)">@ServiceState(item.ServiceStatus)</span></td><td>@item.StartupMode</td> break;
+                    default:
+                        <td>@item.Protocol</td><td>@item.Address:@item.Port</td><td>@ProcessName(item)</td> break;
+                }
+            </tr>
+        }
+        </tbody></table></div>
+        @if (data?.Items.Count is null or 0) { <p class="muted">@T("目前沒有快照資料", "目前没有快照数据", "No snapshot data")</p> }
+        @if (data is not null)
+        {
+            <nav class="actions" aria-label="@T("分頁", "分页", "Pages")">
+                @if (page > 0 || data.ChunkIndex > 0) { <a class="button" href="@Link(source, page > 0 ? data.ChunkIndex : data.ChunkIndex - 1, page > 0 ? page - 1 : int.MaxValue)">@T("上一頁", "上一页", "Previous")</a> }
+                @if (hasMore) { <a class="button" href="@Link(source, data.Items.Count > (page + 1) * rows ? data.ChunkIndex : data.ChunkIndex + 1, data.Items.Count > (page + 1) * rows ? page + 1 : 0)">@T("下一頁", "下一页", "Next")</a> }
+            </nav>
+        }
+    </section>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [Parameter] public Guid? Group { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private static readonly InventorySource[] Sources = [InventorySource.HostProcesses, InventorySource.HostServices, InventorySource.HostListeners];
+    private readonly Dictionary<InventorySource, InventorySnapshotChunkView?> pages = [];
+    private readonly Dictionary<(uint Id, DateTimeOffset StartedAt), string> processNames = [];
+    private InventorySource selected;
+    private int sectionPage;
+    private const int RowsPerPage = 6;
+    private static string StateLabel => T("狀態", "状态", "State");
+
+    protected override async Task OnParametersSetAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        DeviceInventoryView? data = await Host.GetInventoryAsync(Id, token);
+        Enum.TryParse(HttpContext.Request.Query["source"], out selected);
+        int.TryParse(HttpContext.Request.Query["sectionPage"], out int requestedPage);
+        int.TryParse(HttpContext.Request.Query["chunk"], out int index);
+        Task<(InventorySource, InventorySnapshotChunkView?)>[] reads = Sources.Select(async source =>
+        {
+            InventorySourceView? current = data?.Sources.FirstOrDefault(item => item.Source == source);
+            if (current is not { CurrentSnapshotId: Guid snapshot, CurrentChunkCount: > 0 }) return (source, null);
+            int chunk = source == selected ? Math.Clamp(index, 0, current.CurrentChunkCount.Value - 1) : 0;
+            return (source, await Host.GetInventoryChunkAsync(Id, source, snapshot, chunk, token));
+        }).ToArray();
+        pages.Clear();
+        foreach ((InventorySource source, InventorySnapshotChunkView? page) in await Task.WhenAll(reads)) pages[source] = page;
+        sectionPage = Math.Clamp(requestedPage, 0, Math.Max(0, ((pages.GetValueOrDefault(selected)?.Items.Count ?? 0) - 1) / RowsPerPage));
+        processNames.Clear();
+        foreach (InventoryEntry process in pages.GetValueOrDefault(InventorySource.HostProcesses)?.Items ?? [])
+            if (process is { NumericId: uint id, ProcessStartedAt: DateTimeOffset at }) processNames.TryAdd((id, at), process.Name);
+    }
+
+    private string ProcessName(InventoryEntry item) => item is { OwningProcessId: > 0 and int id, OwningProcessStartedAt: DateTimeOffset at } &&
+        processNames.TryGetValue(((uint)id, at), out string? name) ? name : item.OwningProcessId?.ToString() ?? "—";
+    private string Link(InventorySource source, int chunk, int page) => QueryHelpers.AddQueryString($"/devices/{Id:D}", new Dictionary<string, string?>
+    { ["tab"] = "processes", ["group"] = Group?.ToString("D"), ["source"] = source.ToString(), ["chunk"] = chunk.ToString(), ["sectionPage"] = page.ToString() });
+    private static string ServiceTone(string? state) => state?.ToUpperInvariant() switch
+    { "RUNNING" or "ACTIVE" => "good", "STOPPED" or "FAILED" => "warn", _ => "neutral" };
+    private static string ServiceState(string? state) => state?.ToUpperInvariant() switch
+    {
+        "RUNNING" or "ACTIVE" => T("執行中", "运行中", "Running"),
+        "STOPPED" or "INACTIVE" => T("已停止", "已停止", "Stopped"),
+        "FAILED" => T("失敗", "失败", "Failed"),
+        _ => state ?? "—"
+    };
+    private static string Title(InventorySource source) => source switch
+    {
+        InventorySource.HostProcesses => T("程序快照", "进程快照", "Process snapshot"),
+        InventorySource.HostServices => T("OS 服務", "OS 服务", "OS services"),
+        _ => T("監聽連線", "侦听连接", "Listening endpoints")
+    };
+}

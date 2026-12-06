@@ -6,6 +6,8 @@ namespace Vigiloom.Web.Client.Services;
 
 internal sealed class BrowserPublicStatusClient(HttpClient client) : IPublicStatusClient
 {
+    public Task<PublicStatusSummary?> SummaryAsync(string? search, Guid? groupId, CancellationToken cancellationToken) =>
+        ReadAsync<PublicStatusSummary>($"api/v1/public/{GroupPrefix(groupId)}summary{Query(search, 1)}", cancellationToken);
     public Task<PublicPage<PublicGroup>> GroupsAsync(string? search, int page, CancellationToken cancellationToken) =>
         ReadRequiredAsync<PublicPage<PublicGroup>>($"api/v1/public/groups{Query(search, page)}", cancellationToken);
     public Task<PublicGroup?> GroupAsync(Guid id, CancellationToken cancellationToken) => ReadAsync<PublicGroup>($"api/v1/public/groups/{id:D}", cancellationToken);

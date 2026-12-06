@@ -14,11 +14,11 @@ internal static class EventTimelineEndpoints
             int? page, EventTimelineReader reader, EventTimelineAudit audit, HttpContext context, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "private, no-store";
-            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) || actor == Guid.Empty) return Results.Forbid();
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return Results.Forbid();
             try
             {
-                var query = new EventTimelineQuery(from, until, groupId, source, page ?? 1);
-                var result = await reader.GetAsync(query, token);
+                EventTimelineQuery query = new EventTimelineQuery(from, until, groupId, source, page ?? 1);
+                EventTimelinePage result = await reader.GetAsync(query, token);
                 await audit.RecordAsync(actor, query, result.Items.Count, false, token);
                 return Results.Ok(result);
             }
@@ -28,14 +28,14 @@ internal static class EventTimelineEndpoints
             .WithSummary("Read the private event timeline");
 
         app.MapGet("/api/v1/events/export", async (DateTimeOffset from, DateTimeOffset until, Guid? groupId, string? source,
-            int? page, bool? localizedHeaders, IStringLocalizer<EventText> labels, EventTimelineReader reader, EventTimelineAudit audit, HttpContext context, CancellationToken token) =>
+            int? page, bool? localizedHeaders, bool? excludeSelf, Guid? resourceId, string? search, IStringLocalizer<EventText> labels, EventTimelineReader reader, EventTimelineAudit audit, HttpContext context, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "private, no-store";
-            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) || actor == Guid.Empty) return Results.Forbid();
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return Results.Forbid();
             try
             {
-                var query = new EventTimelineQuery(from, until, groupId, source, page ?? 1);
-                var result = await reader.GetAsync(query, token);
+                EventTimelineQuery query = new(from, until, groupId, source, page ?? 1) { ExcludeSelf = groupId is null && excludeSelf == true, ResourceId = resourceId, Search = search };
+                EventTimelinePage result = await reader.GetAsync(query, token);
                 await audit.RecordAsync(actor, query, result.Items.Count, true, token);
                 string header = localizedHeaders == true ? labels[EventTimelineCsv.Header].Value : EventTimelineCsv.Header;
                 return Results.File(EventTimelineCsv.Encode(result.Items, header), "text/csv; charset=utf-8", "vigiloom-events.csv");

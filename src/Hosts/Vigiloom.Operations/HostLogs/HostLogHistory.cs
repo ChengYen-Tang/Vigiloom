@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Agent;
+using Vigiloom.Operations.Domain.Logs;
 using Vigiloom.Operations.Persistence;
 
 namespace Vigiloom.Operations.HostLogs;
@@ -21,19 +22,22 @@ public sealed class HostLogHistory(IDbContextFactory<CentralLogsDbContext> conte
     }
 
     public async Task<HostLogPage> GetAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until,
-        string? cursor, Guid? sourceId, CancellationToken token)
+        string? cursor, Guid? sourceId, CancellationToken token, HostLogFilter? filter = null)
     {
         from = from.ToUniversalTime(); until = until.ToUniversalTime();
         if (deviceId.Version != 7 || until <= from || until - from > TimeSpan.FromDays(31) ||
-            sourceId is { Version: not 7 } || !TryReadCursor(cursor, from, until, out var position))
+            sourceId is { Version: not 7 } || filter?.IsValid() == false || !TryReadCursor(cursor, from, until, out (DateTimeOffset Time, long RowId)? position))
             throw new ArgumentException("Invalid host Log query.");
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var query = db.HostLogs.FromSqlInterpolated($"""
+        await using CentralLogsDbContext db = await contexts.CreateDbContextAsync(token);
+        IQueryable<HostLog> query = db.HostLogs.FromSqlInterpolated($"""
             SELECT h.* FROM logs.HostLogs AS h WHERE EXISTS
             (SELECT 1 FROM operations.TimelineRecords AS t WHERE t.Source = 'host-log'
              AND t.LocalLogRowId = h.RowId AND t.ResourceId = {deviceId})
             """).AsNoTracking().Where(x => x.ReceivedAt >= from && x.ReceivedAt < until);
         if (sourceId is { } source) query = query.Where(x => x.SourceId == source);
+        if (filter?.SourceKind is { } sourceKind) query = query.Where(x => x.SourceKind == sourceKind);
+        if (filter?.Level is { Length: > 0 } level) query = query.Where(x => x.Level == level);
+        if (filter?.Search is { Length: > 0 } search) query = query.Where(x => x.Content.Contains(search));
         if (position is { } last) query = query.Where(x => x.ReceivedAt < last.Time || x.ReceivedAt == last.Time && x.RowId < last.RowId);
         var rows = await query.OrderByDescending(x => x.ReceivedAt).ThenByDescending(x => x.RowId)
             .Take(26).ToArrayAsync(token);

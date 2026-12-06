@@ -1,0 +1,102 @@
+@page "/settings/line"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
+@using System.ComponentModel.DataAnnotations
+@using System.Security.Claims
+@using Vigiloom.Web.Operations
+@inject LineManagement Line
+@inject NavigationManager Navigation
+
+<PageTitle>@Title - Vigiloom</PageTitle>
+<main class="page">
+    <div><small><a href="/settings">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div>
+    <div class="split equal">
+        <section class="card">
+            <h2>@T("頻道設定", "频道设置", "Channel settings")</h2>
+            @if (message is not null) { <p role="status">@message</p> }
+            <EditForm Model="Input" FormName="line-settings" method="post" OnValidSubmit="SaveAsync" class="form-grid">
+                <DataAnnotationsValidator />
+                <label class="check"><InputCheckbox @bind-Value="Input.Enabled" />@T("啟用 LINE 通知", "启用 LINE 通知", "Enable LINE notifications")</label>
+                <label>@T("彙整秒數", "汇总秒数", "Aggregation seconds")<InputNumber @bind-Value="Input.Seconds" required /><ValidationMessage For="() => Input.Seconds" /></label>
+                <label>Channel access token<input name="Input.AccessToken" type="password" autocomplete="off" placeholder="@(channel?.HasAccessToken == true ? "••••••••" : "")" /></label>
+                <label>Channel secret<input name="Input.ChannelSecret" type="password" autocomplete="off" placeholder="@(channel?.HasChannelSecret == true ? "••••••••" : "")" /></label>
+                <div><button type="submit" class="button primary">@T("儲存", "保存", "Save")</button></div>
+            </EditForm>
+        </section>
+        <section class="card">
+            <h2>@T("接收群組", "接收群组", "Recipient groups")</h2>
+            <ul class="list">
+                @foreach (LineGroupView group in channel?.Groups ?? [])
+                {
+                                        <li>
+                        <form method="post" @formname="@($"line-group-{group.Id:D}")" @onsubmit="@(() => SaveGroupAsync(group.Id))" class="filters">
+                            <AntiforgeryToken />
+                            <label>@T("群組名稱", "群组名称", "Group name")<input name="name" value="@group.Name" placeholder="@group.ExternalId" maxlength="128" /></label>
+                            <label class="check"><input name="approved" type="checkbox" checked="@group.Approved" value="yes" />@T("啟用接收", "启用接收", "Enable delivery")</label>
+                            <button class="button" type="submit">@T("儲存", "保存", "Save")</button>
+                            @if (group.Approved && channel?.Enabled == true)
+                            {
+                                <button class="button" type="submit" name="test" value="yes">@T("傳送測試", "发送测试", "Send test")</button>
+                            }
+                        </form>
+                    </li>
+                }
+            </ul>
+        </section>
+    </div>
+    <section class="card">
+        <h2>@T("最近派送", "最近发送", "Recent deliveries")</h2>
+        <ul class="list">@foreach (LineDeliverySummary delivery in deliveries) { <li class="heading"><span>@delivery.GroupName · @delivery.Status</span><small>@ConsoleText.Time(delivery.CreatedAt) UTC</small></li> }</ul>
+    </section>
+</main>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    [SupplyParameterFromForm] private Entry Input { get; set; } = default!;
+    [SupplyParameterFromQuery] private bool Saved { get; set; }
+    private LineChannelView? channel;
+    private IReadOnlyList<LineDeliverySummary> deliveries = [];
+    private string? message;
+    private static string Title => T("LINE 通知", "LINE 通知", "LINE notifications");
+
+    protected override async Task OnInitializedAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        channel = await Line.GetAsync(token);
+        Input ??= new() { Enabled = channel.Enabled, Seconds = channel.AggregationSeconds };
+        deliveries = await Line.GetRecentAsync(token);
+        if (Saved) message = T("設定已儲存", "设置已保存", "Settings saved");
+    }
+
+    private async Task SaveAsync()
+    {
+        if (!Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return;
+        bool done = await Line.SaveAsync(new(Input.Enabled, Input.AccessToken, Input.ChannelSecret, Input.Seconds), actor, HttpContext.RequestAborted);
+        if (done) Navigation.NavigateTo("/settings/line?saved=true", forceLoad: true);
+        else message = T("無法儲存 LINE 設定", "无法保存 LINE 设置", "Could not save LINE settings");
+    }
+
+    private async Task SaveGroupAsync(Guid id)
+    {
+        if (!Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return;
+        CancellationToken token = HttpContext.RequestAborted;
+        IFormCollection values = await HttpContext.Request.ReadFormAsync(token);
+        if (values["test"] == "yes" && channel?.Enabled == true && channel.Groups.Any(group => group.Id == id && group.Approved))
+        {
+            Guid? delivery = await Line.EnqueueTestAsync(id, token);
+            message = delivery.HasValue ? T("測試通知已排入派送。", "测试通知已加入发送队列。", "Test notification queued.")
+                : T("無法排入測試通知。", "无法加入测试通知。", "Could not queue the test.");
+            return;
+        }
+        if (await Line.SetGroupAsync(id, values["name"].ToString(), values["approved"] == "yes", actor, token))
+            Navigation.NavigateTo("/settings/line?saved=true", forceLoad: true);
+        else message = T("無法更新 LINE 群組。", "无法更新 LINE 群组。", "Could not update the LINE group.");
+    }
+
+    private sealed class Entry
+    {
+        public bool Enabled { get; set; }
+        public int Seconds { get; set; }
+        public string? AccessToken { get; set; }
+        public string? ChannelSecret { get; set; }
+    }
+}

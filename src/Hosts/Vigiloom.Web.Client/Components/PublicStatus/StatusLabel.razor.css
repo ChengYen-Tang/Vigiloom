@@ -1,5 +1,0 @@
-.public-state { font-weight: 600; }
-.good { color: var(--good); }
-.degraded { color: var(--warn); }
-.bad { color: var(--danger); }
-.unknown { color: var(--vigiloom-muted); }

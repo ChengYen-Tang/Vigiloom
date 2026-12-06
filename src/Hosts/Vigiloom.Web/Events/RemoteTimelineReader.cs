@@ -20,7 +20,8 @@ internal sealed class RemoteTimelineReader(HttpClient client)
             ["from"] = query.From.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
             ["until"] = query.Until.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
             ["groupId"] = query.GroupId?.ToString("D"), ["source"] = query.Source,
-            ["page"] = query.Page.ToString(CultureInfo.InvariantCulture)
+            ["page"] = query.Page.ToString(CultureInfo.InvariantCulture), ["excludeSelf"] = query.ExcludeSelf ? "true" : null,
+            ["securityOnly"] = query.SecurityOnly ? "true" : null, ["resourceId"] = query.ResourceId?.ToString("D"), ["search"] = query.Search
         });
         return await client.GetFromJsonAsync<EventTimelinePage>(path, token)
             ?? throw new InvalidOperationException("Operations service returned an empty timeline.");

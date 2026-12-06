@@ -1,0 +1,12 @@
+@page "/Error"
+@attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
+<PageTitle>@ConsoleText.Choose("頁面暫時無法使用", "页面暂时无法使用", "Page temporarily unavailable") - Vigiloom</PageTitle>
+<main class="page">
+    <section class="card">
+        <h1>@ConsoleText.Choose("頁面暫時無法使用", "页面暂时无法使用", "Page temporarily unavailable")</h1>
+        <div class="actions">
+            <a class="button primary" href="/workspace">@ConsoleText.Choose("返回工作區", "返回工作区", "Back to workspace")</a>
+            <a class="button" href="/status">@ConsoleText.Choose("公開狀態", "公开状态", "Public status")</a>
+        </div>
+    </section>
+</main>

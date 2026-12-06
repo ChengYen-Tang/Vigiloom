@@ -490,7 +490,7 @@ public sealed class HostDetailsSnapshotBrowserTests
             Task.FromResult<HostMetricThresholdStatus?>(new(Interlocked.Increment(ref thresholdReads) == 1 ? HostMetricThresholdState.NotConfigured : HostMetricThresholdState.Exceeded, null, now, null, null));
         public Task<HostMetricAggregate?> AggregateMetricsAsync(Guid deviceId, Guid agentId, DateTimeOffset from, DateTimeOffset until, AgentMetricKind kind, string source, string? dimension, int bucketSeconds, CancellationToken token) =>
             Task.FromResult<HostMetricAggregate?>(new(agentId, source, dimension, bucketSeconds, source == "cpu-a" ? [new(now, now, 10, 20, 15, 2)] : []));
-        public Task<HostLogPage?> GetLogsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token) =>
+        public Task<HostLogPage?> GetLogsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token, HostLogFilter? filter = null) =>
             Task.FromResult<HostLogPage?>(new([new(agent, Guid.CreateVersion7(), Guid.CreateVersion7(), AgentLogSourceKind.TextFile,
                 "log", 1, now, now, cursor is null ? "latest log" : "older log", null, null, null, null, null, null)], cursor is null ? "next" : null));
         public Task<SigmaDetectionEventPage?> GetDetectionsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token)

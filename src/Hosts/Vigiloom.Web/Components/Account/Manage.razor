@@ -1,87 +1,123 @@
 @page "/account/manage"
+@page "/account/manage/{Id:guid}"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
 @attribute [ExcludeFromInteractiveRouting]
 @using System.ComponentModel.DataAnnotations
-@using Vigiloom.Web.Authentication
-@inject Microsoft.Extensions.Localization.IStringLocalizer<AccountAdminText> L
-@inject Microsoft.Extensions.Localization.IStringLocalizer<SetupText> IdentityText
-@inject AccountManagement Administration
+@inject AccountManagement Accounts
 @inject NavigationManager Navigation
+@inject Microsoft.Extensions.Localization.IStringLocalizer<AccountAdminText> L
 
-<PageTitle>@L["帳號管理 - Vigiloom"]</PageTitle>
-<main class="management-page">
-    <h1>@L["帳號管理"]</h1>
-    <p class="management-intro">@L["管理帳號和可使用的角色。"]</p>
-    @if (error is not null) { <p class="account-error" role="alert">@error</p> }
-    @if (code is not null)
-    {
-        <section class="management-notice" aria-labelledby="code-title">
-            <h2 id="code-title">@L["帳號已建立"]</h2>
-            <p>@L["請透過安全方式將下列一次性代碼交給帳號持有人，在 15 分鐘內至「設定密碼」頁面使用。離開此頁後無法再次查看。"]</p>
-            <textarea readonly rows="4" aria-label="@L["一次性設定密碼代碼"]">@(code)</textarea>
-            <p><a href="/account/reset-password">@L["設定密碼頁面"]</a></p>
-        </section>
-    }
-    <section class="management-panel" aria-labelledby="create-title">
-        <h2 id="create-title">@L["新增帳號"]</h2>
-        <EditForm Model="Input" FormName="create-account" method="post" OnValidSubmit="CreateAsync">
-            <DataAnnotationsValidator />
-            <div class="management-form">
-                <div class="account-field"><label for="new-name">@L["帳號"]</label><InputText id="new-name" @bind-Value="Input.UserName" maxlength="256" required /><ValidationMessage For="() => Input.UserName" /></div>
-                <div class="account-field"><label for="new-role">@L["角色"]</label><InputSelect id="new-role" @bind-Value="Input.Role"><option value="@Vigiloom.Contracts.Workspace.WorkspaceAccess.ReadOnly">@L["唯讀"]</option><option value="@Vigiloom.Contracts.Workspace.WorkspaceAccess.Administrator">@L["管理員"]</option></InputSelect></div>
-                <button class="management-button" type="submit">@L["建立帳號"]</button>
-            </div>
-        </EditForm>
-    </section>
-    <section class="management-panel" aria-labelledby="accounts-title">
-        <h2 id="accounts-title">@L["帳號列表"]</h2>
-        <div class="management-table-wrap"><table><thead><tr><th scope="col">@L["帳號"]</th><th scope="col">@L["角色"]</th><th scope="col"><span class="visually-hidden">@L["操作"]</span></th></tr></thead><tbody>
-            @foreach (AccountSummary account in accounts.Accounts)
+<PageTitle>@Title - Vigiloom</PageTitle>
+<main class="page">
+    <div class="heading"><div><small><a href="/settings">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div>
+        <a class="button primary" href="/account/manage?create=true">@T("新增帳號", "新增账号", "Add account")</a>
+    </div>
+    <section class="card">
+        <div class="table"><table>
+            <thead><tr><th>@T("帳號", "账号", "Account")</th><th>@T("角色", "角色", "Role")</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
+            <tbody>@foreach (AccountSummary account in result?.Accounts ?? [])
             {
-                <tr><td>@account.UserName</td><td>@string.Join(", ", account.Roles.Select(RoleName))</td><td><a href="@AccountNavigation.ManagementPage(accounts.Page, account.Id)">@L["管理"]</a></td></tr>
-            }
-        </tbody></table></div>
-        <nav class="management-pagination" aria-label="@L["帳號列表分頁"]">
-            <span>@L["共 {0} 個帳號", accounts.TotalCount]</span>
-            @if (accounts.Page > 1) { <a href="@AccountNavigation.ManagementPage(accounts.Page - 1)">@L["上一頁"]</a> }
-            @if ((long)accounts.Page * accounts.PageSize < accounts.TotalCount) { <a href="@AccountNavigation.ManagementPage(accounts.Page + 1)">@L["下一頁"]</a> }
-        </nav>
+                <tr @key="account.Id"><td>@account.UserName</td><td>@string.Join(", ", account.Roles)</td>
+                    <td><a class="button" href="@($"/account/manage/{account.Id:D}")">@T("管理", "管理", "Manage")</a></td></tr>
+            }</tbody>
+        </table></div>
+        @if (result is { } data)
+        {
+            <nav class="actions" aria-label="Pagination">
+                @if (data.Page > 1) { <a class="button" href="@($"/account/manage?page={data.Page - 1}")">@T("上一頁", "上一页", "Previous")</a> }
+                @if ((long)data.Page * data.PageSize < data.TotalCount) { <a class="button" href="@($"/account/manage?page={data.Page + 1}")">@T("下一頁", "下一页", "Next")</a> }
+            </nav>
+        }
     </section>
+    @if (Input is not null)
+    {
+        <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="account-editor">
+            <div class="heading"><h2 id="account-editor">@(Create ? T("新增帳號", "新增账号", "Add account") : current?.UserName)</h2>
+                <a class="button" href="/account/manage">@T("關閉", "关闭", "Close")</a></div>
+            @if (message is not null) { <p role="status">@message</p> }
+            @if (code is not null)
+            {
+                <label>@T("一次性設定密碼代碼", "一次性设置密码代码", "One-time password setup code")<textarea readonly rows="3">@(code)</textarea></label>
+            }
+            else
+            {
+                <EditForm Model="Input" FormName="account-manage" method="post" OnValidSubmit="SaveAsync" class="form-grid">
+                    <DataAnnotationsValidator />
+                    <label>@T("帳號", "账号", "Username")<InputText @bind-Value="Input.UserName" required maxlength="256" /></label>
+                    <label>@T("角色", "角色", "Role")
+                        <InputSelect @bind-Value="Input.Role"><option value="@WorkspaceAccess.ReadOnly">Read only</option><option value="@WorkspaceAccess.Administrator">Administrator</option></InputSelect>
+                    </label>
+                    <div><button type="submit" class="button primary">@T("儲存", "保存", "Save")</button></div>
+                </EditForm>
+                @if (current is not null)
+                {
+                    <form method="post" @formname="account-reset" @onsubmit="ResetAsync">
+                        <AntiforgeryToken /><button class="button" type="submit">@T("產生密碼重設代碼", "生成密码重置代码", "Generate password reset code")</button>
+                    </form>
+                }
+            }
+        </section></div>
+    }
 </main>
 
 @code {
-    private string RoleName(string role) => role switch { Vigiloom.Contracts.Workspace.WorkspaceAccess.ReadOnly => L["唯讀"].Value, Vigiloom.Contracts.Workspace.WorkspaceAccess.Administrator => L["管理員"].Value, _ => role };
-    private string? error;
-    private string? code;
-    private AccountPage accounts = new([], 0, 1, 50);
-    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
-    [SupplyParameterFromForm(FormName = "create-account")] private CreateInput Input { get; set; } = default!;
+    [Parameter] public Guid? Id { get; set; }
     [SupplyParameterFromQuery] private int? Page { get; set; }
+    [SupplyParameterFromQuery] private bool Create { get; set; }
+    [SupplyParameterFromForm(FormName = "account-manage")] private Entry? Input { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private AccountPage? result;
+    private AccountSummary? current;
+    private string? code;
+    private string? message;
+    private static string Title => T("使用者與角色", "用户与角色", "Users and roles");
 
-    protected override async Task OnInitializedAsync()
+    protected override async Task OnParametersSetAsync()
     {
-        Input ??= new();
         HttpContext.Response.Headers.CacheControl = "no-store";
-        await LoadAsync();
-        if (HttpMethods.IsGet(HttpContext.Request.Method) && accounts.Page > 1 && accounts.Accounts.Count == 0)
+        CancellationToken token = HttpContext.RequestAborted;
+        result = await Accounts.ListAsync(HttpContext.User, Math.Clamp(Page ?? 1, 1, 10000), token);
+        current = Id is Guid id ? await Accounts.GetAsync(HttpContext.User, id, token) : null;
+        if (Create || current is not null)
+            Input ??= new() { UserName = current?.UserName ?? "", Role = current?.Roles.FirstOrDefault() ?? WorkspaceAccess.ReadOnly };
+    }
+
+    private async Task SaveAsync()
+    {
+        if (Input is null || Input.Role is not (WorkspaceAccess.Administrator or WorkspaceAccess.ReadOnly)) return;
+        CancellationToken token = HttpContext.RequestAborted;
+        if (Create)
         {
-            int lastPage = Math.Max(1, (accounts.TotalCount - 1) / accounts.PageSize + 1);
-            if (lastPage < accounts.Page)
-                Navigation.NavigateTo(AccountNavigation.ManagementPage(lastPage), replace: true);
+            ResetCodeResult created = await Accounts.CreateAsync(HttpContext.User, Input.UserName, Input.Role, token);
+            code = created.Code;
+            if (created.Result.Status != AccountOperationStatus.Success) Describe(created.Result);
+            return;
         }
+        if (current is null) return;
+        if (!current.Roles.Contains(Input.Role))
+        {
+            AccountOperationResult result = await Accounts.SetRoleAsync(HttpContext.User, current.Id, Input.Role, token);
+            if (result.Status != AccountOperationStatus.Success) { Describe(result); return; }
+        }
+        if (!string.Equals(current.UserName, Input.UserName, StringComparison.Ordinal))
+        {
+            AccountOperationResult result = await Accounts.RenameAsync(HttpContext.User, current.Id, Input.UserName, token);
+            if (result.Status != AccountOperationStatus.Success) { Describe(result); return; }
+        }
+        Navigation.NavigateTo("/account/manage", forceLoad: true);
     }
-    private async Task LoadAsync() => accounts = await Administration.ListAsync(HttpContext.User, Math.Clamp(Page ?? 1, 1, int.MaxValue / 50));
-    private async Task CreateAsync()
+
+    private async Task ResetAsync()
     {
-        var result = await Administration.CreateAsync(HttpContext.User, Input.UserName, Input.Role);
-        if (result.Result.Status != AccountOperationStatus.Success) { error = result.Result.Status == AccountOperationStatus.ValidationFailed ? AccountOperationMessages.DescribeValidation(result.Result, IdentityText) : L[AccountOperationMessages.Describe(result.Result)].Value; return; }
-        code = result.Code;
-        Input.UserName = "";
-        await LoadAsync();
+        if (current is null) return;
+        ResetCodeResult reset = await Accounts.IssuePasswordResetAsync(HttpContext.User, current.Id, HttpContext.RequestAborted);
+        code = reset.Code;
+        if (reset.Result.Status != AccountOperationStatus.Success) Describe(reset.Result);
     }
-    private sealed class CreateInput
+    private void Describe(AccountOperationResult result) => message = L[AccountOperationMessages.Describe(result)];
+    private sealed class Entry
     {
-        [Required(ErrorMessageResourceType = typeof(LoginText), ErrorMessageResourceName = nameof(LoginText.RequiredUserName)), StringLength(256, ErrorMessageResourceType = typeof(LoginText), ErrorMessageResourceName = nameof(LoginText.UserNameLength))] public string UserName { get; set; } = "";
-        [Required] public string Role { get; set; } = Vigiloom.Contracts.Workspace.WorkspaceAccess.ReadOnly;
+        [Required, StringLength(256)] public string UserName { get; set; } = "";
+        public string Role { get; set; } = WorkspaceAccess.ReadOnly;
     }
 }

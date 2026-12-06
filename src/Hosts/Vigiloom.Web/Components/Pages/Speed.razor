@@ -1,0 +1,149 @@
+@page "/speed-tests"
+@page "/speed"
+@page "/speed-tests/{RunId:guid}"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.MonitoringRead)]
+@using Vigiloom.Contracts.SpeedTests
+@using Vigiloom.Web.Client.Components
+@inject ISpeedHistoryClient SpeedHistory
+@inject TimeProvider Clock
+@inject ISpeedCancellation Cancellation
+@inject NavigationManager Navigation
+
+<PageTitle>@Title - Vigiloom</PageTitle>
+<main class="page">
+    <div class="heading">
+        <div><small>@T("平台／中央測速位置", "平台／中央测速位置", "Platform / Central probe")</small><h1>@Title</h1></div>
+        <div class="actions">
+            <details class="navigation-select">
+                <summary>@HoursLabel(Hours)</summary>
+                <nav>@foreach (int choice in Ranges) { <a href="@($"/speed-tests?hours={choice}")">@HoursLabel(choice)</a> }</nav>
+            </details>
+            <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" href="/settings/speed">@T("測速設定", "测速设置", "Speed test settings")</a></AuthorizeView>
+        </div>
+    </div>
+    @if (result is { } history)
+    {
+        <div class="cards">
+            <StatCard Title="@Download" Value="@ConsoleText.Number(history.LatestSuccessfulRun?.DownloadMbps, "Mbps")" Detail="@ConsoleText.Time(history.LatestSuccessfulRun?.CompletedAt)" />
+            <StatCard Title="@Upload" Value="@ConsoleText.Number(history.LatestSuccessfulRun?.UploadMbps, "Mbps")" Detail="@ConsoleText.Time(history.LatestSuccessfulRun?.CompletedAt)" Tone="blue" />
+            <StatCard Title="@T("最新延遲", "最新延迟", "Latest latency")" Value="@ConsoleText.Number(history.LatestSuccessfulRun?.LatencyMilliseconds, "ms")" Tone="good" Detail="Speedtest.net" />
+            <StatCard Title="@T("下次排程", "下次排程", "Next run")" Value="@ConsoleText.Time(history.NextAutomaticAt, "HH:mm")" Detail="UTC" />
+        </div>
+        <section class="card">
+            <h2>@TrendTitle</h2>
+            <TimeSeriesChart @rendermode="InteractiveAuto" Title="@TrendTitle" Points="points" Unit="Mbps" ValueLabel="@Download" ComparisonLabel="@Upload" ShowDataTable="false" />
+        </section>
+        <section class="card">
+            <h2>@T("測速紀錄", "测速记录", "Speed test history")</h2>
+            <div class="table">
+                <table>
+                    <thead><tr><th>UTC</th><th>@Download (Mbps)</th><th>@Upload (Mbps)</th><th>@T("結果", "结果", "Result")</th><th>@T("明細", "明细", "Details")</th></tr></thead>
+                    <tbody>
+                    @foreach (SpeedRunSummary run in history.Items)
+                    {
+                        <tr @key="run.Id">
+                            <td>@ConsoleText.Time(run.CompletedAt ?? run.StartedAt ?? run.RequestedAt)</td>
+                            <td>@ConsoleText.Number(run.DownloadMbps)</td><td>@ConsoleText.Number(run.UploadMbps)</td>
+                            <td><span class="badge @(run.State is SpeedTestState.Success ? "good" : "warn")">@ResultLabel(run.State)</span></td>
+                            <td><a class="button" href="@Link(history.Page, run.Id)">@T("查看", "查看", "View")</a></td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+            @if (history.Items.Count == 0) { <p class="muted">@T("此期間沒有測速紀錄", "此期间没有测速记录", "No speed tests in this period")</p> }
+            <nav class="actions" aria-label="Pagination">
+                @if (history.Page > 1) { <a class="button" href="@Link(history.Page - 1)">@T("上一頁", "上一页", "Previous")</a> }
+                @if ((long)history.Page * history.PageSize < history.Total) { <a class="button" href="@Link(history.Page + 1)">@T("下一頁", "下一页", "Next")</a> }
+            </nav>
+        </section>
+        @if (details is { } selected)
+        {
+            <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="speed-run">
+                <div class="heading"><h2 id="speed-run">@ConsoleText.Time(selected.Summary.RequestedAt) · @T("測速明細", "测速明细", "Run details")</h2><a class="button" href="@Link(history.Page)">@T("關閉", "关闭", "Close")</a></div>
+                <div class="cards">
+                    <StatCard Title="@Download" Value="@ConsoleText.Number(selected.Summary.DownloadMbps, "Mbps")" />
+                    <StatCard Title="@Upload" Value="@ConsoleText.Number(selected.Summary.UploadMbps, "Mbps")" Tone="blue" />
+                    <StatCard Title="Ping" Value="@ConsoleText.Number(selected.Summary.LatencyMilliseconds, "ms")" />
+                </div>
+                <div class="actions"><span>@ResultLabel(selected.Summary.State)</span><small>@selected.Provider · @selected.Summary.Server · @selected.Isp</small></div>
+                @if (selected.Latitude.HasValue && selected.Longitude.HasValue)
+                {
+                    <small>@T("測速伺服器座標", "测速服务器坐标", "Server coordinates") · @ConsoleText.Number(selected.Latitude), @ConsoleText.Number(selected.Longitude)</small>
+                }
+                @if (selected.Summary.State is SpeedTestState.Queued or SpeedTestState.Running && !selected.Summary.CancellationRequested)
+                {
+                    <AuthorizeView Roles="@WorkspaceAccess.Administrator">
+                        @if (cancelError is not null) { <p class="bad" role="alert">@cancelError</p> }
+                        <form method="post" @formname="speed-cancel" @onsubmit="CancelAsync" class="form-grid">
+                            <AntiforgeryToken />
+                            <label class="check"><input type="checkbox" name="Input.Confirm" value="true" required />@T("確認取消此次測速", "确认取消本次测速", "Confirm cancellation of this run")</label>
+                            <div><button class="button" type="submit">@T("取消測速", "取消测速", "Cancel test")</button></div>
+                        </form>
+                    </AuthorizeView>
+                }
+            </section></div>
+        }
+    }
+</main>
+
+@code {
+    [Parameter] public Guid? RunId { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    [SupplyParameterFromQuery] private int? Hours { get; set; }
+    [SupplyParameterFromQuery(Name = "page")] private int? PageNumber { get; set; }
+    [SupplyParameterFromQuery] private Guid? Run { get; set; }
+    private static readonly int[] Ranges = [24, 168, 720];
+    private SpeedHistoryPage? result;
+    private SpeedRunDetails? details;
+    private string? cancelError;
+    private TimeSeriesPoint[] points = [];
+    private static string Title => T("網路測速", "网络测速", "Network speed");
+    private static string Download => T("下載", "下载", "Download");
+    private static string Upload => T("上傳", "上传", "Upload");
+    private static string TrendTitle => T("上下傳趨勢", "上下传趋势", "Upload and download trends");
+    private int Range => Hours is int hours && Ranges.Contains(hours) ? hours : 24;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        DateTimeOffset until = Clock.GetUtcNow();
+        result = await SpeedHistory.QueryAsync(new(until.AddHours(-Range), until, Page: Math.Clamp(PageNumber ?? 1, 1, 10000)), token);
+        points = result.Trend.OrderBy(item => item.CompletedAt ?? item.RequestedAt).Select(item => new TimeSeriesPoint(
+            item.CompletedAt ?? item.StartedAt ?? item.RequestedAt,
+            item.State == SpeedTestState.Success ? item.DownloadMbps : null,
+            item.State == SpeedTestState.Success ? item.UploadMbps : null)).ToArray();
+        details = (Run ?? RunId) is Guid id ? await SpeedHistory.GetAsync(id, token) : null;
+    }
+
+    private async Task CancelAsync()
+    {
+        if (!HttpContext.User.IsInRole(WorkspaceAccess.Administrator) || details?.Summary is not { } run ||
+            run.CancellationRequested || run.State is not (SpeedTestState.Queued or SpeedTestState.Running)) return;
+        CancellationToken token = HttpContext.RequestAborted;
+        IFormCollection form = await HttpContext.Request.ReadFormAsync(token);
+        if (form["Input.Confirm"] != "true")
+        {
+            cancelError = T("請先確認取消影響。", "请先确认取消影响。", "Confirm cancellation before proceeding.");
+            return;
+        }
+        if (await Cancellation.CancelAsync(run.Id, token)) Navigation.NavigateTo(Navigation.Uri, forceLoad: true);
+        else cancelError = T("無法取消此次測速。", "无法取消本次测速。", "Could not cancel this run.");
+    }
+
+    private string Link(int page, Guid? id = null) => $"/speed-tests?hours={Range}&page={page}" + (id is Guid run ? $"&run={run:D}" : "");
+    private static string HoursLabel(int? hours) => hours switch
+    {
+        168 => T("過去 7 天", "过去 7 天", "Last 7 days"),
+        720 => T("過去 30 天", "过去 30 天", "Last 30 days"),
+        _ => T("過去 24 小時", "过去 24 小时", "Last 24 hours")
+    };
+    private static string ResultLabel(SpeedTestState state) => state switch
+    {
+        SpeedTestState.Success => T("已完成", "已完成", "Completed"),
+        SpeedTestState.Partial => T("部分結果", "部分结果", "Partial"),
+        SpeedTestState.Failed => T("失敗", "失败", "Failed"),
+        SpeedTestState.TimedOut => T("逾時", "超时", "Timed out"),
+        _ => state.ToString()
+    };
+}

@@ -239,6 +239,7 @@ public sealed class SpeedSqlTests
         var history = new SpeedHistory(factory);
         var page = await history.QueryAsync(new(now.AddDays(-1), now.AddDays(1)), token);
         Assert.HasCount(2, page.Items); Assert.HasCount(2, page.Trend);
+        Assert.IsNull(page.LatestSuccessfulRun);
         var detail = await history.GetAsync(failed, token); Assert.IsNotNull(detail);
         Assert.IsNull(detail.Summary.DownloadMbps); Assert.IsNull(detail.Summary.Bytes);
         Assert.IsNull(await history.GetAsync(Guid.CreateVersion7(), token));
@@ -269,6 +270,7 @@ public sealed class SpeedSqlTests
         Assert.AreEqual(51d, first.Items[0].DownloadMbps);
         Assert.AreEqual(2d, first.Items[^1].DownloadMbps);
         Assert.AreEqual(1d, second.Items[0].DownloadMbps);
+        Assert.AreEqual(51d, second.LatestSuccessfulRun?.DownloadMbps);
         Assert.HasCount(51, first.Trend);
         Assert.AreEqual(1d, first.Trend[0].DownloadMbps);
         Assert.AreEqual(51d, first.Trend[^1].DownloadMbps);

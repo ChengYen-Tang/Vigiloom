@@ -1,0 +1,202 @@
+@page "/settings/agents"
+@page "/devices/{Id:guid}/agent-settings"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
+@using System.ComponentModel.DataAnnotations
+@using System.Security.Claims
+@using Vigiloom.Contracts.Agent
+@using Vigiloom.Contracts.Agent.Inventory
+@using Vigiloom.Web.AgentVersions
+@using Vigiloom.Web.Components.Pages
+@inject IAgentSettings Transport
+@inject IAgentMetricSettings Metrics
+@inject InventorySettingsAccess Inventory
+@inject IAgentQueueCapacitySettings Queue
+@inject NavigationManager Navigation
+
+<PageTitle>@Title - Vigiloom</PageTitle>
+<main class="page">
+    <div><small><a href="@Back">@T("返回", "返回", "Back")</a></small><h1>@Title</h1></div>
+    <p class="muted">@T("清空欄位可沿用上層設定。", "清空字段可沿用上级设置。", "Clear a field to inherit its value.")</p>
+    @if (message is not null) { <p class="card bad" role="alert">@message</p> }
+    <div class="split equal">
+    @if (SettingsInput is { } settingsEntry)
+    {
+        <section class="card">
+            <h2>@T("心跳與設定同步", "心跳与配置同步", "Heartbeat and configuration")</h2>
+            <EditForm Model="settingsEntry" FormName="agent-transport" method="post" OnValidSubmit="SaveTransportAsync" class="form-grid">
+                <DataAnnotationsValidator />
+                <input type="hidden" name="SettingsInput.Version" value="@SettingsInput.Version" />
+                <label>@T("心跳間隔", "心跳间隔", "Heartbeat interval")<InputNumber @bind-Value="SettingsInput.HeartbeatSeconds" min="10" max="300" placeholder="@TransportInherited?.HeartbeatSeconds" /><ValidationMessage For="() => SettingsInput.HeartbeatSeconds" /></label>
+                <label>@T("設定同步間隔", "配置同步间隔", "Configuration sync interval")<InputNumber @bind-Value="SettingsInput.SettingsPollSeconds" min="60" max="3600" placeholder="@TransportInherited?.SettingsPollSeconds" /><ValidationMessage For="() => SettingsInput.SettingsPollSeconds" /></label>
+                <label>@T("送出批次間隔", "发送批次间隔", "Upload interval")<InputNumber @bind-Value="SettingsInput.BatchIntervalSeconds" min="1" max="300" placeholder="@TransportInherited?.BatchIntervalSeconds" /><ValidationMessage For="() => SettingsInput.BatchIntervalSeconds" /></label>
+                <div><button class="button primary" type="submit">@T("儲存", "保存", "Save")</button></div>
+            </EditForm>
+        </section>
+    }
+    @if (MetricsInput is { } metricsEntry)
+    {
+        <section class="card">
+            <h2>@T("效能採樣", "性能采样", "Performance sampling")</h2>
+            <EditForm Model="metricsEntry" FormName="agent-metrics" method="post" OnValidSubmit="SaveMetricsAsync" class="form-grid">
+                <DataAnnotationsValidator />
+                <input type="hidden" name="MetricsInput.Version" value="@MetricsInput.Version" />
+                <label>@T("主機採樣間隔（秒）", "主机采样间隔（秒）", "Host sample interval (s)")<InputNumber @bind-Value="MetricsInput.HostIntervalSeconds" min="10" max="3600" placeholder="@MetricsInherited?.HostIntervalSeconds" /><ValidationMessage For="() => MetricsInput.HostIntervalSeconds" /></label>
+                <label>@T("程序採樣間隔（秒）", "进程采样间隔（秒）", "Process sample interval (s)")<InputNumber @bind-Value="MetricsInput.ProcessIntervalSeconds" min="10" max="3600" placeholder="@MetricsInherited?.ProcessIntervalSeconds" /><ValidationMessage For="() => MetricsInput.ProcessIntervalSeconds" /></label>
+                <label>@T("CPU（ms／分鐘）", "CPU（ms／分钟）", "CPU (ms/minute)")<InputNumber @bind-Value="MetricsInput.CpuMillisecondsPerMinute" min="100" max="60000" placeholder="@MetricsInherited?.CpuMillisecondsPerMinute" /><ValidationMessage For="() => MetricsInput.CpuMillisecondsPerMinute" /></label>
+                <label>@T("記憶體（MiB）", "内存（MiB）", "Memory (MiB)")<InputNumber @bind-Value="MetricsInput.WorkingSetLimitMiB" min="64" max="4096" placeholder="@MetricsInherited?.WorkingSetLimitMiB" /><ValidationMessage For="() => MetricsInput.WorkingSetLimitMiB" /></label>
+                <label>@T("程序採樣預算（ms）", "进程采样预算（ms）", "Process sample budget (ms)")<InputNumber @bind-Value="MetricsInput.ProcessCollectionBudgetMs" min="100" max="30000" placeholder="@MetricsInherited?.ProcessCollectionBudgetMs" /><ValidationMessage For="() => MetricsInput.ProcessCollectionBudgetMs" /></label>
+                <label>@T("I/O（MiB／分鐘）", "I/O（MiB／分钟）", "I/O (MiB/minute)")<InputNumber @bind-Value="MetricsInput.IoLimitMiBPerMinute" min="1" max="4096" placeholder="@MetricsInherited?.IoLimitMiBPerMinute" /><ValidationMessage For="() => MetricsInput.IoLimitMiBPerMinute" /></label>
+                <div><button class="button primary" type="submit">@T("儲存", "保存", "Save")</button></div>
+            </EditForm>
+        </section>
+    }
+    @if (InventoryInput is { } inventoryEntry)
+    {
+        <section class="card">
+            <h2>@T("主機盤點", "主机盘点", "Host inventory")</h2>
+            <EditForm Model="inventoryEntry" FormName="agent-inventory" method="post" OnValidSubmit="SaveInventoryAsync" class="form-grid">
+                <DataAnnotationsValidator />
+                <input type="hidden" name="InventoryInput.Version" value="@InventoryInput.Version" />
+                <label>@T("盤點間隔（秒）", "盘点间隔（秒）", "Scan interval (s)")<InputNumber @bind-Value="InventoryInput.ScanIntervalSeconds" min="900" max="604800" placeholder="@InventoryInherited?.ScanIntervalSeconds" /><ValidationMessage For="() => InventoryInput.ScanIntervalSeconds" /></label>
+                <label>@T("蒐集程序命令列", "收集进程命令行", "Collect process command lines")
+                    <InputSelect @bind-Value="InventoryInput.CollectCommandLine"><option value="">@Inherited</option><option value="true">@T("啟用", "启用", "Enabled")</option><option value="false">@T("停用", "停用", "Disabled")</option></InputSelect>
+                </label>
+                <div><button class="button primary" type="submit">@T("儲存", "保存", "Save")</button></div>
+            </EditForm>
+        </section>
+    }
+    @if (QueueInput is { } queueEntry)
+    {
+        <section class="card">
+            <h2>@T("離線佇列", "离线队列", "Offline queue")</h2>
+            <EditForm Model="queueEntry" FormName="agent-queue" method="post" OnValidSubmit="SaveQueueAsync" class="form-grid">
+                <DataAnnotationsValidator />
+                <input type="hidden" name="QueueInput.Version" value="@QueueInput.Version" />
+                <label>@T("批次資料（MiB）", "批次数据（MiB）", "Batch payload (MiB)")<InputNumber @bind-Value="QueueInput.PayloadBytes" min="1" max="1024" placeholder="@((QueueInherited?.PayloadBytes / AgentQueueCapacity.MinimumBytes)?.ToString())" /><ValidationMessage For="() => QueueInput.PayloadBytes" /></label>
+                <label>@T("批次数", "批次数", "Batch count")<InputNumber @bind-Value="QueueInput.BatchCount" min="1" max="100000" placeholder="@QueueInherited?.BatchCount" /><ValidationMessage For="() => QueueInput.BatchCount" /></label>
+                <div><button class="button primary" type="submit">@T("儲存", "保存", "Save")</button></div>
+            </EditForm>
+        </section>
+    }
+    </div>
+</main>
+
+@code {
+    [Parameter] public Guid? Id { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private string? message;
+    private string PageUrl => Id is Guid id ? $"/devices/{id:D}/agent-settings" : "/settings/agents";
+    private string Back => Id is Guid id ? $"/devices/{id:D}?tab=agent" : "/settings";
+    private static string Title => T("Agent 採集設定", "Agent 采集设置", "Agent collection settings");
+    private static string Inherited => T("沿用上層", "沿用上级", "Inherit");
+    private Guid? Actor => Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) && actor != Guid.Empty ? actor : null;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        TransportState = await Transport.GetAsync(Id, token);
+        if (TransportState is { } transportState) SettingsInput ??= new()
+            { HeartbeatSeconds = transportState.Overrides.HeartbeatSeconds, SettingsPollSeconds = transportState.Overrides.SettingsPollSeconds, BatchIntervalSeconds = transportState.Overrides.BatchIntervalSeconds, Version = transportState.Version };
+        MetricsState = await Metrics.GetAsync(Id, token);
+        if (MetricsState is { } metricsState) MetricsInput ??= new()
+            { HostIntervalSeconds = metricsState.Overrides.HostIntervalSeconds, ProcessIntervalSeconds = metricsState.Overrides.ProcessIntervalSeconds, CpuMillisecondsPerMinute = metricsState.Overrides.CpuMillisecondsPerMinute, WorkingSetLimitMiB = metricsState.Overrides.WorkingSetLimitMiB, ProcessCollectionBudgetMs = metricsState.Overrides.ProcessCollectionBudgetMs, IoLimitMiBPerMinute = metricsState.Overrides.IoLimitMiBPerMinute, Version = metricsState.Version };
+        InventoryState = await Inventory.GetAsync(Id, token);
+        if (InventoryState is { } inventoryState) InventoryInput ??= new()
+            { ScanIntervalSeconds = inventoryState.Overrides.ScanIntervalSeconds, CollectCommandLine = inventoryState.Overrides.CollectCommandLine, Version = inventoryState.Version };
+        QueueState = await Queue.GetAsync(Id, token);
+        if (QueueState is { } queueState) QueueInput ??= new()
+            { PayloadBytes = queueState.Overrides.PayloadBytes / AgentQueueCapacity.MinimumBytes, BatchCount = queueState.Overrides.BatchCount, Version = queueState.Version };
+    }
+
+    private void Invalid() => message = T("無法儲存設定，請確認數值或重新載入。", "无法保存设置，请确认数值或重新加载。", "Could not save settings. Check the values or reload the page.");
+
+    [SupplyParameterFromForm(FormName = "agent-transport")] private SettingsForm? SettingsInput { get; set; }
+    private AgentSettingsView? TransportState {get;set;}
+    private AgentSettings? TransportInherited => TransportState?.Inherited.Settings;
+    private async Task SaveTransportAsync()
+    {
+        if (SettingsInput is not { } input || Actor is not Guid actor) return;
+        AgentSettingsUpdate update = new(new(input.HeartbeatSeconds, input.SettingsPollSeconds, input.BatchIntervalSeconds), input.Version);
+        if (!AgentOverridesValidation.Valid(update.Overrides)) { Invalid(); return; }
+        if (await Transport.UpdateAsync(Id, update, actor, HttpContext.RequestAborted) is null) Invalid();
+        else Navigation.NavigateTo(PageUrl, forceLoad: true);
+    }
+    private sealed class SettingsForm
+    {
+        [Range(10, 300, ErrorMessageResourceType = typeof(FormValidationText), ErrorMessageResourceName = nameof(FormValidationText.Range))]
+        public int? HeartbeatSeconds { get; set; }
+        [Range(60, 3600, ErrorMessageResourceType = typeof(FormValidationText), ErrorMessageResourceName = nameof(FormValidationText.Range))]
+        public int? SettingsPollSeconds { get; set; }
+        [Range(1, 300, ErrorMessageResourceType = typeof(FormValidationText), ErrorMessageResourceName = nameof(FormValidationText.Range))]
+        public int? BatchIntervalSeconds { get; set; }
+        public string Version { get; set; } = "";
+    }
+
+    [SupplyParameterFromForm(FormName = "agent-metrics")] private MetricsForm? MetricsInput { get; set; }
+    private AgentMetricSettingsView? MetricsState {get;set;}
+    private AgentMetricSettings? MetricsInherited => MetricsState?.Inherited.Settings;
+    private async Task SaveMetricsAsync()
+    {
+        if (MetricsInput is not { } input || Actor is not Guid actor) return;
+        AgentMetricSettingsUpdate update = new(new(input.HostIntervalSeconds, input.ProcessIntervalSeconds, input.CpuMillisecondsPerMinute, input.WorkingSetLimitMiB, input.ProcessCollectionBudgetMs, input.IoLimitMiBPerMinute), input.Version);
+        if (!AgentOverridesValidation.Valid(update.Overrides)) { Invalid(); return; }
+        if (await Metrics.UpdateAsync(Id, update, actor, HttpContext.RequestAborted) is null) Invalid();
+        else Navigation.NavigateTo(PageUrl, forceLoad: true);
+    }
+    private sealed class MetricsForm
+    {
+        [Range(10, 3600, ErrorMessageResourceType = typeof(FormValidationText), ErrorMessageResourceName = nameof(FormValidationText.Range))]
+        public int? HostIntervalSeconds { get; set; }
+        [Range(10, 3600, ErrorMessageResourceType = typeof(FormValidationText), ErrorMessageResourceName = nameof(FormValidationText.Range))]
+        public int? ProcessIntervalSeconds { get; set; }
+        [Range(100, 60000, ErrorMessageResourceType = typeof(FormValidationText), ErrorMessageResourceName = nameof(FormValidationText.Range))]
+        public int? CpuMillisecondsPerMinute { get; set; }
+        [Range(64, 4096, ErrorMessageResourceType = typeof(FormValidationText), ErrorMessageResourceName = nameof(FormValidationText.Range))]
+        public int? WorkingSetLimitMiB { get; set; }
+        [Range(100, 30000, ErrorMessageResourceType = typeof(FormValidationText), ErrorMessageResourceName = nameof(FormValidationText.Range))]
+        public int? ProcessCollectionBudgetMs { get; set; }
+        [Range(1, 4096, ErrorMessageResourceType = typeof(FormValidationText), ErrorMessageResourceName = nameof(FormValidationText.Range))]
+        public int? IoLimitMiBPerMinute { get; set; }
+        public string Version { get; set; } = "";
+    }
+
+    [SupplyParameterFromForm(FormName = "agent-inventory")] private InventoryForm? InventoryInput { get; set; }
+    private InventorySettingsView? InventoryState {get;set;}
+    private InventorySettings? InventoryInherited => InventoryState?.Inherited.Settings;
+    private async Task SaveInventoryAsync()
+    {
+        if (InventoryInput is not { } input || Actor is not Guid actor) return;
+        InventorySettingsUpdate update = new(new(input.ScanIntervalSeconds, input.CollectCommandLine), input.Version);
+        if (!AgentOverridesValidation.Valid(update.Overrides)) { Invalid(); return; }
+        if (await Inventory.UpdateAsync(Id, update, actor, HttpContext.RequestAborted) is null) Invalid();
+        else Navigation.NavigateTo(PageUrl, forceLoad: true);
+    }
+    private sealed class InventoryForm
+    {
+        [Range(900, 604800, ErrorMessageResourceType = typeof(FormValidationText), ErrorMessageResourceName = nameof(FormValidationText.Range))]
+        public int? ScanIntervalSeconds { get; set; }
+        public bool? CollectCommandLine { get; set; }
+        public string Version { get; set; } = "";
+    }
+
+    [SupplyParameterFromForm(FormName = "agent-queue")] private QueueForm? QueueInput { get; set; }
+    private AgentQueueCapacityView? QueueState {get;set;}
+    private AgentQueueCapacity? QueueInherited => QueueState?.Inherited.Capacity;
+    private async Task SaveQueueAsync()
+    {
+        if (QueueInput is not { } input || Actor is not Guid actor) return;
+        AgentQueueCapacityUpdate update = new(new(input.PayloadBytes * AgentQueueCapacity.MinimumBytes, input.BatchCount), input.Version);
+        if (!AgentOverridesValidation.Valid(update.Overrides)) { Invalid(); return; }
+        if (await Queue.UpdateAsync(Id, update, actor, HttpContext.RequestAborted) is null) Invalid();
+        else Navigation.NavigateTo(PageUrl, forceLoad: true);
+    }
+    private sealed class QueueForm
+    {
+        [Range(1, 1024, ErrorMessageResourceType = typeof(FormValidationText), ErrorMessageResourceName = nameof(FormValidationText.Range))]
+        public long? PayloadBytes { get; set; }
+        [Range(1, 100000, ErrorMessageResourceType = typeof(FormValidationText), ErrorMessageResourceName = nameof(FormValidationText.Range))]
+        public int? BatchCount { get; set; }
+        public string Version { get; set; } = "";
+    }
+
+}

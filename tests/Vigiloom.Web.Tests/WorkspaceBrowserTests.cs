@@ -63,10 +63,12 @@ public sealed class WorkspaceBrowserTests
             await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("browser-reader");
             await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Reader-Password-123");
             await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
-            await page.Locator("[data-runtime='Server']").WaitForAsync(new() { Timeout = 60000 });
+            await page.Locator(".console-session[data-runtime='Server']").WaitForAsync(new() { Timeout = 60000 });
             await wasmGate.ReleaseAsync();
-            Assert.AreEqual("browser-reader", await page.Locator("#workspace-user").InnerTextAsync());
-            Assert.Contains("Read only", await page.Locator("main.workspace").InnerTextAsync());
+            Assert.AreEqual("browser-reader", await page.Locator("#workspace-user").TextContentAsync());
+            await OpenAccountMenuAsync(page);
+            Assert.Contains("Read only", await page.Locator("[data-account-role]").InnerTextAsync());
+            await Assertions.Expect(page.Locator("#components-reconnect-modal")).ToBeHiddenAsync();
             await page.WaitForFunctionAsync("() => performance.getEntriesByType('resource').some(x => x.name.includes('/_framework/Vigiloom.Web.Client.') && x.name.includes('.wasm') && x.responseEnd > 0)",
                 null, new() { Timeout = 90000 });
             await context.SetOfflineAsync(true);
@@ -74,9 +76,10 @@ public sealed class WorkspaceBrowserTests
             await page.Locator("#components-reconnect-modal[open]").WaitForAsync(new() { Timeout = 30000 });
             Assert.Contains("連線", await page.Locator("#components-reconnect-modal").InnerTextAsync());
             await context.SetOfflineAsync(false);
-            await page.Locator("#components-reconnect-modal[open]").WaitForAsync(new() { State = WaitForSelectorState.Hidden, Timeout = 60000 });
+            await Assertions.Expect(page.Locator("#components-reconnect-modal")).ToBeHiddenAsync(new() { Timeout = 60000 });
+            await OpenAccountMenuAsync(page);
             await page.GetByRole(AriaRole.Button, new() { Name = "重新確認登入狀態" }).ClickAsync();
-            await page.Locator("#workspace-user").WaitForAsync();
+            await page.Locator("#workspace-user").WaitForAsync(new() { State = WaitForSelectorState.Attached });
             await using (var scope = identity.Services.CreateAsyncScope())
             {
                 var users = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
@@ -92,23 +95,24 @@ public sealed class WorkspaceBrowserTests
             await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("browser-reader");
             await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Reader-Password-123");
             await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
-            await page.Locator("[data-runtime='Server'], [data-runtime='WebAssembly']").WaitForAsync(new() { Timeout = 60000 });
-            await page.Locator("#workspace-user").WaitForAsync(new() { Timeout = 60000 });
-            Assert.Contains("Administrator", await page.Locator("main.workspace").InnerTextAsync());
+            await page.Locator(".console-session[data-runtime='Server'], .console-session[data-runtime='WebAssembly']").WaitForAsync(new() { Timeout = 60000 });
+            await page.Locator("#workspace-user").WaitForAsync(new() { Timeout = 60000, State = WaitForSelectorState.Attached });
+            await OpenAccountMenuAsync(page);
+            Assert.Contains("Administrator", await page.Locator("[data-account-role]").InnerTextAsync());
             var initialResources = await page.EvaluateAsync<string>("""
                 async () => JSON.stringify({ caches: await caches.keys(), resources: performance.getEntriesByType('resource')
                     .filter(entry => entry.name.includes('/_framework/')).map(entry => new URL(entry.name).pathname).slice(-12) })
                 """);
 
             // Keep the same browser context so Auto can reuse its downloaded WebAssembly assets.
-            var reachedWebAssembly = await page.Locator("[data-runtime='WebAssembly']").CountAsync() > 0;
+            var reachedWebAssembly = await page.Locator(".console-session[data-runtime='WebAssembly']").CountAsync() > 0;
             for (var attempt = 0; attempt < 2 && !reachedWebAssembly; attempt++)
             {
                 await AutoRenderGate.WaitForWebAssemblyCachedAsync(page);
                 await page.ReloadAsync();
                 try
                 {
-                    await page.Locator("[data-runtime='WebAssembly']").WaitForAsync(new() { Timeout = 5000 });
+                    await page.Locator(".console-session[data-runtime='WebAssembly']").WaitForAsync(new() { Timeout = 5000 });
                     reachedWebAssembly = true;
                 }
                 catch (TimeoutException) { }
@@ -118,14 +122,15 @@ public sealed class WorkspaceBrowserTests
                     .filter(entry => entry.name.includes('/_framework/')).map(entry => new URL(entry.name).pathname).slice(-12) })
                 """);
             Assert.IsTrue(reachedWebAssembly, $"Auto did not switch to WebAssembly on a subsequent visit. Initial {initialResources}; final {finalResources}; diagnostics {string.Join(" | ", diagnostics.TakeLast(15))}");
-            Assert.AreEqual("browser-reader", await page.Locator("#workspace-user").InnerTextAsync());
+            Assert.AreEqual("browser-reader", await page.Locator("#workspace-user").TextContentAsync());
             await context.SetOfflineAsync(true);
+            await OpenAccountMenuAsync(page);
             await page.GetByRole(AriaRole.Button, new() { Name = "重新確認登入狀態" }).ClickAsync();
             await page.GetByRole(AriaRole.Heading, new() { Name = "暫時無法確認登入狀態" }).WaitForAsync();
             Assert.AreEqual(0, await page.Locator("#workspace-user").CountAsync());
             await context.SetOfflineAsync(false);
             await page.GetByRole(AriaRole.Button, new() { Name = "重新嘗試" }).ClickAsync();
-            await page.Locator("#workspace-user").WaitForAsync();
+            await page.Locator("#workspace-user").WaitForAsync(new() { State = WaitForSelectorState.Attached });
             await using (var scope = identity.Services.CreateAsyncScope())
             {
                 var users = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
@@ -160,9 +165,9 @@ public sealed class WorkspaceBrowserTests
             await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
             var beforeLogin = DateTimeOffset.UtcNow;
             await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
-            await page.Locator("[data-runtime='Server']").WaitForAsync(new() { Timeout = 60000 });
+            await page.Locator(".console-session[data-runtime='Server']").WaitForAsync(new() { Timeout = 60000 });
             await wasmGate.ReleaseAsync();
-            Assert.AreEqual("admin", await page.Locator("#workspace-user").InnerTextAsync());
+            Assert.AreEqual("admin", await page.Locator("#workspace-user").TextContentAsync());
             var remaining = beforeLogin.AddSeconds(17) - DateTimeOffset.UtcNow;
             if (remaining > TimeSpan.Zero) await Task.Delay(remaining, token);
             await ConfirmExpiredAsync(page);
@@ -190,12 +195,23 @@ public sealed class WorkspaceBrowserTests
         await AssertChartAsync(page, "WebAssembly");
     }
 
+    private static async Task OpenAccountMenuAsync(IPage page)
+    {
+        ILocator menu = page.Locator(".console-session details");
+        if (await menu.GetAttributeAsync("open") is null)
+            await menu.Locator("summary").ClickAsync();
+    }
+
     private static async Task ConfirmExpiredAsync(IPage page)
     {
         var expired = page.GetByRole(AriaRole.Heading, new() { Name = "登入已過期或權限已變更" });
         if (!await expired.IsVisibleAsync())
         {
-            try { await page.GetByRole(AriaRole.Button, new() { Name = "重新確認登入狀態" }).ClickAsync(new() { Timeout = 10000 }); }
+            try
+            {
+                await OpenAccountMenuAsync(page);
+                await page.GetByRole(AriaRole.Button, new() { Name = "重新確認登入狀態" }).ClickAsync(new() { Timeout = 10000 });
+            }
             catch (TimeoutException) { if (!await expired.IsVisibleAsync()) throw; }
         }
         await expired.WaitForAsync();
@@ -205,15 +221,18 @@ public sealed class WorkspaceBrowserTests
     {
         await page.Locator($"figure[data-runtime='{runtime}']").WaitForAsync(new() { Timeout = 60000 });
         await page.WaitForFunctionAsync("() => { const el = document.querySelector('.time-series-chart [role=img] > div'); return el && window.echarts?.getInstanceByDom(el); }", null, new() { Timeout = 60000 });
-        var result = await page.EvaluateAsync<System.Text.Json.JsonElement>("""
+        System.Text.Json.JsonElement result = await page.EvaluateAsync<System.Text.Json.JsonElement>("""
             () => {
-                const chart = window.echarts.getInstanceByDom(document.querySelector('.time-series-chart [role=img] > div'));
+                const plot = document.querySelector('.time-series-chart [role=img] > div');
+                const chart = window.echarts.getInstanceByDom(plot);
                 const options = chart.getOption();
-                return { axis: options.xAxis[0].type, data: options.series[0].data, connect: options.series[0].connectNulls };
+                return { axis: options.xAxis[0].type, data: options.series[0].data, connect: options.series[0].connectNulls,
+                    renderedWidth: chart.getWidth(), availableWidth: plot.clientWidth };
             }
             """);
         Assert.AreEqual("time", result.GetProperty("axis").GetString());
         Assert.IsFalse(result.GetProperty("connect").GetBoolean());
+        Assert.AreEqual(result.GetProperty("availableWidth").GetInt32(), result.GetProperty("renderedWidth").GetInt32(), 2);
         var data = result.GetProperty("data");
         Assert.AreEqual(3, data.GetArrayLength());
         Assert.AreEqual(60000L, data[1][0].GetInt64() - data[0][0].GetInt64());

@@ -1,0 +1,90 @@
+@page "/settings/publication/{Kind}/{Id:guid}"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
+@using System.ComponentModel.DataAnnotations
+@using Vigiloom.Contracts.Publishing
+@inject IPublicationClient Publications
+@inject NavigationManager Navigation
+
+<PageTitle>@Title - Vigiloom</PageTitle>
+<main class="page">
+    <div><small><a href="/settings/publication">@T("公開範本", "公开模板", "Public templates")</a></small><h1>@Title</h1></div>
+    <section class="card">
+        @if (message is not null) { <p role="status">@message</p> }
+        @if (Input is not null)
+        {
+            <EditForm Model="Input" FormName="resource-publication" method="post" OnValidSubmit="SaveAsync" class="form-grid visibility-form">
+                <DataAnnotationsValidator />
+                <input type="hidden" name="Input.Version" value="@Input.Version" />
+                <label class="check"><InputCheckbox @bind-Value="Input.Public" class="public-toggle" />@T("公開", "公开", "Public")</label>
+                <fieldset class="public-fields">
+                    <label>@T("公開名稱", "公开名称", "Public display name")<InputText @bind-Value="Input.Name" maxlength="256" /></label>
+                    @if (Kind == "devices")
+                    {
+                        <label>@T("公開範本", "公开模板", "Public template")
+                            <InputSelect @bind-Value="Input.Template">
+                                <option value="">@T("預設範本", "默认模板", "Default template")</option>
+                                @foreach (PublicationTemplateItem item in templates) { <option value="@item.Id">@item.Name</option> }
+                            </InputSelect>
+                        </label>
+                    }
+                </fieldset>
+                <div class="actions"><button class="button primary" type="submit">@T("儲存", "保存", "Save")</button><a class="button" href="@Back">@T("返回", "返回", "Back")</a></div>
+            </EditForm>
+        }
+    </section>
+</main>
+
+@code {
+    [Parameter] public string Kind { get; set; } = "";
+    [Parameter] public Guid Id { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    [SupplyParameterFromForm] private Values? Input { get; set; }
+    private readonly List<PublicationTemplateItem> templates = [];
+    private string? message;
+    private static string Title => T("公開設定", "公开设置", "Publication settings");
+    private string Back => Kind is "devices" or "services" or "groups" ? $"/{Kind}/{Id:D}" : "/settings";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        PublicationSettings? current = await Publications.GetAsync(Kind, Id, token);
+        if (current is null) { Input = null; message = T("找不到設定", "找不到设置", "Settings unavailable"); return; }
+        Input ??= new() { Public = current.Public, Name = current.DisplayName, Template = current.TemplateId, Version = current.Version };
+        templates.Clear();
+        if (Kind != "devices") return;
+        for (int page = 1; ; page++)
+        {
+            PublicationTemplatePage next = await Publications.TemplatesAsync(page, token);
+            templates.AddRange(next.Items);
+            if (!next.HasMore || next.Items.Count == 0) break;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (Input is null) return;
+        CancellationToken token = HttpContext.RequestAborted;
+        if (Input.Public && !PublicationPolicy.TryValidateName(Input.Name, out _))
+        { message = T("請輸入有效的公開名稱", "请输入有效的公开名称", "Enter a valid public display name"); return; }
+        PublicationTemplateItem? template = Input.Public && Kind == "devices"
+            ? Input.Template is Guid id ? templates.FirstOrDefault(item => item.Id == id) : await Publications.DefaultTemplateAsync(token)
+            : null;
+        if (Input.Public && Input.Template.HasValue && template is null)
+        { message = T("找不到所選範本", "找不到所选模板", "The selected template is unavailable"); return; }
+        string? policy = Input.Public ? Kind == "services" ? PublicationPolicy.ServiceHistoryDetailsVersion
+            : template is null ? PublicationPolicy.BaselineVersion : PublicationPolicy.TemplateVersion : null;
+        PublicationSaveResult result = await Publications.SaveAsync(Kind, Id,
+            new(Input.Public, Input.Public ? Input.Name : null, policy, Input.Version, template?.Id, template?.Version), token);
+        if (result.Status == PublicationSaveStatus.Updated) Navigation.NavigateTo(Back, forceLoad: true);
+        else message = T("無法儲存公開設定，請重新載入後再試。", "无法保存公开设置，请重新加载后重试。", "Could not save publication settings. Reload and try again.");
+    }
+
+    private sealed class Values
+    {
+        public bool Public { get; set; }
+        [StringLength(256)] public string? Name { get; set; }
+        public string? Version { get; set; }
+        public Guid? Template { get; set; }
+    }
+
+}

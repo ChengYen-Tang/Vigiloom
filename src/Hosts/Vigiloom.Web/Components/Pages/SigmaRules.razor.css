@@ -1,8 +1,0 @@
-.sigma-table-wrap { overflow-x: auto; }
-.sigma-table { border-collapse: collapse; width: 100%; min-width: 48rem; text-align: left; }
-.sigma-table th { background: var(--raised); color: var(--vigiloom-muted); }
-.sigma-table th, .sigma-table td { border-bottom: 1px solid var(--vigiloom-border); padding: .75rem; vertical-align: top; }
-.sigma-table td:first-child { overflow-wrap: anywhere; }
-.sigma-page nav { display: flex; gap: 1rem; margin-top: 1rem; }
-.sigma-scroll-hint { display: none; }
-@media (max-width: 850px) { .sigma-scroll-hint { display: block; color: var(--vigiloom-muted); font-weight: 600; } }

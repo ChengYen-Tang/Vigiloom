@@ -53,10 +53,10 @@ internal sealed class ServerHostMonitoringClient(AuthenticationStateProvider aut
         await AuthorizeAsync(token);
         return await metrics.AggregateAsync(deviceId, agentId, from, until, kind, source, dimension, bucketSeconds, token);
     }
-    public async Task<HostLogPage?> GetLogsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token)
+    public async Task<HostLogPage?> GetLogsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token, HostLogFilter? filter = null)
     {
         var user = await AuthorizeAsync(token);
-        var page = await logs.GetAsync(deviceId, from, until, cursor, null, token);
+        HostLogPage? page = await logs.GetAsync(deviceId, from, until, cursor, null, token, filter);
         if (page is null) return null;
         var result = page with { RetentionDays = (await retention.GetAsync(token)).LogDays };
         if (!Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) || actor == Guid.Empty) throw new UnauthorizedAccessException();

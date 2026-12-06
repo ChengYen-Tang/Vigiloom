@@ -254,4 +254,16 @@
   <data xml:space="preserve" name="目前群組：{0}">
     <value>当前群组：{0}</value>
   </data>
+  <data name="監控總覽" xml:space="preserve"><value>监控总览</value></data>
+  <data name="設備與主機" xml:space="preserve"><value>设备与主机</value></data>
+  <data name="應用服務" xml:space="preserve"><value>应用服务</value></data>
+  <data name="公開範圍" xml:space="preserve"><value>公开范围</value></data>
+  <data name="設備離線" xml:space="preserve"><value>设备离线</value></data>
+  <data name="服務異常" xml:space="preserve"><value>服务异常</value></data>
+  <data name="公開設備" xml:space="preserve"><value>公开设备</value></data>
+  <data name="公開應用服務" xml:space="preserve"><value>公开应用服务</value></data>
+  <data name="全部公開群組" xml:space="preserve"><value>全部公开群组</value></data>
+  <data name="查看歷史" xml:space="preserve"><value>查看历史</value></data>
+  <data name="設備可達" xml:space="preserve"><value>设备可达</value></data>
+  <data name="服務正常" xml:space="preserve"><value>服务正常</value></data>
 </root>

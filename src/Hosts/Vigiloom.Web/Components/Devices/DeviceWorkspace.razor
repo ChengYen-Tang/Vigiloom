@@ -1,0 +1,156 @@
+@page "/devices/{Id:guid}"
+@page "/devices/{Id:guid}/ping"
+@page "/devices/{Id:guid}/ping-history"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.MonitoringRead)]
+@using Vigiloom.Contracts.Agent
+@using Vigiloom.Contracts.Network
+@inject IDeviceManagement Devices
+@inject IPingStatusReader Ping
+@inject IAgentStatusReader Agents
+@inject IGroupManagement Groups
+@inject NavigationManager Navigation
+@inject ILogger<DeviceWorkspace> Logger
+
+<PageTitle>@(device?.Name ?? "Vigiloom")</PageTitle>
+<main class="page host-workspace">
+    @if (device is null)
+    {
+        <h1>@T("找不到設備", "找不到设备", "Device unavailable")</h1>
+        <div><a class="button" href="@Back">@T("返回設備", "返回设备", "Back to devices")</a></div>
+    }
+    else
+    {
+        <div class="heading workstation-heading">
+            <div>
+                <small>@if (groupName is not null) { <span>@groupName / </span> }<a href="@Back">@T("設備與主機", "设备与主机", "Devices & hosts")</a></small>
+                <h1>@(device.DeepMonitoring ? T($"主機 {device.Name}", $"主机 {device.Name}", $"Host {device.Name}") : device.Name)</h1>
+            </div>
+            <div class="actions">
+                <a class="button" href="@Back">@T("返回設備", "返回设备", "Back to devices")</a>
+                <AuthorizeView Roles="@WorkspaceAccess.Administrator">
+                    <details class="navigation-select">
+                        <summary>@T("管理", "管理", "Manage")</summary>
+                        <nav>
+                            <a href="@($"/settings/publication/devices/{Id:D}")">@T("公開設定", "公开设置", "Publication settings")</a>
+                            <a href="@LifecycleLink(device.Archived ? "restore" : "archive")">@(device.Archived ? T("恢復", "恢复", "Restore") : T("封存", "归档", "Archive"))</a>
+                            <a href="@LifecycleLink("delete")">@T("永久刪除", "永久删除", "Permanently delete")</a>
+                        </nav>
+                    </details>
+                </AuthorizeView>
+                <span class="badge @DeviceList.Tone(primary?.State)">Ping · @DeviceList.PingLabel(primary?.State, device.Enabled)</span>
+                @if (device.DeepMonitoring) { <span class="badge @AgentTone">Agent · @AgentLabel</span> }
+                @if (!device.Archived)
+                {
+                    <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button primary" href="@Link(Active, edit: true)">@T("編輯設備", "编辑设备", "Edit device")</a></AuthorizeView>
+                }
+            </div>
+        </div>
+        <nav class="tabs" aria-label="@T("設備檢視", "设备视图", "Device views")">
+            @if (device.DeepMonitoring)
+            {
+                @foreach ((string key, string label) in HostTabs)
+                {
+                    <a href="@Link(key)" aria-current="@(Active == key ? "page" : null)">@label</a>
+                }
+            }
+            else
+            {
+                <a href="@Link("device")" aria-current="@(Active == "device" ? "page" : null)">@T("設備詳情", "设备详情", "Device details")</a>
+                <a href="@Link("ping")" aria-current="@(Active == "ping" ? "page" : null)">@T("Ping 歷史", "Ping 历史", "Ping history")</a>
+            }
+        </nav>
+        @switch (Active)
+        {
+            case "performance": <HostPerformance Id="Id" Group="Group" Connection="agent" PingReachable="@(primary?.State == Reachability.Reachable)" /> break;
+            case "agent": <HostAgent Id="Id" Connection="agent" Group="Group" /> break;
+            case "inventory": <HostInventory Id="Id" Group="Group" /> break;
+            case "processes": <HostRuntime Id="Id" Group="Group" /> break;
+            case "logs": <HostLogs Id="Id" Group="Group" /> break;
+            case "security": <HostIntegrity Id="Id" Group="Group" CanScan="@(device.Enabled && !device.Archived)" /> break;
+            case "ping":
+                <DevicePingHistory Id="Id" Group="Group" Targets="[device.Address, .. device.AdditionalTargets]" Status="pingStatus" />
+                break;
+            default:
+                <div class="cards">
+                    <StatCard Title="@T("主要目標", "主要目标", "Primary target")" Value="@device.Address" />
+                    <StatCard Title="@T("最近延遲", "最近延迟", "Latest latency")" Value="@ConsoleText.Number(primary?.LatencyMilliseconds, "ms")" Tone="@DeviceList.Tone(primary?.State)" />
+                    <StatCard Title="@T("最後量測", "最后测量", "Last measured")" Value="@ConsoleText.Time(primary?.MeasuredAt)" Detail="UTC" />
+                </div>
+                <section class="card">
+                    <div class="heading"><h2>@T("監控目標", "监控目标", "Monitoring targets")</h2><a class="button" href="@Link("ping")">@T("Ping 歷史", "Ping 历史", "Ping history")</a></div>
+                    <ul class="list">
+                        @foreach (string target in new[] { device.Address }.Concat(device.AdditionalTargets))
+                        {
+                            PingTargetStatus? observed = pingStatus?.Targets.FirstOrDefault(item => item.Target == target);
+                            <li class="heading"><span>@target</span><span class="badge @DeviceList.Tone(observed?.State)">@DeviceList.PingLabel(observed?.State, device.Enabled) · @ConsoleText.Number(observed?.LatencyMilliseconds, "ms")</span></li>
+                        }
+                    </ul>
+                </section>
+                break;
+        }
+        @if (Action is "archive" or "restore" or "delete")
+        {
+            <AuthorizeView Roles="@WorkspaceAccess.Administrator"><DeviceLifecycle Device="device" Action="@Action" Close="@Link(Active)" /></AuthorizeView>
+        }
+        @if (Edit && !device.Archived)
+        {
+            <AuthorizeView Roles="@WorkspaceAccess.Administrator"><DeviceForm Id="Id" CloseUrl="@Link(Active)" Group="Group" /></AuthorizeView>
+        }
+    }
+</main>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromQuery] private Guid? Group { get; set; }
+    [SupplyParameterFromQuery] private string? Tab { get; set; }
+    [SupplyParameterFromQuery] private string? Action { get; set; }
+    [SupplyParameterFromQuery] private bool Edit { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private DeviceDetails? device;
+    private DevicePingStatus? pingStatus;
+    private PingTargetStatus? primary;
+    private AgentConnectionStatus? agent;
+    private string? groupName;
+    private static (string Key, string Label)[] HostTabs =>
+        [("performance", T("效能", "性能", "Performance")), ("agent", "Agent"), ("inventory", T("主機盤點", "主机盘点", "Inventory")),
+        ("processes", T("程序與連線", "进程与连接", "Processes & connections")), ("logs", T("日誌", "日志", "Logs")), ("security", T("完整性與安全", "完整性与安全", "Integrity & security"))];
+    private string Active
+    {
+        get
+        {
+            string path = new Uri(Navigation.Uri).AbsolutePath;
+            if (Tab == "ping" || path.EndsWith("/ping", StringComparison.Ordinal) || path.EndsWith("/ping-history", StringComparison.Ordinal))
+                return "ping";
+            if (device?.DeepMonitoring != true) return "device";
+            return Tab is "agent" or "inventory" or "processes" or "logs" or "security" ? Tab : "performance";
+        }
+    }
+    private string Back => Group is Guid id ? $"/devices?group={id:D}" : "/devices";
+    private string AgentTone => agent?.State switch { AgentConnectionState.Online => "good", AgentConnectionState.Offline => "warn", _ => "" };
+    private string AgentLabel => agent?.State switch
+    {
+        AgentConnectionState.Online => T("心跳正常", "心跳正常", "Online"),
+        AgentConnectionState.Offline => T("心跳中斷", "心跳中断", "Heartbeat lost"),
+        _ => T("無心跳資料", "无心跳数据", "No heartbeat")
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        device = await Devices.GetAsync(Id, token);
+        if (device is null) return;
+        groupName = null;
+        if (Group is Guid group)
+        {
+            try { groupName = (await Groups.GetAsync(group, token))?.Name; }
+            catch (Exception exception) when (!token.IsCancellationRequested) { Logger.LogWarning(exception, "Could not read group {GroupId}.", group); }
+        }
+        pingStatus = device.Enabled && !device.Archived ? (await Ping.GetStatusesAsync([DeviceList.ToSnapshot(device)], token)).GetValueOrDefault(Id) : null;
+        primary = pingStatus?.Targets.FirstOrDefault(item => item.Target == device.Address);
+        agent = device.DeepMonitoring ? await Agents.GetAsync(Id, token) : null;
+    }
+
+    private string LifecycleLink(string action) => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(Link(Active), "action", action);
+    private string Link(string tab, bool edit = false) => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString($"/devices/{Id:D}",
+        new Dictionary<string, string?> { ["tab"] = tab, ["group"] = Group?.ToString("D"), ["edit"] = edit ? "true" : null });
+}

@@ -12,6 +12,18 @@ internal sealed class InventoryAccess(IHttpClientFactory clients)
     public Task<DeviceInventoryView> GetAsync(Guid deviceId, Guid? agentId, CancellationToken token) =>
         ReadAsync<DeviceInventoryView>(agentId is { } id ? QueryHelpers.AddQueryString(Path(deviceId), "agentId", id.ToString("D")) : Path(deviceId), token);
 
+    public Task<InventorySoftwarePage> GetSoftwareAsync(Guid deviceId, Guid agentId, InventorySource? source, string? search, int page, CancellationToken token) =>
+        ReadAsync<InventorySoftwarePage>(QueryHelpers.AddQueryString(Path(deviceId) + "software", new Dictionary<string, string?>
+        {
+            ["agentId"] = agentId.ToString("D"), ["source"] = source?.ToString(), ["search"] = search,
+            ["page"] = page.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        }), token);
+
+    public async Task<int?> GetPendingUpdatesAsync(Guid deviceId, Guid agentId, CancellationToken token) =>
+        (await ReadAsync<PendingUpdates>(QueryHelpers.AddQueryString(Path(deviceId) + "pending-updates", "agentId", agentId.ToString("D")), token)).Count;
+
+    private sealed record PendingUpdates(int? Count);
+
     public Task<InventoryChangePage> GetChangesAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, InventorySource? source, string? cursor, CancellationToken token) =>
         ReadAsync<InventoryChangePage>(QueryHelpers.AddQueryString(Path(deviceId) + "changes", new Dictionary<string, string?>
         {

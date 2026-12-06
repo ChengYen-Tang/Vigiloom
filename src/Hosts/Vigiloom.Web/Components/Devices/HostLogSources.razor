@@ -1,0 +1,105 @@
+@page "/devices/{Id:guid}/log-sources"
+@page "/devices/{Id:guid}/log-sources/{SourceId:guid}"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
+@using System.ComponentModel.DataAnnotations
+@using System.Security.Claims
+@using Vigiloom.Contracts.Agent
+@inject IHostLogConfiguration LogSources
+@inject NavigationManager Navigation
+
+<PageTitle>@Title - Vigiloom</PageTitle>
+<main class="page">
+    <div class="heading"><div><small><a href="@($"/devices/{Id:D}?tab=logs")">@T("主機日誌", "主机日志", "Host logs")</a></small><h1>@Title</h1></div>
+        <a class="button primary" href="@($"{Url}?add=true")">@T("新增來源", "新增来源", "Add source")</a></div>
+    <section class="card">
+        <ul class="list">
+            @foreach (HostLogSourceView item in sources)
+            {
+                <li class="heading"><span>@item.Settings.Name · @item.Settings.Kind · @item.Settings.Target</span>
+                    <a class="button" href="@($"{Url}/{item.Settings.SourceId:D}")">@T("編輯", "编辑", "Edit")</a></li>
+            }
+        </ul>
+        @if (sources.Count == 0) { <p class="muted">@T("尚無日誌來源", "暂无日志来源", "No log sources")</p> }
+    </section>
+    @if ((Add || selected is not null) && Input is not null)
+    {
+        <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="log-source">
+            <div class="heading"><h2 id="log-source">@(Add ? T("新增來源", "新增来源", "Add source") : T("編輯來源", "编辑来源", "Edit source"))</h2>
+                <a class="button" href="@Url">@T("關閉", "关闭", "Close")</a></div>
+            @if (error is not null) { <p class="bad" role="alert">@error</p> }
+            <EditForm Model="Input" FormName="host-log-source" method="post" OnValidSubmit="SaveAsync" class="form-grid">
+                <DataAnnotationsValidator /><input type="hidden" name="Input.Version" value="@Input.Version" />
+                <label>@T("來源名稱", "来源名称", "Source name")<InputText @bind-Value="Input.Name" maxlength="256" required /></label>
+                @if (selected is null)
+                {
+                    <label>@T("來源類型", "来源类型", "Source type")
+                        <InputSelect @bind-Value="Input.Kind"><option value="WindowsEvent">Windows Event Log</option><option value="Journal">systemd journal</option><option value="TextFile">@T("文字檔案", "文本文件", "Text file")</option></InputSelect>
+                    </label>
+                    <label>@T("頻道或完整路徑", "频道或完整路径", "Channel or full path")<InputText @bind-Value="Input.Target" maxlength="1024" /></label>
+                }
+                else { <small>@selected.Settings.Kind · @selected.Settings.Target</small> }
+                @if (selected is null || selected.Settings.Kind == AgentLogSourceKind.TextFile)
+                {
+                    <label>@T("文字檔解析", "文本文件解析", "Text file parsing")
+                        <InputSelect @bind-Value="Input.TextMode"><option value="SingleLine">@T("單行", "单行", "Single line")</option><option value="IndentedContinuation">@T("縮排續行", "缩进续行", "Indented continuation")</option></InputSelect>
+                    </label>
+                }
+                <label class="check"><InputCheckbox @bind-Value="Input.Enabled" />@T("啟用收集", "启用收集", "Enable collection")</label>
+                <div><button class="button primary" type="submit">@T("儲存", "保存", "Save")</button></div>
+            </EditForm>
+        </section></div>
+    }
+</main>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [Parameter] public Guid? SourceId { get; set; }
+    [SupplyParameterFromQuery] private bool Add { get; set; }
+    [SupplyParameterFromForm] private Entry? Input { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private IReadOnlyList<HostLogSourceView> sources = [];
+    private HostLogSourceView? selected;
+    private string? error;
+    private static string Title => T("主機日誌來源", "主机日志来源", "Host log sources");
+    private string Url => $"/devices/{Id:D}/log-sources";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        sources = await LogSources.ListAsync(Id, HttpContext.RequestAborted) ?? [];
+        selected = sources.FirstOrDefault(item => item.Settings.SourceId == SourceId);
+        if (Add || selected is not null)
+            Input ??= selected is { } before ? new() { Name = before.Settings.Name, Enabled = before.Settings.Enabled,
+                TextMode = before.Settings.TextMode ?? AgentTextLogMode.SingleLine, Version = before.Version } : new();
+    }
+
+    private async Task SaveAsync()
+    {
+        if (Input is not { } input || !Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return;
+        CancellationToken token = HttpContext.RequestAborted;
+        AgentLogSourceKind kind = selected?.Settings.Kind ?? input.Kind;
+        AgentTextLogMode? mode = kind == AgentLogSourceKind.TextFile ? input.TextMode : null;
+        try
+        {
+            HostLogConfigurationResult result = selected is { } current
+                ? await LogSources.UpdateAsync(Id, current.Settings.SourceId, new(input.Name, input.Enabled, mode, input.Version), actor, token)
+                : await LogSources.CreateAsync(Id, new(kind, input.Name, kind == AgentLogSourceKind.Journal ? "local" : input.Target ?? "", input.Enabled, mode), actor, token);
+            if (result.Status == HostLogConfigurationStatus.Success)
+            {
+                Navigation.NavigateTo(Url, forceLoad: true);
+                return;
+            }
+        }
+        catch (ArgumentException) { }
+        error = T("無法儲存日誌來源，請檢查名稱及來源設定。", "无法保存日志来源，请检查名称和来源设置。", "Could not save the log source. Check its name and configuration.");
+    }
+
+    private sealed class Entry
+    {
+        [Required, StringLength(256)] public string Name { get; set; } = "";
+        [StringLength(1024)] public string? Target { get; set; }
+        [EnumDataType(typeof(AgentLogSourceKind))] public AgentLogSourceKind Kind { get; set; } = AgentLogSourceKind.WindowsEvent;
+        [EnumDataType(typeof(AgentTextLogMode))] public AgentTextLogMode TextMode { get; set; } = AgentTextLogMode.SingleLine;
+        public bool Enabled { get; set; } = true;
+        public string Version { get; set; } = "";
+    }
+}

@@ -311,7 +311,6 @@ public sealed class RemoteIdentityHttpTestsGateway(TestContext context)
                         await File.WriteAllTextAsync(cachedInstaller + ".json", JsonSerializer.Serialize(new AgentReleaseAsset("win-x64", payload.Length, Convert.ToHexStringLower(SHA256.HashData(payload)))), token);
                         await page.GotoAsync(Address(browserGateway.Services) + "/devices/agent-install");
                         await page.GetByRole(AriaRole.Heading, new() { Name = "安裝 Agent" }).WaitForAsync();
-                        await page.GetByText("1.2.3 · win-x64", new() { Exact = true }).ClickAsync();
                         await page.GetByRole(AriaRole.Link, new() { Name = "下載安裝包" }).WaitForAsync();
                         await page.GetByRole(AriaRole.Button, new() { Name = "複製指令" }).WaitForAsync();
                         await page.Context.GrantPermissionsAsync(["clipboard-read", "clipboard-write"]);
@@ -323,6 +322,13 @@ public sealed class RemoteIdentityHttpTestsGateway(TestContext context)
                         Assert.Contains("(Join-Path $destination 'install.ps1') -Server '" + Address(browserGateway.Services) + "'", copied);
                         if (Environment.GetEnvironmentVariable("VIGILOOM_AGENT_UI_SCREENSHOT") is { Length: > 0 } screenshot)
                             await page.ScreenshotAsync(new() { Path = screenshot, FullPage = true });
+                        await page.GotoAsync(Address(browserGateway.Services) + "/devices");
+                        await page.GetByRole(AriaRole.Link, new() { Name = "新增 Ping 設備", Exact = true }).ClickAsync();
+                        ILocator editor = page.GetByRole(AriaRole.Dialog, new() { Name = "新增 Ping 設備", Exact = true });
+                        await editor.GetByLabel("設備名稱", new() { Exact = true }).FillAsync("Device created in dialog");
+                        await editor.GetByLabel("主要 Ping 目標", new() { Exact = true }).FillAsync("figma-preview.example");
+                        await editor.GetByRole(AriaRole.Button, new() { Name = "儲存設備" }).ClickAsync();
+                        await page.GetByRole(AriaRole.Link, new() { Name = "Device created in dialog", Exact = true }).WaitForAsync();
                     }
                     finally { Directory.Delete(installerCache, recursive: true); }
                 }

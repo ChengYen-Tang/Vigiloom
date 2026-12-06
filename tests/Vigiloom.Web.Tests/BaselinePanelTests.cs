@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Vigiloom.Contracts.Agent.Baseline;
 using Vigiloom.Contracts.Intelligence;
-using Vigiloom.Web.Components.Pages;
+using Vigiloom.Web.Components.Devices;
 using Vigiloom.Web.HostMonitoring;
 
 namespace Vigiloom.Web.Tests;
@@ -22,6 +22,7 @@ public sealed class BaselinePanelTests
     {
         var services = new ServiceCollection();
         services.AddLogging(); services.AddLocalization();
+        services.AddSingleton<NavigationManager, BaselineNavigation>();
         services.AddHttpClient("security", client => client.BaseAddress = new Uri("http://security/"))
             .ConfigurePrimaryHttpMessageHandler(() => new UnavailableHandler());
         services.AddScoped<BaselineAccess>();
@@ -51,6 +52,7 @@ public sealed class BaselinePanelTests
             var view = new DeviceBaselineView(device, Guid.CreateVersion7(), 300, [check]);
             var services = new ServiceCollection();
             services.AddLogging(); services.AddLocalization();
+            services.AddSingleton<NavigationManager, BaselineNavigation>();
             services.AddAuthorizationCore(options => options.AddPolicy("Administrator", policy => policy.RequireRole("Administrator")));
             services.AddCascadingAuthenticationState();
             services.AddSingleton<AuthenticationStateProvider, ReaderState>();
@@ -66,6 +68,11 @@ public sealed class BaselinePanelTests
             Assert.DoesNotContain("baseline-exception", html);
         }
         finally { CultureInfo.CurrentUICulture = previous; }
+    }
+
+    private sealed class BaselineNavigation : NavigationManager
+    {
+        public BaselineNavigation() => Initialize("https://vigiloom.invalid/", "https://vigiloom.invalid/devices");
     }
 
     private sealed class ReaderState : AuthenticationStateProvider

@@ -1,0 +1,123 @@
+@using Microsoft.AspNetCore.WebUtilities
+@using Vigiloom.Contracts.Agent
+@using Vigiloom.Contracts.Agent.Integrity
+@using Vigiloom.Contracts.Agent.Security
+@using Vigiloom.Contracts.Intelligence
+@using Vigiloom.Web.AgentVersions
+@inject IHostMonitoringClient Host
+@inject YaraScanAccess Scans
+@inject TimeProvider Clock
+@inject ILogger<HostIntegrity> Logger
+
+<section class="card">
+    <div class="heading">
+        <h2>@T("最近變更", "最近变更", "Recent changes")</h2>
+        <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" href="@Link("/integrity-scopes")">@T("管理監控範圍", "管理监控范围", "Manage monitored scopes")</a></AuthorizeView>
+    </div>
+    <div class="table"><table>
+        <thead><tr><th>UTC</th><th>@T("項目", "项目", "Item")</th><th>@T("來源", "来源", "Source")</th><th>@T("狀態", "状态", "State")</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
+        <tbody>
+            @foreach (IntegrityChangeView change in changes?.Items ?? [])
+            {
+                <tr><td>@ConsoleText.Time(change.ObservedAt, "HH:mm")</td><td>@ItemKey(change)</td><td>@T("完整性", "完整性", "Integrity")</td>
+                    <td><span class="badge warn">@ChangeLabel(change.Kind)</span></td>
+                    <td><details><summary>@T("查看", "查看", "View")</summary>
+                        <small>@T("變更時間", "变更时间", "Time changed") · @ConsoleText.Time(change.ObservedAt) UTC</small>
+                        <p class="log-text">@ItemKey(change)</p>
+                        @if (change.CoverageGap) { <small>@T("此時段有採集缺口", "此时段有采集缺口", "Collection gap in this period")</small> }
+                    </details></td></tr>
+            }
+            @foreach (IntegrityScopeMonitoringView scope in recordedScopes)
+            {
+                <tr><td>@ConsoleText.Time(scope.SnapshotAt, "HH:mm")</td><td>@scope.Root</td><td>@T("完整性", "完整性", "Integrity")</td>
+                    <td><span class="badge blue">@T("已記錄", "已记录", "Recorded")</span></td><td>—</td></tr>
+            }
+        </tbody>
+    </table></div>
+    @if (readError) { <p role="alert" class="bad">@T("暫時無法取得完整性紀錄", "暂时无法获取完整性记录", "Integrity records are temporarily unavailable")</p> }
+    else if ((changes?.Items.Count ?? 0) + recordedScopes.Length == 0) { <small>@T("這段時間沒有完整性紀錄", "这段时间没有完整性记录", "No integrity records in this period")</small> }
+</section>
+<BaselinePanel DeviceId="Id" />
+<section class="card">
+    <div class="heading"><h2>@T("行為偵測與掃描", "行为检测与扫描", "Detections and scans")</h2>
+        <div class="actions">
+            <a class="button" href="@DetectionLink">@T("查看偵測紀錄", "查看检测记录", "View detection records")</a>
+            <a class="button" href="@Link("/yara-scans")">@T("查看掃描紀錄", "查看扫描记录", "View scan history")</a>
+        </div>
+    </div>
+    @if (detections?.Items.Count > 0)
+    {
+        <ul class="list">
+            @foreach (SigmaDetectionEvent item in detections.Items.Take(5))
+            {
+                <li class="heading"><span>@item.RulePath</span><small>@ConsoleText.Time(item.OccurredAt ?? item.ReceivedAt) UTC · @item.Outcome</small></li>
+            }
+        </ul>
+    }
+    <div class="heading">
+        <div><strong>@T("最近 YARA 掃描", "最近 YARA 扫描", "Latest YARA scan")</strong>
+            @if (lastScan is { } scan)
+            { <br /><small>@ConsoleText.Time(scan.RequestedAt) UTC · @(scan.Result?.Outcome.ToString() ?? T("等待結果", "等待结果", "Waiting for result"))</small> }
+            else { <br /><small>@T("尚無掃描紀錄", "暂无扫描记录", "No scan history")</small> }
+        </div>
+        <AuthorizeView Roles="@WorkspaceAccess.Administrator">
+            @if (CanScan)
+            { <a class="button primary" href="@Link("/yara-scans", create: true)">@T("建立掃描", "创建扫描", "Create scan")</a> }
+        </AuthorizeView>
+    </div>
+    <div><a class="button" href="@Link("/vulnerabilities")">@T("漏洞與修補", "漏洞与修复", "Vulnerabilities and fixes")</a></div>
+</section>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [Parameter] public Guid? Group { get; set; }
+    [Parameter] public bool CanScan { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private IntegrityChangePage? changes;
+    private IntegrityScopeMonitoringView[] recordedScopes = [];
+    private SigmaDetectionEventPage? detections;
+    private YaraScanJob? lastScan;
+    private bool readError;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        DateTimeOffset until = Clock.GetUtcNow();
+        DateTimeOffset from = until.AddDays(-1);
+        CancellationToken token = HttpContext.RequestAborted;
+        readError = false;
+        Task<IntegrityChangePage?> changeTask = ReadAsync(() => Host.GetIntegrityChangesAsync(Id, from, until, null, token), token);
+        Task<DeviceIntegrityView?> scopeTask = ReadAsync(() => Host.GetIntegrityAsync(Id, token), token);
+        Task<SigmaDetectionEventPage?> detectionTask = ReadAsync(() => Host.GetDetectionsAsync(Id, from, until, null, token), token);
+        Task<IReadOnlyList<YaraScanJob>?> scanTask = ReadAsync<IReadOnlyList<YaraScanJob>>(async () => await Scans.ListAsync(Id, token), token);
+        await Task.WhenAll(changeTask, scopeTask, detectionTask, scanTask);
+        changes = await changeTask;
+        detections = await detectionTask;
+        lastScan = (await scanTask)?.MaxBy(item => item.RequestedAt);
+        recordedScopes = (await scopeTask)?.Scopes.Where(item => item.SnapshotAt is { } time && time >= from)
+            .OrderByDescending(item => item.SnapshotAt).Take(5).ToArray() ?? [];
+    }
+
+    private async Task<TValue?> ReadAsync<TValue>(Func<Task<TValue?>> read, CancellationToken token) where TValue : class
+    {
+        try { return await read(); }
+        catch (Exception exception) when (!token.IsCancellationRequested)
+        {
+            Logger.LogWarning(exception, "Could not read host security information for {DeviceId}.", Id);
+            readError = true;
+            return null;
+        }
+    }
+
+    private string DetectionLink => QueryHelpers.AddQueryString("/security", new Dictionary<string, string?>
+    { ["resource"] = Id.ToString("D"), ["group"] = Group?.ToString("D"), ["source"] = "sigma" });
+
+    private string Link(string suffix, bool create = false) => QueryHelpers.AddQueryString($"/devices/{Id:D}{suffix}",
+        new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["create"] = create ? "true" : null });
+    private static string ItemKey(IntegrityChangeView item) => item.After?.Key ?? item.Before?.Key ?? "—";
+    private static string ChangeLabel(IntegrityChangeType kind) => kind switch
+    {
+        IntegrityChangeType.Added => T("新增", "新增", "Added"),
+        IntegrityChangeType.Removed => T("移除", "移除", "Removed"),
+        _ => T("有變更", "有变更", "Changed")
+    };
+}

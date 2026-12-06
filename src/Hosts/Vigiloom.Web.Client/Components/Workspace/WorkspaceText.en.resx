@@ -206,4 +206,17 @@
   <data name="未分組服務" xml:space="preserve"><value>Ungrouped services</value></data>
   <data name="查看服務" xml:space="preserve"><value>View services</value></data>
   <data name="需要留意 / 共 {0} 筆" xml:space="preserve"><value>Need attention / {0} total</value></data>
+  <data name="監控總覽" xml:space="preserve"><value>Overview</value></data>
+  <data name="全部群組" xml:space="preserve"><value>All groups</value></data>
+  <data name="設備離線" xml:space="preserve"><value>Devices offline</value></data>
+  <data name="服務異常" xml:space="preserve"><value>Unhealthy services</value></data>
+  <data name="Agent 心跳中斷" xml:space="preserve"><value>Agents disconnected</value></data>
+  <data name="查看詳情" xml:space="preserve"><value>View details</value></data>
+  <data name="設備可達" xml:space="preserve"><value>Reachable devices</value></data>
+  <data name="服務正常" xml:space="preserve"><value>Healthy services</value></data>
+  <data name="Agent 已連線" xml:space="preserve"><value>Connected agents</value></data>
+  <data xml:space="preserve" name="帳號設定"><value>Account settings</value></data>
+  <data xml:space="preserve" name="修改密碼"><value>Change password</value></data>
+  <data xml:space="preserve" name="登入與安全"><value>Sign-in and security</value></data>
+  <data xml:space="preserve" name="登出"><value>Sign out</value></data>
 </root>

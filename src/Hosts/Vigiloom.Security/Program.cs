@@ -302,6 +302,16 @@ app.MapGet("/internal/v1/inventory-settings", async (Guid? deviceId, InventoryCo
     await settings.GetAsync(deviceId, token) is { } view ? Results.Ok(view) : Results.NotFound());
 var inventory = app.MapGroup("/internal/v1/devices/{deviceId:guid}/inventory");
 inventory.MapGet("/", (Guid deviceId, Guid? agentId, InventoryQuery query, CancellationToken token) => query.GetAsync(deviceId, agentId, token));
+inventory.MapGet("/pending-updates", async (Guid deviceId, Guid agentId, InventoryQuery query, CancellationToken token) =>
+{
+    try { return Results.Ok(new { Count = await query.GetPendingUpdatesAsync(deviceId, agentId, token) }); }
+    catch (ArgumentException) { return Results.BadRequest(); }
+});
+inventory.MapGet("/software", async (Guid deviceId, Guid agentId, InventorySource? source, string? search, int? page, InventoryQuery query, CancellationToken token) =>
+{
+    try { return Results.Ok(await query.GetSoftwareAsync(deviceId, agentId, source, search, page ?? 1, token)); }
+    catch (ArgumentException) { return Results.BadRequest(); }
+});
 inventory.MapGet("/changes", async (Guid deviceId, DateTimeOffset from, DateTimeOffset until, InventorySource? source, string? cursor, InventoryChangeQuery query, CancellationToken token) =>
 {
     try { return Results.Ok(await query.GetAsync(deviceId, from, until, source, cursor, token)); }

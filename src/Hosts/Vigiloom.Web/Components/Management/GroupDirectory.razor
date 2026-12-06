@@ -1,0 +1,96 @@
+@page "/groups"
+@page "/groups/{Id:guid}"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
+@using System.ComponentModel.DataAnnotations
+@using System.Security.Claims
+@inject IGroupManagement Directory
+@inject NavigationManager Navigation
+
+<PageTitle>@Title - Vigiloom</PageTitle>
+<main class="page">
+    <div class="heading"><div><small><a href="/settings">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div>
+        <a class="button primary" href="/groups?edit=true">@T("新增群組", "新增群组", "Add group")</a>
+    </div>
+    <section class="card">
+        <div class="table"><table>
+            <thead><tr><th>@T("群組", "群组", "Group")</th><th>@T("設備", "设备", "Devices")</th><th>@T("應用服務", "应用服务", "Applications")</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
+            <tbody>
+                @foreach (GroupDetails item in groups?.Items ?? [])
+                {
+                    <tr><td><a href="@($"/workspace?group={item.Id:D}")">@item.Name</a></td><td>@item.DeviceCount</td><td>@item.ServiceCount</td>
+                        <td><div class="actions">
+                            <a class="button" href="@($"/devices?group={item.Id:D}")">@T("設備", "设备", "Devices")</a>
+                            <a class="button" href="@($"/services?group={item.Id:D}")">@T("應用服務", "应用服务", "Applications")</a>
+                            @if (!item.IsSelf) { <a class="button" href="@($"/groups/{item.Id:D}?edit=true")">@T("編輯", "编辑", "Edit")</a> }
+                        </div></td></tr>
+                }
+            </tbody>
+        </table></div>
+        @if (groups is { } result)
+        {
+            <nav class="actions" aria-label="Pagination">
+                @if (result.Page > 1) { <a class="button" href="@($"/groups?page={result.Page - 1}")">@T("上一頁", "上一页", "Previous")</a> }
+                @if ((long)result.Page * result.PageSize < result.Total) { <a class="button" href="@($"/groups?page={result.Page + 1}")">@T("下一頁", "下一页", "Next")</a> }
+            </nav>
+        }
+    </section>
+    @if (Edit && Input is not null)
+    {
+        <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="group-edit">
+            <div class="heading"><h2 id="group-edit">@(Id.HasValue ? T("編輯群組", "编辑群组", "Edit group") : T("新增群組", "新增群组", "Add group"))</h2>
+                <a class="button" href="/groups">@T("取消", "取消", "Cancel")</a></div>
+            @if (error is not null) { <p class="bad" role="alert">@error</p> }
+            <EditForm Model="Input" FormName="group-edit" method="post" OnValidSubmit="SaveAsync" class="form-grid">
+                <DataAnnotationsValidator />
+                <input type="hidden" name="Input.Version" value="@Input.Version" />
+                <label>@T("群組名稱", "群组名称", "Group name")<InputText @bind-Value="Input.Name" required maxlength="128" /></label>
+                <label>@T("說明", "说明", "Description")<InputTextArea @bind-Value="Input.Description" maxlength="1024" /></label>
+                <div><button type="submit" class="button primary">@T("儲存", "保存", "Save")</button></div>
+            </EditForm>
+            @if (current is { IsSelf: false } edited)
+            {
+                <GroupMemberEditor Group="edited" />
+            }
+        </section></div>
+    }
+</main>
+
+@code {
+    [Parameter] public Guid? Id { get; set; }
+    [SupplyParameterFromQuery] private int? Page { get; set; }
+    [SupplyParameterFromQuery] private bool Edit { get; set; }
+    [SupplyParameterFromForm(FormName = "group-edit")] private Entry? Input { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private GroupPage? groups;
+    private GroupDetails? current;
+    private string? error;
+    private static string Title => T("群組與成員", "群组与成员", "Groups and members");
+
+    protected override async Task OnParametersSetAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        groups = await Directory.ListAsync(null, Math.Clamp(Page ?? 1, 1, 10000), token);
+        if (!Edit) return;
+        current = Id is Guid id ? await Directory.GetAsync(id, token) : null;
+        if (Id.HasValue && (current is null || current.IsSelf)) { Input = null; return; }
+        Input ??= new() { Name = current?.Name ?? "", Description = current?.Description, Version = current?.Version };
+    }
+
+    private async Task SaveAsync()
+    {
+        if (Input is null || current?.IsSelf == true ||
+            !Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return;
+        GroupInput request = new(Input.Name, Input.Description, Input.Version);
+        CancellationToken token = HttpContext.RequestAborted;
+        GroupResult result = Id is Guid id ? await Directory.UpdateAsync(id, request, actor, token) : await Directory.CreateAsync(request, actor, token);
+        if (result.Status == GroupResultStatus.Success) Navigation.NavigateTo("/groups", forceLoad: true);
+        else error = T("無法儲存群組，請確認名稱或重新載入。", "无法保存群组，请确认名称或重新加载。", "Could not save the group. Check its name or reload.");
+    }
+
+    private sealed class Entry
+    {
+        [Required, StringLength(128)] public string Name { get; set; } = "";
+        [StringLength(1024)] public string? Description { get; set; }
+        public string? Version { get; set; }
+    }
+}

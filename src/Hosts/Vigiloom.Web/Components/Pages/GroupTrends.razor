@@ -1,0 +1,136 @@
+@page "/workspace/trends"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.MonitoringRead)]
+@using System.Globalization
+@using Microsoft.AspNetCore.WebUtilities
+@using Vigiloom.Web.Client.Components
+@using Vigiloom.Web.Workspace
+@inject WorkspaceAlertHistory History
+@inject WorkspaceOverviewReader Overview
+@inject TimeProvider Clock
+@inject ILogger<GroupTrends> Logger
+
+<PageTitle>@Title - Vigiloom</PageTitle>
+<main class="page">
+    <div class="heading">
+        <div><small>@T("監控工作區", "监控工作区", "Monitoring workspace")</small><h1>@Title</h1></div>
+        <div class="actions"><small>@start.ToString("MM/dd") – @today.ToString("MM/dd") UTC</small><a class="button" href="@Link("/workspace")">@T("回到總覽", "回到总览", "Back to overview")</a></div>
+    </div>
+    @if (failed)
+    {
+        <p class="card" role="alert">@T("暫時無法取得群組趨勢", "暂时无法取得群组趋势", "Group trends are temporarily unavailable")</p>
+    }
+    else
+    {
+        <div class="cards">
+            <StatCard Title="@ServiceEvents" Value="@serviceCount.ToString()" Tone="bad" />
+            <StatCard Title="@DeviceEvents" Value="@deviceCount.ToString()" Tone="warn" />
+            <StatCard Title="@T("受影響應用", "受影响应用", "Affected applications")" Value="@applicationRatio" />
+        </div>
+        <div class="split">
+            <section class="card">
+                <h2>@T("事件集中日期", "事件集中日期", "Events by day")</h2>
+                <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Title" Points="points" ValueLabel="@ServiceEvents" ComparisonLabel="@DeviceEvents"
+                                 ValueColor="#ff9b9f" ComparisonColor="#f6c776" />
+            </section>
+            <section class="card">
+                <h2>@T("反覆異常的應用", "反复异常的应用", "Recurring application alerts")</h2>
+                @if (ranked.Length == 0) { <p class="muted">@NoEvents</p> }
+                @foreach (ApplicationCount item in ranked)
+                {
+                    <div class="trend-rank">
+                        <div class="heading"><a href="@Link($"/services/{item.Id:D}")">@item.Name</a><small>@item.Count</small></div>
+                        <meter min="0" max="@ranked[0].Count" value="@item.Count" aria-label="@item.Name"></meter>
+                    </div>
+                }
+            </section>
+        </div>
+        <section class="card">
+            <h2>@T("每日異常", "每日异常", "Daily alerts")</h2>
+            <nav class="actions" aria-label="@T("選擇日期", "选择日期", "Select day")">
+                @foreach (TimeSeriesPoint point in points)
+                {
+                    DateOnly day = DateOnly.FromDateTime(point.Time.UtcDateTime);
+                    <a class="button" href="@Link("/workspace/trends", day)" aria-current="@(day == selected ? "date" : null)">@day.ToString("MM/dd")</a>
+                }
+            </nav>
+            @if (selectedEvents.Length == 0) { <p class="muted">@NoEvents</p> }
+            else
+            {
+                <ul class="list">
+                    @foreach (WorkspaceAlert item in selectedEvents)
+                    {
+                        <li class="heading">
+                            <div><span>@item.Name</span><br /><small>@ConsoleText.Time(item.OpenedAt, "HH:mm") UTC · @(item.IsDevice ? DeviceEvents : ServiceEvents)</small></div>
+                            <a class="button" href="@Link(item.IsDevice ? $"/devices/{item.ResourceId:D}/ping" : $"/services/{item.ResourceId:D}/health")">@T("追查", "追查", "Investigate")</a>
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+    }
+</main>
+
+@code {
+    [SupplyParameterFromQuery] private Guid? Group { get; set; }
+    [SupplyParameterFromQuery] private string? Day { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private bool failed;
+    private DateOnly start;
+    private DateOnly today;
+    private DateOnly selected;
+    private int serviceCount;
+    private int deviceCount;
+    private string applicationRatio = "—";
+    private TimeSeriesPoint[] points = [];
+    private ApplicationCount[] ranked = [];
+    private WorkspaceAlert[] selectedEvents = [];
+    private static string Title => T("群組趨勢", "群组趋势", "Group trends");
+    private static string NoEvents => T("此時段沒有異常", "此时段没有异常", "No alerts in this period");
+    private static string ServiceEvents => T("服務異常事件", "服务异常事件", "Application alerts");
+    private static string DeviceEvents => T("設備離線事件", "设备离线事件", "Device outages");
+
+    protected override async Task OnParametersSetAsync()
+    {
+        DateTimeOffset now = Clock.GetUtcNow();
+        today = DateOnly.FromDateTime(now.UtcDateTime);
+        start = today.AddDays(-6);
+        selected = DateOnly.TryParseExact(Day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly day)
+            && day >= start && day <= today ? day : today;
+        CancellationToken token = HttpContext.RequestAborted;
+        DateTimeOffset begin = new(start.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        try
+        {
+            Task<WorkspaceAlert[]> alerts = History.ReadAsync(Group, begin, now, token);
+            Task<WorkspaceSection> applications = Overview.ReadApplicationSectionAsync(token, Group);
+            await Task.WhenAll(alerts, applications);
+            WorkspaceAlert[] episodes = await alerts;
+            WorkspaceSection state = await applications;
+            Dictionary<DateOnly, (int Services, int Devices)> counts = episodes.GroupBy(item => OfDay(item.OpenedAt))
+                .ToDictionary(items => items.Key, items => (items.Count(item => !item.IsDevice), items.Count(item => item.IsDevice)));
+            points = Enumerable.Range(0, 7).Select(index =>
+            {
+                (int services, int devices) = counts.GetValueOrDefault(start.AddDays(index));
+                return new TimeSeriesPoint(begin.AddDays(index), services, devices);
+            }).ToArray();
+            deviceCount = counts.Values.Sum(value => value.Devices);
+            serviceCount = counts.Values.Sum(value => value.Services);
+            ApplicationCount[] affected = episodes.Where(item => !item.IsDevice).GroupBy(item => item.ResourceId)
+                .Select(items => new ApplicationCount(items.Key, items.First().Name, items.Count())).ToArray();
+            applicationRatio = state.Unavailable ? "—" : $"{affected.Length} / {state.Total}";
+            ranked = affected.Where(item => item.Count > 1).OrderByDescending(item => item.Count)
+                .ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase).Take(8).ToArray();
+            selectedEvents = episodes.Where(item => OfDay(item.OpenedAt) == selected).OrderByDescending(item => item.OpenedAt).ToArray();
+            failed = false;
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested)
+        {
+            Logger.LogWarning(exception, "Could not load daily group trends.");
+            failed = true;
+        }
+    }
+
+    private static DateOnly OfDay(DateTimeOffset time) => DateOnly.FromDateTime(time.UtcDateTime);
+    private string Link(string route, DateOnly? day = null) => QueryHelpers.AddQueryString(route, new Dictionary<string, string?>
+        { ["group"] = Group?.ToString("D"), ["day"] = day?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) });
+    private sealed record ApplicationCount(Guid Id, string Name, int Count);
+}

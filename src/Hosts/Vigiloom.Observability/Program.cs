@@ -138,6 +138,7 @@ builder.Services.AddScoped<TelemetryHistory>();
 builder.Services.AddScoped<ServiceEvidenceReader>();
 builder.Services.AddScoped<ServiceHttpMetricsReader>();
 builder.Services.AddScoped<StabilityReader>();
+builder.Services.AddScoped<ApplicationListReader>();
 builder.Services.AddScoped<HttpMetricRangeReader>();
 builder.Services.AddScoped<HealthObservationReader>();
 builder.Services.AddScoped<HealthTargetAdministration>();

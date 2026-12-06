@@ -17,20 +17,23 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
     public const int PageSize = 50;
     public const int MaxAdditionalTargets = 16;
 
-    public Task<DevicePage> ListAsync(string? search, string? sort, bool descending, bool archived, int page, CancellationToken token) =>
-        ListCoreAsync(search, sort, descending, archived, page, PageSize, token);
+    public Task<DevicePage> ListAsync(string? search, string? sort, bool descending, bool archived, int page, CancellationToken token, Guid? groupId = null, bool excludeSelf = false) =>
+        ListCoreAsync(search, sort, descending, archived, page, PageSize, token, groupId, excludeSelf);
 
     /// <summary>Reads bounded batches for the authenticated monitoring overview.</summary>
-    public Task<DevicePage> ListForOverviewAsync(int page, CancellationToken token, Guid? groupId = null) =>
-        ListCoreAsync(null, "name", false, false, page, 250, token, groupId);
+    public Task<DevicePage> ListForOverviewAsync(int page, CancellationToken token, Guid? groupId = null, bool excludeSelf = false) =>
+        ListCoreAsync(null, "name", false, false, page, 250, token, groupId, excludeSelf);
 
-    private async Task<DevicePage> ListCoreAsync(string? search, string? sort, bool descending, bool archived, int page, int pageSize, CancellationToken token, Guid? groupId = null)
+    private async Task<DevicePage> ListCoreAsync(string? search, string? sort, bool descending, bool archived, int page, int pageSize, CancellationToken token, Guid? groupId = null, bool excludeSelf = false)
     {
         page = Math.Clamp(page, 1, int.MaxValue / pageSize);
         search = search?.Trim();
         await using var db = await contexts.CreateDbContextAsync(token);
         var query = db.Devices.AsNoTracking().Where(x => x.IsArchived == archived);
         if (groupId is { } id) query = query.Where(x => db.DeviceGroups.Any(m => m.GroupId == id && m.DeviceId == x.Id));
+        if (excludeSelf && groupId is null)
+            query = query.Where(x => !db.DeviceGroups.Any(m => m.DeviceId == x.Id &&
+                db.Groups.Any(g => g.Id == m.GroupId && g.Name == SelfServiceRegistration.GroupName)));
         if (!string.IsNullOrEmpty(search)) query = query.Where(x => x.Name.Contains(search) || x.Address.Contains(search) ||
             db.DeviceTargets.Any(t => t.DeviceId == x.Id && t.Address.Contains(search)));
         var total = await query.CountAsync(token);

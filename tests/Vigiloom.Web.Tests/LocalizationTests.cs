@@ -7,7 +7,7 @@ using AngleSharp.Html.Parser;
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Reflection;
-using Vigiloom.Web.Components.Pages;
+using Vigiloom.Web.Components.Management;
 
 namespace Vigiloom.Web.Tests;
 
@@ -32,10 +32,10 @@ public sealed class LocalizationTests(TestContext context)
     }
 
     [TestMethod]
-    [DataRow("en", "Public status", "Search public names")]
-    [DataRow("zh-Hant", "公開監測狀態", "搜尋公開名稱")]
-    [DataRow("zh-Hans", "公开监测状态", "搜索公开名称")]
-    public async Task PublicStatusPrerenderUsesSelectedLanguage(string culture, string title, string search)
+    [DataRow("en", "Overview", "Sign in")]
+    [DataRow("zh-Hant", "監控總覽", "登入")]
+    [DataRow("zh-Hans", "监控总览", "登录")]
+    public async Task PublicStatusPrerenderUsesSelectedLanguage(string culture, string title, string signIn)
     {
         using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
@@ -52,15 +52,16 @@ public sealed class LocalizationTests(TestContext context)
                 ["Hangfire:Enabled"] = "false"
             }));
         });
-        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
         client.DefaultRequestHeaders.AcceptLanguage.ParseAdd(culture);
-        using var response = await client.GetAsync("/", context.CancellationToken);
+        using HttpResponseMessage response = await client.GetAsync("/", context.CancellationToken);
         response.EnsureSuccessStatusCode();
-        var document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(context.CancellationToken), context.CancellationToken);
-        Assert.Contains(title, document.Body!.TextContent);
-        Assert.Contains(search, document.Body.TextContent);
+        AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(
+            await response.Content.ReadAsStringAsync(context.CancellationToken), context.CancellationToken);
+        Assert.AreEqual(title, document.QuerySelector("main h1")?.TextContent.Trim());
+        Assert.AreEqual(signIn, document.QuerySelector("header a[href='/account/login']")?.TextContent.Trim());
         Assert.Contains(title, document.Title ?? "");
-        var reconnect = document.QuerySelector("#components-reconnect-modal");
+        AngleSharp.Dom.IElement? reconnect = document.QuerySelector("#components-reconnect-modal");
         Assert.IsNotNull(reconnect);
         Assert.Contains(culture switch
         {
@@ -92,17 +93,17 @@ public sealed class LocalizationTests(TestContext context)
                 ["Hangfire:Enabled"] = "false"
             }));
         });
-        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
         client.DefaultRequestHeaders.AcceptLanguage.Add(new StringWithQualityHeaderValue(requested));
-        using var response = await client.GetAsync("/account/login", context.CancellationToken);
+        using HttpResponseMessage response = await client.GetAsync("/account/login", context.CancellationToken);
         response.EnsureSuccessStatusCode();
-        var html = await response.Content.ReadAsStringAsync(context.CancellationToken);
+        string html = await response.Content.ReadAsStringAsync(context.CancellationToken);
         Assert.Contains($"<html lang=\"{expected}\">", html);
         Assert.Contains("autostart=\"false\"", html);
-        Assert.Contains("culture-start", html);
-        var text = (await new HtmlParser().ParseDocumentAsync(html, context.CancellationToken)).Body!.TextContent;
-        if (expected == "en") { Assert.Contains("Language", text); Assert.Contains("Sign in to Vigiloom", text); }
-        if (expected == "zh-Hans") { Assert.Contains("语言", text); Assert.Contains("登录 Vigiloom", text); }
+        AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(html, context.CancellationToken);
+        Assert.IsNotNull(document.QuerySelector("script[src^='start'][src$='.js']"));
+        if (expected == "en") { Assert.IsNotNull(document.QuerySelector("summary[aria-label='Language']")); Assert.Contains("Sign in to Vigiloom", document.Body!.TextContent); }
+        if (expected == "zh-Hans") { Assert.IsNotNull(document.QuerySelector("summary[aria-label='语言']")); Assert.Contains("登录 Vigiloom", document.Body!.TextContent); }
     }
 
     [TestMethod]

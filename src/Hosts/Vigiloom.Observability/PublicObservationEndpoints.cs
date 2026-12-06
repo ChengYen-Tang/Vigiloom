@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Observability.Application.Health;
+using Vigiloom.Observability.Application.Telemetry.Stability;
 using Vigiloom.Observability.Persistence;
 
 namespace Vigiloom.Observability;
@@ -23,6 +24,11 @@ internal static class PublicObservationEndpoints
         group.MapPost("/statuses", async (Guid[] ids, HealthStatusReader health, CancellationToken token) =>
         {
             try { return Results.Ok(await health.ReadManyAsync(ids, token)); }
+            catch (ArgumentException) { return Results.BadRequest(); }
+        });
+        app.MapPost("/internal/v1/application-list/summary", async (Guid[] ids, ApplicationListReader reader, CancellationToken token) =>
+        {
+            try { return Results.Ok(await reader.ReadAsync(ids, token)); }
             catch (ArgumentException) { return Results.BadRequest(); }
         });
         group.MapGet("/time", async (IDbContextFactory<ServiceObservabilityDbContext> contexts, CancellationToken token) =>

@@ -1,0 +1,104 @@
+@page "/settings/intelligence"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
+@using System.Security.Claims
+@using Vigiloom.Contracts.Intelligence
+@using Vigiloom.Web.HostMonitoring
+@inject IntelligenceStatusAccess Sources
+@inject IntelligenceSettingsAccess Policies
+@inject NavigationManager Navigation
+
+<PageTitle>@Title - Vigiloom</PageTitle>
+<main class="page">
+    <div><small><a href="/security">@T("安全監控", "安全监控", "Security monitoring")</a></small><h1>@Title</h1></div>
+    <section class="card">
+        <div class="table"><table>
+            <thead><tr><th>@T("來源", "来源", "Source")</th><th>@T("更新狀態", "更新状态", "Update status")</th><th>@T("最近更新", "最近更新", "Last update") (UTC)</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
+            <tbody>@foreach (IntelligenceSourceView item in sourcePage?.Items ?? [])
+            {
+                <tr @key="item.Id"><td>@(item.Description?.Name ?? item.Key)</td><td>@Status(item)</td><td>@ConsoleText.Time(item.LastSuccessfulCheckAt)</td>
+                    <td><a class="button" href="@Navigation.GetUriWithQueryParameter("source", item.Id)">@T("管理", "管理", "Manage")</a></td></tr>
+            }</tbody>
+        </table></div>
+        @if (sourcePage is { } page)
+        {
+            <nav class="actions" aria-label="Pagination">
+                @if (page.Page > 1) { <a class="button" href="@($"/settings/intelligence?page={page.Page - 1}")">@T("上一頁", "上一页", "Previous")</a> }
+                @if (page.HasMore) { <a class="button" href="@($"/settings/intelligence?page={page.Page + 1}")">@T("下一頁", "下一页", "Next")</a> }
+            </nav>
+        }
+    </section>
+    @if (selected is { } current && Input is not null)
+    {
+        <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="intelligence-edit">
+            <div class="heading"><h2 id="intelligence-edit">@(current.Description?.Name ?? current.Key)</h2><a class="button" href="@($"/settings/intelligence?page={Page ?? 1}")">@T("關閉", "关闭", "Close")</a></div>
+            @if (error is not null) { <p class="bad" role="alert">@error</p> }
+            <EditForm Model="Input" FormName="intelligence-edit" method="post" OnValidSubmit="SaveAsync" class="form-grid">
+                <input type="hidden" name="Input.Version" value="@Input.Version" />
+                <label class="check"><InputCheckbox @bind-Value="Input.Enabled" />@T("啟用來源", "启用来源", "Enable source")</label>
+                <div class="cards">
+                    <label>@T("更新間隔（秒）", "更新间隔（秒）", "Update interval (s)")<InputNumber @bind-Value="Input.Interval" min="300" required /></label>
+                    <label>@T("資料過期（秒）", "数据过期（秒）", "Stale after (s)")<InputNumber @bind-Value="Input.Stale" min="3600" required /></label>
+                    <label>@T("檔案上限（bytes）", "文件上限（bytes）", "File limit (bytes)")<InputNumber @bind-Value="Input.Bytes" min="1024" required /></label>
+                    <label>@T("紀錄上限", "记录上限", "Record limit")<InputNumber @bind-Value="Input.Records" min="1" required /></label>
+                </div>
+                <div><button class="button primary" type="submit">@T("儲存", "保存", "Save")</button></div>
+            </EditForm>
+            <ul class="list">
+                @foreach (IntelligenceRevisionView revision in revisions?.Items ?? [])
+                { <li class="heading"><span>@revision.UpstreamVersion</span><small>@ConsoleText.Time(revision.RetrievedAt)</small>@if (revision.Active) { <span class="badge good">@T("已啟用", "已启用", "Active")</span> }</li> }
+            </ul>
+        </section></div>
+    }
+</main>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    [SupplyParameterFromQuery] private int? Page { get; set; }
+    [SupplyParameterFromQuery] private Guid? Source { get; set; }
+    [SupplyParameterFromForm] private Entry? Input { get; set; }
+    private IntelligenceSourcePage? sourcePage;
+    private IntelligenceRevisionPage? revisions;
+    private IntelligenceSourceView? selected;
+    private string? error;
+    private static string Title => T("規則與情報來源", "规则与情报来源", "Rules and intelligence sources");
+
+    protected override async Task OnParametersSetAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        sourcePage = await Sources.GetSourcesAsync(Math.Clamp(Page ?? 1, 1, 1000), token);
+        selected = Source.HasValue ? sourcePage.Items.FirstOrDefault(item => item.Id == Source) : null;
+        if (selected is not { } source) return;
+        Input ??= new() { Version = source.Version, Enabled = source.Enabled, Interval = source.UpdateIntervalSeconds,
+            Stale = source.StaleAfterSeconds, Bytes = source.MaximumBytes, Records = source.MaximumRecords };
+        revisions = await Sources.GetRevisionsAsync(source.Id, 1, token);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (selected is not { } source || Input is not { } input || !Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty)
+            return;
+        if (IntelligencePolicyLimits.Valid(input.Interval, input.Stale, input.Bytes, input.Records) &&
+            IntelligencePolicyLimits.ValidForSource(source.Key, input.Bytes, input.Records))
+        {
+            IntelligencePolicyResult result = await Policies.UpdateAsync(source.Id,
+                new IntelligencePolicyUpdate(input.Enabled, input.Interval, input.Stale, input.Bytes, input.Records, input.Version), actor, HttpContext.RequestAborted);
+            if (result is IntelligencePolicyResult.Updated or IntelligencePolicyResult.Unchanged)
+            {
+                Navigation.NavigateTo($"/settings/intelligence?page={Page ?? 1}", forceLoad: true);
+                return;
+            }
+        }
+        error = T("無法儲存來源設定，請重新確認。", "无法保存来源设置，请重新确认。", "Could not save source settings. Check the values or reload.");
+    }
+    private static string Status(IntelligenceSourceView source) => !source.Enabled ? T("停用", "停用", "Disabled") : source.IsStale
+        ? T("待更新", "待更新", "Stale") : source.LastError ?? T("啟用", "启用", "Enabled");
+    private sealed class Entry
+    {
+        public string Version { get; set; } = "";
+        public bool Enabled { get; set; }
+        public int Interval { get; set; }
+        public int Stale { get; set; }
+        public int Bytes { get; set; }
+        public int Records { get; set; }
+    }
+}

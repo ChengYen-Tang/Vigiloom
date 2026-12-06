@@ -23,6 +23,14 @@ internal sealed class PublicObservationClient(HttpClient client)
         return await response.Content.ReadFromJsonAsync<Dictionary<Guid, PublicHealthOverview>>(cancellationToken: token)
             ?? throw new InvalidOperationException("Missing observation status.");
     }
+    public async Task<IReadOnlyDictionary<Guid, ApplicationListSummary>> ApplicationSummaryAsync(Guid[] ids, CancellationToken token)
+    {
+        using HttpResponseMessage response = await client.PostAsJsonAsync("internal/v1/application-list/summary", ids, token);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<Dictionary<Guid, ApplicationListSummary>>(cancellationToken: token)
+            ?? throw new InvalidOperationException("Missing application summary.");
+    }
+
     public async Task<DateTimeOffset> TimeAsync(CancellationToken token) => await client.GetFromJsonAsync<DateTimeOffset>("internal/v1/public-observation/time", token);
     public async Task<ServiceHealthHistory?> HistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token)
     {

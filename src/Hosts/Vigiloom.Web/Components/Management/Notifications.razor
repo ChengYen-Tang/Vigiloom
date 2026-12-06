@@ -1,0 +1,33 @@
+@page "/notifications"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.MonitoringRead)]
+@using Vigiloom.Contracts.Notifications
+@inject INotificationReader Reader
+@inject NavigationManager Navigation
+
+<PageTitle>@Title - Vigiloom</PageTitle>
+<main class="page">
+    <div class="heading"><div><small><a href="/events">@T("事件調查", "事件调查", "Event investigation")</a></small><h1>@Title</h1></div>
+        <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" href="/settings/line">LINE</a></AuthorizeView>
+    </div>
+    <section class="card">
+        <div class="table"><table>
+            <thead><tr><th>UTC</th><th>@T("來源", "来源", "Source")</th><th>@T("事件", "事件", "Event")</th><th>@T("明細", "明细", "Details")</th></tr></thead>
+            <tbody>@foreach (NotificationView item in notifications?.Items ?? [])
+            { <tr @key="item.Id"><td>@ConsoleText.Time(item.OccurredAt)</td><td>@item.Source</td><td>@item.Title</td><td>@item.Detail</td></tr> }</tbody>
+        </table></div>
+        @if (notifications?.Items.Count is null or 0) { <p class="muted">@T("尚無通知", "暂无通知", "No notifications yet")</p> }
+        <nav class="actions" aria-label="Pagination">
+            @if (Number > 1) { <a class="button" href="@Navigation.GetUriWithQueryParameter("page", Number - 1)">@T("上一頁", "上一页", "Previous")</a> }
+            @if (notifications?.HasMore == true) { <a class="button" href="@Navigation.GetUriWithQueryParameter("page", Number + 1)">@T("下一頁", "下一页", "Next")</a> }
+        </nav>
+    </section>
+</main>
+
+@code {
+    [SupplyParameterFromQuery] private int? Page { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private NotificationPage? notifications;
+    private int Number => Math.Clamp(Page ?? 1, 1, 1000);
+    private static string Title => T("通知與派送", "通知与派送", "Notifications and delivery");
+    protected override async Task OnParametersSetAsync() => notifications = await Reader.GetRecentAsync(new(Number), HttpContext.RequestAborted);
+}

@@ -23,7 +23,7 @@ public sealed class ServiceGroupManagement(IDbContextFactory<ResourcesDbContext>
         return new(rows.Take(pageSize).ToArray(), page < 1000 && rows.Length > pageSize);
     }
 
-    public async Task<GroupServicePage> ListAsync(Guid? groupId, bool ungrouped, bool? member, string? search, int page, CancellationToken token)
+    public async Task<GroupServicePage> ListAsync(Guid? groupId, bool ungrouped, bool? member, string? search, int page, CancellationToken token, bool excludeSelf = false)
     {
         page = Math.Clamp(page, 1, int.MaxValue / GroupManagement.PageSize);
         search = search?.Trim();
@@ -31,6 +31,9 @@ public sealed class ServiceGroupManagement(IDbContextFactory<ResourcesDbContext>
         var query = db.ApplicationServices.AsNoTracking();
         if (!string.IsNullOrEmpty(search)) query = query.Where(s => s.DisplayName.Contains(search) || s.Environment.Contains(search));
         if (ungrouped) query = query.Where(s => !db.ServiceGroups.Any(m => m.ServiceId == s.Id));
+        if (excludeSelf && groupId is null)
+            query = query.Where(s => !db.ServiceGroups.Any(m => m.ServiceId == s.Id &&
+                db.Groups.Any(g => g.Id == m.GroupId && g.Name == SelfServiceRegistration.GroupName)));
         if (groupId is not null && member is true) query = query.Where(s => db.ServiceGroups.Any(m => m.GroupId == groupId && m.ServiceId == s.Id));
         if (groupId is not null && member is false) query = query.Where(s => !db.ServiceGroups.Any(m => m.GroupId == groupId && m.ServiceId == s.Id));
         var total = await query.CountAsync(token);

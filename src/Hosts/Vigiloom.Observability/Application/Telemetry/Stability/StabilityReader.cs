@@ -74,7 +74,7 @@ internal sealed class StabilityReader(IDbContextFactory<ServiceObservabilityDbCo
             (DateTimeOffset, bool) bucketKey = (row.Start, row.Daily);
             if (!buckets.TryGetValue(bucketKey, out StabilityMetric? bucket))
                 buckets.Add(bucketKey, bucket = new() { Start = row.Start, Daily = row.Daily });
-            StabilityMetricRetention.Add(bucket, row, mergeDistribution: false);
+            StabilityMetricRetention.Add(bucket, row);
             DateTimeOffset end = row.Daily ? row.Start.AddDays(1) : row.Start.AddMinutes(1);
             Guid instanceKey = row.InstanceId.GetValueOrDefault();
             DateTimeOffset expected = coveredThrough.GetValueOrDefault(instanceKey, from);
@@ -101,7 +101,7 @@ internal sealed class StabilityReader(IDbContextFactory<ServiceObservabilityDbCo
             {
                 if (!incident.TryGetValue(row.Start, out StabilityMetric? aggregate))
                     incident.Add(row.Start, aggregate = new() { Start = row.Start });
-                StabilityMetricRetention.Add(aggregate, row, mergeDistribution: false);
+                StabilityMetricRetention.Add(aggregate, row);
             }
         return new("Available", first, last, total.HasHttpData ? total.Requests : null,
             total.Requests > 0 ? total.Seconds / total.Requests * 1000 : null,
@@ -122,7 +122,11 @@ internal sealed class StabilityReader(IDbContextFactory<ServiceObservabilityDbCo
 
     private static ServiceStabilityBucket ToBucket(StabilityMetric row) => new(row.Start, row.Daily, row.HasHttpData || row.Requests > 0 ? row.Requests : null,
         row.Requests == row.RequestsWithStatus && row.Requests > 0 ? row.Errors : null,
-        row.Requests > 0 ? row.Seconds * 1000 / row.Requests : null, row.Abnormal, row.Incomplete);
+        row.Requests > 0 ? row.Seconds * 1000 / row.Requests : null, row.Abnormal, row.Incomplete)
+    {
+        P95Milliseconds = row.Distribution is not null
+            ? JsonSerializer.Deserialize<MetricDistribution>(row.Distribution)?.Percentile(row.Requests, 0.95) : null
+    };
 
     internal async Task<ServiceEvidencePage<ServiceIncidentEvidence>> EvidenceAsync(Guid serviceId, DateTimeOffset from,
         DateTimeOffset to, int page, CancellationToken token)

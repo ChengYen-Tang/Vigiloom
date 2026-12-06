@@ -1,0 +1,150 @@
+@page "/settings/publication"
+@page "/settings/publication/templates"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
+@using System.ComponentModel.DataAnnotations
+@using Vigiloom.Contracts.Publishing
+@inject IPublicationClient Publications
+@inject NavigationManager Navigation
+
+<PageTitle>@Title - Vigiloom</PageTitle>
+<main class="page">
+    <div class="heading"><div><small><a href="/settings">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div>
+        <div class="actions"><a class="button" href="/status">@T("查看公開頁", "查看公开页", "View public page")</a><a class="button primary" href="/settings/publication?create=true">@T("新增範本", "添加模板", "Add template")</a></div>
+    </div>
+    <section class="card">
+        @if (message is not null && !Create && Edit is null) { <p role="status">@message</p> }
+        <div class="table"><table>
+            <thead><tr><th>@T("範本", "模板", "Template")</th><th>@T("已套用設備", "已应用设备", "Assigned devices")</th><th>@T("公開歷史天數", "公开历史天数", "Public history days")</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
+            <tbody>
+                @foreach (PublicationTemplateItem item in templates?.Items ?? [])
+                {
+                    <tr @key="item.Id"><td>@item.Name @if (item.IsDefault) { <span class="badge good">@T("預設", "默认", "Default")</span> }</td>
+                        <td>@item.AssignedCount</td><td>@item.HistoryDays</td>
+                        <td><div class="actions"><a class="button" href="@($"/settings/publication?edit={item.Id:D}")">@T("編輯", "编辑", "Edit")</a>
+                            @if (!item.IsDefault)
+                            {
+                                <form method="post" @formname="@($"publication-default-{item.Id:D}")" @onsubmit="SetDefaultAsync">
+                                    <AntiforgeryToken /><input type="hidden" name="templateId" value="@item.Id" /><input type="hidden" name="templateVersion" value="@item.Version" />
+                                    <input type="hidden" name="defaultId" value="@currentDefault?.Id" /><input type="hidden" name="defaultVersion" value="@currentDefault?.Version" />
+                                    <button class="button" type="submit">@T("設為預設", "设为默认", "Set default")</button>
+                                </form>
+                            }
+                        </div></td></tr>
+                }
+            </tbody>
+        </table></div>
+        @if (templates is { } page)
+        {
+            <nav class="actions" aria-label="Pagination">
+                @if (page.Page > 1) { <a class="button" href="@($"/settings/publication?page={page.Page - 1}")">@T("上一頁", "上一页", "Previous")</a> }
+                @if (page.HasMore) { <a class="button" href="@($"/settings/publication?page={page.Page + 1}")">@T("下一頁", "下一页", "Next")</a> }
+            </nav>
+        }
+    </section>
+    @if ((Create || Edit.HasValue) && Input is not null)
+    {
+        <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="template-title">
+            <div class="heading"><h2 id="template-title">@(Create ? T("新增範本", "添加模板", "Add template") : T("編輯範本", "编辑模板", "Edit template"))</h2>
+                <a class="button" href="/settings/publication">@T("取消", "取消", "Cancel")</a></div>
+            @if (message is not null) { <p role="status">@message</p> }
+            @if (preview is { } proposed)
+            {
+                <h3>@T("預覽影響", "预览影响", "Preview effects")</h3>
+                <p>@proposed.Impact.Count @T("台設備使用此範本", "台设备使用此模板", "devices use this template")</p>
+                <details><summary>@T("查看受影響設備", "查看受影响设备", "View affected devices")</summary>
+                    <ul class="list">@foreach (PublicationImpactItem row in proposed.Impact.Items) { <li>@row.Name</li> }</ul>
+                </details>
+                <form method="post" @formname="publication-confirm" @onsubmit="ConfirmAsync">
+                    <AntiforgeryToken /><input type="hidden" name="token" value="@proposed.Confirmation" />
+                    <button class="button primary" type="submit">@T("確認變更", "确认更改", "Confirm changes")</button>
+                </form>
+            }
+            else
+            {
+                <EditForm Model="Input" FormName="publication-template" method="post" OnValidSubmit="PreviewAsync" class="form-grid">
+                    <DataAnnotationsValidator />
+                    <label>@T("範本名稱", "模板名称", "Template name")<InputText @bind-Value="Input.Name" required maxlength="128" /></label>
+                    <label class="check"><InputCheckbox @bind-Value="Input.Latency" />@T("顯示 Ping 延遲", "显示 Ping 延迟", "Show Ping latency")</label>
+                    <label class="check"><InputCheckbox @bind-Value="Input.Observed" />@T("顯示量測時間", "显示测量时间", "Show measurement time")</label>
+                    <label>@T("公開歷史天數", "公开历史天数", "Public history days")<InputNumber @bind-Value="Input.Days" min="0" /></label>
+                    <div><button class="button primary" type="submit">@(Create ? T("儲存", "保存", "Save") : T("預覽變更", "预览更改", "Preview"))</button></div>
+                </EditForm>
+            }
+        </section></div>
+    }
+</main>
+
+@code {
+    [SupplyParameterFromQuery] private int? Page { get; set; }
+    [SupplyParameterFromQuery] private bool Create { get; set; }
+    [SupplyParameterFromQuery] private Guid? Edit { get; set; }
+    [SupplyParameterFromForm(FormName = "publication-template")] private Values? Input { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private PublicationTemplatePage? templates;
+    private PublicationTemplateItem? currentDefault;
+    private PublicationTemplateUpdatePreview? preview;
+    private string? message;
+    private static string Title => T("公開範本與預覽", "公开模板与预览", "Public templates and preview");
+
+    protected override async Task OnParametersSetAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        templates = await Publications.TemplatesAsync(Math.Clamp(Page ?? 1, 1, 10000), token);
+        currentDefault = await Publications.DefaultTemplateAsync(token);
+        if (Input is not null) return;
+        if (Create) Input = new();
+        else if (Edit is Guid id && await Publications.TemplateAsync(id, token) is { } item)
+            Input = new() { Name = item.Name, Latency = item.ShowLatency, Observed = item.ShowObservedAt, Days = item.HistoryDays };
+    }
+
+    private async Task PreviewAsync()
+    {
+        if (Input is null) return;
+        CancellationToken token = HttpContext.RequestAborted;
+        if (Create)
+        {
+            TemplateOperationResult<PublicationTemplateItem> result = await Publications.CreateTemplateAsync(new(Input.Name, Input.Latency, Input.Observed, Input.Days), token);
+            Finish(result.Status);
+        }
+        else if (Edit is Guid id)
+        {
+            TemplateOperationResult<PublicationTemplateUpdatePreview> result = await Publications.PreviewTemplateUpdateAsync(id, new(Input.Name, Input.Latency, Input.Observed, Input.Days), token);
+            preview = result.Value;
+            if (preview is null) Finish(result.Status);
+        }
+    }
+
+    private async Task ConfirmAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        IFormCollection fields = await HttpContext.Request.ReadFormAsync(token);
+        if (Edit is not Guid id) return;
+        TemplateOperationResult<PublicationTemplateItem> result = await Publications.ConfirmTemplateUpdateAsync(id, new(fields["token"].ToString()), token);
+        Finish(result.Status);
+    }
+
+    private async Task SetDefaultAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        IFormCollection fields = await HttpContext.Request.ReadFormAsync(token);
+        if (!Guid.TryParse(fields["templateId"], out Guid id)) return;
+        Guid? expected = Guid.TryParse(fields["defaultId"], out Guid defaultId) ? defaultId : null;
+        TemplateOperationResult<PublicationTemplateItem> result = await Publications.SetDefaultTemplateAsync(id,
+            new(fields["templateVersion"].ToString(), expected, expected.HasValue ? fields["defaultVersion"].ToString() : null), token);
+        Finish(result.Status);
+    }
+
+    private void Finish(TemplateOperationStatus status)
+    {
+        if (status == TemplateOperationStatus.Success) Navigation.NavigateTo("/settings/publication", forceLoad: true);
+        else message = T("無法儲存範本，請確認設定後重試。", "无法保存模板，请确认设置后重试。", "Could not save the template. Check its settings and try again.");
+    }
+
+    private sealed class Values
+    {
+        [Required, StringLength(128)] public string Name { get; set; } = "";
+        public bool Latency { get; set; }
+        public bool Observed { get; set; }
+        public int Days { get; set; }
+    }
+}

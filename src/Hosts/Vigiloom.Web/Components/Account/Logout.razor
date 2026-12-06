@@ -2,39 +2,28 @@
 @attribute [Microsoft.AspNetCore.Authorization.Authorize]
 @attribute [ExcludeFromInteractiveRouting]
 @layout AccountLayout
-@using Microsoft.AspNetCore.Identity
-@inject Vigiloom.Web.Authentication.AccountLogout AccountLogout
+@inject AccountLogout Accounts
 @inject NavigationManager Navigation
-
 @inject Microsoft.Extensions.Localization.IStringLocalizer<AccountActionText> L
 
 <PageTitle>@L["登出 - Vigiloom"]</PageTitle>
-<section class="account-card" aria-labelledby="logout-title">
-    <h1 id="logout-title">@L["登出 Vigiloom"]</h1>
-    <p class="account-description">@L["登出會結束此帳號在所有裝置上的登入。"]</p>
-    @if (error is not null)
-    {
-        <p class="account-error" role="alert">@error</p>
-    }
-    <EditForm Model="this" FormName="logout" method="post" OnValidSubmit="LogoutAsync">
-        <button class="account-primary" type="submit">@L["登出"]</button>
+<section class="card">
+    <h1>@L["登出 Vigiloom"]</h1>
+    <p class="muted">@L["登出會結束此帳號在所有裝置上的登入。"]</p>
+    @if (failed) { <p class="bad" role="alert">@L["無法結束登入，請稍後重試。"]</p> }
+    <EditForm Model="this" FormName="logout" method="post" OnValidSubmit="SubmitAsync">
+        <div class="actions"><button type="submit" class="button primary">@L["登出"]</button><a class="button" href="/workspace">@L["返回監控畫面"]</a></div>
     </EditForm>
-    <p class="account-footer"><a href="@AccountNavigation.ReturnDestination(ReturnUrl)">@L["返回監控畫面"]</a></p>
 </section>
 
 @code {
-    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
-    private string? error;
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
-
-    private async Task LogoutAsync()
+    private bool failed;
+    private async Task SubmitAsync()
     {
-        if (!await AccountLogout.RevokeSessionsAsync(HttpContext.User, HttpContext.RequestAborted))
-        {
-            error = L["無法結束登入，請稍後重試。"].Value;
-            return;
-        }
-        await Vigiloom.Web.Authentication.AccountCookies.SignOutAsync(HttpContext);
+        failed = !await Accounts.RevokeSessionsAsync(HttpContext.User, HttpContext.RequestAborted);
+        if (failed) return;
+        await AccountCookies.SignOutAsync(HttpContext);
         Navigation.NavigateTo("/account/login", forceLoad: true);
     }
 }

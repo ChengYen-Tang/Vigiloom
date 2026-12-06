@@ -1,0 +1,57 @@
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Http.HttpResults
+@using Vigiloom.Web.Devices
+@inject RemoteDeviceManagement DeviceCommands
+@inject NavigationManager Navigation
+
+<div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="lifecycle-title">
+    <div class="heading"><h2 id="lifecycle-title">@Title · @Device.Name</h2><a class="button" href="@Close">@T("取消", "取消", "Cancel")</a></div>
+    @if (error is not null) { <p class="bad" role="alert">@error</p> }
+    @if (Action == "delete")
+    {
+        <p>@T("永久刪除此設備及專屬監控歷史。操作稽核會保留。", "永久删除此设备及专属监控历史。操作审计会保留。", "Permanently delete this device and its monitoring history. Audit records are retained.")</p>
+    }
+    <form method="post" @formname="device-lifecycle" @onsubmit="ApplyAsync" class="form-grid">
+        <AntiforgeryToken /><input type="hidden" name="version" value="@Device.Version" />
+        <label class="check"><input type="checkbox" name="confirm" value="yes" required />@T("確認操作", "确认操作", "Confirm action")</label>
+        <div><button class="button primary" type="submit">@Title</button></div>
+    </form>
+</section></div>
+
+@code {
+    [Parameter, EditorRequired] public DeviceDetails Device { get; set; } = default!;
+    [Parameter, EditorRequired] public string Action { get; set; } = "";
+    [Parameter, EditorRequired] public string Close { get; set; } = "";
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private string? error;
+    private string Title => Action switch
+    {
+        "archive" => T("封存", "归档", "Archive"),
+        "restore" => T("恢復", "恢复", "Restore"),
+        _ => T("永久刪除", "永久删除", "Permanently delete")
+    };
+    private async Task ApplyAsync()
+    {
+        if (!Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return;
+        CancellationToken token = HttpContext.RequestAborted;
+        IFormCollection fields = await HttpContext.Request.ReadFormAsync(token);
+        if (fields["confirm"] != "yes")
+        {
+            error = T("請先確認操作影響。", "请先确认操作影响。", "Confirm this action before continuing.");
+            return;
+        }
+        string version = fields["version"].ToString();
+        DeviceResultStatus result = Action switch
+        {
+            "delete" => await DeviceCommands.DeleteAsync(Device.Id, version, actor, token),
+            "archive" or "restore" => (await DeviceCommands.SetArchivedAsync(Device.Id, Action == "archive", version, actor, token)).Status,
+            _ => DeviceResultStatus.Invalid
+        };
+        if (result == DeviceResultStatus.Success)
+        {
+            Navigation.NavigateTo(Action == "archive" ? "/devices/archived" : "/devices", forceLoad: true);
+            return;
+        }
+        error = T("無法完成操作，請重新載入後再試。", "无法完成操作，请重新加载后重试。", "Could not complete the action. Reload and try again.");
+    }
+}

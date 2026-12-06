@@ -1,0 +1,79 @@
+@using Microsoft.AspNetCore.Http.HttpResults
+@using Microsoft.AspNetCore.WebUtilities
+@using Vigiloom.Contracts.Events
+@using Vigiloom.Contracts.Services
+@using Vigiloom.Web.Client.Components
+@using Vigiloom.Web.ServiceDetails
+@inject ServiceQueries Services
+@inject ILogger<InvestigationDetails> Logger
+
+<section class="card" aria-labelledby="event-detail">
+    <div class="heading"><div>
+        <h2 id="event-detail">@Event.Summary</h2>
+        <small>@ConsoleText.Time(Event.Time) UTC · @Investigation.SourceLabel(Event.Source)</small>
+    </div></div>
+    @if (IsService)
+    {
+        <div>
+            <small>@T("P95 延遲（ms）", "P95 延迟（ms）", "P95 latency (ms)")</small>
+            <TimeSeriesChart @rendermode="InteractiveAuto" Title="@T("P95 延遲", "P95 延迟", "P95 latency")" Unit="ms" Points="points" Height="180px" ShowSymbols="false" ShowDataTable="false" />
+            <div class="actions">
+                <small>@T("請求", "请求", "Requests") <strong>@ConsoleText.Number(metrics?.RequestCount)</strong></small>
+                <small>@T("錯誤率", "错误率", "Error rate") <strong>@(metrics?.ErrorRatio?.ToString("P2") ?? "—")</strong></small>
+                <small>P95 <strong>@ConsoleText.Number(metrics?.P95Milliseconds, "ms")</strong></small>
+            </div>
+        </div>
+    }
+    <div class="heading">
+        <h3>@T("這段時間的證據", "这段时间的证据", "Evidence in this period")</h3>
+        @if (IsService) { <a class="button" href="@ApplicationLink">@T("開啟應用工作區", "打开应用工作区", "Open application")</a> }
+        else if (RedirectHttpResult.IsLocalUrl(Event.Link))
+        { <a class="button" href="@Event.Link">@T("開啟相關紀錄", "打开相关记录", "Open related record")</a> }
+    </div>
+    <div class="table"><table>
+        <thead><tr><th>UTC</th><th>@T("證據", "证据", "Evidence")</th><th>@T("結果", "结果", "Result")</th></tr></thead>
+        <tbody>
+        <tr><td>@ConsoleText.Time(Event.Time, "HH:mm:ss")</td><td>@Investigation.SourceLabel(Event.Source)</td><td class="log-text">@Event.Evidence</td></tr>
+        @foreach (ServiceIncidentEvidence evidence in evidencePage?.Items ?? [])
+        {
+            <tr><td>@ConsoleText.Time(evidence.Minute, "HH:mm")</td><td>@evidence.Kind</td><td class="log-text">@evidence.Description</td></tr>
+        }
+        </tbody>
+    </table></div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public EventTimelineEntry Event { get; set; } = default!;
+    [Parameter] public Guid? Group { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private ServiceHttpMetrics? metrics;
+    private ServiceEvidencePage<ServiceIncidentEvidence>? evidencePage;
+    private TimeSeriesPoint[] points = [];
+    private bool IsService => Event.ResourceKind == "service";
+    private string ApplicationLink => QueryHelpers.AddQueryString($"/services/{Event.ResourceId:D}", new Dictionary<string, string?>
+    { ["group"] = Group?.ToString("D") });
+
+    protected override async Task OnParametersSetAsync()
+    {
+        metrics = null;
+        evidencePage = null;
+        points = [];
+        if (!IsService) return;
+        DateTimeOffset from = Event.Time.AddMinutes(-15);
+        DateTimeOffset to = Event.Time.AddMinutes(15);
+        CancellationToken token = HttpContext.RequestAborted;
+        try
+        {
+            Task<ServiceHttpMetrics> data = Services.MetricsAsync(Event.ResourceId, from, to, token);
+            Task<ServiceEvidencePage<ServiceIncidentEvidence>> evidence = Services.IncidentEvidenceAsync(Event.ResourceId, from, to, 1, token);
+            await Task.WhenAll(data, evidence);
+            metrics = await data;
+            evidencePage = await evidence;
+            points = Vigiloom.Web.Components.Applications.ApplicationWorkspace.ChartPoints(metrics.Buckets);
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested)
+        {
+            Logger.LogWarning(exception, "Could not read application evidence for {ServiceId}.", Event.ResourceId);
+        }
+    }
+}

@@ -1,0 +1,131 @@
+@page "/settings/collector"
+@page "/settings/collector/sources"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
+@using System.ComponentModel.DataAnnotations
+@using System.Security.Claims
+@using Vigiloom.Contracts.Services
+@using Vigiloom.Web.Services
+@inject CollectorManagement Collector
+@inject SourceManagement Sources
+@inject NavigationManager Navigation
+
+<PageTitle>@Title - Vigiloom</PageTitle>
+<main class="page">
+    <div class="heading"><div><small><a href="/settings">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div>
+        <a class="button" href="/settings/collector?issue=true">@T("新增來源", "新增来源", "Add source")</a>
+    </div>
+    @if (error is not null) { <p class="card bad" role="alert">@error</p> }
+    <div class="split equal">
+        <section class="card">
+            <h2>Collector</h2>
+            <ul class="list">@foreach (CollectorSummary item in collectorItems)
+            { <li class="heading"><span>@item.Name</span><a class="button" href="@($"/settings/collector?collectorId={item.Id:D}")">@T("來源對應", "来源映射", "Source mappings")</a></li> }</ul>
+        </section>
+        <section class="card">
+            <h2>@T("遙測來源", "遥测来源", "Telemetry sources")</h2>
+            <ul class="list">@foreach (ServiceSourceSummary item in sources)
+            { <li class="heading"><span>@item.Name</span><small>@(item.RevokedAt.HasValue ? T("已撤銷", "已撤销", "Revoked") : ConsoleText.Time(item.CreatedAt))</small></li> }</ul>
+        </section>
+    </div>
+    @if (selected is { } owner)
+    {
+        <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="collector-routes">
+            <div class="heading"><h2 id="collector-routes">@owner.Name · @T("來源對應", "来源映射", "Source mappings")</h2><a class="button" href="/settings/collector">@T("關閉", "关闭", "Close")</a></div>
+            <ul class="list">
+            @foreach (CollectorRouteSummary route in routes)
+            {
+                <li class="heading"><span>@route.SourceName · @route.Exporter</span>
+                <form method="post" @formname="@($"collector-remove-{route.SourceId:D}")" @onsubmit="RemoveAsync">
+                    <AntiforgeryToken /><input type="hidden" name="source" value="@route.SourceId" /><input type="hidden" name="version" value="@owner.Version" />
+                    <button class="button" type="submit">@T("移除對應", "移除映射", "Remove mapping")</button>
+                </form></li>
+            }
+            </ul>
+            <EditForm Model="Mapping" FormName="save-collector-route" method="post" OnValidSubmit="AddAsync" class="form-grid">
+                <DataAnnotationsValidator />
+                <input type="hidden" name="Mapping.Version" value="@Mapping.Version" />
+                <label>@T("來源", "来源", "Source")
+                    <InputSelect @bind-Value="Mapping.Source" required><option value="">—</option>
+                        @foreach (ServiceSourceSummary source in sources.Where(item => !item.RevokedAt.HasValue && routes.All(route => route.SourceId != item.Id)))
+                        { <option value="@source.Id">@source.Name</option> }
+                    </InputSelect>
+                </label>
+                <label>Exporter<InputText @bind-Value="Mapping.Exporter" maxlength="128" /></label>
+                <div><button class="button primary" type="submit">@T("加入對應", "添加映射", "Add mapping")</button></div>
+            </EditForm>
+        </section></div>
+    }
+    @if (Issue)
+    {
+        <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="source-issue">
+            <div class="heading"><h2 id="source-issue">@T("新增遙測來源", "添加遥测来源", "Add telemetry source")</h2><a class="button" href="/settings/collector">@T("關閉", "关闭", "Close")</a></div>
+            @if (secret is not null) { <label>@T("憑證只顯示一次", "凭证只显示一次", "Credential shown once")<textarea readonly rows="3">@secret</textarea></label> }
+            else
+            {
+                <EditForm Model="NewSource" FormName="issue-source" method="post" OnValidSubmit="IssueAsync" class="form-grid">
+                    <DataAnnotationsValidator /><label>@T("名稱", "名称", "Name")<InputText @bind-Value="NewSource.Name" required maxlength="128" /></label>
+                    <div><button class="button primary" type="submit">@T("發行憑證", "颁发凭证", "Issue credential")</button></div>
+                </EditForm>
+            }
+        </section></div>
+    }
+</main>
+
+@code {
+    [SupplyParameterFromQuery] private Guid? CollectorId { get; set; }
+    [SupplyParameterFromQuery] private bool Issue { get; set; }
+    [SupplyParameterFromForm(FormName = "save-collector-route")] private MappingEntry Mapping { get; set; } = default!;
+    [SupplyParameterFromForm(FormName = "issue-source")] private SourceEntry NewSource { get; set; } = default!;
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private IReadOnlyList<CollectorSummary> collectorItems = [];
+    private IReadOnlyList<ServiceSourceSummary> sources = [];
+    private IReadOnlyList<CollectorRouteSummary> routes = [];
+    private CollectorSummary? selected;
+    private string? secret;
+    private string? error;
+    private static string Title => T("Collector 與來源", "Collector 与来源", "Collectors and sources");
+    private Guid? Actor => Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) && actor != Guid.Empty ? actor : null;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        HttpContext.Response.Headers.CacheControl = "no-store";
+        collectorItems = await Collector.ListAsync(1, token);
+        sources = await Sources.ListAsync(1, token);
+        NewSource ??= new();
+        if (!Issue && CollectorId is Guid id && await Collector.GetAsync(id, token) is { } owner)
+        {
+            selected = owner;
+            routes = await Collector.RoutesAsync(id, token);
+            Mapping ??= new() { Version = owner.Version };
+        }
+    }
+
+    private Task AddAsync() => Mapping.Source is Guid source ? ChangeAsync(source, Mapping.Version, Mapping.Exporter, true) : Task.CompletedTask;
+    private async Task RemoveAsync()
+    {
+        IFormCollection form = await HttpContext.Request.ReadFormAsync(HttpContext.RequestAborted);
+        if (Guid.TryParse(form["source"], out Guid source)) await ChangeAsync(source, form["version"].ToString(), null, false);
+    }
+    private async Task ChangeAsync(Guid source, string version, string? exporter, bool add)
+    {
+        if (selected is not { } owner || Actor is not Guid actor) return;
+        CollectorChangeStatus result = await Collector.SetRouteAsync(owner.Id, source, version, exporter, add, actor, HttpContext.RequestAborted);
+        if (result == CollectorChangeStatus.Updated) Navigation.NavigateTo($"/settings/collector?collectorId={owner.Id:D}", forceLoad: true);
+        else error = T("無法更新來源對應，請重新載入後再試。", "无法更新来源映射，请重新加载后重试。", "Could not update the mapping. Reload and try again.");
+    }
+    private async Task IssueAsync()
+    {
+        if (Actor is not Guid actor) return;
+        SourceCredentialIssue result = await Sources.IssueAsync(NewSource.Name, actor, HttpContext.RequestAborted);
+        secret = result.Secret;
+    }
+
+    private sealed class SourceEntry { [Required, StringLength(128)] public string Name { get; set; } = ""; }
+    private sealed class MappingEntry
+    {
+        [Required] public Guid? Source { get; set; }
+        [StringLength(128)] public string? Exporter { get; set; }
+        public string Version { get; set; } = "";
+    }
+}

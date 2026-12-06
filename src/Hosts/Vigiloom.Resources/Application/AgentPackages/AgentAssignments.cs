@@ -21,12 +21,24 @@ public sealed class AgentAssignments(IDbContextFactory<ResourcesDbContext> conte
             from package in packages.DefaultIfEmpty()
             where assignment.AgentId == agentId
             select new { assignment.PackageId, assignment.AssignedAt, assignment.Version, Package = package }).SingleOrDefaultAsync(token);
-        var observation = host is null ? null : await host.GetAsync(agentId, token);
+        AgentVersionObservation? observation = host is null ? null : await host.GetAsync(agentId, token);
+        List<AgentUpdateResultView> recent = [];
+        if (observation?.RecentReceipts is { Count: > 0 } receipts)
+        {
+            Guid[] ids = receipts.Select(item => item.UpdateId).ToArray();
+            Dictionary<Guid, string> versions = await db.AgentUpdateTargets.AsNoTracking()
+                .Where(item => item.AgentId == agentId && ids.Contains(item.Id))
+                .ToDictionaryAsync(item => item.Id, item => item.Version, token);
+            foreach (AgentUpdateReceiptView item in receipts)
+                if (versions.TryGetValue(item.UpdateId, out string? version))
+                    recent.Add(new(item.UpdateId, version, item.Result, item.OccurredAt, item.ReceivedAt, item.RetryAllowed, item.Failure));
+        }
+        AgentUpdateResultView? latest = recent.FirstOrDefault() ?? observation?.LatestResult;
         if (row is null) return new(agentId, null, null, null, default, "", false,
-            observation?.ReportedVersion, observation?.ReportedRuntimeIdentifier, observation?.ReportedAt, observation?.LatestResult);
+            observation?.ReportedVersion, observation?.ReportedRuntimeIdentifier, observation?.ReportedAt, latest) { RecentResults = recent };
         return new(agentId, row.PackageId, row.Package?.Version, row.Package?.RuntimeIdentifier, row.AssignedAt,
             Convert.ToBase64String(row.Version), row.Package is not null && files.IsCached(row.Package.Sha256, row.Package.ManifestSha256),
-            observation?.ReportedVersion, observation?.ReportedRuntimeIdentifier, observation?.ReportedAt, observation?.LatestResult);
+            observation?.ReportedVersion, observation?.ReportedRuntimeIdentifier, observation?.ReportedAt, latest) { RecentResults = recent };
     }
 
     public async Task<AgentVersionTarget?> GetTargetAsync(Guid agentId, CancellationToken token)

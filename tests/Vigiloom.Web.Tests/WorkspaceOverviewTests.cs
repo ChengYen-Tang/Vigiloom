@@ -5,7 +5,6 @@ extern alias ObservabilityHost;
 
 using System.Net;
 using System.Net.Http.Json;
-using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -70,10 +69,13 @@ public sealed class WorkspaceOverviewTests(TestContext context)
         var overview = await client.GetFromJsonAsync<WorkspaceOverview>("/api/v1/workspace/overview", token);
         Assert.IsNotNull(overview);
         Assert.AreEqual("連線中", overview.Agents.Items.Single(x => x.Id == hostId).State);
+        Assert.AreEqual(1, overview.Agents.Healthy);
+        Assert.AreEqual(1, overview.Ping.Healthy);
         reader.Fail = true;
         var unavailable = await client.GetFromJsonAsync<WorkspaceOverview>("/api/v1/workspace/overview", token);
         Assert.IsNotNull(unavailable);
         Assert.IsTrue(unavailable.Agents.Unavailable);
+        Assert.IsNull(unavailable.Agents.Healthy);
         Assert.IsFalse(unavailable.Ping.Unavailable);
     }, context.CancellationToken);
 
@@ -115,14 +117,17 @@ public sealed class WorkspaceOverviewTests(TestContext context)
         using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
         var deviceId = Guid.CreateVersion7(); var hostId = Guid.CreateVersion7(); var serviceId = Guid.CreateVersion7();
         var now = DateTimeOffset.UtcNow;
-        var overview = new WorkspaceOverview(
-            new(2, 1, [new(deviceId, "Loopback router", "127.0.0.1", "不可達", now, 0), new(hostId, "Taipei database", "host.example", "可達", now, 2)]),
-            new(1, 1, [new(hostId, "Taipei database", "host.example", "離線", now, 0)]),
-            new(1, 1, [new(serviceId, "Orders", "prod", "未知或資料不足", now, 1)]), [new(Guid.CreateVersion7(), "Taipei")], false, now);
+        WorkspaceOverview overview = new(
+            new(2, 1, [new(deviceId, "Loopback router", "127.0.0.1", "不可達", now, 0), new(hostId, "Taipei database", "host.example", "可達", now, 2)]) { Healthy = 1, Affected = 1 },
+            new(1, 1, [new(hostId, "Taipei database", "host.example", "離線", now, 0)]) { Healthy = 0, Affected = 1 },
+            new(1, 1, [new(serviceId, "Orders", "prod", "未知或資料不足", now, 1)]) { Healthy = 0, Affected = 0 },
+            [new(Guid.CreateVersion7(), "Taipei")], false, now);
         using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Services:Identity:Url", identity.Address);
             builder.UseSetting("Hangfire:Enabled", "false");
+            builder.UseSetting("Services:Resources:Url", "http://127.0.0.1:1");
+            builder.UseSetting("Services:Operations:Url", "http://127.0.0.1:1");
             builder.ConfigureTestServices(services =>
             { services.RemoveAll<IWorkspaceOverviewClient>(); services.AddSingleton<IWorkspaceOverviewClient>(new OverviewClient(overview)); });
         });
@@ -131,23 +136,24 @@ public sealed class WorkspaceOverviewTests(TestContext context)
         await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
         await using var browserContext = await browser.NewContextAsync(new() { ViewportSize = new() { Width = 1486, Height = 1058 } });
         var page = await browserContext.NewPageAsync();
-        await page.RouteAsync("**/api/v1/workspace/overview", async route =>
-            await route.FulfillAsync(new() { ContentType = "application/json", Body = JsonSerializer.Serialize(overview) }));
         await using var gate = await AutoRenderGate.HoldAsync(page);
         var url = factory.ClientOptions.BaseAddress.ToString().TrimEnd('/');
         await page.GotoAsync(url + "/workspace");
         await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
         await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
-        await page.Locator(".workspace[data-runtime='Server']").WaitForAsync(new() { Timeout = 60000 });
-        await page.Locator(".platform-overview > summary").ClickAsync();
-        await page.GetByRole(AriaRole.Heading, new() { Name = "設備 Ping" }).WaitForAsync();
+        await page.WaitForURLAsync("**/workspace", new() { Timeout = 15000 });
+        await page.Locator(".console-session[data-runtime='Server']").WaitForAsync(new() { State = WaitForSelectorState.Attached, Timeout = 20000 });
+        await page.GetByRole(AriaRole.Heading, new() { Name = "監控總覽" }).WaitForAsync();
+        await Assertions.Expect(page.Locator(".stat").Filter(new() { HasText = "設備可達" }).Locator(".value")).ToHaveTextAsync("1 / 2");
+        await Assertions.Expect(page.Locator(".stat").Filter(new() { HasText = "服務正常" }).Locator(".value.warn")).ToHaveTextAsync("0 / 1");
+        await Assertions.Expect(page.Locator(".stat").Filter(new() { HasText = "Agent 心跳正常" }).Locator(".value.bad")).ToHaveTextAsync("0 / 1");
         await page.GetByRole(AriaRole.Link, new() { Name = "Loopback router" }).WaitForAsync();
-        Assert.AreEqual(0, await page.Locator(".console-links a[href='/settings']").CountAsync());
-        Assert.IsGreaterThan(0, await page.Locator(".console-links a[href='/services']").CountAsync());
-        await page.GetByText("離線", new() { Exact = true }).WaitForAsync();
-        await page.GetByText("未知或資料不足", new() { Exact = true }).WaitForAsync();
-        await page.Locator(".workspace-groups a").Filter(new() { HasText = "Taipei" }).WaitForAsync();
+        Assert.AreEqual(0, await page.Locator(".rail a[href='/settings']").CountAsync());
+        Assert.IsGreaterThan(0, await page.Locator(".rail a[href='/services']").CountAsync());
+        await page.GetByText("離線", new() { Exact = true }).First.WaitForAsync();
+        await page.GetByText("未知或資料不足", new() { Exact = true }).First.WaitForAsync();
+        await page.Locator(".group-filter summary").WaitForAsync();
         if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } evidence)
         {
             Directory.CreateDirectory(evidence);
@@ -161,8 +167,7 @@ public sealed class WorkspaceOverviewTests(TestContext context)
         await gate.ReleaseAsync();
         await AutoRenderGate.WaitForWebAssemblyCachedAsync(page);
         await page.ReloadAsync();
-        await page.Locator(".workspace[data-runtime='WebAssembly']").WaitForAsync(new() { Timeout = 60000 });
-        await page.Locator(".platform-overview > summary").ClickAsync();
+        await page.Locator(".console-session[data-runtime='WebAssembly']").WaitForAsync(new() { State = WaitForSelectorState.Attached, Timeout = 30000 });
         await page.GetByRole(AriaRole.Link, new() { Name = "Loopback router" }).WaitForAsync(new() { Timeout = 30000 });
         await page.GetByRole(AriaRole.Link, new() { Name = "Loopback router" }).ClickAsync();
         await page.WaitForURLAsync($"**/devices/{deviceId:D}");
@@ -170,7 +175,7 @@ public sealed class WorkspaceOverviewTests(TestContext context)
 
     private sealed class OverviewClient(WorkspaceOverview overview) : IWorkspaceOverviewClient
     {
-        public Task<WorkspaceOverview?> GetAsync(CancellationToken cancellationToken = default) => Task.FromResult<WorkspaceOverview?>(overview);
+        public Task<WorkspaceOverview?> GetAsync(CancellationToken cancellationToken = default, Guid? groupId = null) => Task.FromResult<WorkspaceOverview?>(overview);
     }
 
 

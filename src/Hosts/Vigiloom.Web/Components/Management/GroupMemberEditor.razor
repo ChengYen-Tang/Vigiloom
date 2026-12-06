@@ -1,0 +1,96 @@
+@using System.Security.Claims
+@using Microsoft.AspNetCore.WebUtilities
+@using Vigiloom.Web.Groups
+@inject IGroupManagement Devices
+@inject IServiceMembership Applications
+@inject NavigationManager Navigation
+
+@if (Members is { } members)
+{
+    <form method="post" @formname="group-members" @onsubmit="SaveAsync" class="form-grid">
+        <AntiforgeryToken />
+        <input type="hidden" name="version" value="@Group.Version" />
+        <nav class="tabs" aria-label="@T("成員", "成员", "Members")">
+            <a href="@Link(false, 1)" aria-current="@(!Services ? "page" : null)">@T("設備成員", "设备成员", "Device members")</a>
+            <a href="@Link(true, 1)" aria-current="@(Services ? "page" : null)">@T("應用服務成員", "应用服务成员", "Application members")</a>
+        </nav>
+        @if (error is not null) { <p class="bad" role="alert">@error</p> }
+        <fieldset>
+            <legend>@(Services ? T("應用服務成員", "应用服务成员", "Application members") : T("設備成員", "设备成员", "Device members"))</legend>
+            @foreach (Member item in members.Items)
+            {
+                <input type="hidden" name="visibleMember" value="@item.Id" />
+                @if (item.Selected) { <input type="hidden" name="previousMember" value="@item.Id" /> }
+                <label class="check" @key="item.Id"><input type="checkbox" name="selected" value="@item.Id" checked="@(submitted?.Contains(item.Id) ?? item.Selected)" />@item.Name</label>
+            }
+            @if (members.Items.Count == 0) { <small>@T("沒有可編輯的成員", "没有可编辑的成员", "No editable members")</small> }
+        </fieldset>
+        <div class="heading">
+            <nav class="actions" aria-label="@T("成員分頁", "成员分页", "Member pages")">
+                @if (MemberPage > 1) { <a class="button" href="@Link(Services, MemberPage - 1)">@T("上一頁", "上一页", "Previous")</a> }
+                @if ((long)MemberPage * members.PageSize < members.Total) { <a class="button" href="@Link(Services, MemberPage + 1)">@T("下一頁", "下一页", "Next")</a> }
+            </nav>
+            @if (members.Items.Count > 0) { <button class="button" type="submit">@T("儲存成員", "保存成员", "Save members")</button> }
+        </div>
+    </form>
+}
+
+@code {
+    [Parameter, EditorRequired] public GroupDetails Group { get; set; } = default!;
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private (IReadOnlyList<Member> Items, int Total, int PageSize)? Members;
+    private HashSet<Guid>? submitted;
+    private string? error;
+    private bool Services => HttpContext.Request.Query["members"].ToString() == "services";
+    private int MemberPage => int.TryParse(HttpContext.Request.Query["memberPage"], out int page) ? Math.Clamp(page, 1, 10000) : 1;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Group.IsSelf) return;
+        CancellationToken token = HttpContext.RequestAborted;
+        if (Services)
+        {
+            GroupServicePage page = await Applications.ListAsync(Group.Id, false, null, null, MemberPage, token);
+            Members = (page.Items.Select(item => new Member(item.Id, item.Name, item.IsMember)).ToArray(), page.Total, page.PageSize);
+        }
+        else
+        {
+            GroupDevicePage page = await Devices.ListDevicesAsync(Group.Id, false, null, null, MemberPage, token);
+            Members = (page.Items.Select(item => new Member(item.Id, item.Name, item.IsMember)).ToArray(), page.Total, page.PageSize);
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (Group.IsSelf || Members is not { } members || !HttpContext.User.IsInRole(WorkspaceAccess.Administrator) ||
+            !Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return;
+        CancellationToken token = HttpContext.RequestAborted;
+        IFormCollection values = await HttpContext.Request.ReadFormAsync(token);
+        HashSet<Guid> visible = ParseIds(values["visibleMember"]);
+        HashSet<Guid> previous = ParseIds(values["previousMember"]);
+        submitted = ParseIds(values["selected"]);
+        if (visible.Count > members.PageSize || !submitted.IsSubsetOf(visible) || !previous.IsSubsetOf(visible)) return;
+        GroupMembershipChange command = new(values["version"], submitted.Except(previous).ToArray(), previous.Except(submitted).ToArray());
+        GroupResult result = Services
+            ? await Applications.ChangeAsync(Group.Id, command, actor, token)
+            : await Devices.ChangeMembersAsync(Group.Id, command, actor, token);
+        if (result.Status == GroupResultStatus.Success) Navigation.NavigateTo(Link(Services, MemberPage), forceLoad: true);
+        else error = T("無法儲存成員，請重新載入後再試。", "无法保存成员，请重新加载后重试。", "Could not save members. Reload and try again.");
+    }
+
+    private static HashSet<Guid> ParseIds(Microsoft.Extensions.Primitives.StringValues values)
+    {
+        HashSet<Guid> ids = [];
+        foreach (string? value in values)
+            if (Guid.TryParse(value, out Guid id)) ids.Add(id);
+        return ids;
+    }
+
+    private string Link(bool services, int page) => QueryHelpers.AddQueryString(new Uri(Navigation.Uri).AbsolutePath, new Dictionary<string, string?>
+    {
+        ["edit"] = "true", ["members"] = services ? "services" : null,
+        ["memberPage"] = page > 1 ? page.ToString() : null
+    });
+
+    private sealed record Member(Guid Id, string Name, bool Selected);
+}

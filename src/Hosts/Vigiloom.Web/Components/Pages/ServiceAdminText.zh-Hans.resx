@@ -1176,4 +1176,6 @@
   <data name="輸入 Windows 事件通道名稱，例如 System。" xml:space="preserve"><value>输入 Windows 事件通道名称，例如 System。</value></data>
   <data name="輸入文字檔的絕對路徑，例如 /var/log/syslog。" xml:space="preserve"><value>输入文本文件的绝对路径，例如 /var/log/syslog。</value></data>
   <data name="此來源會讀取本機的 systemd journal，無需指定位置。" xml:space="preserve"><value>此来源读取本机的 systemd journal，无需指定位置。</value></data>
+  <data name="版本與平台" xml:space="preserve"><value>版本与平台</value></data>
+  <data name="選擇版本" xml:space="preserve"><value>选择版本</value></data>
 </root>

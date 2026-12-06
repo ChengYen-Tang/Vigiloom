@@ -1,0 +1,12 @@
+@page "/status/devices/{Id:guid}"
+@page "/status/services/{Id:guid}"
+@attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
+@using Vigiloom.Web.Client.Components.PublicStatus
+@inject NavigationManager Navigation
+
+<PublicHistoryPanel @key="(Id, Device, Days)" @rendermode="InteractiveAuto" Id="Id" Device="Device" Days="Days" />
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromQuery] private int? Days { get; set; }
+    private bool Device => new Uri(Navigation.Uri).AbsolutePath.StartsWith("/status/devices/", StringComparison.Ordinal);
+}

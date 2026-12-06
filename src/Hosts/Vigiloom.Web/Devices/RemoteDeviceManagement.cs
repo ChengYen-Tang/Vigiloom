@@ -10,15 +10,16 @@ internal sealed class RemoteDeviceManagement(HttpClient client) : IDeviceManagem
 {
     private const string Root = "internal/v1/device-management";
 
-    public Task<DevicePage> ListAsync(string? search, string? sort, bool descending, bool archived, int page, CancellationToken token) =>
+    public Task<DevicePage> ListAsync(string? search, string? sort, bool descending, bool archived, int page, CancellationToken token, Guid? groupId = null, bool excludeSelf = false) =>
         GetRequiredAsync<DevicePage>(QueryHelpers.AddQueryString(Root + "/", new Dictionary<string, string?>
         {
             ["search"] = search, ["sort"] = sort, ["descending"] = descending.ToString(),
-            ["archived"] = archived.ToString(), ["page"] = page.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            ["archived"] = archived.ToString(), ["page"] = page.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["groupId"] = groupId?.ToString("D"), ["excludeSelf"] = excludeSelf ? "true" : null
         }), token);
 
-    public Task<DevicePage> ListForOverviewAsync(int page, CancellationToken token, Guid? groupId = null) =>
-        GetRequiredAsync<DevicePage>(groupId is { } id ? $"{Root}/overview/groups/{id:D}?page={page}" : $"{Root}/overview?page={page}", token);
+    public Task<DevicePage> ListForOverviewAsync(int page, CancellationToken token, Guid? groupId = null, bool excludeSelf = false) =>
+        GetRequiredAsync<DevicePage>(groupId is { } id ? $"{Root}/overview/groups/{id:D}?page={page}" : $"{Root}/overview?page={page}&excludeSelf={excludeSelf}", token);
 
     public async Task<DeviceDetails?> GetAsync(Guid id, CancellationToken token)
     {

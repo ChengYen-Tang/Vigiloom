@@ -2,30 +2,35 @@
 @inject Microsoft.Extensions.Localization.IStringLocalizer<ChartText> L
 
 <figure class="time-series-chart" data-runtime="@RendererInfo.Name">
-    <figcaption>@if (ComparisonLabel is null) { @Title } @if (!string.IsNullOrWhiteSpace(Unit)) { <span>@Unit</span> }</figcaption>
-    @if (Points.Count == 0)
+@if (Points.Any(point => point.Value.HasValue || point.ComparisonValue.HasValue))
+{
+    <div role="img" aria-label="@Title">
+        <EChart @key="options" Options="options" Width="auto" Height="@Height" />
+    </div>
+    @if (ShowDataTable)
     {
-        <p>@L["目前沒有資料。"]</p>
-    }
-    else
-    {
-        <div role="img" aria-label="@Title"><EChart @key="options" Options="options" Width="auto" Height="280px" /></div>
-        @if (ShowDataTable)
-        {
-            <details>
-                <summary>@L["以表格查看資料"]</summary>
-                <table><thead><tr><th scope="col">@L["時間（UTC）"]</th><th scope="col">@(ValueLabel ?? L["數值"].Value) @Unit</th>
-                    @if (ComparisonLabel is not null) { <th scope="col">@ComparisonLabel @Unit</th> }</tr></thead><tbody>
-                    @foreach (var point in Points)
+        <details>
+            <summary>@L["以表格查看資料"]</summary>
+            <div class="table">
+                <table><thead><tr>
+                    <th scope="col">@L["時間（UTC）"]</th>
+                    <th scope="col">@(ValueLabel ?? L["數值"].Value) @Unit</th>
+                    @if (ComparisonLabel is not null) { <th scope="col">@ComparisonLabel @Unit</th> }
+                </tr></thead><tbody>
+                    @foreach (TimeSeriesPoint point in Points)
                     {
-                        <tr><td>@point.Time.ToUniversalTime().ToString("u")</td><td>@(point.Value?.ToString("G") ?? L["無資料"].Value)</td>
-                            @if (ComparisonLabel is not null) { <td>@(point.ComparisonValue?.ToString("G") ?? L["無資料"].Value)</td> }
-                        </tr>
+                        <tr><td>@point.Time.UtcDateTime.ToString("u")</td><td>@(point.Value?.ToString("G") ?? L["無資料"].Value)</td>
+                        @if (ComparisonLabel is not null) { <td>@(point.ComparisonValue?.ToString("G") ?? L["無資料"].Value)</td> }</tr>
                     }
                 </tbody></table>
-            </details>
-        }
+            </div>
+        </details>
     }
+}
+else
+{
+    <p class="muted">@L["目前沒有資料。"]</p>
+}
 </figure>
 
 @code {
@@ -35,34 +40,40 @@
     [Parameter] public bool ShowDataTable { get; set; } = true;
     [Parameter] public string? ValueLabel { get; set; }
     [Parameter] public string? ComparisonLabel { get; set; }
+    [Parameter] public string ValueColor { get; set; } = "#c6b8ff";
+    [Parameter] public string ComparisonColor { get; set; } = "#a2c5ff";
+    [Parameter] public string Height { get; set; } = "260px";
+    [Parameter] public bool ShowSymbols { get; set; } = true;
     private ChartOptions options = new();
 
-    protected override void OnParametersSet() => options = CreateOptions(Points, ValueLabel, ComparisonLabel);
+    protected override void OnParametersSet() => options = CreateOptions(Points, ValueLabel, ComparisonLabel, ValueColor, ComparisonColor, ShowSymbols);
 
-    internal static ChartOptions CreateOptions(IReadOnlyList<TimeSeriesPoint> points, string? valueLabel, string? comparisonLabel)
+    internal static ChartOptions CreateOptions(IReadOnlyList<TimeSeriesPoint> points, string? valueLabel, string? comparisonLabel,
+        string valueColor = "#c6b8ff", string comparisonColor = "#a2c5ff", bool showSymbols = true)
     {
-        var options = new ChartOptions
+        ChartOptions chart = new()
         {
             UseUTC = true,
             DarkMode = true,
-            XAxis = new() { Type = AxisType.Time, SplitNumber = 4, AxisLabel = new() { HideOverlap = true, Color = "#a9b7bc" } },
-            YAxis = new() { Type = AxisType.Value, AxisLabel = new() { Color = "#a9b7bc" } },
-            Series = new() { Line(points, valueLabel, point => point.Value, "#5de2ca", "circle") }
+            XAxis = new() { Type = AxisType.Time, SplitNumber = 4, AxisLabel = new() { HideOverlap = true, Color = "#aab3c9" } },
+            YAxis = new() { Type = AxisType.Value, AxisLabel = new() { Color = "#aab3c9" }, SplitLine = new() { LineStyle = new() { Color = "#30384c" } } },
+            Grid = new() { Left = "42", Right = "22", Top = comparisonLabel is null ? "22" : "39", Bottom = "32" },
+            Series = new() { Line(points, valueLabel, point => point.Value, valueColor, "circle", showSymbols) },
+            Tooltip = new() { Trigger = TooltipTrigger.Axis }
         };
         if (comparisonLabel is not null)
         {
-            options.Series.Add(Line(points, comparisonLabel, point => point.ComparisonValue, "#b49aff", "diamond"));
-            options.Legend = new() { TextStyle = new() { Color = "#dce6ea" } };
-            options.Tooltip = new() { Trigger = TooltipTrigger.Axis };
+            chart.Series.Add(Line(points, comparisonLabel, point => point.ComparisonValue, comparisonColor, "diamond", showSymbols));
+            chart.Legend = new() { TextStyle = new() { Color = "#e6e8f1" } };
         }
-        return options;
+        return chart;
     }
 
-    private static LineSeries Line(IReadOnlyList<TimeSeriesPoint> points, string? name,
-        Func<TimeSeriesPoint, double?> value, string color, string symbol) => new()
+    private static LineSeries Line(IReadOnlyList<TimeSeriesPoint> points, string? name, Func<TimeSeriesPoint, double?> value, string color, string symbol, bool showSymbols) => new()
     {
         Name = name,
         Symbol = symbol,
+        ShowSymbol = showSymbols,
         Data = points.Select(point => new object?[] { point.Time.ToUnixTimeMilliseconds(), value(point) }).ToArray(),
         ConnectNulls = false,
         LineStyle = new() { Color = color },

@@ -1,0 +1,133 @@
+@page "/account/two-factor-settings"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@attribute [ExcludeFromInteractiveRouting]
+@using Microsoft.AspNetCore.Authentication
+@using Microsoft.AspNetCore.Identity
+@using System.ComponentModel.DataAnnotations
+@using QRCoder
+@inject TwoFactorSettings Management
+
+<PageTitle>@Title - Vigiloom</PageTitle>
+<main class="page">
+    <div><small><a href="/workspace">@T("返回監控工作區", "返回监控工作区", "Back to workspace")</a></small><h1>@Title</h1></div>
+    <section class="card">
+        <div class="heading"><h2>@T("雙重驗證", "双重验证", "Two-factor authentication")</h2>
+            <span class="badge @(enabled ? "good" : "")">@(enabled ? T("已啟用", "已启用", "Enabled") : T("未啟用", "未启用", "Disabled"))</span>
+        </div>
+        @if (message is not null) { <p role="status">@message</p> }
+        @if (codes is not null)
+        {
+            <label>@T("保存一次性復原碼", "保存一次性恢复码", "Save your one-time recovery codes")<textarea readonly rows="10" aria-label="@T("雙重驗證復原碼", "双重验证恢复码", "Two-factor recovery codes")">@string.Join(Environment.NewLine, codes)</textarea></label>
+        }
+        @if (enabled)
+        {
+            <EditForm Model="DisableInput" FormName="disable-two-factor" OnValidSubmit="DisableAsync" method="post" class="form-grid">
+                <DataAnnotationsValidator />
+                <label>@Password<input name="DisableInput.Password" type="password" required maxlength="1024" autocomplete="current-password" /></label>
+                <label>@Code<input name="DisableInput.Code" required maxlength="64" autocomplete="one-time-code" /></label>
+                <div><button class="button" type="submit">@T("停用雙重驗證", "停用双重验证", "Disable two-factor authentication")</button></div>
+            </EditForm>
+        }
+        else
+        {
+            @if (key is not null)
+            {
+                <div class="actions account-qr">
+                    <img src="@qrData" width="140" height="140" alt="@T("驗證器設定 QR code", "验证器设置二维码", "Authenticator setup QR code")" />
+                    <div><small>@T("手動設定密鑰", "手动设置密钥", "Manual setup key")</small><br /><code>@key</code></div>
+                </div>
+            }
+            @if (pending)
+            {
+                <EditForm Model="ConfirmInput" FormName="enable-two-factor" OnValidSubmit="EnableAsync" method="post" class="form-grid">
+                    <DataAnnotationsValidator />
+                    <label>@Code<input name="ConfirmInput.Code" required maxlength="64" autocomplete="one-time-code" /></label>
+                    <div><button class="button primary" type="submit">@T("確認啟用", "确认启用", "Enable")</button></div>
+                </EditForm>
+            }
+            @if (key is null)
+            {
+                <EditForm Model="BeginInput" FormName="begin-two-factor" OnValidSubmit="BeginAsync" method="post" class="form-grid">
+                    <DataAnnotationsValidator />
+                    <label>@Password<input name="BeginInput.Password" type="password" required maxlength="1024" autocomplete="current-password" /></label>
+                    <div><button class="button" type="submit">@T("產生驗證密鑰", "生成验证密钥", "Generate authenticator key")</button></div>
+                </EditForm>
+            }
+        }
+    </section>
+</main>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    [SupplyParameterFromForm(FormName = "begin-two-factor")] private PasswordEntry BeginInput { get; set; } = default!;
+    [SupplyParameterFromForm(FormName = "enable-two-factor")] private CodeEntry ConfirmInput { get; set; } = default!;
+    [SupplyParameterFromForm(FormName = "disable-two-factor")] private DisableEntry DisableInput { get; set; } = default!;
+    private bool enabled;
+    private bool pending;
+    private string? key;
+    private string? qrData;
+    private IReadOnlyList<string>? codes;
+    private string? message;
+    private static string Title => T("登入與安全", "登录与安全", "Sign-in and security");
+    private static string Password => T("目前密碼", "当前密码", "Current password");
+    private static string Code => T("驗證碼", "验证码", "Verification code");
+
+    protected override async Task OnInitializedAsync()
+    {
+        HttpContext.Response.Headers.CacheControl = "no-store";
+        BeginInput ??= new();
+        ConfirmInput ??= new();
+        DisableInput ??= new();
+        TwoFactorSettingsState state = await Management.StateAsync(HttpContext.User, HttpContext.RequestAborted);
+        enabled = state.Enabled;
+        pending = state.Pending;
+    }
+
+    private async Task BeginAsync()
+    {
+        bool persistent = await IsPersistentAsync();
+        TwoFactorResult result = await Management.BeginAsync(HttpContext.User, BeginInput.Password, HttpContext.RequestAborted);
+        if (result.Status != TwoFactorStatus.Success || result.Key is null) { Failure(); return; }
+        await Management.RenewCookieAsync(HttpContext, persistent);
+        key = result.Key;
+        string account = Uri.EscapeDataString(HttpContext.User.Identity?.Name ?? "account");
+        string uri = $"otpauth://totp/Vigiloom:{account}?secret={Uri.EscapeDataString(key)}&issuer=Vigiloom&digits=6&period=30";
+        using QRCodeGenerator generator = new();
+        using QRCodeData data = generator.CreateQrCode(uri, QRCodeGenerator.ECCLevel.Q);
+        using PngByteQRCode qr = new(data);
+        qrData = "data:image/png;base64," + Convert.ToBase64String(qr.GetGraphic(5));
+        pending = true;
+    }
+
+    private async Task EnableAsync()
+    {
+        bool persistent = await IsPersistentAsync();
+        string code = ConfirmInput.Code.Replace(" ", "", StringComparison.Ordinal);
+        TwoFactorResult result = await Management.EnableAsync(HttpContext.User, code, HttpContext.RequestAborted);
+        if (result.Status != TwoFactorStatus.Success) { Failure(); return; }
+        await Management.RenewCookieAsync(HttpContext, persistent);
+        enabled = true;
+        pending = false;
+        codes = result.RecoveryCodes;
+    }
+
+    private async Task DisableAsync()
+    {
+        bool persistent = await IsPersistentAsync();
+        TwoFactorResult result = await Management.DisableAsync(HttpContext.User, DisableInput.Password, DisableInput.Code.Trim(), HttpContext.RequestAborted);
+        if (result.Status != TwoFactorStatus.Success) { Failure(); return; }
+        await Management.RenewCookieAsync(HttpContext, persistent);
+        enabled = false;
+        pending = false;
+    }
+
+    private async Task<bool> IsPersistentAsync() => (await HttpContext.AuthenticateAsync(IdentityConstants.ApplicationScheme)).Properties?.IsPersistent == true;
+    private void Failure() => message = T("無法完成操作，請檢查密碼或驗證碼。", "无法完成操作，请检查密码或验证码。", "Could not complete the operation. Check the password or verification code.");
+    private sealed class PasswordEntry { [Required, StringLength(1024)] public string Password { get; set; } = ""; }
+    private sealed class CodeEntry { [Required, StringLength(64)] public string Code { get; set; } = ""; }
+    private sealed class DisableEntry
+    {
+        [Required, StringLength(1024)] public string Password { get; set; } = "";
+        [Required, StringLength(64)] public string Code { get; set; } = "";
+    }
+}

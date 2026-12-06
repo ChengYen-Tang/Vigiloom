@@ -42,12 +42,16 @@ public sealed class HostUpdateResults(IDbContextFactory<HostMonitoringDbContext>
         await using var db = await contexts.CreateDbContextAsync(token);
         var agent = await db.AgentStatuses.AsNoTracking().Where(x => x.Id == agentId)
             .Select(x => new { x.RuntimeVersion, x.RuntimeIdentifier, x.RuntimeReportedAt }).SingleOrDefaultAsync(token);
-        var receipt = await db.UpdateReceipts.AsNoTracking()
+        AgentUpdateReceiptView[] receipts = await db.UpdateReceipts.AsNoTracking()
             .Where(x => x.AgentId == agentId && !db.UpdateReceipts.Any(other => other.UpdateId == x.UpdateId && other.Sequence > x.Sequence))
-            .OrderByDescending(x => x.ReceivedAt).ThenByDescending(x => x.RowId).FirstOrDefaultAsync(token);
+            .OrderByDescending(x => x.ReceivedAt).ThenByDescending(x => x.RowId).Take(10)
+            .Select(x => new AgentUpdateReceiptView(x.UpdateId, x.Result, x.OccurredAt, x.ReceivedAt, x.RetryAllowed, x.Failure))
+            .ToArrayAsync(token);
+        AgentUpdateReceiptView? receipt = receipts.FirstOrDefault();
         AgentUpdateResultView? latest = null;
         if (receipt is not null && await targets.GetAsync(agentId, receipt.UpdateId, token) is { } target)
             latest = new(receipt.UpdateId, target.PackageVersion, receipt.Result, receipt.OccurredAt, receipt.ReceivedAt, receipt.RetryAllowed, receipt.Failure);
-        return agent is null && receipt is null ? null : new(agent?.RuntimeVersion, agent?.RuntimeIdentifier, agent?.RuntimeReportedAt, latest);
+        return agent is null && receipt is null ? null
+            : new(agent?.RuntimeVersion, agent?.RuntimeIdentifier, agent?.RuntimeReportedAt, latest) { RecentReceipts = receipts };
     }
 }

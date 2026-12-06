@@ -1,0 +1,83 @@
+@using System.ComponentModel.DataAnnotations
+@using System.Security.Claims
+@using Vigiloom.Contracts.Services
+@using Vigiloom.Web.Services
+@inject HealthAdmin Health
+@inject NavigationManager Navigation
+
+<div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="app-editor">
+    <div class="heading"><h2 id="app-editor">@T("編輯服務健康檢查", "编辑服务健康检查", "Edit application health checks")</h2><a class="button" href="@Close">@T("關閉", "关闭", "Close")</a></div>
+    @if (message is not null) { <p class="bad" role="alert">@message</p> }
+    @if (targets.Count > 0)
+    {
+        <ul class="list">
+            @foreach (HealthTargetSnapshot item in targets)
+            {
+                <li class="heading"><span>@item.Mode · @item.Endpoint</span><a class="button" href="@Navigation.GetUriWithQueryParameter("target", item.Id)">@T("編輯", "编辑", "Edit")</a></li>
+            }
+        </ul>
+    }
+    <EditForm Model="Input" FormName="application-health" method="post" OnValidSubmit="SaveAsync" class="form-grid">
+        <DataAnnotationsValidator /><input type="hidden" name="Input.Version" value="@Input.Version" />
+        <label>@T("健康檢查方式", "健康检查方式", "Health check mode")
+            <InputSelect @bind-Value="Input.Mode"><option value="Http">HTTP</option><option value="Push">@T("應用主動回報", "应用主动上报", "Application push")</option></InputSelect>
+        </label>
+        <label>@T("健康檢查網址", "健康检查网址", "Health URL")<InputText @bind-Value="Input.Endpoint" type="url" maxlength="2048" /></label>
+        <div class="cards">
+            <label>@T("間隔（秒）", "间隔（秒）", "Interval (s)")<InputNumber @bind-Value="Input.Interval" min="1" required /></label>
+            <label>@T("逾時（秒）", "超时（秒）", "Timeout (s)")<InputNumber @bind-Value="Input.Timeout" min="1" required /></label>
+            <label>@T("失敗門檻", "失败阈值", "Failure threshold")<InputNumber @bind-Value="Input.Failures" min="1" required /></label>
+            <label>@T("恢復門檻", "恢复阈值", "Recovery threshold")<InputNumber @bind-Value="Input.Recovery" min="1" required /></label>
+        </div>
+        <label class="check"><InputCheckbox @bind-Value="Input.Enabled" />@T("啟用健康檢查", "启用健康检查", "Enable health check")</label>
+        <div><button type="submit" class="button primary">@T("儲存", "保存", "Save")</button></div>
+    </EditForm>
+</section></div>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [Parameter, EditorRequired] public string Close { get; set; } = "";
+    [Parameter] public Guid? Target { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    [SupplyParameterFromForm(FormName = "application-health")] private Entry Input { get; set; } = default!;
+    private IReadOnlyList<HealthTargetSnapshot> targets = [];
+    private HealthTargetSnapshot? target;
+    private string? message;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        targets = await Health.ListTargetsAsync(Id, 1, token);
+        target = Target is Guid id ? await Health.GetTargetAsync(id, token) : null;
+        if (target?.ServiceId != Id) target = null;
+        Input ??= target is null ? new() : new() { Endpoint = target.Endpoint, Mode = target.Mode, Version = target.Version,
+            Enabled = target.Enabled, Interval = target.IntervalSeconds, Timeout = target.TimeoutSeconds, Failures = target.FailureThreshold, Recovery = target.RecoveryThreshold };
+    }
+    private async Task SaveAsync()
+    {
+        if (Target.HasValue && target is null || !Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return;
+        HealthTargetInput update = new(Input.Mode == HealthCollectionMode.Push ? "" : Input.Endpoint.Trim(),
+            Input.Interval, Input.Timeout, Input.Failures, Input.Recovery, Input.Enabled, Input.Version, Input.Mode);
+        CancellationToken token = HttpContext.RequestAborted;
+        try
+        {
+            HealthTargetResult result = target is { } current ? await Health.UpdateAsync(current.Id, update, actor, token)
+                : await Health.CreateAsync(new(Id, null, update), actor, token);
+            if (result.Status == HealthTargetStatus.Saved) Navigation.NavigateTo(Close, forceLoad: true);
+            else Invalid();
+        }
+        catch (ArgumentException) { Invalid(); }
+    }
+    private void Invalid() => message = T("無法儲存健康檢查，請確認網址、網段和設定後重試。", "无法保存健康检查，请确认网址、网段和设置后重试。", "Could not save the health check. Verify the URL, allowed networks and settings.");
+    private sealed class Entry
+    {
+        public string Version { get; set; } = "";
+        [StringLength(2048)] public string Endpoint { get; set; } = "";
+        [EnumDataType(typeof(HealthCollectionMode))] public HealthCollectionMode Mode { get; set; }
+        public int Interval { get; set; } = 30;
+        public int Timeout { get; set; } = 5;
+        public int Failures { get; set; } = 3;
+        public int Recovery { get; set; } = 2;
+        public bool Enabled { get; set; } = true;
+    }
+}

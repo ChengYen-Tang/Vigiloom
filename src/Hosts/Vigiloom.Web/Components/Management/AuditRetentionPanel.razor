@@ -1,0 +1,100 @@
+@using System.Security.Claims
+@using Vigiloom.Contracts.Operations
+@using Vigiloom.Web.Operations
+@inject AuditRetentionAccess Retention
+@inject NavigationManager Navigation
+@inject ILogger<AuditRetentionPanel> Logger
+
+<div class="overlay">
+    <section class="card dialog" role="dialog" aria-labelledby="audit-retention-title">
+        <div class="heading">
+            <h2 id="audit-retention-title">@T("稽核保存期限", "审计保留期限", "Audit retention")</h2>
+            <a class="button" href="@Close">@T("關閉", "关闭", "Close")</a>
+        </div>
+        @if (error is not null) { <p role="alert" class="bad">@error</p> }
+        @if (preview is { } change)
+        {
+            <p>@T("預計到期稽核紀錄", "预计到期审计记录", "Expiring audit records") · @change.AffectedRecords</p>
+            <form method="post" @formname="confirm-audit-retention" @onsubmit="SaveAsync">
+                <AntiforgeryToken />
+                <input type="hidden" name="Input.Version" value="@change.Version" />
+                <input type="hidden" name="Input.Confirmation" value="@change.ConfirmationToken" />
+                <input type="hidden" name="Input.Days" value="@change.Days" />
+                <button class="button primary" type="submit">@T("確認儲存", "确认保存", "Confirm and save")</button>
+            </form>
+        }
+        else if (Input is not null)
+        {
+            <EditForm Model="Input" FormName="preview-audit-retention" method="post" OnValidSubmit="PreviewAsync" class="form-grid">
+                <input type="hidden" name="Input.Version" value="@Input.Version" />
+                <label>@T("保存天數", "保留天数", "Retention days")<InputNumber @bind-Value="Input.Days" min="1" max="3650" required /></label>
+                <div><button class="button primary" type="submit">@T("預覽變更", "预览更改", "Preview change")</button></div>
+            </EditForm>
+        }
+    </section>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Close { get; set; } = "/settings/audit";
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    [SupplyParameterFromForm] private Entry Input { get; set; } = default!;
+    private AuditRetentionPreview? preview;
+    private string? error;
+    private Guid? Actor => Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) && actor != Guid.Empty ? actor : null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Input is not null) return;
+        try
+        {
+            AuditRetentionSnapshot snapshot = await Retention.GetAsync(HttpContext.RequestAborted);
+            Input = new() { Version = snapshot.Version, Days = snapshot.Days };
+        }
+        catch (Exception exception) when (!HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            Logger.LogWarning(exception, "Could not load audit retention settings.");
+            ShowError();
+        }
+    }
+
+    private async Task PreviewAsync()
+    {
+        if (!AuditRetentionLimits.IsValid(Input.Days) || Actor is not Guid actor) { ShowError(); return; }
+        try
+        {
+            preview = await Retention.PreviewAsync(new(Input.Days, Input.Version), actor, HttpContext.RequestAborted);
+            if (preview is null) ShowError();
+        }
+        catch (Exception exception) when (!HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            Logger.LogWarning(exception, "Could not preview audit retention.");
+            ShowError();
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (!AuditRetentionLimits.IsValid(Input.Days) || Actor is not Guid actor || string.IsNullOrEmpty(Input.Confirmation))
+        { ShowError(); return; }
+
+        AuditRetentionSnapshot? saved;
+        try { saved = await Retention.UpdateAsync(new(Input.Days, Input.Version, Input.Confirmation), actor, HttpContext.RequestAborted); }
+        catch (Exception exception) when (!HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            Logger.LogWarning(exception, "Could not update audit retention.");
+            ShowError();
+            return;
+        }
+        if (saved is null) { ShowError(); return; }
+        Navigation.NavigateTo(Close, forceLoad: true);
+    }
+
+    private void ShowError() => error = T("無法套用稽核保存設定，請重新載入後再試。", "无法应用审计保留设置，请重新加载后重试。", "Could not apply audit retention. Reload and try again.");
+
+    private sealed class Entry
+    {
+        public int Days { get; set; }
+        public string Version { get; set; } = "";
+        public string? Confirmation { get; set; }
+    }
+}

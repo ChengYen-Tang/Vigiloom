@@ -6,6 +6,8 @@ namespace Vigiloom.Web.Publishing;
 internal sealed class ServerPublicStatusClient(PublicReader reader, PublicDeviceHistoryReader devices,
     PublicServiceHistoryReader services, PublicHistoryAdmission admission, PublicStatusAdmission statusAdmission) : IPublicStatusClient
 {
+    public Task<PublicStatusSummary?> SummaryAsync(string? search, Guid? groupId, CancellationToken cancellationToken) =>
+        ReadStatusAsync(ct => reader.SummaryAsync(Validate(search, 1), groupId, ct), cancellationToken);
     public Task<PublicPage<PublicGroup>> GroupsAsync(string? search, int page, CancellationToken cancellationToken) =>
         ReadStatusAsync(ct => reader.GroupsAsync(Validate(search, page), page, ct), cancellationToken);
     public Task<PublicGroup?> GroupAsync(Guid id, CancellationToken cancellationToken) => ReadStatusAsync(ct => reader.GroupAsync(id, ct), cancellationToken);

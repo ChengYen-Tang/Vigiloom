@@ -1,9 +1,0 @@
-.history-strip { display: grid; gap: 2px; min-width: 0; overflow-x: auto; }
-.history-range { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .25rem; color: var(--vigiloom-muted); font-size: .75rem; margin-top: .25rem; }
-.history-day { min-width: 24px; height: 24px; border: 1px solid transparent; border-radius: 2px; padding: 0; cursor: pointer; }
-.history-day:focus-visible, .history-day[aria-pressed="true"] { outline: 2px solid var(--vigiloom-primary); outline-offset: 2px; }
-.good { background: var(--good); }
-.degraded { background: var(--warn); }
-.bad { background: var(--danger); }
-.unknown { background: var(--raised); }
-.history-empty { color: var(--vigiloom-muted); margin: 0; }

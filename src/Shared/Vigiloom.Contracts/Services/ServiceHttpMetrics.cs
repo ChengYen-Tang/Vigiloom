@@ -17,4 +17,7 @@ public sealed record ServiceHttpMetrics(string State, DateTimeOffset? ObservedFr
 }
 
 public sealed record ServiceStabilityBucket(DateTimeOffset Start, bool Daily, long? Requests, long? Errors,
-    double? MeanMilliseconds, bool Abnormal, bool Incomplete);
+    double? MeanMilliseconds, bool Abnormal, bool Incomplete)
+{
+    public double? P95Milliseconds { get; init; }
+}

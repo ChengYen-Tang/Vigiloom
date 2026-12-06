@@ -1,0 +1,99 @@
+@page "/devices/{Id:guid}/integrity-scopes"
+@page "/devices/{Id:guid}/integrity-scopes/{ScopeId:guid}"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
+@using System.ComponentModel.DataAnnotations
+@using System.Security.Claims
+@using Vigiloom.Contracts.Agent.Integrity
+@using Vigiloom.Web.AgentVersions
+@inject IntegritySettingsAccess Policies
+@inject NavigationManager Navigation
+
+<PageTitle>@Title - Vigiloom</PageTitle>
+<main class="page">
+    <div class="heading"><div><small><a href="@($"/devices/{Id:D}?tab=security")">@T("完整性與安全", "完整性与安全", "Integrity & security")</a></small><h1>@Title</h1></div>
+        <a class="button primary" href="@($"{Url}?add=true")">@T("新增範圍", "新增范围", "Add scope")</a></div>
+    <section class="card">
+        <ul class="list">
+            @foreach (IntegrityScopeView item in scopes)
+            {
+                <li class="heading"><span>@item.Scope.Root · @item.Scope.Kind</span>
+                    <a class="button" href="@($"{Url}/{item.Scope.Id:D}")">@T("編輯", "编辑", "Edit")</a></li>
+            }
+        </ul>
+        @if (scopes.Count == 0) { <p class="muted">@T("尚無完整性監控範圍", "暂无完整性监控范围", "No integrity scopes")</p> }
+    </section>
+    @if ((Add || selected is not null) && Input is not null)
+    {
+        <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="integrity-editor">
+            <div class="heading"><h2 id="integrity-editor">@(Add ? T("新增範圍", "新增范围", "Add scope") : T("編輯範圍", "编辑范围", "Edit scope"))</h2><a class="button" href="@Url">@T("關閉", "关闭", "Close")</a></div>
+            @if (error is not null) { <p class="bad" role="alert">@error</p> }
+            <EditForm Model="Input" FormName="integrity-scope" method="post" OnValidSubmit="SaveAsync" class="form-grid">
+                <DataAnnotationsValidator /><input type="hidden" name="Input.Version" value="@Input.Version" />
+                <label>@T("類型", "类型", "Type")<InputSelect @bind-Value="Input.Kind"><option value="Directory">@T("資料夾", "文件夹", "Directory")</option><option value="Registry">@T("登錄", "注册表", "Registry")</option></InputSelect></label>
+                <label>@T("登錄檢視", "注册表视图", "Registry view")<InputSelect @bind-Value="Input.Registry"><option value="Registry64">64-bit</option><option value="Registry32">32-bit</option></InputSelect></label>
+                <label>@T("根路徑", "根路径", "Root path")<InputText @bind-Value="Input.Root" maxlength="1024" required /></label>
+                <label>@T("排除規則（每行一個）", "排除规则（每行一个）", "Exclusions (one per line)")<InputTextArea @bind-Value="Input.Exclusions" rows="3" /></label>
+                <label>@T("檢查間隔（秒）", "检查间隔（秒）", "Interval (s)")<InputNumber @bind-Value="Input.Interval" min="60" max="604800" required /></label>
+                <label class="check"><InputCheckbox @bind-Value="Input.Enabled" />@T("啟用監控", "启用监控", "Enable monitoring")</label>
+                <div><button class="button primary" type="submit">@T("儲存", "保存", "Save")</button></div>
+            </EditForm>
+        </section></div>
+    }
+</main>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [Parameter] public Guid? ScopeId { get; set; }
+    [SupplyParameterFromQuery] private bool Add { get; set; }
+    [SupplyParameterFromForm] private Entry? Input { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private IReadOnlyList<IntegrityScopeView> scopes = [];
+    private IntegrityScopeView? selected;
+    private string? error;
+    private static string Title => T("完整性監控範圍", "完整性监控范围", "Integrity scopes");
+    private string Url => $"/devices/{Id:D}/integrity-scopes";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        scopes = await Policies.ListAsync(Id, HttpContext.RequestAborted) ?? [];
+        selected = scopes.FirstOrDefault(item => item.Scope.Id == ScopeId);
+        if (Add || selected is not null)
+            Input ??= selected is { } current ? new() { Kind = current.Scope.Kind, Root = current.Scope.Root, Exclusions = string.Join("\n", current.Scope.Exclusions),
+                Registry = current.Scope.RegistryView ?? IntegrityRegistryView.Registry64, Interval = current.Scope.ScanIntervalSeconds, Enabled = current.Scope.Enabled, Version = current.Version } : new();
+    }
+
+    private async Task SaveAsync()
+    {
+        if (Input is not { } input || !Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return;
+        CancellationToken token = HttpContext.RequestAborted;
+        IntegrityScope? old = selected?.Scope;
+        IntegrityScopeInput policy = new(input.Kind, input.Root, input.Enabled,
+            [.. (input.Exclusions ?? "").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)],
+            input.Interval, old?.MaximumEntries ?? 10000, old?.MaximumFileBytes ?? 104857600,
+            old?.MaximumScanBytes ?? 1073741824, old?.MaximumDepth ?? 16, input.Kind == IntegrityScopeKind.Registry ? input.Registry : null);
+        try
+        {
+            IntegrityConfigurationResult result = selected is { } current
+                ? await Policies.UpdateAsync(Id, current.Scope.Id, policy, input.Version, actor, token)
+                : await Policies.CreateAsync(Id, policy, actor, token);
+            if (result.Status == IntegrityConfigurationStatus.Success)
+            {
+                Navigation.NavigateTo(Url, forceLoad: true);
+                return;
+            }
+        }
+        catch (ArgumentException) { }
+        error = T("無法儲存監控範圍，請檢查路徑及設定。", "无法保存监控范围，请检查路径和设置。", "Could not save the scope. Check its path and settings.");
+    }
+
+    private sealed class Entry
+    {
+        [Required, StringLength(1024)] public string Root { get; set; } = "";
+        public string? Exclusions { get; set; }
+        [EnumDataType(typeof(IntegrityScopeKind))] public IntegrityScopeKind Kind { get; set; } = IntegrityScopeKind.Directory;
+        [EnumDataType(typeof(IntegrityRegistryView))] public IntegrityRegistryView Registry { get; set; } = IntegrityRegistryView.Registry64;
+        public int Interval { get; set; } = 3600;
+        public bool Enabled { get; set; } = true;
+        public string Version { get; set; } = "";
+    }
+}

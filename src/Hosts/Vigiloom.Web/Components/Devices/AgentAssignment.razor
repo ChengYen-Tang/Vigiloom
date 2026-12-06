@@ -1,0 +1,77 @@
+@page "/devices/{Id:guid}/agent-version"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
+@using System.ComponentModel.DataAnnotations
+@using Vigiloom.Contracts.Agent
+@using Vigiloom.Web.AgentVersions
+@using Vigiloom.Web.AgentPackages
+@inject IAgentVersionClient Versions
+@inject IDeviceInventoryAgent Ownership
+@inject NavigationManager Navigation
+
+<PageTitle>@Title - Vigiloom</PageTitle>
+<main class="page">
+    <div><small><a href="@Back">@T("返回主機", "返回主机", "Back to host")</a></small><h1>@Title</h1></div>
+    <section class="card">
+        @if (message is not null) { <p role="status">@message</p> }
+        @if (assignment is { } current)
+        {
+            <div class="actions"><small>@T("目前版本", "当前版本", "Current version")</small><strong>@(current.ReportedVersion ?? "—")</strong><small>@T("指派版本", "指派版本", "Assigned version")</small><strong>@(current.PackageVersion ?? "—")</strong></div>
+            <EditForm Model="Input" FormName="assign-agent-package" method="post" OnValidSubmit="SaveAsync" class="form-grid">
+                <DataAnnotationsValidator />
+                <input type="hidden" name="Input.Revision" value="@Input.Revision" />
+                <label>@T("指定版本", "指定版本", "Target version")
+                    <InputSelect @bind-Value="Input.Package">
+                        <option value="">@T("取消指派", "取消指派", "Clear assignment")</option>
+                        @foreach (AgentPackageView package in packages) { <option value="@package.Id">@package.Version · @package.RuntimeIdentifier</option> }
+                    </InputSelect>
+                </label>
+                <div class="actions"><button class="button primary" type="submit">@(Rollback ? T("確認回滾版本", "确认回滚版本", "Confirm rollback version") : T("確認版本", "确认版本", "Confirm version"))</button><a class="button" href="@PackageLibrary">@T("套件庫", "软件包库", "Package library")</a></div>
+            </EditForm>
+        }
+        else { <p class="muted">@T("尚未收到可指派版本的 Agent。", "尚未收到可指派版本的 Agent。", "No registered Agent is available for version assignment.")</p> }
+    </section>
+</main>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromQuery] private Guid? Group { get; set; }
+    [SupplyParameterFromQuery] private bool Rollback { get; set; }
+    [SupplyParameterFromForm] private Entry Input { get; set; } = default!;
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private AgentVersionAssignmentView? assignment;
+    private readonly List<AgentPackageView> packages = [];
+    private string? message;
+    private string Title => Rollback ? T("手動回滾 Agent", "手动回滚 Agent", "Roll back Agent manually") : T("指派 Agent 版本", "指派 Agent 版本", "Assign Agent version");
+    private string Back => $"/devices/{Id:D}?tab=agent" + (Group is Guid group ? $"&group={group:D}" : "");
+    private string PackageLibrary => new AgentPackageNavigation(Id, Group, null).Url();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        (bool exists, Guid? agentId) = await Ownership.ResolveAsync(Id, token);
+        assignment = exists && agentId is Guid agent ? await Versions.GetAsync(agent, token) : null;
+        if (assignment is not { } current) return;
+        Input ??= new() { Revision = current.Revision, Package = current.PackageId };
+        packages.Clear();
+        for (int page = 1; ; page++)
+        {
+            AgentPackagePage result = await Versions.PackagesAsync(page, token);
+            packages.AddRange(result.Items.Where(item => item.Cached && (current.ReportedRuntimeIdentifier is null || current.ReportedRuntimeIdentifier == item.RuntimeIdentifier)));
+            if (!result.HasMore || result.Items.Count == 0) break;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (assignment is not { } current || Input.Package is Guid id && !packages.Any(package => package.Id == id)) return;
+        VersionAssignmentResult result = await Versions.SetAsync(current.AgentId, new(Input.Package, Input.Revision), HttpContext.RequestAborted);
+        if (result == VersionAssignmentResult.Saved) Navigation.NavigateTo(Back, forceLoad: true);
+        else message = T("無法指派版本，請重新載入後再試。", "无法指派版本，请重新加载后重试。", "Could not assign the version. Reload and try again.");
+    }
+
+    private sealed class Entry
+    {
+        public string Revision { get; set; } = "";
+        public Guid? Package { get; set; }
+    }
+}

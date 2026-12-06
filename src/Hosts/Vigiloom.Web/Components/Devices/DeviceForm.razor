@@ -1,0 +1,114 @@
+@using System.ComponentModel.DataAnnotations
+@using System.Security.Claims
+@inject IDeviceManagement Devices
+@inject IGroupManagement Groups
+@inject NavigationManager Navigation
+
+<div class="overlay">
+    <section class="card dialog" role="dialog" aria-labelledby="device-form-title">
+        <div class="heading"><h2 id="device-form-title">@(Id.HasValue ? T("編輯設備", "编辑设备", "Edit device") : T("新增 Ping 設備", "新增 Ping 设备", "Add Ping device"))</h2><a href="@CloseUrl" class="button">@T("取消", "取消", "Cancel")</a></div>
+        @if (error is not null) { <p class="bad" role="alert">@error</p> }
+        @if (Input is not null)
+        {
+            <EditForm Model="Input" FormName="device-form" method="post" OnValidSubmit="SaveAsync" class="form-grid">
+                <DataAnnotationsValidator />
+                <input type="hidden" name="Input.Version" value="@Input.Version" />
+                <label>@T("設備名稱", "设备名称", "Device name")<InputText id="device-name" @bind-Value="Input.Name" maxlength="256" required /><ValidationMessage For="() => Input.Name" /></label>
+                <label>@T("主要目標", "主要目标", "Primary target")<InputText id="device-address" @bind-Value="Input.Target" maxlength="253" required /><ValidationMessage For="() => Input.Target" /></label>
+                <label>@T("其他目標（每行一個）", "其他目标（每行一个）", "Other targets (one per line)")<InputTextArea @bind-Value="Input.Targets" rows="3" /></label>
+                <label class="check"><InputCheckbox @bind-Value="Input.Enabled" />@T("啟用 Ping", "启用 Ping", "Enable Ping")</label>
+                @if (options.Length > 0)
+                {
+                    <fieldset><legend>@T("所屬群組", "所属群组", "Groups")</legend>
+                        @foreach (DeviceGroupOption option in options)
+                        {
+                            <label class="check" @key="option.Id"><input type="checkbox" name="Input.Selected" value="@option.Id" checked="@Input.Selected.Contains(option.Id)" />@option.Name</label>
+                        }
+                    </fieldset>
+                }
+                @if (confirm)
+                {
+                    <label class="check"><InputCheckbox @bind-Value="Input.Confirmed" />@T("確認使用上述目標", "确认使用上述目标", "Confirm these targets")</label>
+                }
+                <div class="actions"><button type="submit" class="button primary">@T("儲存", "保存", "Save")</button></div>
+            </EditForm>
+        }
+    </section>
+</div>
+
+@code {
+    [Parameter] public Guid? Id { get; set; }
+    [Parameter] public Guid? Group { get; set; }
+    [Parameter, EditorRequired] public string CloseUrl { get; set; } = "/devices";
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    [SupplyParameterFromForm(FormName = "device-form")] private Values? Input { get; set; }
+    private DeviceDetails? device;
+    private DeviceGroupOption[] options = [];
+    private string? error;
+    private bool confirm;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        if (Id is Guid id)
+        {
+            device = await Devices.GetAsync(id, token);
+            if (device is null || device.Archived)
+            {
+                Input = null;
+                error = T("此設備無法編輯", "此设备无法编辑", "This device cannot be edited");
+                return;
+            }
+        }
+        options = await Groups.GetDeviceGroupOptionsAsync(Id, token);
+        Input ??= new()
+        {
+            Name = device?.Name ?? "", Target = device?.Address ?? "", Targets = string.Join("\n", device?.AdditionalTargets ?? []),
+            Enabled = device?.Enabled ?? true, Version = device?.Version,
+            Selected = options.Where(option => option.IsMember || device is null && option.Id == Group).Select(option => option.Id).ToArray()
+        };
+    }
+
+    private async Task SaveAsync()
+    {
+        if (Input is null || Id.HasValue && device is null ||
+            !Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return;
+
+        CancellationToken token = HttpContext.RequestAborted;
+        string[] other = (Input.Targets ?? "").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        string[] targets = [Input.Target.Trim(), .. other];
+        bool changed = device is null || !string.Equals(device.Address, targets[0], StringComparison.OrdinalIgnoreCase) ||
+            !device.AdditionalTargets.SequenceEqual(other, StringComparer.OrdinalIgnoreCase);
+        if (changed && !Input.Confirmed &&
+            ((await Devices.FindAddressMatchesAsync(targets, Id, token)).Count > 0 || device is not null))
+        {
+            confirm = true;
+            error = T("目標已變更或由其他設備使用，請確認後再儲存。", "目标已更改或由其他设备使用，请确认后再保存。", "Confirm the changed or shared targets before saving.");
+            return;
+        }
+        HashSet<Guid> selected = Input.Selected.ToHashSet();
+        DeviceGroupEdits groupEdits = new(
+            options.Where(option => !option.IsMember && selected.Contains(option.Id)).Select(option => option.Id).ToArray(),
+            options.Where(option => option.IsMember && !selected.Contains(option.Id)).Select(option => option.Id).ToArray());
+        DeviceInput update = new(Input.Name, targets[0], other, device?.DeepMonitoring ?? false, Input.Enabled, Input.Version, GroupEdits: groupEdits);
+        DeviceResult result = device is null ? await Devices.CreateAsync(update, actor, token) : await Devices.UpdateAsync(device.Id, update, actor, token);
+        if (result.Status == DeviceResultStatus.Success)
+        {
+            Navigation.NavigateTo(CloseUrl, forceLoad: true);
+            return;
+        }
+        error = result.Errors is null ? T("無法儲存，請重新開啟編輯視窗。", "无法保存，请重新打开编辑窗口。", "Could not save. Reopen the editor and try again.")
+            : string.Join(" ", result.Errors.Values.SelectMany(messages => messages));
+    }
+
+    private sealed class Values
+    {
+        [Required, StringLength(256)] public string Name { get; set; } = "";
+        [Required, StringLength(253)] public string Target { get; set; } = "";
+        public string? Targets { get; set; }
+        public string? Version { get; set; }
+        public bool Enabled { get; set; } = true;
+        public Guid[] Selected { get; set; } = [];
+        public bool Confirmed { get; set; }
+    }
+}

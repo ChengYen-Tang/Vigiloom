@@ -1,0 +1,177 @@
+@using Microsoft.AspNetCore.WebUtilities
+@using Vigiloom.Contracts.Agent
+@using Vigiloom.Contracts.Agent.Inventory
+@using Vigiloom.Web.HostMonitoring
+@inject IHostMonitoringClient Host
+@inject InventoryAccess Inventory
+@inject ILogger<HostInventory> Logger
+
+<section class="card">
+    <div class="heading"><h2>@T("最近成功盤點", "最近成功盘点", "Latest successful inventory")</h2><small>@ConsoleText.Time(lastComplete) UTC</small></div>
+    <div class="inventory-summary">
+        <div><strong>@(system?.OperatingSystem ?? "—")</strong><small>@T("作業系統", "操作系统", "Operating system") · @(system?.Architecture ?? "—")</small></div>
+        <div><strong>@(softwareCount?.ToString() ?? "—")</strong><small>@T("已安裝軟體", "已安装软件", "Installed software")</small></div>
+        <div><strong class="@(pendingUpdates > 0 ? "warn" : null)">@(pendingUpdates?.ToString() ?? "—")</strong><small>@T("待修補", "待修补", "Pending updates")</small></div>
+    </div>
+</section>
+<section class="card">
+    <div class="heading">
+        <h2>@T("已安裝軟體", "已安装软件", "Installed software")</h2>
+        <form class="filters" method="get" action="@DevicePath">
+            <input type="hidden" name="tab" value="inventory" />
+            @if (Group is Guid group) { <input type="hidden" name="group" value="@group" /> }
+            <input type="search" name="search" maxlength="200" value="@search" aria-label="@T("搜尋軟體", "搜索软件", "Search software")" placeholder="@T("搜尋軟體", "搜索软件", "Search software")" />
+            <select name="source" aria-label="@T("軟體來源與架構", "软件来源与架构", "Software source and architecture")">
+                <option value="">@T("全部架構", "全部架构", "All architectures")</option>
+                @foreach (InventorySource choice in availableSources)
+                { <option value="@choice" selected="@(source == choice)">@SourceLabel(choice)</option> }
+            </select>
+            <button class="button" type="submit">@T("搜尋", "搜索", "Search")</button>
+        </form>
+    </div>
+    @if (failed) { <p class="bad" role="alert">@T("暫時無法取得盤點資料", "暂时无法获取盘点数据", "Inventory is temporarily unavailable")</p> }
+    else
+    {
+        <div class="table"><table>
+            <thead><tr><th>@T("軟體", "软件", "Software")</th><th>@T("來源", "来源", "Source")</th><th>@T("版本", "版本", "Version")</th><th>@T("架構", "架构", "Architecture")</th><th>@T("狀態", "状态", "State")</th></tr></thead>
+            <tbody>@foreach (InventorySoftwareItem item in software?.Items ?? [])
+            {
+                <tr><td>@item.Name</td><td>@SourceLabel(item.Source, showArchitecture: false)</td><td>@(item.Version ?? "—")</td>
+                    <td>@Architecture(item)</td><td><span class="badge good">@T("已盤點", "已盘点", "Inventoried")</span></td></tr>
+            }</tbody>
+        </table></div>
+        @if (software?.Items.Count is null or 0) { <p class="muted">@T("沒有符合條件的軟體", "没有符合条件的软件", "No matching software")</p> }
+        <nav class="actions" aria-label="@T("分頁", "分页", "Pages")">
+            @if (page > 1) { <a class="button" href="@Link(page - 1)">@T("上一頁", "上一页", "Previous")</a> }
+            @if (software?.HasMore == true && page < 1000) { <a class="button" href="@Link(page + 1)">@T("下一頁", "下一页", "Next")</a> }
+        </nav>
+    }
+</section>
+<section class="card">
+    <div class="heading"><h2>@T("修補與本機帳號", "补丁与本机账号", "Patches and local accounts")</h2>
+        <div class="actions">
+            <a class="button" href="@Link(page, "patches")">@T("修補紀錄", "补丁记录", "Patch records")</a>
+            <a class="button" href="@Link(page, "accounts")">@T("帳號盤點", "账号盘点", "Account inventory")</a>
+        </div>
+    </div>
+    <small>@T("最近成功", "最近成功", "Last successful") · @ConsoleText.Time(lastComplete) UTC</small>
+</section>
+@if (detail is "patches" or "accounts")
+{
+    <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="inventory-detail">
+        <div class="heading">
+            <h2 id="inventory-detail">@(detail == "patches" ? T("修補紀錄", "补丁记录", "Patch records") : T("本機帳號盤點", "本机账号盘点", "Local accounts"))</h2>
+            <a class="button" href="@Link(page)">@T("關閉", "关闭", "Close")</a>
+        </div>
+        <div class="table"><table>
+            <thead><tr><th>@T("名稱", "名称", "Name")</th><th>@(detail == "patches" ? T("狀態", "状态", "State") : T("帳號 ID", "账号 ID", "Account ID"))</th></tr></thead>
+            <tbody>@foreach (InventoryEntry item in evidence?.Items ?? [])
+            {
+                <tr><td>@item.Name</td><td>@(detail == "patches" ? PatchStatus(item) : item.NumericId?.ToString() ?? "—")</td></tr>
+            }</tbody>
+        </table></div>
+        @if (evidence?.Items.Count is null or 0) { <p class="muted">@T("目前沒有盤點資料", "目前没有盘点数据", "No inventory data")</p> }
+        @if (evidence is not null)
+        {
+            <nav class="actions" aria-label="@T("分頁", "分页", "Pages")">
+                @if (evidence.ChunkIndex > 0) { <a class="button" href="@Link(page, detail, evidence.ChunkIndex - 1)">@T("上一頁", "上一页", "Previous")</a> }
+                @if (evidence.ChunkIndex + 1 < evidence.ChunkCount) { <a class="button" href="@Link(page, detail, evidence.ChunkIndex + 1)">@T("下一頁", "下一页", "Next")</a> }
+            </nav>
+        }
+    </section></div>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [Parameter] public Guid? Group { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private static readonly InventorySource[] SoftwareSources = [InventorySource.WindowsSoftware64, InventorySource.WindowsSoftware32, InventorySource.LinuxDpkg, InventorySource.LinuxRpm];
+    private InventorySource[] availableSources = [];
+    private InventorySoftwarePage? software;
+    private InventoryEntry? system;
+    private InventorySnapshotChunkView? evidence;
+    private DateTimeOffset? lastComplete;
+    private int? softwareCount;
+    private int? pendingUpdates;
+    private bool failed;
+    private InventorySource? source;
+    private string? search;
+    private string? detail;
+    private int page;
+    private string DevicePath => $"/devices/{Id:D}";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        IQueryCollection query = HttpContext.Request.Query;
+        search = query["search"].FirstOrDefault()?.Trim();
+        detail = query["inventoryDetail"].FirstOrDefault();
+        page = int.TryParse(query["softwarePage"], out int number) ? Math.Clamp(number, 1, 1000) : 1;
+        int.TryParse(query["evidencePage"], out int detailPage);
+        try
+        {
+            DeviceInventoryView? inventory = await Host.GetInventoryAsync(Id, token);
+            IReadOnlyList<InventorySourceView> sources = inventory?.Sources ?? [];
+            InventorySourceView[] softwareSources = sources.Where(item => SoftwareSources.Contains(item.Source) && item.CurrentItemCount.HasValue).ToArray();
+            lastComplete = sources.Select(item => item.LastCompleteAt).DefaultIfEmpty().Max();
+            availableSources = SoftwareSources.Where(choice => softwareSources.Any(item => item.Source == choice)).ToArray();
+            softwareCount = softwareSources.Length == 0 ? null : softwareSources.Sum(item => item.CurrentItemCount!.Value);
+            source = Enum.TryParse(query["source"], out InventorySource selected) && availableSources.Contains(selected) ? selected : null;
+            Task<InventorySoftwarePage?> list = ReadSoftwareAsync(inventory?.AgentId, token);
+            Task<InventorySnapshotChunkView?> host = ReadSnapshotAsync(sources.FirstOrDefault(item => item.Source == InventorySource.HostSystem), 0, token);
+            InventorySourceView? detailSource = detail switch
+            {
+                "patches" => sources.FirstOrDefault(item => item.Source == InventorySource.WindowsUpdate && item.CurrentSnapshotId.HasValue)
+                    ?? sources.FirstOrDefault(item => item.Source == InventorySource.WindowsQuickFix),
+                "accounts" => sources.FirstOrDefault(item => item.Source is InventorySource.WindowsAccounts or InventorySource.LinuxAccounts && item.CurrentSnapshotId.HasValue),
+                _ => null
+            };
+            Task<InventorySnapshotChunkView?> record = ReadSnapshotAsync(detailSource, detailPage, token);
+            Task<int?> pending = inventory?.AgentId is Guid agent && sources.Any(item =>
+                item.Source == InventorySource.WindowsUpdate && item.CurrentSnapshotId.HasValue)
+                ? Inventory.GetPendingUpdatesAsync(Id, agent, token) : Task.FromResult<int?>(null);
+            await Task.WhenAll(list, host, record, pending);
+            pendingUpdates = await pending;
+            software = await list;
+            system = (await host)?.Items.FirstOrDefault();
+            evidence = await record;
+            failed = false;
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested)
+        {
+            Logger.LogWarning(exception, "Could not read software inventory for device {DeviceId}.", Id);
+            failed = true;
+        }
+    }
+
+    private async Task<InventorySoftwarePage?> ReadSoftwareAsync(Guid? agent, CancellationToken token) =>
+        agent is Guid id && search?.Length is not > 200 ? await Inventory.GetSoftwareAsync(Id, id, source, search, page, token) : null;
+
+    private Task<InventorySnapshotChunkView?> ReadSnapshotAsync(InventorySourceView? view, int index, CancellationToken token) =>
+        view is { CurrentSnapshotId: Guid id, CurrentChunkCount: > 0 }
+            ? Host.GetInventoryChunkAsync(Id, view.Source, id, Math.Clamp(index, 0, view.CurrentChunkCount.Value - 1), token)
+            : Task.FromResult<InventorySnapshotChunkView?>(null);
+
+    private string Link(int number, string? selectedDetail = null, int? index = null) => QueryHelpers.AddQueryString(DevicePath, new Dictionary<string, string?>
+    {
+        ["tab"] = "inventory", ["group"] = Group?.ToString("D"), ["source"] = source?.ToString(), ["search"] = search,
+        ["softwarePage"] = number.ToString(), ["inventoryDetail"] = selectedDetail, ["evidencePage"] = index?.ToString()
+    });
+
+    private static string SourceLabel(InventorySource kind, bool showArchitecture = true) => kind switch
+    {
+        InventorySource.WindowsSoftware64 => showArchitecture ? "Windows x64" : T("Windows 登錄", "Windows 注册表", "Windows registry"),
+        InventorySource.WindowsSoftware32 => showArchitecture ? "Windows x86" : T("Windows 登錄", "Windows 注册表", "Windows registry"),
+        InventorySource.LinuxDpkg => "DPKG",
+        InventorySource.LinuxRpm => "RPM",
+        _ => "—"
+    };
+    private static string Architecture(InventorySoftwareItem item) => item.Architecture ?? (item.Source switch
+    {
+        InventorySource.WindowsSoftware64 => "x64", InventorySource.WindowsSoftware32 => "x86", _ => "—"
+    });
+    private static string PatchStatus(InventoryEntry item) => item.UpdateInstalled switch
+    {
+        true => T("已安裝", "已安装", "Installed"), false => T("待安裝", "待安装", "Pending"), _ => item.InstalledOn ?? "—"
+    };
+}

@@ -322,6 +322,7 @@ builder.Services.AddHttpClient<Vigiloom.Web.ServiceDetails.ServiceQueries>((serv
 builder.Services.AddScoped<WorkspaceIdentityService>();
 builder.Services.AddScoped<IWorkspaceIdentityClient, ServerWorkspaceIdentityClient>();
 builder.Services.AddScoped<Vigiloom.Web.Workspace.WorkspaceOverviewReader>();
+builder.Services.AddScoped<Vigiloom.Web.Workspace.WorkspaceAlertHistory>();
 builder.Services.AddScoped<IWorkspaceOverviewClient, Vigiloom.Web.Workspace.ServerWorkspaceOverviewClient>();
 builder.Services.AddScoped<Vigiloom.Web.Publishing.PublicReader>();
 builder.Services.AddHttpClient<Vigiloom.Web.Publishing.RemotePublicationManagement>((services, client) =>
@@ -516,11 +517,12 @@ app.MapGet("/api/v1/workspace/identity", async (HttpContext context, WorkspaceId
     (await service.GetAsync(context.User, token)) is { } identity ? Results.Ok(identity) : Results.Unauthorized())
     .RequireAuthorization(AccessPolicies.MonitoringRead).Produces<WorkspaceIdentity>().ProducesProblem(401).ProducesProblem(403)
     .WithSummary("Get the current monitoring user's identity");
-app.MapGet("/api/v1/workspace/overview", async (HttpContext context, Vigiloom.Web.Workspace.WorkspaceOverviewReader overview, CancellationToken token) =>
+app.MapGet("/api/v1/workspace/overview", async (Guid? groupId, HttpContext context, Vigiloom.Web.Workspace.WorkspaceOverviewReader overview, CancellationToken token) =>
     {
         context.Response.Headers.CacheControl = "no-store";
-        return Results.Ok(await overview.ReadAsync(token));
-    }).RequireAuthorization(AccessPolicies.MonitoringRead).RequireRateLimiting("api-client").Produces<WorkspaceOverview>().ProducesProblem(401).ProducesProblem(403).ProducesProblem(429)
+        if (groupId is Guid id && id.Version != 7) return Results.BadRequest();
+        return Results.Ok(await overview.ReadAsync(token, groupId));
+    }).RequireAuthorization(AccessPolicies.MonitoringRead).RequireRateLimiting("api-client").Produces<WorkspaceOverview>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(429)
     .WithSummary("Get the monitoring workspace overview");
 app.MapGet("/api/v1/access", (HttpContext context) => TypedResults.Ok(new ApiClientAccessResponse(
     context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)!.Value,

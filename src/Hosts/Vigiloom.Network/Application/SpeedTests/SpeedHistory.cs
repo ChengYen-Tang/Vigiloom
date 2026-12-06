@@ -35,9 +35,16 @@ public sealed class SpeedHistory(IDbContextFactory<NetworkDbContext> contexts) :
         bool truncated = trend.Count > MaxTrend;
         if (truncated) trend.RemoveAt(MaxTrend);
         DateTimeOffset? earliest = await db.SpeedRuns.MinAsync(x => (DateTimeOffset?)x.RequestedAt, token);
-        int retention = await db.SpeedSettings.AsNoTracking().Where(x => x.Name == "central").Select(x => (int?)x.RetentionDays).SingleOrDefaultAsync(token)
-            ?? SpeedRetentionLimits.DefaultDays;
-        return new(rows, total, query.Page, PageSize, trend, truncated, earliest, retention);
+        SpeedRunSummary? latest = truncated
+            ? await runs.Where(x => x.State == SpeedTestState.Success).OrderByDescending(x => x.RequestedAt)
+                .ThenByDescending(x => x.RowId).Select(Summary).FirstOrDefaultAsync(token)
+            : trend.FindLast(x => x.State == SpeedTestState.Success);
+        SpeedSetting? settings = await db.SpeedSettings.AsNoTracking().SingleOrDefaultAsync(x => x.Name == "central", token);
+        return new(rows, total, query.Page, PageSize, trend, truncated, earliest, settings?.RetentionDays ?? SpeedRetentionLimits.DefaultDays)
+        {
+            LatestSuccessfulRun = latest,
+            NextAutomaticAt = settings is { Automatic: true } ? settings.NextAutomaticAt : null
+        };
     }
     public async Task<SpeedRunDetails?> GetAsync(Guid id, CancellationToken token)
     {

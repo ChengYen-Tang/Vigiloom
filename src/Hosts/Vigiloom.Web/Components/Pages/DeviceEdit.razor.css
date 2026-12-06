@@ -1,7 +1,0 @@
-.device-groups label {
-    display: flex;
-    align-items: baseline;
-    gap: .5rem;
-    padding: .35rem 0;
-    overflow-wrap: anywhere;
-}

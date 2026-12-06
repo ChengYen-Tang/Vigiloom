@@ -1,0 +1,97 @@
+@page "/settings/audit"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
+@using System.Globalization
+@using Vigiloom.Contracts.Operations
+@using Vigiloom.Web.Diagnostics
+@inject AuditFeedReader Audit
+@inject TimeProvider Clock
+@inject NavigationManager Navigation
+@inject ILogger<AuditLog> Logger
+
+<PageTitle>@Title - Vigiloom</PageTitle>
+<main class="page">
+    <div class="heading">
+        <div><small><a href="/settings">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div>
+        <a class="button" href="@Navigation.GetUriWithQueryParameter("retention", true)">@T("稽核保存期限", "审计保留期限", "Audit retention")</a>
+    </div>
+    <section class="card">
+        <form method="get" action="/settings/audit" class="filters">
+            <label>@T("開始日期", "开始日期", "Start date")<input type="date" name="start" value="@start.ToString("yyyy-MM-dd")" required /></label>
+            <label>@T("結束日期", "结束日期", "End date")<input type="date" name="end" value="@end.ToString("yyyy-MM-dd")" required /></label>
+            <label>@T("來源", "来源", "Source")
+                <select name="source">
+                    @foreach (string source in Sources) { <option value="@source" selected="@(source == Active)">@source</option> }
+                </select>
+            </label>
+            <button class="button primary" type="submit">@T("查詢", "查询", "Search")</button>
+        </form>
+        @if (message is not null) { <p class="bad" role="alert">@message</p> }
+        else if (result is { Items.Count: > 0 })
+        {
+            <div class="table">
+                <table><thead><tr><th>UTC</th><th>@T("操作者", "操作者", "Actor")</th><th>@T("操作", "操作", "Action")</th><th>@T("對象", "对象", "Subject")</th><th>@T("結果", "结果", "Result")</th></tr></thead>
+                <tbody>@foreach (AuditFeedEntry item in result.Items)
+                {
+                    <tr><td>@ConsoleText.Time(item.OccurredAt)</td><td>@item.ActorId</td><td><span class="badge">@item.Action</span></td><td>@item.SubjectId</td><td>@item.Outcome</td></tr>
+                }</tbody></table>
+            </div>
+            <nav class="actions" aria-label="Pagination">
+                @if (result.Page > 1) { <a class="button" href="@Navigation.GetUriWithQueryParameter("page", result.Page - 1)">@T("上一頁", "上一页", "Previous")</a> }
+                @if (result.HasMore) { <a class="button" href="@Navigation.GetUriWithQueryParameter("page", result.Page + 1)">@T("下一頁", "下一页", "Next")</a> }
+            </nav>
+        }
+        else { <p class="muted">@T("此日期範圍沒有稽核紀錄", "此日期范围没有审计记录", "No audit records in this date range")</p> }
+    </section>
+</main>
+@if (Retention == true)
+{
+    <AuditRetentionPanel Close="@Navigation.GetUriWithQueryParameter("retention", (bool?)null)" />
+}
+
+@code {
+    private static readonly string[] Sources = ["devices", "accounts", "api-credentials", "agent-identity", "agent-settings",
+        "agent-queue-capacity", "agent-metric-settings", "host-metric-thresholds", "inventory-settings", "host-log-sources", "scheduling"];
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    [SupplyParameterFromQuery] private string? Source { get; set; }
+    [SupplyParameterFromQuery] private string? Start { get; set; }
+    [SupplyParameterFromQuery] private string? End { get; set; }
+    [SupplyParameterFromQuery] private int? Page { get; set; }
+    [SupplyParameterFromQuery] private bool? Retention { get; set; }
+    private AuditFeedPage? result;
+    private string? message;
+    private DateOnly start;
+    private DateOnly end;
+    private string Active => Source is { } source && Sources.Contains(source, StringComparer.Ordinal) ? source : "devices";
+    private static string Title => T("操作稽核", "操作审计", "Audit log");
+
+    protected override async Task OnParametersSetAsync()
+    {
+        DateOnly today = DateOnly.FromDateTime(Clock.GetUtcNow().UtcDateTime);
+        bool startParsed = DateOnly.TryParseExact(Start, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly startDate);
+        bool endParsed = DateOnly.TryParseExact(End, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly endDate);
+        start = startParsed ? startDate : today.AddDays(-6);
+        end = endParsed ? endDate : today;
+        result = null;
+        if ((!startParsed && Start is not null) || (!endParsed && End is not null))
+        { message = T("請輸入有效日期。", "请输入有效日期。", "Enter valid dates."); return; }
+        if (start > end) { message = T("開始日期不能晚於結束日期。", "开始日期不能晚于结束日期。", "Start date cannot be after the end date."); return; }
+        if (end.DayNumber - start.DayNumber >= 31 || end == DateOnly.MaxValue)
+        { message = T("每次最多查詢 31 天。", "每次最多查询 31 天。", "Select up to 31 days."); return; }
+        CancellationToken token = HttpContext.RequestAborted;
+        try
+        {
+            OperationAuditQuery query = new(
+                new DateTimeOffset(start.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero),
+                new DateTimeOffset(end.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero),
+                Math.Clamp(Page ?? 1, 1, 1000));
+            result = await Audit.QueryAsync(HttpContext.User, AuditFeedReader.Parse(Active)!.Value, query, token);
+            message = null;
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested)
+        {
+            Logger.LogWarning(exception, "Could not read the audit feed.");
+            message = T("暫時無法查詢稽核紀錄", "暂时无法查询审计记录", "Audit records are temporarily unavailable");
+        }
+    }
+
+}
