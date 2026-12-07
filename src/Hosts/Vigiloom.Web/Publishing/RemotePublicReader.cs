@@ -100,7 +100,11 @@ internal sealed class RemotePublicReader(HttpClient client, RemoteNetworkPublicC
 
     private static PublicService Map(PublishedServicePolicy row, PublicHealthOverview status) =>
         new(row.Id, row.Name, status.CollectionStopped || status.SourceRevoked ? "Unknown" : status.Status.State switch
-        { ServiceHealthState.Healthy => "Healthy", ServiceHealthState.Degraded => "Degraded", ServiceHealthState.Unhealthy => "Unhealthy", _ => "Unknown" });
+        { ServiceHealthState.Healthy => "Healthy", ServiceHealthState.Degraded => "Degraded", ServiceHealthState.Unhealthy => "Unhealthy", _ => "Unknown" })
+        {
+            HasPublicHistory = row.PublicSince.HasValue && row.PolicyVersion is PublicationPolicy.ServiceHistoryVersion or PublicationPolicy.ServiceHistoryDetailsVersion,
+            HasPublicPeriods = row.PublicSince.HasValue && row.PolicyVersion == PublicationPolicy.ServiceHistoryDetailsVersion
+        };
 
     private static PublicGroup Map(PublishedGroupSummary row) => new(row.Id, row.Name, row.DeviceCount, row.ServiceCount);
 

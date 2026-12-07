@@ -26,7 +26,7 @@ public sealed class TemplateManagerBrowserTests(TestContext context)
         var template = new PublicTemplate("Network history", true, true, now, 7);
         template.ConfirmHistorySince(now.AddDays(-3));
         var device = new Device("Internal router", "router.example", false, now);
-        device.SetTemplatePublication("Public network", template.Id, false, now);
+        device.SetTemplatePublication(template.Id, false, now);
         device.ConfirmPublicSince(now.AddDays(-3));
         await using (var db = await resources.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
         {

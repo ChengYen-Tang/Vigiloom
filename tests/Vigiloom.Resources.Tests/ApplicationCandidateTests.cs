@@ -44,21 +44,21 @@ public sealed class ApplicationCandidateTests
         var service = new ApplicationService(candidate, now);
         Assert.IsNull(service.PublicSince);
 
-        service.SetPublication(true, "Orders", PublicationPolicy.BaselineVersion, now.AddMinutes(1));
+        service.SetPublication(true, PublicationPolicy.BaselineVersion, now.AddMinutes(1));
         Assert.AreEqual(DateTimeOffset.MaxValue, service.PublicSince);
         service.ConfirmPublicSince(now.AddMinutes(1));
         Assert.AreEqual(now.AddMinutes(1), service.PublicSince);
-        service.SetPublication(true, "Orders API", PublicationPolicy.BaselineVersion, now.AddMinutes(2));
+        service.SetPublication(true, PublicationPolicy.BaselineVersion, now.AddMinutes(2));
         Assert.AreEqual(now.AddMinutes(1), service.PublicSince);
-        service.SetPublication(true, "Orders API", PublicationPolicy.ServiceHistoryVersion, now.AddMinutes(2));
+        service.SetPublication(true, PublicationPolicy.ServiceHistoryVersion, now.AddMinutes(2));
         Assert.AreEqual(DateTimeOffset.MaxValue, service.PublicSince);
         service.ConfirmPublicSince(now.AddMinutes(2));
         service.Stop(now.AddMinutes(3));
         service.Resume(now.AddMinutes(4));
         Assert.AreEqual(now.AddMinutes(2), service.PublicSince);
-        service.SetPublication(false, null, null, now.AddMinutes(5));
+        service.SetPublication(false, null, now.AddMinutes(5));
         Assert.IsNull(service.PublicSince);
-        service.SetPublication(true, "Orders", PublicationPolicy.BaselineVersion, now.AddMinutes(6));
+        service.SetPublication(true, PublicationPolicy.BaselineVersion, now.AddMinutes(6));
         Assert.AreEqual(DateTimeOffset.MaxValue, service.PublicSince);
         service.ConfirmPublicSince(now.AddMinutes(6));
         Assert.AreEqual(now.AddMinutes(6), service.PublicSince);

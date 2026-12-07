@@ -1,32 +1,37 @@
 @page "/devices"
-@page "/devices/archived"
-@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.MonitoringRead)]
+@attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
 @using Vigiloom.Contracts.Network
+@using Vigiloom.Contracts.Publishing
 @using Vigiloom.Contracts.Resources
-@inject IDeviceManagement Devices
-@inject IPingStatusReader Ping
-@inject Vigiloom.Web.Workspace.WorkspaceOverviewReader Overview
+@using Vigiloom.Web.Publishing
+@using Vigiloom.Web.Client.Components.PublicStatus
+@inject IServiceProvider Services
 @inject NavigationManager Navigation
+@inject ILogger<DeviceList> Logger
 
-<PageTitle>@Title - Vigiloom</PageTitle>
-<main class="page">
-    <div class="heading">
-        <div><small>@T("監控工作區", "监控工作区", "Monitoring workspace")</small><h1>@Title</h1></div>
-        <AuthorizeView Roles="@WorkspaceAccess.Administrator">
-            <div class="actions"><a class="button" href="/devices/agent/install">@T("安裝 Agent", "安装 Agent", "Install Agent")</a><a class="button primary" href="@Link(form: "new")">@T("新增 Ping 設備", "新增 Ping 设备", "Add Ping device")</a></div>
-        </AuthorizeView>
+@if (!IsDialogBackground) { <PageTitle>@Title - Vigiloom</PageTitle> }
+<main class="page directory-page">
+    <div class="heading page-heading">
+        <div><small>@T("監控工作區", "监控工作区", "Monitoring workspace") @if (overview is { } count && !Archived) { <text>/ @count.Ping.Total @T("台設備", "台设备", "devices")</text> }</small><h1>@Title</h1></div>
+        <div class="actions page-tools">
+            @if (!Archived) { <MonitoringFilters Path="/devices" Group="Group" /> }
+            <AuthorizeView Roles="@WorkspaceAccess.Administrator">
+                <a class="button" href="/devices/agent/install">@T("安裝 Agent", "安装 Agent", "Install Agent")</a>
+                @if (!Archived) { <a class="button primary" href="@Link(form: "new")">@T("新增 Ping 設備", "新增 Ping 设备", "Add Ping device")</a> }
+            </AuthorizeView>
+        </div>
     </div>
     <nav class="tabs" aria-label="@Title">
         <a aria-current="page" href="@Link()">@T("設備", "设备", "Devices")</a>
         <a href="@GroupLink("/services")">@T("應用服務", "应用服务", "Applications")</a>
-        <a href="@GroupLink("/events")">@T("群組事件", "群组事件", "Group events")</a>
+        @if (canRead) { <a href="@GroupLink("/events")">@T("群組事件", "群组事件", "Group events")</a> }
     </nav>
     @if (overview is { } counts && !Archived)
     {
         <div class="cards">
-            <StatCard Title="@T("可達", "可达", "Reachable")" Value="@ConsoleText.Number(counts.Ping.Healthy)" Tone="good" Detail="Ping" />
-            <StatCard Title="@T("離線", "离线", "Offline")" Value="@ConsoleText.Number(counts.Ping.Affected)" Tone="bad" />
-            <StatCard Title="@T("已註冊 Agent", "已注册 Agent", "Registered Agents")" Value="@(counts.Agents.Unavailable ? "—" : counts.Agents.Total.ToString())" />
+            <StatCard Title="@T("可達", "可达", "Reachable")" Value="@ConsoleText.Number(counts.Ping.Healthy)" Tone="good" Detail="@T("Ping 正常", "Ping 正常", "Ping responding")" />
+            <StatCard Title="@T("離線", "离线", "Offline")" Value="@ConsoleText.Number(counts.Ping.Affected)" Tone="bad" Detail="@T("已確認無法連線", "已确认无法连接", "Confirmed unreachable")" />
+            @if (canRead) { <StatCard Title="@T("已註冊 Agent", "已注册 Agent", "Registered Agents")" Value="@(counts.Agents.Unavailable ? "—" : counts.Agents.Total.ToString())" /> }
         </div>
     }
     <section class="card">
@@ -35,41 +40,62 @@
             <div class="actions">
                 <form method="get" action="@Route" class="actions">
                     @if (Group is Guid group) { <input type="hidden" name="group" value="@group" /> }
-                    <input name="search" value="@Search" aria-label="@SearchLabel" placeholder="@SearchLabel" maxlength="100" />
+                    <input name="search" type="search" value="@Search" aria-label="@SearchLabel" placeholder="@SearchLabel" maxlength="100" />
+                    @if (!Archived)
+                    {
+                        <select name="status" aria-label="@T("Ping 狀態", "Ping 状态", "Ping status")">
+                            <option value="">@T("全部狀態", "全部状态", "All states")</option>
+                            @foreach (Reachability state in Enum.GetValues<Reachability>())
+                            { <option value="@state" selected="@(Filter == state)">@PingLabel(state, true)</option> }
+                        </select>
+                    }
                     <button class="button" type="submit">@T("搜尋", "搜索", "Search")</button>
                 </form>
-                <a class="button" href="@GroupLink(Archived ? "/devices" : "/devices/archived")">@(Archived ? T("返回設備", "返回设备", "Active devices") : T("已封存設備", "已封存设备", "Archived devices"))</a>
+                @if (canRead) { <a class="button" href="@GroupLink(Archived ? "/devices" : "/devices/archived")">@(Archived ? T("返回設備", "返回设备", "Active devices") : T("已封存設備", "已封存设备", "Archived devices"))</a> }
             </div>
         </div>
-        @if (devices is { } data)
+        @if (failed)
+        {
+            <p class="muted" role="status">@T("暫時無法取得設備", "暂时无法获取设备", "Devices are temporarily unavailable")</p>
+        }
+        else
         {
             <div class="table">
-                <table><thead><tr><th>@T("設備", "设备", "Device")</th><th>@T("主要目標", "主要目标", "Primary target")</th><th>@T("類型", "类型", "Type")</th><th>Ping</th><th>UTC</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
+                <table><thead><tr><th>@T("設備", "设备", "Device")</th>
+                    @if (canRead) { <th>@T("主要目標", "主要目标", "Primary target")</th> }
+                    <th>@T("類型", "类型", "Type")</th><th>Ping</th><th>@T("最近量測", "最近测量", "Last measured") (UTC)</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
                 <tbody>
-                @foreach (DeviceDetails device in data.Items)
+                @foreach (DeviceRow device in rows)
                 {
-                    PingTargetStatus? status = pingStates.GetValueOrDefault(device.Id)?.Targets.FirstOrDefault(target => target.Target == device.Address);
                     <tr @key="device.Id">
-                        <td>@device.Name</td><td>@device.Address</td><td>@(device.DeepMonitoring ? "Agent" : "Ping")</td>
-                        <td><span class="badge @Tone(status?.State)">@PingLabel(status?.State, device.Enabled)</span></td>
-                        <td>@ConsoleText.Time(status?.MeasuredAt)</td>
+                        <td>@device.Name</td>@if (canRead) { <td>@device.Address</td> }
+                        <td>@(device.DeepMonitoring ? T("Agent 主機", "Agent 主机", "Agent host") : T("Ping 設備", "Ping 设备", "Ping device"))</td>
+                        <td><span class="badge @Tone(device.Reachability)">● @PingLabel(device.Reachability, device.Enabled)</span></td>
+                        <td>@ConsoleText.Time(device.MeasuredAt, "HH:mm")</td>
                         <td><div class="actions">
-                            <a class="button" href="@GroupLink($"/devices/{device.Id:D}")">@T("查看", "查看", "View")</a>
-                            @if (!device.Archived)
+                            @if (canRead)
                             {
-                                <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" href="@Link(form: device.Id.ToString("D"))">@T("編輯", "编辑", "Edit")</a></AuthorizeView>
+                                <a class="button" href="@GroupLink($"/devices/{device.Id:D}")">@T("查看", "查看", "View")</a>
+                                @if (!Archived)
+                                {
+                                    <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" href="@Link(form: device.Id.ToString("D"))">@T("編輯", "编辑", "Edit")</a></AuthorizeView>
+                                }
+                            }
+                            else if (device.HasPublicHistory)
+                            {
+                                <a class="button" href="@PublishedConsole.HistoryLink(Link(Number), device.Id)">@T("查看歷史", "查看历史", "View history")</a>
                             }
                         </div></td>
                     </tr>
                 }
                 </tbody></table>
             </div>
-            @if (data.Items.Count == 0) { <p class="muted">@T("沒有符合條件的設備", "没有符合条件的设备", "No matching devices")</p> }
+            @if (rows.Length == 0) { <p class="muted">@T("沒有符合條件的設備", "没有符合条件的设备", "No matching devices")</p> }
             <div class="heading">
-                <small>@T("共", "共", "Total") @data.Total</small>
+                <small>@T($"共 {total} 筆", $"共 {total} 条", $"{total} results")</small>
                 <nav class="actions" aria-label="Pagination">
-                    @if (data.Page > 1) { <a class="button" href="@Link(data.Page - 1)">@T("上一頁", "上一页", "Previous")</a> }
-                    @if ((long)data.Page * data.PageSize < data.Total) { <a class="button" href="@Link(data.Page + 1)">@T("下一頁", "下一页", "Next")</a> }
+                    @if (Number > 1) { <a class="button" href="@Link(Number - 1)">@T("上一頁", "上一页", "Previous")</a> }
+                    @if (hasMore) { <a class="button" href="@Link(Number + 1)">@T("下一頁", "下一页", "Next")</a> }
                 </nav>
             </div>
         }
@@ -82,42 +108,137 @@
         </AuthorizeView>
     }
 </main>
+@if (historyId is Guid publishedId)
+{
+    <PublicHistoryPanel @key="(publishedId, Days)" @rendermode="InteractiveAuto" Id="publishedId" Device="true" Days="Days" CloseUri="@Link(Number)" />
+}
 
 @code {
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
-    [SupplyParameterFromQuery] private Guid? Group { get; set; }
-    [SupplyParameterFromQuery] private string? Search { get; set; }
-    [SupplyParameterFromQuery] private int? Page { get; set; }
+    [Parameter, SupplyParameterFromQuery] public Guid? Group { get; set; }
+    [Parameter, SupplyParameterFromQuery] public string? Search { get; set; }
+    [Parameter, SupplyParameterFromQuery] public int? Page { get; set; }
+    [Parameter] public bool IsDialogBackground { get; set; }
     [SupplyParameterFromQuery] private string? Form { get; set; }
-    private DevicePage? devices;
+    [Parameter, SupplyParameterFromQuery] public string? Status { get; set; }
+    [SupplyParameterFromQuery] private Guid? History { get; set; }
+    [SupplyParameterFromQuery] private int? Days { get; set; }
+    private DeviceRow[] rows = [];
     private (WorkspaceSection Ping, WorkspaceSection Agents)? overview;
-    private IReadOnlyDictionary<Guid, DevicePingStatus> pingStates = new Dictionary<Guid, DevicePingStatus>();
-    private bool Archived => new Uri(Navigation.Uri).AbsolutePath == "/devices/archived";
+    private bool canRead;
+    private bool failed;
+    private int total;
+    private bool hasMore;
+    private Guid? historyId;
+    private int Number => Math.Clamp(Page ?? 1, 1, PublicReader.MaximumPage);
+    private Reachability? Filter => Enum.TryParse(Status, out Reachability state) && Enum.IsDefined(state) ? state : null;
+    private bool Archived => new Uri(Navigation.Uri).AbsolutePath.TrimEnd('/').Equals("/devices/archived", StringComparison.OrdinalIgnoreCase);
     private string Route => Archived ? "/devices/archived" : "/devices";
     private static string Title => T("設備與主機", "设备与主机", "Devices & hosts");
     private static string SearchLabel => T("搜尋設備", "搜索设备", "Search devices");
+    private IDeviceManagement Devices => Services.GetRequiredService<IDeviceManagement>();
+    private IPublicStatusClient Published => Services.GetRequiredService<IPublicStatusClient>();
 
     protected override async Task OnParametersSetAsync()
     {
         CancellationToken token = HttpContext.RequestAborted;
-        devices = await Devices.ListAsync(Search is { Length: <= 100 } ? Search : null, "name", false, Archived,
-            Math.Clamp(Page ?? 1, 1, 10000), token, Group, excludeSelf: Group is null);
-        if (Archived || !HttpMethods.IsGet(HttpContext.Request.Method)) return;
-        PingDeviceSnapshot[] active = devices.Items.Where(item => item.Enabled).Select(ToSnapshot).ToArray();
-        Task<(WorkspaceSection Ping, WorkspaceSection Agents)> counts = Overview.ReadDeviceSectionsAsync(token, Group);
+        canRead = HttpContext.User.IsInRole(WorkspaceAccess.Administrator) || HttpContext.User.IsInRole(WorkspaceAccess.ReadOnly);
+        rows = [];
+        overview = null;
+        historyId = null;
+        total = 0;
+        hasMore = false;
+        failed = false;
+        try
+        {
+            if (canRead)
+            {
+                await ReadInventoryAsync(token);
+                if (History is Guid id && (Group is null || rows.Any(item => item.Id == id)) &&
+                    (await Published.DeviceAsync(id, token))?.HasPublicHistory == true) historyId = id;
+            }
+            else
+            {
+                await ReadPublishedAsync(token);
+            }
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested)
+        {
+            Logger.LogWarning(exception, "Could not read monitoring devices.");
+            failed = true;
+        }
+    }
+
+    private async Task ReadPublishedAsync(CancellationToken token)
+    {
+        PublicDevice[] data = await PublishedConsole.ReadAllAsync((page, ct) => Published.DevicesAsync(null, page, Group, ct), item => item.Id, token);
+        int offline = data.Count(PublicStatusSummary.IsOffline);
+        overview = (new WorkspaceSection(data.Length, offline, []) { Healthy = data.Count(PublicStatusSummary.IsReachable), Affected = offline }, new(0, 0, []));
+        const int size = 50;
+        DeviceRow[] found = data.Where(item => string.IsNullOrWhiteSpace(Search) || item.Name.Contains(Search, StringComparison.OrdinalIgnoreCase))
+            .Select(item => new DeviceRow(item.Id, item.Name, null, false, true, item.State switch
+            {
+                "Operational" => Reachability.Reachable, "Unavailable" => Reachability.Unreachable, _ => Reachability.Unknown
+            }, item.ObservedAt, item.HasPublicHistory))
+            .Where(item => Filter is null || item.Reachability == Filter).ToArray();
+        total = found.Length;
+        rows = found.Skip((Number - 1) * size).Take(size).ToArray();
+        hasMore = Number * size < total;
+        if (History is Guid id && data.Any(item => item.Id == id && item.HasPublicHistory)) historyId = id;
+    }
+
+    private async Task ReadInventoryAsync(CancellationToken token)
+    {
+        if (!Archived && Filter is Reachability filter && HttpMethods.IsGet(HttpContext.Request.Method))
+        {
+            DevicePage first = await ReadPageAsync(1, token);
+            List<DeviceRow> matches = [];
+            for (DevicePage batch = first; ; batch = await ReadPageAsync(batch.Page + 1, token))
+            {
+                DeviceRow[] entries = await ReadRowsAsync(batch, token);
+                matches.AddRange(entries.Where(item => item.Enabled && item.Reachability == filter));
+                if (batch.Items.Count == 0 || (long)batch.Page * batch.PageSize >= batch.Total) break;
+            }
+            total = matches.Count;
+            rows = matches.Skip((Number - 1) * first.PageSize).Take(first.PageSize).ToArray();
+            hasMore = (long)Number * first.PageSize < total;
+        }
+        else
+        {
+            DevicePage batch = await ReadPageAsync(Number, token);
+            rows = await ReadRowsAsync(batch, token);
+            total = batch.Total;
+            hasMore = (long)batch.Page * batch.PageSize < total;
+        }
+        if (!Archived && HttpMethods.IsGet(HttpContext.Request.Method))
+            overview = await Services.GetRequiredService<Vigiloom.Web.Workspace.WorkspaceOverviewReader>().ReadDeviceSectionsAsync(token, Group);
+    }
+
+    private Task<DevicePage> ReadPageAsync(int page, CancellationToken token) => Devices.ListAsync(
+        Search is { Length: <= 100 } ? Search : null, "name", false, Archived, page, token, Group, excludeSelf: Group is null);
+
+    private async Task<DeviceRow[]> ReadRowsAsync(DevicePage batch, CancellationToken token)
+    {
+        PingDeviceSnapshot[] active = Archived || !HttpMethods.IsGet(HttpContext.Request.Method) ? []
+            : batch.Items.Where(item => item.Enabled).Select(ToSnapshot).ToArray();
         Task<IReadOnlyDictionary<Guid, DevicePingStatus>> statuses = active.Length == 0
             ? Task.FromResult<IReadOnlyDictionary<Guid, DevicePingStatus>>(new Dictionary<Guid, DevicePingStatus>())
-            : Ping.GetStatusesAsync(active, token);
-        await Task.WhenAll(counts, statuses);
-        overview = await counts;
-        pingStates = await statuses;
+            : Services.GetRequiredService<IPingStatusReader>().GetStatusesAsync(active, token);
+        IReadOnlyDictionary<Guid, DevicePingStatus> pingStates = await statuses;
+        return batch.Items.Select(device =>
+        {
+            PingTargetStatus? state = pingStates.GetValueOrDefault(device.Id)?.Targets.FirstOrDefault(target => target.Target == device.Address);
+            return new DeviceRow(device.Id, device.Name, device.Address, device.DeepMonitoring, device.Enabled,
+                state?.State ?? Reachability.Unknown, state?.MeasuredAt, false);
+        }).ToArray();
     }
 
     internal static PingDeviceSnapshot ToSnapshot(DeviceDetails item) =>
         new(item.Id, Convert.FromBase64String(item.Version), [item.Address, .. item.AdditionalTargets]);
     private string GroupLink(string path) => Group is Guid id ? $"{path}?group={id:D}" : path;
     private string Link(int? page = null, string? form = null) => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(Route,
-        new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["search"] = Search, ["page"] = page?.ToString(), ["form"] = form });
+        new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["search"] = Search, ["page"] = page is > 1 ? page.ToString() : null,
+            ["form"] = form, ["status"] = Filter?.ToString() });
     internal static string Tone(Reachability? state) => state switch { Reachability.Reachable => "good", Reachability.Unreachable => "bad", _ => "" };
     internal static string PingLabel(Reachability? state, bool enabled) => !enabled ? T("已停用", "已停用", "Disabled") : state switch
     {
@@ -125,4 +246,7 @@
         Reachability.Unreachable => T("離線", "离线", "Offline"),
         _ => T("無資料", "无数据", "No data")
     };
+
+    private sealed record DeviceRow(Guid Id, string Name, string? Address, bool DeepMonitoring, bool Enabled,
+        Reachability Reachability, DateTimeOffset? MeasuredAt, bool HasPublicHistory);
 }

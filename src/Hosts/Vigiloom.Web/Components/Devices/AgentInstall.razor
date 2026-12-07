@@ -10,8 +10,30 @@
 @inject NavigationManager Navigation
 @inject ILogger<AgentInstall> Logger
 
-<PageTitle>@Title - Vigiloom</PageTitle>
-<main class="page">
+@if (!IsLibraryBackground) { <PageTitle>@Title - Vigiloom</PageTitle> }
+@if (Library)
+{
+    <WorkspaceDialog Title="@Title" CloseUrl="@LibraryBack" Size="wide">
+        <Background>
+            @if (Location.Device is Guid device)
+            {
+                <DeviceWorkspace Id="device" Group="Location.Group" Tab="agent" IsDialogBackground="true" />
+            }
+            else
+            {
+                <AgentInstall IsLibraryBackground="true" />
+            }
+        </Background>
+        <ChildContent>@InstallerContent</ChildContent>
+    </WorkspaceDialog>
+}
+else
+{
+    <main class="page">@InstallerContent</main>
+}
+
+@code {
+    private RenderFragment InstallerContent => @<div class="workspace-dialog-form">
     <div class="heading">
         <div><small><a href="/devices">@T("設備與主機", "设备与主机", "Devices & hosts")</a> / Agent</small><h1>@Title</h1></div>
         <div class="actions">
@@ -54,7 +76,7 @@
         @if (ReleasePage.HasValue)
         {
             <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="release-list">
-                <div class="heading"><h2 id="release-list">@T("同步發布版本", "同步发布版本", "Sync releases")</h2><a class="button" href="@((Location with { Releases = null }).Url())">@T("關閉", "关闭", "Close")</a></div>
+                <div class="heading"><h2 id="release-list">@T("同步發布版本", "同步发布版本", "Sync releases")</h2><a class="button" href="@((Location with { Releases = null }).Url())" data-dialog-close>@T("關閉", "关闭", "Close")</a></div>
                 @if ((Notice ?? error) is { } releaseNotice) { <p role="status">@releaseNotice</p> }
                 @foreach (AgentRelease release in releases?.Items ?? [])
                 {
@@ -145,12 +167,20 @@
                 @foreach (WorkspaceItem item in agents)
                 { <li class="heading"><span>@item.Name · @item.State</span><small>@ConsoleText.Time(item.ObservedAt) UTC</small><a class="button" href="@($"/devices/{item.Id:D}?tab=agent")">@T("查看 Agent", "查看 Agent", "View Agent")</a></li> }
             </ul>
-            <details><summary>@T("移除指引", "移除指南", "Uninstall")</summary><p class="muted">@T("以系統管理員執行套件的移除腳本。完整清除時，Windows 加上 -Purge，Linux 加上 --purge。", "以管理员身份运行软件包的卸载脚本。完全清除时，Windows 加上 -Purge，Linux 加上 --purge。", "Run the uninstall script as administrator. To purge local data, use -Purge on Windows or --purge on Linux.")</p></details>
+            <a class="button" href="@Navigation.GetUriWithQueryParameter("uninstall", true)">@T("移除指引", "移除指南", "Uninstall")</a>
+            @if (Uninstall && !IsLibraryBackground)
+            {
+                <div class="overlay"><section class="card dialog" role="dialog" aria-modal="true" aria-labelledby="agent-uninstall">
+                    <div class="heading"><h2 id="agent-uninstall">@T("移除指引", "移除指南", "Uninstall")</h2>
+                        <a class="button" href="@Navigation.GetUriWithQueryParameter("uninstall", (bool?)null)">@T("關閉", "关闭", "Close")</a></div>
+                    <p>@T("以系統管理員執行套件的移除腳本。完整清除時，Windows 加上 -Purge，Linux 加上 --purge。", "以管理员身份运行软件包的卸载脚本。完全清除时，Windows 加上 -Purge，Linux 加上 --purge。", "Run the uninstall script as administrator. To purge local data, use -Purge on Windows or --purge on Linux.")</p>
+                </section></div>
+            }
         </section>
     }
-</main>
-
-@code {
+    </div>;
+    [Parameter] public bool IsLibraryBackground { get; set; }
+    [SupplyParameterFromQuery] private bool Uninstall { get; set; }
     [SupplyParameterFromQuery] private int? Page { get; set; }
     [SupplyParameterFromQuery(Name = "releases")] private int? ReleasePage { get; set; }
     [SupplyParameterFromQuery(Name = "package")] private Guid? SelectedId { get; set; }
@@ -182,7 +212,8 @@
             T("無法完成套件操作", "无法完成软件包操作", "Could not complete the package operation"),
         _ => null
     };
-    private bool Library => new Uri(Navigation.Uri).AbsolutePath == "/settings/agent-packages";
+    private bool Library => !IsLibraryBackground && new Uri(Navigation.Uri).AbsolutePath == "/settings/agent-packages";
+    private string LibraryBack => Location.VersionUrl ?? "/devices/agent-install";
     private string Title => Library ? T("Agent 套件庫", "Agent 软件包库", "Agent package library") : T("安裝 Agent", "安装 Agent", "Install Agent");
 
     protected override async Task OnParametersSetAsync()

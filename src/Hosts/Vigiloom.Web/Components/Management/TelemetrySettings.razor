@@ -7,26 +7,29 @@
 @inject NavigationManager Navigation
 
 <PageTitle>@Title - Vigiloom</PageTitle>
-<main class="page">
+<SettingsDialog Title="@Title">
     <div class="heading"><div><small><a href="/settings">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div><div class="actions"><a class="button" href="/settings/log-quota">@T("Log／Trace 配額", "Log／Trace 配额", "Log / trace quotas")</a><a class="button" href="/settings/stability">@T("應用穩定性條件", "应用稳定性条件", "Stability settings")</a></div></div>
     <section class="card">
         @if (message is not null) { <p role="status">@message</p> }
-        @if (preview is { } proposed)
+        @if (preview is not null || Input?.Confirmation is { Length: > 0 })
         {
-            <h2>@T("預覽保存調整", "预览保留调整", "Preview retention changes")</h2>
-            <dl class="data-list"><dt>Log</dt><dd>@proposed.Logs</dd><dt>Trace</dt><dd>@proposed.Spans</dd>
-                <dt>@T("指標樣本", "指标样本", "Metric points")</dt><dd>@proposed.MetricPoints</dd>
-                <dt>@T("健康檢查", "健康检查", "Health observations")</dt><dd>@proposed.HealthObservations</dd></dl>
+            @if (preview is { } proposed)
+            {
+                <h2>@T("預覽保存調整", "预览保留调整", "Preview retention changes")</h2>
+                <dl class="data-list"><dt>Log</dt><dd>@proposed.Logs</dd><dt>Trace</dt><dd>@proposed.Spans</dd>
+                    <dt>@T("指標樣本", "指标样本", "Metric points")</dt><dd>@proposed.MetricPoints</dd>
+                    <dt>@T("健康檢查", "健康检查", "Health observations")</dt><dd>@proposed.HealthObservations</dd></dl>
+            }
             <form method="post" @formname="confirm-telemetry" @onsubmit="SaveAsync">
                 <AntiforgeryToken />
-                <input type="hidden" name="Input.Version" value="@proposed.Version" /><input type="hidden" name="Input.LogDays" value="@proposed.LogDays" />
-                <input type="hidden" name="Input.TraceDays" value="@proposed.TraceDays" /><input type="hidden" name="Input.RawDays" value="@proposed.MetricRawDays" />
-                <input type="hidden" name="Input.RollupDays" value="@proposed.MetricRollupDays" /><input type="hidden" name="Input.HealthDays" value="@proposed.HealthDays" />
-                <input type="hidden" name="Input.Confirmation" value="@proposed.ConfirmationToken" />
+                <input type="hidden" name="Input.Version" value="@(preview?.Version ?? Input?.Version)" /><input type="hidden" name="Input.LogDays" value="@(preview?.LogDays ?? Input?.LogDays)" />
+                <input type="hidden" name="Input.TraceDays" value="@(preview?.TraceDays ?? Input?.TraceDays)" /><input type="hidden" name="Input.RawDays" value="@(preview?.MetricRawDays ?? Input?.RawDays)" />
+                <input type="hidden" name="Input.RollupDays" value="@(preview?.MetricRollupDays ?? Input?.RollupDays)" /><input type="hidden" name="Input.HealthDays" value="@(preview?.HealthDays ?? Input?.HealthDays)" />
+                <input type="hidden" name="Input.Confirmation" value="@(preview?.ConfirmationToken ?? Input?.Confirmation)" />
                 <div class="actions"><button type="submit" class="button primary">@T("確認變更", "确认更改", "Confirm changes")</button><a class="button" href="/settings/telemetry-retention">@T("取消", "取消", "Cancel")</a></div>
             </form>
         }
-        else
+        else if (Input is not null)
         {
             <EditForm Model="Input" FormName="preview-telemetry" method="post" OnValidSubmit="PreviewAsync" class="form-grid">
                 <input type="hidden" name="Input.Version" value="@Input.Version" />
@@ -39,7 +42,7 @@
             </EditForm>
         }
     </section>
-</main>
+</SettingsDialog>
 
 @code {
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;

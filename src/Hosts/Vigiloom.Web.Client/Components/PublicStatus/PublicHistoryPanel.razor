@@ -8,20 +8,12 @@
 @inject NavigationManager Navigation
 @inject Microsoft.Extensions.Localization.IStringLocalizer<PublicStatusText> L
 
-@if (CloseUri is null) { <PageTitle>@(title ?? "Vigiloom")</PageTitle> }
-<div class="@(CloseUri is null ? "page" : "overlay")" data-runtime="@RendererInfo.Name">
-    @if (CloseUri is null)
-    {
-    <div><a href="@Back">@T("公開狀態", "公开状态", "Public status")</a><h1>@(title ?? T("公開歷史", "公开历史", "Public history"))</h1></div>
-    }
-    <section class="@(CloseUri is null ? "card" : "card dialog")" role="@(CloseUri is null ? null : "dialog")" aria-label="@(title ?? T("公開歷史", "公开历史", "Public history"))">
-        @if (CloseUri is not null)
-        {
-            <div class="heading">
-                <h2>@(title ?? T("公開歷史", "公开历史", "Public history"))</h2>
-                <a class="button" href="@CloseUri">@T("關閉", "关闭", "Close")</a>
-            </div>
-        }
+<div class="overlay" data-runtime="@RendererInfo.Name">
+    <section class="card dialog" role="dialog" aria-modal="true" aria-label="@(title ?? T("狀態歷史", "状态历史", "Status history"))">
+        <div class="heading">
+            <h2>@(title ?? T("狀態歷史", "状态历史", "Status history"))</h2>
+            <a class="button" href="@CloseUri">@T("關閉", "关闭", "Close")</a>
+        </div>
         @if (title is null)
         {
             <p class="muted" role="status">@T("這筆公開資料目前無法查看。", "这条公开数据目前无法查看。", "This public resource is unavailable.")</p>
@@ -32,7 +24,7 @@
                 <h2>@T("狀態歷史", "状态历史", "Status history")</h2>
                 <details class="navigation-select"><summary>@RangeLabel(SelectedDays)</summary>
                     <nav>@foreach (int days in Device ? DeviceRanges : ServiceRanges)
-                    { <a href="@RangeUrl(days)">@RangeLabel(days)</a> }</nav>
+                    { <a href="@Navigation.GetUriWithQueryParameter("days", days)">@RangeLabel(days)</a> }</nav>
                 </details>
             </div>
             @if (!Device && serviceHistory is { Days.Count: > 0 })
@@ -67,7 +59,7 @@
     [Parameter] public Guid Id { get; set; }
     [Parameter] public bool Device { get; set; }
     [Parameter] public int? Days { get; set; }
-    [Parameter] public string? CloseUri { get; set; }
+    [Parameter, EditorRequired] public string CloseUri { get; set; } = "/";
     private readonly CancellationTokenSource lifetime = new();
     private DotNetObjectReference<PublicHistoryPanel>? reference;
     private IJSObjectReference? module;
@@ -76,7 +68,6 @@
     private string? title;
     private PublicDeviceHistory? deviceHistory;
     private PublicServiceHistory? serviceHistory;
-    private string Back => Device ? "/status/devices" : "/status/services";
     private int SelectedDays => Days is int days && (Device ? DeviceRanges : ServiceRanges).Contains(days) ? days : 7;
 
     protected override async Task OnInitializedAsync()
@@ -92,7 +83,8 @@
         }
         else
         {
-            title = (await Status.ServiceAsync(Id, token))?.Name;
+            PublicService? item = await Status.ServiceAsync(Id, token);
+            title = item?.HasPublicHistory == true ? item.Name : null;
             serviceHistory = title is null ? null : await Status.ServiceHistoryAsync(Id, from, until, token);
         }
     }
@@ -120,20 +112,11 @@
         try
         {
             CancellationToken token = lifetime.Token;
-            published = Device ? (await Status.DeviceAsync(Id, token))?.HasPublicHistory == true : await Status.ServiceAsync(Id, token) is not null;
+            published = Device ? (await Status.DeviceAsync(Id, token))?.HasPublicHistory == true : (await Status.ServiceAsync(Id, token))?.HasPublicHistory == true;
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { return; }
         catch (HttpRequestException) { published = false; }
-        if (published) return;
-        if (CloseUri is not null)
-        {
-            Navigation.NavigateTo(CloseUri, forceLoad: true);
-            return;
-        }
-        title = null;
-        deviceHistory = null;
-        serviceHistory = null;
-        StateHasChanged();
+        if (!published) Navigation.NavigateTo(CloseUri, forceLoad: true);
     });
 
     public async ValueTask DisposeAsync()
@@ -153,7 +136,6 @@
         finally { reference?.Dispose(); lifetime.Dispose(); }
     }
 
-    private string RangeUrl(int days) => CloseUri is null ? $"{Back}/{Id:D}?days={days}" : Navigation.GetUriWithQueryParameter("days", days);
     private static string RangeLabel(int days) => T($"過去 {days} 天", $"过去 {days} 天", $"Last {days} days");
     private static string Tone(string state) => state switch { "Healthy" => "good", "Unhealthy" => "bad", "Degraded" => "warn", _ => "" };
     private string StateName(string state) => L[state].ResourceNotFound ? state : L[state].Value;

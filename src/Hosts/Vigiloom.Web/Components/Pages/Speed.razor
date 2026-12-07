@@ -9,7 +9,7 @@
 @inject ISpeedCancellation Cancellation
 @inject NavigationManager Navigation
 
-<PageTitle>@Title - Vigiloom</PageTitle>
+@if (!IsDialogBackground) { <PageTitle>@Title - Vigiloom</PageTitle> }
 <main class="page">
     <div class="heading">
         <div><small>@T("平台／中央測速位置", "平台／中央测速位置", "Platform / Central probe")</small><h1>@Title</h1></div>
@@ -18,7 +18,7 @@
                 <summary>@HoursLabel(Hours)</summary>
                 <nav>@foreach (int choice in Ranges) { <a href="@($"/speed-tests?hours={choice}")">@HoursLabel(choice)</a> }</nav>
             </details>
-            <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" href="/settings/speed">@T("測速設定", "测速设置", "Speed test settings")</a></AuthorizeView>
+            <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" href="@($"/settings/speed?hours={Range}&page={PageNumber ?? 1}")">@T("測速設定", "测速设置", "Speed test settings")</a></AuthorizeView>
         </div>
     </div>
     @if (result is { } history)
@@ -90,8 +90,9 @@
 @code {
     [Parameter] public Guid? RunId { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
-    [SupplyParameterFromQuery] private int? Hours { get; set; }
-    [SupplyParameterFromQuery(Name = "page")] private int? PageNumber { get; set; }
+    [Parameter, SupplyParameterFromQuery] public int? Hours { get; set; }
+    [Parameter, SupplyParameterFromQuery(Name = "page")] public int? PageNumber { get; set; }
+    [Parameter] public bool IsDialogBackground { get; set; }
     [SupplyParameterFromQuery] private Guid? Run { get; set; }
     private static readonly int[] Ranges = [24, 168, 720];
     private SpeedHistoryPage? result;

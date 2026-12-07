@@ -213,9 +213,7 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
             table.HasCheckConstraint("CK_Services_PublicPeriod", "([IsPublic] = 0 AND [PublicSince] IS NULL) OR ([IsPublic] = 1 AND [PublicSince] IS NOT NULL)");
             table.HasCheckConstraint("CK_Services_Archived", "[ArchivedAt] IS NULL OR ([IsPublic] = 0 AND [RevokedAt] IS NOT NULL)");
         });
-        service.Property(x => x.PublicDisplayName).HasMaxLength(256);
         service.Property(x => x.PublicPolicyVersion).HasMaxLength(32);
-        service.HasIndex(x => new { x.IsPublic, x.PublicDisplayName, x.RowId });
         service.HasKey(x => x.Id).IsClustered(false);
         service.Property(x => x.Id).ValueGeneratedNever();
         service.Property(x => x.RowId).UseIdentityColumn();

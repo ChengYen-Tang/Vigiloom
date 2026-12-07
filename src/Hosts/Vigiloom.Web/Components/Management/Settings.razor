@@ -1,73 +1,9 @@
 @page "/settings"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
 
-<PageTitle>@Title - Vigiloom</PageTitle>
-<main class="page">
-    <div class="heading">
-        <div><small>@T("管理員／平台設定", "管理员／平台设置", "Administrator / Settings")</small><h1>@Title</h1></div>
-        <div class="actions">
-            <details class="navigation-select" open="@(Search is { Length: > 0 })">
-                <summary>@T("尋找設定", "查找设置", "Find a setting")</summary>
-                <nav aria-label="@T("尋找設定", "查找设置", "Find a setting")">
-                    <form class="filters" method="get" action="/settings">
-                        <input name="search" type="search" value="@Search" maxlength="80" aria-label="@T("設定名稱", "设置名称", "Setting name")" />
-                        <button class="button" type="submit">@T("搜尋", "搜索", "Search")</button>
-                        @if (Search is { Length: > 0 }) { <a href="/settings">@T("清除", "清除", "Clear")</a> }
-                    </form>
-                </nav>
-            </details>
-            <a class="button" href="/settings/audit">@T("操作稽核", "操作审计", "Audit log")</a>
-        </div>
-    </div>
-    <div class="split equal">
-        @foreach ((string heading, (string Label, string Path)[] links) in Matches)
-        {
-            <section class="card">
-                <h2>@heading</h2>
-                @foreach ((string label, string path) in links)
-                {
-                    <div class="heading"><span>@label</span><a class="button" href="@path" aria-label="@label">@T("管理", "管理", "Manage")</a></div>
-                }
-            </section>
-        }
-    </div>
-    @if (Matches.Length == 0) { <p class="card muted">@T("沒有找到符合的設定。", "没有找到匹配的设置。", "No settings match your search.")</p> }
-</main>
+<PageTitle>@SettingsDirectory.Title - Vigiloom</PageTitle>
+<SettingsDirectory Search="@Search" />
 
 @code {
     [SupplyParameterFromQuery] private string? Search { get; set; }
-    private (string Heading, (string Label, string Path)[] Links)[] Matches = [];
-
-    protected override void OnParametersSet()
-    {
-        string? search = Search?.Trim();
-        Matches = string.IsNullOrEmpty(search) ? Sections : Sections
-            .Select(section => (section.Heading, Links: section.Heading.Contains(search, StringComparison.CurrentCultureIgnoreCase)
-                ? section.Links : section.Links.Where(link => link.Label.Contains(search, StringComparison.CurrentCultureIgnoreCase)).ToArray()))
-            .Where(section => section.Links.Length > 0).ToArray();
-    }
-
-    private static string Title => T("平台管理", "平台管理", "Platform settings");
-    private static (string Heading, (string Label, string Path)[] Links)[] Sections =>
-    [
-        (T("監控設定", "监控设置", "Monitoring"), [
-            (T("Ping 排程與保存", "Ping 调度与保留", "Ping scheduling and retention"), "/settings/ping"),
-            (T("測速排程與保存", "测速调度与保留", "Speed test scheduling and retention"), "/settings/speed"),
-            (T("應用觀測與保存", "应用观测与保留", "Observability and retention"), "/settings/telemetry-retention"),
-            (T("Agent 全域設定", "Agent 全局设置", "Agent settings"), "/settings/agents")]),
-        (T("事件與安全", "事件与安全", "Events and security"), [
-            (T("告警與 LINE 通知", "告警与 LINE 通知", "Alerts and LINE notifications"), "/settings/line"),
-            (T("安全監控", "安全监控", "Security monitoring"), "/security"),
-            (T("平台健康與排程", "平台健康与调度", "Platform health and jobs"), "/settings/jobs"),
-            (T("操作稽核", "操作审计", "Audit log"), "/settings/audit")]),
-        (T("資源與對外展示", "资源与对外展示", "Resources and publication"), [
-            (T("群組與成員", "群组与成员", "Groups and members"), "/groups"),
-            (T("公開範本與預覽", "公开模板与预览", "Public templates and preview"), "/settings/publication"),
-            (T("已封存設備", "已封存设备", "Archived devices"), "/devices/archived")]),
-        (T("帳號與接入", "账号与接入", "Accounts and access"), [
-            (T("使用者與角色", "用户与角色", "Users and roles"), "/account/manage"),
-            (T("API 與 OTLP 憑證", "API 与 OTLP 凭证", "API and OTLP credentials"), "/account/api-credentials"),
-            (T("Collector 與來源", "Collector 与来源", "Collector and sources"), "/settings/collector"),
-            (T("修改密碼", "修改密码", "Change password"), "/account/change-password")])
-    ];
 }

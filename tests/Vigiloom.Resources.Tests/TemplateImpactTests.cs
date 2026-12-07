@@ -23,8 +23,8 @@ public sealed class TemplateImpactTests(TestContext context)
             var version = new byte[] { 0, 0, 0, 0, 0, 0, 0, 1 };
             var now = DateTimeOffset.UtcNow;
             var devices = Enumerable.Range(0, 52).Select(i => new Device($"Device {i}", "127.0.0.1", false, now)).ToArray();
-            foreach (var device in devices) device.SetTemplatePublication("Public device", templateId, false, now);
-            devices[0].SetPublication(false, null, null, now);
+            foreach (Device device in devices) device.SetTemplatePublication(templateId, false, now);
+            devices[0].SetPublication(false, null, now);
             db.Devices.AddRange(devices);
             await db.SaveChangesAsync(token);
 
@@ -59,7 +59,7 @@ public sealed class TemplateImpactTests(TestContext context)
             Assert.IsNotNull(restored);
             Assert.AreEqual(52, restored.Count);
             Assert.AreNotEqual(archived.Fingerprint, restored.Fingerprint);
-            devices[51].SetTemplatePublication("Public device", Guid.CreateVersion7(), false, now.AddSeconds(4));
+            devices[51].SetTemplatePublication(Guid.CreateVersion7(), false, now.AddSeconds(4));
             await db.SaveChangesAsync(token);
             var reassigned = await TemplateImpact.ReadAsync(db, templateId, version, 1, token);
             Assert.IsNotNull(reassigned);

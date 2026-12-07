@@ -125,11 +125,10 @@ public sealed class ResourcesDbContext(DbContextOptions<ResourcesDbContext> opti
         service.Property(x => x.ServiceNamespaceBytes).HasColumnType("varbinary(256)").HasComputedColumnSql("CONVERT(varbinary(256), [ServiceNamespace])", stored: true);
         service.Property(x => x.Environment).HasMaxLength(64).UseCollation("Latin1_General_100_BIN2").IsRequired();
         service.Property(x => x.DisplayName).HasMaxLength(128).IsRequired();
-        service.Property(x => x.PublicDisplayName).HasMaxLength(256);
         service.Property(x => x.PublicPolicyVersion).HasMaxLength(32);
         service.HasIndex(x => new { x.SourceId, x.ServiceNamespaceBytes, x.ServiceKey, x.Environment }).IsUnique();
         service.HasIndex(x => x.CandidateId).IsUnique().HasFilter("[CandidateId] IS NOT NULL");
-        service.HasIndex(x => new { x.IsPublic, x.PublicDisplayName, x.RowId });
+        service.HasIndex(x => new { x.IsPublic, x.DisplayName, x.RowId });
         var device = modelBuilder.Entity<Device>();
         device.ToTable("Devices", table =>
         {
@@ -142,10 +141,9 @@ public sealed class ResourcesDbContext(DbContextOptions<ResourcesDbContext> opti
         device.HasIndex(x => x.RowId).IsUnique().IsClustered();
         device.Property(x => x.Name).HasMaxLength(256).IsRequired();
         device.Property(x => x.Address).HasMaxLength(253).IsRequired();
-        device.Property(x => x.PublicDisplayName).HasMaxLength(256);
         device.Property(x => x.PublicPolicyVersion).HasMaxLength(32);
         device.HasIndex(x => x.PublicTemplateId).HasFilter("[PublicTemplateId] IS NOT NULL");
-        device.HasIndex(x => new { x.IsPublic, x.PublicDisplayName, x.RowId });
+        device.HasIndex(x => new { x.IsPublic, x.Name, x.RowId });
         device.Property(x => x.DeepMonitoring).HasColumnName("HasAgent");
         device.Property(x => x.IsEnabled).HasDefaultValue(true);
         device.Property(x => x.Version).IsRowVersion();
@@ -174,9 +172,8 @@ public sealed class ResourcesDbContext(DbContextOptions<ResourcesDbContext> opti
         group.Property(x => x.Name).HasMaxLength(256).IsRequired();
         group.HasIndex(x => x.Name).IsUnique();
         group.Property(x => x.Description).HasMaxLength(1024);
-        group.Property(x => x.PublicDisplayName).HasMaxLength(256);
         group.Property(x => x.PublicPolicyVersion).HasMaxLength(32);
-        group.HasIndex(x => new { x.IsPublic, x.PublicDisplayName, x.RowId });
+        group.HasIndex(x => new { x.IsPublic, x.Name, x.RowId });
         group.Property(x => x.Version).IsRowVersion();
 
         var membership = modelBuilder.Entity<DeviceGroup>();

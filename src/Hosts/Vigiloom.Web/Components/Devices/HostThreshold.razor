@@ -9,7 +9,7 @@
 @inject NavigationManager Navigation
 
 <PageTitle>@Title - Vigiloom</PageTitle>
-<main class="page">
+<HostDialog Id="Id" Tab="performance" Title="@Title">
     <div><small><a href="@Back">@T("主機效能", "主机性能", "Host performance")</a></small><h1>@Title</h1></div>
     <section class="card">
         @if (message is not null) { <p role="status">@message</p> }
@@ -33,7 +33,7 @@
         }
         else { <p class="muted">@T("尚未收到 CPU 量測。", "尚未收到 CPU 测量。", "No CPU measurements received.")</p> }
     </section>
-</main>
+</HostDialog>
 
 @code {
     [Parameter] public Guid Id { get; set; }
@@ -41,7 +41,8 @@
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private HostMetricValue? sample;
     private string? message;
-    private string Back => $"/devices/{Id:D}?tab=performance";
+    [SupplyParameterFromQuery] private Guid? Group { get; set; }
+    private string Back => HostDialog.Back(Id, "performance", Group);
     private static string Title => T("CPU 效能閾值", "CPU 性能阈值", "CPU threshold");
 
     protected override async Task OnParametersSetAsync()

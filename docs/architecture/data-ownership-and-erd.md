@@ -72,7 +72,7 @@ erDiagram
 | ServiceObservability / HealthInterval | D | `ServiceId`、狀態、起訖及資料新鮮度；未知、過期與未核准不能記為正常 |
 | ServiceObservability / AppLog、MetricPoint、SpanRecord | D | `ServiceId`、可選 instance、事件與接收時間、signal payload；Span 的 TraceId `binary(16)`、SpanId `binary(8)` 保留協定位元組。沒有可靠原始識別時不以內容雜湊刪除重複 OTLP Log |
 | Publishing / PublicTemplate | R | 名稱、允許公開欄位、預設標記與版本；至多一個預設由資料庫約束；預設與一般範本遵守相同修改／套用規則 |
-| Publishing / DevicePublication、ServicePublication | R | 對應的 DeviceId 或 ServiceId 各自必填且唯一；Public／Private、公開名稱；DevicePublication 的 `PublicTemplateId` 可為空，選 Public 並儲存時才要求有效範本。ServicePublication 獨立呈現服務狀態，不強制套設備範本；匿名永不取得 IP／進階資料 |
+| Publishing / DevicePublication、ServicePublication | R | 對應的 DeviceId 或 ServiceId 各自必填且唯一；Public／Private，公開時使用物件原名；DevicePublication 的 `PublicTemplateId` 可為空，選 Public 並儲存時才要求有效範本。ServicePublication 獨立呈現服務狀態，不強制套設備範本；匿名永不取得 IP／進階資料 |
 | AlertingOperations / Alert | R | 事件來源的明確資源類型與 Guid、狀態、時間及並行版本；不得把 Device 與 Service 身分混同 |
 | AlertingOperations / AlertEvent | D | `AlertId`、事件時間、狀態變化；依 AlertId／時間查詢；不以 RowId 作外部事件身分 |
 | AlertingOperations / AuditEvent | D | 操作者與目標資源 Guid、中央 UTC 時間、版本化事件種類及白名單非機密內容；依 `(OccurredAt, RowId)` 查詢，不以 RowId 作公開身分。操作者身分保留歷史，不以 FK 阻止帳號刪除；一般保留／清理由 REQ-39 擁有 |

@@ -42,7 +42,6 @@ public sealed class ApplicationService
     public DateTimeOffset? ArchivedAt { get; private set; }
     public bool IsPublic { get; private set; }
     public DateTimeOffset? PublicSince { get; private set; }
-    public string? PublicDisplayName { get; private set; }
     public string? PublicPolicyVersion { get; private set; }
     public byte[] Version { get; private set; } = [];
 
@@ -73,15 +72,15 @@ public sealed class ApplicationService
         UpdatedAt = now.ToUniversalTime();
     }
 
-    public void SetPublication(bool isPublic, string? displayName, string? policyVersion, DateTimeOffset now)
+    public void SetPublication(bool isPublic, string? policyVersion, DateTimeOffset now)
     {
         if (isPublic && ArchivedAt is not null) throw new InvalidOperationException("An archived service cannot be published.");
         if (isPublic && (policyVersion is not (PublicationPolicy.BaselineVersion or PublicationPolicy.ServiceHistoryVersion or PublicationPolicy.ServiceHistoryDetailsVersion) ||
-            !PublicationPolicy.TryValidateName(displayName, out _))) throw new ArgumentException("An approved publication policy and public name are required.");
+            !PublicationPolicy.TryValidateName(DisplayName, out _))) throw new ArgumentException("An approved publication policy and a valid application name are required.");
         if (isPublic && (!IsPublic || policyVersion != PublicPolicyVersion)) PublicSince = DateTimeOffset.MaxValue;
         if (!isPublic) PublicSince = null;
         IsPublic = isPublic;
-        if (isPublic) { PublicDisplayName = displayName; PublicPolicyVersion = policyVersion; }
+        if (isPublic) PublicPolicyVersion = policyVersion;
         UpdatedAt = now.ToUniversalTime();
     }
 

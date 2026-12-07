@@ -10,7 +10,7 @@
 @inject NavigationManager Navigation
 
 <PageTitle>@Title - Vigiloom</PageTitle>
-<main class="page">
+<SettingsDialog Title="@Title" Size="wide">
     <div class="heading"><div><small><a href="/settings">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div>
         <a class="button" href="/settings/collector?issue=true">@T("新增來源", "新增来源", "Add source")</a>
     </div>
@@ -30,7 +30,7 @@
     @if (selected is { } owner)
     {
         <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="collector-routes">
-            <div class="heading"><h2 id="collector-routes">@owner.Name · @T("來源對應", "来源映射", "Source mappings")</h2><a class="button" href="/settings/collector">@T("關閉", "关闭", "Close")</a></div>
+            <div class="heading"><h2 id="collector-routes">@owner.Name · @T("來源對應", "来源映射", "Source mappings")</h2><a class="button" href="/settings/collector" data-dialog-close>@T("關閉", "关闭", "Close")</a></div>
             <ul class="list">
             @foreach (CollectorRouteSummary route in routes)
             {
@@ -58,7 +58,7 @@
     @if (Issue)
     {
         <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="source-issue">
-            <div class="heading"><h2 id="source-issue">@T("新增遙測來源", "添加遥测来源", "Add telemetry source")</h2><a class="button" href="/settings/collector">@T("關閉", "关闭", "Close")</a></div>
+            <div class="heading"><h2 id="source-issue">@T("新增遙測來源", "添加遥测来源", "Add telemetry source")</h2><a class="button" href="/settings/collector" data-dialog-close>@T("關閉", "关闭", "Close")</a></div>
             @if (secret is not null) { <label>@T("憑證只顯示一次", "凭证只显示一次", "Credential shown once")<textarea readonly rows="3">@secret</textarea></label> }
             else
             {
@@ -69,7 +69,7 @@
             }
         </section></div>
     }
-</main>
+</SettingsDialog>
 
 @code {
     [SupplyParameterFromQuery] private Guid? CollectorId { get; set; }

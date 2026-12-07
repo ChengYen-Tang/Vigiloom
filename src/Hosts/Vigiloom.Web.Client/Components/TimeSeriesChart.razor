@@ -44,12 +44,13 @@ else
     [Parameter] public string ComparisonColor { get; set; } = "#a2c5ff";
     [Parameter] public string Height { get; set; } = "260px";
     [Parameter] public bool ShowSymbols { get; set; } = true;
+    [Parameter] public bool ShowLegend { get; set; } = true;
     private ChartOptions options = new();
 
-    protected override void OnParametersSet() => options = CreateOptions(Points, ValueLabel, ComparisonLabel, ValueColor, ComparisonColor, ShowSymbols);
+    protected override void OnParametersSet() => options = CreateOptions(Points, ValueLabel, ComparisonLabel, ValueColor, ComparisonColor, ShowSymbols, ShowLegend);
 
     internal static ChartOptions CreateOptions(IReadOnlyList<TimeSeriesPoint> points, string? valueLabel, string? comparisonLabel,
-        string valueColor = "#c6b8ff", string comparisonColor = "#a2c5ff", bool showSymbols = true)
+        string valueColor = "#c6b8ff", string comparisonColor = "#a2c5ff", bool showSymbols = true, bool showLegend = true)
     {
         ChartOptions chart = new()
         {
@@ -57,14 +58,14 @@ else
             DarkMode = true,
             XAxis = new() { Type = AxisType.Time, SplitNumber = 4, AxisLabel = new() { HideOverlap = true, Color = "#aab3c9" } },
             YAxis = new() { Type = AxisType.Value, AxisLabel = new() { Color = "#aab3c9" }, SplitLine = new() { LineStyle = new() { Color = "#30384c" } } },
-            Grid = new() { Left = "42", Right = "22", Top = comparisonLabel is null ? "22" : "39", Bottom = "32" },
+            Grid = new() { Left = "42", Right = "22", Top = comparisonLabel is null || !showLegend ? "16" : "39", Bottom = "32" },
             Series = new() { Line(points, valueLabel, point => point.Value, valueColor, "circle", showSymbols) },
             Tooltip = new() { Trigger = TooltipTrigger.Axis }
         };
         if (comparisonLabel is not null)
         {
             chart.Series.Add(Line(points, comparisonLabel, point => point.ComparisonValue, comparisonColor, "diamond", showSymbols));
-            chart.Legend = new() { TextStyle = new() { Color = "#e6e8f1" } };
+            if (showLegend) chart.Legend = new() { TextStyle = new() { Color = "#e6e8f1" } };
         }
         return chart;
     }

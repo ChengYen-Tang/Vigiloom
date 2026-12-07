@@ -327,10 +327,6 @@ namespace Vigiloom.Resources.Persistence.Migrations
                     b.Property<bool>("IsPublic")
                         .HasColumnType("bit");
 
-                    b.Property<string>("PublicDisplayName")
-                        .HasMaxLength(256)
-                        .HasColumnType("nvarchar(256)");
-
                     b.Property<string>("PublicPolicyVersion")
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
@@ -392,7 +388,7 @@ namespace Vigiloom.Resources.Persistence.Migrations
 
                     SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("RowId"));
 
-                    b.HasIndex("IsPublic", "PublicDisplayName", "RowId");
+                    b.HasIndex("IsPublic", "DisplayName", "RowId");
 
                     b.HasIndex("SourceId", "ServiceNamespaceBytes", "ServiceKey", "Environment")
                         .IsUnique();
@@ -441,10 +437,6 @@ namespace Vigiloom.Resources.Persistence.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
 
-                    b.Property<string>("PublicDisplayName")
-                        .HasMaxLength(256)
-                        .HasColumnType("nvarchar(256)");
-
                     b.Property<string>("PublicPolicyVersion")
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
@@ -482,7 +474,7 @@ namespace Vigiloom.Resources.Persistence.Migrations
 
                     SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("RowId"));
 
-                    b.HasIndex("IsPublic", "PublicDisplayName", "RowId");
+                    b.HasIndex("IsPublic", "Name", "RowId");
 
                     b.ToTable("Devices", "resources", t =>
                         {
@@ -578,10 +570,6 @@ namespace Vigiloom.Resources.Persistence.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
 
-                    b.Property<string>("PublicDisplayName")
-                        .HasMaxLength(256)
-                        .HasColumnType("nvarchar(256)");
-
                     b.Property<string>("PublicPolicyVersion")
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
@@ -613,7 +601,7 @@ namespace Vigiloom.Resources.Persistence.Migrations
 
                     SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("RowId"));
 
-                    b.HasIndex("IsPublic", "PublicDisplayName", "RowId");
+                    b.HasIndex("IsPublic", "Name", "RowId");
 
                     b.ToTable("Groups", "resources", t =>
                         {

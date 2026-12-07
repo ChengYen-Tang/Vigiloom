@@ -6,26 +6,29 @@
 @inject NavigationManager Navigation
 
 <PageTitle>@Title - Vigiloom</PageTitle>
-<main class="page">
+<SettingsDialog Title="@Title">
     <div><small><a href="/settings/telemetry-retention">@T("應用觀測與保存", "应用观测与保留", "Observability retention")</a></small><h1>@Title</h1></div>
     <section class="card">
         @if (notice is not null) { <p role="status">@notice</p> }
-        <EditForm Model="Input" FormName="stability" method="post" OnValidSubmit="SaveAsync" class="form-grid">
-            <input type="hidden" name="Input.Version" value="@Input.Version" />
-            <div class="cards">
-                <label>@T("異常前保存（分鐘）", "异常前保留（分钟）", "Minutes before incident")<InputNumber @bind-Value="Input.BeforeMinutes" min="0" required /></label>
-                <label>@T("異常後保存（分鐘）", "异常后保留（分钟）", "Minutes after incident")<InputNumber @bind-Value="Input.AfterMinutes" min="0" required /></label>
-                <label>@T("暫存時間（分鐘）", "暂存时间（分钟）", "Buffer minutes")<InputNumber @bind-Value="Input.BufferMinutes" min="0" required /></label>
-                <label>@T("最低請求數", "最低请求数", "Minimum requests")<InputNumber @bind-Value="Input.MinimumRequests" min="0" required /></label>
-                <label>@T("HTTP 錯誤比例（0–1）", "HTTP 错误比例（0–1）", "HTTP error ratio (0–1)")<InputNumber @bind-Value="Input.ErrorRateThreshold" min="0" step="any" /></label>
-                <label>@T("平均延遲門檻（ms）", "平均延迟阈值（ms）", "Mean latency threshold (ms)")<InputNumber @bind-Value="Input.MeanLatencyMillisecondsThreshold" min="0" step="any" /></label>
-                <label>@T("CPU 使用比例（0–1）", "CPU 使用比例（0–1）", "CPU ratio (0–1)")<InputNumber @bind-Value="Input.CpuUtilizationThreshold" min="0" step="any" /></label>
-                <label>@T("記憶體門檻（bytes）", "内存阈值（bytes）", "Memory threshold (bytes)")<InputNumber @bind-Value="Input.MemoryBytesThreshold" min="0" step="any" /></label>
-            </div>
-            <div><button class="button primary" type="submit">@T("儲存", "保存", "Save")</button></div>
-        </EditForm>
+        @if (Input is not null)
+        {
+            <EditForm Model="Input" FormName="stability" method="post" OnValidSubmit="SaveAsync" class="form-grid">
+                <input type="hidden" name="Input.Version" value="@Input.Version" />
+                <div class="cards">
+                    <label>@T("異常前保存（分鐘）", "异常前保留（分钟）", "Minutes before incident")<InputNumber @bind-Value="Input.BeforeMinutes" min="0" required /></label>
+                    <label>@T("異常後保存（分鐘）", "异常后保留（分钟）", "Minutes after incident")<InputNumber @bind-Value="Input.AfterMinutes" min="0" required /></label>
+                    <label>@T("暫存時間（分鐘）", "暂存时间（分钟）", "Buffer minutes")<InputNumber @bind-Value="Input.BufferMinutes" min="0" required /></label>
+                    <label>@T("最低請求數", "最低请求数", "Minimum requests")<InputNumber @bind-Value="Input.MinimumRequests" min="0" required /></label>
+                    <label>@T("HTTP 錯誤比例（0–1）", "HTTP 错误比例（0–1）", "HTTP error ratio (0–1)")<InputNumber @bind-Value="Input.ErrorRateThreshold" min="0" step="any" /></label>
+                    <label>@T("平均延遲門檻（ms）", "平均延迟阈值（ms）", "Mean latency threshold (ms)")<InputNumber @bind-Value="Input.MeanLatencyMillisecondsThreshold" min="0" step="any" /></label>
+                    <label>@T("CPU 使用比例（0–1）", "CPU 使用比例（0–1）", "CPU ratio (0–1)")<InputNumber @bind-Value="Input.CpuUtilizationThreshold" min="0" step="any" /></label>
+                    <label>@T("記憶體門檻（bytes）", "内存阈值（bytes）", "Memory threshold (bytes)")<InputNumber @bind-Value="Input.MemoryBytesThreshold" min="0" step="any" /></label>
+                </div>
+                <div><button class="button primary" type="submit">@T("儲存", "保存", "Save")</button></div>
+            </EditForm>
+        }
     </section>
-</main>
+</SettingsDialog>
 
 @code {
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;

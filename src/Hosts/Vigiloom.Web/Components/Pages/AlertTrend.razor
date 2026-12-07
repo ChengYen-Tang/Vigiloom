@@ -1,29 +1,43 @@
 @using Vigiloom.Web.Client.Components
 @using Vigiloom.Web.Workspace
 @using Microsoft.AspNetCore.WebUtilities
-@inject WorkspaceAlertHistory History
+@using Vigiloom.Contracts.Publishing
+@inject IServiceProvider Services
 @inject TimeProvider Clock
 @inject ILogger<AlertTrend> Logger
 
-<section class="card">
+<section class="card overview-trend">
     <div class="heading">
-        <div><h2>@Title</h2><small>@T("過去 24 小時 · 每 5 分鐘", "过去 24 小时 · 每 5 分钟", "Last 24 hours · 5-minute intervals")</small></div>
-        <a class="button" href="@TrendsLink">@T("查看群組趨勢", "查看群组趋势", "View group trends")</a>
+        <h2>@Title</h2>
+        <div class="actions">
+            <small>@T("以 5 分鐘區間統計", "以 5 分钟区间统计", "5-minute intervals")</small>
+            @if (PublicServices is null) { <a class="button" href="@TrendsLink">@T("群組趨勢", "群组趋势", "Group trends")</a> }
+        </div>
+    </div>
+    <div class="actions trend-legend">
+        @if (PublicServices is null) { <small><span class="warn" aria-hidden="true">●</span> @DeviceLabel</small> }
+        <small><span class="bad" aria-hidden="true">●</span> @ServiceLabel</small>
     </div>
     @if (failed) { <p class="muted">@T("暫時無法取得告警趨勢", "暂时无法取得告警趋势", "Alert trends are temporarily unavailable")</p> }
     else
     {
-        <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Title" Points="points" ValueLabel="@T("設備", "设备", "Devices")"
-                         ComparisonLabel="@T("應用服務", "应用服务", "Applications")" ValueColor="#f6c776" ComparisonColor="#ff9b9f" ShowDataTable="false" />
+        <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Title" Points="points"
+                         ValueLabel="@(PublicServices is null ? DeviceLabel : ServiceLabel)" ComparisonLabel="@(PublicServices is null ? ServiceLabel : null)"
+                         ValueColor="@(PublicServices is null ? "#f6c776" : "#ff9b9f")" ComparisonColor="#ff9b9f"
+                         ShowSymbols="false" ShowLegend="false" Height="205px" ShowDataTable="false" />
     }
 </section>
 
 @code {
     [Parameter] public Guid? Group { get; set; }
+    [Parameter] public int Hours { get; set; } = 24;
+    [Parameter] public IReadOnlyList<PublicService>? PublicServices { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private TimeSeriesPoint[] points = [];
     private bool failed;
-    private static string Title => T("新告警對象", "新告警对象", "Newly alerted resources");
+    private static string Title => T("受影響對象", "受影响对象", "Affected resources");
+    private static string DeviceLabel => T("設備離線", "设备离线", "Devices offline");
+    private static string ServiceLabel => T("服務不正常／警告", "服务不正常／警告", "Service unhealthy or degraded");
     private string TrendsLink => Group is Guid id ? QueryHelpers.AddQueryString("/workspace/trends", "group", id.ToString("D")) : "/workspace/trends";
 
     protected override async Task OnParametersSetAsync()
@@ -32,10 +46,17 @@
         DateTimeOffset now = Clock.GetUtcNow();
         TimeSpan width = TimeSpan.FromMinutes(5);
         DateTimeOffset end = new(now.Ticks - now.Ticks % width.Ticks + width.Ticks, TimeSpan.Zero);
-        DateTimeOffset start = end.AddDays(-1);
+        DateTimeOffset start = end.AddHours(Hours == 1 ? -1 : -24);
+        points = [];
+        failed = false;
         try
         {
-            WorkspaceAlert[] episodes = await History.ReadAsync(Group, start, end, token);
+            if (PublicServices is { } services)
+            {
+                points = await PublishedTrendAsync(services, start, end, width, token);
+                return;
+            }
+            WorkspaceAlert[] episodes = await Services.GetRequiredService<WorkspaceAlertHistory>().ReadAsync(Group, start, end, token);
             Dictionary<int, (int Devices, int Services)> buckets = episodes
                 .GroupBy(item => (int)((item.OpenedAt - start).Ticks / width.Ticks))
                 .ToDictionary(items => items.Key, items => (items.Where(item => item.IsDevice).Select(item => item.ResourceId).Distinct().Count(),
@@ -43,12 +64,44 @@
             points = buckets.Count == 0 ? [] : Enumerable.Range(0, (int)((end - start).Ticks / width.Ticks))
                 .Select(index => new TimeSeriesPoint(start.AddTicks(width.Ticks * index), buckets.GetValueOrDefault(index).Devices,
                     buckets.GetValueOrDefault(index).Services)).ToArray();
-            failed = false;
         }
         catch (Exception exception) when (!token.IsCancellationRequested)
         {
             Logger.LogWarning(exception, "Could not load the scoped alert trend.");
             failed = true;
         }
+    }
+
+    private async Task<TimeSeriesPoint[]> PublishedTrendAsync(IReadOnlyList<PublicService> services,
+        DateTimeOffset start, DateTimeOffset end, TimeSpan width, CancellationToken token)
+    {
+        if (services.Count == 0) return [];
+        IPublicStatusClient published = Services.GetRequiredService<IPublicStatusClient>();
+        int[] counts = new int[(int)((end - start).Ticks / width.Ticks)];
+        bool[] observed = new bool[counts.Length];
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        foreach (PublicService service in services)
+        {
+            if (!service.HasPublicPeriods) continue;
+            PublicServiceHealthPeriods? history = await published.ServicePeriodsAsync(service.Id, start, end, timeout.Token);
+            if (history is null) continue;
+            HashSet<int> affected = [];
+            foreach (PublicHealthPeriod period in history.Periods)
+            {
+                if (period.State is not ("Healthy" or "Degraded" or "Unhealthy")) continue;
+                long first = Math.Max(0, (period.From - start).Ticks);
+                long last = Math.Min((end - start).Ticks, (period.To - start).Ticks);
+                if (first >= last) continue;
+                for (int index = (int)(first / width.Ticks); index <= (last - 1) / width.Ticks; index++)
+                {
+                    observed[index] = true;
+                    if (period.State is "Degraded" or "Unhealthy") affected.Add(index);
+                }
+            }
+            foreach (int bucket in affected) counts[bucket]++;
+        }
+        return Enumerable.Range(0, counts.Length).Select(index =>
+            new TimeSeriesPoint(start.AddTicks(width.Ticks * index), observed[index] ? counts[index] : null)).ToArray();
     }
 }

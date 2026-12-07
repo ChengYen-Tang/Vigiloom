@@ -25,6 +25,35 @@ public sealed class WorkspaceBrowserTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
+    public Task AccountActions_OpenOverTheCurrentWorkspaceAndPreserveFilters() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            using BrowserFactory factory = new(database.ConnectionString, "test-only-bootstrap-secret", identityAddress: identity.Address);
+            factory.UseKestrel(0);
+            factory.StartServer();
+            string baseAddress = factory.ClientOptions.BaseAddress.ToString().TrimEnd('/');
+            using IPlaywright playwright = await Playwright.CreateAsync();
+            await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
+            IPage page = await browser.NewPageAsync();
+            await page.GotoAsync(baseAddress + "/?hours=1");
+            await page.GetByRole(AriaRole.Link, new() { Name = "登入", Exact = true }).ClickAsync();
+            await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("admin");
+            await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
+            await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
+            await Assertions.Expect(page).ToHaveURLAsync(baseAddress + "/?hours=1");
+            await OpenAccountMenuAsync(page);
+            await page.GetByRole(AriaRole.Link, new() { Name = "登入與安全", Exact = true }).ClickAsync();
+
+            ILocator dialog = page.GetByRole(AriaRole.Dialog, new() { Name = "登入與安全", Exact = true });
+            await Assertions.Expect(dialog).ToBeVisibleAsync();
+            await Assertions.Expect(page.Locator("[inert] main h1")).ToHaveTextAsync("監控總覽");
+            await dialog.Locator("[data-dialog-close]").PressAsync("Escape");
+            await Assertions.Expect(page).ToHaveURLAsync(baseAddress + "/?hours=1", new() { Timeout = 20000 });
+            await Assertions.Expect(page.Locator("[data-workspace-dialog]")).ToHaveCountAsync(0);
+        }, TestContext.CancellationToken);
+
+    [TestMethod]
     public Task AutoWorkspace_UsesServerThenCachedWebAssembly_AndRechecksAuthorization() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
@@ -60,9 +89,15 @@ public sealed class WorkspaceBrowserTests
             page.Response += (_, response) => { if (response.Status >= 400 && response.Url.Contains("/_framework/", StringComparison.Ordinal)) diagnostics.Enqueue($"framework response: {response.Status} {new Uri(response.Url).AbsolutePath}"); };
             page.RequestFailed += (_, request) => { if (request.Url.Contains("/_framework/", StringComparison.Ordinal)) diagnostics.Enqueue($"framework request: {request.Failure} {new Uri(request.Url).AbsolutePath}"); };
             await page.GotoAsync(baseAddress + "/workspace");
+            await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "監控總覽" })).ToBeVisibleAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "登入", Exact = true }).ClickAsync();
             await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("browser-reader");
             await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Reader-Password-123");
             await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
+            await Assertions.Expect(page).ToHaveURLAsync(baseAddress + "/workspace");
+            await Assertions.Expect(page.Locator("header").GetByRole(AriaRole.Button, new() { Name = "登出", Exact = true })).ToBeVisibleAsync();
+            await Assertions.Expect(page.Locator("header .language-choice")).ToBeVisibleAsync();
+            await Assertions.Expect(page.Locator("main .history-filter")).ToBeVisibleAsync();
             await page.Locator(".console-session[data-runtime='Server']").WaitForAsync(new() { Timeout = 60000 });
             await wasmGate.ReleaseAsync();
             Assert.AreEqual("browser-reader", await page.Locator("#workspace-user").TextContentAsync());
@@ -161,6 +196,7 @@ public sealed class WorkspaceBrowserTests
             var page = await context.NewPageAsync();
             await using var wasmGate = await AutoRenderGate.HoldAsync(page);
             await page.GotoAsync(baseAddress + "/workspace");
+            await page.GetByRole(AriaRole.Link, new() { Name = "登入", Exact = true }).ClickAsync();
             await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("admin");
             await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
             var beforeLogin = DateTimeOffset.UtcNow;

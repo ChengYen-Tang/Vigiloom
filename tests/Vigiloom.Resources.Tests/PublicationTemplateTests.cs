@@ -44,7 +44,7 @@ public sealed class PublicationTemplateTests(TestContext context)
             Assert.IsGreaterThanOrEqualTo(before, start.Value);
         }
         var device = new Device("Router", "router.example", false, DateTimeOffset.UtcNow);
-        device.SetTemplatePublication("Public router", first.Id, false, DateTimeOffset.UtcNow);
+        device.SetTemplatePublication(first.Id, false, DateTimeOffset.UtcNow);
         await using (var db = await contexts.CreateDbContextAsync(token)) { db.Devices.Add(device); await db.SaveChangesAsync(token); }
         var changed = await templates.SetDefaultAsync(second.Id, new(second.Version, first.Id, initial.Version), actor, token);
         Assert.AreEqual(TemplateOperationStatus.Success, changed.Status);
@@ -78,7 +78,7 @@ public sealed class PublicationTemplateTests(TestContext context)
         }
         await using var scope = host.Services.CreateAsyncScope();
         var manager = scope.ServiceProvider.GetRequiredService<PublicationSettingsManager>();
-        var change = new PublicationChange(true, "Public router", PublicationPolicy.BaselineVersion, Convert.ToBase64String(device.Version));
+        PublicationChange change = new PublicationChange(true, PublicationPolicy.BaselineVersion, Convert.ToBase64String(device.Version));
         await Assert.ThrowsAsync<SqlException>(() => manager.SetAsync(PublicationResourceKind.Device, device.Id, change, Guid.CreateVersion7(), token));
         await using var verify = await contexts.CreateDbContextAsync(token);
         Assert.IsFalse((await verify.Devices.SingleAsync(x => x.Id == device.Id, token)).IsPublic);
@@ -96,9 +96,9 @@ public sealed class PublicationTemplateTests(TestContext context)
         var selected = (await templates.SetDefaultAsync(first.Id, new(first.Version), actor, token)).Value!;
         var contexts = host.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>();
         var device = new Device("Router", "router.example", false, DateTimeOffset.UtcNow);
-        device.SetTemplatePublication("Public router", first.Id, false, DateTimeOffset.UtcNow);
+        device.SetTemplatePublication(first.Id, false, DateTimeOffset.UtcNow);
         var group = new Group("Network", DateTimeOffset.UtcNow);
-        group.SetPublication(true, "Public network", PublicationPolicy.BaselineVersion, DateTimeOffset.UtcNow);
+        group.SetPublication(true, PublicationPolicy.BaselineVersion, DateTimeOffset.UtcNow);
         await using (var db = await contexts.CreateDbContextAsync(token))
         {
             db.Devices.Add(device);
@@ -160,7 +160,7 @@ public sealed class PublicationTemplateTests(TestContext context)
     {
         var contexts = host.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>();
         var device = new Device("Router", "router.example", false, DateTimeOffset.UtcNow);
-        device.SetPublication(true, "Public router", PublicationPolicy.BaselineVersion, DateTimeOffset.UtcNow);
+        device.SetPublication(true, PublicationPolicy.BaselineVersion, DateTimeOffset.UtcNow);
         await using (var db = await contexts.CreateDbContextAsync(token)) { db.Devices.Add(device); await db.SaveChangesAsync(token); }
         var initialVersion = device.Version.ToArray();
         Assert.IsNotNull(await DevicePublicationPeriod.ConfirmAsync(contexts, device.Id, initialVersion, null, token));
@@ -168,9 +168,9 @@ public sealed class PublicationTemplateTests(TestContext context)
         await using (var db = await contexts.CreateDbContextAsync(token))
         {
             var row = await db.Devices.SingleAsync(x => x.Id == device.Id, token);
-            row.SetPublication(false, null, null, DateTimeOffset.UtcNow);
+            row.SetPublication(false, null, DateTimeOffset.UtcNow);
             await db.SaveChangesAsync(token);
-            row.SetPublication(true, "Public again", PublicationPolicy.BaselineVersion, DateTimeOffset.UtcNow);
+            row.SetPublication(true, PublicationPolicy.BaselineVersion, DateTimeOffset.UtcNow);
             await db.SaveChangesAsync(token);
             laterVersion = row.Version.ToArray();
         }
@@ -194,11 +194,11 @@ public sealed class PublicationTemplateTests(TestContext context)
         var device = new Device("Router", "router.example", false, DateTimeOffset.UtcNow);
         await using (var db = await contexts.CreateDbContextAsync(token)) { db.Devices.Add(device); await db.SaveChangesAsync(token); }
         var baseline = await manager.SetAsync(PublicationResourceKind.Device, device.Id,
-            new PublicationChange(true, "Public router", PublicationPolicy.BaselineVersion, Convert.ToBase64String(device.Version)), actor, token);
+            new PublicationChange(true, PublicationPolicy.BaselineVersion, Convert.ToBase64String(device.Version)), actor, token);
         Assert.AreEqual(PublicationSaveStatus.Updated, baseline.Status);
         var before = DateTimeOffset.UtcNow.AddSeconds(-2);
         var applied = await manager.SetAsync(PublicationResourceKind.Device, device.Id,
-            new PublicationChange(true, "Public router", PublicationPolicy.TemplateVersion, baseline.Settings!.Version, template.Id, template.Version), actor, token);
+            new PublicationChange(true, PublicationPolicy.TemplateVersion, baseline.Settings!.Version, template.Id, template.Version), actor, token);
         Assert.AreEqual(PublicationSaveStatus.Updated, applied.Status);
         await using (var db = await contexts.CreateDbContextAsync(token))
         {
@@ -209,7 +209,7 @@ public sealed class PublicationTemplateTests(TestContext context)
             Assert.AreNotEqual(Device.PendingPublicSince, saved.PublicSince.Value);
         }
         var revoked = await manager.SetAsync(PublicationResourceKind.Device, device.Id,
-            new PublicationChange(false, null, null, applied.Settings!.Version), actor, token);
+            new PublicationChange(false, null, applied.Settings!.Version), actor, token);
         Assert.AreEqual(PublicationSaveStatus.Updated, revoked.Status);
         await using var verify = await contexts.CreateDbContextAsync(token);
         Assert.IsFalse((await verify.Devices.SingleAsync(x => x.Id == device.Id, token)).IsPublic);

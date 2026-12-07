@@ -1,3 +1,4 @@
+@using Vigiloom.Web.Components.Management
 @page "/account/manage"
 @page "/account/manage/{Id:guid}"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
@@ -8,7 +9,7 @@
 @inject Microsoft.Extensions.Localization.IStringLocalizer<AccountAdminText> L
 
 <PageTitle>@Title - Vigiloom</PageTitle>
-<main class="page">
+<SettingsDialog Title="@Title" Size="wide">
     <div class="heading"><div><small><a href="/settings">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div>
         <a class="button primary" href="/account/manage?create=true">@T("新增帳號", "新增账号", "Add account")</a>
     </div>
@@ -33,7 +34,7 @@
     {
         <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="account-editor">
             <div class="heading"><h2 id="account-editor">@(Create ? T("新增帳號", "新增账号", "Add account") : current?.UserName)</h2>
-                <a class="button" href="/account/manage">@T("關閉", "关闭", "Close")</a></div>
+                <a class="button" href="/account/manage" data-dialog-close>@T("關閉", "关闭", "Close")</a></div>
             @if (message is not null) { <p role="status">@message</p> }
             @if (code is not null)
             {
@@ -58,7 +59,7 @@
             }
         </section></div>
     }
-</main>
+</SettingsDialog>
 
 @code {
     [Parameter] public Guid? Id { get; set; }

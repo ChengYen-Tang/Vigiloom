@@ -6,26 +6,31 @@
 @inject NavigationManager Navigation
 
 <PageTitle>@Title - Vigiloom</PageTitle>
-<main class="page">
-    <div><small><a href="/settings">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div><div><a class="button" href="/settings/ping/retention">@T("資料保存", "数据保留", "Data retention")</a></div>
+<SettingsDialog Title="@Title">
+    <h1>@Title</h1>
+    <div><a class="button" href="@SettingsDialog.Link("/settings/ping/retention", SettingsSearch)">@T("資料保存", "数据保留", "Data retention")</a></div>
     <section class="card">
         @if (message is not null) { <p role="status">@message</p> }
-        <EditForm Model="Input" FormName="ping-schedule" method="post" OnValidSubmit="SaveAsync" class="form-grid">
-            <input type="hidden" name="Input.Version" value="@Input.Version" />
-            <label>@T("間隔（秒）", "间隔（秒）", "Interval (seconds)")<InputNumber @bind-Value="Input.IntervalSeconds" min="10" max="3600" required /></label>
-            <label>@T("逾時（秒）", "超时（秒）", "Timeout (seconds)")<InputNumber @bind-Value="Input.TimeoutSeconds" min="1" max="10" required /></label>
-            <label>@T("失敗門檻", "失败阈值", "Failure threshold")<InputNumber @bind-Value="Input.FailureThreshold" min="1" max="10" required /></label>
-            <label>@T("恢復門檻", "恢复阈值", "Recovery threshold")<InputNumber @bind-Value="Input.SuccessThreshold" min="1" max="10" required /></label>
-            <label>@T("同時探測數", "同时探测数", "Concurrent probes")<InputNumber @bind-Value="Input.MaxConcurrency" min="1" max="256" required /></label>
-            <div class="actions"><button type="submit" class="button primary">@T("儲存", "保存", "Save")</button><a class="button" href="/settings">@T("返回", "返回", "Back")</a></div>
-        </EditForm>
+        @if (Input is not null)
+        {
+            <EditForm Model="Input" FormName="ping-schedule" method="post" OnValidSubmit="SaveAsync" class="form-grid dialog-settings-form">
+                <input type="hidden" name="Input.Version" value="@Input.Version" />
+                <label>@T("間隔（秒）", "间隔（秒）", "Interval (seconds)")<InputNumber @bind-Value="Input.IntervalSeconds" min="10" max="3600" required /></label>
+                <label>@T("逾時（秒）", "超时（秒）", "Timeout (seconds)")<InputNumber @bind-Value="Input.TimeoutSeconds" min="1" max="10" required /></label>
+                <label>@T("失敗門檻", "失败阈值", "Failure threshold")<InputNumber @bind-Value="Input.FailureThreshold" min="1" max="10" required /></label>
+                <label>@T("恢復門檻", "恢复阈值", "Recovery threshold")<InputNumber @bind-Value="Input.SuccessThreshold" min="1" max="10" required /></label>
+                <label>@T("同時探測數", "同时探测数", "Concurrent probes")<InputNumber @bind-Value="Input.MaxConcurrency" min="1" max="256" required /></label>
+                <div class="actions dialog-form-footer"><a class="button" href="@SettingsDialog.Home(SettingsSearch)">@T("取消", "取消", "Cancel")</a><button type="submit" class="button primary">@T("儲存", "保存", "Save")</button></div>
+            </EditForm>
+        }
     </section>
-</main>
+</SettingsDialog>
 
 @code {
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     [SupplyParameterFromForm] private Values Input { get; set; } = default!;
     [SupplyParameterFromQuery] private bool Saved { get; set; }
+    [SupplyParameterFromQuery] private string? SettingsSearch { get; set; }
     private string? message;
     private static string Title => T("Ping 排程", "Ping 调度", "Ping schedule");
 
@@ -46,7 +51,7 @@
             return;
         }
         PingSettingsSnapshot? result = await Schedule.UpdateAsync(new(Input.IntervalSeconds, Input.TimeoutSeconds, Input.FailureThreshold, Input.SuccessThreshold, Input.MaxConcurrency, Input.Version), actor, HttpContext.RequestAborted);
-        if (result is not null) Navigation.NavigateTo("/settings/ping?saved=true", forceLoad: true);
+        if (result is not null) Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("saved", true), forceLoad: true);
         else message = T("設定已被變更，請重新開啟後再試。", "设置已被更改，请重新打开后重试。", "Settings changed. Reload and try again.");
     }
 

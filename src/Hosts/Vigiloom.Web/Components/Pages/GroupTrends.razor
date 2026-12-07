@@ -11,9 +11,12 @@
 
 <PageTitle>@Title - Vigiloom</PageTitle>
 <main class="page">
-    <div class="heading">
+    <div class="heading page-heading">
         <div><small>@T("監控工作區", "监控工作区", "Monitoring workspace")</small><h1>@Title</h1></div>
-        <div class="actions"><small>@start.ToString("MM/dd") – @today.ToString("MM/dd") UTC</small><a class="button" href="@Link("/workspace")">@T("回到總覽", "回到总览", "Back to overview")</a></div>
+        <div class="actions page-tools">
+            <MonitoringFilters Path="/workspace/trends" Group="Group" />
+            <small>@start.ToString("MM/dd") – @today.ToString("MM/dd") UTC</small><a class="button" href="@Link("/")">@T("回到總覽", "回到总览", "Back to overview")</a>
+        </div>
     </div>
     @if (failed)
     {

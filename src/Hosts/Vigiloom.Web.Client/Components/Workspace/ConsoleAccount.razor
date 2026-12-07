@@ -7,15 +7,13 @@
 <div class="console-session" data-runtime="@RendererInfo.Name">
     @if (identity is { } active)
     {
-        <details class="navigation-select">
-            <summary>@L["帳號設定"]</summary>
+        <details class="navigation-select session-menu">
+            <summary aria-label="@L["帳號設定"]"><span id="workspace-user">@active.UserName</span></summary>
             <nav aria-label="@L["帳號設定"]">
-                <small class="account-name" id="workspace-user">@active.UserName</small>
                 <small class="account-name" data-account-role>@string.Join(", ", active.Roles.Select(role => L[role].Value))</small>
                 <button class="button" type="button" disabled="@refreshing" @onclick="RefreshAsync">@L["重新確認登入狀態"]</button>
-                <a href="/account/change-password">@L["修改密碼"]</a>
-                <a href="/account/two-factor-settings">@L["登入與安全"]</a>
-                <a href="/account/logout">@L["登出"]</a>
+                <a href="@ChangePassword" data-enhance-nav="false">@L["修改密碼"]</a>
+                <a href="@SignInSecurity" data-enhance-nav="false">@L["登入與安全"]</a>
             </nav>
         </details>
     }
@@ -39,6 +37,8 @@
 @code {
     [Parameter] public WorkspaceIdentity? InitialIdentity { get; set; }
     [Parameter] public string SignIn { get; set; } = "/account/login";
+    [Parameter] public string ChangePassword { get; set; } = "/account/change-password";
+    [Parameter] public string SignInSecurity { get; set; } = "/account/two-factor-settings";
     private readonly CancellationTokenSource lifetime = new();
     private WorkspaceIdentity? identity;
     private Task? refreshLoop;

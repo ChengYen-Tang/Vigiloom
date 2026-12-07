@@ -9,7 +9,7 @@
 @inject NavigationManager Navigation
 @inject TimeProvider Clock
 
-<PageTitle>@(service?.Name ?? "Vigiloom")</PageTitle>
+@if (!IsDialogBackground) { <PageTitle>@(service?.Name ?? "Vigiloom")</PageTitle> }
 <main class="page">
     @if (service is null) { <h1>@T("找不到服務", "找不到服务", "Application unavailable")</h1> }
     else
@@ -20,7 +20,7 @@
                 <span class="badge @ApplicationList.Tone(State)">@ApplicationList.Label(State)</span>
                 <AuthorizeView Roles="@WorkspaceAccess.Administrator">
                     <a class="button primary" href="@Navigation.GetUriWithQueryParameter("edit", true)">@T("編輯服務", "编辑服务", "Edit application")</a>
-                    <a class="button" href="@($"/settings/publication/services/{Id:D}")">@T("公開設定", "公开设置", "Publication settings")</a>
+                    <a class="button" href="@PublicationLink">@T("公開設定", "公开设置", "Publication settings")</a>
                 </AuthorizeView>
             </div>
         </div>
@@ -102,11 +102,11 @@
             </section>
         }
     }
-    @if (service is not null && Edit)
+    @if (!IsDialogBackground && service is not null && Edit)
     {
         <AuthorizeView Roles="@WorkspaceAccess.Administrator"><ApplicationHealthForm Id="Id" Target="Target" Close="@Link(Active, Number)" /></AuthorizeView>
     }
-    else if (service is not null && Instance is Guid instance)
+    else if (!IsDialogBackground && service is not null && Instance is Guid instance)
     {
         <AuthorizeView Roles="@WorkspaceAccess.Administrator"><InstanceLifecycle ServiceId="Id" InstanceId="instance" Action="@Action" Close="@Link("instances", Number)" /></AuthorizeView>
     }
@@ -114,8 +114,11 @@
 
 @code {
     [Parameter] public Guid Id { get; set; }
-    [SupplyParameterFromQuery] private Guid? Group { get; set; }
-    [SupplyParameterFromQuery] private string? Tab { get; set; }
+    [Parameter, SupplyParameterFromQuery] public Guid? Group { get; set; }
+    [Parameter, SupplyParameterFromQuery] public string? Tab { get; set; }
+    [Parameter] public bool IsDialogBackground { get; set; }
+    private string PublicationLink => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(
+        $"/settings/publication/services/{Id:D}", new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["tab"] = Active });
     [SupplyParameterFromQuery] private bool Edit { get; set; }
     [SupplyParameterFromQuery] private Guid? Target { get; set; }
     [SupplyParameterFromQuery] private Guid? Instance { get; set; }

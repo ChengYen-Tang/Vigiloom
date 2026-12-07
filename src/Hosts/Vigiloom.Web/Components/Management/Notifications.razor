@@ -1,12 +1,16 @@
 @page "/notifications"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.MonitoringRead)]
 @using Vigiloom.Contracts.Notifications
+@using Microsoft.AspNetCore.WebUtilities
+@using Vigiloom.Web.Components.Events
 @inject INotificationReader Reader
 @inject NavigationManager Navigation
 
 <PageTitle>@Title - Vigiloom</PageTitle>
-<main class="page">
-    <div class="heading"><div><small><a href="/events">@T("事件調查", "事件调查", "Event investigation")</a></small><h1>@Title</h1></div>
+<WorkspaceDialog Title="@Title" CloseUrl="@Back">
+    <Background><Investigation SecurityView="@Security" IsDialogBackground="true" /></Background>
+    <ChildContent>
+    <div class="heading"><div><small><a href="@Back">@T("事件調查", "事件调查", "Event investigation")</a></small><h1>@Title</h1></div>
         <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" href="/settings/line">LINE</a></AuthorizeView>
     </div>
     <section class="card">
@@ -17,17 +21,21 @@
         </table></div>
         @if (notifications?.Items.Count is null or 0) { <p class="muted">@T("尚無通知", "暂无通知", "No notifications yet")</p> }
         <nav class="actions" aria-label="Pagination">
-            @if (Number > 1) { <a class="button" href="@Navigation.GetUriWithQueryParameter("page", Number - 1)">@T("上一頁", "上一页", "Previous")</a> }
-            @if (notifications?.HasMore == true) { <a class="button" href="@Navigation.GetUriWithQueryParameter("page", Number + 1)">@T("下一頁", "下一页", "Next")</a> }
+            @if (Number > 1) { <a class="button" href="@Navigation.GetUriWithQueryParameter("deliveryPage", Number - 1)">@T("上一頁", "上一页", "Previous")</a> }
+            @if (notifications?.HasMore == true) { <a class="button" href="@Navigation.GetUriWithQueryParameter("deliveryPage", Number + 1)">@T("下一頁", "下一页", "Next")</a> }
         </nav>
     </section>
-</main>
+    </ChildContent>
+</WorkspaceDialog>
 
 @code {
-    [SupplyParameterFromQuery] private int? Page { get; set; }
+    [SupplyParameterFromQuery(Name = "deliveryPage")] private int? Page { get; set; }
+    [SupplyParameterFromQuery] private bool Security { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private NotificationPage? notifications;
     private int Number => Math.Clamp(Page ?? 1, 1, 1000);
     private static string Title => T("通知與派送", "通知与派送", "Notifications and delivery");
+    private string Back => QueryHelpers.AddQueryString(Security ? "/security" : "/events",
+        HttpContext.Request.Query.Where(pair => pair.Key is "group" or "source" or "page" or "selection" or "until" or "resource" or "search"));
     protected override async Task OnParametersSetAsync() => notifications = await Reader.GetRecentAsync(new(Number), HttpContext.RequestAborted);
 }

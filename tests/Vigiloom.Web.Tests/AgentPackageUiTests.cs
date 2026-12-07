@@ -31,6 +31,8 @@ public sealed class AgentPackageUiTests(TestContext context)
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
                 builder.UseSetting("Services:Resources:Url", "http://resources");
+                builder.UseSetting("Services:Network:Url", "http://network");
+                builder.UseSetting("Services:HostMonitoring:Url", "http://host-monitoring");
                 builder.UseSetting("Hangfire:Enabled", "false");
                 builder.ConfigureTestServices(services =>
                 {
@@ -41,6 +43,8 @@ public sealed class AgentPackageUiTests(TestContext context)
                     services.AddHttpClient<RemoteAgentReleases>().ConfigurePrimaryHttpMessageHandler(() => new Handler(_ => Json(new AgentReleasePage(
                         [new AgentRelease("1.0.0", true, null, [new("win-x64", 10, hash), new("linux-x64", 10, hash)])], 1, true))));
                     services.AddHttpClient<RemoteAgentPackageLibrary>().ConfigurePrimaryHttpMessageHandler(() => new DownloadHandler());
+                    services.AddHttpClient<Vigiloom.Web.Devices.RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(
+                        () => new Handler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
                 });
             });
             using var client = PingTestSite.Client(web);
@@ -103,7 +107,7 @@ public sealed class AgentPackageUiTests(TestContext context)
             Guid group = Guid.CreateVersion7();
             string grouped = $"/settings/agent-packages?page=2&releases=3&device={device:D}&group={group:D}";
             IHtmlDocument scoped = await new HtmlParser().ParseDocumentAsync(await client.GetStringAsync(grouped, token), token);
-            Assert.IsNotNull(scoped.QuerySelector($"main a[href='/devices/{device:D}/agent-version?group={group:D}']"));
+            Assert.IsNotNull(scoped.QuerySelector($"dialog[data-workspace-dialog] a[href='/devices/{device:D}/agent-version?group={group:D}']"));
             Assert.Contains("本頁沒有套件版本。", scoped.Body!.TextContent);
             Assert.IsNotNull(scoped.QuerySelector($"nav a[href='/settings/agent-packages?page=1&releases=3&device={device:D}&group={group:D}']"));
             IElement scopedDownload = scoped.QuerySelectorAll("form[action*='/download?']")
@@ -114,7 +118,7 @@ public sealed class AgentPackageUiTests(TestContext context)
             Assert.AreEqual(grouped + "&download=unavailable", scopedResult.Headers.Location?.OriginalString);
             IHtmlDocument untrusted = await new HtmlParser().ParseDocumentAsync(await client.GetStringAsync(
                 $"/settings/agent-packages?device={device:D}&list=https%3A%2F%2Fexample.invalid&returnUrl=https%3A%2F%2Fexample.invalid", token), token);
-            Assert.IsNotNull(untrusted.QuerySelector($"main a[href='/devices/{device:D}/agent-version']"));
+            Assert.IsNotNull(untrusted.QuerySelector($"dialog[data-workspace-dialog] a[href='/devices/{device:D}/agent-version']"));
         }, context.CancellationToken);
 
     private static HttpResponseMessage Json<T>(T value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };

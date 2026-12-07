@@ -59,7 +59,7 @@ public sealed class LocalizationTests(TestContext context)
         AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(
             await response.Content.ReadAsStringAsync(context.CancellationToken), context.CancellationToken);
         Assert.AreEqual(title, document.QuerySelector("main h1")?.TextContent.Trim());
-        Assert.AreEqual(signIn, document.QuerySelector("header a[href='/account/login']")?.TextContent.Trim());
+        Assert.AreEqual(signIn, document.QuerySelector("header a[href='/account/login?ReturnUrl=%2F']")?.TextContent.Trim());
         Assert.Contains(title, document.Title ?? "");
         AngleSharp.Dom.IElement? reconnect = document.QuerySelector("#components-reconnect-modal");
         Assert.IsNotNull(reconnect);

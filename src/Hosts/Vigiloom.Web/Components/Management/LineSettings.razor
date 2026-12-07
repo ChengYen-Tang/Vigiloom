@@ -7,7 +7,7 @@
 @inject NavigationManager Navigation
 
 <PageTitle>@Title - Vigiloom</PageTitle>
-<main class="page">
+<SettingsDialog Title="@Title">
     <div><small><a href="/settings">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div>
     <div class="split equal">
         <section class="card">
@@ -47,7 +47,7 @@
         <h2>@T("最近派送", "最近发送", "Recent deliveries")</h2>
         <ul class="list">@foreach (LineDeliverySummary delivery in deliveries) { <li class="heading"><span>@delivery.GroupName · @delivery.Status</span><small>@ConsoleText.Time(delivery.CreatedAt) UTC</small></li> }</ul>
     </section>
-</main>
+</SettingsDialog>
 
 @code {
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;

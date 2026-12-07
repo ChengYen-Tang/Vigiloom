@@ -6,9 +6,13 @@ namespace Vigiloom.Resources.Application;
 
 public sealed class GroupAuditOutbox(ResourceWork outbox)
 {
-    public async Task CommitAsync(ResourcesDbContext db, OperationAudit audit, CancellationToken token)
+    public async Task CommitAsync(ResourcesDbContext db, OperationAudit audit, CancellationToken token, PublicationChanged? publication = null)
     {
         await AppendAsync(db, audit, token);
+        if (publication is not null)
+            await outbox.PublishAsync(db, new PublicationSettingAudit(audit.ActorId, audit.ResourceId, audit.OccurredAt,
+                publication.ResourceKind, publication.PreviousPublic, publication.CurrentPublic, publication.NameChanged,
+                publication.TemplateChanged, publication.PolicyChanged), token);
         await db.Database.CurrentTransaction!.CommitAsync(token);
     }
 

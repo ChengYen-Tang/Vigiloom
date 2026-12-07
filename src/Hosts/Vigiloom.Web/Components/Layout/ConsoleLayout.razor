@@ -1,66 +1,43 @@
 @inherits LayoutComponentBase
-@using Vigiloom.Contracts.Publishing
+@using System.Security.Claims
+@using Microsoft.AspNetCore.WebUtilities
+@using Vigiloom.Web.Components.Account
 @inject NavigationManager Navigation
-@inject IGroupManagement Groups
-@inject IServiceProvider Services
-@inject ILogger<ConsoleLayout> Logger
 
 <div class="console">
     <aside class="rail">
-        <a class="brand" href="@Home"><span aria-hidden="true">V</span>Vigiloom</a>
+        <a class="brand" href="/"><span aria-hidden="true">V</span>Vigiloom</a>
         @NavigationLinks
-        @if (!Public)
-        {
-            <div class="rail-preferences">
-                <LanguageChoice />
-                <Vigiloom.Web.Client.Components.Workspace.ConsoleAccount @rendermode="InteractiveAuto" InitialIdentity="identity" SignIn="@SignIn" />
-            </div>
-        }
     </aside>
     <div class="console-main">
-        <header class="toolbar @(Public ? "public-toolbar" : "private-toolbar") @(ScopePath is null ? "unscoped-toolbar" : "")">
-            <a class="brand compact" href="@Home"><span aria-hidden="true">V</span>Vigiloom</a>
-            @if (Public)
-            {
-                <nav class="compact public-tabs tabs" aria-label="@T("監控工作區", "监控工作区", "Monitoring workspace")">
-                    @foreach ((string path, string label) in PublicLinks)
-                    {
-                        <NavLink href="@WithGroup(path, activeGroup)" Match="@(path == "/status" ? NavLinkMatch.All : NavLinkMatch.Prefix)">@label</NavLink>
-                    }
-                </nav>
-            }
-            else
-            {
-                <details class="compact navigation-select"><summary>@T("選單", "菜单", "Menu")</summary>@NavigationLinks</details>
-            }
-            @if (ScopePath is { } scope)
-            {
-                <details class="navigation-select group-filter">
-                    <summary>@(groups.FirstOrDefault(item => item.Id == activeGroup).Name ?? AllGroups)</summary>
-                    <nav aria-label="@T("選擇群組", "选择群组", "Select group")">
-                        <a href="@WithGroup(scope, null)">@AllGroups</a>
-                        @foreach ((Guid id, string? name) in groups)
-                        {
-                            <a href="@WithGroup(scope, id)" @key="id">@name</a>
-                        }
-                    </nav>
+        <header class="platform-header">
+            <div class="mobile-navigation">
+                <a class="brand" href="/">Vigiloom</a>
+                <details class="navigation-select mobile-menu">
+                    <summary>@T("選單", "菜单", "Menu")</summary>
+                    <div class="mobile-menu-panel">
+                        @NavigationLinks
+                    </div>
                 </details>
-            }
-            @if (Public && ScopePath is not null)
-            {
-                <details class="navigation-select history-filter">
-                    <summary>@RangeLabel</summary>
-                    <nav aria-label="@RangeLabel">
-                        <a href="@Navigation.GetUriWithQueryParameter("days", 1)">@Days(1)</a>
-                        <a href="@Navigation.GetUriWithQueryParameter("days", 7)">@Days(7)</a>
-                    </nav>
-                </details>
-            }
-            @if (Public)
-            {
-                <LanguageChoice />
-                <a class="button primary" href="@(signedIn ? "/workspace" : "/account/login")">@(signedIn ? T("監控工作區", "监控工作区", "Workspace") : T("登入", "登录", "Sign in"))</a>
-            }
+            </div>
+            <div class="platform-utilities">
+                <LanguageChoice CompactOnMobile="true" />
+                @if (identity is not null)
+                {
+                    <Vigiloom.Web.Client.Components.Workspace.ConsoleAccount @rendermode="InteractiveAuto" InitialIdentity="identity" SignIn="@SignIn"
+                        ChangePassword="@AccountNavigation.WithReturnUrl("/account/change-password", AccountOrigin)"
+                        SignInSecurity="@AccountNavigation.WithReturnUrl("/account/two-factor-settings", AccountOrigin)" />
+                    <form method="post" action="@AccountNavigation.WithReturnUrl("/account/logout", CurrentUrl)" data-enhance="false">
+                        <AntiforgeryToken />
+                        <input type="hidden" name="_handler" value="logout" />
+                        <button class="button" type="submit">@T("登出", "登出", "Sign out")</button>
+                    </form>
+                }
+                else
+                {
+                    <a class="button primary" href="@SignIn" data-enhance-nav="false">@T("登入", "登录", "Sign in")</a>
+                }
+            </div>
         </header>
         @Body
     </div>
@@ -69,84 +46,48 @@
 @code {
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = default!;
     [CascadingParameter] private HttpContext? HttpContext { get; set; }
-    private static (string Path, string Label)[] PrivateLinks =>
-        [("/workspace", T("監控總覽", "监控总览", "Overview")), ("/devices", T("設備與主機", "设备与主机", "Devices & hosts")),
+    private static (string Path, string Label)[] Links =>
+        [("/", T("監控總覽", "监控总览", "Overview")), ("/devices", T("設備與主機", "设备与主机", "Devices & hosts")),
         ("/services", T("應用服務", "应用服务", "Applications")), ("/events", T("事件", "事件", "Events")),
         ("/speed-tests", T("網路測速", "网络测速", "Network speed")), ("/security", T("安全監控", "安全监控", "Security"))];
-    private static (string Path, string Label)[] PublicLinks =>
-        [("/status", T("監控總覽", "监控总览", "Overview")), ("/status/devices", T("設備與主機", "设备与主机", "Devices & hosts")),
-        ("/status/services", T("應用服務", "应用服务", "Applications"))];
     private WorkspaceIdentity? identity;
-    private string SignIn => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString("/account/login", "returnUrl", new Uri(Navigation.Uri).PathAndQuery);
-    private bool signedIn;
+    private bool canRead;
     private bool admin;
     private Guid? activeGroup;
-    private readonly List<(Guid Id, string? Name)> groups = [];
-    private string Path => new Uri(Navigation.Uri).AbsolutePath.TrimEnd('/');
-    private bool Public => !signedIn || Path == "/status" || Path.StartsWith("/status/", StringComparison.Ordinal);
-    private string Home => Public ? "/status" : "/workspace";
-    private string AllGroups => Public ? T("全部公開群組", "全部公开群组", "All public groups") : T("全部群組（不含 Self）", "全部群组（不含 Self）", "All groups (excluding Self)");
-    private string? ScopePath => Path switch
-    {
-        "" => Home,
-        "/workspace" or "/workspace/trends" or "/devices" or "/services" or "/events" or "/security" or "/status" or "/status/devices" or "/status/services" => Path,
-        _ => null
-    };
+    private string CurrentUrl => new Uri(Navigation.Uri).PathAndQuery;
+    private string SignIn => AccountNavigation.WithReturnUrl("/account/login", CurrentUrl);
+    private string AccountOrigin => Path is "/account/change-password" or "/account/two-factor-settings"
+        ? AccountNavigation.ReturnDestination(HttpContext?.Request.Query["ReturnUrl"].ToString()) : CurrentUrl;
+    private string Path => new Uri(Navigation.Uri).AbsolutePath.TrimEnd('/').ToLowerInvariant();
+    private bool IsOverview => Path is "" or "/workspace";
+    private bool ShortRange => HttpContext?.Request.Query["hours"].ToString() == "1";
 
     protected override async Task OnParametersSetAsync()
     {
-        System.Security.Claims.ClaimsPrincipal user = (await Authentication).User;
+        ClaimsPrincipal user = (await Authentication).User;
         admin = user.IsInRole(WorkspaceAccess.Administrator);
-        signedIn = admin || user.IsInRole(WorkspaceAccess.ReadOnly);
-        identity = user.Identity?.Name is string userName
-            ? new WorkspaceIdentity(userName, user.FindAll(System.Security.Claims.ClaimTypes.Role).Select(role => role.Value).ToArray())
+        canRead = admin || user.IsInRole(WorkspaceAccess.ReadOnly);
+        identity = user.Identity?.IsAuthenticated == true && user.Identity.Name is string userName
+            ? new WorkspaceIdentity(userName, user.FindAll(ClaimTypes.Role).Select(role => role.Value).ToArray())
             : null;
-        activeGroup = null;
-        if (Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri(Navigation.Uri).Query)
-            .TryGetValue("group", out Microsoft.Extensions.Primitives.StringValues item) && Guid.TryParse(item, out Guid id))
-            activeGroup = id;
-        groups.Clear();
-        if (ScopePath is null) return;
-        CancellationToken token = HttpContext?.RequestAborted ?? CancellationToken.None;
-        try
-        {
-            IPublicStatusClient? publisher = Public ? Services.GetRequiredService<IPublicStatusClient>() : null;
-            for (int page = 1; ; page++)
-            {
-                if (publisher is not null)
-                {
-                    PublicPage<PublicGroup> rows = await publisher.GroupsAsync(null, page, token);
-                    groups.AddRange(rows.Items.Select(row => (row.Id, (string?)row.Name)));
-                    if (!rows.HasMore || rows.Items.Count == 0) break;
-                }
-                else
-                {
-                    GroupPage rows = await Groups.ListAsync(null, page, token);
-                    groups.AddRange(rows.Items.Select(row => (row.Id, (string?)row.Name)));
-                    if (rows.Items.Count == 0 || groups.Count >= rows.Total) break;
-                }
-            }
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception exception) { Logger.LogWarning(exception, "Could not read monitoring groups."); }
+        activeGroup = Guid.TryParse(HttpContext?.Request.Query["group"].ToString(), out Guid selected) ? selected : null;
     }
 
-    private string RangeLabel => Days(HttpContext?.Request.Query["days"].ToString() == "1" ? 1 : 7);
-    private static string Days(int days) => T($"過去 {days} 天", $"过去 {days} 天", $"Last {days} days");
-    private string WithGroup(string path, Guid? selected) => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(path,
-        new Dictionary<string, string?> { ["group"] = selected?.ToString("D"),
-            ["days"] = Public && HttpContext?.Request.Query["days"].ToString() == "1" ? "1" : null });
+    private string WithGroup(string path, Guid? selected, bool keepRange = false) => QueryHelpers.AddQueryString(path,
+        new Dictionary<string, string?>
+        {
+            ["group"] = selected?.ToString("D"),
+            ["hours"] = keepRange && ShortRange ? "1" : null
+        });
+
     private RenderFragment NavigationLinks => @<nav class="rail-links" aria-label="@T("監控工作區", "监控工作区", "Monitoring workspace")">
         <small>@T("監控工作區", "监控工作区", "Monitoring workspace")</small>
-        @foreach ((string path, string label) in Public ? PublicLinks : PrivateLinks)
+        @foreach ((string path, string label) in canRead ? Links : Links.Take(3))
         {
-            bool selected = Path == path || path != "/status" && Path.StartsWith(path + "/", StringComparison.Ordinal) || path == "/status" && Path.Length == 0;
-            <a href="@WithGroup(path, path == "/speed-tests" ? null : activeGroup)" class="@(selected ? "active" : null)" aria-current="@(selected ? "page" : null)">@label</a>
+            bool selected = path == "/" ? IsOverview : Path == path || Path.StartsWith(path + "/", StringComparison.Ordinal);
+            <a href="@WithGroup(path, path == "/speed-tests" ? null : activeGroup, path == "/")" class="@(selected ? "active" : null)" aria-current="@(selected ? "page" : null)">@label</a>
         }
-        @if (!Public)
-        {
-            @if (admin) { <NavLink href="/settings">@T("平台管理", "平台管理", "Platform settings")</NavLink> }
-            <hr /><a href="/status">@T("公開狀態", "公开状态", "Public status")</a>
-        }
+        @if (admin) { <NavLink href="/settings">@T("平台管理", "平台管理", "Platform settings")</NavLink> }
     </nav>;
+
 }

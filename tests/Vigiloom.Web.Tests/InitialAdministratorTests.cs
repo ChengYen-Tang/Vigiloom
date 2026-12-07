@@ -75,7 +75,7 @@ public sealed class InitialAdministratorTests
             setup["Input.ConfirmPassword"] = "short";
             using var setupResponse = await client.PostAsync("/account/setup", new FormUrlEncodedContent(setup), token);
             Assert.AreEqual(HttpStatusCode.Redirect, setupResponse.StatusCode, await setupResponse.Content.ReadAsStringAsync(token));
-            Assert.AreEqual("/account/login?setup=complete&ReturnUrl=%2Fworkspace", setupResponse.Headers.Location?.PathAndQuery);
+            Assert.AreEqual("/account/login?setup=complete&ReturnUrl=%2F", setupResponse.Headers.Location?.PathAndQuery);
 
             var after = await parser.ParseDocumentAsync(await client.GetStringAsync("/account/login", token), token);
             Assert.IsNull(after.QuerySelector("a[href='/account/setup']"));
@@ -123,14 +123,21 @@ public sealed class InitialAdministratorTests
             });
             staleClient.DefaultRequestHeaders.Add("Cookie", sessionCookie);
             using HttpResponseMessage completedSetup = await staleClient.GetAsync("/account/setup", token);
-            Assert.AreEqual("/workspace", completedSetup.Headers.Location?.PathAndQuery);
+            Assert.AreEqual("/", completedSetup.Headers.Location?.PathAndQuery);
             using HttpResponseMessage scopedSetup = await staleClient.GetAsync("/account/setup?ReturnUrl=%2Fgroups", token);
             Assert.AreEqual("/groups", scopedSetup.Headers.Location?.PathAndQuery);
-            var logout = await HiddenFields("/account/logout");
             using var noTokenLogout = await client.PostAsync("/account/logout", new FormUrlEncodedContent(new Dictionary<string, string> { ["_handler"] = "logout" }), token);
             Assert.AreEqual(HttpStatusCode.BadRequest, noTokenLogout.StatusCode);
-            using var logoutResponse = await client.PostAsync("/account/logout", new FormUrlEncodedContent(logout), token);
+            AngleSharp.Html.Dom.IHtmlDocument devices = await parser.ParseDocumentAsync(await client.GetStringAsync("/devices", token), token);
+            AngleSharp.Dom.IElement? logoutForm = devices.QuerySelector("header form[action^='/account/logout']");
+            Assert.IsNotNull(logoutForm);
+            string? logoutTarget = logoutForm.GetAttribute("action");
+            Assert.AreEqual("/account/logout?ReturnUrl=%2Fdevices", logoutTarget);
+            Dictionary<string, string> logout = logoutForm.QuerySelectorAll("input[type=hidden][name]")
+                .ToDictionary(element => element.GetAttribute("name")!, element => element.GetAttribute("value") ?? "");
+            using HttpResponseMessage logoutResponse = await client.PostAsync(logoutTarget, new FormUrlEncodedContent(logout), token);
             Assert.AreEqual(HttpStatusCode.Redirect, logoutResponse.StatusCode);
+            Assert.AreEqual("/devices", logoutResponse.Headers.Location?.PathAndQuery);
             using var unauthorized = await client.GetAsync("/account/logout", token);
             Assert.AreEqual(HttpStatusCode.Redirect, unauthorized.StatusCode);
             Assert.Contains("/account/login", unauthorized.Headers.Location?.OriginalString ?? "");

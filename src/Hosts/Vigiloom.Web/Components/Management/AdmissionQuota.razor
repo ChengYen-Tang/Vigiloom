@@ -9,7 +9,7 @@
 @inject NavigationManager Navigation
 
 <PageTitle>@Title - Vigiloom</PageTitle>
-<main class="page">
+<SettingsDialog Title="@Title">
     <div><small><a href="/settings/telemetry-retention">@T("應用觀測與保存", "应用观测与保留", "Observability retention")</a></small><h1>@Title</h1></div>
     <nav class="tabs" aria-label="@Title">
         <a href="/settings/log-quota" aria-current="@(!Trace ? "page" : null)">Log</a>
@@ -17,18 +17,21 @@
     </nav>
     <section class="card">
         @if (message is not null) { <p role="status">@message</p> }
-        <EditForm Model="Input" FormName="observability-quota" method="post" OnValidSubmit="SaveAsync" class="form-grid">
-            <input type="hidden" name="Input.Version" value="@Input.Version" />
-            <div class="cards">
-                <label>@T("每來源每秒", "每来源每秒", "Per source / second")<InputNumber @bind-Value="Input.SourceRate" required /></label>
-                <label>@T("每來源突發上限", "每来源突发上限", "Per-source burst")<InputNumber @bind-Value="Input.SourceBurst" required /></label>
-                <label>@T("全平台每秒", "全平台每秒", "Platform / second")<InputNumber @bind-Value="Input.GlobalRate" required /></label>
-                <label>@T("全平台突發上限", "全平台突发上限", "Platform burst")<InputNumber @bind-Value="Input.GlobalBurst" required /></label>
-            </div>
-            <div><button type="submit" class="button primary">@T("儲存", "保存", "Save")</button></div>
-        </EditForm>
+        @if (Input is not null)
+        {
+            <EditForm Model="Input" FormName="observability-quota" method="post" OnValidSubmit="SaveAsync" class="form-grid">
+                <input type="hidden" name="Input.Version" value="@Input.Version" />
+                <div class="cards">
+                    <label>@T("每來源每秒", "每来源每秒", "Per source / second")<InputNumber @bind-Value="Input.SourceRate" required /></label>
+                    <label>@T("每來源突發上限", "每来源突发上限", "Per-source burst")<InputNumber @bind-Value="Input.SourceBurst" required /></label>
+                    <label>@T("全平台每秒", "全平台每秒", "Platform / second")<InputNumber @bind-Value="Input.GlobalRate" required /></label>
+                    <label>@T("全平台突發上限", "全平台突发上限", "Platform burst")<InputNumber @bind-Value="Input.GlobalBurst" required /></label>
+                </div>
+                <div><button type="submit" class="button primary">@T("儲存", "保存", "Save")</button></div>
+            </EditForm>
+        }
     </section>
-</main>
+</SettingsDialog>
 
 @code {
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;

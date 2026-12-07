@@ -99,17 +99,18 @@ public sealed class MonitoringSettingsPageTests(TestContext context)
             });
             using var admin = PingTestSite.Client(web); using var reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token); await PingTestSite.LoginAsync(reader, "reader", token);
-            const string path = "/settings/ping/retention";
+            const string path = "/settings/ping/retention?settingsSearch=Ping";
             using (var denied = await reader.GetAsync(path, token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
             using var page = await admin.GetAsync(path, token);
-            var fields = await FormFieldsAsync(page, "ping-retention", token);
+            Dictionary<string, string> fields = await FormFieldsAsync(page, "preview-retention", token);
             fields["Input.RawDays"] = "20"; fields["Input.RollupDays"] = "300";
             using var preview = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
-            var confirm = await FormFieldsAsync(preview, "ping-retention", token);
-            Assert.AreEqual("confirmation", confirm["Input.ConfirmationToken"]);
+            Dictionary<string, string> confirm = await FormFieldsAsync(preview, "confirm-retention", token);
+            Assert.AreEqual("confirmation", confirm["Input.Confirmation"]);
             confirm["Input.RawDays"] = "20"; confirm["Input.RollupDays"] = "300";
-            using var saved = await admin.PostAsync(path, new FormUrlEncodedContent(confirm), token);
-            Assert.Contains("保存設定已儲存", WebUtility.HtmlDecode(await saved.Content.ReadAsStringAsync(token)));
+            using HttpResponseMessage saved = await admin.PostAsync(path, new FormUrlEncodedContent(confirm), token);
+            Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
+            Assert.EndsWith(path + "&saved=True", saved.Headers.Location?.OriginalString);
             Assert.IsTrue(retention.Updated);
         }, context.CancellationToken);
 
@@ -127,7 +128,7 @@ public sealed class MonitoringSettingsPageTests(TestContext context)
             });
             using var admin = PingTestSite.Client(web); using var reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token); await PingTestSite.LoginAsync(reader, "reader", token);
-            const string path = "/settings/ping";
+            const string path = "/settings/ping?settingsSearch=Ping";
             using (var denied = await reader.GetAsync(path, token))
             {
                 Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
@@ -135,19 +136,22 @@ public sealed class MonitoringSettingsPageTests(TestContext context)
             }
             using var page = await admin.GetAsync(path, token);
             var document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
-            var form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "ping-settings");
-            var fields = form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
-            fields["Input.Interval"] = "10"; fields["Input.Timeout"] = "10"; fields["Input.Failures"] = "3";
-            fields["Input.Successes"] = "2"; fields["Input.Concurrency"] = "64";
-            using (var invalid = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
-                Assert.Contains("請檢查設定範圍", WebUtility.HtmlDecode(await invalid.Content.ReadAsStringAsync(token)));
+            Assert.IsNotNull(document.QuerySelector("dialog[data-workspace-dialog] a[data-dialog-close][href='/settings?search=Ping']"));
+            Dictionary<string, string> fields = await FormFieldsAsync(page, "ping-schedule", token);
+            fields["Input.IntervalSeconds"] = "9"; fields["Input.TimeoutSeconds"] = "2"; fields["Input.FailureThreshold"] = "3";
+            fields["Input.SuccessThreshold"] = "2"; fields["Input.MaxConcurrency"] = "64";
+            using (HttpResponseMessage invalid = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
+                Assert.Contains("請輸入有效的排程設定", WebUtility.HtmlDecode(await invalid.Content.ReadAsStringAsync(token)));
             Assert.AreEqual(0, settings.Writes);
-            fields["Input.Interval"] = "30"; fields["Input.Timeout"] = "2";
-            using (var saved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
-                Assert.Contains("設定已儲存", WebUtility.HtmlDecode(await saved.Content.ReadAsStringAsync(token)));
+            fields["Input.IntervalSeconds"] = "30";
+            using (HttpResponseMessage saved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
+            {
+                Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
+                Assert.EndsWith(path + "&saved=True", saved.Headers.Location?.OriginalString);
+            }
             Assert.AreEqual(1, settings.Writes);
-            using (var stale = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
-                Assert.Contains("設定已被其他操作變更", WebUtility.HtmlDecode(await stale.Content.ReadAsStringAsync(token)));
+            using (HttpResponseMessage stale = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
+                Assert.Contains("設定已被變更", WebUtility.HtmlDecode(await stale.Content.ReadAsStringAsync(token)));
         }, context.CancellationToken);
 
     private static async Task<Dictionary<string, string>> FormFieldsAsync(HttpResponseMessage response, string name, CancellationToken token)

@@ -1,6 +1,9 @@
 @inject NavigationManager Navigation
-<details class="navigation-select">
-    <summary aria-label="@LanguageLabel">@(System.Globalization.CultureInfo.CurrentUICulture.Name switch { "zh-Hant" => "繁體中文", "zh-Hans" => "简体中文", _ => "English" })</summary>
+<details class="navigation-select language-choice">
+    <summary aria-label="@LanguageLabel">
+        <span class="@(CompactOnMobile ? "language-full" : null)">@T("繁體中文", "简体中文", "English")</span>
+        @if (CompactOnMobile) { <span class="language-short">@T("繁中", "简中", "EN")</span> }
+    </summary>
     <nav aria-label="@LanguageLabel" data-enhance-nav="false">
         <a href="@Url("en")" lang="en">English</a>
         <a href="@Url("zh-Hant")" lang="zh-Hant">繁體中文</a>
@@ -8,6 +11,7 @@
     </nav>
 </details>
 @code {
+    [Parameter] public bool CompactOnMobile { get; set; }
     private static string LanguageLabel => T("語言", "语言", "Language");
 
     private string Url(string culture)

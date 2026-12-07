@@ -7,9 +7,9 @@
 @inject NavigationManager Navigation
 
 <PageTitle>@Title - Vigiloom</PageTitle>
-<main class="page">
+<SettingsDialog Title="@Title" Size="wide">
     <div class="heading"><div><small><a href="/settings">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div>
-        <div class="actions"><a class="button" href="/status">@T("查看公開頁", "查看公开页", "View public page")</a><a class="button primary" href="/settings/publication?create=true">@T("新增範本", "添加模板", "Add template")</a></div>
+        <div class="actions"><a class="button primary" href="/settings/publication?create=true">@T("新增範本", "添加模板", "Add template")</a></div>
     </div>
     <section class="card">
         @if (message is not null && !Create && Edit is null) { <p role="status">@message</p> }
@@ -72,7 +72,7 @@
             }
         </section></div>
     }
-</main>
+</SettingsDialog>
 
 @code {
     [SupplyParameterFromQuery] private int? Page { get; set; }

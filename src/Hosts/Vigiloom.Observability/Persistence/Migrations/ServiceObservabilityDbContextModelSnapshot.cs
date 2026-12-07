@@ -550,10 +550,6 @@ namespace Vigiloom.Observability.Persistence.Migrations
                     b.Property<DateTimeOffset?>("MetricRetainedAfter")
                         .HasColumnType("datetimeoffset");
 
-                    b.Property<string>("PublicDisplayName")
-                        .HasMaxLength(256)
-                        .HasColumnType("nvarchar(256)");
-
                     b.Property<string>("PublicPolicyVersion")
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
@@ -614,8 +610,6 @@ namespace Vigiloom.Observability.Persistence.Migrations
                         .IsUnique();
 
                     SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("RowId"));
-
-                    b.HasIndex("IsPublic", "PublicDisplayName", "RowId");
 
                     b.HasIndex("SourceId", "ServiceNamespaceBytes", "ServiceKey", "Environment")
                         .IsUnique();

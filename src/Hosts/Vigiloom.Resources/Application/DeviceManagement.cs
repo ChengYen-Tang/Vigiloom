@@ -88,7 +88,7 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
         var now = clock.GetUtcNow();
         var device = new Device(validation.Name, validation.Address, input.DeepMonitoring, now);
         if (!input.Enabled) device.Update(validation.Name, validation.Address, input.DeepMonitoring, false, now);
-        if (input.Public) { PublicationPolicy.TryValidateName(input.PublicDisplayName, out var publicName); device.SetPublication(true, publicName, input.PublicPolicyVersion, now); }
+        if (input.Public) device.SetPublication(true, input.PublicPolicyVersion, now);
         await using var db = await contexts.CreateDbContextAsync(token);
         await using var tx = await db.Database.BeginTransactionAsync(token);
         db.Devices.Add(device);
@@ -100,7 +100,7 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
         if (input.Public)
         {
             await audit!.AppendAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(),
-                new OperationAudit(actor, device.Id, now.ToUniversalTime(), new PublicationChanged(PublicationResourceKind.Device, false, true, true)), token);
+                new OperationAudit(actor, device.Id, now.ToUniversalTime(), new PublicationChanged(PublicationResourceKind.Device, false, true, false)), token);
         }
         if (changes is null) await tx.CommitAsync(token);
         else await changes.CommitAsync(db, device, token);
@@ -125,6 +125,11 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
         var device = await db.Devices.SingleOrDefaultAsync(x => x.Id == id, token);
         if (device is null) return new(DeviceResultStatus.NotFound);
         if (device.IsArchived) return new(DeviceResultStatus.Conflict);
+        if (device.IsPublic && device.Name != validation.Name && !PublicationPolicy.TryValidateName(validation.Name, out _))
+        {
+            validation.Errors["name"] = ["公開設備的名稱不能包含 IP 位址或控制字元。"];
+            return new(DeviceResultStatus.Invalid, Errors: validation.Errors);
+        }
         db.Entry(device).Property(x => x.Version).OriginalValue = version;
         var existing = await db.DeviceTargets.Where(x => x.DeviceId == id).ToListAsync(token);
         var desired = validation.Targets.ToHashSet(StringComparer.Ordinal);
@@ -210,9 +215,9 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
     private static Validation Validate(DeviceInput input, bool allowPublic = false)
     {
         var result = new Validation();
-        if (input.Public && (!allowPublic || input.PublicPolicyVersion != PublicationPolicy.BaselineVersion || !PublicationPolicy.TryValidateName(input.PublicDisplayName, out _)))
-            result.Errors["public"] = ["請確認公開名稱與範本，名稱不可包含 IP 位址或過於複雜的符號組合。"];
         result.Name = input.Name?.Trim() ?? "";
+        if (input.Public && (!allowPublic || input.PublicPolicyVersion != PublicationPolicy.BaselineVersion || !PublicationPolicy.TryValidateName(result.Name, out _)))
+            result.Errors["public"] = ["請確認設備名稱與公開範本，公開的設備名稱不能包含 IP 位址或控制字元。"];
         if (result.Name.Length is 0 or > 256) result.Errors["name"] = ["請輸入 1 至 256 個字元的設備名稱。"];
         if (!TargetAddress.TryNormalize(input.Address, out var address)) result.Errors["address"] = ["請輸入有效的 IPv4、IPv6 或 DNS 名稱。"];
         result.Address = address;

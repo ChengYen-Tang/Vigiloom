@@ -9,15 +9,15 @@
 @inject NavigationManager Navigation
 
 <PageTitle>@Title - Vigiloom</PageTitle>
-<main class="page">
-    <div class="heading"><div><small><a href="@($"/devices/{Id:D}?tab=security")">@T("完整性與安全", "完整性与安全", "Integrity & security")</a></small><h1>@Title</h1></div>
-        <a class="button primary" href="@($"{Url}?add=true")">@T("新增範圍", "新增范围", "Add scope")</a></div>
+<HostDialog Id="Id" Tab="security" Title="@Title" Size="wide">
+    <div class="heading"><div><small><a href="@Back">@T("完整性與安全", "完整性与安全", "Integrity & security")</a></small><h1>@Title</h1></div>
+        <a class="button primary" href="@HostDialog.WithGroup(Path + "?add=true", Group)">@T("新增範圍", "新增范围", "Add scope")</a></div>
     <section class="card">
         <ul class="list">
             @foreach (IntegrityScopeView item in scopes)
             {
                 <li class="heading"><span>@item.Scope.Root · @item.Scope.Kind</span>
-                    <a class="button" href="@($"{Url}/{item.Scope.Id:D}")">@T("編輯", "编辑", "Edit")</a></li>
+                    <a class="button" href="@HostDialog.WithGroup($"{Path}/{item.Scope.Id:D}", Group)">@T("編輯", "编辑", "Edit")</a></li>
             }
         </ul>
         @if (scopes.Count == 0) { <p class="muted">@T("尚無完整性監控範圍", "暂无完整性监控范围", "No integrity scopes")</p> }
@@ -25,7 +25,7 @@
     @if ((Add || selected is not null) && Input is not null)
     {
         <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="integrity-editor">
-            <div class="heading"><h2 id="integrity-editor">@(Add ? T("新增範圍", "新增范围", "Add scope") : T("編輯範圍", "编辑范围", "Edit scope"))</h2><a class="button" href="@Url">@T("關閉", "关闭", "Close")</a></div>
+            <div class="heading"><h2 id="integrity-editor">@(Add ? T("新增範圍", "新增范围", "Add scope") : T("編輯範圍", "编辑范围", "Edit scope"))</h2><a class="button" href="@Url" data-dialog-close>@T("關閉", "关闭", "Close")</a></div>
             @if (error is not null) { <p class="bad" role="alert">@error</p> }
             <EditForm Model="Input" FormName="integrity-scope" method="post" OnValidSubmit="SaveAsync" class="form-grid">
                 <DataAnnotationsValidator /><input type="hidden" name="Input.Version" value="@Input.Version" />
@@ -39,9 +39,11 @@
             </EditForm>
         </section></div>
     }
-</main>
+</HostDialog>
 
 @code {
+    [SupplyParameterFromQuery] private Guid? Group { get; set; }
+    private string Back => HostDialog.Back(Id, "security", Group);
     [Parameter] public Guid Id { get; set; }
     [Parameter] public Guid? ScopeId { get; set; }
     [SupplyParameterFromQuery] private bool Add { get; set; }
@@ -51,7 +53,8 @@
     private IntegrityScopeView? selected;
     private string? error;
     private static string Title => T("完整性監控範圍", "完整性监控范围", "Integrity scopes");
-    private string Url => $"/devices/{Id:D}/integrity-scopes";
+    private string Path => $"/devices/{Id:D}/integrity-scopes";
+    private string Url => HostDialog.WithGroup(Path, Group);
 
     protected override async Task OnParametersSetAsync()
     {

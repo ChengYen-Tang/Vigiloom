@@ -11,7 +11,7 @@
 @inject NavigationManager Navigation
 @inject ILogger<DeviceWorkspace> Logger
 
-<PageTitle>@(device?.Name ?? "Vigiloom")</PageTitle>
+@if (!IsDialogBackground) { <PageTitle>@(device?.Name ?? "Vigiloom")</PageTitle> }
 <main class="page host-workspace">
     @if (device is null)
     {
@@ -31,7 +31,7 @@
                     <details class="navigation-select">
                         <summary>@T("管理", "管理", "Manage")</summary>
                         <nav>
-                            <a href="@($"/settings/publication/devices/{Id:D}")">@T("公開設定", "公开设置", "Publication settings")</a>
+                            <a href="@Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString($"/settings/publication/devices/{Id:D}", new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["tab"] = Active })">@T("公開設定", "公开设置", "Publication settings")</a>
                             <a href="@LifecycleLink(device.Archived ? "restore" : "archive")">@(device.Archived ? T("恢復", "恢复", "Restore") : T("封存", "归档", "Archive"))</a>
                             <a href="@LifecycleLink("delete")">@T("永久刪除", "永久删除", "Permanently delete")</a>
                         </nav>
@@ -88,11 +88,11 @@
                 </section>
                 break;
         }
-        @if (Action is "archive" or "restore" or "delete")
+        @if (!IsDialogBackground && Action is ("archive" or "restore" or "delete"))
         {
             <AuthorizeView Roles="@WorkspaceAccess.Administrator"><DeviceLifecycle Device="device" Action="@Action" Close="@Link(Active)" /></AuthorizeView>
         }
-        @if (Edit && !device.Archived)
+        @if (!IsDialogBackground && Edit && !device.Archived)
         {
             <AuthorizeView Roles="@WorkspaceAccess.Administrator"><DeviceForm Id="Id" CloseUrl="@Link(Active)" Group="Group" /></AuthorizeView>
         }
@@ -101,8 +101,9 @@
 
 @code {
     [Parameter] public Guid Id { get; set; }
-    [SupplyParameterFromQuery] private Guid? Group { get; set; }
-    [SupplyParameterFromQuery] private string? Tab { get; set; }
+    [Parameter, SupplyParameterFromQuery] public Guid? Group { get; set; }
+    [Parameter, SupplyParameterFromQuery] public string? Tab { get; set; }
+    [Parameter] public bool IsDialogBackground { get; set; }
     [SupplyParameterFromQuery] private string? Action { get; set; }
     [SupplyParameterFromQuery] private bool Edit { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;

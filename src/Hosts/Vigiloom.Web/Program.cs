@@ -410,12 +410,14 @@ if (!string.IsNullOrWhiteSpace(app.Configuration["Services:Network:Url"]) && str
 var forwardedHeaders = TrustedProxyForwarding.Create(builder.Configuration);
 if (forwardedHeaders is not null) app.UseForwardedHeaders(forwardedHeaders);
 
-// Anonymous status HTML may contain published information and must not survive revocation in caches.
-app.Use(async (context, next) =>
+// Shared monitoring pages can contain account-specific or revocable publication data.
+app.Use(async (HttpContext context, RequestDelegate next) =>
 {
-    if (context.Request.Path == "/" || context.Request.Path == "/status" || context.Request.Path == "/status/")
+    if (context.Request.Path == "/" || context.Request.Path == "/workspace" ||
+        context.Request.Path.StartsWithSegments("/devices") || context.Request.Path.StartsWithSegments("/services") ||
+        context.Request.Path.StartsWithSegments("/status"))
         context.Response.Headers.CacheControl = "no-store";
-    await next();
+    await next(context);
 });
 
 // API errors must not be rewritten as a Blazor HTML page.
@@ -494,6 +496,13 @@ app.MapHealthChecks("/health/live", new Microsoft.AspNetCore.Diagnostics.HealthC
 app.MapHealthChecks("/health/ready").AllowAnonymous();
 app.MapAccountEndpoints();
 app.MapPublicationEndpoints();
+app.MapGet("/status", (HttpRequest request) => Results.LocalRedirect("/" + request.QueryString)).AllowAnonymous();
+app.MapGet("/status/devices", (HttpRequest request) => Results.LocalRedirect("/devices" + request.QueryString)).AllowAnonymous();
+app.MapGet("/status/services", (HttpRequest request) => Results.LocalRedirect("/services" + request.QueryString)).AllowAnonymous();
+app.MapGet("/status/devices/{id:guid}", (Guid id, HttpRequest request) => Results.LocalRedirect(
+    Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString("/devices" + request.QueryString, "history", id.ToString("D")))).AllowAnonymous();
+app.MapGet("/status/services/{id:guid}", (Guid id, HttpRequest request) => Results.LocalRedirect(
+    Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString("/services" + request.QueryString, "history", id.ToString("D")))).AllowAnonymous();
 app.MapAgentEndpoints();
 app.MapAgentPackageUiEndpoints();
 app.MapIntelligenceEndpoints();

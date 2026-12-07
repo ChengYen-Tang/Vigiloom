@@ -8,7 +8,7 @@
 @inject ILogger<Jobs> Logger
 
 <PageTitle>@Title - Vigiloom</PageTitle>
-<main class="page">
+<SettingsDialog Title="@Title" Size="wide">
     <div class="heading"><div><small><a href="/settings">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div><a class="button" href="/admin/jobs" data-enhance-nav="false">Hangfire Dashboard</a></div>
     @if (status is { } health)
     {
@@ -27,7 +27,7 @@
             <tbody>@foreach (WorkEntry item in jobs?.Recent ?? []) { <tr><td>@ConsoleText.Time(item.OccurredAt)</td><td>@item.Name</td><td>@item.Result</td></tr> }</tbody></table></div>
         }
     </section>
-</main>
+</SettingsDialog>
 
 @code {
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;

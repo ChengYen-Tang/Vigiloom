@@ -13,9 +13,12 @@
 @inject TimeProvider Clock
 @inject ILogger<Investigation> Logger
 
-<PageTitle>@Title - Vigiloom</PageTitle>
+@if (!IsDialogBackground) { <PageTitle>@Title - Vigiloom</PageTitle> }
 <main class="page">
-    <div><small>@T("監控工作區", "监控工作区", "Monitoring workspace")</small><h1>@Title</h1></div>
+    <div class="heading page-heading">
+        <div><small>@T("監控工作區", "监控工作区", "Monitoring workspace")</small><h1>@Title</h1></div>
+        <div class="actions page-tools"><MonitoringFilters Path="@Route" Group="Group" /></div>
+    </div>
     @if (Security)
     {
         <nav class="tabs" aria-label="@Title">
@@ -40,7 +43,7 @@
             <input name="search" type="search" maxlength="100" value="@Search" aria-label="@T("搜尋事件", "搜索事件", "Search events")" placeholder="@T("搜尋事件", "搜索事件", "Search events")" />
             <button class="button" type="submit">@T("搜尋", "搜索", "Search")</button>
         </form>
-        <a class="button" href="/notifications">@T("通知與派送", "通知与派送", "Notifications")</a>
+        <a class="button" href="@NotificationLink">@T("通知與派送", "通知与派送", "Notifications")</a>
         @if (!Security && data is { Items.Count: > 0 }) { <a class="button" href="@ExportLink">@T("匯出時間線", "导出时间线", "Export timeline")</a> }
     </div>
     @if (failed) { <p role="alert" class="card bad">@T("暫時無法取得事件", "暂时无法取得事件", "Events are temporarily unavailable")</p> }
@@ -114,20 +117,22 @@
 @code {
     private static readonly string[] AllSources = ["host-log", "service-log", "service-trace", "service-health", "inventory", "integrity", "sigma", "vulnerability", "baseline", "ioc", "yara"];
     private static readonly string[] SecuritySources = ["vulnerability", "baseline", "integrity", "sigma", "ioc", "yara"];
-    [SupplyParameterFromQuery] private Guid? Group { get; set; }
-    [SupplyParameterFromQuery] private string? Source { get; set; }
-    [SupplyParameterFromQuery] private int? Page { get; set; }
+    [Parameter, SupplyParameterFromQuery] public Guid? Group { get; set; }
+    [Parameter, SupplyParameterFromQuery] public string? Source { get; set; }
+    [Parameter, SupplyParameterFromQuery] public int? Page { get; set; }
     [SupplyParameterFromQuery] private int? Selection { get; set; }
-    [SupplyParameterFromQuery] private string? Until { get; set; }
-    [SupplyParameterFromQuery] private Guid? Resource { get; set; }
-    [SupplyParameterFromQuery] private string? Search { get; set; }
+    [Parameter, SupplyParameterFromQuery] public string? Until { get; set; }
+    [Parameter, SupplyParameterFromQuery] public Guid? Resource { get; set; }
+    [Parameter, SupplyParameterFromQuery] public string? Search { get; set; }
+    [Parameter] public bool SecurityView { get; set; }
+    [Parameter] public bool IsDialogBackground { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private EventTimelinePage? data;
     private EventTimelineEntry[] items = [];
     private bool failed;
     private DateTimeOffset from;
     private DateTimeOffset until;
-    private bool Security => new Uri(Navigation.Uri).AbsolutePath == "/security";
+    private bool Security => SecurityView || new Uri(Navigation.Uri).AbsolutePath == "/security";
     private string Route => Security ? "/security" : "/events";
     private string Title => Security ? T("安全監控", "安全监控", "Security monitoring") : T("事件調查", "事件调查", "Event investigation");
     private string[] Allowed => Security ? SecuritySources : AllSources;
@@ -155,7 +160,7 @@
         try
         {
             data = await Timeline.GetAsync(query, token);
-            await Audit.RecordAsync(actor, query, data.Items.Count, false, token);
+            if (!IsDialogBackground) await Audit.RecordAsync(actor, query, data.Items.Count, false, token);
             items = data.Items.Where(entry => !Security || SecuritySources.Contains(entry.Source, StringComparer.Ordinal)).ToArray();
             failed = false;
         }
@@ -173,6 +178,8 @@
     private string ExportLink => QueryHelpers.AddQueryString("/api/v1/events/export",
         new Dictionary<string, string?> { ["groupId"] = Group?.ToString("D"), ["source"] = Filter, ["page"] = Number.ToString(CultureInfo.InvariantCulture),
             ["from"] = from.ToString("O"), ["until"] = until.ToString("O"), ["excludeSelf"] = Resource is null ? "true" : null, ["localizedHeaders"] = "true", ["resourceId"] = Resource?.ToString("D"), ["search"] = Search });
+    private string NotificationLink => QueryHelpers.AddQueryString("/notifications" + Link(Number, Selection)[Route.Length..],
+        "security", Security ? "true" : "false");
     internal static string SourceLabel(string source) => source switch
     {
         "host-log" => T("主機日誌", "主机日志", "Host logs"),

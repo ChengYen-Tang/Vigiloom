@@ -13,7 +13,7 @@
 @inject ILogger<ScanHistory> Logger
 
 <PageTitle>YARA - Vigiloom</PageTitle>
-<main class="page">
+<HostDialog Id="Id" Tab="security" Title="@Title" Size="wide">
     <div class="heading">
         <div><small><a href="@Back">@device?.Name</a></small><h1>@T("YARA 掃描", "YARA 扫描", "YARA scans")</h1></div>
         @if (device is { Archived: false, DeepMonitoring: true, Enabled: true })
@@ -56,7 +56,7 @@
         <AuthorizeView Roles="@WorkspaceAccess.Administrator" Context="administrator">
             <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="yara-create">
                 <div class="heading"><h2 id="yara-create">@T("建立 YARA 掃描", "创建 YARA 扫描", "Create YARA scan")</h2>
-                    <a class="button" href="@Url">@T("取消", "取消", "Cancel")</a></div>
+                    <a class="button" href="@Url" data-dialog-close>@T("取消", "取消", "Cancel")</a></div>
                 @if (message is not null) { <p class="bad" role="alert">@message</p> }
                 <EditForm Model="Input" FormName="yara-create" method="post" OnValidSubmit="CreateAsync" class="form-grid">
                     <DataAnnotationsValidator />
@@ -71,9 +71,10 @@
             </section></div>
         </AuthorizeView>
     }
-</main>
+</HostDialog>
 
 @code {
+    [SupplyParameterFromQuery] private Guid? Group { get; set; }
     [Parameter] public Guid Id { get; set; }
     [SupplyParameterFromQuery] private Guid? Scan { get; set; }
     [SupplyParameterFromQuery] private bool Create { get; set; }
@@ -82,8 +83,9 @@
     private DeviceDetails? device;
     private IReadOnlyList<YaraScanJob> jobs = [];
     private string? message;
-    private string Url => $"/devices/{Id:D}/yara-scans";
-    private string Back => $"/devices/{Id:D}?tab=security";
+    private static string Title => T("YARA 掃描", "YARA 扫描", "YARA scans");
+    private string Url => HostDialog.WithGroup($"/devices/{Id:D}/yara-scans", Group);
+    private string Back => HostDialog.Back(Id, "security", Group);
     private Guid? Actor => Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) && actor != Guid.Empty ? actor : null;
 
     protected override async Task OnParametersSetAsync()
@@ -116,7 +118,11 @@
         {
             YaraScanJob? result = await Scans.CreateAsync(Id, new(Input.Path, Input.Rules, Input.MaximumMiB * 1_048_576L, Input.TimeoutSeconds),
                 actor, HttpContext.RequestAborted);
-            if (result is not null) { Navigation.NavigateTo($"{Url}?scan={result.Id:D}", forceLoad: true); return; }
+            if (result is not null)
+            {
+                Navigation.NavigateTo(Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(Url, "scan", result.Id.ToString("D")), forceLoad: true);
+                return;
+            }
         }
         catch (ArgumentException) { }
         message = T("無法建立掃描，請檢查規則、路徑和限制。", "无法创建扫描，请检查规则、路径和限制。", "Could not create the scan. Check the rules, path and limits.");

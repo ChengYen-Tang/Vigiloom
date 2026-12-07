@@ -13,7 +13,7 @@ public static partial class PublicationPolicy
     public const int MaximumNameLength = 256;
     private const int MaximumAddressChecks = 2048;
 
-    /// <summary>Requires a confirmed public name without literal IPv4 or IPv6 addresses.</summary>
+    /// <summary>Checks a resource name before it is published without literal IPv4 or IPv6 addresses.</summary>
     public static bool TryValidateName(string? value, out string name)
     {
         name = value?.Trim() ?? string.Empty;
@@ -51,10 +51,10 @@ public static partial class PublicationPolicy
 }
 
 /// <summary>Explicit administrative publication change with an optimistic concurrency token.</summary>
-public sealed record PublicationChange(bool Public, string? DisplayName, string? PolicyVersion, string? Version, Guid? TemplateId = null, string? TemplateVersion = null);
+public sealed record PublicationChange(bool Public, string? PolicyVersion, string? Version, Guid? TemplateId = null, string? TemplateVersion = null);
 
 /// <summary>Current non-secret publication configuration for an administrator.</summary>
-public sealed record PublicationSettings(Guid Id, bool Public, string? DisplayName, string? PolicyVersion, string Version, Guid? TemplateId = null, string? TemplateVersion = null, bool? HistoryReady = null);
+public sealed record PublicationSettings(Guid Id, bool Public, string? PolicyVersion, string Version, Guid? TemplateId = null, string? TemplateVersion = null, bool? HistoryReady = null);
 
 /// <summary>Preview data for an administrator; it contains no internal addresses.</summary>
 public sealed record PublicationPreview(string State, double? LatencyMilliseconds, DateTimeOffset? ObservedAt = null);
@@ -93,7 +93,11 @@ public sealed record PublicDeviceHistoryPoint(DateTimeOffset From, double? Avera
 public sealed record PublicDeviceHistory(IReadOnlyList<PublicDeviceHistoryPoint> Points, DateTimeOffset? AsOf = null);
 
 /// <summary>A public application's simple health state, independent of any host.</summary>
-public sealed record PublicService(Guid Id, string Name, string State);
+public sealed record PublicService(Guid Id, string Name, string State)
+{
+    public bool HasPublicHistory { get; init; }
+    public bool HasPublicPeriods { get; init; }
+}
 
 /// <summary>A UTC daily public health summary without internal target or source details.</summary>
 public sealed record PublicHealthDay(DateTimeOffset From, DateTimeOffset To, string State, double? Availability, double Coverage);

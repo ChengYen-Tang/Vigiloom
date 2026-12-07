@@ -261,19 +261,19 @@ public sealed class DeviceChangeMessagingTests
                         var current = await settings.GetAsync(PublicationResourceKind.Device, id, token);
                         Assert.IsNotNull(current);
                         var result = await settings.SetAsync(PublicationResourceKind.Device, id,
-                            new PublicationChange(true, "Public host", PublicationPolicy.TemplateVersion, current.Version, template.Id, template.Version), actor, token);
+                            new PublicationChange(true, PublicationPolicy.TemplateVersion, current.Version, template.Id, template.Version), actor, token);
                         Assert.AreEqual(PublicationSaveStatus.Updated, result.Status);
                     }
                     await using (var scope = host.Services.CreateAsyncScope())
                     {
                         var publicDevice = await scope.ServiceProvider.GetRequiredService<PublishedPolicies>().DeviceAsync(id, token);
-                        Assert.AreEqual("Public host", publicDevice?.Name);
+                        Assert.AreEqual("Host", publicDevice?.Name);
                         Assert.AreEqual("host.example", publicDevice?.Target);
                         Assert.IsTrue(publicDevice?.Enabled);
                         Assert.IsTrue(publicDevice?.ShowLatency);
                         Assert.IsFalse(publicDevice?.ShowObservedAt);
                         Assert.IsNotNull(publicDevice?.PublicSince);
-                        var publishedDevices = await scope.ServiceProvider.GetRequiredService<PublishedPolicies>().DevicesAsync("Public", 1, null, token);
+                        PublicPage<PublishedDevicePolicy> publishedDevices = await scope.ServiceProvider.GetRequiredService<PublishedPolicies>().DevicesAsync("Host", 1, null, token);
                         Assert.AreEqual(id, publishedDevices.Items.Single().Id);
                         Assert.IsEmpty((await scope.ServiceProvider.GetRequiredService<PublishedPolicies>().DevicesAsync("missing", 1, null, token)).Items);
                     }
@@ -335,20 +335,24 @@ public sealed class DeviceChangeMessagingTests
                     }
                     await using (var scope = host.Services.CreateAsyncScope())
                     {
-                        var policies = scope.ServiceProvider.GetRequiredService<PublishedPolicies>();
+                        PublishedPolicies policies = scope.ServiceProvider.GetRequiredService<PublishedPolicies>();
                         Assert.IsNull(await policies.GroupAsync(publicGroup.Id, token));
-                        var settings = scope.ServiceProvider.GetRequiredService<PublicationSettingsManager>();
-                        var current = await settings.GetAsync(PublicationResourceKind.Group, publicGroup.Id, token);
+                        GroupManagement groups = scope.ServiceProvider.GetRequiredService<GroupManagement>();
+                        GroupDetails? current = await groups.GetAsync(publicGroup.Id, token);
                         Assert.IsNotNull(current);
-                        var result = await settings.SetAsync(PublicationResourceKind.Group, publicGroup.Id,
-                            new PublicationChange(true, "Public group", PublicationPolicy.BaselineVersion, current.Version), actor, token);
-                        Assert.AreEqual(PublicationSaveStatus.Updated, result.Status);
-                        var published = await policies.GroupAsync(publicGroup.Id, token);
-                        Assert.AreEqual("Public group", published?.Name);
+                        GroupResult result = await groups.UpdateAsync(publicGroup.Id,
+                            new GroupInput("Revised group", "Updated in one save", current.Version) { IsPublic = true }, actor, token);
+                        Assert.AreEqual(GroupResultStatus.Success, result.Status);
+                        Assert.IsTrue(result.Group!.IsPublic);
+                        Assert.AreEqual("Updated in one save", result.Group.Description);
+                        PublishedGroupPolicy? published = await policies.GroupAsync(publicGroup.Id, token);
+                        Assert.AreEqual("Revised group", published?.Name);
                         Assert.IsFalse(string.IsNullOrEmpty(published?.Version));
-                        Assert.AreEqual(PublicationSaveStatus.Updated,
-                            (await settings.SetAsync(PublicationResourceKind.Group, publicGroup.Id,
-                                new PublicationChange(false, null, null, result.Settings!.Version), actor, token)).Status);
+                        Assert.AreEqual(GroupResultStatus.Conflict, (await groups.UpdateAsync(publicGroup.Id,
+                            new GroupInput("Stale group", null, current.Version) { IsPublic = false }, actor, token)).Status);
+                        Assert.AreEqual("Revised group", (await policies.GroupAsync(publicGroup.Id, token))?.Name);
+                        Assert.AreEqual(GroupResultStatus.Success, (await groups.UpdateAsync(publicGroup.Id,
+                            new GroupInput("Revised group", result.Group.Description, result.Group.Version) { IsPublic = false }, actor, token)).Status);
                         Assert.IsNull(await policies.GroupAsync(publicGroup.Id, token));
                     }
                     var candidateService = new ApplicationCandidate(Guid.CreateVersion7(), "billing", "production", "Billing", "", DateTimeOffset.UtcNow);
@@ -364,23 +368,24 @@ public sealed class DeviceChangeMessagingTests
                         var current = await settings.GetAsync(PublicationResourceKind.Service, applicationService.Id, token);
                         Assert.IsNotNull(current);
                         var result = await settings.SetAsync(PublicationResourceKind.Service, applicationService.Id,
-                            new PublicationChange(true, "Billing status", PublicationPolicy.BaselineVersion, current.Version), actor, token);
+                            new PublicationChange(true, PublicationPolicy.BaselineVersion, current.Version), actor, token);
                         Assert.AreEqual(PublicationSaveStatus.Updated, result.Status);
                     }
                     await using (var db = await host.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
                     {
                         var group = await db.Groups.SingleAsync(g => g.Id == publicGroup.Id, token);
-                        group.SetPublication(true, "Billing group", PublicationPolicy.BaselineVersion, DateTimeOffset.UtcNow);
+                        group.SetPublication(true, PublicationPolicy.BaselineVersion, DateTimeOffset.UtcNow);
                         db.ServiceGroups.Add(new ServiceGroup(group.Id, applicationService.Id));
                         await db.SaveChangesAsync(token);
                     }
                     await using (var scope = host.Services.CreateAsyncScope())
                     {
                         var policies = scope.ServiceProvider.GetRequiredService<PublishedPolicies>();
-                        Assert.AreEqual("Billing status", (await policies.ServiceAsync(applicationService.Id, token))?.Name);
+                        Assert.AreEqual("Billing", (await policies.ServiceAsync(applicationService.Id, token))?.Name);
                         Assert.AreEqual(applicationService.Id, (await policies.ServicesAsync("Billing", 1, null, token)).Items.Single().Id);
                         Assert.AreEqual(applicationService.Id, (await policies.ServicesAsync(null, 1, publicGroup.Id, token)).Items.Single().Id);
-                        var group = (await policies.GroupsAsync("Billing", 1, token)).Items.Single();
+                        PublishedGroupSummary group = (await policies.GroupsAsync("Revised", 1, token)).Items.Single();
+                        Assert.AreEqual("Revised group", group.Name);
                         Assert.AreEqual(publicGroup.Id, group.Id);
                         Assert.AreEqual(0, group.DeviceCount);
                         Assert.AreEqual(1, group.ServiceCount);
@@ -393,13 +398,13 @@ public sealed class DeviceChangeMessagingTests
                         Assert.IsNotNull(current);
                         Assert.AreEqual(PublicationSaveStatus.Updated,
                             (await settings.SetAsync(PublicationResourceKind.Service, applicationService.Id,
-                                new PublicationChange(false, null, null, current.Version), actor, token)).Status);
+                                new PublicationChange(false, null, current.Version), actor, token)).Status);
                     }
                     await using (var scope = host.Services.CreateAsyncScope())
                     {
                         var policies = scope.ServiceProvider.GetRequiredService<PublishedPolicies>();
                         Assert.IsNull(await policies.ServiceAsync(applicationService.Id, token));
-                        Assert.IsEmpty((await policies.GroupsAsync("Billing", 1, token)).Items);
+                        Assert.IsEmpty((await policies.GroupsAsync("Revised", 1, token)).Items);
                         Assert.IsNull(await policies.GroupSummaryAsync(publicGroup.Id, token));
                     }
                     await using (var scope = host.Services.CreateAsyncScope())
@@ -417,7 +422,7 @@ public sealed class DeviceChangeMessagingTests
                         var settings = await publication.GetAsync(PublicationResourceKind.Service, applicationService.Id, token);
                         Assert.IsNotNull(settings);
                         Assert.AreEqual(PublicationSaveStatus.Updated, (await publication.SetAsync(PublicationResourceKind.Service, applicationService.Id,
-                            new PublicationChange(true, "Billing status", PublicationPolicy.BaselineVersion, settings.Version), actor, token)).Status);
+                            new PublicationChange(true, PublicationPolicy.BaselineVersion, settings.Version), actor, token)).Status);
                         Assert.IsNotNull(await scope.ServiceProvider.GetRequiredService<PublishedPolicies>().ServiceAsync(applicationService.Id, token));
                         Assert.AreEqual(ApplicationStateChangeStatus.Updated, await lifecycle.ChangeAsync(applicationService.Id, new(await VersionAsync(), "stop", actor), token));
                         DateTimeOffset? stoppedAt;

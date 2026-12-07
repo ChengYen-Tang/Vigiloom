@@ -111,9 +111,6 @@
   <data xml:space="preserve" name="查詢條件">
     <value>Filters</value>
   </data>
-  <data xml:space="preserve" name="搜尋公開名稱">
-    <value>Search public names</value>
-  </data>
   <data xml:space="preserve" name="搜尋">
     <value>Search</value>
   </data>

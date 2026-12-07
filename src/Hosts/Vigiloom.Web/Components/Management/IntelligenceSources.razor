@@ -8,7 +8,7 @@
 @inject NavigationManager Navigation
 
 <PageTitle>@Title - Vigiloom</PageTitle>
-<main class="page">
+<SettingsDialog Title="@Title" Size="wide">
     <div><small><a href="/security">@T("安全監控", "安全监控", "Security monitoring")</a></small><h1>@Title</h1></div>
     <section class="card">
         <div class="table"><table>
@@ -30,7 +30,7 @@
     @if (selected is { } current && Input is not null)
     {
         <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="intelligence-edit">
-            <div class="heading"><h2 id="intelligence-edit">@(current.Description?.Name ?? current.Key)</h2><a class="button" href="@($"/settings/intelligence?page={Page ?? 1}")">@T("關閉", "关闭", "Close")</a></div>
+            <div class="heading"><h2 id="intelligence-edit">@(current.Description?.Name ?? current.Key)</h2><a class="button" href="@($"/settings/intelligence?page={Page ?? 1}")" data-dialog-close>@T("關閉", "关闭", "Close")</a></div>
             @if (error is not null) { <p class="bad" role="alert">@error</p> }
             <EditForm Model="Input" FormName="intelligence-edit" method="post" OnValidSubmit="SaveAsync" class="form-grid">
                 <input type="hidden" name="Input.Version" value="@Input.Version" />
@@ -49,7 +49,7 @@
             </ul>
         </section></div>
     }
-</main>
+</SettingsDialog>
 
 @code {
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;

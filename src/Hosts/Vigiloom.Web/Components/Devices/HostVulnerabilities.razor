@@ -6,8 +6,8 @@
 @inject NavigationManager Navigation
 
 <PageTitle>@Title - Vigiloom</PageTitle>
-<main class="page">
-    <div><small><a href="@($"/devices/{Id:D}?tab=security")">@device?.Name</a></small><h1>@Title</h1></div>
+<HostDialog Id="Id" Tab="security" Title="@Title" Size="wide">
+    <div><small><a href="@Back">@device?.Name</a></small><h1>@Title</h1></div>
     <section class="card">
         <div class="heading"><h2>@T("漏洞紀錄", "漏洞记录", "Findings")</h2>
             <form class="actions" method="get">
@@ -32,9 +32,11 @@
         }
         else { <p class="muted">@T("尚無可用的漏洞資料", "暂无可用的漏洞数据", "No vulnerability data available")</p> }
     </section>
-</main>
+</HostDialog>
 
 @code {
+    [SupplyParameterFromQuery] private Guid? Group { get; set; }
+    private string Back => HostDialog.Back(Id, "security", Group);
     [Parameter] public Guid Id { get; set; }
     [SupplyParameterFromQuery] private int? Page { get; set; }
     [SupplyParameterFromQuery] private string? Search { get; set; }

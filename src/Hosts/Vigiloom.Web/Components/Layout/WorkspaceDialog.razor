@@ -1,0 +1,23 @@
+@if (Background is not null)
+{
+    <div inert>
+        <ErrorBoundary>
+            <ChildContent>@Background</ChildContent>
+            <ErrorContent><main class="page"><p>@T("暫時無法顯示背景頁面", "暂时无法显示背景页面", "The background page is temporarily unavailable")</p></main></ErrorContent>
+        </ErrorBoundary>
+    </div>
+}
+<dialog class="card workspace-dialog @Size" aria-label="@Title" data-workspace-dialog>
+    <a class="button workspace-dialog-close" href="@CloseUrl" data-enhance-nav="false" autofocus data-dialog-close>@T("關閉", "关闭", "Close")</a>
+    <div class="workspace-dialog-body">
+        @ChildContent
+    </div>
+</dialog>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public string CloseUrl { get; set; } = "/";
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+    [Parameter] public RenderFragment? Background { get; set; }
+    [Parameter] public string? Size { get; set; }
+}

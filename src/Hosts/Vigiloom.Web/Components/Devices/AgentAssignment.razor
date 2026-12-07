@@ -9,7 +9,7 @@
 @inject NavigationManager Navigation
 
 <PageTitle>@Title - Vigiloom</PageTitle>
-<main class="page">
+<HostDialog Id="Id" Tab="agent" Title="@Title">
     <div><small><a href="@Back">@T("返回主機", "返回主机", "Back to host")</a></small><h1>@Title</h1></div>
     <section class="card">
         @if (message is not null) { <p role="status">@message</p> }
@@ -30,7 +30,7 @@
         }
         else { <p class="muted">@T("尚未收到可指派版本的 Agent。", "尚未收到可指派版本的 Agent。", "No registered Agent is available for version assignment.")</p> }
     </section>
-</main>
+</HostDialog>
 
 @code {
     [Parameter] public Guid Id { get; set; }

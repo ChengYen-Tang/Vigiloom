@@ -4,6 +4,8 @@
 @layout AccountLayout
 @inject AccountLogout Accounts
 @inject NavigationManager Navigation
+@inject IServiceProvider Services
+@inject ILogger<Logout> Logger
 @inject Microsoft.Extensions.Localization.IStringLocalizer<AccountActionText> L
 
 <PageTitle>@L["登出 - Vigiloom"]</PageTitle>
@@ -12,18 +14,25 @@
     <p class="muted">@L["登出會結束此帳號在所有裝置上的登入。"]</p>
     @if (failed) { <p class="bad" role="alert">@L["無法結束登入，請稍後重試。"]</p> }
     <EditForm Model="this" FormName="logout" method="post" OnValidSubmit="SubmitAsync">
-        <div class="actions"><button type="submit" class="button primary">@L["登出"]</button><a class="button" href="/workspace">@L["返回監控畫面"]</a></div>
+        <div class="actions"><button type="submit" class="button primary">@L["登出"]</button><a class="button" href="/">@L["返回監控畫面"]</a></div>
     </EditForm>
 </section>
 
 @code {
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
     private bool failed;
     private async Task SubmitAsync()
     {
         failed = !await Accounts.RevokeSessionsAsync(HttpContext.User, HttpContext.RequestAborted);
         if (failed) return;
         await AccountCookies.SignOutAsync(HttpContext);
-        Navigation.NavigateTo("/account/login", forceLoad: true);
+        string destination = "/";
+        try { destination = await AccountNavigation.AfterSignOutAsync(ReturnUrl, Services, HttpContext.RequestAborted); }
+        catch (Exception exception) when (!HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            Logger.LogWarning(exception, "Could not resolve the anonymous return location after signing out.");
+        }
+        Navigation.NavigateTo(destination, forceLoad: true);
     }
 }

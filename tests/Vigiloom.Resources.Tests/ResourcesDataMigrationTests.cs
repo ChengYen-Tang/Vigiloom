@@ -36,7 +36,7 @@ public sealed class ResourcesDataMigrationTests
             var candidate = new ApplicationCandidate(sourceId, "new-api", "Production", "New API", "", now);
             var approved = new ApplicationService(sourceId, "order-api", "Production", "Orders", "", now);
             var device = new Device("Server", "server.example", true, DateTimeOffset.UtcNow);
-            device.SetTemplatePublication("Public server", template.Id, false, now);
+            device.SetTemplatePublication(template.Id, false, now);
             var group = new Group("Servers", DateTimeOffset.UtcNow);
             var serviceId = Guid.CreateVersion7();
             await using (var db = new ResourcesDbContext(sourceOptions))

@@ -143,7 +143,7 @@ public sealed class RemoteDeviceManagementTests
                 Assert.HasCount(1, (await groups.ListDevicesAsync(group.Group.Id, false, true, null, 1, token)).Items);
                 await using (var db = new ResourcesDbContext(options))
                 {
-                    (await db.Groups.SingleAsync(x => x.Id == group.Group.Id, token)).SetPublication(true, "Public group", PublicationPolicy.BaselineVersion, DateTimeOffset.UtcNow);
+                    (await db.Groups.SingleAsync(x => x.Id == group.Group.Id, token)).SetPublication(true, PublicationPolicy.BaselineVersion, DateTimeOffset.UtcNow);
                     await db.SaveChangesAsync(token);
                 }
                 using var anonymous = PingTestSite.Client(webHost);
@@ -172,10 +172,12 @@ public sealed class RemoteDeviceManagementTests
                     template = (await response.Content.ReadFromJsonAsync<PublicationTemplateItem>(cancellationToken: token))!;
                     Assert.IsTrue(template.IsDefault);
                 }
-                var settings = await administrator.GetFromJsonAsync<PublicationSettings>($"/api/v1/admin/publications/devices/{id:D}", token);
+                System.Text.Json.JsonElement responseBody = await administrator.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/v1/admin/publications/devices/{id:D}", token);
+                Assert.IsFalse(responseBody.TryGetProperty("displayName", out _));
+                PublicationSettings? settings = await administrator.GetFromJsonAsync<PublicationSettings>($"/api/v1/admin/publications/devices/{id:D}", token);
                 Assert.IsNotNull(settings);
                 using (var request = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/admin/publications/devices/{id:D}")
-                    { Content = JsonContent.Create(new PublicationChange(true, "Public router", PublicationPolicy.TemplateVersion, settings.Version, template.Id, template.Version)) })
+                    { Content = JsonContent.Create(new PublicationChange(true, PublicationPolicy.TemplateVersion, settings.Version, template.Id, template.Version)) })
                 {
                     request.Headers.Add("RequestVerificationToken", csrf);
                     using var response = await administrator.SendAsync(request, token);
@@ -186,12 +188,12 @@ public sealed class RemoteDeviceManagementTests
                 Assert.AreEqual(template.Id, (await serverClient.DefaultTemplateAsync(token))?.Id);
                 Assert.AreEqual(settings!.Version, (await serverClient.GetAsync("devices", id, token))?.Version);
                 var serverSave = await serverClient.SaveAsync("devices", id,
-                    new PublicationChange(true, "Public router updated", PublicationPolicy.TemplateVersion, settings.Version, template.Id, template.Version), token);
+                    new PublicationChange(true, PublicationPolicy.TemplateVersion, settings.Version, template.Id, template.Version), token);
                 Assert.AreEqual(PublicationSaveStatus.Updated, serverSave.Status);
-                Assert.AreEqual("Public router updated", (await serverClient.GetAsync("devices", id, token))?.DisplayName);
+                Assert.AreEqual(settings.Version, serverSave.Settings?.Version);
                 settings = serverSave.Settings;
                 using (var request = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/admin/publications/devices/{id:D}")
-                    { Content = JsonContent.Create(new PublicationChange(false, null, null, settings!.Version)) })
+                    { Content = JsonContent.Create(new PublicationChange(false, null, settings!.Version)) })
                 {
                     request.Headers.Add("RequestVerificationToken", csrf);
                     using var response = await administrator.SendAsync(request, token);

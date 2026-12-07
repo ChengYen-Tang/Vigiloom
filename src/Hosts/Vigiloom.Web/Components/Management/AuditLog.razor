@@ -9,7 +9,7 @@
 @inject ILogger<AuditLog> Logger
 
 <PageTitle>@Title - Vigiloom</PageTitle>
-<main class="page">
+<SettingsDialog Title="@Title" Size="wide">
     <div class="heading">
         <div><small><a href="/settings">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div>
         <a class="button" href="@Navigation.GetUriWithQueryParameter("retention", true)">@T("稽核保存期限", "审计保留期限", "Audit retention")</a>
@@ -42,11 +42,11 @@
         }
         else { <p class="muted">@T("此日期範圍沒有稽核紀錄", "此日期范围没有审计记录", "No audit records in this date range")</p> }
     </section>
-</main>
-@if (Retention == true)
-{
-    <AuditRetentionPanel Close="@Navigation.GetUriWithQueryParameter("retention", (bool?)null)" />
-}
+    @if (Retention == true)
+    {
+        <AuditRetentionPanel Close="@Navigation.GetUriWithQueryParameter("retention", (bool?)null)" />
+    }
+</SettingsDialog>
 
 @code {
     private static readonly string[] Sources = ["devices", "accounts", "api-credentials", "agent-identity", "agent-settings",

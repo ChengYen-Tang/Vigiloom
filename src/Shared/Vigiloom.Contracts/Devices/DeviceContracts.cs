@@ -2,7 +2,7 @@ namespace Vigiloom.Contracts.Devices;
 
 /// <summary>Device fields supplied by an administrator. Additional targets share the same device identity.</summary>
 public sealed record DeviceInput(string? Name, string? Address, string[]? AdditionalTargets, bool DeepMonitoring, bool Enabled = true, string? Version = null, bool Public = false,
-    string? PublicDisplayName = null, string? PublicPolicyVersion = null, DeviceGroupEdits? GroupEdits = null);
+    string? PublicPolicyVersion = null, DeviceGroupEdits? GroupEdits = null);
 
 public sealed record DeviceGroupEdits(Guid[] Add, Guid[] Remove);
 

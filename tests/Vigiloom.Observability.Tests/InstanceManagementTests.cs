@@ -103,7 +103,7 @@ public sealed class InstanceManagementTests(TestContext context)
             var now = DateTimeOffset.UtcNow.AddMinutes(-1);
             var source = new ServiceSource("source", new byte[32], now);
             var service = new MonitoredService(new ServiceCandidate(source.Id, "orders", "prod", "Orders", now), now);
-            service.SetPublication(true, "Orders", Vigiloom.Contracts.Publishing.PublicationPolicy.BaselineVersion, now);
+            service.SetPublication(true, Vigiloom.Contracts.Publishing.PublicationPolicy.BaselineVersion, now);
             await using (var db = new ServiceObservabilityDbContext(options))
             {
                 db.Sources.Add(source); db.Services.Add(service);

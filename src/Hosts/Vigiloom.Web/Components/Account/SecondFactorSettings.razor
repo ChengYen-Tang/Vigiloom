@@ -8,8 +8,8 @@
 @inject TwoFactorSettings Management
 
 <PageTitle>@Title - Vigiloom</PageTitle>
-<main class="page">
-    <div><small><a href="/workspace">@T("返回監控工作區", "返回监控工作区", "Back to workspace")</a></small><h1>@Title</h1></div>
+<AccountDialog Title="@Title" ReturnUrl="@ReturnUrl">
+    <h1>@Title</h1>
     <section class="card">
         <div class="heading"><h2>@T("雙重驗證", "双重验证", "Two-factor authentication")</h2>
             <span class="badge @(enabled ? "good" : "")">@(enabled ? T("已啟用", "已启用", "Enabled") : T("未啟用", "未启用", "Disabled"))</span>
@@ -55,10 +55,11 @@
             }
         }
     </section>
-</main>
+</AccountDialog>
 
 @code {
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
     [SupplyParameterFromForm(FormName = "begin-two-factor")] private PasswordEntry BeginInput { get; set; } = default!;
     [SupplyParameterFromForm(FormName = "enable-two-factor")] private CodeEntry ConfirmInput { get; set; } = default!;
     [SupplyParameterFromForm(FormName = "disable-two-factor")] private DisableEntry DisableInput { get; set; } = default!;

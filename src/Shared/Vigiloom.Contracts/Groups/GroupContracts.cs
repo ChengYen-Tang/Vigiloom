@@ -1,9 +1,14 @@
 namespace Vigiloom.Contracts.Groups;
 
-/// <summary>A group is an organizational label; it does not alter visibility or monitoring.</summary>
-public sealed record GroupInput(string? Name, string? Description, string? Version = null);
+public sealed record GroupInput(string? Name, string? Description, string? Version = null)
+{
+    public bool? IsPublic { get; init; }
+}
 public sealed record GroupDetails(Guid Id, string Name, string? Description, int DeviceCount, int ArchivedDeviceCount, int ServiceCount,
-    DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, string Version, bool IsSelf = false);
+    DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, string Version, bool IsSelf = false)
+{
+    public bool IsPublic { get; init; }
+}
 public sealed record DeviceGroupOption(Guid Id, string Name, bool IsMember);
 public sealed record GroupPage(IReadOnlyList<GroupDetails> Items, int Page, int PageSize, int Total);
 public sealed record GroupDevice(Guid Id, string Name, string Address, bool DeepMonitoring, bool Enabled, bool IsMember);

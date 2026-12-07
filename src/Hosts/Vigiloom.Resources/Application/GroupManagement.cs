@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Vigiloom.BuildingBlocks.Operations;
 using Vigiloom.Contracts.Groups;
 using Vigiloom.Contracts.Operations;
+using Vigiloom.Contracts.Publishing;
 using Vigiloom.Resources.Domain;
 using Vigiloom.Resources.Persistence;
 
@@ -95,25 +96,33 @@ public sealed class GroupManagement(IDbContextFactory<ResourcesDbContext> contex
     public async Task<GroupResult> UpdateAsync(Guid id, GroupInput input, Guid actor, CancellationToken token)
     {
         ArgumentOutOfRangeException.ThrowIfEqual(actor, Guid.Empty);
-        var (name, description, errors) = Validate(input, requireVersion: true);
+        (string name, string? description, Dictionary<string, string[]> errors) = Validate(input, requireVersion: true);
         if (errors.Count != 0) return new(GroupResultStatus.Invalid, Errors: errors);
         await using var db = await contexts.CreateDbContextAsync(token);
         await using var transaction = await db.Database.BeginTransactionAsync(token);
         var row = await db.Groups.Where(g => g.Id == id)
             .Select(g => new { Group = g, IsSelf = g.Name == SelfServiceRegistration.GroupName }).SingleOrDefaultAsync(token);
         if (row is null) return new(GroupResultStatus.NotFound);
-        var group = row.Group;
+        Group group = row.Group;
         if (row.IsSelf && name != group.Name ||
             !row.IsSelf && string.Equals(name, SelfServiceRegistration.GroupName, StringComparison.OrdinalIgnoreCase)) return ReservedName();
+        if (row.IsSelf && input.IsPublic.HasValue) return new(GroupResultStatus.Protected);
+        bool isPublic = input.IsPublic ?? group.IsPublic;
+        bool publishedNameChanged = group.IsPublic && isPublic && name != group.Name;
+        if (isPublic && (input.IsPublic.HasValue || publishedNameChanged) && !PublicationPolicy.TryValidateName(name, out _))
+            return Invalid("public", "公開群組的名稱不能包含 IP 位址或控制字元。");
+        PublicationChanged? publication = isPublic != group.IsPublic || publishedNameChanged
+            ? new(PublicationResourceKind.Group, group.IsPublic, isPublic, publishedNameChanged) : null;
         db.Entry(group).Property(x => x.Version).OriginalValue = Convert.FromBase64String(input.Version!);
-        var now = clock.GetUtcNow().ToUniversalTime();
+        DateTimeOffset now = clock.GetUtcNow().ToUniversalTime();
         group.Update(name, description, now);
+        if (publication is not null) group.SetPublication(isPublic, isPublic ? PublicationPolicy.BaselineVersion : null, now);
         // A successful write must advance rowversion even if the timestamp has the same precision.
         db.Entry(group).Property(x => x.UpdatedAt).IsModified = true;
         try { await db.SaveChangesAsync(token); }
         catch (DbUpdateConcurrencyException) { return new(GroupResultStatus.Conflict); }
         catch (DbUpdateException ex) when (IsDuplicate(ex)) { return DuplicateName(); }
-        await CommitAsync(db, transaction, new OperationAudit(actor, id, now, new GroupChanged(GroupAction.Updated, 0, 0)), token);
+        await CommitAsync(db, transaction, new OperationAudit(actor, id, now, new GroupChanged(GroupAction.Updated, 0, 0)), token, publication);
         return new(GroupResultStatus.Success, await GetAsync(id, token));
     }
 
@@ -169,13 +178,17 @@ public sealed class GroupManagement(IDbContextFactory<ResourcesDbContext> contex
         return new(GroupResultStatus.Success);
     }
 
-    private async Task CommitAsync(ResourcesDbContext db, IDbContextTransaction transaction, OperationAudit record, CancellationToken token)
+    private async Task CommitAsync(ResourcesDbContext db, IDbContextTransaction transaction, OperationAudit record, CancellationToken token,
+        PublicationChanged? publication = null)
     {
-        if (outbox is not null) await outbox.CommitAsync(db, record, token);
+        if (outbox is not null) await outbox.CommitAsync(db, record, token, publication);
         else
         {
             if (audit is null) throw new InvalidOperationException("A group audit writer is required.");
             await audit.AppendAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(), record, token);
+            if (publication is not null)
+                await audit.AppendAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(),
+                    new OperationAudit(record.ActorId, record.ResourceId, record.OccurredAt, publication), token);
             await transaction.CommitAsync(token);
         }
     }
@@ -185,7 +198,7 @@ public sealed class GroupManagement(IDbContextFactory<ResourcesDbContext> contex
         db.DeviceGroups.Count(m => m.GroupId == g.Id && db.Devices.Any(d => d.Id == m.DeviceId && d.IsArchived)),
         db.ServiceGroups.Count(m => m.GroupId == g.Id), g.Name == SelfServiceRegistration.GroupName));
     private static GroupDetails Map(GroupRow x) => new(x.Group.Id, x.Group.Name, x.Group.Description, x.ActiveCount, x.ArchivedCount,
-        x.ServiceCount, x.Group.CreatedAt, x.Group.UpdatedAt, Convert.ToBase64String(x.Group.Version), x.IsSelf);
+        x.ServiceCount, x.Group.CreatedAt, x.Group.UpdatedAt, Convert.ToBase64String(x.Group.Version), x.IsSelf) { IsPublic = x.Group.IsPublic };
     private sealed record GroupRow(Group Group, int ActiveCount, int ArchivedCount, int ServiceCount, bool IsSelf);
 
     private static (string Name, string? Description, Dictionary<string, string[]> Errors) Validate(GroupInput input, bool requireVersion)

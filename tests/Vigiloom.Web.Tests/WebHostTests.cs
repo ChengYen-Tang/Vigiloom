@@ -103,25 +103,28 @@ public sealed class WebHostTests(TestContext testContext)
     }
 
     [TestMethod]
-    public async Task Home_AutoComponent_IsPrerendered()
+    public async Task Home_ShowsAnonymousMonitoringProjectionDuringPrerender()
     {
-        var denied = new NoPrerenderPublicStatus();
-        using var original = CreateFactory("Development");
-        using var factory = original.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        EmptyPublishedDirectory published = new();
+        using WebApplicationFactory<Program> original = CreateFactory("Development");
+        using WebApplicationFactory<Program> factory = original.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<IPublicStatusClient>();
-            services.AddSingleton<IPublicStatusClient>(denied);
+            services.AddSingleton<IPublicStatusClient>(published);
         }));
-        using var client = CreateClient(factory);
+        using HttpClient client = CreateClient(factory);
 
-        using var response = await client.GetAsync("/", testContext.CancellationToken);
-        var html = await response.Content.ReadAsStringAsync(testContext.CancellationToken);
+        using HttpResponseMessage response = await client.GetAsync("/", testContext.CancellationToken);
+        string html = System.Net.WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(testContext.CancellationToken));
 
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains("公開監測狀態", System.Net.WebUtility.HtmlDecode(html));
+        Assert.IsTrue(response.Headers.CacheControl?.NoStore);
+        Assert.Contains("監控總覽", html);
+        Assert.Contains("/account/login?ReturnUrl=%2F", html);
+        Assert.DoesNotContain("平台管理", html);
         Assert.Contains("<!--Blazor:", html);
         Assert.Contains("\"type\":\"auto\"", html);
-        Assert.AreEqual(0, denied.Calls, "Prerendering must not query public status services.");
+        Assert.AreEqual(0, published.IndividualReads);
     }
 
     [TestMethod]
@@ -348,20 +351,23 @@ public sealed class WebHostTests(TestContext testContext)
         }
     }
 
-    private sealed class NoPrerenderPublicStatus : IPublicStatusClient
+    private sealed class EmptyPublishedDirectory : IPublicStatusClient
     {
         private int calls;
-        public int Calls => Volatile.Read(ref calls);
+        public int IndividualReads => Volatile.Read(ref calls);
         private Task<T> Unexpected<T>()
         {
             Interlocked.Increment(ref calls);
             return Task.FromException<T>(new InvalidOperationException("Unexpected prerender public-status query."));
         }
-        public Task<PublicPage<PublicGroup>> GroupsAsync(string? search, int page, CancellationToken token) => Unexpected<PublicPage<PublicGroup>>();
+        public Task<PublicPage<PublicGroup>> GroupsAsync(string? search, int page, CancellationToken token) =>
+            Task.FromResult(new PublicPage<PublicGroup>([], page, false));
         public Task<PublicGroup?> GroupAsync(Guid id, CancellationToken token) => Unexpected<PublicGroup?>();
-        public Task<PublicPage<PublicDevice>> DevicesAsync(string? search, int page, Guid? groupId, CancellationToken token) => Unexpected<PublicPage<PublicDevice>>();
+        public Task<PublicPage<PublicDevice>> DevicesAsync(string? search, int page, Guid? groupId, CancellationToken token) =>
+            Task.FromResult(new PublicPage<PublicDevice>([], page, false));
         public Task<PublicDevice?> DeviceAsync(Guid id, CancellationToken token) => Unexpected<PublicDevice?>();
-        public Task<PublicPage<PublicService>> ServicesAsync(string? search, int page, Guid? groupId, CancellationToken token) => Unexpected<PublicPage<PublicService>>();
+        public Task<PublicPage<PublicService>> ServicesAsync(string? search, int page, Guid? groupId, CancellationToken token) =>
+            Task.FromResult(new PublicPage<PublicService>([], page, false));
         public Task<PublicService?> ServiceAsync(Guid id, CancellationToken token) => Unexpected<PublicService?>();
         public Task<PublicDeviceHistory?> DeviceHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token) => Unexpected<PublicDeviceHistory?>();
         public Task<PublicServiceHistory?> ServiceHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token) => Unexpected<PublicServiceHistory?>();

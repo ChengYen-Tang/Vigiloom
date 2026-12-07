@@ -64,16 +64,24 @@ public sealed class PublicStatusInteractionTests(TestContext context)
         {
             await page.GotoAsync(address.ToString());
             await Assertions.Expect(page.Locator(".stat").Filter(new() { HasText = "設備可達" })).ToContainTextAsync("1 / 1");
-            await page.Locator("summary").Filter(new() { HasText = "全部公開群組" }).ClickAsync();
+            await Assertions.Expect(page.GetByRole(AriaRole.Link, new() { Name = "登入", Exact = true })).ToBeVisibleAsync();
+            await Assertions.Expect(page.GetByRole(AriaRole.Link, new() { Name = "平台管理", Exact = true })).ToHaveCountAsync(0);
+            await Assertions.Expect(page.Locator("header .language-choice")).ToBeVisibleAsync();
+            await Assertions.Expect(page.Locator("header .group-filter, header .history-filter")).ToHaveCountAsync(0);
+            await page.Locator("main .group-filter > summary").ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "External group" }).ClickAsync();
-            await Assertions.Expect(page).ToHaveURLAsync(new Uri(address, $"/status?group={status.GroupId:D}").ToString());
+            await Assertions.Expect(page).ToHaveURLAsync(new Uri(address, $"/?group={status.GroupId:D}").ToString());
             await page.GotoAsync(new Uri(address, $"/status/devices/{status.DeviceId:D}").ToString());
+            await Assertions.Expect(page).ToHaveURLAsync(new Uri(address, $"/devices?history={status.DeviceId:D}").ToString());
+            await Assertions.Expect(page.GetByRole(AriaRole.Columnheader, new() { Name = "主要目標" })).ToHaveCountAsync(0);
             await Assertions.Expect(page.Locator("[data-runtime='Server']").GetByRole(AriaRole.Heading, new() { Name = "Public network" })).ToBeVisibleAsync(new() { Timeout = 30_000 });
             await AssertRevocationAsync();
 
             status.ShowDevice = true;
             connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
             revoke = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            await page.ReloadAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "查看歷史", Exact = true }).ClickAsync();
             await gate.ReleaseAsync();
             await AutoRenderGate.WaitForWebAssemblyCachedAsync(page);
             await page.ReloadAsync();
@@ -90,7 +98,8 @@ public sealed class PublicStatusInteractionTests(TestContext context)
             status.ShowDevice = false;
             revoke.TrySetResult();
             await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Public network" })).ToHaveCountAsync(0);
-            await Assertions.Expect(page.GetByText("這筆公開資料目前無法查看。")).ToBeVisibleAsync();
+            await Assertions.Expect(page).ToHaveURLAsync(new Uri(address, "/devices").ToString());
+            await Assertions.Expect(page.GetByText("Public network", new() { Exact = true })).ToHaveCountAsync(0);
         }
     }
 

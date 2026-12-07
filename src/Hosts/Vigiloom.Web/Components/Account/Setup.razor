@@ -28,14 +28,23 @@
     [SupplyParameterFromForm] private Entry Input { get; set; } = default!;
     [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
     private string? error;
-    protected override void OnInitialized() => Input ??= new();
+    protected override async Task OnInitializedAsync()
+    {
+        Input ??= new();
+        if (!HttpMethods.IsGet(HttpContext.Request.Method) ||
+            await Passwords.GetSetupRequiredAsync(HttpContext.RequestAborted) != false) return;
+        string destination = HttpContext.User.Identity?.IsAuthenticated == true
+            ? AccountNavigation.ReturnDestination(ReturnUrl)
+            : AccountNavigation.WithReturnUrl("/account/login", ReturnUrl);
+        Navigation.NavigateTo(destination, forceLoad: true);
+    }
 
     private async Task SubmitAsync()
     {
         InitialAdministratorResult result = await Passwords.CreateAsync(Input.SetupToken, Input.UserName, Input.Password, HttpContext.RequestAborted);
         if (result.Status == InitialAdministratorStatus.Created)
         {
-            Navigation.NavigateTo(AccountNavigation.WithReturnUrl("/account/login?setup=complete", ReturnUrl), forceLoad: true);
+            Navigation.NavigateTo(AccountNavigation.WithReturnUrl("/account/login?setup=complete", AccountNavigation.ReturnDestination(ReturnUrl)), forceLoad: true);
             return;
         }
         error = result.Status == InitialAdministratorStatus.ValidationFailed ? string.Join(" ", result.Errors) : L["SetupFailed"].Value;

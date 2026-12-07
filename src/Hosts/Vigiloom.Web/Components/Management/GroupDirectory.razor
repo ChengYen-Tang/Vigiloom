@@ -7,7 +7,7 @@
 @inject NavigationManager Navigation
 
 <PageTitle>@Title - Vigiloom</PageTitle>
-<main class="page">
+<SettingsDialog Title="@Title" Size="wide">
     <div class="heading"><div><small><a href="/settings">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div>
         <a class="button primary" href="/groups?edit=true">@T("新增群組", "新增群组", "Add group")</a>
     </div>
@@ -37,14 +37,20 @@
     @if (Edit && Input is not null)
     {
         <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="group-edit">
-            <div class="heading"><h2 id="group-edit">@(Id.HasValue ? T("編輯群組", "编辑群组", "Edit group") : T("新增群組", "新增群组", "Add group"))</h2>
-                <a class="button" href="/groups">@T("取消", "取消", "Cancel")</a></div>
+            <div class="heading">
+                <h2 id="group-edit">@(Id.HasValue ? T("編輯群組", "编辑群组", "Edit group") : T("新增群組", "新增群组", "Add group"))</h2>
+                <a class="button" href="/groups" data-dialog-close>@T("取消", "取消", "Cancel")</a>
+            </div>
             @if (error is not null) { <p class="bad" role="alert">@error</p> }
             <EditForm Model="Input" FormName="group-edit" method="post" OnValidSubmit="SaveAsync" class="form-grid">
                 <DataAnnotationsValidator />
                 <input type="hidden" name="Input.Version" value="@Input.Version" />
                 <label>@T("群組名稱", "群组名称", "Group name")<InputText @bind-Value="Input.Name" required maxlength="128" /></label>
                 <label>@T("說明", "说明", "Description")<InputTextArea @bind-Value="Input.Description" maxlength="1024" /></label>
+                @if (current is { IsSelf: false })
+                {
+                    <label class="check"><InputCheckbox @bind-Value="Input.IsPublic" />@T("公開群組", "公开群组", "Public group")</label>
+                }
                 <div><button type="submit" class="button primary">@T("儲存", "保存", "Save")</button></div>
             </EditForm>
             @if (current is { IsSelf: false } edited)
@@ -53,7 +59,7 @@
             }
         </section></div>
     }
-</main>
+</SettingsDialog>
 
 @code {
     [Parameter] public Guid? Id { get; set; }
@@ -73,18 +79,20 @@
         if (!Edit) return;
         current = Id is Guid id ? await Directory.GetAsync(id, token) : null;
         if (Id.HasValue && (current is null || current.IsSelf)) { Input = null; return; }
-        Input ??= new() { Name = current?.Name ?? "", Description = current?.Description, Version = current?.Version };
+        Input ??= new() { Name = current?.Name ?? "", Description = current?.Description, Version = current?.Version, IsPublic = current?.IsPublic ?? false };
     }
 
     private async Task SaveAsync()
     {
         if (Input is null || current?.IsSelf == true ||
             !Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return;
-        GroupInput request = new(Input.Name, Input.Description, Input.Version);
+        GroupInput request = new(Input.Name, Input.Description, Input.Version) { IsPublic = Id.HasValue ? Input.IsPublic : null };
         CancellationToken token = HttpContext.RequestAborted;
         GroupResult result = Id is Guid id ? await Directory.UpdateAsync(id, request, actor, token) : await Directory.CreateAsync(request, actor, token);
         if (result.Status == GroupResultStatus.Success) Navigation.NavigateTo("/groups", forceLoad: true);
-        else error = T("無法儲存群組，請確認名稱或重新載入。", "无法保存群组，请确认名称或重新加载。", "Could not save the group. Check its name or reload.");
+        else error = result.Errors?.ContainsKey("public") == true
+            ? T("公開群組的名稱不能包含 IP 位址或控制字元。", "公开群组的名称不能包含 IP 地址或控制字符。", "Public group names cannot contain IP addresses or control characters.")
+            : T("無法儲存群組，請確認名稱或重新載入。", "无法保存群组，请确认名称或重新加载。", "Could not save the group. Check its name or reload.");
     }
 
     private sealed class Entry
@@ -92,5 +100,6 @@
         [Required, StringLength(128)] public string Name { get; set; } = "";
         [StringLength(1024)] public string? Description { get; set; }
         public string? Version { get; set; }
+        public bool IsPublic { get; set; }
     }
 }

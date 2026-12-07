@@ -1,99 +1,215 @@
+@page "/"
 @page "/workspace"
-@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.MonitoringRead)]
-@inject IWorkspaceOverviewClient Reader
-@inject IGroupManagement Groups
+@attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
+@using Microsoft.AspNetCore.WebUtilities
+@using Vigiloom.Contracts.Events
+@using Vigiloom.Contracts.Publishing
+@using Vigiloom.Web.Events
+@using Vigiloom.Web.Publishing
+@using Vigiloom.Web.Client.Components.PublicStatus
+@inject IServiceProvider Services
+@inject TimeProvider Clock
+@inject NavigationManager Navigation
 @inject ILogger<Overview> Logger
 @inject Microsoft.Extensions.Localization.IStringLocalizer<Vigiloom.Web.Client.Components.Workspace.WorkspaceText> Labels
 
-<PageTitle>@Title - Vigiloom</PageTitle>
-<main class="page headline">
-    <div>
-        <small>@T("監控工作區", "监控工作区", "Monitoring workspace")@if (groupName is not null) { <text> / @groupName</text> }</small>
-        <h1>@Title</h1>
+@if (!IsDialogBackground) { <PageTitle>@Title - Vigiloom</PageTitle> }
+<main class="page headline monitoring-overview">
+    <div class="heading page-heading">
+        <div>
+            <small class="overview-scope">@T("監控工作區", "监控工作区", "Monitoring workspace") / @GroupName</small>
+            <h1>@Title</h1>
+        </div>
+        <div class="actions page-tools">
+            <MonitoringFilters Path="/" Group="Group" Hours="Duration" />
+        </div>
     </div>
     @if (overview is { } state)
     {
-        @if (changes.FirstOrDefault(change => change.Item.Priority == 0) is { Item: { } incident } change)
+        @if (changes.FirstOrDefault(entry => entry.Item.Priority == 0) is { Item: { } incident } highlighted)
         {
             <section class="card alert heading">
-                <div><small class="bad">@Labels[incident.State]</small><h2>@incident.Name</h2><small>@ConsoleText.Time(incident.ObservedAt) · @incident.Detail</small></div>
-                <a class="button primary" href="@Link(change.Path)">@T("查看事件", "查看事件", "View incidents")</a>
+                <div>
+                    <h2><small class="bad">● @highlighted.Category</small> @incident.Name</h2>
+                    <small>@ChangeDetail(incident)</small>
+                </div>
+                @if (highlighted.Path is not null) { <a class="button primary" href="@highlighted.Path">@ActionLabel</a> }
             </section>
         }
-        <div class="cards">
-            <StatCard Title="@T("設備可達", "设备可达", "Reachable devices")" Value="@Ratio(state.Ping)" Tone="@HealthTone(state.Ping)" Detail="Ping" />
-            <StatCard Title="@T("服務正常", "服务正常", "Healthy services")" Value="@Ratio(state.Services)" Tone="@HealthTone(state.Services)" Detail="@ServiceCoverage(state.Services)" />
-            <StatCard Title="@T("Agent 心跳正常", "Agent 心跳正常", "Agents online")" Value="@Ratio(state.Agents)" Tone="@HealthTone(state.Agents)" />
+        <div class="cards overview-cards">
+            <StatCard Title="@T("設備可達", "设备可达", "Reachable devices")" Value="@Ratio(state.Ping)" Tone="@HealthTone(state.Ping)"
+                      Detail="@T("設備的 Ping 狀態", "设备的 Ping 状态", "Device Ping status")" />
+            <StatCard Title="@T("服務正常", "服务正常", "Healthy services")" Value="@Ratio(state.Services)" Tone="@HealthTone(state.Services)"
+                      Detail="@ServiceCoverage(state.Services)" />
+            @if (canRead)
+            {
+                <StatCard Title="@T("Agent 心跳正常", "Agent 心跳正常", "Agents online")" Value="@Ratio(state.Agents)" Tone="@HealthTone(state.Agents)"
+                          Detail="@AgentHeartbeat(state.Agents)" />
+                <StatCard Title="@T("安全事件", "安全事件", "Security events")" Value="@securityCount" Tone="blue" Detail="@RangeLabel" />
+            }
         </div>
         <div class="split">
-            <AlertTrend Group="Group" />
+            <AlertTrend Group="Group" Hours="Duration" PublicServices="@(canRead ? null : publishedServices)" />
             <section class="card">
                 <div class="heading">
                     <h2>@T("最新變化", "最新变化", "Latest changes")</h2>
-                    <a class="button" href="@Link("/events")">@T("全部事件", "全部事件", "All events")</a>
+                    @if (canRead) { <a class="button overview-all-events" href="@Link("/events")">@T("全部事件", "全部事件", "All events")</a> }
                 </div>
                 @if (changes.Count == 0) { <p class="muted">@T("尚無事件", "暂无事件", "No events yet")</p> }
                 <ul class="list">
-                    @foreach ((WorkspaceItem item, string path) in changes)
+                    @foreach (Change change in changes)
                     {
-                        <li class="heading"><div><a href="@Link(path)">@item.Name</a><br /><small>@ConsoleText.Time(item.ObservedAt) · @item.Detail</small></div><span class="badge @(item.Priority == 0 ? "bad" : "good")">@Labels[item.State]</span></li>
+                        <li class="heading">
+                            <div>
+                                @if (change.Path is not null) { <a href="@change.Path">@change.Item.Name</a> }
+                                else { <strong>@change.Item.Name</strong> }
+                                <br /><small>@ChangeDetail(change.Item)</small>
+                            </div>
+                            <span class="badge @(change.Item.Priority == 0 ? "bad" : change.Item.Priority == 1 ? "warn" : "good")">● @Labels[change.Item.State]</span>
+                        </li>
                     }
                 </ul>
             </section>
         </div>
-        <section class="card">
+        <section class="card overview-resources">
             <h2>@T("群組監控對象", "群组监控对象", "Monitored resources")</h2>
             <div class="actions">
-                <a href="@Link("/devices")">@T("設備", "设备", "Devices") <strong>@state.Ping.Total</strong></a>
-                <a href="@Link("/services")">@T("應用服務", "应用服务", "Services") <strong>@state.Services.Total</strong></a>
-                <small>UTC @ConsoleText.Time(state.GeneratedAt)</small>
+                <a href="@Link("/devices")"><span class="good" aria-hidden="true">●</span> @T("設備正常", "设备正常", "Reachable devices") <strong>@ConsoleText.Number(state.Ping.Healthy)</strong></a>
+                <a href="@Link("/services")"><span class="good" aria-hidden="true">●</span> @T("服務正常", "服务正常", "Healthy services") <strong>@ConsoleText.Number(state.Services.Healthy)</strong></a>
+                <small>● @T("服務等待資料", "服务等待数据", "Services waiting for data") <strong>@ConsoleText.Number(Waiting(state.Services))</strong></small>
             </div>
         </section>
     }
+    else if (failed)
+    {
+        <p class="card" role="alert">@T("暫時無法取得監控總覽", "暂时无法获取监控总览", "The monitoring overview is temporarily unavailable")</p>
+    }
 </main>
+@if (!canRead && History is Guid id && (Kind == "device" && publishedDevices.Any(item => item.Id == id && item.HasPublicHistory) ||
+    Kind == "service" && publishedServices.Any(item => item.Id == id && item.HasPublicHistory)))
+{
+    string close = Navigation.GetUriWithQueryParameters(new Dictionary<string, object?> { ["history"] = null, ["kind"] = null, ["days"] = null });
+    <PublicHistoryPanel @key="(id, Kind, Days)" @rendermode="InteractiveAuto" Id="id" Device="@(Kind == "device")" Days="Days" CloseUri="@close" />
+}
 
 @code {
-    [SupplyParameterFromQuery] private Guid? Group { get; set; }
+    [Parameter, SupplyParameterFromQuery] public Guid? Group { get; set; }
+    [Parameter, SupplyParameterFromQuery] public int? Hours { get; set; }
+    [Parameter] public bool IsDialogBackground { get; set; }
+    [SupplyParameterFromQuery] private Guid? History { get; set; }
+    [SupplyParameterFromQuery] private string? Kind { get; set; }
+    [SupplyParameterFromQuery] private int? Days { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private WorkspaceOverview? overview;
     private string? groupName;
-    private List<(WorkspaceItem Item, string Path)> changes = [];
+    private bool canRead;
+    private bool failed;
+    private PublicService[] publishedServices = [];
+    private PublicDevice[] publishedDevices = [];
+    private IReadOnlyList<Change> changes = [];
+    private string securityCount = "—";
+    private int Duration => Hours == 1 ? 1 : 24;
+    private string RangeLabel => Duration == 1 ? T("過去 1 小時", "过去 1 小时", "Last hour") : T("過去 24 小時", "过去 24 小时", "Last 24 hours");
+    private string GroupName => groupName ?? (Group is not null ? T("所選群組", "所选群组", "Selected group")
+        : canRead ? T("全部群組（不含 Self）", "全部群组（不含 Self）", "All groups (excluding Self)") : T("全部群組", "全部群组", "All groups"));
+    private string ActionLabel => canRead ? T("查看事件", "查看事件", "View events") : T("查看歷史", "查看历史", "View history");
     private static string Title => T("監控總覽", "监控总览", "Overview");
+    private static string DeviceLabel => T("設備離線", "设备离线", "Device offline");
+    private static string ServiceLabel => T("服務異常", "服务异常", "Application affected");
+    private static string AgentLabel => T("Agent 心跳中斷", "Agent 心跳中断", "Agent heartbeat lost");
 
     protected override async Task OnParametersSetAsync()
     {
         CancellationToken token = HttpContext.RequestAborted;
+        canRead = HttpContext.User.IsInRole(WorkspaceAccess.Administrator) || HttpContext.User.IsInRole(WorkspaceAccess.ReadOnly);
+        DateTimeOffset now = Clock.GetUtcNow();
+        DateTimeOffset from = now.AddHours(-Duration);
         groupName = null;
-        if (Group is Guid group)
+        overview = null;
+        changes = [];
+        publishedDevices = [];
+        publishedServices = [];
+        failed = false;
+        try
         {
-            try
+            if (canRead)
             {
-                GroupDetails? currentGroup = await Groups.GetAsync(group, token);
-                groupName = currentGroup?.Name;
+                Task<WorkspaceOverview?> current = Services.GetRequiredService<IWorkspaceOverviewClient>().GetAsync(token, Group);
+                Task<string> security = ReadSecurityCountAsync(from, now, token);
+                await Task.WhenAll(current, security);
+                overview = await current;
+                securityCount = await security;
+                if (Group is Guid group) groupName = (await Services.GetRequiredService<IGroupManagement>().GetAsync(group, token))?.Name;
+                if (overview is { } data)
+                {
+                    changes = data.Ping.Items.Select(item => new Change(item, Link($"/devices/{item.Id:D}"), DeviceLabel))
+                        .Concat(data.Agents.Items.Select(item => new Change(item, Link($"/devices/{item.Id:D}?tab=agent"), AgentLabel)))
+                        .Concat(data.Services.Items.Select(item => new Change(item, Link($"/services/{item.Id:D}"), ServiceLabel)))
+                        .Where(change => change.Item.ObservedAt >= from)
+                        .OrderBy(change => change.Item.Priority).ThenByDescending(change => change.Item.ObservedAt).Take(3).ToArray();
+                }
             }
-            catch (Exception exception) when (!token.IsCancellationRequested) { Logger.LogWarning(exception, "Could not read group {GroupId}.", group); }
+            else
+            {
+                IPublicStatusClient published = Services.GetRequiredService<IPublicStatusClient>();
+                if (Group is Guid group) groupName = (await published.GroupAsync(group, token))?.Name;
+                Task<PublicDevice[]> devices = PublishedConsole.ReadAllAsync((page, ct) => published.DevicesAsync(null, page, Group, ct), item => item.Id, token);
+                Task<PublicService[]> services = PublishedConsole.ReadAllAsync((page, ct) => published.ServicesAsync(null, page, Group, ct), item => item.Id, token);
+                await Task.WhenAll(devices, services);
+                publishedDevices = await devices;
+                publishedServices = await services;
+                PublicStatusSummary summary = PublicStatusSummary.From(publishedDevices, publishedServices);
+                WorkspaceSection ping = new(summary.Devices, summary.OfflineDevices, [])
+                    { Affected = summary.OfflineDevices, Healthy = summary.ReachableDevices };
+                WorkspaceSection applications = new(summary.Services, summary.Services - summary.HealthyServices.GetValueOrDefault(), [])
+                    { Affected = summary.AffectedServices, Healthy = summary.HealthyServices };
+                overview = new(ping, new(0, 0, []), applications, [], false, now);
+                changes = publishedServices.Where(PublicStatusSummary.IsAffected).Select(item => new Change(
+                    new(item.Id, item.Name, T("健康檢查異常", "健康检查异常", "Health check affected"), item.State == "Degraded" ? "降級" : "異常", null, 0),
+                    item.HasPublicHistory ? PublishedConsole.HistoryLink(Link("/"), item.Id, "service") : null, ServiceLabel))
+                    .Concat(publishedDevices.Where(item => PublicStatusSummary.IsOffline(item) && item.ObservedAt >= from).Select(item => new Change(
+                        new(item.Id, item.Name, T("Ping 無回應", "Ping 无响应", "No Ping response"), "離線", item.ObservedAt, 0),
+                        item.HasPublicHistory ? PublishedConsole.HistoryLink(Link("/"), item.Id, "device") : null, DeviceLabel)))
+                    .OrderByDescending(change => change.Item.ObservedAt).Take(3).ToArray();
+            }
         }
-        overview = await Reader.GetAsync(token, Group);
-        if (overview is null) { changes = []; return; }
-        changes = overview.Ping.Items.Select(item => (Item: item, Path: $"/devices/{item.Id:D}"))
-            .Concat(overview.Agents.Items.Select(item => (Item: item, Path: $"/devices/{item.Id:D}?tab=agent")))
-            .Concat(overview.Services.Items.Select(item => (Item: item, Path: $"/services/{item.Id:D}")))
-            .Where(change => change.Item.ObservedAt.HasValue)
-            .OrderBy(change => change.Item.Priority)
-            .ThenByDescending(change => change.Item.ObservedAt)
-            .Take(8).ToList();
+        catch (Exception exception) when (!token.IsCancellationRequested)
+        {
+            Logger.LogWarning(exception, "Could not read the monitoring overview.");
+            failed = true;
+        }
     }
 
-    private string Link(string path) => Group is Guid id ? Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(path, "group", id.ToString("D")) : path;
+    private async Task<string> ReadSecurityCountAsync(DateTimeOffset from, DateTimeOffset until, CancellationToken token)
+    {
+        try
+        {
+            EventTimelinePage page = await Services.GetRequiredService<EventTimelineReader>()
+                .GetAsync(new(from, until, Group) { SecurityOnly = true, ExcludeSelf = Group is null }, token);
+            return page.HasMore || page.LimitReached ? $"{page.Items.Count}+" : page.Items.Count.ToString();
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested)
+        {
+            Logger.LogWarning(exception, "Could not read security events for the monitoring overview.");
+            return "—";
+        }
+    }
+
+    private string Link(string path) => QueryHelpers.AddQueryString(path, new Dictionary<string, string?>
+        { ["group"] = Group?.ToString("D"), ["hours"] = path == "/" && Duration == 1 ? "1" : null });
+    private static string ChangeDetail(WorkspaceItem item) => item.ObservedAt is null ? item.Detail : $"{ConsoleText.Time(item.ObservedAt, "HH:mm")} · {item.Detail}";
     private static string Ratio(WorkspaceSection section) => section.Healthy is int healthy ? $"{healthy} / {section.Total}" : "—";
     private static string HealthTone(WorkspaceSection section) => section.Unavailable || section.Total == 0 ? "neutral"
         : section.Affected > 0 ? "bad" : section.Healthy == section.Total ? "good" : "warn";
+    private static int? Waiting(WorkspaceSection section) => section.Affected is int affected ? Math.Max(0, section.Attention - affected) : null;
     private static string? ServiceCoverage(WorkspaceSection section)
     {
-        if (section.Unavailable || section.Total == 0) return null;
-        int affected = section.Affected.GetValueOrDefault();
+        if (section.Affected is not int affected || section.Total == 0) return null;
+        string coverage = T($"異常 {affected} · 等待資料 {Waiting(section)}", $"异常 {affected} · 等待数据 {Waiting(section)}", $"{affected} affected · {Waiting(section)} waiting");
         int inactive = Math.Max(0, section.Total - section.Healthy.GetValueOrDefault() - section.Attention);
-        string details = $"{T("異常或警告", "异常或警告", "Affected")} {affected} · {T("等待資料", "等待数据", "Waiting")} {section.Attention - affected}";
-        return inactive > 0 ? $"{details} · {T("已停止或停用", "已停止或停用", "Stopped or disabled")} {inactive}" : details;
+        return inactive > 0 ? $"{coverage} · {T("已停止或停用", "已停止或停用", "Stopped or disabled")} {inactive}" : coverage;
     }
+    private static string? AgentHeartbeat(WorkspaceSection section) => section.Items.MaxBy(item => item.ObservedAt)?.ObservedAt is { } observed
+        ? $"{T("最後心跳", "最后心跳", "Latest heartbeat")} {ConsoleText.Time(observed, "HH:mm")}" : null;
+    private sealed record Change(WorkspaceItem Item, string? Path, string Category);
 }

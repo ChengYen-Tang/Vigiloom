@@ -13,7 +13,7 @@
 @inject Microsoft.Extensions.Localization.IStringLocalizer<LoginText> L
 
 <PageTitle>@L["PageTitle"] - Vigiloom</PageTitle>
-<section class="card" aria-labelledby="sign-in">
+<section class="card sign-in-card" aria-labelledby="sign-in">
     <h1 id="sign-in">@L["Heading"]</h1>
     @if (Setup == "complete") { <p class="good" role="status">@L["SetupComplete"]</p> }
     @if (Password == "changed") { <p class="good" role="status">@L["PasswordChanged"]</p> }
@@ -21,21 +21,20 @@
         <DataAnnotationsValidator />
         @if (failed) { <p class="bad" role="alert">@L["LoginFailed"]</p> }
         <label>@L["UserName"]
-            <InputText @bind-Value="Input.UserName" autocomplete="username" maxlength="256" required />
+            <InputText @bind-Value="Input.UserName" autocomplete="username" maxlength="256" placeholder="@T("輸入帳號", "输入账号", "Enter username")" required />
             <ValidationMessage For="() => Input.UserName" />
         </label>
         <label>@L["Password"]
-            <input name="Input.Password" type="password" autocomplete="current-password" maxlength="1024" required />
+            <input name="Input.Password" type="password" autocomplete="current-password" maxlength="1024" placeholder="@T("輸入密碼", "输入密码", "Enter password")" required />
             <ValidationMessage For="() => Input.Password" />
         </label>
-        <label class="check"><InputCheckbox @bind-Value="Input.RememberMe" />@L["RememberMe"]</label>
-        <button class="button primary" type="submit">@L["SignIn"]</button>
+        <div class="sign-in-actions">
+            <button class="button primary" type="submit">@L["SignIn"]</button>
+            <label class="check"><InputCheckbox @bind-Value="Input.RememberMe" />@L["RememberMe"]</label>
+        </div>
+        <a class="sign-in-recovery" href="@AccountNavigation.WithReturnUrl("/account/reset-password", ReturnUrl)">@L["ResetPassword"]</a>
     </EditForm>
-    <div class="actions">
-        <a class="button" href="/status">@ConsoleText.Choose("返回公開狀態", "返回公开状态", "Public status")</a>
-        @if (setup) { <a class="button" href="@AccountNavigation.WithReturnUrl("/account/setup", ReturnUrl)">@L["FirstSetup"]</a> }
-        <a href="@AccountNavigation.WithReturnUrl("/account/reset-password", ReturnUrl)">@L["ResetPassword"]</a>
-    </div>
+    @if (setup) { <a class="button" href="@AccountNavigation.WithReturnUrl("/account/setup", ReturnUrl)">@L["FirstSetup"]</a> }
 </section>
 
 @code {
