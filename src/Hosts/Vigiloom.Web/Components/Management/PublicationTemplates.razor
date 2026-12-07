@@ -47,15 +47,18 @@
             <div class="heading"><h2 id="template-title">@(Create ? T("新增範本", "添加模板", "Add template") : T("編輯範本", "编辑模板", "Edit template"))</h2>
                 <a class="button" href="/settings/publication">@T("取消", "取消", "Cancel")</a></div>
             @if (message is not null) { <p role="status">@message</p> }
-            @if (preview is { } proposed)
+            @if (preview is not null || !string.IsNullOrEmpty(ConfirmationToken))
             {
-                <h3>@T("預覽影響", "预览影响", "Preview effects")</h3>
-                <p>@proposed.Impact.Count @T("台設備使用此範本", "台设备使用此模板", "devices use this template")</p>
-                <details><summary>@T("查看受影響設備", "查看受影响设备", "View affected devices")</summary>
-                    <ul class="list">@foreach (PublicationImpactItem row in proposed.Impact.Items) { <li>@row.Name</li> }</ul>
-                </details>
+                @if (preview is { } proposed)
+                {
+                    <h3>@T("預覽影響", "预览影响", "Preview effects")</h3>
+                    <p>@proposed.Impact.Count @T("台設備使用此範本", "台设备使用此模板", "devices use this template")</p>
+                    <details><summary>@T("查看受影響設備", "查看受影响设备", "View affected devices")</summary>
+                        <ul class="list">@foreach (PublicationImpactItem row in proposed.Impact.Items) { <li>@row.Name</li> }</ul>
+                    </details>
+                }
                 <form method="post" @formname="publication-confirm" @onsubmit="ConfirmAsync">
-                    <AntiforgeryToken /><input type="hidden" name="token" value="@proposed.Confirmation" />
+                    <AntiforgeryToken /><input type="hidden" name="token" value="@(preview?.Confirmation ?? ConfirmationToken)" />
                     <button class="button primary" type="submit">@T("確認變更", "确认更改", "Confirm changes")</button>
                 </form>
             }
@@ -79,6 +82,7 @@
     [SupplyParameterFromQuery] private bool Create { get; set; }
     [SupplyParameterFromQuery] private Guid? Edit { get; set; }
     [SupplyParameterFromForm(FormName = "publication-template")] private Values? Input { get; set; }
+    [SupplyParameterFromForm(Name = "token", FormName = "publication-confirm")] private string? ConfirmationToken { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private PublicationTemplatePage? templates;
     private PublicationTemplateItem? currentDefault;
@@ -117,9 +121,8 @@
     private async Task ConfirmAsync()
     {
         CancellationToken token = HttpContext.RequestAborted;
-        IFormCollection fields = await HttpContext.Request.ReadFormAsync(token);
-        if (Edit is not Guid id) return;
-        TemplateOperationResult<PublicationTemplateItem> result = await Publications.ConfirmTemplateUpdateAsync(id, new(fields["token"].ToString()), token);
+        if (Edit is not Guid id || string.IsNullOrEmpty(ConfirmationToken)) return;
+        TemplateOperationResult<PublicationTemplateItem> result = await Publications.ConfirmTemplateUpdateAsync(id, new(ConfirmationToken), token);
         Finish(result.Status);
     }
 

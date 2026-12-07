@@ -77,13 +77,12 @@ public sealed class SpeedJourneyTests
             using var playwright = await Playwright.CreateAsync();
             await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
             var page = await browser.NewPageAsync();
-            await using var wasmGate = await AutoRenderGate.HoldAsync(page);
             var baseUrl = web.ClientOptions.BaseAddress.ToString().TrimEnd('/');
             await page.GotoAsync(baseUrl + "/settings/speed-tests");
             await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("admin");
             await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
             await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
-            await page.GetByRole(AriaRole.Heading, new() { Name = "網路測速設定", Exact = true }).WaitForAsync();
+            await page.GetByRole(AriaRole.Heading, new() { Name = "測速排程", Exact = true }).WaitForAsync();
             var contexts = network.Services.GetRequiredService<IDbContextFactory<NetworkDbContext>>();
             await using (var db = await contexts.CreateDbContextAsync(token))
                 await db.Database.ExecuteSqlRawAsync("UPDATE network.SpeedSettings SET NextAutomaticAt = DATEADD(minute,-1,TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')) WHERE Name=N'central'", token);
@@ -108,11 +107,10 @@ public sealed class SpeedJourneyTests
                 await Task.Delay(250, deadline.Token);
             }
             await page.GotoAsync(baseUrl + "/speed-tests/" + id.ToString("D"));
-            await page.GetByText("完成", new() { Exact = true }).WaitForAsync();
-            Assert.Contains("Example (#1) · speedtest.example.com", await page.Locator("main").InnerTextAsync());
+            await page.GetByRole(AriaRole.Dialog).GetByText("已完成", new() { Exact = true }).WaitForAsync();
+            Assert.Contains("Example", await page.Locator("main").InnerTextAsync());
             await page.GotoAsync(baseUrl + "/speed-tests");
-            await page.Locator("main[data-runtime='Server']").WaitForAsync(new() { Timeout = 60000 });
-            var row = page.Locator(".device-table-wrap tbody tr").First;
+            ILocator row = page.Locator("main table tbody tr").First;
             await row.WaitForAsync();
             Assert.Contains(id.ToString("D"), (await row.GetByRole(AriaRole.Link).GetAttributeAsync("href"))!);
         }

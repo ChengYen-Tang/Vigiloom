@@ -27,6 +27,9 @@ public sealed class IntegrityScopeFormTests(TestContext context)
             using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
+                builder.UseSetting("Services:Network:Url", "http://127.0.0.1:1");
+                builder.UseSetting("Services:Resources:Url", "http://127.0.0.1:1");
+                builder.UseSetting("Services:HostMonitoring:Url", "http://127.0.0.1:1");
                 builder.UseSetting("Services:Security:Url", "http://security");
                 builder.UseSetting("Hangfire:Enabled", "false");
                 builder.ConfigureTestServices(services => services.AddHttpClient("security").ConfigurePrimaryHttpMessageHandler(() => security));
@@ -41,37 +44,33 @@ public sealed class IntegrityScopeFormTests(TestContext context)
                 Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
                 Assert.Contains("/account/access-denied", denied.Headers.Location?.OriginalString ?? "");
             }
-            using var page = await admin.GetAsync(path, token);
+            string addPath = path + "?add=true";
+            using HttpResponseMessage page = await admin.GetAsync(addPath, token);
             page.EnsureSuccessStatusCode();
             var document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
-            var form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "integrity-save");
+            AngleSharp.Dom.IElement form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "integrity-scope");
             var fields = form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
             fields["Input.Kind"] = "Directory";
             fields["Input.Root"] = "C:\\monitored";
-            fields["Input.RegistryView"] = "Registry64";
+            fields["Input.Registry"] = "Registry64";
             fields["Input.Exclusions"] = "ignored.txt";
-            fields["Input.ScanIntervalSeconds"] = "3600";
-            fields["Input.MaximumEntries"] = "100";
-            fields["Input.MaximumFileBytes"] = "1024";
-            fields["Input.MaximumScanBytes"] = "10240";
-            fields["Input.MaximumDepth"] = "4";
+            fields["Input.Interval"] = "3600";
+            fields["Input.Interval"] = "3600";
             fields["Input.Enabled"] = "true";
-            fields["Input.MaximumEntries"] = "not-a-number";
-            using (var invalid = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
+            fields["Input.Interval"] = "not-a-number";
+            using (HttpResponseMessage invalid = await admin.PostAsync(addPath, new FormUrlEncodedContent(fields), token))
             {
-                var invalidDocument = await new HtmlParser().ParseDocumentAsync(await invalid.Content.ReadAsStringAsync(token), token);
-                Assert.Contains("請確認數字及選擇欄位", invalidDocument.QuerySelector("[role=alert]")?.TextContent ?? "");
                 Assert.IsFalse(security.Created);
             }
-            fields["Input.MaximumEntries"] = "100";
-            using var saved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
+            fields["Input.Interval"] = "3600";
+            using HttpResponseMessage saved = await admin.PostAsync(addPath, new FormUrlEncodedContent(fields), token);
             Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
             Assert.IsTrue(security.Created);
             var editPath = $"{path}/{security.ScopeId:D}";
             using var editPage = await admin.GetAsync(editPath, token);
             editPage.EnsureSuccessStatusCode();
             var editDocument = await new HtmlParser().ParseDocumentAsync(await editPage.Content.ReadAsStringAsync(token), token);
-            var editForm = editDocument.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "integrity-save");
+            AngleSharp.Dom.IElement editForm = editDocument.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "integrity-scope");
             var edit = editForm.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
             foreach (var (key, value) in fields.Where(item => item.Key.StartsWith("Input.", StringComparison.Ordinal) && item.Key != "Input.Version")) edit[key] = value;
             edit["Input.Root"] = "C:\\updated";

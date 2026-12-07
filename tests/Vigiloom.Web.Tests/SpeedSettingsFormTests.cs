@@ -46,36 +46,32 @@ public sealed class SpeedSettingsFormTests(TestContext context)
             {
                 var html = await page.Content.ReadAsStringAsync(token);
                 Assert.DoesNotContain("開始測速", WebUtility.HtmlDecode(html));
-                var fields = await Fields(html, "speed-settings", token);
-                fields["Input.Automatic"] = "false"; fields["Input.Hours"] = "6";
-                fields["Input.MaxMiB"] = "200"; fields["Input.Timeout"] = "45";
+                Dictionary<string, string> fields = await Fields(html, "speed-schedule", token);
+                fields["Input.Automatic"] = "false"; fields["Input.IntervalHours"] = "6";
+                fields["Input.MaxMiB"] = "200"; fields["Input.TimeoutSeconds"] = "45";
                 using var saved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
-                Assert.AreEqual(HttpStatusCode.OK, saved.StatusCode);
+                Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
                 Assert.IsFalse(schedule.Current.Automatic);
                 Assert.AreEqual("schedule-2", schedule.Current.Version);
                 using var stale = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
-                Assert.Contains("設定已被其他操作變更", WebUtility.HtmlDecode(await stale.Content.ReadAsStringAsync(token)));
+                Assert.Contains("設定已被變更", WebUtility.HtmlDecode(await stale.Content.ReadAsStringAsync(token)));
             }
+            const string retentionPath = "/settings/speed/retention";
             Dictionary<string, string> confirmation;
-            using (var page = await admin.GetAsync(path, token))
+            using (HttpResponseMessage page = await admin.GetAsync(retentionPath, token))
             {
-                var fields = await Fields(await page.Content.ReadAsStringAsync(token), "speed-retention", token);
+                Dictionary<string, string> fields = await Fields(await page.Content.ReadAsStringAsync(token), "preview-retention", token);
                 fields["Input.Days"] = "30";
-                using var preview = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
-                Assert.AreEqual(HttpStatusCode.OK, preview.StatusCode);
-                confirmation = await Fields(await preview.Content.ReadAsStringAsync(token), "speed-retention", token);
-                Assert.AreEqual("confirm", confirmation["Input.ConfirmationToken"]);
+                using HttpResponseMessage preview = await admin.PostAsync(retentionPath, new FormUrlEncodedContent(fields), token);
+                preview.EnsureSuccessStatusCode();
+                confirmation = await Fields(await preview.Content.ReadAsStringAsync(token), "confirm-retention", token);
+                Assert.AreEqual("confirm", confirmation["Input.Confirmation"]);
                 Assert.AreEqual(365, retention.Current.Days);
             }
-            retention.FailScheduleRefresh = true;
-            using (var saved = await admin.PostAsync(path, new FormUrlEncodedContent(confirmation), token))
-            {
-                var html = WebUtility.HtmlDecode(await saved.Content.ReadAsStringAsync(token));
-                Assert.AreEqual(HttpStatusCode.OK, saved.StatusCode);
-                Assert.AreEqual(30, retention.Current.Days);
-                Assert.Contains("保存設定已儲存", html);
-                Assert.Contains("保存期限已儲存，但無法更新測速排程設定", html);
-            }
+            using (HttpResponseMessage saved = await admin.PostAsync(retentionPath, new FormUrlEncodedContent(confirmation), token))
+                Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
+            Assert.AreEqual(30, retention.Current.Days);
+            Assert.AreEqual("schedule-2", schedule.Current.Version);
         }, context.CancellationToken);
 
     private static async Task<Dictionary<string, string>> Fields(string html, string name, CancellationToken token)

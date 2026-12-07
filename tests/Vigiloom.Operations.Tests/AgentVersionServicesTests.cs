@@ -25,9 +25,7 @@ using Microsoft.Extensions.Options;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Identity;
 using Vigiloom.Infrastructure.Authentication;
-using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
-using Vigiloom.Infrastructure.Work;
 using HostMonitoring::Vigiloom.HostMonitoring.Persistence;
 using ResourcesHost::Vigiloom.Resources.Domain;
 using ResourcesHost::Vigiloom.Resources.Persistence;
@@ -94,8 +92,6 @@ public sealed class AgentVersionServicesTests(TestContext context)
                     services.AddSingleton<IPackageLibraryTransport>(cachedPackage);
                     services.RemoveAll<GitHubAgentReleases>();
                     services.AddSingleton(new GitHubAgentReleases(releasesHttp));
-                    services.RemoveAll<IOutboxHandler>();
-                    services.AddScoped<IOutboxHandler, TestOutboxHandler>();
                     services.AddHttpClient<IdentityCookieValidator>().ConfigurePrimaryHttpMessageHandler(() => session);
                 });
             });
@@ -314,12 +310,6 @@ public sealed class AgentVersionServicesTests(TestContext context)
             using var gatewayRevoked = await gatewayClient.GetAsync("/api/v1/agent/version-assignment", token);
             Assert.AreEqual(HttpStatusCode.Unauthorized, gatewayRevoked.StatusCode);
         }, outerToken), context.CancellationToken);
-
-    private sealed class TestOutboxHandler : IOutboxHandler
-    {
-        public string MessageType => TemporalOutboxHandler.Type;
-        public Task HandleAsync(OutboxMessage message, Microsoft.Data.SqlClient.SqlConnection connection, Microsoft.Data.SqlClient.SqlTransaction transaction, CancellationToken cancellationToken) => throw new NotSupportedException();
-    }
 
     private sealed class AdminSessionHandler : HttpMessageHandler
     {

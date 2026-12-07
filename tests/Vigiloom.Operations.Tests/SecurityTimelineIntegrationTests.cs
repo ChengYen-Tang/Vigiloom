@@ -14,6 +14,7 @@ using Vigiloom.Contracts.Events;
 using Vigiloom.Contracts.Notifications;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Operations.Persistence;
+using Vigiloom.Operations.Tests.Fixtures;
 using SecurityHost::Vigiloom.Security.Persistence;
 using Vigiloom.Testing.SqlServer;
 
@@ -25,10 +26,12 @@ namespace Vigiloom.Operations.Tests;
 public sealed class SecurityTimelineIntegrationTests(TestContext context)
 {
     [TestMethod]
-    public Task CancelledYaraAppearsInOperationsTimelineThroughTemporal()
+    public Task CancelledYaraAppearsInOperationsTimelineThroughRabbitMq()
     {
-        var address = Environment.GetEnvironmentVariable("VIGILOOM_TEST_TEMPORAL_ISOLATED");
+        string? address = Environment.GetEnvironmentVariable("VIGILOOM_TEST_TEMPORAL_ISOLATED");
         if (string.IsNullOrWhiteSpace(address)) Assert.Inconclusive("Set VIGILOOM_TEST_TEMPORAL_ISOLATED to a disposable Temporal instance.");
+        string? rabbitPort = Environment.GetEnvironmentVariable("VIGILOOM_TEST_RABBITMQ_PORT");
+        if (string.IsNullOrWhiteSpace(rabbitPort)) Assert.Inconclusive("Set VIGILOOM_TEST_RABBITMQ_PORT to an isolated test broker.");
         return SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (operationsDb, outerToken) =>
             await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (securityDb, token) =>
             {
@@ -45,12 +48,14 @@ public sealed class SecurityTimelineIntegrationTests(TestContext context)
                     await using var db = new SchedulingDbContext(options);
                     await db.Database.MigrateAsync(token);
                 }
-                var queue = "vigiloom-timeline-test-" + Guid.CreateVersion7().ToString("N");
+                string queue = "vigiloom-timeline-test-" + Guid.CreateVersion7().ToString("N");
+                await using TestBroker rabbit = new(rabbitPort, queue);
                 using var operations = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
                 {
                     web.UseSetting("Hangfire:Enabled", "false");
                     web.UseSetting("Work:OperationsQueue", queue);
                     web.UseSetting("Work:AuditQueue", queue + "-audit");
+                    foreach ((string key, string? value) in rabbit.Settings) web.UseSetting(key, value);
                     web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                     { ["ConnectionStrings:Operations"] = operationsDb.ConnectionString, ["Temporal:Address"] = address }));
                 });
@@ -59,6 +64,7 @@ public sealed class SecurityTimelineIntegrationTests(TestContext context)
                 {
                     web.UseSetting("Work:SecurityQueue", queue + "-security");
                     web.UseSetting("Work:SecurityLogQueue", queue + "-logs");
+                    foreach ((string key, string? value) in rabbit.Settings) web.UseSetting(key, value);
                     web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                     { ["ConnectionStrings:Security"] = securityDb.ConnectionString, ["Temporal:Address"] = address,
                         ["Work:OperationsQueue"] = queue, ["Work:AgentQueue"] = queue + "-agent" }));

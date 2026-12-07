@@ -30,11 +30,11 @@ public sealed class SelfTelemetryTests(TestContext context)
         await host.StartAsync(context.CancellationToken);
         using var client = new HttpClient();
         var work = client.GetAsync($"http://127.0.0.1:{port}/work", context.CancellationToken);
-        Assert.StartsWith("GET /work ", await RespondAsync(listener, context.CancellationToken));
+        Assert.StartsWith("GET /work ", await RespondToTelemetryAsync(listener, context.CancellationToken));
         using var response = await work;
         response.EnsureSuccessStatusCode();
         var flush = Task.Run(() => host.Services.GetRequiredService<TracerProvider>().ForceFlush(10000), context.CancellationToken);
-        var path = await RespondAsync(listener, context.CancellationToken);
+        string path = await RespondToTelemetryAsync(listener, context.CancellationToken);
         Assert.StartsWith("POST /internal/v1/self-otlp/v1/traces ", path);
         Assert.IsTrue(await flush);
         await StopHostAsync(host, listener, context.CancellationToken);
@@ -54,7 +54,7 @@ public sealed class SelfTelemetryTests(TestContext context)
         using var host = builder.Build();
         await host.StartAsync(context.CancellationToken);
         var flush = Task.Run(() => host.Services.GetRequiredService<MeterProvider>().ForceFlush(10000), context.CancellationToken);
-        Assert.StartsWith("POST /internal/v1/self-otlp/v1/metrics ", await RespondAsync(listener, context.CancellationToken));
+        Assert.StartsWith("POST /internal/v1/self-otlp/v1/metrics ", await RespondToTelemetryAsync(listener, context.CancellationToken));
         Assert.IsTrue(await flush);
         await StopHostAsync(host, listener, context.CancellationToken);
     }
@@ -93,6 +93,16 @@ public sealed class SelfTelemetryTests(TestContext context)
             listener.Stop();
             await responder;
         }
+    }
+
+    private static async Task<string> RespondToTelemetryAsync(TcpListener listener, CancellationToken token)
+    {
+        string request;
+        do
+        {
+            request = await RespondAsync(listener, token);
+        } while (request.StartsWith("POST /internal/v1/self-health ", StringComparison.Ordinal));
+        return request;
     }
 
     private static async Task<string> RespondAsync(TcpListener listener, CancellationToken token)

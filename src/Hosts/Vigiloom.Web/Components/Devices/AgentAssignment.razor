@@ -51,7 +51,7 @@
         (bool exists, Guid? agentId) = await Ownership.ResolveAsync(Id, token);
         assignment = exists && agentId is Guid agent ? await Versions.GetAsync(agent, token) : null;
         if (assignment is not { } current) return;
-        Input ??= new() { Revision = current.Revision, Package = current.PackageId };
+        Input ??= new() { Revision = current.Revision, Package = current.PackageId?.ToString("D") };
         packages.Clear();
         for (int page = 1; ; page++)
         {
@@ -63,8 +63,14 @@
 
     private async Task SaveAsync()
     {
-        if (assignment is not { } current || Input.Package is Guid id && !packages.Any(package => package.Id == id)) return;
-        VersionAssignmentResult result = await Versions.SetAsync(current.AgentId, new(Input.Package, Input.Revision), HttpContext.RequestAborted);
+        if (assignment is not { } current) return;
+        Guid? packageId = null;
+        if (!string.IsNullOrEmpty(Input.Package))
+        {
+            if (!Guid.TryParse(Input.Package, out Guid id) || !packages.Any(package => package.Id == id)) return;
+            packageId = id;
+        }
+        VersionAssignmentResult result = await Versions.SetAsync(current.AgentId, new(packageId, Input.Revision), HttpContext.RequestAborted);
         if (result == VersionAssignmentResult.Saved) Navigation.NavigateTo(Back, forceLoad: true);
         else message = T("無法指派版本，請重新載入後再試。", "无法指派版本，请重新加载后重试。", "Could not assign the version. Reload and try again.");
     }
@@ -72,6 +78,6 @@
     private sealed class Entry
     {
         public string Revision { get; set; } = "";
-        public Guid? Package { get; set; }
+        public string? Package { get; set; }
     }
 }

@@ -52,7 +52,14 @@ public sealed class PlatformHealthPageTests(TestContext context)
             Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
             var page = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
             Assert.Contains("平台健康", page.Body!.TextContent);
-            Assert.Contains("掃描逾時", page.Body.TextContent);
+            Assert.Contains("排程器", page.Body.TextContent);
+            using HttpResponseMessage diagnostics = await admin.GetAsync("/api/v1/operations/platform-status", token);
+            diagnostics.EnsureSuccessStatusCode();
+            PlatformStatusSnapshot? snapshot = await diagnostics.Content.ReadFromJsonAsync<PlatformStatusSnapshot>(token);
+            Assert.IsNotNull(snapshot?.Workers);
+            WorkerDiagnosticInfo worker = Assert.ContainsSingle(snapshot.Workers.Workers);
+            Assert.AreEqual(ScannerDiagnosticFailure.None, worker.Ping.FailureKind);
+            Assert.AreEqual(ScannerDiagnosticFailure.Timeout, worker.Speed.FailureKind);
         }, context.CancellationToken);
 
     private sealed class Receiver : IAgentReceiverMonitoring

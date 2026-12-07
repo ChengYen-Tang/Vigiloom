@@ -257,7 +257,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                     })));
                 using var webClient = PingTestSite.Client(webFactory);
                 await PingTestSite.LoginAsync(webClient, "reader", webToken);
-                using var response = await webClient.GetAsync($"/groups/{selfGroupId:D}", webToken);
+                using HttpResponseMessage response = await webClient.GetAsync($"/services?group={selfGroupId:D}", webToken);
                 response.EnsureSuccessStatusCode();
                 var page = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(webToken), webToken);
                 Assert.Contains("Self", page.Body!.TextContent);
@@ -266,7 +266,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 Assert.IsNotNull(serviceLink);
                 var row = serviceLink.Closest("tr");
                 Assert.IsNotNull(row);
-                var status = row.QuerySelectorAll("td")[2].TextContent.Trim();
+                string status = row.QuerySelector(".badge")?.TextContent.Trim() ?? "";
                 Assert.IsFalse(string.IsNullOrWhiteSpace(status));
                 Assert.AreNotEqual("無法讀取", status);
             }, identityToken), token);

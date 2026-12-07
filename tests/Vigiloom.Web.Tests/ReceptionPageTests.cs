@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using AngleSharp.Html.Parser;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -18,7 +17,7 @@ namespace Vigiloom.Web.Tests;
 public sealed class ReceptionPageTests(TestContext context)
 {
     [TestMethod]
-    public Task RejectionSummaryIsAdministratorOnly() =>
+    public Task ReceptionSummaryIsAdministratorOnly() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
@@ -34,22 +33,16 @@ public sealed class ReceptionPageTests(TestContext context)
             using var admin = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(reader, "reader", token);
             await PingTestSite.LoginAsync(admin, "admin", token);
-            const string path = "/settings/service-reception";
-            using (var denied = await anonymous.GetAsync(path, token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
-            using (var denied = await reader.GetAsync(path, token))
-            {
-                Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
-                Assert.Contains("/account/access-denied", denied.Headers.Location?.OriginalString ?? "");
-            }
-            using var response = await admin.GetAsync(path, token);
-            Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
-            var html = await response.Content.ReadAsStringAsync(token);
-            var page = await new HtmlParser().ParseDocumentAsync(html, token);
-            Assert.Contains("服務未核准或已停收", page.Body!.TextContent);
-            Assert.Contains("全部來源：2 次", page.Body.TextContent);
-            Assert.Contains("Collector", page.Body.TextContent);
-            Assert.Contains("Production source", page.Body.TextContent);
-            Assert.IsNotNull(page.QuerySelector("a[href='/settings/collector-reports']"));
+            const string path = "/api/v1/service-reception";
+            using (HttpResponseMessage denied = await anonymous.GetAsync(path, token))
+                Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
+            using (HttpResponseMessage denied = await reader.GetAsync(path, token))
+                Assert.AreEqual(HttpStatusCode.Forbidden, denied.StatusCode);
+            using HttpResponseMessage response = await admin.GetAsync(path, token);
+            response.EnsureSuccessStatusCode();
+            SourceReceptionSummary[]? results = await response.Content.ReadFromJsonAsync<SourceReceptionSummary[]>(token);
+            Assert.IsNotNull(results);
+            Assert.AreEqual("Production source", Assert.ContainsSingle(results).Name);
         }, context.CancellationToken);
 
     private sealed class ReceptionHandler : HttpMessageHandler
@@ -59,7 +52,6 @@ public sealed class ReceptionPageTests(TestContext context)
             object result = request.RequestUri!.AbsolutePath switch
             {
                 "/internal/v1/reception" => new[] { new SourceReceptionSummary(Guid.CreateVersion7(), "Production source", null, DateTimeOffset.UtcNow, null, null) },
-                "/internal/v1/reception/rejections" => new[] { new ReceptionRejectionCount(3, 2, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, 2, Guid.CreateVersion7(), "Collector") },
                 _ => throw new InvalidOperationException("Unexpected reception request.")
             };
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(result) });

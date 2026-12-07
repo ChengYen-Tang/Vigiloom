@@ -13,14 +13,17 @@
         <section class="card">
             <h2>@T("頻道設定", "频道设置", "Channel settings")</h2>
             @if (message is not null) { <p role="status">@message</p> }
-            <EditForm Model="Input" FormName="line-settings" method="post" OnValidSubmit="SaveAsync" class="form-grid">
-                <DataAnnotationsValidator />
-                <label class="check"><InputCheckbox @bind-Value="Input.Enabled" />@T("啟用 LINE 通知", "启用 LINE 通知", "Enable LINE notifications")</label>
-                <label>@T("彙整秒數", "汇总秒数", "Aggregation seconds")<InputNumber @bind-Value="Input.Seconds" required /><ValidationMessage For="() => Input.Seconds" /></label>
-                <label>Channel access token<input name="Input.AccessToken" type="password" autocomplete="off" placeholder="@(channel?.HasAccessToken == true ? "••••••••" : "")" /></label>
-                <label>Channel secret<input name="Input.ChannelSecret" type="password" autocomplete="off" placeholder="@(channel?.HasChannelSecret == true ? "••••••••" : "")" /></label>
-                <div><button type="submit" class="button primary">@T("儲存", "保存", "Save")</button></div>
-            </EditForm>
+            @if (Input is not null)
+            {
+                <EditForm Model="Input" FormName="line-settings" method="post" OnValidSubmit="SaveAsync" class="form-grid">
+                    <DataAnnotationsValidator />
+                    <label class="check"><InputCheckbox @bind-Value="Input.Enabled" />@T("啟用 LINE 通知", "启用 LINE 通知", "Enable LINE notifications")</label>
+                    <label>@T("彙整秒數", "汇总秒数", "Aggregation seconds")<InputNumber @bind-Value="Input.Seconds" required /><ValidationMessage For="() => Input.Seconds" /></label>
+                    <label>Channel access token<input name="Input.AccessToken" type="password" autocomplete="off" placeholder="@(channel?.HasAccessToken == true ? "••••••••" : "")" /></label>
+                    <label>Channel secret<input name="Input.ChannelSecret" type="password" autocomplete="off" placeholder="@(channel?.HasChannelSecret == true ? "••••••••" : "")" /></label>
+                    <div><button type="submit" class="button primary">@T("儲存", "保存", "Save")</button></div>
+                </EditForm>
+            }
         </section>
         <section class="card">
             <h2>@T("接收群組", "接收群组", "Recipient groups")</h2>
@@ -45,7 +48,15 @@
     </div>
     <section class="card">
         <h2>@T("最近派送", "最近发送", "Recent deliveries")</h2>
-        <ul class="list">@foreach (LineDeliverySummary delivery in deliveries) { <li class="heading"><span>@delivery.GroupName · @delivery.Status</span><small>@ConsoleText.Time(delivery.CreatedAt) UTC</small></li> }</ul>
+        <ul class="list line-recent">
+            @foreach (LineDeliverySummary delivery in deliveries)
+            {
+                <li class="heading">
+                    <span>@delivery.GroupName · @DeliveryKind(delivery.IsTest)<br /><small>@DeliveryStatus(delivery)</small></span>
+                    <small>@ConsoleText.Time(delivery.CreatedAt) UTC</small>
+                </li>
+            }
+        </ul>
     </section>
 </SettingsDialog>
 
@@ -57,6 +68,23 @@
     private IReadOnlyList<LineDeliverySummary> deliveries = [];
     private string? message;
     private static string Title => T("LINE 通知", "LINE 通知", "LINE notifications");
+
+    private static string DeliveryKind(bool? test) => test switch
+    {
+        true => T("測試通知", "测试通知", "Test notification"),
+        false => T("監控告警", "监控告警", "Monitoring alert"),
+        _ => T("通知", "通知", "Notification")
+    };
+
+    private static string DeliveryStatus(LineDeliverySummary delivery) => (delivery.Status, delivery.FailureCode) switch
+    {
+        ("accepted", _) => T("LINE 已受理", "LINE 已受理", "Accepted by LINE"),
+        ("pending", _) => T("等待派送", "等待派送", "Pending"),
+        ("failed", "retry_expired") => T("派送已停止：重試期限已過。", "派送已停止：重试期限已过。", "Delivery stopped. The retry window expired."),
+        ("failed", "disabled") => T("派送已停止：通道或接收群組無法使用。", "派送已停止：通道或接收群组无法使用。", "Delivery stopped. The channel or recipient group was unavailable."),
+        ("failed", _) => T("派送失敗", "派送失败", "Delivery failed"),
+        _ => T("狀態不明", "状态不明", "Unknown status")
+    };
 
     protected override async Task OnInitializedAsync()
     {

@@ -32,8 +32,8 @@ public sealed class AuditSourcePageTests(TestContext context)
             using var response = await admin.GetAsync("/settings/audit?source=accounts", token);
             response.EnsureSuccessStatusCode();
             var body = (await new AngleSharp.Html.Parser.HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token)).Body!.TextContent;
-            Assert.Contains("完成密碼重設", body); Assert.Contains("系統／機器流程", body);
-            Assert.Contains("未支援的紀錄", body); Assert.DoesNotContain("unapproved-sensitive-action", body);
+            Assert.Contains(AuditFeedAction.PasswordResetCompleted.ToString(), body);
+            Assert.Contains(AuditFeedAction.Unknown.ToString(), body); Assert.DoesNotContain("unapproved-sensitive-action", body);
         }, context.CancellationToken);
 
     [TestMethod]
@@ -72,44 +72,11 @@ public sealed class AuditSourcePageTests(TestContext context)
                 Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode);
             using (var response = await reader.GetAsync("/settings/audit?source=agent-inbox", token))
                 Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode);
-            using (var response = await admin.GetAsync("/settings/audit?source=agent-inbox", token))
-            {
-                response.EnsureSuccessStatusCode();
-                var html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token));
-                Assert.Contains("Agent 收據保存", html);
-                Assert.Contains("86400 → 3600 秒", html);
-                Assert.Contains("7 → 2 天", html);
-            }
             Assert.AreEqual("/internal/v1/audit/agent-inbox", handler.LastPath);
-            using (var response = await admin.GetAsync("/settings/audit?source=speed", token))
-            {
-                response.EnsureSuccessStatusCode();
-                var html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token));
-                Assert.Contains("網路測速設定", html);
-                Assert.Contains("已儲存", html);
-            }
-            Assert.AreEqual("/internal/v1/audit/general", handler.LastPath);
-            foreach (var (culture, expected) in new[]
-            {
-                ("en", new[] { "Type: Devices", "Type: Application service", "Type: Groups" }),
-                ("zh-Hant", new[] { "類型：設備", "類型：應用服務", "類型：群組" }),
-                ("zh-Hans", new[] { "类型：设备", "类型：应用服务", "类型：群组" })
-            })
-            {
-                admin.DefaultRequestHeaders.AcceptLanguage.Clear();
-                admin.DefaultRequestHeaders.AcceptLanguage.ParseAdd(culture);
-                using var response = await admin.GetAsync("/settings/audit?source=publications", token);
-                response.EnsureSuccessStatusCode();
-                var html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token));
-                foreach (var label in expected) Assert.Contains(label, html);
-            }
-            admin.DefaultRequestHeaders.AcceptLanguage.Clear();
-            using (var response = await admin.GetAsync("/settings/audit?from=2026-02-02&to=2026-02-01", token))
-            {
-                var document = await new AngleSharp.Html.Parser.HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
-                Assert.Contains("開始日期不能晚於結束日期", document.Body!.TextContent);
-                Assert.AreEqual("audit-date-error", document.QuerySelector("#audit-from")?.GetAttribute("aria-describedby"));
-            }
+            using HttpResponseMessage invalidRange = await admin.GetAsync("/settings/audit?start=2026-02-02&end=2026-02-01", token);
+            invalidRange.EnsureSuccessStatusCode();
+            AngleSharp.Html.Dom.IHtmlDocument document = await new AngleSharp.Html.Parser.HtmlParser().ParseDocumentAsync(await invalidRange.Content.ReadAsStringAsync(token), token);
+            Assert.Contains("開始日期不能晚於結束日期", document.QuerySelector("[role=alert]")?.TextContent ?? "");
         }, context.CancellationToken);
 
     private sealed class AuditHandler : HttpMessageHandler

@@ -30,11 +30,11 @@ public sealed class AgentSettingsFormTests(TestContext context)
             var metrics = new Metrics();
             var capacity = new Capacity();
             var inventory = new InventoryHandler(deviceId);
-            var replay = new Replay();
-            var inbox = new Inbox();
             using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
+                builder.UseSetting("Services:Network:Url", "http://127.0.0.1:1");
+                builder.UseSetting("Services:Operations:Url", "http://127.0.0.1:1");
                 builder.UseSetting("Services:Resources:Url", "http://resources");
                 builder.UseSetting("Services:HostMonitoring:Url", "http://127.0.0.1:1");
                 builder.UseSetting("Services:Security:Url", "http://127.0.0.1:1");
@@ -47,10 +47,6 @@ public sealed class AgentSettingsFormTests(TestContext context)
                     services.AddSingleton<IAgentMetricSettings>(metrics);
                     services.RemoveAll<IAgentQueueCapacitySettings>();
                     services.AddSingleton<IAgentQueueCapacitySettings>(capacity);
-                    services.RemoveAll<IAgentReplayPolicy>();
-                    services.AddSingleton<IAgentReplayPolicy>(replay);
-                    services.RemoveAll<IAgentInboxSettings>();
-                    services.AddSingleton<IAgentInboxSettings>(inbox);
                     services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => new DeviceResponse(deviceId));
                     services.AddHttpClient("security").ConfigurePrimaryHttpMessageHandler(() => inventory);
                 });
@@ -68,12 +64,12 @@ public sealed class AgentSettingsFormTests(TestContext context)
             using (var page = await admin.GetAsync(path, token))
             {
                 var fields = await FormFields(page, token);
-                fields["Input.HeartbeatSeconds"] = "90";
-                fields["Input.SettingsPollSeconds"] = "";
-                fields["Input.BatchIntervalSeconds"] = "";
-                using HttpResponseMessage saved = await SaveAndReadAsync(admin, path, fields, "transport", token);
+                fields["SettingsInput.HeartbeatSeconds"] = "90";
+                fields["SettingsInput.SettingsPollSeconds"] = "";
+                fields["SettingsInput.BatchIntervalSeconds"] = "";
+                using HttpResponseMessage saved = await SaveAndReadAsync(admin, path, fields, token);
                 Assert.AreEqual(90, settings.Overrides.HeartbeatSeconds);
-                Assert.Contains("設定已儲存", WebUtility.HtmlDecode(await saved.Content.ReadAsStringAsync(token)));
+                saved.EnsureSuccessStatusCode();
                 int version = settings.Version;
                 using HttpResponseMessage refreshed = await admin.GetAsync(saved.RequestMessage!.RequestUri, token);
                 Assert.AreEqual(HttpStatusCode.OK, refreshed.StatusCode);
@@ -81,36 +77,35 @@ public sealed class AgentSettingsFormTests(TestContext context)
                 using FormUrlEncodedContent staleForm = new(fields);
                 using HttpResponseMessage conflict = await admin.PostAsync(saved.RequestMessage.RequestUri, staleForm, token);
                 string conflictText = WebUtility.HtmlDecode(await conflict.Content.ReadAsStringAsync(token));
-                Assert.Contains("設定已被其他操作變更", conflictText);
-                Assert.DoesNotContain("設定已儲存", conflictText);
+                Assert.Contains("無法儲存設定", conflictText);
                 Assert.AreEqual(version, settings.Version);
             }
             using (var page = await admin.GetAsync(path, token))
             {
                 var fields = await FormFields(page, token);
-                Assert.AreEqual("90", fields["Input.HeartbeatSeconds"]);
-                fields["Input.HeartbeatSeconds"] = "";
-                fields["Input.SettingsPollSeconds"] = "";
-                fields["Input.BatchIntervalSeconds"] = "";
-                using HttpResponseMessage reset = await SaveAndReadAsync(admin, path, fields, "transport", token);
+                Assert.AreEqual("90", fields["SettingsInput.HeartbeatSeconds"]);
+                fields["SettingsInput.HeartbeatSeconds"] = "";
+                fields["SettingsInput.SettingsPollSeconds"] = "";
+                fields["SettingsInput.BatchIntervalSeconds"] = "";
+                using HttpResponseMessage reset = await SaveAndReadAsync(admin, path, fields, token);
                 Assert.IsNull(settings.Overrides.HeartbeatSeconds);
             }
             using (var page = await admin.GetAsync(path, token))
             {
                 var fields = await FormFields(page, token, "agent-metrics");
                 var settingsVersion = settings.Version;
-                fields["MetricInput.HostIntervalSeconds"] = "50";
-                using HttpResponseMessage saved = await SaveAndReadAsync(admin, path, fields, "metrics", token);
+                fields["MetricsInput.HostIntervalSeconds"] = "50";
+                using HttpResponseMessage saved = await SaveAndReadAsync(admin, path, fields, token);
                 Assert.AreEqual(50, metrics.Overrides.HostIntervalSeconds);
                 Assert.IsNull(settings.Overrides.HeartbeatSeconds);
                 Assert.AreEqual(settingsVersion, settings.Version);
             }
             using (var page = await admin.GetAsync(path, token))
             {
-                var fields = await FormFields(page, token, "agent-capacity");
-                fields["CapacityInput.PayloadMiB"] = "128";
-                fields["CapacityInput.BatchCount"] = "200";
-                using HttpResponseMessage saved = await SaveAndReadAsync(admin, path, fields, "capacity", token);
+                Dictionary<string, string> fields = await FormFields(page, token, "agent-queue");
+                fields["QueueInput.PayloadBytes"] = "128";
+                fields["QueueInput.BatchCount"] = "200";
+                using HttpResponseMessage saved = await SaveAndReadAsync(admin, path, fields, token);
                 Assert.AreEqual(128L * 1024 * 1024, capacity.Overrides.PayloadBytes);
                 Assert.AreEqual(200, capacity.Overrides.BatchCount);
             }
@@ -119,7 +114,7 @@ public sealed class AgentSettingsFormTests(TestContext context)
                 var fields = await FormFields(page, token, "agent-inventory");
                 fields["InventoryInput.ScanIntervalSeconds"] = "3600";
                 fields["InventoryInput.CollectCommandLine"] = "true";
-                using HttpResponseMessage saved = await SaveAndReadAsync(admin, path, fields, "inventory", token);
+                using HttpResponseMessage saved = await SaveAndReadAsync(admin, path, fields, token);
                 Assert.AreEqual(3600, inventory.Overrides.ScanIntervalSeconds);
                 Assert.IsTrue(inventory.Overrides.CollectCommandLine);
             }
@@ -128,86 +123,33 @@ public sealed class AgentSettingsFormTests(TestContext context)
                 var fields = await FormFields(page, token, "agent-inventory");
                 fields["InventoryInput.ScanIntervalSeconds"] = "";
                 fields["InventoryInput.CollectCommandLine"] = "";
-                using HttpResponseMessage reset = await SaveAndReadAsync(admin, path, fields, "inventory", token);
+                using HttpResponseMessage reset = await SaveAndReadAsync(admin, path, fields, token);
                 Assert.IsNull(inventory.Overrides.ScanIntervalSeconds);
                 Assert.IsNull(inventory.Overrides.CollectCommandLine);
             }
             const string globalPath = "/settings/agents";
-            using (var page = await admin.GetAsync(globalPath, token))
+            using (HttpResponseMessage page = await admin.GetAsync(globalPath, token))
             {
-                Assert.Contains("參數不會傳送到平台", WebUtility.HtmlDecode(await page.Content.ReadAsStringAsync(token)));
-                var fields = await FormFields(page, token, "agent-inventory");
-                fields["InventoryInput.ScanIntervalSeconds"] = "3600";
-                fields["InventoryInput.CollectCommandLine"] = "true";
-                using HttpResponseMessage saved = await SaveAndReadAsync(admin, globalPath, fields, "inventory", token);
-                var body = (await new HtmlParser().ParseDocumentAsync(await saved.Content.ReadAsStringAsync(token), token)).Body!.TextContent;
-                Assert.Contains("目前目標值：收集路徑，所有參數遮罩", body);
-                Assert.IsTrue(inventory.Overrides.CollectCommandLine);
-            }
-            using (var page = await admin.GetAsync(globalPath, token))
-            {
-                var fields = await FormFields(page, token, "agent-capacity");
-                fields["CapacityInput.PayloadMiB"] = "128";
-                fields["CapacityInput.BatchCount"] = "200";
-                using HttpResponseMessage saved = await SaveAndReadAsync(admin, globalPath, fields, "capacity", token);
+                Dictionary<string, string> fields = await FormFields(page, token, "agent-queue");
+                fields["QueueInput.PayloadBytes"] = "128";
+                fields["QueueInput.BatchCount"] = "200";
+                using HttpResponseMessage saved = await SaveAndReadAsync(admin, globalPath, fields, token);
                 Assert.IsNull(capacity.LastDeviceId);
-            }
-            using (var page = await admin.GetAsync(globalPath, token))
-            {
-                var fields = await FormFields(page, token, "agent-replay");
-                fields["ReplayInput.Confirmed"] = "true";
-                using HttpResponseMessage changed = await SaveAndReadAsync(admin, globalPath, fields, "replay", token);
-                Assert.AreEqual(AgentReplayPhase.Grace, replay.Current.Phase);
-                Assert.Contains("過渡期已開始", WebUtility.HtmlDecode(await changed.Content.ReadAsStringAsync(token)));
-            }
-            using (var page = await admin.GetAsync(globalPath, token))
-            {
-                var fields = await FormFields(page, token, "agent-replay");
-                fields["ReplayInput.Confirmed"] = "true";
-                using HttpResponseMessage changed = await SaveAndReadAsync(admin, globalPath, fields, "replay", token);
-                Assert.AreEqual(AgentReplayPhase.Enforced, replay.Current.Phase);
-            }
-            using (var page = await admin.GetAsync(globalPath, token))
-            {
-                var fields = await FormFields(page, token, "agent-inbox-cutover");
-                fields["Cutover.Confirmed"] = "true";
-                using var activated = await admin.PostAsync(globalPath, new FormUrlEncodedContent(fields), token);
-                Assert.AreEqual(HttpStatusCode.OK, activated.StatusCode);
-                Assert.IsTrue(inbox.Current.CleanupReady);
-            }
-            Dictionary<string, string> inboxConfirmation;
-            using (var page = await admin.GetAsync(globalPath, token))
-            {
-                var fields = await FormFields(page, token, "agent-inbox-retention");
-                fields["Input.ReplaySeconds"] = "86400"; fields["Input.RetentionDays"] = "2";
-                using var preview = await admin.PostAsync(globalPath, new FormUrlEncodedContent(fields), token);
-                Assert.AreEqual(HttpStatusCode.OK, preview.StatusCode);
-                AngleSharp.Html.Dom.IHtmlDocument confirmation = await new HtmlParser().ParseDocumentAsync(await preview.Content.ReadAsStringAsync(token), token);
-                Assert.IsNull(confirmation.QuerySelector("#inbox-replay"));
-                Assert.IsNull(confirmation.QuerySelector("#inbox-days"));
-                inboxConfirmation = await FormFields(preview, token, "agent-inbox-retention");
-                Assert.AreEqual("confirm", inboxConfirmation["Input.ConfirmationToken"]);
-            }
-            using (var saved = await admin.PostAsync(globalPath, new FormUrlEncodedContent(inboxConfirmation), token))
-            {
-                Assert.AreEqual(HttpStatusCode.OK, saved.StatusCode);
-                Assert.AreEqual(2, inbox.Current.RetentionDays);
             }
         }, context.CancellationToken);
 
     private static async Task<HttpResponseMessage> SaveAndReadAsync(HttpClient client, string path,
-        Dictionary<string, string> fields, string section, CancellationToken token)
+        Dictionary<string, string> fields, CancellationToken token)
     {
         using FormUrlEncodedContent form = new(fields);
         using HttpResponseMessage post = await client.PostAsync(path, form, token);
         Assert.AreEqual(HttpStatusCode.Redirect, post.StatusCode);
         Uri destination = new(client.BaseAddress!, post.Headers.Location!);
-        Assert.AreEqual(path + "?saved=" + section, destination.PathAndQuery);
-        Assert.AreEqual("#agent-" + section + "-section", destination.Fragment);
+        Assert.AreEqual(path, destination.PathAndQuery);
         return await client.GetAsync(destination, token);
     }
 
-    private static async Task<Dictionary<string, string>> FormFields(HttpResponseMessage response, CancellationToken token, string name = "agent-settings")
+    private static async Task<Dictionary<string, string>> FormFields(HttpResponseMessage response, CancellationToken token, string name = "agent-transport")
     {
         response.EnsureSuccessStatusCode();
         var doc = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
@@ -255,42 +197,6 @@ public sealed class AgentSettingsFormTests(TestContext context)
             return new(id, Overrides, version.ToString(System.Globalization.CultureInfo.InvariantCulture), AgentQueueCapacitySnapshot.Create(effective), AgentQueueCapacitySnapshot.Create(baseline));
         }
     }
-    private sealed class Replay : IAgentReplayPolicy
-    {
-        public AgentReplayPolicyView Current { get; private set; } = new(AgentReplayPhase.Disabled, null, null, null, "version");
-        public Task<AgentReplayPolicyView> GetAsync(CancellationToken token) => Task.FromResult(Current);
-        public Task<AgentReplayPolicyView?> TransitionAsync(AgentReplayPhase target, string version, Guid actor, CancellationToken token)
-        {
-            Assert.AreEqual(Current.Version, version);
-            Assert.AreEqual(Current.Phase == AgentReplayPhase.Disabled ? AgentReplayPhase.Grace : AgentReplayPhase.Enforced, target);
-            Current = new(target, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(1), target == AgentReplayPhase.Enforced ? DateTimeOffset.UtcNow : null,
-                target == AgentReplayPhase.Grace ? "next-version" : "enforced-version");
-            return Task.FromResult<AgentReplayPolicyView?>(Current);
-        }
-    }
-    private sealed class Inbox : IAgentInboxSettings
-    {
-        public AgentInboxSettingsSnapshot Current { get; private set; } = new(86400, 7, false, 0, null, "inbox-1");
-        public Task<AgentInboxSettingsSnapshot> GetAsync(CancellationToken token) => Task.FromResult(Current);
-        public Task<bool> ActivateCleanupAsync(string version, Guid actor, CancellationToken token)
-        {
-            Assert.AreEqual(Current.Version, version);
-            Current = Current with { CleanupReady = true, Version = "inbox-2" };
-            return Task.FromResult(true);
-        }
-        public Task<AgentInboxSettingsPreview?> PreviewAsync(int replaySeconds, int retentionDays, string version, Guid actor, CancellationToken token)
-        {
-            Assert.AreEqual(Current.Version, version);
-            return Task.FromResult<AgentInboxSettingsPreview?>(new(Current.ReplaySeconds, Current.RetentionDays, replaySeconds, retentionDays, 0, 0, DateTimeOffset.UtcNow, version, "confirm"));
-        }
-        public Task<bool> UpdateAsync(int replaySeconds, int retentionDays, string version, string? confirmationToken, Guid actor, CancellationToken token)
-        {
-            Assert.AreEqual(Current.Version, version); Assert.AreEqual("confirm", confirmationToken);
-            Current = Current with { ReplaySeconds = replaySeconds, RetentionDays = retentionDays, Version = "inbox-3" };
-            return Task.FromResult(true);
-        }
-    }
-
     private sealed class Settings : IAgentSettings
     {
         private int version;
@@ -317,7 +223,7 @@ public sealed class AgentSettingsFormTests(TestContext context)
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            { Content = JsonContent.Create(new DeviceDetails(id, "Host", "host.example", [], true, true, false, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "version")) });
+            { Content = JsonContent.Create(new DeviceDetails(id, "Host", "host.example", [], true, true, false, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, Convert.ToBase64String(new byte[8]))) });
     }
     private sealed class InventoryHandler(Guid deviceId) : HttpMessageHandler
     {

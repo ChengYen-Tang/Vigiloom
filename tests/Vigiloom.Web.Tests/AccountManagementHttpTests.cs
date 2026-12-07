@@ -71,10 +71,10 @@ public sealed class AccountManagementHttpTests
             }
             using (var login = await Post(admin, "/account/login", "login", ("Input.UserName", "admin"), ("Input.Password", "Strong-Password-123")))
                 Assert.AreEqual(HttpStatusCode.Redirect, login.StatusCode);
-            using var created = await Post(admin, "/account/manage", "create-account", ("Input.UserName", "managed-reader"), ("Input.Role", "Read only"));
+            using HttpResponseMessage created = await Post(admin, "/account/manage?create=true", "account-manage", ("Input.UserName", "managed-reader"), ("Input.Role", "Read only"));
             Assert.AreEqual(HttpStatusCode.OK, created.StatusCode);
             var createdDocument = await new HtmlParser().ParseDocumentAsync(await created.Content.ReadAsStringAsync(token), token);
-            var code = createdDocument.QuerySelector("textarea[aria-label='一次性設定密碼代碼']")?.TextContent;
+            string? code = createdDocument.QuerySelector("[aria-labelledby='account-editor'] textarea[readonly]")?.TextContent;
             Assert.IsFalse(string.IsNullOrWhiteSpace(code));
             Assert.IsTrue(created.Headers.CacheControl?.NoStore);
 
@@ -89,7 +89,7 @@ public sealed class AccountManagementHttpTests
                 ("Input.Code", code!), ("Input.Password", "123"), ("Input.ConfirmPassword", "123"));
             Assert.AreEqual(HttpStatusCode.Redirect, reset.StatusCode);
             var returnToLogin = reset.Headers.Location!.PathAndQuery;
-            Assert.AreEqual("/account/login?setup=complete&" + returnQuery[1..], returnToLogin);
+            Assert.AreEqual("/account/login" + returnQuery, returnToLogin);
             using (var login = await Post(reader, returnToLogin, "login", ("Input.UserName", "managed-reader"), ("Input.Password", "123")))
                 Assert.AreEqual(destination, login.Headers.Location?.PathAndQuery);
             using (var anonymous = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") }))
@@ -150,38 +150,37 @@ public sealed class AccountManagementHttpTests
                 Assert.AreEqual(HttpStatusCode.Redirect, forbidden.StatusCode);
                 Assert.Contains("/account/access-denied", forbidden.Headers.Location?.OriginalString ?? "");
             }
-            using (var rename = await Post(admin, detailUrl, "rename-account", ("NameInput.UserName", "reader2")))
-                Assert.AreEqual(HttpStatusCode.OK, rename.StatusCode);
+            using (HttpResponseMessage rename = await Post(admin, detailUrl, "account-manage", ("Input.UserName", "reader2"), ("Input.Role", "Read only")))
+                Assert.AreEqual(HttpStatusCode.Redirect, rename.StatusCode);
             using (var afterRename = await reader.GetAsync("/account/change-password", token))
                 Assert.AreEqual(HttpStatusCode.Redirect, afterRename.StatusCode);
             using (var renamedLogin = await Post(reader, "/account/login", "login", ("Input.UserName", "reader2"), ("Input.Password", "新密碼")))
                 Assert.AreEqual(HttpStatusCode.Redirect, renamedLogin.StatusCode);
             using (var forged = await reader.PostAsync(detailUrl, new FormUrlEncodedContent(new Dictionary<string, string>
             {
-                ["_handler"] = "change-role", ["RoleInput.Role"] = "Administrator"
+                ["_handler"] = "account-manage", ["Input.UserName"] = "reader2", ["Input.Role"] = "Administrator"
             }), token))
             {
                 Assert.AreEqual(HttpStatusCode.Redirect, forged.StatusCode);
                 Assert.Contains("/account/access-denied", forged.Headers.Location?.OriginalString ?? "");
             }
-            using (HttpResponseMessage promote = await Post(admin, detailUrl, "change-role", ("RoleInput.Role", "Administrator")))
-            {
-                Assert.AreEqual(HttpStatusCode.OK, promote.StatusCode);
-                IDocument promoted = await new HtmlParser().ParseDocumentAsync(await promote.Content.ReadAsStringAsync(token), token);
-                Assert.AreEqual("reader2", promoted.QuerySelector("#account-name")?.GetAttribute("value"));
-            }
+            using (HttpResponseMessage promote = await Post(admin, detailUrl, "account-manage", ("Input.UserName", "reader2"), ("Input.Role", "Administrator")))
+                Assert.AreEqual(HttpStatusCode.Redirect, promote.StatusCode);
+            (IDocument promoted, _) = await Form(admin, detailUrl, "account-manage");
+            Assert.AreEqual("reader2", promoted.QuerySelector("input[name='Input.UserName']")?.GetAttribute("value"));
+            Assert.IsNotNull(promoted.QuerySelector("select[name='Input.Role'] option[value='Administrator'][selected]"));
             using (var stale = await reader.GetAsync("/account/change-password", token))
             {
                 Assert.AreEqual(HttpStatusCode.Redirect, stale.StatusCode);
                 Assert.Contains("/account/login", stale.Headers.Location?.OriginalString ?? "");
             }
-            using (var demote = await Post(admin, detailUrl, "change-role", ("RoleInput.Role", "Read only")))
-                Assert.AreEqual(HttpStatusCode.OK, demote.StatusCode);
-            using var resetIssued = await Post(admin, detailUrl, "reset-code");
+            using (HttpResponseMessage demote = await Post(admin, detailUrl, "account-manage", ("Input.UserName", "reader2"), ("Input.Role", "Read only")))
+                Assert.AreEqual(HttpStatusCode.Redirect, demote.StatusCode);
+            using HttpResponseMessage resetIssued = await Post(admin, detailUrl, "account-reset");
             Assert.AreEqual(HttpStatusCode.OK, resetIssued.StatusCode);
             var resetDocument = await new HtmlParser().ParseDocumentAsync(await resetIssued.Content.ReadAsStringAsync(token), token);
-            Assert.AreEqual("reader2", resetDocument.QuerySelector("#account-name")?.GetAttribute("value"));
-            var resetCode = resetDocument.QuerySelector("textarea[aria-label='一次性設定密碼代碼']")?.TextContent;
+            Assert.AreEqual("reader2", resetDocument.QuerySelector("#account-editor")?.TextContent);
+            string? resetCode = resetDocument.QuerySelector("[aria-labelledby='account-editor'] textarea[readonly]")?.TextContent;
             Assert.IsFalse(string.IsNullOrWhiteSpace(resetCode));
             using (var resetAgain = await Post(reader, "/account/reset-password", "reset-password", ("Input.UserName", "reader2"),
                 ("Input.Code", resetCode!), ("Input.Password", "Reader-Reset-Password-789"), ("Input.ConfirmPassword", "Reader-Reset-Password-789")))
@@ -196,8 +195,8 @@ public sealed class AccountManagementHttpTests
             using (var changed = await reader.PutAsJsonAsync("/api/v1/session/password", new { currentPassword = "Reader-Reset-Password-789", newPassword = "Reader-Final-Password-123" }, token))
                 Assert.AreEqual(HttpStatusCode.NoContent, changed.StatusCode);
             using (var stale = await reader.GetAsync("/api/v1/session/antiforgery", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, stale.StatusCode);
-            using (var deletion = await Post(admin, detailUrl, "delete-account", ("DeleteInput.Confirmed", "true")))
-                Assert.AreEqual(HttpStatusCode.Redirect, deletion.StatusCode);
+            using (HttpResponseMessage deletion = await admin.DeleteAsync($"/api/v1/accounts/{readerId:D}", token))
+                Assert.AreEqual(HttpStatusCode.NoContent, deletion.StatusCode);
             await using (var db = await contexts.CreateDbContextAsync(token))
                 Assert.IsFalse(await db.Users.AnyAsync(user => user.Id == readerId, token));
         }, TestContext.CancellationToken);

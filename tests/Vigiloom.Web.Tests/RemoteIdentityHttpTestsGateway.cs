@@ -25,6 +25,8 @@ using Microsoft.Playwright;
 using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Groups;
 using Vigiloom.Contracts.Agent;
+using Vigiloom.Contracts.Agent.Integrity;
+using Vigiloom.Contracts.Network;
 using Vigiloom.Infrastructure.Authentication;
 using ResourcesHost::Vigiloom.Resources.Application.AgentIdentity;
 using IdentityHost::Vigiloom.Identity.Application;
@@ -36,6 +38,7 @@ using ResourcesHost::Vigiloom.Resources.AgentPackages;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Authentication;
+using Vigiloom.Web.Network;
 using Vigiloom.Web.Tests.Fixtures;
 
 namespace Vigiloom.Web.Tests;
@@ -51,7 +54,7 @@ public sealed class RemoteIdentityHttpTestsGateway(TestContext context)
 
     [TestMethod]
     [TestCategory("Browser")]
-    public Task GatewayAllowsWebAssemblyAgentVersionAssignment() =>
+    public Task GatewayAllowsAgentVersionAssignment() =>
         ExecuteGatewayScenarioAsync(true);
 
     private Task ExecuteGatewayScenarioAsync(bool verifyBrowser) =>
@@ -138,8 +141,15 @@ public sealed class RemoteIdentityHttpTestsGateway(TestContext context)
                 builder.UseUrls("http://127.0.0.1:0");
                 builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 { ["ConnectionStrings:Vigiloom"] = webDb.ConnectionString, ["Hangfire:Enabled"] = "false", ["Services:Identity:Url"] = identityAddress, ["Services:Resources:Url"] = resourcesAddress,
-                  ["Services:HostMonitoring:Url"] = hostAddress, ["Services:Operations:Url"] = "http://127.0.0.1:1" }));
-                builder.ConfigureTestServices(services => { services.RemoveAll<IDataProtectionProvider>(); services.AddSingleton<IDataProtectionProvider>(keys); services.AddHttpClient("security").ConfigurePrimaryHttpMessageHandler(() => new SecurityNotFound()); });
+                  ["Services:HostMonitoring:Url"] = hostAddress, ["Services:Operations:Url"] = "http://127.0.0.1:1",
+                  ["Services:Network:Url"] = "http://127.0.0.1:1", ["Services:Security:Url"] = "http://127.0.0.1:1" }));
+                builder.ConfigureTestServices(services =>
+                {
+                    services.RemoveAll<IDataProtectionProvider>();
+                    services.AddSingleton<IDataProtectionProvider>(keys);
+                    services.AddHttpClient("security").ConfigurePrimaryHttpMessageHandler(() => new MonitoringTestHandler());
+                    services.AddHttpClient<RemotePingStatusReader>().ConfigurePrimaryHttpMessageHandler(() => new MonitoringTestHandler());
+                });
             });
             web.UseKestrel(0);
             web.StartServer();
@@ -275,27 +285,24 @@ public sealed class RemoteIdentityHttpTestsGateway(TestContext context)
                     using var playwright = await Playwright.CreateAsync();
                     await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
                     var page = await browser.NewPageAsync();
-                    await using var renderGate = await AutoRenderGate.HoldAsync(page);
                     await page.GotoAsync(Address(browserGateway.Services) + $"/devices/{hostDevice.Id:D}/agent-version");
                     await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("gateway-admin");
                     await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Admin-Password-123");
                     await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
-                    await page.Locator(".version-assignment[data-interactive='true']").WaitForAsync();
-                    await renderGate.ReleaseAsync();
-                    await AutoRenderGate.WaitForWebAssemblyCachedAsync(page);
-                    await page.ReloadAsync();
-                    await page.Locator(".version-assignment[data-runtime='WebAssembly'][data-interactive='true']").WaitForAsync();
-                    await page.GetByRole(AriaRole.Radio, new() { Name = "1.2.3 win-x64" }).CheckAsync();
-                    await page.GetByRole(AriaRole.Button, new() { Name = "指派版本", Exact = true }).ClickAsync();
-                    await page.GetByText("已儲存版本指派；設備是否安裝仍以實際回報為準。", new() { Exact = true }).WaitForAsync();
+                    string assignmentUrl = Address(browserGateway.Services) + $"/devices/{hostDevice.Id:D}/agent-version";
+                    await page.Locator("select[name='Input.Package']").SelectOptionAsync(packageId.ToString("D"));
+                    await page.GetByRole(AriaRole.Button, new() { Name = "確認版本", Exact = true }).ClickAsync();
+                    await page.WaitForURLAsync($"**/devices/{hostDevice.Id:D}?tab=agent");
                     await using (var db = await resources.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
                     {
                         var assignment = await db.AgentVersionAssignments.SingleAsync(x => x.AgentId == agentId, token);
                         Assert.AreEqual(packageId, assignment.PackageId);
                         Assert.IsNotNull(assignment.UpdateId);
                     }
-                    await page.GetByRole(AriaRole.Button, new() { Name = "取消指派", Exact = true }).ClickAsync();
-                    await page.GetByText("已取消指派。", new() { Exact = true }).WaitForAsync();
+                    await page.GotoAsync(assignmentUrl);
+                    await page.Locator("select[name='Input.Package']").SelectOptionAsync("");
+                    await page.GetByRole(AriaRole.Button, new() { Name = "確認版本", Exact = true }).ClickAsync();
+                    await page.WaitForURLAsync($"**/devices/{hostDevice.Id:D}?tab=agent");
                     await using (var db = await resources.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
                     {
                         var assignment = await db.AgentVersionAssignments.SingleAsync(x => x.AgentId == agentId, token);
@@ -311,24 +318,22 @@ public sealed class RemoteIdentityHttpTestsGateway(TestContext context)
                         await File.WriteAllTextAsync(cachedInstaller + ".json", JsonSerializer.Serialize(new AgentReleaseAsset("win-x64", payload.Length, Convert.ToHexStringLower(SHA256.HashData(payload)))), token);
                         await page.GotoAsync(Address(browserGateway.Services) + "/devices/agent-install");
                         await page.GetByRole(AriaRole.Heading, new() { Name = "安裝 Agent" }).WaitForAsync();
-                        await page.GetByRole(AriaRole.Link, new() { Name = "下載安裝包" }).WaitForAsync();
-                        await page.GetByRole(AriaRole.Button, new() { Name = "複製指令" }).WaitForAsync();
+                        ILocator installer = page.GetByRole(AriaRole.Link, new() { Name = "下載 1.2.3", Exact = true });
+                        await Assertions.Expect(installer).ToHaveAttributeAsync("href", "/api/v1/agent-installers/1.2.3/win-x64");
                         await page.Context.GrantPermissionsAsync(["clipboard-read", "clipboard-write"]);
-                        await page.GetByRole(AriaRole.Button, new() { Name = "複製指令" }).ClickAsync();
+                        await page.GetByRole(AriaRole.Button, new() { Name = "複製安裝指令", Exact = true }).ClickAsync();
+                        await Assertions.Expect(page.Locator("[data-copy-feedback]")).ToHaveTextAsync("已複製");
                         string copied = await page.EvaluateAsync<string>("navigator.clipboard.readText()");
-                        Assert.Contains("$ErrorActionPreference = 'Stop'", copied);
-                        Assert.Contains("vigiloom-agent-win-x64.zip", copied);
-                        Assert.Contains("[System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $destination)", copied);
-                        Assert.Contains("(Join-Path $destination 'install.ps1') -Server '" + Address(browserGateway.Services) + "'", copied);
+                        Assert.AreEqual("powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\install.ps1", copied);
                         if (Environment.GetEnvironmentVariable("VIGILOOM_AGENT_UI_SCREENSHOT") is { Length: > 0 } screenshot)
                             await page.ScreenshotAsync(new() { Path = screenshot, FullPage = true });
                         await page.GotoAsync(Address(browserGateway.Services) + "/devices");
                         await page.GetByRole(AriaRole.Link, new() { Name = "新增 Ping 設備", Exact = true }).ClickAsync();
                         ILocator editor = page.GetByRole(AriaRole.Dialog, new() { Name = "新增 Ping 設備", Exact = true });
                         await editor.GetByLabel("設備名稱", new() { Exact = true }).FillAsync("Device created in dialog");
-                        await editor.GetByLabel("主要 Ping 目標", new() { Exact = true }).FillAsync("figma-preview.example");
-                        await editor.GetByRole(AriaRole.Button, new() { Name = "儲存設備" }).ClickAsync();
-                        await page.GetByRole(AriaRole.Link, new() { Name = "Device created in dialog", Exact = true }).WaitForAsync();
+                        await editor.GetByLabel("主要目標", new() { Exact = true }).FillAsync("figma-preview.example");
+                        await editor.GetByRole(AriaRole.Button, new() { Name = "儲存", Exact = true }).ClickAsync();
+                        await Assertions.Expect(page.GetByRole(AriaRole.Cell, new() { Name = "Device created in dialog", Exact = true })).ToBeVisibleAsync();
                     }
                     finally { Directory.Delete(installerCache, recursive: true); }
                 }
@@ -400,10 +405,29 @@ public sealed class RemoteIdentityHttpTestsGateway(TestContext context)
         Assert.AreEqual(HttpStatusCode.Redirect, login.StatusCode);
         return string.Join("; ", login.Headers.GetValues("Set-Cookie").Select(value => value.Split(';', 2)[0]));
     }
-    private sealed class SecurityNotFound : HttpMessageHandler
+    private sealed class MonitoringTestHandler : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            if (request.RequestUri is Uri uri && uri.AbsolutePath.EndsWith("/integrity/", StringComparison.Ordinal) &&
+                Guid.TryParse(uri.Segments[^2].TrimEnd('/'), out Guid deviceId))
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new DeviceIntegrityView(deviceId, null, []))
+                });
+            }
+
+            if (request.Method == HttpMethod.Post && request.RequestUri?.AbsolutePath == "/internal/v1/ping/statuses")
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new Dictionary<Guid, DevicePingStatus>())
+                });
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
     }
 
 }

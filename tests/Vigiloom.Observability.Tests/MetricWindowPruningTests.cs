@@ -13,6 +13,7 @@ using Vigiloom.Observability.Application.Telemetry.Retention;
 using Vigiloom.Observability.Application.Telemetry.Rollups;
 using Vigiloom.Observability.Domain;
 using Vigiloom.Observability.Persistence;
+using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Observability.Tests;
 
@@ -24,7 +25,7 @@ public sealed class MetricWindowPruningTests(TestContext context)
     [TestMethod]
     [Timeout(120000, CooperativeCancellation = true)]
     public Task ScheduledCleanupExpiresOldWindowsAndKeepsAvailableRollups() =>
-        Fixtures.ReusableServiceDatabase.ExecuteAsync(async (database, token) =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             var options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;

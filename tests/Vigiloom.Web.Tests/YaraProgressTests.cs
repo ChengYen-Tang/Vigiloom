@@ -31,7 +31,9 @@ public sealed class YaraProgressTests(TestContext context)
         using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
-                { ["Services:Identity:Url"] = identity.Address, ["Services:Security:Url"] = "http://security",
+                { ["Services:Identity:Url"] = identity.Address,
+                ["Services:Network:Url"] = "http://127.0.0.1:1",
+                    ["Services:HostMonitoring:Url"] = "http://127.0.0.1:1", ["Services:Security:Url"] = "http://security",
                     ["Services:Resources:Url"] = "http://resources", ["Services:Operations:Url"] = "http://operations", ["Hangfire:Enabled"] = "false" }));
             builder.ConfigureTestServices(services =>
             {
@@ -54,16 +56,14 @@ public sealed class YaraProgressTests(TestContext context)
         var group = Guid.CreateVersion7();
         using var response = await reader.GetAsync($"/devices/{device:D}/yara-scans?group={group:D}", token);
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
-        var document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
-        var articles = document.QuerySelectorAll("article").ToDictionary(x => x.QuerySelector("h3")!.TextContent.Trim());
-        Assert.IsNotNull(document.QuerySelector($"a[href='/devices/{device:D}?tab=detections&group={group:D}#host-monitoring']"));
-        Assert.Contains("Waiting for the Agent", articles["/pending"].TextContent);
-        var refresh = articles["/pending"].QuerySelector("a[data-enhance-nav='false']")!;
-        Assert.AreEqual($"/devices/{device:D}/yara-scans?scan={jobs[0].Id:D}&group={group:D}", refresh.GetAttribute("href"));
-        Assert.Contains("Scan in progress", articles["/running"].TextContent);
-        Assert.Contains("Completed", articles["/finished"].TextContent);
-        Assert.IsNull(articles["/finished"].QuerySelector("a[data-enhance-nav='false']"));
-        Assert.DoesNotContain("Scan in progress", articles["/finished"].TextContent);
+        AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
+        Dictionary<string, AngleSharp.Dom.IElement> rows = document.QuerySelectorAll("tbody tr")
+            .Where(row => row.QuerySelector("td a") is not null).ToDictionary(row => row.QuerySelector("td a")!.TextContent.Trim());
+        Assert.AreEqual("Queued", rows["/pending"].QuerySelector("td:nth-child(3)")!.TextContent);
+        Assert.AreEqual("Running", rows["/running"].QuerySelector("td:nth-child(3)")!.TextContent);
+        Assert.AreEqual("Completed", rows["/finished"].QuerySelector("td:nth-child(3)")!.TextContent);
+        Assert.Contains($"scan={jobs[2].Id:D}", rows["/finished"].QuerySelector("td a")!.GetAttribute("href")!);
+        Assert.IsNull(rows["/pending"].QuerySelector("form"));
     }, context.CancellationToken);
 
     private sealed class ScanHandler(Func<YaraScanJob[]> jobs) : HttpMessageHandler
@@ -76,7 +76,7 @@ public sealed class YaraProgressTests(TestContext context)
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             var now = DateTimeOffset.UtcNow;
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new DeviceDetails(id, "Host", "host.example", [], true, true, false, now, now, "v1")) });
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new DeviceDetails(id, "Host", "host.example", [], true, true, false, now, now, Convert.ToBase64String(new byte[8]))) });
         }
     }
     private sealed class OperationsHandler : HttpMessageHandler

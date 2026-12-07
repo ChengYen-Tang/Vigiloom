@@ -50,6 +50,7 @@ internal static class PublicationTestSite
             await using (var db = new SchedulingDbContext(options)) await db.Database.MigrateAsync(inner);
             using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
+                builder.UseUrls("http://127.0.0.1:0");
                 builder.UseSetting("Services:Identity:Url", identity.Address);
                 builder.UseSetting("Services:Resources:Url", "http://resources");
                 builder.UseSetting("Services:Network:Url", "http://127.0.0.1:1");

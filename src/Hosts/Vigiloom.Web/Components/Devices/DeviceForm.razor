@@ -22,7 +22,7 @@
                     <fieldset><legend>@T("所屬群組", "所属群组", "Groups")</legend>
                         @foreach (DeviceGroupOption option in options)
                         {
-                            <label class="check" @key="option.Id"><input type="checkbox" name="Input.Selected" value="@option.Id" checked="@Input.Selected.Contains(option.Id)" />@option.Name</label>
+                            <label class="check" @key="option.Id"><input type="checkbox" name="Input.Selected" value="@option.Id" checked="@(Input.Selected?.Contains(option.Id) == true)" />@option.Name</label>
                         }
                     </fieldset>
                 }
@@ -86,7 +86,7 @@
             error = T("目標已變更或由其他設備使用，請確認後再儲存。", "目标已更改或由其他设备使用，请确认后再保存。", "Confirm the changed or shared targets before saving.");
             return;
         }
-        HashSet<Guid> selected = Input.Selected.ToHashSet();
+        HashSet<Guid> selected = (Input.Selected ?? []).ToHashSet();
         DeviceGroupEdits groupEdits = new(
             options.Where(option => !option.IsMember && selected.Contains(option.Id)).Select(option => option.Id).ToArray(),
             options.Where(option => option.IsMember && !selected.Contains(option.Id)).Select(option => option.Id).ToArray());
@@ -108,7 +108,7 @@
         public string? Targets { get; set; }
         public string? Version { get; set; }
         public bool Enabled { get; set; } = true;
-        public Guid[] Selected { get; set; } = [];
+        public Guid[]? Selected { get; set; }
         public bool Confirmed { get; set; }
     }
 }

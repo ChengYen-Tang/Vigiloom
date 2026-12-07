@@ -2,16 +2,12 @@ extern alias IdentityHost;
 
 using System.Net;
 using System.Text.Json;
-using AngleSharp.Dom;
-using AngleSharp.Html.Parser;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using IdentityHost::Vigiloom.Identity.Domain;
-using IdentityHost::Vigiloom.Identity.Persistence;
 using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Tests.Fixtures;
 using Vigiloom.Web.Authentication;
@@ -45,19 +41,14 @@ public sealed class WorkspaceIdentityHttpTests
                 }));
             });
             using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") });
-            using (var anonymous = await client.GetAsync("/api/v1/workspace/identity", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, anonymous.StatusCode);
-            using (var anonymousPage = await client.GetAsync("/workspace", token)) Assert.AreEqual(HttpStatusCode.Redirect, anonymousPage.StatusCode);
-            async Task Login(string password)
+            using (HttpResponseMessage anonymous = await client.GetAsync("/api/v1/workspace/identity", token))
+                Assert.AreEqual(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+            using (HttpResponseMessage anonymousPage = await client.GetAsync("/workspace", token))
             {
-                using var page = await client.GetAsync("/account/login", token);
-                var doc = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
-                var form = doc.QuerySelectorAll("form").Single(e => e.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "login");
-                var fields = form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(e => e.GetAttribute("name")!, e => e.GetAttribute("value") ?? "");
-                fields["Input.UserName"] = "reader"; fields["Input.Password"] = password;
-                using var result = await client.PostAsync("/account/login", new FormUrlEncodedContent(fields), token);
-                Assert.AreEqual(HttpStatusCode.Redirect, result.StatusCode);
+                Assert.AreEqual(HttpStatusCode.OK, anonymousPage.StatusCode);
+                Assert.DoesNotContain("reader", await anonymousPage.Content.ReadAsStringAsync(token));
             }
-            await Login("Strong-Password-123");
+            await PingTestSite.LoginAsync(client, "reader", token);
             using (var page = await client.GetAsync("/workspace", token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, page.StatusCode);
@@ -65,7 +56,6 @@ public sealed class WorkspaceIdentityHttpTests
                 var html = await page.Content.ReadAsStringAsync(token);
                 Assert.Contains("reader", html);
                 Assert.Contains("Read only", html);
-                Assert.Contains("data-runtime=\"Static\"", html);
                 Assert.DoesNotContain("Strong-Password-123", html);
             }
             using (var response = await client.GetAsync("/api/v1/workspace/identity", token))
@@ -87,8 +77,12 @@ public sealed class WorkspaceIdentityHttpTests
                 Assert.IsTrue((await users.UpdateSecurityStampAsync(reader)).Succeeded);
             }
             using (var stale = await client.GetAsync("/api/v1/workspace/identity", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, stale.StatusCode);
-            using (var stalePage = await client.GetAsync("/workspace", token)) Assert.AreEqual(HttpStatusCode.Redirect, stalePage.StatusCode);
-            await Login("Strong-Password-123");
+            using (HttpResponseMessage stalePage = await client.GetAsync("/workspace", token))
+            {
+                Assert.AreEqual(HttpStatusCode.OK, stalePage.StatusCode);
+                Assert.DoesNotContain("reader", await stalePage.Content.ReadAsStringAsync(token));
+            }
+            await PingTestSite.LoginAsync(client, "reader", token);
             using var refreshed = await client.GetAsync("/api/v1/workspace/identity", token);
             using var refreshedJson = JsonDocument.Parse(await refreshed.Content.ReadAsStringAsync(token));
             Assert.AreEqual("Administrator", refreshedJson.RootElement.GetProperty("roles")[0].GetString());

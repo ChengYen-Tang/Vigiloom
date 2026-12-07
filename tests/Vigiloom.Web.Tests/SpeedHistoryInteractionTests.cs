@@ -1,8 +1,6 @@
-using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Playwright;
@@ -19,7 +17,7 @@ namespace Vigiloom.Web.Tests;
 public sealed class SpeedHistoryInteractionTests(TestContext context)
 {
     [TestMethod]
-    public Task ReaderCanFilterHistoryInServerAndWebAssembly() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+    public Task ReaderCanPageHistoryAndSeeBothDirectionsInOneChart() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
     {
         using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
         var history = new History();
@@ -27,6 +25,8 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
         {
             builder.UseUrls("http://127.0.0.1:0");
             builder.UseSetting("Services:Identity:Url", identity.Address);
+            builder.UseSetting("Services:Resources:Url", "http://127.0.0.1:1");
+            builder.UseSetting("Services:Network:Url", "http://127.0.0.1:1");
             builder.UseSetting("Hangfire:Enabled", "false");
             builder.ConfigureTestServices(services => { services.RemoveAll<ISpeedHistoryClient>(); services.AddSingleton<ISpeedHistoryClient>(history); });
         });
@@ -35,56 +35,27 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
         await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
         await using var browserContext = await browser.NewContextAsync();
         var page = await browserContext.NewPageAsync();
-        await page.RouteAsync("**/api/v1/speed-tests?*", async route =>
-        {
-            var query = QueryHelpers.ParseQuery(new Uri(route.Request.Url).Query);
-            var requested = new SpeedHistoryQuery(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow,
-                query["search"].FirstOrDefault(), query["sort"].FirstOrDefault() ?? "time", Page: int.TryParse(query["page"], out var number) ? number : 1);
-            await route.FulfillAsync(new() { ContentType = "application/json", Body = JsonSerializer.Serialize(await history.QueryAsync(requested, token)) });
-        });
-        await using var gate = await AutoRenderGate.HoldAsync(page);
         await page.GotoAsync(web.ClientOptions.BaseAddress.ToString().TrimEnd('/') + "/speed-tests");
         await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
         await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
-        await page.Locator("main[data-runtime='Server']").WaitForAsync(new() { Timeout = 60000 });
-        await Assertions.Expect(page.Locator(".device-table-wrap tbody tr")).ToHaveCountAsync(2);
+        ILocator rows = page.Locator("main table tbody tr");
+        await Assertions.Expect(rows).ToHaveCountAsync(2);
         await AssertSpeedChartAsync(page);
-        Assert.Contains("—", await page.Locator(".device-table-wrap tbody tr").Last.InnerTextAsync());
-        await page.GetByRole(AriaRole.Button, new() { Name = "下一頁" }).ClickAsync();
-        await page.GetByRole(AriaRole.Cell, new() { Name = "50 Mbps", Exact = true }).WaitForAsync();
-        await page.GetByRole(AriaRole.Button, new() { Name = "上一頁" }).ClickAsync();
-        await Assertions.Expect(page.Locator(".device-table-wrap tbody tr").First).ToContainTextAsync("80 Mbps");
-        await page.Locator("#speed-search").FillAsync("does-not-match");
-        await page.GetByRole(AriaRole.Button, new() { Name = "套用篩選" }).ClickAsync();
-        await Assertions.Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("search=does-not-match(?:&|$)"));
-        await page.GetByText("這段時間沒有符合條件的測速紀錄。", new() { Exact = false }).WaitForAsync();
-        await gate.ReleaseAsync();
-        await AutoRenderGate.WaitForWebAssemblyCachedAsync(page);
-        await page.ReloadAsync();
-        await page.Locator("main[data-runtime='WebAssembly']").WaitForAsync(new() { Timeout = 60000 });
-        await Assertions.Expect(page.Locator("#speed-search")).ToHaveValueAsync("does-not-match");
-        await page.Locator("#speed-search").FillAsync("router");
-        await page.GetByRole(AriaRole.Button, new() { Name = "套用篩選" }).ClickAsync();
-        await page.GetByText("這段時間沒有符合條件的測速紀錄。", new() { Exact = false }).WaitForAsync();
-        await page.Locator("#speed-search").FillAsync("speedtest");
-        await page.GetByRole(AriaRole.Button, new() { Name = "套用篩選" }).ClickAsync();
-        await Assertions.Expect(page.Locator(".device-table-wrap tbody tr")).ToHaveCountAsync(2);
-        await AssertSpeedChartAsync(page);
-        await page.GetByRole(AriaRole.Button, new() { Name = "下一頁" }).ClickAsync();
-        await page.GetByRole(AriaRole.Cell, new() { Name = "50 Mbps", Exact = true }).WaitForAsync();
-        await page.GoBackAsync();
-        await Assertions.Expect(page.Locator(".device-table-wrap tbody tr").First).ToContainTextAsync("80 Mbps");
-        await Assertions.Expect(page.Locator("#speed-search")).ToHaveValueAsync("speedtest");
+        await Assertions.Expect(rows.Last.Locator("td").Nth(1)).ToHaveTextAsync("—");
+        await page.GetByRole(AriaRole.Link, new() { Name = "下一頁" }).ClickAsync();
+        await Assertions.Expect(rows.First.Locator("td").Nth(1)).ToHaveTextAsync("50");
+        await page.GetByRole(AriaRole.Link, new() { Name = "上一頁" }).ClickAsync();
+        await Assertions.Expect(rows.First.Locator("td").Nth(1)).ToHaveTextAsync("80");
     }, context.CancellationToken);
 
     private static async Task AssertSpeedChartAsync(IPage page)
     {
         await Assertions.Expect(page.Locator("main table")).ToHaveCountAsync(1);
-        var table = page.GetByRole(AriaRole.Table);
-        await Assertions.Expect(table.GetByRole(AriaRole.Columnheader)).ToHaveTextAsync(new[] { "時間（UTC）", "下載速度", "上傳速度" });
-        await Assertions.Expect(table.Locator("tbody tr").First.Locator("td").Nth(1)).ToHaveTextAsync("80 Mbps");
-        await Assertions.Expect(table.Locator("tbody tr").First.Locator("td").Nth(2)).ToHaveTextAsync("20 Mbps");
+        ILocator table = page.GetByRole(AriaRole.Table);
+        await Assertions.Expect(table.GetByRole(AriaRole.Columnheader)).ToHaveTextAsync(new[] { "UTC", "下載 (Mbps)", "上傳 (Mbps)", "結果", "明細" });
+        await Assertions.Expect(table.Locator("tbody tr").First.Locator("td").Nth(1)).ToHaveTextAsync("80");
+        await Assertions.Expect(table.Locator("tbody tr").First.Locator("td").Nth(2)).ToHaveTextAsync("20");
         await Assertions.Expect(page.Locator(".time-series-chart")).ToHaveCountAsync(1);
         await page.WaitForFunctionAsync("""
             () => {

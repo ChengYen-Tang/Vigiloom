@@ -34,8 +34,8 @@ public sealed class SpeedDetailsPageTests(TestContext context)
         });
         using var admin = PingTestSite.Client(web);
         await PingTestSite.LoginAsync(admin, "admin", token);
-        const string historyUrl = "/speed-tests?search=central&sort=download&page=2";
-        string url = Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString($"/speed-tests/{id:D}", "returnUrl", historyUrl);
+        const string historyUrl = "/speed-tests?hours=168&page=2";
+        string url = Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(historyUrl, "run", id.ToString("D"));
         using var page = await admin.GetAsync(url, token);
         var document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
         var form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "speed-cancel");
@@ -53,8 +53,7 @@ public sealed class SpeedDetailsPageTests(TestContext context)
         using var result = await admin.GetAsync(url, token);
         AngleSharp.Html.Dom.IHtmlDocument completed = await new HtmlParser().ParseDocumentAsync(await result.Content.ReadAsStringAsync(token), token);
         Assert.Contains("已取消", completed.Body!.TextContent);
-        Assert.AreEqual(historyUrl, completed.QuerySelector("main > a")!.GetAttribute("href"));
-        Assert.AreEqual(url, document.QuerySelector(".device-alert a")!.GetAttribute("href"));
+        Assert.AreEqual(historyUrl, completed.QuerySelector("[aria-labelledby='speed-run'] a")?.GetAttribute("href"));
     }, context.CancellationToken);
 
     [TestMethod]
@@ -83,24 +82,19 @@ public sealed class SpeedDetailsPageTests(TestContext context)
             reader.DefaultRequestHeaders.AcceptLanguage.Clear();
             reader.DefaultRequestHeaders.AcceptLanguage.ParseAdd("zh-Hans");
             using (var simplified = await reader.GetAsync($"/speed-tests/{populated:D}", token))
-                Assert.Contains("测速结果", WebUtility.HtmlDecode(await simplified.Content.ReadAsStringAsync(token)));
+                Assert.Contains("测速明细", WebUtility.HtmlDecode(await simplified.Content.ReadAsStringAsync(token)));
             reader.DefaultRequestHeaders.AcceptLanguage.Clear();
             async Task<string> Coordinate(Guid id)
             {
                 using var response = await reader.GetAsync($"/speed-tests/{id:D}", token);
                 Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
                 var document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
-                return document.QuerySelectorAll("dl div").Single(row => row.QuerySelector("dt")?.TextContent == "伺服器座標").QuerySelector("dd")!.TextContent.Trim();
+                return document.QuerySelector("[aria-labelledby='speed-run']")!.TextContent;
             }
-            Assert.AreEqual("25.033, 121.5654", await Coordinate(populated));
-            Assert.AreEqual("目前無資料", await Coordinate(missing));
-            using (var response = await reader.GetAsync($"/speed-tests/{missing:D}", token))
-            {
-                var document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
-                var isp = document.QuerySelectorAll("dl div").Single(row => row.QuerySelector("dt")?.TextContent == "測速端 ISP");
-                Assert.AreEqual("目前無資料", isp.QuerySelector("dd")!.TextContent.Trim());
-                Assert.Contains("此測試未完整完成", document.Body!.TextContent);
-            }
+            Assert.Contains("25.033, 121.5654", await Coordinate(populated));
+            string noServer = await Coordinate(missing);
+            Assert.DoesNotContain("測速伺服器座標", noServer);
+            Assert.Contains("找不到測速伺服器", noServer);
             using var unavailable = await reader.GetAsync($"/speed-tests/{Guid.CreateVersion7():D}", token);
             Assert.AreEqual(HttpStatusCode.OK, unavailable.StatusCode);
             Assert.Contains("找不到", WebUtility.HtmlDecode(await unavailable.Content.ReadAsStringAsync(token)));
@@ -108,7 +102,8 @@ public sealed class SpeedDetailsPageTests(TestContext context)
 
     private sealed class History(Guid populated, Guid missing) : ISpeedHistoryClient
     {
-        public Task<SpeedHistoryPage> QueryAsync(SpeedHistoryQuery query, CancellationToken token) => throw new NotSupportedException();
+        public Task<SpeedHistoryPage> QueryAsync(SpeedHistoryQuery query, CancellationToken token) =>
+            Task.FromResult(new SpeedHistoryPage([], 0, query.Page, 50, [], false, null));
         public Task<SpeedRunDetails?> GetAsync(Guid id, CancellationToken token)
         {
             if (id != populated && id != missing) return Task.FromResult<SpeedRunDetails?>(null);
@@ -123,7 +118,8 @@ public sealed class SpeedDetailsPageTests(TestContext context)
     {
         public bool Cancelled { get; private set; }
         public Task<bool> CancelAsync(Guid runId, CancellationToken token) { Cancelled = runId == id; return Task.FromResult(Cancelled); }
-        public Task<SpeedHistoryPage> QueryAsync(SpeedHistoryQuery query, CancellationToken token) => throw new NotSupportedException();
+        public Task<SpeedHistoryPage> QueryAsync(SpeedHistoryQuery query, CancellationToken token) =>
+            Task.FromResult(new SpeedHistoryPage([], 0, query.Page, 50, [], false, null));
         public Task<SpeedRunDetails?> GetAsync(Guid runId, CancellationToken token)
         {
             var now = DateTimeOffset.UtcNow;

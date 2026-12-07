@@ -40,15 +40,15 @@ public sealed class EventTimelinePageTests(TestContext context)
             using (var response = await reader.GetAsync("/events", token))
             {
                 response.EnsureSuccessStatusCode();
-                Assert.Contains("這段時間沒有符合條件的事件", WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token)));
+                Assert.Contains("這段時間沒有事件", WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token)));
             }
-            using (HttpResponseMessage response = await reader.GetAsync($"/events?group={Groups.Id:D}&from=2026-11-22&to=2026-11-21", token))
-            {
-                string html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token));
-                Assert.Contains("開始日期不能晚於結束日期", html);
-                Assert.Contains($"<option value=\"{Groups.Id:D}\" selected", html);
-                Assert.Contains($"href=\"/events?group={Groups.Id:D}\"", html);
-            }
+            using HttpResponseMessage group = await reader.GetAsync($"/events?group={Groups.Id:D}", token);
+            group.EnsureSuccessStatusCode();
+            string html = WebUtility.HtmlDecode(await group.Content.ReadAsStringAsync(token));
+            Assert.Contains("QA", html);
+            Assert.Contains($"name=\"group\" value=\"{Groups.Id:D}\"", html);
+            using HttpResponseMessage inverted = await reader.GetAsync($"/api/v1/events?groupId={Groups.Id:D}&from=2026-11-22T00:00:00Z&until=2026-11-21T00:00:00Z", token);
+            Assert.AreEqual(HttpStatusCode.BadRequest, inverted.StatusCode);
         }, context.CancellationToken);
 
     private sealed class Groups : HttpMessageHandler

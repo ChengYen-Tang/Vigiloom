@@ -19,7 +19,7 @@ namespace Vigiloom.Web.Tests;
 public sealed class CollectorSourceFormTests(TestContext context)
 {
     [TestMethod]
-    public Task MappingRequiresConfirmationAndRejectsStaleVersion() =>
+    public Task AdministratorManagesMappingsAndStaleVersionsAreRejected() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
@@ -40,43 +40,23 @@ public sealed class CollectorSourceFormTests(TestContext context)
             using var reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token);
             await PingTestSite.LoginAsync(reader, "reader", token);
-            Guid instance = Guid.CreateVersion7();
-            string report = $"/settings/collector-reports?service={Guid.CreateVersion7():D}&instancePage=3#reports-heading";
-            string path = $"/settings/collectors/{collector:D}/sources?instance={instance:D}&report={Uri.EscapeDataString(report)}";
-            using (var denied = await reader.GetAsync(path, token))
-            {
+            string path = $"/settings/collector?collectorId={collector:D}";
+            using (HttpResponseMessage denied = await reader.GetAsync(path, token))
                 Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
-                Assert.Contains("/account/access-denied", denied.Headers.Location?.OriginalString ?? "");
-            }
-            using var page = await admin.GetAsync(path, token);
-            var add = await HiddenFields(page, "collector-route-add", token);
-            add["AddForm.SourceId"] = source.ToString("D");
-            add["AddForm.Exporter"] = "otlp_http/source-b";
-            using (var saved = await admin.PostAsync(path, new FormUrlEncodedContent(add), token))
-            {
-                string html = await saved.Content.ReadAsStringAsync(token);
-                Assert.Contains("來源對應已加入", WebUtility.HtmlDecode(html));
-                AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(html, token);
-                Assert.AreEqual($"/settings/collectors/{collector:D}/instances/{instance:D}/counters?report={Uri.EscapeDataString(report)}",
-                    document.QuerySelector("main > p:last-child a")?.GetAttribute("href"));
-                Assert.IsTrue(mappings.Added);
-            }
-            using (var stale = await admin.PostAsync(path, new FormUrlEncodedContent(add), token))
-                Assert.Contains("資料已變更", WebUtility.HtmlDecode(await stale.Content.ReadAsStringAsync(token)));
-            using var mapped = await admin.GetAsync(path, token);
-            var remove = await HiddenFields(mapped, "collector-route-remove", token);
-            remove["RemoveForm.SourceId"] = source.ToString("D");
-            using (var unconfirmed = await admin.PostAsync(path, new FormUrlEncodedContent(remove), token))
-            {
-                Assert.Contains("請確認移除來源對應", WebUtility.HtmlDecode(await unconfirmed.Content.ReadAsStringAsync(token)));
-                Assert.IsTrue(mappings.Added);
-            }
-            remove[$"remove-{source:N}"] = "true";
-            using (var removed = await admin.PostAsync(path, new FormUrlEncodedContent(remove), token))
-            {
-                Assert.Contains("來源對應已移除", WebUtility.HtmlDecode(await removed.Content.ReadAsStringAsync(token)));
-                Assert.IsFalse(mappings.Added);
-            }
+            using HttpResponseMessage page = await admin.GetAsync(path, token);
+            Dictionary<string, string> add = await HiddenFields(page, "save-collector-route", token);
+            add["Mapping.Source"] = source.ToString("D");
+            add["Mapping.Exporter"] = "otlp_http/source-b";
+            using (HttpResponseMessage saved = await admin.PostAsync(path, new FormUrlEncodedContent(add), token))
+                Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
+            Assert.IsTrue(mappings.Added);
+            using (HttpResponseMessage stale = await admin.PostAsync(path, new FormUrlEncodedContent(add), token))
+                Assert.Contains("無法更新來源對應", WebUtility.HtmlDecode(await stale.Content.ReadAsStringAsync(token)));
+            using HttpResponseMessage mapped = await admin.GetAsync(path, token);
+            Dictionary<string, string> remove = await HiddenFields(mapped, $"collector-remove-{source:D}", token);
+            using (HttpResponseMessage removed = await admin.PostAsync(path, new FormUrlEncodedContent(remove), token))
+                Assert.AreEqual(HttpStatusCode.Redirect, removed.StatusCode);
+            Assert.IsFalse(mappings.Added);
         }, context.CancellationToken);
 
     private static async Task<Dictionary<string, string>> HiddenFields(HttpResponseMessage response, string name, CancellationToken token)
@@ -98,6 +78,8 @@ public sealed class CollectorSourceFormTests(TestContext context)
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             var root = $"/internal/v1/collectors/{collector:D}";
+            if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == "/internal/v1/collectors")
+                return Json(new[] { new CollectorSummary(collector, "Collector", Guid.CreateVersion7(), Guid.CreateVersion7(), null, null, version.ToString(System.Globalization.CultureInfo.InvariantCulture)) });
             if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == root)
                 return Json(new CollectorSummary(collector, "Collector", Guid.CreateVersion7(), Guid.CreateVersion7(), null, null, version.ToString(System.Globalization.CultureInfo.InvariantCulture)));
             Assert.AreEqual(root + "/routes", request.RequestUri!.AbsolutePath);

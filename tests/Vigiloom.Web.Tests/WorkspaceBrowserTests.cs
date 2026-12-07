@@ -97,8 +97,12 @@ public sealed class WorkspaceBrowserTests
             await Assertions.Expect(page).ToHaveURLAsync(baseAddress + "/workspace");
             await Assertions.Expect(page.Locator("header").GetByRole(AriaRole.Button, new() { Name = "登出", Exact = true })).ToBeVisibleAsync();
             await Assertions.Expect(page.Locator("header .language-choice")).ToBeVisibleAsync();
-            await Assertions.Expect(page.Locator("main .history-filter")).ToBeVisibleAsync();
-            await page.Locator(".console-session[data-runtime='Server']").WaitForAsync(new() { Timeout = 60000 });
+            try { await Assertions.Expect(page.Locator(".console-session")).ToHaveAttributeAsync("data-runtime", "Server", new() { Timeout = 15000 }); }
+            catch (PlaywrightException)
+            {
+                TestContext.WriteLine(string.Join(Environment.NewLine, diagnostics));
+                throw;
+            }
             await wasmGate.ReleaseAsync();
             Assert.AreEqual("browser-reader", await page.Locator("#workspace-user").TextContentAsync());
             await OpenAccountMenuAsync(page);
@@ -201,7 +205,7 @@ public sealed class WorkspaceBrowserTests
             await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
             var beforeLogin = DateTimeOffset.UtcNow;
             await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
-            await page.Locator(".console-session[data-runtime='Server']").WaitForAsync(new() { Timeout = 60000 });
+            await Assertions.Expect(page.Locator(".console-session")).ToHaveAttributeAsync("data-runtime", "Server", new() { Timeout = 15000 });
             await wasmGate.ReleaseAsync();
             Assert.AreEqual("admin", await page.Locator("#workspace-user").TextContentAsync());
             var remaining = beforeLogin.AddSeconds(17) - DateTimeOffset.UtcNow;
@@ -221,7 +225,10 @@ public sealed class WorkspaceBrowserTests
         await using var context = await browser.NewContextAsync();
         var page = await context.NewPageAsync();
         await using var wasmGate = await AutoRenderGate.HoldAsync(page);
-        await page.GotoAsync(factory.ClientOptions.BaseAddress.ToString().TrimEnd('/') + "/__test/chart");
+        page.PageError += (_, error) => TestContext.WriteLine(error);
+        page.Console += (_, message) => TestContext.WriteLine($"{message.Type}: {message.Text}");
+        IResponse? response = await page.GotoAsync(factory.ClientOptions.BaseAddress.ToString().TrimEnd('/') + "/__test/chart");
+        Assert.IsTrue(response?.Ok, $"Chart harness HTTP status: {response?.Status}.");
         await AssertChartAsync(page, "Server");
         Assert.IsNull(await page.EvaluateAsync<string?>("() => localStorage.getItem('blazor-resource-hash:Vigiloom.Web.Client')"));
         await wasmGate.ReleaseAsync();
@@ -280,6 +287,7 @@ public sealed class WorkspaceBrowserTests
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
+            builder.UseUrls("http://127.0.0.1:0");
             builder.UseEnvironment("Development");
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {

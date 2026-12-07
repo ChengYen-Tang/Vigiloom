@@ -126,7 +126,15 @@
             diskAt = volumeSample.OccurredAt;
         }
 
-        Task<HostMetricPage?> Read(AgentMetricKind kind) => Host.GetMetricsAsync(Id, from, until, null, kind, token);
+        async Task<HostMetricPage?> Read(AgentMetricKind kind)
+        {
+            try { return await Host.GetMetricsAsync(Id, from, until, null, kind, token); }
+            catch (HttpRequestException exception)
+            {
+                Logger.LogWarning(exception, "Could not read host metric {MetricKind} for device {DeviceId}.", kind, Id);
+                return null;
+            }
+        }
     }
 
     private static string? SampleAt(DateTimeOffset? timestamp) => timestamp is null ? null

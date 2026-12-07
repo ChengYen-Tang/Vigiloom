@@ -30,6 +30,7 @@ public sealed class HostLogSourceFormTests(TestContext context)
             using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
+                builder.UseSetting("Services:Network:Url", "http://127.0.0.1:1");
                 builder.UseSetting("Services:Resources:Url", "http://resources");
                 builder.UseSetting("Services:HostMonitoring:Url", "http://127.0.0.1:1");
                 builder.UseSetting("Services:Operations:Url", "http://127.0.0.1:1");
@@ -50,37 +51,40 @@ public sealed class HostLogSourceFormTests(TestContext context)
                 Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
                 Assert.Contains("/account/access-denied", denied.Headers.Location?.OriginalString ?? "");
             }
-            using var response = await admin.GetAsync(path, token);
+            string addPath = path + "?add=true";
+            using HttpResponseMessage response = await admin.GetAsync(addPath, token);
             response.EnsureSuccessStatusCode();
             var document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
-            var form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "log-source-create");
+            AngleSharp.Dom.IElement form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "host-log-source");
             var fields = form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
             fields["Input.Name"] = "Application log";
             fields["Input.Kind"] = "TextFile";
             fields["Input.Target"] = "/var/log/application.log";
             fields["Input.TextMode"] = "SingleLine";
             fields["Input.Enabled"] = "true";
-            using var created = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
+            using HttpResponseMessage created = await admin.PostAsync(addPath, new FormUrlEncodedContent(fields), token);
             Assert.AreEqual(HttpStatusCode.Redirect, created.StatusCode);
             Assert.IsTrue(host.Created);
             var editPath = $"{path}/{host.SourceId:D}";
             using var editPage = await admin.GetAsync(editPath, token);
             editPage.EnsureSuccessStatusCode();
             var editDocument = await new HtmlParser().ParseDocumentAsync(await editPage.Content.ReadAsStringAsync(token), token);
-            var editForm = editDocument.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "log-source-edit");
+            AngleSharp.Dom.IElement editForm = editDocument.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "host-log-source");
             var editFields = editForm.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
             editFields["Input.Name"] = "Updated log";
             editFields["Input.TextMode"] = "SingleLine";
             editFields["Input.Enabled"] = "true";
             using var updated = await admin.PostAsync(editPath, new FormUrlEncodedContent(editFields), token);
-            Assert.AreEqual(HttpStatusCode.Redirect, updated.StatusCode);
+            Assert.AreEqual(HttpStatusCode.Redirect, updated.StatusCode,
+                (await new HtmlParser().ParseDocumentAsync(await updated.Content.ReadAsStringAsync(token), token))
+                    .QuerySelector("[aria-labelledby=log-source]")?.TextContent);
             Assert.IsTrue(host.Updated);
         }, context.CancellationToken);
 
     private sealed class DeviceHandler(Guid id) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(
-            new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new DeviceDetails(id, "Host", "host.example", [], true, true, false, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "version")) });
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new DeviceDetails(id, "Host", "host.example", [], true, true, false, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, Convert.ToBase64String(new byte[8]))) });
     }
     private sealed class HostHandler(Guid device) : HttpMessageHandler
     {

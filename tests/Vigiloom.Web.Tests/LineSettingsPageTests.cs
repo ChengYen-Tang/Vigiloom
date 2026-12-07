@@ -27,6 +27,7 @@ public sealed class LineSettingsPageTests(TestContext context)
             var line = new EditableLine();
             using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
+                builder.UseUrls("http://127.0.0.1:0");
                 builder.UseSetting("Services:Identity:Url", identity.Address); builder.UseSetting("Services:Operations:Url", "http://operations");
                 builder.UseSetting("Hangfire:Enabled", "false");
                 builder.ConfigureTestServices(services => services.AddHttpClient<RemoteLine>().ConfigurePrimaryHttpMessageHandler(() => line));
@@ -41,21 +42,32 @@ public sealed class LineSettingsPageTests(TestContext context)
             await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
             await page.GetByLabel("Channel access token").FillAsync("private-access-token");
             await page.GetByLabel("Channel secret").FillAsync("private-channel-secret");
-            await page.Locator("#line-aggregation").FillAsync("25");
+            ILocator aggregation = page.GetByLabel("彙整秒數");
+            ILocator channel = page.Locator("form").Filter(new() { Has = aggregation });
+            await aggregation.FillAsync("25");
             await page.GetByLabel("啟用 LINE 通知").CheckAsync();
-            await page.GetByRole(AriaRole.Button, new() { Name = "儲存設定", Exact = true }).ClickAsync();
-            await page.GetByText("設定已儲存。", new() { Exact = true }).WaitForAsync();
-            Assert.AreEqual("25", await page.Locator("#line-aggregation").InputValueAsync());
+            await channel.GetByRole(AriaRole.Button, new() { Name = "儲存", Exact = true }).ClickAsync();
+            await page.GetByText("設定已儲存", new() { Exact = true }).WaitForAsync();
+            Assert.AreEqual("25", await aggregation.InputValueAsync());
             Assert.AreEqual("", await page.GetByLabel("Channel access token").InputValueAsync());
             Assert.DoesNotContain("private-access-token", await page.Locator("body").InnerTextAsync());
-            await page.GetByLabel("群組名稱").FillAsync("維運群組");
-            await page.GetByRole(AriaRole.Button, new() { Name = "確認啟用" }).ClickAsync();
-            await page.GetByLabel("群組名稱").FillAsync("值班群組");
-            await page.GetByRole(AriaRole.Button, new() { Name = "儲存名稱" }).ClickAsync();
-            await page.GetByText("值班群組", new() { Exact = true }).WaitForAsync();
-            await page.GetByRole(AriaRole.Button, new() { Name = "發送測試通知" }).ClickAsync();
-            await page.GetByText("測試通知已排入，等待背景工作處理。", new() { Exact = true }).WaitForAsync();
+            ILocator name = page.GetByLabel("群組名稱");
+            ILocator group = page.Locator("form").Filter(new() { Has = name });
+            await name.FillAsync("維運群組");
+            await page.GetByLabel("啟用接收").CheckAsync();
+            ILocator saveGroup = group.GetByRole(AriaRole.Button, new() { Name = "儲存", Exact = true });
+            await SaveGroupAsync();
+            await Assertions.Expect(name).ToHaveValueAsync("維運群組");
+            await name.FillAsync("值班群組");
+            await SaveGroupAsync();
+            await Assertions.Expect(name).ToHaveValueAsync("值班群組");
+            await group.GetByRole(AriaRole.Button, new() { Name = "傳送測試" }).ClickAsync();
+            await page.GetByText("測試通知已排入派送。", new() { Exact = true }).WaitForAsync();
             Assert.IsTrue(line.TestQueued);
+
+            Task<IResponse> SaveGroupAsync() => page.RunAndWaitForResponseAsync(
+                () => saveGroup.ClickAsync(), response => response.Request.Method == "GET" &&
+                    new Uri(response.Url).PathAndQuery == "/settings/line?saved=true");
         }, context.CancellationToken);
 
     [TestMethod]
@@ -86,17 +98,16 @@ public sealed class LineSettingsPageTests(TestContext context)
             {
                 english.EnsureSuccessStatusCode();
                 var document = await new HtmlParser().ParseDocumentAsync(await english.Content.ReadAsStringAsync(token), token);
-                Assert.Contains("LINE notification settings", document.Body!.TextContent);
+                Assert.Contains("LINE notifications", document.Body!.TextContent);
                 Assert.Contains("Ops", document.Body.TextContent);
-                Assert.Contains("does not mean the message was delivered", document.Body.TextContent);
                 string[] deliveries = document.QuerySelectorAll(".line-recent li").Select(row => row.TextContent).ToArray();
                 Assert.HasCount(2, deliveries);
                 Assert.Contains("Monitoring alert", deliveries[0]);
                 Assert.Contains("Delivery stopped. The retry window expired.", deliveries[0]);
                 Assert.Contains("Test notification", deliveries[1]);
                 Assert.Contains("Delivery stopped. The channel or recipient group was unavailable.", deliveries[1]);
-                var tokenField = document.QuerySelector("#line-token");
-                var secretField = document.QuerySelector("#line-secret");
+                AngleSharp.Dom.IElement? tokenField = document.QuerySelector("input[name='Input.AccessToken']");
+                AngleSharp.Dom.IElement? secretField = document.QuerySelector("input[name='Input.ChannelSecret']");
                 Assert.IsNotNull(tokenField); Assert.IsNotNull(secretField);
                 Assert.IsTrue(string.IsNullOrEmpty(tokenField.GetAttribute("value")));
                 Assert.IsTrue(string.IsNullOrEmpty(secretField.GetAttribute("value")));
@@ -104,7 +115,7 @@ public sealed class LineSettingsPageTests(TestContext context)
             admin.DefaultRequestHeaders.AcceptLanguage.Clear();
             admin.DefaultRequestHeaders.AcceptLanguage.ParseAdd("zh-Hans");
             using var simplified = await admin.GetAsync("/settings/line", token);
-            Assert.Contains("LINE 通知设置", WebUtility.HtmlDecode(await simplified.Content.ReadAsStringAsync(token)));
+            Assert.Contains("LINE 通知", WebUtility.HtmlDecode(await simplified.Content.ReadAsStringAsync(token)));
         }, context.CancellationToken);
 
     private sealed class LineHandler : HttpMessageHandler

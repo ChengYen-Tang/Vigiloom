@@ -146,9 +146,19 @@
             try { groupName = (await Groups.GetAsync(group, token))?.Name; }
             catch (Exception exception) when (!token.IsCancellationRequested) { Logger.LogWarning(exception, "Could not read group {GroupId}.", group); }
         }
-        pingStatus = device.Enabled && !device.Archived ? (await Ping.GetStatusesAsync([DeviceList.ToSnapshot(device)], token)).GetValueOrDefault(Id) : null;
+        pingStatus = null;
+        if (device.Enabled && !device.Archived)
+        {
+            try { pingStatus = (await Ping.GetStatusesAsync([DeviceList.ToSnapshot(device)], token)).GetValueOrDefault(Id); }
+            catch (HttpRequestException exception) { Logger.LogWarning(exception, "Could not read Ping status for device {DeviceId}.", Id); }
+        }
         primary = pingStatus?.Targets.FirstOrDefault(item => item.Target == device.Address);
-        agent = device.DeepMonitoring ? await Agents.GetAsync(Id, token) : null;
+        agent = null;
+        if (device.DeepMonitoring)
+        {
+            try { agent = await Agents.GetAsync(Id, token); }
+            catch (HttpRequestException exception) { Logger.LogWarning(exception, "Could not read Agent status for device {DeviceId}.", Id); }
+        }
     }
 
     private string LifecycleLink(string action) => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(Link(Active), "action", action);

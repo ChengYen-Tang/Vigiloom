@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using AngleSharp.Html.Parser;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -9,6 +10,7 @@ using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Tests.Fixtures;
+using Vigiloom.Web.HostMonitoring;
 
 namespace Vigiloom.Web.Tests;
 
@@ -26,7 +28,16 @@ public sealed class MonitoringSettingsPageTests(TestContext context)
             using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address); builder.UseSetting("Hangfire:Enabled", "false");
-                builder.ConfigureTestServices(services => { services.RemoveAll<IHostMetricThresholds>(); services.AddSingleton<IHostMetricThresholds>(thresholds); });
+                builder.UseSetting("Services:Resources:Url", "http://127.0.0.1:1");
+                builder.UseSetting("Services:Network:Url", "http://127.0.0.1:1");
+                builder.UseSetting("Services:HostMonitoring:Url", "http://host");
+                builder.UseSetting("Services:Operations:Url", "http://127.0.0.1:1");
+                builder.ConfigureTestServices(services =>
+                {
+                    services.RemoveAll<IHostMetricThresholds>();
+                    services.AddSingleton<IHostMetricThresholds>(thresholds);
+                    services.AddHttpClient<RemoteHostMetrics>().ConfigurePrimaryHttpMessageHandler(() => new MetricSample(agent));
+                });
             });
             using var admin = PingTestSite.Client(web); using var reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token); await PingTestSite.LoginAsync(reader, "reader", token);
@@ -34,11 +45,11 @@ public sealed class MonitoringSettingsPageTests(TestContext context)
             var path = $"/devices/{device:D}/metric-threshold?agentId={agent:D}&kind=1&source=test.cpu&dimension=core%2B1&hours=168&page=1&group={group:D}";
             using (var denied = await reader.GetAsync(path, token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
             using var page = await admin.GetAsync(path, token);
-            var fields = await FormFieldsAsync(page, "metric-threshold-edit", token);
-            fields["Input.Value"] = "invalid"; fields["Input.FreshnessSeconds"] = "300";
+            Dictionary<string, string> fields = await FormFieldsAsync(page, "host-threshold", token);
+            fields["Input.Value"] = "101"; fields["Input.Freshness"] = "300";
             fields["Input.Comparison"] = "AtLeast"; fields["Input.Enabled"] = "true";
             using (var invalid = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
-                Assert.Contains("設定無效", WebUtility.HtmlDecode(await invalid.Content.ReadAsStringAsync(token)));
+                Assert.Contains("無法儲存閾值", WebUtility.HtmlDecode(await invalid.Content.ReadAsStringAsync(token)));
             Assert.IsFalse(thresholds.Updated);
             fields["Input.Value"] = "40";
             using (var saved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
@@ -46,43 +57,11 @@ public sealed class MonitoringSettingsPageTests(TestContext context)
                 Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
                 var location = new Uri(admin.BaseAddress!, saved.Headers.Location!);
                 Assert.AreEqual($"/devices/{device:D}", location.AbsolutePath);
-                Assert.AreEqual("#host-monitoring", location.Fragment);
                 var query = System.Web.HttpUtility.ParseQueryString(location.Query);
-                Assert.AreEqual("metrics", query["tab"]);
+                Assert.AreEqual("performance", query["tab"]);
                 Assert.AreEqual(group.ToString("D"), query["group"]);
-                Assert.AreEqual("core+1", query["dimension"]);
-                Assert.AreEqual("168", query["hours"]);
-                Assert.AreEqual("1", query["page"]);
             }
             Assert.IsTrue(thresholds.Updated);
-        }, context.CancellationToken);
-
-    [TestMethod]
-    public Task AdministratorPreviewsAndConfirmsHostMetricRetention() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
-        {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            var retention = new MetricRetention();
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-            {
-                builder.UseSetting("Services:Identity:Url", identity.Address);
-                builder.UseSetting("Hangfire:Enabled", "false");
-                builder.ConfigureTestServices(services => { services.RemoveAll<IHostMetricRetentionSettings>(); services.AddSingleton<IHostMetricRetentionSettings>(retention); });
-            });
-            using var admin = PingTestSite.Client(web); using var reader = PingTestSite.Client(web);
-            await PingTestSite.LoginAsync(admin, "admin", token); await PingTestSite.LoginAsync(reader, "reader", token);
-            const string path = "/settings/agents/metric-retention";
-            using (var denied = await reader.GetAsync(path, token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
-            using var page = await admin.GetAsync(path, token);
-            var fields = await FormFieldsAsync(page, "host-metric-retention", token);
-            fields["Input.RawDays"] = "10"; fields["Input.RollupDays"] = "60";
-            using var preview = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
-            var confirm = await FormFieldsAsync(preview, "host-metric-retention", token);
-            Assert.AreEqual("confirmation", confirm["Input.ConfirmationToken"]);
-            confirm["Input.RawDays"] = "10"; confirm["Input.RollupDays"] = "60";
-            using var saved = await admin.PostAsync(path, new FormUrlEncodedContent(confirm), token);
-            Assert.Contains("保存設定已儲存", WebUtility.HtmlDecode(await saved.Content.ReadAsStringAsync(token)));
-            Assert.IsTrue(retention.Updated);
         }, context.CancellationToken);
 
     [TestMethod]
@@ -189,19 +168,13 @@ public sealed class MonitoringSettingsPageTests(TestContext context)
             Updated = true; return Task.FromResult<PingRetentionSnapshot?>(new(20, 300, "v2"));
         }
     }
-    private sealed class MetricRetention : IHostMetricRetentionSettings
+    private sealed class MetricSample(Guid agent) : HttpMessageHandler
     {
-        public bool Updated { get; private set; }
-        public Task<HostMetricRetentionSnapshot> GetAsync(CancellationToken token) => Task.FromResult(new HostMetricRetentionSnapshot(30, 365, "v1"));
-        public Task<HostMetricRetentionPreview?> PreviewAsync(HostMetricRetentionPreviewRequest input, Guid actor, CancellationToken token)
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            Assert.AreNotEqual(Guid.Empty, actor); Assert.AreEqual(new HostMetricRetentionPreviewRequest(10, 60, "v1"), input);
-            return Task.FromResult<HostMetricRetentionPreview?>(new(10, 60, DateTimeOffset.UtcNow, 5, 2, "v1", "confirmation"));
-        }
-        public Task<HostMetricRetentionSnapshot?> UpdateAsync(HostMetricRetentionInput input, Guid actor, CancellationToken token)
-        {
-            Assert.AreNotEqual(Guid.Empty, actor); Assert.AreEqual(new HostMetricRetentionInput(10, 60, "v1", "confirmation"), input);
-            Updated = true; return Task.FromResult<HostMetricRetentionSnapshot?>(new(10, 60, "v2"));
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            HostMetricValue value = new(now, now, AgentMetricKind.CpuTotalPercent, "test.cpu", "core+1", 15) { AgentId = agent };
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new HostMetricPage([value], null)) });
         }
     }
     private sealed class Thresholds : IHostMetricThresholds

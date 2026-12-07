@@ -79,27 +79,24 @@ public sealed class ApiCredentialHttpTests
                 Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
                 Assert.Contains("/account/access-denied", denied.Headers.Location?.OriginalString ?? "");
             }
-            using (var forged = await admin.PostAsync("/account/api-credentials", new FormUrlEncodedContent(new Dictionary<string, string>
+            using (HttpResponseMessage forged = await admin.PostAsync("/account/api-credentials?issue=true", new FormUrlEncodedContent(new Dictionary<string, string>
             {
-                ["_handler"] = "issue-api-credential", ["IssueInput.Name"] = "forged", ["IssueInput.Days"] = "90", ["IssueInput.Password"] = "Strong-Password-123"
+                ["_handler"] = "api-credential", ["Input.Name"] = "forged", ["Input.Days"] = "90", ["Input.Password"] = "Strong-Password-123"
             }), token)) Assert.AreEqual(HttpStatusCode.BadRequest, forged.StatusCode);
-            using (var wrongPassword = await Post("/account/api-credentials", "issue-api-credential", ("IssueInput.Name", "rejected"),
-                ("IssueInput.Days", "90"), ("IssueInput.Password", "wrong")))
+            using (HttpResponseMessage wrongPassword = await Post("/account/api-credentials?issue=true", "api-credential", ("Input.Name", "rejected"),
+                ("Input.Days", "90"), ("Input.Password", "wrong")))
             {
                 Assert.AreEqual(HttpStatusCode.OK, wrongPassword.StatusCode);
-                Assert.DoesNotContain("一次性 API 憑證", await wrongPassword.Content.ReadAsStringAsync(token));
+                Assert.IsNull((await new HtmlParser().ParseDocumentAsync(await wrongPassword.Content.ReadAsStringAsync(token), token)).QuerySelector("[role=dialog] textarea[readonly]"));
             }
             async Task<string> Issue(string name, bool canWrite)
             {
-                using var response = await Post("/account/api-credentials", "issue-api-credential", ("IssueInput.Name", name),
-                    ("IssueInput.Days", "90"), ("IssueInput.CanWrite", canWrite ? "true" : "false"), ("IssueInput.Password", "Strong-Password-123"));
+                using HttpResponseMessage response = await Post("/account/api-credentials?issue=true", "api-credential", ("Input.Name", name),
+                    ("Input.Days", "90"), ("Input.Write", canWrite ? "true" : "false"), ("Input.Password", "Strong-Password-123"));
                 Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
                 Assert.IsTrue(response.Headers.CacheControl?.NoStore);
                 IDocument doc = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
-                IElement receipt = doc.QuerySelector("section[aria-labelledby='credential-created']")!;
-                Assert.Contains(name, receipt.TextContent);
-                Assert.Contains(canWrite ? "讀取及管理監控" : "唯讀監控", receipt.TextContent);
-                string? secret = receipt.QuerySelector("textarea[aria-label='一次性 API 憑證']")?.TextContent;
+                string? secret = doc.QuerySelector("[aria-labelledby='credential-title'] textarea[readonly]")?.TextContent;
                 Assert.IsFalse(string.IsNullOrEmpty(secret));
                 return secret!;
             }
@@ -164,20 +161,17 @@ public sealed class ApiCredentialHttpTests
             using (HttpResponseMessage list = await admin.GetAsync(listUrl, token))
             {
                 IDocument document = await new HtmlParser().ParseDocumentAsync(await list.Content.ReadAsStringAsync(token), token);
-                IElement row = document.QuerySelectorAll("tbody tr").Single(element => element.TextContent.Contains("唯讀監控", StringComparison.Ordinal));
+                IElement row = document.QuerySelectorAll("tbody tr").Single(element => element.QuerySelector("td:nth-child(2)")?.TextContent == "Read only");
                 selectionUrl = row.QuerySelector("a")!.GetAttribute("href")!.Split('#')[0];
-                Assert.AreEqual($"{listUrl}?page=1&revoke={id:D}", selectionUrl);
+                Assert.AreEqual($"{listUrl}?revoke={id:D}", selectionUrl);
             }
-            using (HttpResponseMessage unconfirmed = await Post(selectionUrl, "revoke-api-credential", ("RevokeInput.Password", "Strong-Password-123")))
+            using (HttpResponseMessage rejected = await Post(selectionUrl, "api-credential", ("Input.Password", "wrong")))
             {
-                IDocument document = await new HtmlParser().ParseDocumentAsync(await unconfirmed.Content.ReadAsStringAsync(token), token);
-                IElement confirmation = document.QuerySelector("#credential-revocation")!;
-                Assert.Contains("integration rotation", confirmation.TextContent);
-                Assert.Contains(id.ToString("D")[^12..], confirmation.TextContent);
-                Assert.IsNotNull(confirmation.QuerySelector("[role='alert']"));
+                IDocument document = await new HtmlParser().ParseDocumentAsync(await rejected.Content.ReadAsStringAsync(token), token);
+                Assert.IsNotNull(document.QuerySelector("[role=dialog] [role=alert]"));
             }
-            using (HttpResponseMessage revoke = await Post(selectionUrl, "revoke-api-credential",
-                ("RevokeInput.Password", "Strong-Password-123"), ("RevokeInput.Confirmed", "true"))) Assert.AreEqual(HttpStatusCode.OK, revoke.StatusCode);
+            using (HttpResponseMessage revoke = await Post(selectionUrl, "api-credential", ("Input.Password", "Strong-Password-123")))
+                Assert.AreEqual(HttpStatusCode.Redirect, revoke.StatusCode);
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", first);
             using (var revoked = await client.GetAsync("/api/v1/access", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, revoked.StatusCode);
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", second);

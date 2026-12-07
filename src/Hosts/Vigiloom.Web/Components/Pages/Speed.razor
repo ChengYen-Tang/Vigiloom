@@ -67,9 +67,9 @@
                     <StatCard Title="Ping" Value="@ConsoleText.Number(selected.Summary.LatencyMilliseconds, "ms")" />
                 </div>
                 <div class="actions"><span>@ResultLabel(selected.Summary.State)</span><small>@selected.Provider · @selected.Summary.Server · @selected.Isp</small></div>
-                @if (selected.Latitude.HasValue && selected.Longitude.HasValue)
+                @if (selected.Latitude is double latitude && selected.Longitude is double longitude)
                 {
-                    <small>@T("測速伺服器座標", "测速服务器坐标", "Server coordinates") · @ConsoleText.Number(selected.Latitude), @ConsoleText.Number(selected.Longitude)</small>
+                    <small>@T("測速伺服器座標", "测速服务器坐标", "Server coordinates") · @latitude.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture), @longitude.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture)</small>
                 }
                 @if (selected.Summary.State is SpeedTestState.Queued or SpeedTestState.Running && !selected.Summary.CancellationRequested)
                 {
@@ -83,6 +83,10 @@
                     </AuthorizeView>
                 }
             </section></div>
+        }
+        else if (Run.HasValue || RunId.HasValue)
+        {
+            <p class="card" role="status">@T("找不到這筆測速紀錄", "找不到这笔测速记录", "Speed test not found")</p>
         }
     }
 </main>
@@ -145,6 +149,8 @@
         SpeedTestState.Partial => T("部分結果", "部分结果", "Partial"),
         SpeedTestState.Failed => T("失敗", "失败", "Failed"),
         SpeedTestState.TimedOut => T("逾時", "超时", "Timed out"),
+        SpeedTestState.Cancelled => T("已取消", "已取消", "Cancelled"),
+        SpeedTestState.NoServer => T("找不到測速伺服器", "找不到测速服务器", "No test server available"),
         _ => state.ToString()
     };
 }

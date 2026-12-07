@@ -45,20 +45,22 @@ public sealed class LogQuotaFormTests(TestContext context)
             using var page = await admin.GetAsync(path, token);
             page.EnsureSuccessStatusCode();
             var document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
-            var form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "log-quota");
+            AngleSharp.Dom.IElement form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "observability-quota");
             var fields = form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
-            fields["Form.SourceRate"] = "20"; fields["Form.SourceBurst"] = "100";
-            fields["Form.GlobalRate"] = "200"; fields["Form.GlobalBurst"] = "1000";
-            using (var saved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
+            fields["Input.SourceRate"] = "20"; fields["Input.SourceBurst"] = "100";
+            fields["Input.GlobalRate"] = "200"; fields["Input.GlobalBurst"] = "1000";
+            using (HttpResponseMessage saved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
             {
-                Assert.AreEqual(HttpStatusCode.OK, saved.StatusCode);
-                Assert.Contains("配額設定已儲存", WebUtility.HtmlDecode(await saved.Content.ReadAsStringAsync(token)));
+                Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
+                using HttpResponseMessage confirmation = await admin.GetAsync(saved.Headers.Location, token);
+                Assert.Contains("設定已儲存", WebUtility.HtmlDecode(await confirmation.Content.ReadAsStringAsync(token)));
                 Assert.AreEqual(20, operations.Current.SourceRate);
             }
             using (var stale = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, stale.StatusCode);
-                Assert.Contains("設定已被其他人修改", WebUtility.HtmlDecode(await stale.Content.ReadAsStringAsync(token)));
+                Assert.Contains("無法儲存配額", WebUtility.HtmlDecode(await stale.Content.ReadAsStringAsync(token)));
+                Assert.AreEqual("version-2", operations.Current.Version);
             }
         }, context.CancellationToken);
 

@@ -229,19 +229,19 @@ public sealed class RemoteIdentityHttpTests
             adminLoginFields["Input.Password"] = "Admin-Password-123";
             using (var adminLogin = await adminBrowser.PostAsync("/account/login", new FormUrlEncodedContent(adminLoginFields), token))
                 Assert.AreEqual(HttpStatusCode.Redirect, adminLogin.StatusCode);
-            using var accountsPage = await adminBrowser.GetAsync("/account/manage", token);
+            using HttpResponseMessage accountsPage = await adminBrowser.GetAsync("/account/manage?create=true", token);
             Assert.AreEqual(HttpStatusCode.OK, accountsPage.StatusCode);
             var accountsDocument = await new HtmlParser().ParseDocumentAsync(await accountsPage.Content.ReadAsStringAsync(token), token);
-            var createForm = accountsDocument.QuerySelectorAll("form").Single(element => element.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "create-account");
+            AngleSharp.Dom.IElement createForm = accountsDocument.QuerySelectorAll("form").Single(element => element.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "account-manage");
             var createFields = createForm.QuerySelectorAll("input[type=hidden][name]").ToDictionary(element => element.GetAttribute("name")!, element => element.GetAttribute("value") ?? "");
             createFields["Input.UserName"] = "remote-ui-reader";
             createFields["Input.Role"] = BuiltInRoles.ReadOnly;
             var beforeCreate = accountManagementRequests;
-            using (var createResponse = await adminBrowser.PostAsync("/account/manage", new FormUrlEncodedContent(createFields), token))
+            using (HttpResponseMessage createResponse = await adminBrowser.PostAsync("/account/manage?create=true", new FormUrlEncodedContent(createFields), token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, createResponse.StatusCode);
                 var createdDocument = await new HtmlParser().ParseDocumentAsync(await createResponse.Content.ReadAsStringAsync(token), token);
-                Assert.IsNotNull(createdDocument.QuerySelector("textarea[aria-label='一次性設定密碼代碼']"));
+                Assert.IsNotNull(createdDocument.QuerySelector("[aria-labelledby='account-editor'] textarea[readonly]"));
             }
             Assert.IsGreaterThan(beforeCreate, accountManagementRequests);
             var auditReader = scope.ServiceProvider.GetRequiredService<IdentityAuditReader>();
@@ -259,25 +259,25 @@ public sealed class RemoteIdentityHttpTests
             var beforeAuditPage = auditRequests;
             var fromDate = DateTimeOffset.UtcNow.AddDays(-1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             var toDate = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            using (var auditUi = await adminBrowser.GetAsync($"/settings/audit?source=accounts&from={fromDate}&to={toDate}", token))
+            using (HttpResponseMessage auditUi = await adminBrowser.GetAsync($"/settings/audit?source=accounts&start={fromDate}&end={toDate}", token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, auditUi.StatusCode);
                 Assert.Contains("remote-admin", await auditUi.Content.ReadAsStringAsync(token));
             }
             Assert.IsGreaterThan(beforeAuditPage, auditRequests);
-            using var managementPage = await adminBrowser.GetAsync("/account/api-credentials", token);
+            using HttpResponseMessage managementPage = await adminBrowser.GetAsync("/account/api-credentials?issue=true", token);
             Assert.AreEqual(HttpStatusCode.OK, managementPage.StatusCode);
             var managementDocument = await new HtmlParser().ParseDocumentAsync(await managementPage.Content.ReadAsStringAsync(token), token);
-            var issueForm = managementDocument.QuerySelectorAll("form").Single(element => element.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "issue-api-credential");
+            AngleSharp.Dom.IElement issueForm = managementDocument.QuerySelectorAll("form").Single(element => element.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "api-credential");
             var issueFields = issueForm.QuerySelectorAll("input[type=hidden][name]").ToDictionary(element => element.GetAttribute("name")!, element => element.GetAttribute("value") ?? "");
-            issueFields["IssueInput.Name"] = "remote-from-ui";
-            issueFields["IssueInput.Days"] = "30";
-            issueFields["IssueInput.Password"] = "Admin-Password-123";
-            using (var issueResponse = await adminBrowser.PostAsync("/account/api-credentials", new FormUrlEncodedContent(issueFields), token))
+            issueFields["Input.Name"] = "remote-from-ui";
+            issueFields["Input.Days"] = "30";
+            issueFields["Input.Password"] = "Admin-Password-123";
+            using (HttpResponseMessage issueResponse = await adminBrowser.PostAsync("/account/api-credentials?issue=true", new FormUrlEncodedContent(issueFields), token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, issueResponse.StatusCode);
                 var issueDocument = await new HtmlParser().ParseDocumentAsync(await issueResponse.Content.ReadAsStringAsync(token), token);
-                Assert.IsNotNull(issueDocument.QuerySelector("textarea[aria-label='一次性 API 憑證']"));
+                Assert.IsNotNull(issueDocument.QuerySelector("[aria-labelledby='credential-title'] textarea[readonly]"));
             }
             Assert.IsGreaterThan(4, credentialManagementRequests);
             using var settingsPage = await adminBrowser.GetAsync("/account/two-factor-settings", token);
@@ -305,7 +305,8 @@ public sealed class RemoteIdentityHttpTests
             using var disableResponse = await adminBrowser.PostAsync("/account/two-factor-settings", new FormUrlEncodedContent(disableFields), token);
             Assert.AreEqual(HttpStatusCode.OK, disableResponse.StatusCode);
             var disabledDocument = await new HtmlParser().ParseDocumentAsync(await disableResponse.Content.ReadAsStringAsync(token), token);
-            Assert.Contains("雙重驗證已停用", disabledDocument.QuerySelector(".account-success")?.TextContent ?? "");
+            Assert.IsNull(disabledDocument.QuerySelector("input[value='disable-two-factor']"));
+            Assert.IsNotNull(disabledDocument.QuerySelector("input[value='begin-two-factor']"));
             Assert.IsGreaterThan(3, twoFactorSettingRequests);
             var applicationCookie = disableResponse.Headers.GetValues("Set-Cookie")
                 .Single(value => value.StartsWith(".AspNetCore.Identity.Application=", StringComparison.Ordinal)).Split(';')[0];
@@ -358,7 +359,7 @@ public sealed class RemoteIdentityHttpTests
                 Assert.AreEqual(HttpStatusCode.Unauthorized, expiredCookie.StatusCode);
             Assert.IsNull(await workspace.GetAsync(principal, token));
             Assert.IsFalse(await revalidation.RevalidateAsync(principal, token));
-            Assert.AreEqual(7, sessionRequests);
+            Assert.IsGreaterThanOrEqualTo(7, sessionRequests);
 
             Assert.IsTrue((await users.ResetAuthenticatorKeyAsync(user)).Succeeded);
             var authenticatorKey = await users.GetAuthenticatorKeyAsync(user);

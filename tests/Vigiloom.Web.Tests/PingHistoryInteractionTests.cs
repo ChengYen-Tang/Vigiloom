@@ -1,10 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Playwright;
@@ -24,7 +22,7 @@ namespace Vigiloom.Web.Tests;
 public sealed class PingHistoryInteractionTests(TestContext context)
 {
     [TestMethod]
-    public Task ReaderCanFilterAndSortHistoryInBothRuntimes() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+    public Task ReaderCanFilterPingHistoryAndRejectAnInvertedRange() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
     {
         using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
         var id = Guid.CreateVersion7();
@@ -34,6 +32,7 @@ public sealed class PingHistoryInteractionTests(TestContext context)
             builder.UseUrls("http://127.0.0.1:0");
             builder.UseSetting("Services:Identity:Url", identity.Address);
             builder.UseSetting("Services:Resources:Url", "http://resources");
+            builder.UseSetting("Services:Network:Url", "http://127.0.0.1:1");
             builder.UseSetting("Hangfire:Enabled", "false");
             builder.ConfigureTestServices(services =>
             {
@@ -47,50 +46,29 @@ public sealed class PingHistoryInteractionTests(TestContext context)
         await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
         await using var browserContext = await browser.NewContextAsync();
         var page = await browserContext.NewPageAsync();
-        await page.RouteAsync("**/api/v1/devices/*/ping/history?*", async route =>
-        {
-            var parameters = QueryHelpers.ParseQuery(new Uri(route.Request.Url).Query);
-            var query = new PingHistoryQuery(id, DateTimeOffset.Parse(parameters["from"]!), DateTimeOffset.Parse(parameters["to"]!),
-                parameters["target"].FirstOrDefault(), parameters["location"].ToString(), Descending: parameters["descending"] != "False");
-            var result = await history.QueryAsync(query, token);
-            await route.FulfillAsync(new() { ContentType = "application/json", Body = JsonSerializer.Serialize(result) });
-        });
-        await using var gate = await AutoRenderGate.HoldAsync(page);
         await page.GotoAsync(web.ClientOptions.BaseAddress.ToString().TrimEnd('/') + $"/devices/{id:D}/ping-history");
         await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
         await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
-        var panel = page.Locator(".ping-history[data-runtime='Server'][data-interactive='true']");
-        await panel.WaitForAsync(new() { Timeout = 60000 });
-        await panel.GetByRole(AriaRole.Cell, new() { Name = "12 ms", Exact = true }).WaitForAsync();
-        await panel.GetByText("逾時", new() { Exact = true }).WaitForAsync();
-        await panel.Locator(".time-series-chart svg").WaitForAsync();
-        await panel.GetByLabel("搜尋目標或監測位置").FillAsync("does-not-match");
-        await panel.GetByRole(AriaRole.Option, new() { Name = "example.net · central" }).WaitForAsync(new() { State = WaitForSelectorState.Detached });
-        await panel.GetByLabel("搜尋目標或監測位置").FillAsync("example.net");
-        await panel.GetByRole(AriaRole.Option, new() { Name = "example.net · central" }).WaitForAsync(new() { State = WaitForSelectorState.Attached });
-        await panel.GetByLabel("時間排序").SelectOptionAsync("asc");
+        ILocator panel = page.Locator("main section").Filter(new() { Has = page.Locator("select[name=target]") });
+        await panel.GetByRole(AriaRole.Cell, new() { Name = "12", Exact = true }).WaitForAsync();
+        await panel.GetByRole(AriaRole.Cell, new() { Name = "Timeout", Exact = true }).WaitForAsync();
+        await Assertions.Expect(panel.Locator("figure.time-series-chart")).ToHaveCountAsync(1);
+        await panel.Locator("select[name=target]").SelectOptionAsync("example.net");
         await panel.GetByRole(AriaRole.Button, new() { Name = "查詢", Exact = true }).ClickAsync();
-        await panel.GetByRole(AriaRole.Region, new() { Name = "Ping 歷史明細，可左右滑動" }).Locator("tbody tr").First
-            .GetByRole(AriaRole.Cell, new() { Name = "12 ms", Exact = true }).WaitForAsync();
-        Assert.IsFalse(history.LastQuery!.Descending);
-        await panel.GetByLabel("開始日期（UTC）").FillAsync("2030-01-02");
-        await panel.GetByLabel("結束日期（UTC）").FillAsync("2030-01-01");
+        await Assertions.Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("target=example.net"));
+        await Assertions.Expect(panel.GetByRole(AriaRole.Cell, new() { Name = "12", Exact = true })).ToBeVisibleAsync();
+        Assert.AreEqual("example.net", history.LastQuery!.Target);
+        await panel.Locator("input[name=from]").FillAsync("2030-01-02T00:00");
+        await panel.Locator("input[name=to]").FillAsync("2030-01-01T00:00");
         await panel.GetByRole(AriaRole.Button, new() { Name = "查詢", Exact = true }).ClickAsync();
-        await panel.GetByRole(AriaRole.Alert).GetByText("開始日期不可晚於結束日期", new() { Exact = false }).WaitForAsync();
-        await gate.ReleaseAsync();
-        await AutoRenderGate.WaitForWebAssemblyCachedAsync(page);
-        await page.ReloadAsync();
-        var wasm = page.Locator(".ping-history[data-runtime='WebAssembly'][data-interactive='true']");
-        await wasm.WaitForAsync(new() { Timeout = 60000 });
-        await wasm.GetByRole(AriaRole.Cell, new() { Name = "12 ms", Exact = true }).WaitForAsync();
-        await wasm.Locator(".time-series-chart svg").WaitForAsync();
+        await Assertions.Expect(panel.GetByRole(AriaRole.Alert)).ToContainTextAsync("有效時間範圍");
     }, context.CancellationToken);
 
     private sealed class DeviceResponse(Guid id) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(
-            new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new DeviceDetails(id, "Router", "router.example", [], true, true, false, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "version")) });
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new DeviceDetails(id, "Router", "router.example", ["example.net"], false, true, false, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, Convert.ToBase64String(new byte[8]))) });
     }
 
     private sealed class History : IPingHistoryClient

@@ -20,10 +20,10 @@ using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Identity;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Infrastructure.Authentication;
+using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Operations.Retention;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
-using Vigiloom.Infrastructure.Work;
 using HostMonitoring::Vigiloom.HostMonitoring.Domain;
 using HostMonitoring::Vigiloom.HostMonitoring.Persistence;
 using Vigiloom.Operations.Application.Retention;
@@ -203,7 +203,7 @@ public sealed class HostRetentionIntegrationTests(TestContext context)
 
     private sealed class AuditOutboxHandler : IOutboxHandler
     {
-        public string MessageType => TemporalOutboxHandler.Type;
+        public string MessageType => EventOutboxHandler.Type;
         public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken token) =>
             throw new NotSupportedException();
     }

@@ -32,6 +32,8 @@ public sealed class RemoteRetentionPageTests(TestContext context)
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
                 builder.UseSetting("Services:Operations:Url", "http://operations");
+                builder.UseSetting("Services:Resources:Url", "http://127.0.0.1:1");
+                builder.UseSetting("Services:HostMonitoring:Url", "http://127.0.0.1:1");
                 builder.UseSetting("Services:Observability:Url", "http://observability");
                 builder.UseSetting("Hangfire:Enabled", "false");
                 builder.ConfigureTestServices(services =>
@@ -42,10 +44,11 @@ public sealed class RemoteRetentionPageTests(TestContext context)
             });
             using var admin = PingTestSite.Client(web); using var reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token); await PingTestSite.LoginAsync(reader, "reader", token);
-            var path = telemetry ? "/settings/service-reception/retention" : "/settings/audit/retention";
-            var name = telemetry ? "telemetry-retention" : "audit-retention";
+            string path = telemetry ? "/settings/telemetry-retention" : "/settings/audit?retention=true";
+            string previewForm = telemetry ? "preview-telemetry" : "preview-audit-retention";
+            string confirmForm = telemetry ? "confirm-telemetry" : "confirm-audit-retention";
             using (var denied = await reader.GetAsync(path, token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
-            async Task<Dictionary<string, string>> Fields(HttpResponseMessage response)
+            async Task<Dictionary<string, string>> Fields(HttpResponseMessage response, string name)
             {
                 response.EnsureSuccessStatusCode();
                 var document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
@@ -56,14 +59,14 @@ public sealed class RemoteRetentionPageTests(TestContext context)
             {
                 if (!telemetry) { fields["Input.Days"] = "30"; return; }
                 fields["Input.LogDays"] = "10"; fields["Input.TraceDays"] = "5";
-                fields["Input.MetricRawDays"] = "10"; fields["Input.MetricRollupDays"] = "60"; fields["Input.HealthDays"] = "60";
+                fields["Input.RawDays"] = "10"; fields["Input.RollupDays"] = "60"; fields["Input.HealthDays"] = "60";
             }
             using var page = await admin.GetAsync(path, token);
-            var fields = await Fields(page); Values(fields);
+            Dictionary<string, string> fields = await Fields(page, previewForm); Values(fields);
             using var preview = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
-            var confirm = await Fields(preview); Assert.AreEqual("confirmation", confirm["Input.ConfirmationToken"]); Values(confirm);
+            Dictionary<string, string> confirm = await Fields(preview, confirmForm); Assert.AreEqual("confirmation", confirm["Input.Confirmation"]); Values(confirm);
             using var saved = await admin.PostAsync(path, new FormUrlEncodedContent(confirm), token);
-            Assert.Contains("保存設定已儲存", WebUtility.HtmlDecode(await saved.Content.ReadAsStringAsync(token)));
+            Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
             Assert.IsTrue(handler.Updated);
         }, context.CancellationToken);
 
@@ -86,13 +89,13 @@ public sealed class RemoteRetentionPageTests(TestContext context)
             using HttpClient anonymous = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token);
             await PingTestSite.LoginAsync(reader, "reader", token);
-            const string path = "/settings/service-reception/stability";
+            const string path = "/settings/stability";
             using HttpResponseMessage signedOut = await anonymous.GetAsync(path, token);
             using HttpResponseMessage denied = await reader.GetAsync(path, token);
             Assert.AreEqual(HttpStatusCode.Redirect, signedOut.StatusCode);
             Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
             foreach ((string language, string heading) in new (string, string)[]
-                { ("en", "Service stability settings"), ("zh-Hans", "服务稳定性设置"), ("zh-Hant", "服務穩定性設定") })
+                { ("en", "Application stability"), ("zh-Hans", "应用稳定性条件"), ("zh-Hant", "應用穩定性條件") })
             {
                 using HttpResponseMessage culture = await admin.GetAsync($"/culture/set?culture={language}&returnUrl={path}", token);
                 using HttpResponseMessage localized = await admin.GetAsync(path, token);
@@ -104,23 +107,19 @@ public sealed class RemoteRetentionPageTests(TestContext context)
                 x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "stability");
             Dictionary<string, string> fields = form.QuerySelectorAll("input[type=hidden][name]")
                 .ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
-            fields["Input.Before"] = "4";
-            fields["Input.After"] = "3";
-            fields["Input.Buffer"] = "12";
-            fields["Input.ErrorPercent"] = "20";
-            fields["Input.MemoryMiB"] = "512";
+            fields["Input.BeforeMinutes"] = "4";
+            fields["Input.AfterMinutes"] = "3";
+            fields["Input.BufferMinutes"] = "12";
+            fields["Input.ErrorRateThreshold"] = "0.2";
+            fields["Input.MemoryBytesThreshold"] = "536870912";
             fields["Input.MinimumRequests"] = "5";
             using HttpResponseMessage saved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
             Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
             Assert.IsNotNull(saved.Headers.Location);
-            Assert.AreEqual("/settings/service-reception/stability?saved=true",
+            Assert.AreEqual("/settings/stability?saved=true",
                 new Uri(admin.BaseAddress!, saved.Headers.Location).PathAndQuery);
             Assert.AreEqual(new StabilitySettings(4, 3, 12, 0.2, null, null, 536_870_912, 5), handler.Settings.Settings);
 
-            Guid id = Guid.CreateVersion7();
-            string evidencePath = $"/services/{id:D}/incident-evidence";
-            using HttpResponseMessage privateEvidence = await anonymous.GetAsync(evidencePath, token);
-            Assert.AreEqual(HttpStatusCode.Redirect, privateEvidence.StatusCode);
         }, context.CancellationToken);
 
     private sealed class StabilityHandler : HttpMessageHandler

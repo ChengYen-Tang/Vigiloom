@@ -80,7 +80,7 @@ public sealed class SharedComponentsTests
         TimeSeriesPoint[] points = [new(start, 1, 2), new(start.AddMinutes(1), null, null), new(start.AddHours(12), 3, 4)];
         System.Reflection.MethodInfo? build = typeof(TimeSeriesChart).GetMethod("CreateOptions", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
         Assert.IsNotNull(build);
-        ChartOptions options = (ChartOptions)build.Invoke(null, [points, "Download", "Upload", "#c6b8ff", "#a2c5ff", true])!;
+        ChartOptions options = (ChartOptions)build.Invoke(null, [points, "Download", "Upload", "#c6b8ff", "#a2c5ff", true, true])!;
         Assert.AreEqual(AxisType.Time, options.XAxis!.Type);
         Assert.HasCount(2, options.Series!);
         foreach (LineSeries series in options.Series!.Cast<LineSeries>())

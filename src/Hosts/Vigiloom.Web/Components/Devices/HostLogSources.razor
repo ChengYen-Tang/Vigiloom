@@ -37,13 +37,18 @@
                     </label>
                     <label>@T("頻道或完整路徑", "频道或完整路径", "Channel or full path")<InputText @bind-Value="Input.Target" maxlength="1024" /></label>
                 }
-                else { <small>@selected.Settings.Kind · @selected.Settings.Target</small> }
+                else
+                {
+                    <input type="hidden" name="Input.Kind" value="@selected.Settings.Kind" />
+                    <small>@selected.Settings.Kind · @selected.Settings.Target</small>
+                }
                 @if (selected is null || selected.Settings.Kind == AgentLogSourceKind.TextFile)
                 {
                     <label>@T("文字檔解析", "文本文件解析", "Text file parsing")
                         <InputSelect @bind-Value="Input.TextMode"><option value="SingleLine">@T("單行", "单行", "Single line")</option><option value="IndentedContinuation">@T("縮排續行", "缩进续行", "Indented continuation")</option></InputSelect>
                     </label>
                 }
+                else { <input type="hidden" name="Input.TextMode" value="@AgentTextLogMode.SingleLine" /> }
                 <label class="check"><InputCheckbox @bind-Value="Input.Enabled" />@T("啟用收集", "启用收集", "Enable collection")</label>
                 <div><button class="button primary" type="submit">@T("儲存", "保存", "Save")</button></div>
             </EditForm>

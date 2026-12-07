@@ -6,11 +6,13 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vigiloom.Contracts.Agent;
+using Vigiloom.Contracts.Agent.Integrity;
 using Vigiloom.Contracts.Agent.Inventory;
 using Vigiloom.Contracts.Devices;
 using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.AgentVersions;
 using Vigiloom.Web.Devices;
+using Vigiloom.Web.HostMonitoring;
 using Vigiloom.Web.Tests.Fixtures;
 
 namespace Vigiloom.Web.Tests;
@@ -30,6 +32,7 @@ public sealed class AgentVersionPageTests(TestContext context)
             using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
+                builder.UseSetting("Services:Network:Url", "http://127.0.0.1:1");
                 builder.UseSetting("Services:Resources:Url", "http://resources");
                 builder.UseSetting("Services:HostMonitoring:Url", "http://127.0.0.1:1");
                 builder.UseSetting("Services:Security:Url", "http://security");
@@ -43,44 +46,44 @@ public sealed class AgentVersionPageTests(TestContext context)
                     services.RemoveAll<IAgentVersionClient>(); services.AddSingleton<IAgentVersionClient>(versions);
                     services.RemoveAll<IDeviceInventoryAgent>(); services.AddSingleton<IDeviceInventoryAgent>(new InventoryOwner(agent));
                     services.AddHttpClient("security").ConfigurePrimaryHttpMessageHandler(() => new InventoryHandler(device, agent));
+                    services.AddHttpClient<RemoteAgentStatus>().ConfigurePrimaryHttpMessageHandler(() => new UnavailableStatus());
                 });
             });
             using var admin = PingTestSite.Client(web); using var reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token); await PingTestSite.LoginAsync(reader, "reader", token);
             Guid group = Guid.CreateVersion7();
-            string path = $"/devices/{device:D}/agent-version?group={group:D}";
-            using (var response = await admin.GetAsync(path, token))
+            string path = $"/devices/{device:D}?tab=agent&group={group:D}";
+            string editUrl = $"/devices/{device:D}/agent-version?group={group:D}";
+            using (HttpResponseMessage response = await admin.GetAsync(editUrl, token))
             {
                 response.EnsureSuccessStatusCode();
-                var body = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token));
-                Assert.Contains($"/settings/agent-packages?device={device:D}&group={group:D}", body);
-                Assert.Contains("1.2.3", body); Assert.Contains("1.1.1 (win-x64)", body); Assert.Contains("1.1.0", body);
-                Assert.Contains("更新失敗，等待管理員處理", body); Assert.Contains("指派 Agent 套件", body);
+                string body = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token));
+                Assert.Contains("1.2.3 · win-x64", body);
+                Assert.Contains("1.1.1", body);
+                Assert.Contains("assign-agent-package", body);
             }
+            using (HttpResponseMessage denied = await reader.GetAsync(editUrl, token))
+                Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
+
             versions.Result = AgentUpdateResultKind.RolledBack;
-            using (var response = await admin.GetAsync(path, token))
-            {
-                response.EnsureSuccessStatusCode();
-                var body = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token));
-                Assert.Contains("已回復", body);
-                Assert.Contains("更新流程中斷", body);
-                Assert.Contains("發生時間（UTC）：2026-11-01 12:00:00", body);
-                Assert.Contains("接收時間（UTC）：2026-11-01 12:01:00", body);
-            }
-            using (var response = await reader.GetAsync(path, token))
-            {
-                response.EnsureSuccessStatusCode();
-                var body = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token));
-                Assert.Contains("只有管理員可以變更版本指派", body);
-                Assert.DoesNotContain("指派 Agent 套件", body);
-                Assert.DoesNotContain($"/settings/agent-packages?device={device:D}", body);
-            }
+            using HttpResponseMessage page = await reader.GetAsync(path, token);
+            page.EnsureSuccessStatusCode();
+            string html = WebUtility.HtmlDecode(await page.Content.ReadAsStringAsync(token));
+            Assert.Contains("已回滾", html);
+            Assert.DoesNotContain("assign-agent-package", html);
+            Assert.DoesNotContain(editUrl, html);
         }, context.CancellationToken);
+
+    private sealed class UnavailableStatus : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+    }
 
     private sealed class DeviceHandler(Guid device) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(
-            new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new DeviceDetails(device, "Host", "host.example", [], true, true, false, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "version")) });
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new DeviceDetails(device, "Host", "host.example", [], true, true, false, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, Convert.ToBase64String(new byte[8]))) });
     }
     private sealed class Registration(Guid agent) : IAgentRegistration
     {
@@ -103,6 +106,10 @@ public sealed class AgentVersionPageTests(TestContext context)
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             var now = DateTimeOffset.UtcNow;
+            if (request.RequestUri!.AbsolutePath.EndsWith("/integrity/", StringComparison.Ordinal))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new DeviceIntegrityView(device, agent, [])) });
+            if (!request.RequestUri.AbsolutePath.Contains("/inventory/", StringComparison.Ordinal))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
             object result = request.RequestUri!.AbsolutePath.EndsWith("/inventory/", StringComparison.Ordinal)
                 ? new DeviceInventoryView(device, agent, [new(InventorySource.HostSystem, now, InventoryOutcome.Complete,
                     InventoryCompletion.Complete, null, now, snapshot, now, 1, 1)])
