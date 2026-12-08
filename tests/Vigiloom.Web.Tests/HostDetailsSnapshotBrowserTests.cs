@@ -60,6 +60,16 @@ public sealed class HostDetailsSnapshotBrowserTests
         await Assertions.Expect(host.GetByText("15 %", new() { Exact = true })).ToBeVisibleAsync();
         await Assertions.Expect(host.Locator("figure.time-series-chart")).ToHaveCountAsync(1);
         Assert.AreEqual(0, await host.GetByRole(AriaRole.Link, new() { Name = "調整閾值" }).CountAsync());
+        ILocator range = host.Locator(".navigation-select summary");
+        await range.ClickAsync();
+        await host.GetByRole(AriaRole.Link, new() { Name = "過去 12 小時", Exact = true }).ClickAsync();
+        await Assertions.Expect(range).ToHaveTextAsync("過去 12 小時");
+        Assert.AreEqual((TimeSpan.FromHours(12), 300), data.AggregateRequest);
+        await range.ClickAsync();
+        await host.GetByRole(AriaRole.Link, new() { Name = "過去 24 小時", Exact = true }).ClickAsync();
+        await Assertions.Expect(range).ToHaveTextAsync("過去 24 小時");
+        await Assertions.Expect(host.Locator("figure.time-series-chart")).ToHaveCountAsync(1);
+        Assert.AreEqual((TimeSpan.FromHours(24), 300), data.AggregateRequest);
         await host.GetByRole(AriaRole.Link, new() { Name = "日誌", Exact = true }).ClickAsync();
         await Assertions.Expect(host.GetByText("latest log", new() { Exact = true })).ToBeVisibleAsync();
         await host.GetByRole(AriaRole.Link, new() { Name = "下一頁", Exact = true }).ClickAsync();
@@ -108,6 +118,7 @@ public sealed class HostDetailsSnapshotBrowserTests
     {
         private readonly Guid agent = Guid.CreateVersion7();
         private readonly DateTimeOffset now = DateTimeOffset.UtcNow;
+        public (TimeSpan Range, int BucketSeconds) AggregateRequest { get; private set; }
 
         public Task<HostMetricPage?> GetMetricsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, AgentMetricKind? kind, CancellationToken token) =>
             Task.FromResult<HostMetricPage?>(new(kind == AgentMetricKind.CpuTotalPercent
@@ -122,7 +133,13 @@ public sealed class HostDetailsSnapshotBrowserTests
         public Task<InventoryChangePage?> GetInventoryChangesAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, InventorySource? source, string? cursor, CancellationToken token) => throw new NotSupportedException();
         public Task<InventorySnapshotChunkView?> GetInventoryChunkAsync(Guid deviceId, InventorySource source, Guid snapshotId, int chunkIndex, CancellationToken token) => throw new NotSupportedException();
         public Task<HostMetricSeriesPage?> GetMetricSeriesAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, AgentMetricKind kind, int page, CancellationToken token) => throw new NotSupportedException();
-        public Task<HostMetricAggregate?> AggregateMetricsAsync(Guid deviceId, Guid agentId, DateTimeOffset from, DateTimeOffset until, AgentMetricKind kind, string source, string? dimension, int bucketSeconds, CancellationToken token) => throw new NotSupportedException();
+        public Task<HostMetricAggregate?> AggregateMetricsAsync(Guid deviceId, Guid agentId, DateTimeOffset from, DateTimeOffset until, AgentMetricKind kind, string source, string? dimension, int bucketSeconds, CancellationToken token)
+        {
+            AggregateRequest = (until - from, bucketSeconds);
+            DateTimeOffset start = DateTimeOffset.FromUnixTimeSeconds(from.ToUnixTimeSeconds() / bucketSeconds * bucketSeconds);
+            return Task.FromResult<HostMetricAggregate?>(new(agentId, source, dimension, bucketSeconds,
+                [new HostMetricBucket(start, from, 15, 15, 15, 1)]));
+        }
         public Task<SigmaDetectionEventPage?> GetDetectionsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token) => throw new NotSupportedException();
         public Task<SigmaDetectionGapPage?> GetDetectionGapsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token) => throw new NotSupportedException();
         public Task<IocDetectionPage?> GetIocDetectionsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, int page, CancellationToken token) => throw new NotSupportedException();

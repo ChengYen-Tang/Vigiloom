@@ -95,10 +95,7 @@ public sealed class HostRetentionIntegrationTests(TestContext context)
             using (HttpResponseMessage missingCsrf = await hostClient.PutAsJsonAsync(replayPath, change, token))
                 Assert.AreEqual(HttpStatusCode.BadRequest, missingCsrf.StatusCode);
             const string metricPath = "/api/v1/settings/host-metrics/retention";
-            HostMetricRetentionSnapshot? metricSettings = await hostClient.GetFromJsonAsync<HostMetricRetentionSnapshot>(metricPath, token);
-            HostMetricRetentionPreviewRequest metricInput = new(10, 60, metricSettings!.Version);
-            using (HttpResponseMessage missingCsrf = await hostClient.PostAsJsonAsync(metricPath + "/preview", metricInput, token))
-                Assert.AreEqual(HttpStatusCode.BadRequest, missingCsrf.StatusCode);
+            using (HttpResponseMessage retired = await hostClient.GetAsync(metricPath, token)) Assert.AreEqual(HttpStatusCode.NotFound, retired.StatusCode);
             const string metricAdminPath = "/api/v1/agent-management/metric-settings/platform";
             AgentMetricSettingsView? metricAdmin = await hostClient.GetFromJsonAsync<AgentMetricSettingsView>(metricAdminPath, token);
             AgentMetricSettingsUpdate metricUpdate = new(new AgentMetricSettingsOverrides(45, null), metricAdmin!.Version);
@@ -129,15 +126,6 @@ public sealed class HostRetentionIntegrationTests(TestContext context)
                 Assert.AreEqual(45, (await metricUpdated.Content.ReadFromJsonAsync<AgentMetricSettingsView>(cancellationToken: token))!.Overrides.HostIntervalSeconds);
             }
             using (HttpResponseMessage stale = await hostClient.PutAsJsonAsync(metricAdminPath, metricUpdate, token)) Assert.AreEqual(HttpStatusCode.Conflict, stale.StatusCode);
-            using (HttpResponseMessage metricPreviewResponse = await hostClient.PostAsJsonAsync(metricPath + "/preview", metricInput, token))
-            {
-                Assert.AreEqual(HttpStatusCode.OK, metricPreviewResponse.StatusCode);
-                HostMetricRetentionPreview? metricPreview = await metricPreviewResponse.Content.ReadFromJsonAsync<HostMetricRetentionPreview>(cancellationToken: token);
-                using HttpResponseMessage metricSaved = await hostClient.PutAsJsonAsync(metricPath,
-                    new HostMetricRetentionInput(10, 60, metricSettings.Version, metricPreview!.ConfirmationToken), token);
-                Assert.AreEqual(HttpStatusCode.OK, metricSaved.StatusCode);
-                Assert.AreEqual(10, (await metricSaved.Content.ReadFromJsonAsync<HostMetricRetentionSnapshot>(cancellationToken: token))!.RawDays);
-            }
             using (HttpResponseMessage unconfirmed = await hostClient.PutAsJsonAsync(replayPath, change with { ConfirmedReceiversUpgraded = false }, token))
                 Assert.AreEqual(HttpStatusCode.BadRequest, unconfirmed.StatusCode);
             using (HttpResponseMessage saved = await hostClient.PutAsJsonAsync(replayPath, change, token))
@@ -159,7 +147,7 @@ public sealed class HostRetentionIntegrationTests(TestContext context)
                 Assert.AreEqual(HttpStatusCode.Conflict, stale.StatusCode);
             session.Role = "Read only";
             using (HttpResponseMessage denied = await hostClient.GetAsync(replayPath, token)) Assert.AreEqual(HttpStatusCode.Forbidden, denied.StatusCode);
-            using (HttpResponseMessage denied = await hostClient.GetAsync(metricPath, token)) Assert.AreEqual(HttpStatusCode.Forbidden, denied.StatusCode);
+            using (HttpResponseMessage denied = await hostClient.GetAsync(metricPath, token)) Assert.AreEqual(HttpStatusCode.NotFound, denied.StatusCode);
             using (HttpResponseMessage denied = await hostClient.GetAsync(metricAdminPath, token)) Assert.AreEqual(HttpStatusCode.Forbidden, denied.StatusCode);
             using (HttpResponseMessage denied = await hostClient.GetAsync(capacityPath, token)) Assert.AreEqual(HttpStatusCode.Forbidden, denied.StatusCode);
             using WebApplicationFactory<Program> operations = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>

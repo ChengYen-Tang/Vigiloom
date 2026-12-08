@@ -93,9 +93,7 @@ public sealed class ServiceOpenApiTests(TestContext context)
             Assert.IsTrue(metricAdmin.GetProperty("security")[0].TryGetProperty("Antiforgery", out _));
             Assert.IsTrue(metricAdmin.GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").TryGetProperty("schema", out _));
             Assert.IsTrue(paths.GetProperty("/api/v1/agent/metric-settings").GetProperty("get").GetProperty("security")[0].TryGetProperty("AgentBearer", out _));
-            JsonElement retentionWrite = paths.GetProperty("/api/v1/settings/host-metrics/retention").GetProperty("put").GetProperty("security")[0];
-            Assert.IsTrue(retentionWrite.TryGetProperty("BrowserSession", out _));
-            Assert.IsTrue(retentionWrite.TryGetProperty("Antiforgery", out _));
+            Assert.IsFalse(paths.TryGetProperty("/api/v1/settings/host-metrics/retention", out _));
             JsonElement integrityStatus = paths.GetProperty("/api/v1/devices/{id}/integrity/settings-status").GetProperty("get");
             Assert.Contains(item => item.TryGetProperty("ApiBearer", out _), integrityStatus.GetProperty("security").EnumerateArray());
             Assert.IsTrue(integrityStatus.GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").TryGetProperty("schema", out _));

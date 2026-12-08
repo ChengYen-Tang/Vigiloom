@@ -11,8 +11,8 @@ public sealed class EventOutbox(OutboxWriter outbox)
     public static OutboxMessage Wrap(Guid id, string kind, string payload) =>
         new(id, EventOutboxHandler.Type, JsonSerializer.Serialize(new ServiceEvent(id, kind, payload)));
 
-    public Task WriteAsync(ServiceEvent message, DbContext db, CancellationToken token) =>
-        outbox.WriteAsync(Wrap(message.Id, message.Kind, message.Payload), db, token);
+    public Task WriteAsync(ServiceEvent message, DbContext db, CancellationToken token, int delaySeconds = 0) =>
+        outbox.WriteAsync(Wrap(message.Id, message.Kind, message.Payload), db, token, delaySeconds);
 
     public Task WriteAsync(ServiceEvent message, SqlConnection connection, SqlTransaction transaction, CancellationToken token) =>
         outbox.WriteAsync(Wrap(message.Id, message.Kind, message.Payload), connection, transaction, token);

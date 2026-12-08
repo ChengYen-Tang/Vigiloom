@@ -20,7 +20,6 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
     public DbSet<RuntimeObservation> RuntimeObservations => Set<RuntimeObservation>();
     public DbSet<HostMetric> HostMetrics => Set<HostMetric>();
     public DbSet<HostMetricRollup> HostMetricRollups => Set<HostMetricRollup>();
-    public DbSet<HostMetricRetentionSetting> HostMetricRetentionSettings => Set<HostMetricRetentionSetting>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -103,6 +102,9 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
         securityBatch.Property(x => x.Kind).HasMaxLength(32).IsRequired();
         securityBatch.Property(x => x.Payload).IsRequired();
         securityBatch.HasIndex(x => new { x.AgentId, x.BatchId }).IsUnique();
+        securityBatch.HasIndex(x => new { x.AgentId, x.InventorySnapshotId, x.InventorySource, x.InventoryDeliveryId })
+            .HasFilter("[InventorySnapshotId] IS NOT NULL");
+        securityBatch.HasIndex(x => x.InventoryDeliveryId).HasFilter("[InventoryDeliveryId] IS NOT NULL");
 
         Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<AgentUpdateReceipt> updateReceipt = modelBuilder.Entity<AgentUpdateReceipt>();
         updateReceipt.ToTable("UpdateReceipts", table => table.HasCheckConstraint("CK_UpdateReceipts_Result",
@@ -147,20 +149,6 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
             .HasComputedColumnSql("CONVERT(varbinary(512), [Dimension])", stored: false);
         rollup.HasIndex(x => new { x.AgentId, x.Kind, x.WindowStart, x.SourceBytes, x.DimensionBytes }).IsUnique().HasFilter(null);
         rollup.HasIndex(x => new { x.WindowStart, x.RowId }).HasDatabaseName("IX_HostMetricRollups_Retention");
-
-        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<HostMetricRetentionSetting> retention = modelBuilder.Entity<HostMetricRetentionSetting>();
-        retention.ToTable("HostMetricRetentionSettings", table =>
-        {
-            table.HasCheckConstraint("CK_HostMetricRetentionSettings_Id", "[Id] <> '00000000-0000-0000-0000-000000000000'");
-            table.HasCheckConstraint("CK_HostMetricRetentionSettings_Slot", "[Slot] = 1");
-            table.HasCheckConstraint("CK_HostMetricRetentionSettings_Days", "[RawDays] BETWEEN 1 AND 3650 AND [RollupDays] BETWEEN [RawDays] AND 3650");
-        });
-        retention.HasKey(x => x.Id).IsClustered(false);
-        retention.Property(x => x.Id).ValueGeneratedNever();
-        retention.Property(x => x.RowId).UseIdentityColumn();
-        retention.HasIndex(x => x.RowId).IsUnique().IsClustered();
-        retention.HasIndex(x => x.Slot).IsUnique();
-        retention.Property(x => x.Version).IsRowVersion();
 
         Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<HostLogSource> logSource = modelBuilder.Entity<HostLogSource>();
         logSource.ToTable("HostLogSources");

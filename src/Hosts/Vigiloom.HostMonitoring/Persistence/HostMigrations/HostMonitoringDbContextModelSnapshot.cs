@@ -13,12 +13,14 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
     [DbContext(typeof(HostMonitoringDbContext))]
     partial class HostMonitoringDbContextModelSnapshot : ModelSnapshot
     {
+        public override string LastMigrationId => "20261208154210_InventoryDeliveryBatching";
+
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("agent")
-                .HasAnnotation("ProductVersion", "10.0.14")
+                .HasAnnotation("ProductVersion", "11.0.0")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -1054,54 +1056,6 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
                     b.ToTable("HostMetrics", "agent");
                 });
 
-            modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.HostMetricRetentionSetting", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<int>("RawDays")
-                        .HasColumnType("int");
-
-                    b.Property<int>("RollupDays")
-                        .HasColumnType("int");
-
-                    b.Property<long>("RowId")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("RowId"));
-
-                    b.Property<int>("Slot")
-                        .HasColumnType("int");
-
-                    b.Property<byte[]>("Version")
-                        .IsConcurrencyToken()
-                        .IsRequired()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("rowversion");
-
-                    b.HasKey("Id");
-
-                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
-
-                    b.HasIndex("RowId")
-                        .IsUnique();
-
-                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("RowId"));
-
-                    b.HasIndex("Slot")
-                        .IsUnique();
-
-                    b.ToTable("HostMetricRetentionSettings", "agent", t =>
-                        {
-                            t.HasCheckConstraint("CK_HostMetricRetentionSettings_Days", "[RawDays] BETWEEN 1 AND 3650 AND [RollupDays] BETWEEN [RawDays] AND 3650");
-
-                            t.HasCheckConstraint("CK_HostMetricRetentionSettings_Id", "[Id] <> '00000000-0000-0000-0000-000000000000'");
-
-                            t.HasCheckConstraint("CK_HostMetricRetentionSettings_Slot", "[Slot] = 1");
-                        });
-                });
-
             modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.HostMetricRollup", b =>
                 {
                     b.Property<long>("RowId")
@@ -1303,11 +1257,11 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
 
             modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.HostSecurityBatch", b =>
                 {
-                    b.Property<long>("RowId")
+                    var rowId = b.Property<long>("RowId")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bigint");
 
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("RowId"));
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(rowId);
 
                     b.Property<Guid>("AgentId")
                         .HasColumnType("uniqueidentifier");
@@ -1321,6 +1275,15 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
                     b.Property<Guid>("DeviceId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("InventoryDeliveryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("InventorySnapshotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("InventorySource")
+                        .HasColumnType("int");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -1333,12 +1296,18 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
                     b.Property<DateTimeOffset>("ReceivedAt")
                         .HasColumnType("datetimeoffset");
 
-                    b.HasKey("RowId");
+                    var key = b.HasKey("RowId");
 
-                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("RowId"));
+                    SqlServerKeyBuilderExtensions.IsClustered(key);
+
+                    b.HasIndex("InventoryDeliveryId")
+                        .HasFilter("[InventoryDeliveryId] IS NOT NULL");
 
                     b.HasIndex("AgentId", "BatchId")
                         .IsUnique();
+
+                    b.HasIndex("AgentId", "InventorySnapshotId", "InventorySource", "InventoryDeliveryId")
+                        .HasFilter("[InventorySnapshotId] IS NOT NULL");
 
                     b.ToTable("HostSecurityBatches", "agent");
                 });

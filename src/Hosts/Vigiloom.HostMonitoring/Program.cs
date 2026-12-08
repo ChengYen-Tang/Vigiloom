@@ -87,7 +87,6 @@ builder.Services.AddScoped<HostReplayPolicy>();
 builder.Services.AddScoped<HostMonitoringLogConfiguration>();
 builder.Services.AddScoped<HostAgentMonitoring>();
 builder.Services.AddScoped<HostMetricReader>();
-builder.Services.AddScoped<HostOwnedMetricRetentionSettings>();
 builder.Services.AddScoped<OutboxWriter>();
 builder.Services.AddScoped<IOperationAuditWriter<OperationAudit>, EventAuditWriter>();
 builder.Services.AddScoped<HostUpdateResults>();
@@ -132,16 +131,24 @@ builder.Services.AddHttpClient<IRecordedAgentTargetReader, RecordedAgentTargets>
 ISignalRServerBuilder? signalR = builder.Services.AddSignalR();
 if (builder.Configuration.GetConnectionString("SignalR") is { Length: > 0 } backplane)
     signalR.AddStackExchangeRedis(backplane);
-if (builder.Configuration.GetValue("Temporal:Enabled", true))
+bool temporalEnabled = builder.Configuration.GetValue("Temporal:Enabled", true);
+bool rabbitEnabled = builder.Configuration.GetValue("RabbitMQ:Enabled", temporalEnabled);
+if (rabbitEnabled)
 {
     Vigiloom.Infrastructure.Messaging.EventTopology eventTopology = Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.Create(builder.Configuration);
     Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEvents(builder.Services, eventTopology);
     Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEventWorkReceiver<AgentChangeHandler>(builder.Services,
         Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.For(eventTopology, builder.Configuration, "agent"));
+    builder.Services.AddScoped<IHostSecurityWorkWriter, HostSecurityWorkWriter>();
+}
+if (temporalEnabled)
+{
     builder.Services.AddVigiloomTemporalClient(builder.Configuration["Temporal:Address"] ?? "localhost:7233",
         builder.Configuration["Temporal:Namespace"] ?? "default");
     builder.Services.AddVigiloomTemporalWorker<AgentChangeHandler>(builder.Configuration["Work:AgentQueue"] ?? "vigiloom.agent.resources");
-    builder.Services.AddScoped<IHostSecurityWorkWriter, HostSecurityWorkWriter>();
+}
+if (rabbitEnabled || temporalEnabled)
+{
     builder.Services.AddScoped(provider => new OutboxDispatcher(provider.GetRequiredService<IConfiguration>().GetConnectionString("HostMonitoring")
         ?? throw new InvalidOperationException("ConnectionStrings:HostMonitoring is required."), provider.GetServices<IOutboxHandler>(),
         provider.GetRequiredService<ILogger<OutboxDispatcher>>()));
@@ -221,7 +228,6 @@ app.MapGet("/internal/v1/agent-receiver/status", async (HostReceiverMonitoring r
     Results.Ok(new AgentReceiverSnapshot(await receiver.LastCommittedBatchAsync(token))));
 app.MapHostAgentStatusEndpoints();
 app.MapHostMetricEndpoints();
-app.MapHostMetricRetentionEndpoints();
 app.MapPost("/api/v1/agent/heartbeat", AgentHeartbeatEndpoint.ReceiveAsync)
     .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(AgentHeartbeatEndpoint.MaximumBytes))
     .Accepts<AgentHeartbeatReport>(true, "application/json")
@@ -276,6 +282,7 @@ app.MapGet("/api/v1/agent/settings", async (HttpContext context, HostAgentConfig
     return Results.Ok(snapshot);
 }).Produces<AgentSettingsSnapshot>().Produces(StatusCodes.Status304NotModified).ProducesProblem(401).ProducesProblem(503)
     .WithSummary("Read effective settings for the authenticated Agent");
+app.MapHostInventoryDeliveries();
 app.MapGet("/internal/v1/security-batches/{agentId:guid}/{batchId:guid}", async (Guid agentId, Guid batchId, Guid? deviceId,
     IDbContextFactory<HostMonitoringDbContext> contexts, CancellationToken token) =>
 {

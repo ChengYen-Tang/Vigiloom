@@ -9,6 +9,7 @@ using Vigiloom.Contracts.Notifications;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Resources;
 using Vigiloom.Infrastructure.LogAdmission.Persistence;
+using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Infrastructure.Work;
@@ -81,7 +82,7 @@ public sealed class DeviceHistoryDeletionTests(TestContext context)
             await Deliver(NotificationWork.Kind, notice);
             await Deliver(EventTimelineWork.Kind, entry);
             HostLogIngestion ingestion = new(new PooledDbContextFactory<CentralLogsDbContext>(logOptions),
-                new TemporalWorkWriter(new OutboxWriter([])), config, timeline);
+                new EventOutbox(new OutboxWriter([])), timeline);
             Assert.AreEqual(LogReceiptStatus.Invalid, (await ingestion.ReceiveAsync(new(agent,device,1,batch), token)).Status);
             Assert.IsFalse(await logs.HostLogs.AnyAsync(token));
             Assert.IsFalse(await logs.HostLogSecurityReferences.AnyAsync(token));

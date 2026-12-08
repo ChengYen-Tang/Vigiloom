@@ -10,13 +10,13 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Temporalio.Client;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Intelligence;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Infrastructure.LogAdmission.Persistence;
+using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
-using Vigiloom.Infrastructure.Work;
+using Vigiloom.Operations.Tests.Fixtures;
 using Vigiloom.Operations.Persistence;
 using SecurityHost::Vigiloom.Security.Application.Detection;
 using SecurityHost::Vigiloom.Security.Application.Contracts;
@@ -34,8 +34,8 @@ public sealed class HostLogSecurityIntegrationTests(TestContext context)
     [TestMethod]
     public Task OfflineSecurityReceivesHostLogAndDeduplicatesRedelivery()
     {
-        string? address = Environment.GetEnvironmentVariable("VIGILOOM_TEST_TEMPORAL_ISOLATED");
-        if (string.IsNullOrWhiteSpace(address)) Assert.Inconclusive("Set VIGILOOM_TEST_TEMPORAL_ISOLATED to a disposable Temporal instance.");
+        string? port = Environment.GetEnvironmentVariable("VIGILOOM_TEST_RABBITMQ_PORT");
+        if (string.IsNullOrWhiteSpace(port)) Assert.Inconclusive("Set VIGILOOM_TEST_RABBITMQ_PORT to an isolated test broker.");
         return SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (operationsDb, outerToken) =>
         await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (securityDb, token) =>
         {
@@ -71,12 +71,14 @@ public sealed class HostLogSecurityIntegrationTests(TestContext context)
             }
             IocSourceSnapshot selection = new(IocSourceAvailability.Ready, source.Id, revision.Id, Convert.ToBase64String(activation.Version), revision.UpstreamVersion, "test", 1, 0);
             string queue = "vigiloom-hostlogs-test-" + Guid.CreateVersion7().ToString("N");
+            await using TestBroker broker = new(port, queue);
             using WebApplicationFactory<Program> operationsHost = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
             {
                 web.UseSetting("Hangfire:Enabled", "false");
                 web.UseSetting("Temporal:EnableOperationsWorker", "false");
+                foreach ((string key, string? value) in broker.Settings) web.UseSetting(key, value);
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
-                { ["ConnectionStrings:Operations"] = operationsDb.ConnectionString, ["Temporal:Address"] = address, ["Work:SecurityLogQueue"] = queue }));
+                { ["ConnectionStrings:Operations"] = operationsDb.ConnectionString }));
             });
             using HttpClient operationsClient = operationsHost.CreateClient();
             const string xml = """
@@ -88,45 +90,50 @@ public sealed class HostLogSecurityIntegrationTests(TestContext context)
             HostLogSubmission submission = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 0, batch);
             using (HttpResponseMessage response = await operationsClient.PostAsJsonAsync("/internal/v1/host-logs", submission, token))
                 Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
-            TemporalClient temporal = await TemporalClient.ConnectAsync(new(address));
-            ServiceWorkClient client = new(temporal);
             Guid deliveryId;
-            string payload;
             DbContextOptions<SchedulingDbContext> opsScheduling = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(operationsDb.ConnectionString).Options;
             await using (SchedulingDbContext db = new(opsScheduling))
             {
-                deliveryId = await db.Database.SqlQuery<Guid>($"SELECT MessageId AS [Value] FROM scheduling.Outbox WHERE MessageType = {TemporalOutboxHandler.Type}").SingleAsync(token);
-                payload = await db.Database.SqlQuery<string>($"SELECT Payload AS [Value] FROM scheduling.Outbox WHERE MessageId = {deliveryId}").SingleAsync(token);
+                deliveryId = await db.Database.SqlQuery<Guid>($"SELECT MessageId AS [Value] FROM scheduling.Outbox WHERE MessageType = {EventOutboxHandler.Type}").SingleAsync(token);
                 DateTimeOffset deadline = DateTimeOffset.UtcNow.AddSeconds(45);
                 while (await db.Database.SqlQuery<int>($"SELECT State AS [Value] FROM scheduling.Outbox WHERE MessageId = {deliveryId}").SingleAsync(token) != 2)
                 {
-                    if (DateTimeOffset.UtcNow >= deadline) Assert.Fail("Host log was not delivered to Temporal.");
+                    if (DateTimeOffset.UtcNow >= deadline) Assert.Fail("Host log was not delivered to RabbitMQ.");
                     await Task.Delay(250, token);
                 }
             }
+            await using (CentralLogsDbContext waiting = new(logs))
+                Assert.IsTrue(await waiting.HostLogSecurityReferences.AnyAsync(reference => reference.DeliveryId == deliveryId, token));
+            TaskCompletionSource twiceCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            int completions = 0;
             using WebApplicationFactory<SecurityHost::Program> securityHost = new WebApplicationFactory<SecurityHost::Program>().WithWebHostBuilder(web =>
             {
                 web.UseSetting("Hangfire:Enabled", "false");
-                web.UseSetting("Work:SecurityQueue", queue + "-agent");
-                web.UseSetting("Work:SecurityLogQueue", queue);
-                web.UseSetting("Work:OperationsQueue", queue + "-operations");
-                web.UseSetting("Work:AuditQueue", queue + "-audit");
+                web.UseSetting("Temporal:Enabled", "false");
+                web.UseSetting("RabbitMQ:Enabled", "true");
+                foreach ((string key, string? value) in broker.Settings) web.UseSetting(key, value);
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
-                { ["ConnectionStrings:Security"] = securityDb.ConnectionString, ["Temporal:Address"] = address,
-                    ["Work:SecurityQueue"] = queue + "-agent", ["Work:SecurityLogQueue"] = queue }));
+                { ["ConnectionStrings:Security"] = securityDb.ConnectionString }));
                 web.ConfigureTestServices(services =>
                 {
                     services.RemoveAll<IIocSource>();
                     services.AddSingleton<IIocSource>(new Source(selection));
                     services.AddHttpClient(nameof(IHostLogReader)).ConfigurePrimaryHttpMessageHandler(() => operationsHost.Server.CreateHandler());
-                    services.AddHttpClient("operations").ConfigurePrimaryHttpMessageHandler(() => operationsHost.Server.CreateHandler());
+                    services.AddHttpClient("operations").ConfigurePrimaryHttpMessageHandler(() => new CountCompletions(
+                        operationsHost.Server.CreateHandler(), () =>
+                        {
+                            if (Interlocked.Increment(ref completions) == 2) twiceCompleted.TrySetResult();
+                        }));
                 });
             });
             using HttpClient securityClient = securityHost.CreateClient();
-            await client.Get(deliveryId.ToString("D")).GetResultAsync().WaitAsync(TimeSpan.FromSeconds(60), token);
-            TemporalWorkRequest request = JsonSerializer.Deserialize<TemporalWorkRequest>(payload)!;
-            WorkflowHandle<ServiceWorkflow, string?> replay = await client.StartAsync(Guid.CreateVersion7().ToString("D"), queue, request.Work with { DeliveryId = deliveryId.ToString("D") }, token);
-            await replay.GetResultAsync().WaitAsync(TimeSpan.FromSeconds(60), token);
+            RabbitEventPublisher publisher = operationsHost.Services.GetRequiredService<RabbitEventPublisher>();
+            HostLogDispatch dispatch = new(submission.AgentId, submission.DeviceId, submission.DeviceGeneration, [item.MessageId]);
+            await publisher.PublishAsync(new ServiceEvent(deliveryId, HostLogDispatch.CombinedMessageType,
+                JsonSerializer.Serialize(dispatch)), token);
+            await twiceCompleted.Task.WaitAsync(TimeSpan.FromSeconds(30), token);
+            await using (CentralLogsDbContext current = new(logs))
+                Assert.IsFalse(await current.HostLogSecurityReferences.AnyAsync(token));
             await using SecurityAnalysisDbContext check = new(securityOptions);
             SecurityHost::Vigiloom.Security.Domain.Detection.IocDetection detection = await check.IocDetections.SingleAsync(token);
             Assert.AreEqual(item.MessageId, detection.MessageId);
@@ -141,5 +148,16 @@ public sealed class HostLogSecurityIntegrationTests(TestContext context)
         public Task<IocSourceFile> ReadFileAsync(IocSourceSnapshot snapshot, string path, CancellationToken token) =>
             Task.FromResult(new IocSourceFile(IocSourceAvailability.Ready, path, null, null, null, null, null,
                 path.Contains("c2", StringComparison.Ordinal) ? "192.0.2.1"u8.ToArray() : []));
+    }
+
+    private sealed class CountCompletions(HttpMessageHandler inner, Action completed) : DelegatingHandler(inner)
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            HttpResponseMessage response = await base.SendAsync(request, cancellationToken);
+            if (response.IsSuccessStatusCode && request.RequestUri!.AbsolutePath.EndsWith("/complete", StringComparison.Ordinal))
+                completed();
+            return response;
+        }
     }
 }

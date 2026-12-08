@@ -123,9 +123,12 @@ public static class OperationAuditValidation
         IsVersion(change.PreviousVersion) && IsVersion(change.CurrentVersion);
 
     public static bool IsValid(HostMetricRetentionChanged change) =>
-        HostMetricRetentionLimits.IsValid(change.PreviousRawDays, change.PreviousRollupDays) &&
-        HostMetricRetentionLimits.IsValid(change.CurrentRawDays, change.CurrentRollupDays) &&
+        ValidHistoricalHostRetention(change.PreviousRawDays, change.PreviousRollupDays) &&
+        ValidHistoricalHostRetention(change.CurrentRawDays, change.CurrentRollupDays) &&
         IsVersion(change.PreviousVersion) && IsVersion(change.CurrentVersion);
+
+    private static bool ValidHistoricalHostRetention(int rawDays, int rollupDays) =>
+        rawDays is >= 1 and <= 3650 && rollupDays >= rawDays && rollupDays <= 3650;
 
     public static bool IsValid(TelemetryRetentionChanged change) =>
         TelemetryRetentionLimits.IsValid(change.PreviousLogDays, change.PreviousTraceDays) &&

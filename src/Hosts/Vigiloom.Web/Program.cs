@@ -196,7 +196,6 @@ builder.Services.AddHttpClient<Vigiloom.Web.HostMonitoring.RemoteHostMetrics>((s
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<IHostMetricHistory>(services => services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteHostMetrics>());
-builder.Services.AddScoped<Vigiloom.Contracts.Agent.IHostMetricRetentionSettings>(services => services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteHostMetrics>());
 builder.Services.AddHttpClient<Vigiloom.Web.HostMonitoring.RemoteHostThresholds>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();

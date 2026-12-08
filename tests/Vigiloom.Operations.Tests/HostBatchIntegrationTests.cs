@@ -81,16 +81,14 @@ public sealed class HostBatchIntegrationTests(TestContext context)
     public Task GatewayHostAndSecurityShareInventoryProgress() => RunInventoryPipelineAsync(null);
 
     [TestMethod]
-    public Task TemporalDeliversAgentInventoryFromHostToSecurity()
+    public Task RabbitMqDeliversAgentInventoryFromHostToSecurity()
     {
-        string? address = Environment.GetEnvironmentVariable("VIGILOOM_TEST_TEMPORAL_ISOLATED");
-        if (string.IsNullOrWhiteSpace(address)) Assert.Inconclusive("Set VIGILOOM_TEST_TEMPORAL_ISOLATED to a disposable Temporal instance for this integration test.");
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("VIGILOOM_TEST_RABBITMQ_PORT")))
-            Assert.Inconclusive("Set VIGILOOM_TEST_RABBITMQ_PORT to an isolated test broker.");
-        return RunInventoryPipelineAsync(address);
+        string? port = Environment.GetEnvironmentVariable("VIGILOOM_TEST_RABBITMQ_PORT");
+        if (string.IsNullOrWhiteSpace(port)) Assert.Inconclusive("Set VIGILOOM_TEST_RABBITMQ_PORT to an isolated test broker.");
+        return RunInventoryPipelineAsync(port);
     }
 
-    private Task RunInventoryPipelineAsync(string? temporalAddress) =>
+    private Task RunInventoryPipelineAsync(string? rabbitPort) =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (hostDb, outerToken) =>
         await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (securityDb, token) =>
         {
@@ -114,23 +112,24 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
             await using (SchedulingDbContext db = new(scheduling)) await db.Database.MigrateAsync(token);
             string queue = "vigiloom-security-test-" + Guid.CreateVersion7().ToString("N");
-            await using TestBroker? rabbit = temporalAddress is null ? null : new TestBroker(Environment.GetEnvironmentVariable("VIGILOOM_TEST_RABBITMQ_PORT")!, queue);
+            await using TestBroker? rabbit = rabbitPort is null ? null : new TestBroker(rabbitPort, queue);
             HttpClient? hostClientForWorker = null;
             RegisteredAgentIdentity identity = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
             AuditHandler? auditHandler = new();
             AdminSessionHandler? sessionHandler = new();
             using WebApplicationFactory<SecurityHost::Program> security = new WebApplicationFactory<SecurityHost::Program>().WithWebHostBuilder(web =>
             {
-                web.UseSetting("Temporal:Enabled", temporalAddress is null ? "false" : "true");
-                if (temporalAddress is not null) web.UseSetting("Temporal:Address", temporalAddress);
+                web.UseSetting("Temporal:Enabled", "false"); web.UseSetting("RabbitMQ:Enabled", rabbitPort is null ? "false" : "true");
+
                 web.UseSetting("Work:SecurityQueue", queue);
                 web.UseSetting("Work:SecurityLogQueue", queue + "-logs");
-                if (rabbit is not null) web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(rabbit.Settings));
+                if (rabbit is not null)
+                    foreach ((string key, string? value) in rabbit.Settings) web.UseSetting(key, value);
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
-                { ["ConnectionStrings:Security"] = securityDb.ConnectionString, ["Temporal:Address"] = temporalAddress, ["Work:SecurityQueue"] = queue }));
+                { ["ConnectionStrings:Security"] = securityDb.ConnectionString, ["Work:SecurityQueue"] = queue }));
                 web.ConfigureTestServices(services =>
                 {
-                    if (temporalAddress is null)
+                    if (rabbitPort is null)
                     {
                         services.AddScoped<IOperationAuditWriter<OperationAudit>, EventAuditWriter>();
                         services.AddScoped(_ => new OutboxWriter([new TestEventOutboxHandler()]));
@@ -178,19 +177,20 @@ public sealed class HostBatchIntegrationTests(TestContext context)
             using WebApplicationFactory<HostMonitoring::Program> host = new WebApplicationFactory<HostMonitoring::Program>().WithWebHostBuilder(web =>
             {
                 web.UseUrls("http://127.0.0.1:0");
-                web.UseSetting("Hangfire:Enabled", "false"); web.UseSetting("Temporal:Enabled", temporalAddress is null ? "false" : "true");
-                if (temporalAddress is not null) web.UseSetting("Temporal:Address", temporalAddress);
+                web.UseSetting("Hangfire:Enabled", "false"); web.UseSetting("Temporal:Enabled", "false"); web.UseSetting("RabbitMQ:Enabled", rabbitPort is null ? "false" : "true");
+
                 web.UseSetting("Work:SecurityQueue", queue);
                 web.UseSetting("Work:AgentQueue", queue + "-agent");
-                if (rabbit is not null) web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(rabbit.Settings));
+                if (rabbit is not null)
+                    foreach ((string key, string? value) in rabbit.Settings) web.UseSetting(key, value);
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 { ["ConnectionStrings:HostMonitoring"] = hostDb.ConnectionString, ["Services:Security:Url"] = securityClient.BaseAddress!.ToString(),
-                    ["Temporal:Address"] = temporalAddress, ["Work:SecurityQueue"] = queue }));
+                    ["Work:SecurityQueue"] = queue }));
                 web.ConfigureTestServices(services =>
                 {
                     services.AddHttpClient("resources").ConfigurePrimaryHttpMessageHandler(() => new IdentityHandler(identity));
                     services.AddHttpClient("security").ConfigurePrimaryHttpMessageHandler(() => security.Server.CreateHandler());
-                    if (temporalAddress is null) services.AddSingleton<IHostSecurityWorkWriter>(writer);
+                    if (rabbitPort is null) services.AddSingleton<IHostSecurityWorkWriter>(writer);
                 });
             });
             host.UseKestrel(0);
@@ -212,10 +212,25 @@ public sealed class HostBatchIntegrationTests(TestContext context)
             (int Bytes, byte[] Digest) measured = InventoryDigest.MeasureChunk(items); DateTimeOffset nowUtc = DateTimeOffset.UtcNow;
             InventoryChunk chunk = new(4, Guid.CreateVersion7(), nowUtc, Guid.CreateVersion7(), 1, InventorySource.LinuxDpkg,
                 nowUtc, InventoryOutcome.Complete, 0, 1, 1, measured.Bytes, InventoryDigest.Combine([measured.Digest]), items);
-            byte[] payload = InventoryChunkCodec.Serialize(chunk);
+            InventoryChunk first = chunk;
+            InventoryChunk? second = null;
+            if (rabbit is not null)
+            {
+                InventoryEntry[] later = [new("z-package", "Second package", "1", "x64")];
+                (int Bytes, byte[] Digest) other = InventoryDigest.MeasureChunk(later);
+                first = chunk with { ChunkCount = 2, TotalItems = 2, TotalBytes = measured.Bytes + other.Bytes,
+                    Digest = InventoryDigest.Combine([measured.Digest, other.Digest]) };
+                second = first with { BatchId = Guid.CreateVersion7(), ChunkIndex = 1, Items = later };
+            }
+            byte[] payload = InventoryChunkCodec.Serialize(first);
+            if (second is not null)
+            {
+                using HttpResponseMessage outOfOrder = await SendAsync(client, InventoryChunkCodec.Serialize(second), "valid", token);
+                Assert.AreEqual(HttpStatusCode.NoContent, outOfOrder.StatusCode);
+            }
             using (HttpResponseMessage accepted = await SendAsync(client, payload, "valid", token)) Assert.AreEqual(HttpStatusCode.NoContent, accepted.StatusCode);
             using (HttpResponseMessage duplicate = await SendAsync(client, payload, "valid", token)) Assert.AreEqual(HttpStatusCode.NoContent, duplicate.StatusCode);
-            if (temporalAddress is null)
+            if (rabbitPort is null)
             {
                 HostSecurityBatchReady reference = Assert.ContainsSingle(writer.Batches);
                 IConfigurationRoot config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Security"] = securityDb.ConnectionString }).Build();
@@ -247,10 +262,12 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                         await using SqlConnection connection = new(hostDb.ConnectionString);
                         await connection.OpenAsync(token);
                         await using SqlCommand command = new("SELECT CONCAT(State, ':', Attempts, ':', COALESCE(LastFailureCode, '')) FROM scheduling.Outbox", connection);
-                        Assert.Fail($"Temporal did not deliver the inventory batch. Host outbox: {await command.ExecuteScalarAsync(token) ?? "empty"}");
+                        Assert.Fail($"RabbitMQ did not deliver the inventory batch. Host outbox: {await command.ExecuteScalarAsync(token) ?? "empty"}");
                     }
                     await Task.Delay(250, token);
                 }
+                await using HostMonitoringDbContext source = new(hostOptions);
+                Assert.AreEqual(1, await source.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM scheduling.Outbox").SingleAsync(token));
             }
             InventorySourceStatus[]? progress = await client.GetFromJsonAsync<InventorySourceStatus[]>("/api/v1/agent/inventory/status?contract=5", token);
             Assert.AreEqual(1L, progress!.Single(x => x.Source == InventorySource.LinuxDpkg).HighWaterGeneration);
@@ -264,7 +281,7 @@ public sealed class HostBatchIntegrationTests(TestContext context)
             {
                 using (HttpResponseMessage accepted = await SendAsync(client, InventoryChunkCodec.Serialize(batch), "valid", token))
                     Assert.AreEqual(HttpStatusCode.NoContent, accepted.StatusCode);
-                if (temporalAddress is null)
+                if (rabbitPort is null)
                 {
                     IConfigurationRoot config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Security"] = securityDb.ConnectionString }).Build();
                     SecurityHost::Vigiloom.Security.SecurityWorkHandler worker = new(config, new SingleHttpClientFactory(hostClient));
@@ -277,7 +294,7 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                     {
                         await using SecurityAnalysisDbContext db = new(securityOptions);
                         if (await db.InventorySources.AnyAsync(x => x.AgentId == identity.AgentId && x.Source == batch.Source && x.CurrentGeneration == batch.Generation, token)) break;
-                        if (DateTime.UtcNow >= deadline) Assert.Fail("Temporal did not deliver the inventory snapshot.");
+                        if (DateTime.UtcNow >= deadline) Assert.Fail("RabbitMQ did not deliver the inventory snapshot.");
                         await Task.Delay(250, token);
                     }
                 }
@@ -302,7 +319,7 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                 Assert.AreEqual(InventoryCycleKind.Queued, (await cycle.RunAsync(vault, server, InventorySource.HostNetwork, Collect, token)).Kind);
                 DurableBatchQueue pending = new(vault, identity.AgentId);
                 Assert.AreEqual(BatchSendResult.Delivered, (await new AgentBatchClient(client, TimeProvider.System).SendNextAsync(vault, server, token)).Status);
-                if (temporalAddress is null)
+                if (rabbitPort is null)
                 {
                     IConfigurationRoot config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Security"] = securityDb.ConnectionString }).Build();
                     SecurityHost::Vigiloom.Security.SecurityWorkHandler worker = new(config, new SingleHttpClientFactory(hostClient));
@@ -373,7 +390,7 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                 Assert.AreEqual(CustomBaselineStageStatus.Staged, draft!.Status);
                 BaselineSettingsSnapshot? before = await client.GetFromJsonAsync<BaselineSettingsSnapshot>("/api/v1/agent/baseline-settings", token);
                 Assert.DoesNotContain(x => x.SourceId == draft.SourceId, before!.Checks);
-                if (temporalAddress is not null)
+                if (rabbitPort is not null)
                 {
                     using HttpResponseMessage activate = await securityClient.PostAsJsonAsync($"/internal/v1/intelligence/sources/{draft.SourceId:D}/activation",
                         new { Input = new IntelligenceActivationRequest(draft.RevisionId!.Value, null, "", false), ActorId = Guid.CreateVersion7() }, token);
@@ -470,7 +487,7 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                     using HttpResponseMessage adminResponse = await securityApi.GetAsync(path, token);
                     Assert.AreEqual(HttpStatusCode.OK, adminResponse.StatusCode, path);
                 }
-                if (temporalAddress is null)
+                if (rabbitPort is null)
                 {
                     using HttpResponseMessage offlineSigma = await securityApi.GetAsync("/api/v1/admin/sigma/rules", token);
                     Assert.AreEqual(HttpStatusCode.ServiceUnavailable, offlineSigma.StatusCode);
@@ -522,7 +539,7 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                     Assert.AreEqual(HttpStatusCode.NoContent, recorded.StatusCode);
                 using (HttpResponseMessage stale = await securityApi.PostAsJsonAsync(exceptionPath, exceptionInput with { RevisionId = Guid.CreateVersion7() }, token))
                     Assert.AreEqual(HttpStatusCode.Conflict, stale.StatusCode);
-                if (temporalAddress is null)
+                if (rabbitPort is null)
                 {
                     await using SqlConnection connection = new(securityDb.ConnectionString);
                     await connection.OpenAsync(token);
@@ -585,7 +602,7 @@ public sealed class HostBatchIntegrationTests(TestContext context)
             byte[] integrityPayload = IntegrityChunkCodec.Serialize(integrity);
             using (HttpResponseMessage accepted = await SendAsync(client, integrityPayload, "valid", token)) Assert.AreEqual(HttpStatusCode.NoContent, accepted.StatusCode);
             using (HttpResponseMessage duplicate = await SendAsync(client, integrityPayload, "valid", token)) Assert.AreEqual(HttpStatusCode.NoContent, duplicate.StatusCode);
-            if (temporalAddress is null)
+            if (rabbitPort is null)
             {
                 HostSecurityBatchReady reference = writer.Batches.Single(x => x.BatchId == integrity.BatchId);
                 IConfigurationRoot config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Security"] = securityDb.ConnectionString }).Build();
@@ -653,7 +670,7 @@ public sealed class HostBatchIntegrationTests(TestContext context)
             byte[] startPayload = YaraStartBatchCodec.Serialize(started);
             using (HttpResponseMessage accepted = await SendAsync(client, startPayload, "valid", token)) Assert.AreEqual(HttpStatusCode.NoContent, accepted.StatusCode);
             using (HttpResponseMessage duplicate = await SendAsync(client, startPayload, "valid", token)) Assert.AreEqual(HttpStatusCode.NoContent, duplicate.StatusCode);
-            if (temporalAddress is null)
+            if (rabbitPort is null)
             {
                 YaraScanStarted start = Assert.ContainsSingle(writer.Starts);
                 IConfigurationRoot config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Security"] = securityDb.ConnectionString }).Build();
@@ -770,8 +787,8 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                 Assert.AreEqual(HttpStatusCode.OK, preview.StatusCode);
                 Assert.AreEqual(43200, (await preview.Content.ReadFromJsonAsync<AgentInboxSettingsPreview>(cancellationToken: token))!.ReplaySeconds);
             }
-            HostMetricRetentionSnapshot? retention = await client.GetFromJsonAsync<HostMetricRetentionSnapshot>("/internal/v1/host-metrics/retention", token);
-            Assert.AreEqual(30, retention!.RawDays);
+            using (HttpResponseMessage retired = await client.GetAsync("/internal/v1/host-metrics/retention", token))
+                Assert.AreEqual(HttpStatusCode.NotFound, retired.StatusCode);
             using (HttpResponseMessage unauthorizedSettings = await client.GetAsync("/api/v1/agent-management/settings/platform", token))
                 Assert.AreEqual(HttpStatusCode.Unauthorized, unauthorizedSettings.StatusCode);
             using (HttpResponseMessage unauthorizedHeartbeat = await client.PostAsync("/api/v1/agent/heartbeat", null, token))
@@ -1399,6 +1416,8 @@ public sealed class HostBatchIntegrationTests(TestContext context)
         {
             if (request.Method == HttpMethod.Get)
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(Array.Empty<Vigiloom.Contracts.Agent.Baseline.BaselineExceptionNote>()) };
+            if (request.RequestUri!.AbsolutePath.StartsWith("/internal/v1/host-logs/security-work/", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
             Calls++;
             LastEvent = await request.Content!.ReadFromJsonAsync<OperationAudit>(cancellationToken: token);
             return new HttpResponseMessage(HttpStatusCode.NoContent);
@@ -1433,6 +1452,9 @@ public sealed class HostBatchIntegrationTests(TestContext context)
     {
         public List<HostSecurityBatchReady> Batches { get; } = [];
         public List<YaraScanStarted> Starts { get; } = [];
+        public Task WriteInventoryAsync(HostMonitoringDbContext db, HostSecurityBatch batch,
+            InventoryChunk chunk, CancellationToken token) =>
+            WriteAsync(db, new(batch.AgentId, batch.BatchId, batch.DeviceId, batch.DeviceGeneration, batch.Kind), token);
         public Task WriteStartAsync(HostMonitoringDbContext db, YaraScanStarted started, CancellationToken token) { Starts.Add(started); return Task.CompletedTask; }
         public Task WriteAsync(HostMonitoringDbContext db, HostSecurityBatchReady batch, CancellationToken token)
         {

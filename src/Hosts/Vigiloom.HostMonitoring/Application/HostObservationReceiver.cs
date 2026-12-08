@@ -26,6 +26,7 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
         IReadOnlyList<AgentRuntimeMessage>? runtimeItems = null;
         IReadOnlyList<AgentMetricPoint>? metricItems = null;
         AgentLogBatch? logBatch = null;
+        InventoryChunk? inventory = null;
         YaraStartBatch? yaraStart = null;
         string? securityKind = null;
         int securityItems = 0;
@@ -49,7 +50,7 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
             batchId = logBatch!.BatchId;
             enqueuedAt = logBatch.EnqueuedAt;
         }
-        else if (InventoryChunkCodec.TryRead(payload.Span, out InventoryChunk? inventory))
+        else if (InventoryChunkCodec.TryRead(payload.Span, out inventory))
         {
             if (security is null) return BatchReceiptStatus.CapacityExceeded;
             batchId = inventory!.BatchId;
@@ -203,10 +204,13 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
             foreach (AgentLogRecord? item in logBatch.Items)
                 if (!logIds.Contains(item.MessageId)) db.HostLogMessageIds.Add(new HostLogMessageId { AgentId = agentId, MessageId = item.MessageId, ReceivedAt = now });
         }
-        else if (yaraStart is null)
+        HostSecurityBatch? securityBatch = null;
+        if (securityKind is not null)
         {
-            db.HostSecurityBatches.Add(new HostSecurityBatch { AgentId = agentId, BatchId = batchId, DeviceId = identity.DeviceId,
-                DeviceGeneration = identity.DeviceGeneration, Kind = securityKind!, Payload = payload.ToArray(), ReceivedAt = now });
+            securityBatch = new() { AgentId = agentId, BatchId = batchId, DeviceId = identity.DeviceId,
+                DeviceGeneration = identity.DeviceGeneration, Kind = securityKind, Payload = payload.ToArray(), ReceivedAt = now };
+            if (inventory is not null) await security!.WriteInventoryAsync(db, securityBatch, inventory, token);
+            db.HostSecurityBatches.Add(securityBatch);
         }
         await db.SaveChangesAsync(token);
         if (logBatch is null) state.RecordCommittedBatch(receipt);
@@ -216,8 +220,8 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
             state.InboxReceiptPayloadBytes = checked(receiptBytes + payload.Length);
         }
         await db.SaveChangesAsync(token);
-        if (securityKind is not null)
-            await security!.WriteAsync(db, new HostSecurityBatchReady(agentId, batchId, identity.DeviceId, identity.DeviceGeneration, securityKind), token);
+        if (securityBatch is not null && inventory is null)
+            await security!.WriteAsync(db, new HostSecurityBatchReady(agentId, batchId, identity.DeviceId, identity.DeviceGeneration, securityBatch.Kind), token);
         if (yaraStart is not null)
             await security!.WriteStartAsync(db, new YaraScanStarted(yaraStart.ScanId, agentId, identity.DeviceId, yaraStart.EnqueuedAt), token);
         await transaction.CommitAsync(token);

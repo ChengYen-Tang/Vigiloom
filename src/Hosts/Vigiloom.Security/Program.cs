@@ -86,10 +86,12 @@ builder.Services.AddScoped<IBaselineExceptionReader>(services => services.GetReq
 builder.Services.AddScoped<BaselineQuery>();
 builder.Services.AddScoped<IntelligenceStatus>();
 builder.Services.AddScoped<CustomBaselineStage>();
+bool temporalEnabled = builder.Configuration.GetValue("Temporal:Enabled", true);
+bool rabbitEnabled = builder.Configuration.GetValue("RabbitMQ:Enabled", temporalEnabled);
 if (builder.Configuration.GetValue("Hangfire:Enabled", false))
 {
-    if (!builder.Configuration.GetValue("Temporal:Enabled", true))
-        throw new InvalidOperationException("Temporal must be enabled for security intelligence audit delivery.");
+    if (!rabbitEnabled)
+        throw new InvalidOperationException("RabbitMQ must be enabled for security intelligence audit delivery.");
     builder.Services.AddHangfire((services, settings) => settings.SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
         .UseSimpleAssemblyNameTypeSerializer().UseRecommendedSerializerSettings()
         .UseSqlServerStorage(services.GetRequiredService<IConfiguration>().GetConnectionString("Scheduling")
@@ -163,7 +165,15 @@ builder.Services.AddHttpClient<IHostLogReader, OperationsHostLogs>((services, cl
     client.BaseAddress = new Uri(address.TrimEnd('/') + "/");
     client.Timeout = TimeSpan.FromSeconds(30);
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-if (builder.Configuration.GetValue("Temporal:Enabled", true))
+if (temporalEnabled)
+{
+    builder.Services.AddVigiloomTemporalClient(builder.Configuration["Temporal:Address"] ?? "localhost:7233",
+        builder.Configuration["Temporal:Namespace"] ?? "default");
+    builder.Services.AddScoped<TemporalOutboxHandler>();
+    builder.Services.AddVigiloomTemporalWorker<SecurityWorkHandler>(builder.Configuration["Work:SecurityQueue"] ?? "vigiloom.security.agent");
+    builder.Services.AddVigiloomTemporalWorker<SecurityWorkHandler>(builder.Configuration["Work:SecurityLogQueue"] ?? "vigiloom.security.logs");
+}
+if (rabbitEnabled)
 {
     Vigiloom.Infrastructure.Messaging.EventTopology eventTopology = Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.Create(builder.Configuration);
     Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEvents(builder.Services, eventTopology);
@@ -177,27 +187,26 @@ if (builder.Configuration.GetValue("Temporal:Enabled", true))
     builder.Services.AddScoped<AdvisoryRecovery>();
     builder.Services.AddScoped<KevOfflineImport>();
     builder.Services.AddScoped<BaselineExceptions>();
-    builder.Services.AddVigiloomTemporalClient(builder.Configuration["Temporal:Address"] ?? "localhost:7233",
-        builder.Configuration["Temporal:Namespace"] ?? "default");
-    builder.Services.AddScoped<TemporalOutboxHandler>();
-    builder.Services.AddScoped(provider => new OutboxWriter([
-        provider.GetRequiredService<TemporalOutboxHandler>(),
-        new Vigiloom.Infrastructure.Messaging.EventOutboxHandler(provider.GetRequiredService<Vigiloom.Infrastructure.Messaging.RabbitEventPublisher>())]));
+    builder.Services.AddScoped(provider => new OutboxWriter(SecurityPublishers(provider)));
     builder.Services.AddScoped<ISigmaCatalog, SigmaCatalog>();
     builder.Services.AddHostDetection();
     builder.Services.AddScoped<INotificationWriter>(services =>
-        new EventNotificationWriter(new OutboxWriter([
-            services.GetRequiredService<TemporalOutboxHandler>(),
-            new Vigiloom.Infrastructure.Messaging.EventOutboxHandler(services.GetRequiredService<Vigiloom.Infrastructure.Messaging.RabbitEventPublisher>())], maxPayloadLength: null)));
-    builder.Services.AddVigiloomTemporalWorker<SecurityWorkHandler>(builder.Configuration["Work:SecurityQueue"] ?? "vigiloom.security.agent");
-    builder.Services.AddVigiloomTemporalWorker<SecurityWorkHandler>(builder.Configuration["Work:SecurityLogQueue"] ?? "vigiloom.security.logs");
+        new EventNotificationWriter(new OutboxWriter(SecurityPublishers(services), maxPayloadLength: null)));
     builder.Services.AddScoped<IYaraScanNotifier, YaraScanNotifier>();
     builder.Services.AddScoped<IYaraTimelineWriter, YaraTimelineWriter>();
     builder.Services.AddScoped<IDetectionTimelineWriter, DetectionTimelineWriter>();
+}
+if (rabbitEnabled || temporalEnabled)
+{
     builder.Services.AddScoped(provider => new OutboxDispatcher(provider.GetRequiredService<IConfiguration>().GetConnectionString("Security")
         ?? throw new InvalidOperationException("ConnectionStrings:Security is required."), provider.GetServices<IOutboxHandler>(),
         provider.GetRequiredService<ILogger<OutboxDispatcher>>()));
     builder.Services.AddHostedService<WorkDispatcher>();
+}
+static IEnumerable<IOutboxHandler> SecurityPublishers(IServiceProvider provider)
+{
+    yield return new Vigiloom.Infrastructure.Messaging.EventOutboxHandler(provider.GetRequiredService<Vigiloom.Infrastructure.Messaging.RabbitEventPublisher>());
+    if (provider.GetService<TemporalOutboxHandler>() is { } temporal) yield return temporal;
 }
 
 builder.Services.AddScoped(_ => new WorkHistoryRetention(builder.Configuration.GetConnectionString("Security")

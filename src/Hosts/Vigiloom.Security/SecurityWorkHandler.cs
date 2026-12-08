@@ -1,4 +1,6 @@
 using System.Data;
+using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -82,6 +84,7 @@ public sealed class SecurityWorkHandler(IConfiguration configuration, IHttpClien
             completed.EnsureSuccessStatusCode();
             return logResult;
         }
+        if (work.Kind == nameof(HostInventoryDelivery)) return await ApplyInventoryDeliveryAsync(work, connectionString, cancellationToken);
         if (work.Kind != nameof(HostSecurityBatchReady)) throw new InvalidOperationException("Unknown security work type.");
         HostSecurityBatchReady batch = JsonSerializer.Deserialize<HostSecurityBatchReady>(work.Payload) ?? throw new InvalidOperationException("Missing security batch.");
         string path = $"internal/v1/security-batches/{batch.AgentId:D}/{batch.BatchId:D}?deviceId={batch.DeviceId:D}";
@@ -89,12 +92,14 @@ public sealed class SecurityWorkHandler(IConfiguration configuration, IHttpClien
         TransactionalWorkHandler handler = new(connectionString, async (_, sql, transaction, token) =>
         {
             if (await DeviceHistoryDeletion.IsDeletedAsync(sql, transaction, batch.DeviceId, token)) return null;
-            using HttpResponseMessage response = await host.GetAsync(path, HttpCompletionOption.ResponseHeadersRead, token);
+            using CancellationTokenSource fetch = CancellationTokenSource.CreateLinkedTokenSource(token);
+            fetch.CancelAfter(host.Timeout);
+            using HttpResponseMessage response = await host.GetAsync(path, HttpCompletionOption.ResponseHeadersRead, fetch.Token);
             if (response.StatusCode == System.Net.HttpStatusCode.Gone) return null;
             response.EnsureSuccessStatusCode();
-            await response.Content.LoadIntoBufferAsync(AgentBatchCodec.MaximumBytes, token);
-            byte[] payload = await response.Content.ReadAsByteArrayAsync(token);
-            await ApplyAsync(batch, payload, sql, transaction, token);
+            await response.Content.LoadIntoBufferAsync(AgentBatchCodec.MaximumBytes, fetch.Token);
+            byte[] payload = await response.Content.ReadAsByteArrayAsync(fetch.Token);
+            await ApplyAsync(batch, payload, sql, transaction, await NowAsync(sql, transaction, token), token);
             return null;
         });
         string? result = await handler.ExecuteAsync(work, cancellationToken);
@@ -103,10 +108,50 @@ public sealed class SecurityWorkHandler(IConfiguration configuration, IHttpClien
         return result;
     }
 
-    private async Task ApplyAsync(HostSecurityBatchReady batch, byte[] payload, SqlConnection sql, SqlTransaction transaction, CancellationToken token)
+    private async Task<string?> ApplyInventoryDeliveryAsync(ServiceWork work, string connectionString, CancellationToken cancellationToken)
+    {
+        HostInventoryDelivery delivery = JsonSerializer.Deserialize<HostInventoryDelivery>(work.Payload)
+            ?? throw new InvalidOperationException("Missing inventory delivery.");
+        if (!Guid.TryParse(work.DeliveryId, out Guid deliveryId) || deliveryId.Version != 7 ||
+            delivery.AgentId.Version != 7 || delivery.DeviceId.Version != 7 || delivery.DeviceGeneration < 0)
+            throw new InvalidOperationException("Invalid inventory delivery identity.");
+        string path = FormattableString.Invariant($"internal/v1/security-inventory/{deliveryId:D}?agentId={delivery.AgentId:D}&deviceId={delivery.DeviceId:D}&deviceGeneration={delivery.DeviceGeneration}");
+        HttpClient host = clients.CreateClient("host");
+        TransactionalWorkHandler handler = new(connectionString, async (_, sql, transaction, token) =>
+        {
+            if (await DeviceHistoryDeletion.IsDeletedAsync(sql, transaction, delivery.DeviceId, token)) return null;
+            using CancellationTokenSource fetch = CancellationTokenSource.CreateLinkedTokenSource(token);
+            fetch.CancelAfter(host.Timeout);
+            using HttpResponseMessage response = await host.GetAsync(path, HttpCompletionOption.ResponseHeadersRead, fetch.Token);
+            if (response.StatusCode == HttpStatusCode.Gone) return null;
+            response.EnsureSuccessStatusCode();
+            DateTimeOffset now = await NowAsync(sql, transaction, token);
+            int count = 0;
+            await foreach (HostInventoryPayload? chunk in response.Content.ReadFromJsonAsAsyncEnumerable<HostInventoryPayload>(cancellationToken: fetch.Token))
+            {
+                if (chunk is null || ++count > HostInventoryDelivery.MaximumChunks ||
+                    chunk.Payload is not { Length: > 0 and <= AgentBatchCodec.MaximumBytes })
+                    throw new InvalidOperationException("Invalid inventory chunk or delivery size.");
+                HostSecurityBatchReady batch = new(delivery.AgentId, chunk.BatchId, delivery.DeviceId, delivery.DeviceGeneration, "inventory");
+                await ApplyAsync(batch, chunk.Payload, sql, transaction, now, token);
+            }
+            if (count == 0) throw new InvalidOperationException("Missing inventory delivery.");
+            return null;
+        });
+        string? result = await handler.ExecuteAsync(work, cancellationToken);
+        using HttpResponseMessage completed = await host.DeleteAsync(path, cancellationToken);
+        completed.EnsureSuccessStatusCode();
+        return result;
+    }
+
+    private static async Task<DateTimeOffset> NowAsync(SqlConnection sql, SqlTransaction transaction, CancellationToken token)
     {
         await using SqlCommand time = new("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')", sql, transaction);
-        DateTimeOffset now = (DateTimeOffset)(await time.ExecuteScalarAsync(token) ?? throw new InvalidOperationException("Database clock unavailable."));
+        return (DateTimeOffset)(await time.ExecuteScalarAsync(token) ?? throw new InvalidOperationException("Database clock unavailable."));
+    }
+
+    private async Task ApplyAsync(HostSecurityBatchReady batch, byte[] payload, SqlConnection sql, SqlTransaction transaction, DateTimeOffset now, CancellationToken token)
+    {
         if (batch.Kind == "inventory" && InventoryChunkCodec.TryRead(payload, out InventoryChunk? inventory) && inventory!.BatchId == batch.BatchId)
         {
             await transaction.SaveAsync("staging", token);

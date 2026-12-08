@@ -5,7 +5,7 @@ using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Events;
 using Vigiloom.Infrastructure.LogAdmission;
-using Vigiloom.Infrastructure.Work;
+using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Operations.Domain.Logs;
 using Vigiloom.Operations.Persistence;
 using Vigiloom.Operations.Application.Timeline;
@@ -16,7 +16,7 @@ using Vigiloom.Operations.LogAdmission;
 namespace Vigiloom.Operations.HostLogs;
 
 /// <summary>Stores authenticated host Logs, shared quota usage and security work atomically.</summary>
-public sealed class HostLogIngestion(IDbContextFactory<CentralLogsDbContext> contexts, TemporalWorkWriter work, IConfiguration configuration, TimelineWriter timeline)
+public sealed class HostLogIngestion(IDbContextFactory<CentralLogsDbContext> contexts, EventOutbox events, TimelineWriter timeline)
 {
     public async Task<LogReceipt> ReceiveAsync(HostLogSubmission submission, CancellationToken token)
     {
@@ -72,8 +72,8 @@ public sealed class HostLogIngestion(IDbContextFactory<CentralLogsDbContext> con
             }, admission.RetryAfter);
         await timeline.AppendLocalAsync(entries.Select(item => (item.Entry, item.Log.RowId)), db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
         HostLogDispatch dispatch = new(submission.AgentId, submission.DeviceId, submission.DeviceGeneration, newIds);
-        Guid deliveryId = await work.WriteAsync(db, configuration["Work:SecurityLogQueue"] ?? "vigiloom.security.logs",
-            new ServiceWork(HostLogDispatch.CombinedMessageType, JsonSerializer.Serialize(dispatch)), token);
+        Guid deliveryId = Guid.CreateVersion7();
+        await events.WriteAsync(new ServiceEvent(deliveryId, HostLogDispatch.CombinedMessageType, JsonSerializer.Serialize(dispatch)), db, token);
         db.HostLogSecurityReferences.AddRange(newIds.Select(id => new HostLogSecurityReference
             { DeliveryId = deliveryId, AgentId = submission.AgentId, MessageId = id }));
         await db.SaveChangesAsync(token);

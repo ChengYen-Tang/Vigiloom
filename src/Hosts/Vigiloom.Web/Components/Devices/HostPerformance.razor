@@ -50,7 +50,7 @@
     [Parameter] public AgentConnectionStatus? Connection { get; set; }
     [Parameter] public bool PingReachable { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
-    private static readonly int[] Intervals = [30, 60, 360];
+    private static readonly int[] Intervals = [30, 60, 360, 720, HostMetricRetention.Hours * 60];
     private HostMetricValue? cpu;
     private double? memory;
     private double? capacity;
@@ -92,17 +92,19 @@
         }
         points = cpu is null ? [] : (cpuPage?.Items ?? []).Where(item => item.AgentId == cpu.AgentId && item.Source == cpu.Source && item.Dimension == cpu.Dimension)
             .OrderBy(item => item.OccurredAt).Select(item => new TimeSeriesPoint(item.OccurredAt, item.Value)).ToArray();
-        if (minutes == 360 && cpu is { AgentId: { Version: 7 } } series)
+        if (minutes >= 360 && cpu is { AgentId: { Version: 7 } } series)
         {
             try
             {
+                int bucketMinutes = minutes >= 720 ? 5 : 1;
+                int bucketSeconds = bucketMinutes * 60;
                 HostMetricAggregate? aggregate = await Host.AggregateMetricsAsync(Id, series.AgentId, from, until,
-                    series.Kind, series.Source, series.Dimension, 60, token);
+                    series.Kind, series.Source, series.Dimension, bucketSeconds, token);
                 if (aggregate?.Buckets.Count > 0)
                 {
                     Dictionary<DateTimeOffset, double> averages = aggregate.Buckets.ToDictionary(item => item.Start, item => item.Average);
-                    DateTimeOffset start = DateTimeOffset.FromUnixTimeSeconds(from.ToUnixTimeSeconds() / 60 * 60);
-                    points = Enumerable.Range(0, minutes + 1).Select(index => start.AddMinutes(index))
+                    DateTimeOffset start = DateTimeOffset.FromUnixTimeSeconds(from.ToUnixTimeSeconds() / bucketSeconds * bucketSeconds);
+                    points = Enumerable.Range(0, minutes / bucketMinutes + 1).Select(index => start.AddMinutes(index * bucketMinutes))
                         .Select(at => new TimeSeriesPoint(at, averages.TryGetValue(at, out double value) ? value : null)).ToArray();
                 }
             }

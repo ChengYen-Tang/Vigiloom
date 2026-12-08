@@ -12,7 +12,7 @@ internal static class HostMetricRollupQuery
 
     public static async Task<HostMetricAggregate> AggregateAsync(DbContext db, Guid agentId,
         DateTimeOffset from, DateTimeOffset until, AgentMetricKind kind, string source, string? dimension,
-        int bucketSeconds, DateTimeOffset anchor, CancellationToken token)
+        int bucketSeconds, DateTimeOffset anchor, DateTimeOffset cutoff, CancellationToken token)
     {
         await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
         await using System.Data.Common.DbCommand command = db.Database.GetDbConnection().CreateCommand();
@@ -50,9 +50,11 @@ internal static class HostMetricRollupQuery
             DateTimeOffset lastWindow = FloorWindow(until.AddTicks(-1));
             DateTimeOffset end = lastWindow.Ticks <= DateTimeOffset.MaxValue.Ticks - WindowTicks
                 ? lastWindow.AddTicks(WindowTicks) : DateTimeOffset.MaxValue;
-            long expected = await rollups.Where(x => x.WindowStart >= startWindow && x.WindowStart <= lastWindow)
+            // The oldest bucket may straddle the cutoff and have expired raw samples.
+            DateTimeOffset comparableStart = startWindow < cutoff ? fullStart : startWindow;
+            long expected = await rollups.Where(x => x.WindowStart >= comparableStart && x.WindowStart <= lastWindow)
                 .SumAsync(x => (long?)x.Count, token) ?? 0;
-            long available = await raw.LongCountAsync(x => x.Aggregated && x.OccurredAt >= startWindow && x.OccurredAt < end, token);
+            long available = await raw.LongCountAsync(x => x.Aggregated && x.OccurredAt >= comparableStart && x.OccurredAt < end, token);
             if (available < expected)
             {
                 await tx.CommitAsync(token);
@@ -86,6 +88,7 @@ internal static class HostMetricRollupQuery
         HashSet<int>? incomplete = new();
         foreach (DateTimeOffset edge in edgeWindows)
         {
+            if (edge < cutoff) continue;
             long? rollup = await rollups.Where(x => x.WindowStart == edge).Select(x => (long?)x.Count).SingleOrDefaultAsync(token);
             if (rollup is null) continue;
             DateTimeOffset edgeEnd = edge.Ticks <= DateTimeOffset.MaxValue.Ticks - WindowTicks ? edge.AddTicks(WindowTicks) : DateTimeOffset.MaxValue;

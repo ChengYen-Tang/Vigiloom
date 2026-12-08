@@ -102,13 +102,24 @@ public sealed class HostMetricBehaviorTests(TestContext context)
                     new(Guid.CreateVersion7(), start.AddMinutes(7), AgentMetricKind.CpuCorePercent, "cpu", null, 50), start));
                 await db.SaveChangesAsync(token);
             }
-            HostMetricAggregate? result = await new HostMetricReader(factory).AggregateAsync(device, agent, start, start.AddMinutes(10),
+            HostMetricAggregate? result = await new HostMetricReader(factory, new FixedClock(start.AddMinutes(10))).AggregateAsync(device, agent, start, start.AddMinutes(10),
                 AgentMetricKind.CpuCorePercent, "cpu", null, 300, token);
             Assert.IsNotNull(result);
             Assert.HasCount(2, result.Buckets);
             Assert.AreEqual(15d, result.Buckets[0].Average);
             Assert.AreEqual(40d, result.Buckets[1].Average);
             Assert.AreEqual(2L, result.Buckets[1].Samples);
+
+            DateTimeOffset cutoff = start.AddMinutes(2);
+            await using (HostMonitoringDbContext db = await factory.CreateDbContextAsync(token))
+                await db.HostMetrics.Where(x => x.OccurredAt < cutoff).ExecuteDeleteAsync(token);
+            HostMetricReader retainedHistory = new(factory, new FixedClock(cutoff.AddHours(24)));
+            HostMetricAggregate? clipped = await retainedHistory.AggregateAsync(device, agent, start, start.AddMinutes(10),
+                AgentMetricKind.CpuCorePercent, "cpu", null, 300, token);
+            Assert.IsNotNull(clipped);
+            Assert.HasCount(2, clipped.Buckets);
+            Assert.AreEqual(20d, clipped.Buckets[0].Average);
+            Assert.IsFalse(clipped.HasIncompleteBuckets);
         }, context.CancellationToken);
 
     [TestMethod]
@@ -122,25 +133,54 @@ public sealed class HostMetricBehaviorTests(TestContext context)
             Guid device = Guid.CreateVersion7();
             Guid batch = Guid.CreateVersion7();
             Guid oldId = Guid.CreateVersion7();
+            Guid delayedId = Guid.CreateVersion7();
             Guid recentId = Guid.CreateVersion7();
             await using (HostMonitoringDbContext db = await factory.CreateDbContextAsync(token))
             {
                 db.InboxStates.Add(new HostInboxState { Id = agent, DeviceId = device, DeviceGeneration = 1 });
                 db.HostMetrics.Add(new HostMetric(agent, batch, 0,
-                    new(oldId, now.AddDays(-400), AgentMetricKind.CpuCorePercent, "cpu", null, 10), now));
+                    new(oldId, now.AddHours(-25), AgentMetricKind.CpuCorePercent, "cpu", null, 10), now));
                 db.HostMetrics.Add(new HostMetric(agent, batch, 1,
-                    new(recentId, now.AddDays(-1), AgentMetricKind.CpuCorePercent, "cpu", null, 20), now));
+                    new(recentId, now.AddHours(-23), AgentMetricKind.CpuCorePercent, "cpu", null, 20), now));
                 await db.SaveChangesAsync(token);
             }
             HostMetricMaintenance maintenance = new(factory, NullLogger<HostMetricMaintenance>.Instance);
             await maintenance.RollupAsync(token);
+            await using (HostMonitoringDbContext db = await factory.CreateDbContextAsync(token))
+            {
+                db.HostMetrics.Add(new HostMetric(agent, batch, 2,
+                    new(delayedId, now.AddHours(-25), AgentMetricKind.CpuCorePercent, "delayed", null, 30), now));
+                await db.SaveChangesAsync(token);
+            }
+
+            HostMetricReader history = new(factory, new FixedClock(now));
+            HostMetricPage? page = await history.GetAsync(device, now.AddHours(-25), now.AddHours(-1), null, null, token);
+            Assert.IsNotNull(page);
+            Assert.AreEqual(20d, Assert.ContainsSingle(page.Items).Value);
+            HostMetricSeriesPage? series = await history.GetSeriesAsync(device, now.AddHours(-25), now.AddHours(-1), AgentMetricKind.CpuCorePercent, 0, token);
+            Assert.IsNotNull(series);
+            Assert.AreEqual("cpu", Assert.ContainsSingle(series.Items).Source);
+            Assert.AreEqual(1, series.RawRetentionDays);
+            Assert.AreEqual(1, series.RollupRetentionDays);
+            HostMetricAggregate? aggregate = await history.AggregateAsync(device, agent, now.AddHours(-25), now.AddHours(-1),
+                AgentMetricKind.CpuCorePercent, "cpu", null, 300, token);
+            Assert.IsNotNull(aggregate);
+            Assert.AreEqual(20d, Assert.ContainsSingle(aggregate.Buckets).Average);
+            await Assert.ThrowsAsync<ArgumentException>(() => history.GetAsync(device, now.AddHours(-25), now, null, null, token));
+
             await maintenance.RetainAsync(token);
             await using HostMonitoringDbContext result = await factory.CreateDbContextAsync(token);
             Assert.IsFalse(await result.HostMetrics.AnyAsync(x => x.MessageId == oldId, token));
+            Assert.IsFalse(await result.HostMetrics.AnyAsync(x => x.MessageId == delayedId, token));
             Assert.IsTrue(await result.HostMetrics.AnyAsync(x => x.MessageId == recentId, token));
             HostMetricRollup rollup = Assert.ContainsSingle(await result.HostMetricRollups.ToListAsync(token));
             Assert.AreEqual(20d, rollup.Sum / rollup.Count);
         }, context.CancellationToken);
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
 
     private static DbContextOptions<HostMonitoringDbContext> Options(string connection) =>
         new DbContextOptionsBuilder<HostMonitoringDbContext>().UseSqlServer(connection,

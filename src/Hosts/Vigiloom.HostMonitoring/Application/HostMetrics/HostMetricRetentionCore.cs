@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Vigiloom.Contracts.Agent;
 using Vigiloom.HostMonitoring.Domain;
 
 namespace Vigiloom.HostMonitoring.Application.HostMetrics;
@@ -19,20 +20,22 @@ internal static class HostMetricRetentionCore
             SELECT @result;
             """;
         if (Convert.ToInt32(await command.ExecuteScalarAsync(token)) < 0) return (0, 0);
-        HostMetricRetentionSetting? policy = await db.Set<HostMetricRetentionSetting>().FromSqlRaw("SELECT * FROM [agent].[HostMetricRetentionSettings] WITH (UPDLOCK, HOLDLOCK) WHERE [Slot] = 1").SingleAsync(token);
         DateTimeOffset now = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
-        DateTimeOffset rawCutoff = now.AddDays(-policy.RawDays);
-        DateTimeOffset rollupCutoff = now.AddDays(-policy.RollupDays);
-        IQueryable<long> sampleIds = HostMetricRetentionEligibility.Samples(db, rawCutoff)
+        DateTimeOffset cutoff = now.AddHours(-HostMetricRetention.Hours);
+        IQueryable<HostMetric> expired = db.Set<HostMetric>().Where(x => x.OccurredAt < cutoff);
+        IQueryable<long> sampleIds = expired.Where(x => x.Aggregated)
             .OrderBy(x => x.OccurredAt).ThenBy(x => x.RowId).Select(x => x.RowId).Take(BatchSize);
-        int removedSamples = await db.Set<HostMetric>().Where(x => sampleIds.Contains(x.RowId)).ExecuteDeleteAsync(token);
-        int removedRollups = 0;
+        int removedSamples = await expired.Where(x => sampleIds.Contains(x.RowId)).ExecuteDeleteAsync(token);
         if (removedSamples < BatchSize)
         {
-            IQueryable<long> rollupIds = HostMetricRetentionEligibility.Rollups(db, rollupCutoff)
-                .OrderBy(x => x.WindowStart).ThenBy(x => x.RowId).Select(x => x.RowId).Take(BatchSize);
-            removedRollups = await db.Set<HostMetricRollup>().Where(x => rollupIds.Contains(x.RowId)).ExecuteDeleteAsync(token);
+            IQueryable<long> unaggregated = expired.Where(x => !x.Aggregated).OrderBy(x => x.RowId)
+                .Select(x => x.RowId).Take(BatchSize - removedSamples);
+            removedSamples += await expired.Where(x => unaggregated.Contains(x.RowId)).ExecuteDeleteAsync(token);
         }
+        // Queries can read retained raw samples for a bucket crossing the cutoff.
+        IQueryable<long> rollupIds = db.Set<HostMetricRollup>().Where(x => x.WindowStart < cutoff)
+            .OrderBy(x => x.WindowStart).ThenBy(x => x.RowId).Select(x => x.RowId).Take(BatchSize);
+        int removedRollups = await db.Set<HostMetricRollup>().Where(x => rollupIds.Contains(x.RowId)).ExecuteDeleteAsync(token);
         await tx.CommitAsync(token);
         return (removedSamples, removedRollups);
     }

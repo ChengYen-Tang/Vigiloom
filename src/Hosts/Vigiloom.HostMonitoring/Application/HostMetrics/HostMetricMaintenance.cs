@@ -24,9 +24,9 @@ public sealed class HostMetricMaintenance(IDbContextFactory<HostMonitoringDbCont
     [AutomaticRetry(Attempts = 3)]
     public async Task RetainAsync(CancellationToken token)
     {
-        await using (HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token)) await HostMetricRetentionSettingsBase<HostMonitoringDbContext>.EnsureAsync(db, token);
+        Stopwatch elapsed = Stopwatch.StartNew();
         long samples = 0, rollups = 0;
-        while (true)
+        while (elapsed.Elapsed < TimeSpan.FromSeconds(45))
         {
             await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
             (int Samples, int Rollups) removed = await HostMetricRetentionCore.RunBatchAsync(db, token);
@@ -34,6 +34,7 @@ public sealed class HostMetricMaintenance(IDbContextFactory<HostMonitoringDbCont
             rollups += removed.Rollups;
             if (removed.Samples < HostMetricRetentionCore.BatchSize && removed.Rollups < HostMetricRetentionCore.BatchSize) break;
         }
-        logger.LogInformation("Host metric retention removed {SampleCount} samples and {RollupCount} rollups", samples, rollups);
+        if (samples > 0 || rollups > 0)
+            logger.LogInformation("Host metric retention removed {SampleCount} samples and {RollupCount} rollups", samples, rollups);
     }
 }

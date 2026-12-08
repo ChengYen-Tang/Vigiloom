@@ -15,7 +15,7 @@ internal sealed class HostMetricMaintenanceSchedule(IRecurringJobManager jobs) :
         jobs.AddOrUpdate("vigiloom-host-service-metric-rollup", Job.FromExpression<IHostMetricMaintenance>(job => job.RollupAsync(CancellationToken.None), "host"),
             Cron.Minutely(), new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
         jobs.AddOrUpdate("vigiloom-host-service-metric-retention", Job.FromExpression<IHostMetricMaintenance>(job => job.RetainAsync(CancellationToken.None), "host"),
-            Cron.Hourly(), new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
+            "*/5 * * * *", new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
         return Task.CompletedTask;
     }
 

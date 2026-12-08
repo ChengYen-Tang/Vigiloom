@@ -8,7 +8,7 @@ public static class HostMonitoringDataMigration
 {
     public static Task CopyAsync(string source, string target, CancellationToken token = default)
     {
-        string[] tables = ["ReplayPolicies", "ReplayGenerations", "RuntimeObservations", "UpdateReceipts", "HostMetrics", "HostMetricRollups", "HostMetricRetentionSettings",
+        string[] tables = ["ReplayPolicies", "ReplayGenerations", "RuntimeObservations", "UpdateReceipts", "HostMetrics", "HostMetricRollups",
             "HostLogSources", "HostLogSourceAudits", "Settings", "SettingAudits", "QueueCapacitySettings", "QueueCapacityAudits",
             "HostMetricThresholds", "MetricSettings", "MetricSettingAudits"];
         List<SqlTableDataMigration.TableMapping> mappings = new()

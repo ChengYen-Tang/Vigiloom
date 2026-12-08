@@ -52,30 +52,6 @@ public sealed class HostObservationMigrationTests(TestContext context)
         }, context.CancellationToken);
 
     [TestMethod]
-    public Task HostRetentionChangesPersistWithAuditDelivery() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (target, token) =>
-        {
-            await HostTestDatabase.InitializeAsync(target.ConnectionString, token);
-            DbContextOptions<HostMonitoringDbContext> options = new DbContextOptionsBuilder<HostMonitoringDbContext>().UseSqlServer(target.ConnectionString,
-                sql => sql.MigrationsHistoryTable(HostMonitoringDbContext.MigrationHistory, "agent")).Options;
-            PooledDbContextFactory<HostMonitoringDbContext> factory = new(options);
-            EventAuditWriter audit = new(new OutboxWriter([new TestOutboxHandler()]));
-            HostOwnedMetricRetentionSettings settings = new(factory, audit, new EphemeralDataProtectionProvider());
-            Guid actor = Guid.CreateVersion7();
-            HostMetricRetentionSnapshot initial = await settings.GetAsync(token);
-            HostMetricRetentionPreview? preview = await settings.PreviewAsync(new(10, 60, initial.Version), actor, token);
-            Assert.IsNotNull(preview);
-            HostMetricRetentionSnapshot? saved = await settings.UpdateAsync(new(10, 60, initial.Version, preview.ConfirmationToken), actor, token);
-            Assert.IsNotNull(saved);
-            Assert.AreEqual(10, saved.RawDays);
-            await using HostMonitoringDbContext db = await factory.CreateDbContextAsync(token);
-            Assert.AreEqual(1, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM scheduling.Outbox").SingleAsync(token));
-            await db.Database.ExecuteSqlRawAsync("DROP TABLE scheduling.Outbox", token);
-            await Assert.ThrowsAsync<SqlException>(() => settings.UpdateAsync(new(20, 90, saved.Version, null), actor, token));
-            Assert.AreEqual(saved, await settings.GetAsync(token));
-        }, context.CancellationToken);
-
-    [TestMethod]
     public Task RecordsHeartbeatSessionsInHostDatabase() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (target, token) =>
         {
