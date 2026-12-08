@@ -42,7 +42,7 @@ public sealed class TimelineWriter
         if (delivery.InstanceId is Guid instanceId &&
             (await InstanceHistoryDeletion.FindDeletedAsync(db, [instanceId], token)).Length != 0) return;
         if (entry.ResourceKind == "device" && await DeviceHistoryDeletion.IsDeletedAsync(db, entry.ResourceId, token)) return;
-        TimelineRecord? existing = await db.TimelineRecords.FromSqlInterpolated($"SELECT * FROM [operations].[TimelineRecords] WITH (UPDLOCK, HOLDLOCK) WHERE [MessageId] = {delivery.MessageId}")
+        TimelineRecord? existing = await db.TimelineRecords.FromSql($"SELECT * FROM [operations].[TimelineRecords] WITH (UPDLOCK, HOLDLOCK) WHERE [MessageId] = {delivery.MessageId}")
             .SingleOrDefaultAsync(token);
         if (existing is not null)
         {
@@ -56,7 +56,7 @@ public sealed class TimelineWriter
         }
         if (delivery.TraceId is byte[] correlation)
         {
-            TimelineRecord? trace = await db.TimelineRecords.FromSqlInterpolated($"""
+            TimelineRecord? trace = await db.TimelineRecords.FromSql($"""
                 SELECT * FROM [operations].[TimelineRecords] WITH (UPDLOCK, HOLDLOCK)
                 WHERE [ResourceId] = {entry.ResourceId} AND [TraceId] = {correlation} AND [TraceId] IS NOT NULL
                 """).SingleOrDefaultAsync(token);

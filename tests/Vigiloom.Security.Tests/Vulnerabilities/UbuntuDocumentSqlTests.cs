@@ -111,7 +111,7 @@ public sealed class UbuntuDocumentSqlTests(TestContext context)
             Assert.HasCount(2, complete.Records);
             UbuntuCandidatePage noMatch = await UbuntuCandidates.LoadAsync(db, source.Id, revision.Id, "Ubuntu:22.04", "openssl", 10, null, token);
             Assert.IsTrue(noMatch.Complete);
-            Assert.HasCount(0, noMatch.Records);
+            Assert.IsEmpty(noMatch.Records);
             byte[] otherBytes = await db.UbuntuDocuments.AsNoTracking().Where(x => x.AdvisoryId.EndsWith("0013"))
                 .Select(x => x.Compressed).SingleAsync(token);
             await db.UbuntuDocuments.Where(x => x.AdvisoryId.EndsWith("0012"))
@@ -342,7 +342,7 @@ public sealed class UbuntuDocumentSqlTests(TestContext context)
                 join member in db.UbuntuRevisionDocuments on new { scope.Digest, scope.MappingVersion } equals new { member.Digest, member.MappingVersion }
                 where member.RevisionId == second.Id && scope.Ecosystem == "Ubuntu:24.04:LTS" && scope.SourcePackage == "openssl"
                 select member.AdvisoryId).ToListAsync(token);
-            CollectionAssert.AreEqual(new[] { advisory }, matches);
+            Assert.AreSequenceEqual(new[] { advisory }, matches);
 
             db.UbuntuRevisionDocuments.Add(new UbuntuRevisionDocument { RevisionId = first.Id, Digest = digest, MappingVersion = mapping, AdvisoryId = "wrong" });
             await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync(token));

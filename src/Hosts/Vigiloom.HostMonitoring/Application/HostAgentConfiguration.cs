@@ -38,7 +38,7 @@ public sealed class HostAgentConfiguration(IDbContextFactory<HostMonitoringDbCon
         await AgentDeviceLock.AcquireReceiptAsync(db, identity.AgentId, token);
         HostAgentStatus? agent = await heartbeat.GetOrCreateAsync(db, identity, token);
         if (agent is null) return null;
-        List<AgentSetting> rows = await db.Set<AgentSetting>().FromSqlInterpolated($"SELECT * FROM [agent].[Settings] WITH (HOLDLOCK) WHERE [DeviceId] IS NULL OR [DeviceId] = {identity.DeviceId}")
+        List<AgentSetting> rows = await db.Set<AgentSetting>().FromSql($"SELECT * FROM [agent].[Settings] WITH (HOLDLOCK) WHERE [DeviceId] IS NULL OR [DeviceId] = {identity.DeviceId}")
             .AsNoTracking().ToListAsync(token);
         AgentSettingsSnapshot snapshot = AgentConfiguration.ToView(identity.DeviceId, rows).Effective;
         agent.WidenHeartbeatSafety(snapshot.Settings.HeartbeatSeconds);

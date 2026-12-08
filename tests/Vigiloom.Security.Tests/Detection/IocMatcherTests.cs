@@ -22,8 +22,8 @@ public sealed class IocMatcherTests
             });
 
         IocMatch[] matches = matcher.Match(hostEvent).ToArray();
-        CollectionAssert.AreEquivalent(new[] { "ip:2", "domain:3", "md5:2" },
-            matches.Select(x => $"{x.Kind}:{x.SourceLine}").ToArray());
+        Assert.AreSequenceEqual(new[] { "ip:2", "domain:3", "md5:2" },
+            matches.Select(x => $"{x.Kind}:{x.SourceLine}").ToArray(), SequenceOrder.InAnyOrder);
     }
 
     [TestMethod]

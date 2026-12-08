@@ -8,11 +8,11 @@ using Vigiloom.Updater.Core.Transport;
 namespace Vigiloom.Updater.Core.Tests;
 
 [TestClass]
+[OSCondition(OperatingSystems.Linux)]
 [SupportedOSPlatform("linux")]
 public sealed class LinuxUpdateListenerTests(TestContext context)
 {
     [TestMethod]
-    [OSCondition(OperatingSystems.Linux)]
     public async Task AuthorizedPeerCanQueueOneRequestAndCannotStartSecondListener()
     {
         RequireIsolatedRootTest();
@@ -39,7 +39,6 @@ public sealed class LinuxUpdateListenerTests(TestContext context)
     }
 
     [TestMethod]
-    [OSCondition(OperatingSystems.Linux)]
     public async Task UnexpectedPeerIsDisconnectedWithoutEnqueue()
     {
         RequireIsolatedRootTest();
@@ -61,7 +60,6 @@ public sealed class LinuxUpdateListenerTests(TestContext context)
     }
 
     [TestMethod]
-    [OSCondition(OperatingSystems.Linux)]
     [Timeout(20000, CooperativeCancellation = true)]
     public async Task OnlyConfiguredUnprivilegedUserCanSubmitThroughAgentGroup()
     {
@@ -142,7 +140,6 @@ public sealed class LinuxUpdateListenerTests(TestContext context)
     }
 
     [TestMethod]
-    [OSCondition(OperatingSystems.Linux)]
     public void GroupWritableIpcDirectoryIsRejected()
     {
         RequireIsolatedRootTest();
@@ -157,7 +154,6 @@ public sealed class LinuxUpdateListenerTests(TestContext context)
     }
 
     [TestMethod]
-    [OSCondition(OperatingSystems.Linux)]
     public async Task DisposeStopsWaitingListenerAndCompletesQueue()
     {
         RequireIsolatedRootTest();

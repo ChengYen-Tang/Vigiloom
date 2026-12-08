@@ -46,7 +46,7 @@ public sealed class MetricWindowInputTests(TestContext context)
             MetricWindowInputs.Result result = await MetricWindowInputs.ReadAsync(db, service.Id, window, token);
             Assert.IsFalse(result.CapacityExceeded);
             Assert.HasCount(2, result.Points);
-            CollectionAssert.AreEqual(new[] { start, end }, result.Points.Select(x => x.OccurredAt).ToArray());
+            Assert.AreSequenceEqual(new[] { start, end }, result.Points.Select(x => x.OccurredAt).ToArray());
             MetricWindowInputs.Result tooMany = await MetricWindowInputs.ReadAsync(db, service.Id, window, token, maxPoints: 1);
             Assert.IsTrue(tooMany.CapacityExceeded);
             Assert.IsEmpty(tooMany.Points);

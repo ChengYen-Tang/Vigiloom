@@ -107,7 +107,7 @@ public sealed class SpeedTrafficBudgetTests
         Assert.AreEqual(1L, destination.Length);
         budget.Complete(held, 0);
         await writing.WaitAsync(TimeSpan.FromSeconds(2), TestContext.CancellationToken);
-        CollectionAssert.AreEqual(new byte[] { 1, 2, 3, 4, 5 }, destination.ToArray());
+        Assert.AreSequenceEqual(new byte[] { 1, 2, 3, 4, 5 }, destination.ToArray());
         Assert.AreEqual(5L, budget.BytesTransferred);
         Assert.IsFalse(budget.Reached);
     }

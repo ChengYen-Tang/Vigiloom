@@ -90,7 +90,7 @@ internal sealed class RepositoryRefreshRunner(IDbContextFactory<SecurityAnalysis
     {
         await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        IntelligenceSource? source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {observed.Id}")
+        IntelligenceSource? source = await db.IntelligenceSources.FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {observed.Id}")
             .SingleOrDefaultAsync(token);
         if (source is null || !source.Enabled || source.Key != spec.SourceKey || !source.Version.AsSpan().SequenceEqual(observed.Version)) return RepositoryRefreshResult.Conflict;
         IntelligenceRevision? revision = await db.IntelligenceRevisions.SingleOrDefaultAsync(x => x.SourceId == source.Id && x.UpstreamVersion == commit &&
@@ -137,7 +137,7 @@ internal sealed class RepositoryRefreshRunner(IDbContextFactory<SecurityAnalysis
     {
         await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        IntelligenceSource? current = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {observed.Id}")
+        IntelligenceSource? current = await db.IntelligenceSources.FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {observed.Id}")
             .SingleOrDefaultAsync(token);
         if (current is null || !current.Enabled || current.Key != spec.SourceKey || !current.Version.AsSpan().SequenceEqual(observed.Version)) return false;
         if (observedRevisionId is { } revisionId && !await db.IntelligenceRevisions.AnyAsync(x => x.Id == revisionId && x.SourceId == current.Id &&
@@ -155,7 +155,7 @@ internal sealed class RepositoryRefreshRunner(IDbContextFactory<SecurityAnalysis
     {
         await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        IntelligenceSource? source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Key] = {spec.SourceKey}").SingleOrDefaultAsync(token);
+        IntelligenceSource? source = await db.IntelligenceSources.FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Key] = {spec.SourceKey}").SingleOrDefaultAsync(token);
         if (source is null) { source = new IntelligenceSource { Key = spec.SourceKey, Enabled = true, MaximumBytes = 64 * 1024 * 1024 }; db.IntelligenceSources.Add(source); await db.SaveChangesAsync(token); }
         await transaction.CommitAsync(token);
         return source;

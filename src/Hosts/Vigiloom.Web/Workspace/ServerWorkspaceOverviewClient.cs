@@ -9,7 +9,7 @@ internal sealed class ServerWorkspaceOverviewClient(AuthenticationStateProvider 
 {
     public async Task<WorkspaceOverview?> GetAsync(CancellationToken cancellationToken = default, Guid? groupId = null)
     {
-        AuthenticationState state = await authentication.GetAuthenticationStateAsync();
+        AuthenticationState state = await authentication.GetCurrentStateAsync();
         if (!SessionLifetime.IsCurrent(state.User) || await identities.GetAsync(state.User, cancellationToken) is null) return null;
         return await overview.ReadAsync(cancellationToken, groupId);
     }

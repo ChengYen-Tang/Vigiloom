@@ -48,7 +48,7 @@ public sealed class HostAgentMonitoring(IDbContextFactory<HostMonitoringDbContex
     {
         await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-        List<AgentQueueCapacitySetting> rows = await db.Set<AgentQueueCapacitySetting>().FromSqlInterpolated($"SELECT * FROM [agent].[QueueCapacitySettings] WITH (HOLDLOCK) WHERE [DeviceId] IS NULL OR [DeviceId] = {device.DeviceId}")
+        List<AgentQueueCapacitySetting> rows = await db.Set<AgentQueueCapacitySetting>().FromSql($"SELECT * FROM [agent].[QueueCapacitySettings] WITH (HOLDLOCK) WHERE [DeviceId] IS NULL OR [DeviceId] = {device.DeviceId}")
             .AsNoTracking().ToListAsync(token);
         AgentQueueCapacitySnapshot desired = AgentQueueCapacityConfiguration.ToView(device.DeviceId, rows).Effective;
         QueueCapacityObservation? agent = null;
@@ -71,7 +71,7 @@ public sealed class HostAgentMonitoring(IDbContextFactory<HostMonitoringDbContex
     {
         await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-        List<AgentSetting> rows = await db.Set<AgentSetting>().FromSqlInterpolated($"SELECT * FROM [agent].[Settings] WITH (HOLDLOCK) WHERE [DeviceId] IS NULL OR [DeviceId] = {device.DeviceId}")
+        List<AgentSetting> rows = await db.Set<AgentSetting>().FromSql($"SELECT * FROM [agent].[Settings] WITH (HOLDLOCK) WHERE [DeviceId] IS NULL OR [DeviceId] = {device.DeviceId}")
             .AsNoTracking().ToListAsync(token);
         AgentSettingsSnapshot desired = AgentConfiguration.ToView(device.DeviceId, rows).Effective;
         AgentSettingsObservation? agent = null;

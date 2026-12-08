@@ -32,10 +32,10 @@ public sealed class SchedulingReadSqlTests(TestContext testContext)
         SchedulingAuditEntry[] recurring = page.Items.Where(item => item.Action == SchedulingAuditAction.RecurringTrigger).ToArray();
         Assert.HasCount(3, recurring);
         Assert.IsTrue(recurring.All(item => item.Outcome == SchedulingAuditOutcome.Accepted));
-        Assert.AreEqual(1, recurring.Count(item => item.Reference == "vigiloom-speed-test"));
-        Assert.AreEqual(1, recurring.Count(item => item.Reference == "vigiloom-sigma-refresh"));
-        Assert.AreEqual(1, recurring.Count(item => item.Reference is null));
-        Assert.AreEqual(1, page.Items.Count(item => item.Action == SchedulingAuditAction.Unknown && item.Reference is null));
+        Assert.ContainsSingle(item => item.Reference == "vigiloom-speed-test", recurring);
+        Assert.ContainsSingle(item => item.Reference == "vigiloom-sigma-refresh", recurring);
+        Assert.ContainsSingle(item => item.Reference is null, recurring);
+        Assert.ContainsSingle(item => item.Action == SchedulingAuditAction.Unknown && item.Reference is null, page.Items);
     }, testContext.CancellationToken);
 
 }

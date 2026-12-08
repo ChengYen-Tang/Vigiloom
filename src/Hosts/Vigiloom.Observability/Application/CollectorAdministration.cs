@@ -60,8 +60,8 @@ public sealed class CollectorAdministration(IDbContextFactory<ServiceObservabili
         await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
         Guid? sourceId = await db.Services.AsNoTracking().Where(x => x.Id == serviceId).Select(x => (Guid?)x.SourceId).SingleOrDefaultAsync(token);
         if (sourceId is null) return new(CollectorChangeStatus.NotFound);
-        ServiceSource? source = await db.Sources.FromSqlInterpolated($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId.Value}").SingleOrDefaultAsync(token);
-        MonitoredService? service = await db.Services.FromSqlInterpolated($"SELECT * FROM [service].[Services] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {serviceId}").SingleOrDefaultAsync(token);
+        ServiceSource? source = await db.Sources.FromSql($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId.Value}").SingleOrDefaultAsync(token);
+        MonitoredService? service = await db.Services.FromSql($"SELECT * FROM [service].[Services] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {serviceId}").SingleOrDefaultAsync(token);
         if (source is null || source.RevokedAt is not null || service is null || service.SourceId != source.Id || service.RevokedAt is not null)
             return new(CollectorChangeStatus.SourceUnavailable);
         DateTimeOffset now = await DiscoveryTransaction.NowAsync(db, token);
@@ -87,14 +87,14 @@ public sealed class CollectorAdministration(IDbContextFactory<ServiceObservabili
         if (expected.Length != 8) return CollectorChangeStatus.Conflict;
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
-        CollectorRegistration? collector = await db.Collectors.FromSqlInterpolated($"SELECT * FROM [service].[Collectors] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {collectorId}").SingleOrDefaultAsync(token);
+        CollectorRegistration? collector = await db.Collectors.FromSql($"SELECT * FROM [service].[Collectors] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {collectorId}").SingleOrDefaultAsync(token);
         if (collector is null) return CollectorChangeStatus.NotFound;
         if (!collector.Version.AsSpan().SequenceEqual(expected)) return CollectorChangeStatus.Conflict;
         CollectorRoute? existing = await db.CollectorRoutes.SingleOrDefaultAsync(x => x.CollectorId == collectorId && x.SourceId == sourceId, token);
         if (add)
         {
             if (existing is not null) return CollectorChangeStatus.Conflict;
-            ServiceSource? source = await db.Sources.FromSqlInterpolated($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}").SingleOrDefaultAsync(token);
+            ServiceSource? source = await db.Sources.FromSql($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}").SingleOrDefaultAsync(token);
             Guid monitorSource = await db.Services.Where(x => x.Id == collector.MonitoringServiceId).Select(x => x.SourceId).SingleAsync(token);
             if (source is null || source.RevokedAt is not null || source.Id == monitorSource) return CollectorChangeStatus.SourceUnavailable;
             if (await db.CollectorRoutes.CountAsync(x => x.CollectorId == collectorId, token) >= 100) return CollectorChangeStatus.LimitReached;

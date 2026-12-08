@@ -74,8 +74,8 @@ public sealed class RemoteLogDeliveryTests(TestContext context)
             Assert.IsTrue(item.UsedObservedTime);
             Assert.IsFalse(item.UsedReceivedTime);
             Assert.AreEqual(DateTimeOffset.FromUnixTimeMilliseconds(now.ToUnixTimeMilliseconds()), item.OccurredAt);
-            CollectionAssert.AreEqual(trace, item.TraceId);
-            CollectionAssert.AreEqual(span, item.SpanId);
+            Assert.AreSequenceEqual(trace, item.TraceId);
+            Assert.AreSequenceEqual(span, item.SpanId);
             Assert.AreEqual(resource.SchemaUrl, sentResource.ResourceSchemaUrl);
             Assert.AreEqual(scope.SchemaUrl, sentScope.ScopeSchemaUrl);
             OtlpLogRecord parsed = OtlpLogRecord.Parser.ParseFrom(item.RecordPayload);

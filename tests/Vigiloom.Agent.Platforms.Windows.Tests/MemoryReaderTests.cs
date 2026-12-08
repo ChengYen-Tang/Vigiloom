@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using Vigiloom.Agent.Platforms.Windows.Metrics;
 
 namespace Vigiloom.Agent.Platforms.Windows.Tests;
@@ -6,9 +7,10 @@ namespace Vigiloom.Agent.Platforms.Windows.Tests;
 public sealed class MemoryReaderTests
 {
     [TestMethod]
+    [OSCondition(OperatingSystems.Windows)]
+    [SupportedOSPlatform("windows")]
     public void Read_OnWindowsReturnsPhysicalMemory()
     {
-        if (!OperatingSystem.IsWindows()) { Assert.Inconclusive("Requires Windows."); return; }
         MemorySnapshot result = MemoryReader.Read();
         Assert.IsGreaterThan(0UL, result.TotalBytes);
         Assert.IsLessThanOrEqualTo(result.TotalBytes, result.AvailableBytes);

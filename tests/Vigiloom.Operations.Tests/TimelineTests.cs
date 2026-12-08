@@ -102,7 +102,7 @@ public sealed class TimelineTests(TestContext context)
             Guid[] owners = await db.Database.SqlQuery<Guid>($"""
                 SELECT [InstanceId] AS [Value] FROM [operations].[TraceFailureInstances] WHERE [TimelineRowId] = {saved.RowId}
                 """).ToArrayAsync(token);
-            CollectionAssert.AreEquivalent(new[] { slowInstance, errorInstance }, owners);
+            Assert.AreSequenceEqual(new[] { slowInstance, errorInstance }, owners, SequenceOrder.InAnyOrder);
         }, context.CancellationToken);
 
     [TestMethod]

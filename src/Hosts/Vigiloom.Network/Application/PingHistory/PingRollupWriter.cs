@@ -18,7 +18,7 @@ internal static class PingRollupWriter
         DateTimeOffset start = WindowStart(sample.OccurredAt);
         string? target = sample.Target;
         // The serializable key-range lock also covers a bucket that has not been inserted yet.
-        PingRollup? bucket = await db.PingRollups.FromSqlInterpolated($"""
+        PingRollup? bucket = await db.PingRollups.FromSql($"""
             SELECT * FROM [network].[PingRollups] WITH (UPDLOCK, HOLDLOCK)
             WHERE [DeviceId] = {sample.DeviceId} AND [WindowStart] = {start}
               AND ([Target] = {target} OR ([Target] IS NULL AND {target} IS NULL)) AND [Location] = {sample.Location}

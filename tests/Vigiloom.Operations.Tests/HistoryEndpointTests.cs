@@ -102,7 +102,7 @@ public sealed class HistoryEndpointTests(TestContext context)
             await using (OperationsDbContext schedulingDb = await factory.CreateDbContextAsync(token))
             {
                 string previous = DateTime.UtcNow.AddHours(-2).ToString("O");
-                await schedulingDb.Database.ExecuteSqlInterpolatedAsync($"""
+                await schedulingDb.Database.ExecuteSqlAsync($"""
                     IF EXISTS (SELECT 1 FROM [hangfire].[Hash] WHERE [Key] = 'recurring-job:vigiloom-operations-retention' AND [Field] = 'LastExecution')
                         UPDATE [hangfire].[Hash] SET [Value] = {previous} WHERE [Key] = 'recurring-job:vigiloom-operations-retention' AND [Field] = 'LastExecution';
                     ELSE

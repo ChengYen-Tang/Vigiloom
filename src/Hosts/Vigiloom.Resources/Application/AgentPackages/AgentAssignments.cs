@@ -75,9 +75,9 @@ public sealed class AgentAssignments(IDbContextFactory<ResourcesDbContext> conte
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         RegisteredAgent? agent = await db.Agents.AsNoTracking().SingleOrDefaultAsync(a => a.Id == agentId && a.RevokedAt == null, token);
         if (agent is null) return VersionAssignmentResult.NotFound;
-        Device? device = await db.Devices.FromSqlInterpolated($"SELECT * FROM [resources].[Devices] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {agent.DeviceId}")
+        Device? device = await db.Devices.FromSql($"SELECT * FROM [resources].[Devices] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {agent.DeviceId}")
             .SingleOrDefaultAsync(token);
-        RegisteredAgent? currentAgent = await db.Agents.FromSqlInterpolated($"SELECT * FROM [resources].[Agents] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {agentId}")
+        RegisteredAgent? currentAgent = await db.Agents.FromSql($"SELECT * FROM [resources].[Agents] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {agentId}")
             .AsNoTracking().SingleOrDefaultAsync(token);
         if (device is null || device.IsArchived || !device.IsEnabled || !device.DeepMonitoring || currentAgent is null ||
             currentAgent.RevokedAt is not null || currentAgent.DeviceId != device.Id || device.AgentAuthorizationGeneration != currentAgent.DeviceGeneration)
@@ -87,7 +87,7 @@ public sealed class AgentAssignments(IDbContextFactory<ResourcesDbContext> conte
         Guid? previousPackageId = assignment?.PackageId;
         if (request.PackageId is { } packageId)
         {
-            AgentPackage? package = await db.AgentPackages.FromSqlInterpolated($"SELECT * FROM [resources].[AgentPackages] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {packageId}")
+            AgentPackage? package = await db.AgentPackages.FromSql($"SELECT * FROM [resources].[AgentPackages] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {packageId}")
                 .SingleOrDefaultAsync(token);
             if (package is null || !files.IsCached(package.Sha256, package.ManifestSha256)) return VersionAssignmentResult.Conflict;
             if (assignment is null) db.AgentVersionAssignments.Add(assignment = new AgentVersionAssignment { AgentId = agentId });

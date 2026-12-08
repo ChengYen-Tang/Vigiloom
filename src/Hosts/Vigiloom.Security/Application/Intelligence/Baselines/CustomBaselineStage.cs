@@ -20,7 +20,7 @@ public sealed class CustomBaselineStage(IDbContextFactory<SecurityAnalysisDbCont
         IntelligenceSource source;
         if (sourceId is { } id)
         {
-            IntelligenceSource? existing = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}").SingleOrDefaultAsync(token);
+            IntelligenceSource? existing = await db.IntelligenceSources.FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}").SingleOrDefaultAsync(token);
             if (existing is null || !BaselineEligibility.IsCustomKey(existing.Key, existing.Id)) return new(CustomBaselineStageStatus.NotFound);
             if (expectedVersion != Convert.ToBase64String(existing.Version)) return new(CustomBaselineStageStatus.Conflict);
             source = existing;

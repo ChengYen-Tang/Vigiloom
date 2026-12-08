@@ -21,9 +21,9 @@ internal static class HealthInvalidation
             .OrderBy(x => x.RowId).Select(x => x.Id).ToArrayAsync(token);
         foreach (Guid id in ids)
         {
-            HealthTarget target = await db.HealthTargets.FromSqlInterpolated($"SELECT * FROM [service].[HealthTargets] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}").SingleAsync(token);
+            HealthTarget target = await db.HealthTargets.FromSql($"SELECT * FROM [service].[HealthTargets] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}").SingleAsync(token);
             HealthNetworkPolicy? policy = await LockPolicyAsync(db, token);
-            HealthSchedule? schedule = await db.HealthSchedules.FromSqlInterpolated($"SELECT * FROM [service].[HealthSchedules] WITH (UPDLOCK, HOLDLOCK) WHERE [TargetId] = {id}").SingleOrDefaultAsync(token);
+            HealthSchedule? schedule = await db.HealthSchedules.FromSql($"SELECT * FROM [service].[HealthSchedules] WITH (UPDLOCK, HOLDLOCK) WHERE [TargetId] = {id}").SingleOrDefaultAsync(token);
             if (schedule is null || !schedule.Enabled) continue;
             bool changed = schedule.State != (byte)EvaluatedHealth.Unknown;
             DateTimeOffset transitionAt = at;
@@ -37,7 +37,7 @@ internal static class HealthInvalidation
                 // The effective historical boundary cannot be earlier than the existing interval.
                 if (boundary < start) { boundary = start.Value; reason = 9; }
                 transitionAt = boundary;
-                int closed = await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[HealthStateIntervals] SET [EndedAt] = {boundary} WHERE [TargetId] = {id} AND [EndedAt] IS NULL AND [StartedAt] <= {boundary}", token);
+                int closed = await db.Database.ExecuteSqlAsync($"UPDATE [service].[HealthStateIntervals] SET [EndedAt] = {boundary} WHERE [TargetId] = {id} AND [EndedAt] IS NULL AND [StartedAt] <= {boundary}", token);
                 if (closed != 1) throw new InvalidOperationException("The current health interval is missing or out of order.");
                 db.HealthStateIntervals.Add(new HealthStateInterval(id, (byte)EvaluatedHealth.Unknown, reason, boundary));
             }

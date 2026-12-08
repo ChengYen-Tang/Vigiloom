@@ -39,7 +39,7 @@ public sealed class AgentUpdateDownloadTests
         using (HttpResponseMessage package = await client.GetAsync("/api/v1/agent/update/packages/agent.zip", TestContext.CancellationToken))
         {
             Assert.AreEqual(HttpStatusCode.OK, package.StatusCode);
-            CollectionAssert.AreEqual(new byte[] { 1, 2, 3, 4 }, await package.Content.ReadAsByteArrayAsync(TestContext.CancellationToken));
+            Assert.AreSequenceEqual(new byte[] { 1, 2, 3, 4 }, await package.Content.ReadAsByteArrayAsync(TestContext.CancellationToken));
         }
         using HttpResponseMessage missing = await client.GetAsync("/api/v1/agent/update/packages/missing.zip", TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.NotFound, missing.StatusCode);

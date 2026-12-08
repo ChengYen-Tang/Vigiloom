@@ -86,7 +86,7 @@ public sealed class OtlpBodyReaderTests
         // Unknown field 9, length-delimited: arbitrary data is not another protobuf message.
         OtlpBody<ExportLogsServiceRequest>? result = await OtlpBodyReader.ReadAsync(Request([0x4a, 0x02, 0xff, 0xff], false), ExportLogsServiceRequest.Parser, CancellationToken.None);
         Assert.AreEqual(OtlpBodyStatus.Success, result.Status);
-        CollectionAssert.AreEqual(new byte[] { 0x4a, 0x02, 0xff, 0xff }, result.Message!.ToByteArray());
+        Assert.AreSequenceEqual(new byte[] { 0x4a, 0x02, 0xff, 0xff }, result.Message!.ToByteArray());
     }
 
     [TestMethod]

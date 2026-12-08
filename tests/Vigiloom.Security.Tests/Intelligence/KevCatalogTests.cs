@@ -57,7 +57,7 @@ public sealed class KevCatalogTests(TestContext context)
             Assert.HasCount(1, (await catalog.FindCurrentAsync(source.Id, first.Id, snapshot.ActivationVersion!, maximumBatch, token)).Entries);
             Assert.HasCount(1, found.Entries);
             Assert.AreEqual("Unknown", found.Entries[0].RansomwareUse);
-            CollectionAssert.AreEqual(new[] { "CWE-79" }, found.Entries[0].Cwes!.ToArray());
+            Assert.AreSequenceEqual(new[] { "CWE-79" }, found.Entries[0].Cwes!.ToArray());
             Assert.AreEqual(KevAvailability.Unavailable, (await catalog.FindHistoricalAsync(source.Id, staged.Id, ["CVE-2026-0001"], token)).Availability);
             await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
             {

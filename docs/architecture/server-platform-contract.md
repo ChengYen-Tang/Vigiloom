@@ -3,11 +3,11 @@
 The release workflow produces separate self-contained `win-x64` and `linux-x64`
 archives for Web, Worker and Migrator. The .NET runtime is included; operating
 system dependencies such as Linux ICU are not. Check Microsoft's current
-[.NET 10 operating system support table](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md)
+[.NET 11 operating system support table](https://github.com/dotnet/core/blob/main/release-notes/11.0/supported-os.md)
 and the operating system lifecycle before deploying. Supported operating systems
 do not imply that every deployment method has been tested.
 
-The EF Core 10 SQL Server provider supports SQL Server 2019 onwards according to
+The EF Core 11 SQL Server provider supports SQL Server 2019 onwards according to
 its [supported engines](https://learn.microsoft.com/en-us/ef/core/providers/sql-server/#supported-database-engines).
 Vigiloom targets database compatibility level 150 or higher. EF's configured
 compatibility level controls generated SQL; it does not change the database's

@@ -14,7 +14,7 @@ internal static class AgentMetricSettingsWriter
     {
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
         if (deviceId is Guid device && await HostDeviceDeletion.IsDeletedAsync(db, device, token)) return null;
-        List<AgentMetricSetting> rows = await db.Set<AgentMetricSetting>().FromSqlInterpolated($"SELECT * FROM [agent].[MetricSettings] WITH (UPDLOCK, HOLDLOCK) WHERE [DeviceId] IS NULL OR [DeviceId] = {deviceId}").ToListAsync(token);
+        List<AgentMetricSetting> rows = await db.Set<AgentMetricSetting>().FromSql($"SELECT * FROM [agent].[MetricSettings] WITH (UPDLOCK, HOLDLOCK) WHERE [DeviceId] IS NULL OR [DeviceId] = {deviceId}").ToListAsync(token);
         AgentMetricSetting? setting = rows.SingleOrDefault(x => x.DeviceId == deviceId);
         if (setting is null)
         {

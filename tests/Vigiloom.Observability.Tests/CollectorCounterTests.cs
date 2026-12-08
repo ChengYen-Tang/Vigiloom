@@ -74,7 +74,7 @@ public sealed class CollectorCounterTests(TestContext context)
             Assert.IsNotNull(a);
             Assert.IsFalse(a.Incomplete);
             Assert.HasCount(3, a.Counters);
-            CollectionAssert.AreEquivalent(new[] { "10", "20", "6" }, a.Counters.Select(x => x.Value).ToArray());
+            Assert.AreSequenceEqual(new[] { "10", "20", "6" }, a.Counters.Select(x => x.Value).ToArray(), SequenceOrder.InAnyOrder);
             Assert.AreEqual(FailureObservation.Increased, a.Failures.Single(x => x.Metric == "otelcol_exporter_send_failed_log_records").Observation);
             Assert.AreEqual(FailureObservation.Unknown, a.Failures.Single(x => x.Metric == "otelcol_exporter_send_failed_spans").Observation);
             long futureId;
@@ -96,15 +96,15 @@ public sealed class CollectorCounterTests(TestContext context)
             await using (ServiceObservabilityDbContext db = new(options))
                 await db.MetricPoints.Where(x => x.RowId == futureId).ExecuteUpdateAsync(x => x.SetProperty(p => p.ReceivedAt, originalReceipt), token);
             await using (ServiceObservabilityDbContext db = new(options))
-                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[Sources] SET [RevokedAt] = {now} WHERE [Id] = {business.Id}", token);
+                await db.Database.ExecuteSqlAsync($"UPDATE [service].[Sources] SET [RevokedAt] = {now} WHERE [Id] = {business.Id}", token);
             CollectorCounterPage? revoked = await query.QueryAsync(collector.Id, business.Id, instanceA, token);
             Assert.IsNotNull(revoked);
             Assert.IsNotNull(revoked.TargetSourceRevokedAt);
             Assert.AreEqual(FailureObservation.Unknown, revoked.Failures.Single(x => x.Metric == "otelcol_exporter_send_failed_log_records").Observation);
             await using (ServiceObservabilityDbContext db = new(options))
-                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[Sources] SET [RevokedAt] = NULL WHERE [Id] = {business.Id}", token);
+                await db.Database.ExecuteSqlAsync($"UPDATE [service].[Sources] SET [RevokedAt] = NULL WHERE [Id] = {business.Id}", token);
             Assert.AreNotEqual(a.Counters[0].Series, a.Counters[1].Series);
-            Assert.IsFalse(a.Counters.Any(x => x.Series.Contains("first", StringComparison.Ordinal)));
+            Assert.DoesNotContain(x => x.Series.Contains("first", StringComparison.Ordinal), a.Counters);
             await Write("a", "otlp_http/a", "first", 50, now, host: "other-host");
             CollectorCounterPage? differentResource = await query.QueryAsync(collector.Id, business.Id, instanceA, token);
             Assert.IsNotNull(differentResource);
@@ -113,7 +113,7 @@ public sealed class CollectorCounterTests(TestContext context)
             CollectorCounterPage? missingValue = await query.QueryAsync(collector.Id, business.Id, instanceA, token);
             Assert.IsNotNull(missingValue);
             Assert.IsTrue(missingValue.Incomplete);
-            CollectionAssert.AreEquivalent(new[] { "20", "50", "6" }, missingValue.Counters.Select(x => x.Value).ToArray());
+            Assert.AreSequenceEqual(new[] { "20", "50", "6" }, missingValue.Counters.Select(x => x.Value).ToArray(), SequenceOrder.InAnyOrder);
             Assert.AreEqual(FailureObservation.Increased, missingValue.Failures.Single(x => x.Metric == "otelcol_exporter_send_failed_log_records").Observation);
             CollectorCounterPage? b = await query.QueryAsync(collector.Id, business.Id, instanceB, token);
             Assert.IsNotNull(b);
@@ -127,12 +127,12 @@ public sealed class CollectorCounterTests(TestContext context)
             await Write("a", "otlp_http/b", "second", 77, now.AddMilliseconds(2), AggregationTemporality.Delta);
             CollectorCounterPage? otherExporter = await query.QueryAsync(collector.Id, business.Id, instanceA, token);
             Assert.IsNotNull(otherExporter);
-            CollectionAssert.AreEquivalent(new[] { "20", "50", "6" }, otherExporter.Counters.Select(x => x.Value).ToArray());
+            Assert.AreSequenceEqual(new[] { "20", "50", "6" }, otherExporter.Counters.Select(x => x.Value).ToArray(), SequenceOrder.InAnyOrder);
             await Write("a", "otlp_http/a", "first", 3, now.AddMilliseconds(3), AggregationTemporality.Delta, host: "other-host");
             CollectorCounterPage? latestUnsupported = await query.QueryAsync(collector.Id, business.Id, instanceA, token);
             Assert.IsNotNull(latestUnsupported);
             Assert.IsTrue(latestUnsupported.Incomplete);
-            CollectionAssert.AreEquivalent(new[] { "20", "6" }, latestUnsupported.Counters.Select(x => x.Value).ToArray());
+            Assert.AreSequenceEqual(new[] { "20", "6" }, latestUnsupported.Counters.Select(x => x.Value).ToArray(), SequenceOrder.InAnyOrder);
             ResourceMetrics resource = new() { Resource = new Resource() };
             resource.Resource.Attributes.Add(new KeyValue { Key = "service.name", Value = new AnyValue { StringValue = "collector" } });
             resource.Resource.Attributes.Add(new KeyValue { Key = "deployment.environment.name", Value = new AnyValue { StringValue = "prod" } });

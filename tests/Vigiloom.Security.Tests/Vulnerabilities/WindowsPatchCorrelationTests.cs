@@ -20,7 +20,7 @@ public sealed class WindowsPatchCorrelationTests(TestContext context)
         WindowsProductAssessment assessment = new(WindowsEvaluationStatus.Ready, Candidates: [candidate], QuickFix: quickFix, Updates: updates);
 
         WindowsCveEvidence result = WindowsPatchCorrelation.Correlate(assessment, token: context.CancellationToken).Single();
-        CollectionAssert.AreEqual(new[] { "1234567", "2345678" }, result.ObservedKbs.ToArray());
+        Assert.AreSequenceEqual(new[] { "1234567", "2345678" }, result.ObservedKbs.ToArray());
         Assert.IsTrue(result.HasCustomerActionNotice);
         Assert.IsTrue(result.RebootObserved);
         Assert.IsFalse(result.AmbiguousProduct);
@@ -79,7 +79,7 @@ public sealed class WindowsPatchCorrelationTests(TestContext context)
         WindowsProductAssessment assessment = new(WindowsEvaluationStatus.Ready, Product: product, Candidates: [candidate], QuickFix: quickFix);
         WindowsCatalogEvidence relation = new(product, "5031364", "db2ed84f-9b54-41f7-b056-eb5d42725946", now, ["5006699"]);
         WindowsCveEvidence? result = WindowsPatchCorrelation.Correlate(assessment, [relation], now, context.CancellationToken).Single();
-        CollectionAssert.AreEqual(new[] { "5031364" }, result.SupersedingKbs!.ToArray());
+        Assert.AreSequenceEqual(new[] { "5031364" }, result.SupersedingKbs!.ToArray());
         Contracts.Vulnerabilities.WindowsCatalogReference reference = result.CatalogReferences!.Single();
         Assert.AreEqual("5031364", reference.InstalledKb);
         Assert.AreEqual("5006699", reference.SupersededKb);

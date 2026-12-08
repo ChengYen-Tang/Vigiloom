@@ -41,7 +41,7 @@ public sealed class HealthNetworkPolicyAdministrationTests(TestContext context)
             HealthNetworkPolicySnapshot?[] outcomes = await Task.WhenAll(
                 administration.UpdateAsync(new(["192.168.1.0/24"], created.Version), actor, token),
                 administration.UpdateAsync(new(["172.16.0.0/12"], created.Version), actor, token));
-            Assert.AreEqual(1, outcomes.Count(x => x is not null));
+            Assert.ContainsSingle(x => x is not null, outcomes);
             HealthNetworkPolicySnapshot current = (await administration.GetAsync(token));
             Assert.AreEqual(2L, current.Generation);
             HealthNetworkPolicyAdministration failing = new(factory, new FailingAudit());

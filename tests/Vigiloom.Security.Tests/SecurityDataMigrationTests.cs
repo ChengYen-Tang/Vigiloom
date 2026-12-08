@@ -30,10 +30,10 @@ public sealed class SecurityDataMigrationTests(TestContext context)
                         Guid securityId = Guid.CreateVersion7(); Guid otherId = Guid.CreateVersion7();
                         byte[] hash = new byte[32]; DateTimeOffset now = DateTimeOffset.UtcNow;
                         foreach (Guid id in new[] { securityId, otherId })
-                            await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO scheduling.WorkReceipts (MessageId, PayloadHash, CompletedAt) VALUES ({id}, {hash}, {now})", ct);
+                            await db.Database.ExecuteSqlAsync($"INSERT INTO scheduling.WorkReceipts (MessageId, PayloadHash, CompletedAt) VALUES ({id}, {hash}, {now})", ct);
                         TemporalWorkRequest work = new("security", new ServiceWork(HostLogDispatch.CombinedMessageType, "{}"));
                         string payload = JsonSerializer.Serialize(work);
-                        await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO scheduling.Outbox (MessageId, MessageType, Payload, CreatedAt, AvailableAt, State, Attempts) VALUES ({securityId}, N'temporal.service-work', {payload}, {now}, {now}, 2, 0)", ct);
+                        await db.Database.ExecuteSqlAsync($"INSERT INTO scheduling.Outbox (MessageId, MessageType, Payload, CreatedAt, AvailableAt, State, Attempts) VALUES ({securityId}, N'temporal.service-work', {payload}, {now}, {now}, 2, 0)", ct);
                         await SecurityDataMigration.CopyAsync(source.ConnectionString, dedicated.ConnectionString, true, ct);
                         await SecurityDataMigration.CopyAsync(source.ConnectionString, shared.ConnectionString, false, ct);
                         await using SecurityAnalysisDbContext dedicatedDb = new(SecurityOptions(dedicated.ConnectionString));

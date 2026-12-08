@@ -28,7 +28,7 @@ internal sealed class WindowsAssessmentCurrent(IDbContextFactory<SecurityAnalysi
         Dictionary<Guid, IntelligenceSource> sources = new();
         foreach (Guid id in sourceIds.Select(x => x.Id))
         {
-            IntelligenceSource? locked = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}")
+            IntelligenceSource? locked = await db.IntelligenceSources.FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}")
                 .AsNoTracking().SingleOrDefaultAsync(token);
             if (locked is not null) sources.Add(id, locked);
         }

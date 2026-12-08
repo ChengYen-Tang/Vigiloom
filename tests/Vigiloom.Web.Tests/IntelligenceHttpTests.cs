@@ -121,7 +121,7 @@ public sealed class IntelligenceHttpTests(TestContext context)
             }
             await ActivateAsync(admin, source.Id, revisionId, token, confirmOffline: true);
             OperationAudit[] audit = await ReadAuditsAsync(security, token);
-            Assert.IsTrue(audit.Any(x => x.ResourceId == source.Id && x.Details is IntelligenceOfflineImported detail && detail.RevisionId == revisionId));
+            Assert.Contains(x => x.ResourceId == source.Id && x.Details is IntelligenceOfflineImported detail && detail.RevisionId == revisionId, audit);
         }, context.CancellationToken);
 
     [TestMethod]
@@ -195,7 +195,7 @@ public sealed class IntelligenceHttpTests(TestContext context)
             {
                 SignatureEvidenceView? evidence = await response.Content.ReadFromJsonAsync<SignatureEvidenceView>(cancellationToken: token);
                 Assert.IsNotNull(evidence); Assert.AreEqual(3, evidence.ContextLine); Assert.IsNotNull(evidence.Context);
-                Assert.IsTrue(evidence.Context.Any(x => x.Text.Contains("rule example", StringComparison.Ordinal)));
+                Assert.Contains(x => x.Text.Contains("rule example", StringComparison.Ordinal), evidence.Context);
             }
             using (HttpClient anon = PingTestSite.Client(factory))
             using (HttpResponseMessage forbidden = await anon.GetAsync(evidenceUrl, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, forbidden.StatusCode);
@@ -219,7 +219,7 @@ public sealed class IntelligenceHttpTests(TestContext context)
             Assert.IsTrue((await SourceAsync(admin, kev.Id, token)).ActiveUnavailable);
             await ActivateAsync(admin, kev.Id, revision.Id, token);
             OperationAudit[] revisionAudits = await ReadAuditsAsync(security, token);
-            Assert.IsTrue(revisionAudits.Any(item => item.ResourceId == kev.Id && item.Details is IntelligenceRevisionRevoked revoked && revoked.RevisionId == secondRevision.Id));
+            Assert.Contains(item => item.ResourceId == kev.Id && item.Details is IntelligenceRevisionRevoked revoked && revoked.RevisionId == secondRevision.Id, revisionAudits);
 
             string credentialUrl = $"/api/v1/admin/intelligence/sources/{gh.Id:D}/advisory-credential";
             IntelligenceSourceView sourceState = await SourceAsync(admin, gh.Id, token);
@@ -231,7 +231,7 @@ public sealed class IntelligenceHttpTests(TestContext context)
             using (HttpResponseMessage cleared = await admin.PutAsJsonAsync(credentialUrl, new AdvisoryCredentialUpdate(sourceState.Version, true, null), token))
                 Assert.AreEqual(HttpStatusCode.NoContent, cleared.StatusCode);
             OperationAudit[] credentialAudits = await ReadAuditsAsync(security, token);
-            Assert.IsTrue(credentialAudits.Any(x => x.ResourceId == gh.Id && x.Details is AdvisoryCredentialChanged { Configured: true }));
+            Assert.Contains(x => x.ResourceId == gh.Id && x.Details is AdvisoryCredentialChanged { Configured: true }, credentialAudits);
             Assert.DoesNotContain("sensitive-test-token", JsonSerializer.Serialize(credentialAudits));
             await using SecurityAnalysisDbContext check = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token);
             Assert.AreEqual(revision.Id, (await check.IntelligenceActivations.SingleAsync(x => x.SourceId == kev.Id, token)).RevisionId);
@@ -276,7 +276,7 @@ public sealed class IntelligenceHttpTests(TestContext context)
             Assert.AreEqual(21600, current.UpdateIntervalSeconds);
             Assert.AreEqual(1024, current.MaximumBytes);
             OperationAudit[] audit = await ReadAuditsAsync(security, token);
-            Assert.IsTrue(audit.Any(item => item.ResourceId == source.Id && item.Details is IntelligencePolicyChanged changed && !changed.Current.Enabled));
+            Assert.Contains(item => item.ResourceId == source.Id && item.Details is IntelligencePolicyChanged changed && !changed.Current.Enabled, audit);
         }, context.CancellationToken);
 
     [TestMethod]
@@ -401,10 +401,10 @@ public sealed class IntelligenceHttpTests(TestContext context)
             using (HttpResponseMessage result = await reader.PutAsJsonAsync($"{path}{source.Id:D}/policy", policy, token)) Assert.AreEqual(HttpStatusCode.Forbidden, result.StatusCode);
             using (HttpResponseMessage result = await api.PutAsJsonAsync($"{path}{source.Id:D}/policy", policy, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, result.StatusCode);
             OperationAudit[] audit = await ReadAuditsAsync(security, token);
-            Assert.IsTrue(audit.Any(x => x.Details is IntelligenceRevisionActivated));
-            Assert.IsTrue(audit.Any(x => x.Details is IntelligencePolicyChanged));
-            Assert.IsTrue(audit.Any(x => x.Details is AdvisoryImportAbandoned abandoned && abandoned.ImportId == recovery.ImportId));
-            Assert.IsTrue(audit.Any(x => x.Details is AdvisoryCredentialChanged { Configured: true }));
+            Assert.Contains(x => x.Details is IntelligenceRevisionActivated, audit);
+            Assert.Contains(x => x.Details is IntelligencePolicyChanged, audit);
+            Assert.Contains(x => x.Details is AdvisoryImportAbandoned abandoned && abandoned.ImportId == recovery.ImportId, audit);
+            Assert.Contains(x => x.Details is AdvisoryCredentialChanged { Configured: true }, audit);
         }, context.CancellationToken);
     private static async Task<IntelligenceSourceView> SourceAsync(HttpClient admin, Guid sourceId, CancellationToken token)
     {

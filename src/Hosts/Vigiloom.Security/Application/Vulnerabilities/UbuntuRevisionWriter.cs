@@ -51,9 +51,9 @@ internal sealed class UbuntuRevisionWriter
             throw new ArgumentException("Ubuntu staging batch exceeds its bounds.", nameof(batch));
         await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, token);
-        var revision = await db.IntelligenceRevisions.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceRevisions] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {revisionId}")
-            .Select(x => new { x.MappingVersion, x.Normalized, x.Revoked }).SingleOrDefaultAsync(token);
-        if (revision is null || revision.Normalized || revision.Revoked || revision.MappingVersion != mappingVersion)
+        string? revisionMapping = await db.IntelligenceRevisions.FromSql($"SELECT * FROM [security].[IntelligenceRevisions] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {revisionId}")
+            .Select(x => x.Normalized || x.Revoked ? null : x.MappingVersion).SingleOrDefaultAsync(token);
+        if (revisionMapping is null || revisionMapping != mappingVersion)
             throw new InvalidOperationException("The staging revision is unavailable.");
         HashSet<string> newDigests = new(StringComparer.Ordinal);
         foreach (UbuntuPreparedDocument? item in batch)

@@ -77,8 +77,8 @@ public sealed class MetricIngestionTests(TestContext context)
             DateTimeOffset skewedSample = now.AddMinutes(2);
             await using (ServiceObservabilityDbContext db = new(options))
             {
-                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[MetricPoints] SET [OccurredAt] = {skewedSample} WHERE [ServiceId] = {service.Id}", token);
-                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[Services] SET [ApprovedAt] = {reapproved} WHERE [Id] = {service.Id}", token);
+                await db.Database.ExecuteSqlAsync($"UPDATE [service].[MetricPoints] SET [OccurredAt] = {skewedSample} WHERE [ServiceId] = {service.Id}", token);
+                await db.Database.ExecuteSqlAsync($"UPDATE [service].[Services] SET [ApprovedAt] = {reapproved} WHERE [Id] = {service.Id}", token);
             }
             Contracts.Services.CollectorObservationPage? afterReapproval = await new CollectorObservations(factory).QueryAsync(service.Id, 1, token);
             Assert.IsNotNull(afterReapproval);
@@ -87,12 +87,12 @@ public sealed class MetricIngestionTests(TestContext context)
             DateTimeOffset originalApproval = now.AddMinutes(-1);
             await using (ServiceObservabilityDbContext db = new(options))
             {
-                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[Services] SET [ApprovedAt] = {originalApproval} WHERE [Id] = {service.Id}", token);
-                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[MetricPoints] SET [OccurredAt] = {now} WHERE [ServiceId] = {service.Id}", token);
-                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[Sources] SET [RevokedAt] = {now} WHERE [Id] = {source.Id}", token);
-                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[Services] SET [RevokedAt] = {now} WHERE [Id] = {service.Id}", token);
-                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[Instances] SET [RetiredAt] = {now} WHERE [ServiceId] = {service.Id}", token);
-                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[MetricPoints] SET [ReceivedAt] = DATEADD(day, -2, [ReceivedAt]) WHERE [ServiceId] = {service.Id}", token);
+                await db.Database.ExecuteSqlAsync($"UPDATE [service].[Services] SET [ApprovedAt] = {originalApproval} WHERE [Id] = {service.Id}", token);
+                await db.Database.ExecuteSqlAsync($"UPDATE [service].[MetricPoints] SET [OccurredAt] = {now} WHERE [ServiceId] = {service.Id}", token);
+                await db.Database.ExecuteSqlAsync($"UPDATE [service].[Sources] SET [RevokedAt] = {now} WHERE [Id] = {source.Id}", token);
+                await db.Database.ExecuteSqlAsync($"UPDATE [service].[Services] SET [RevokedAt] = {now} WHERE [Id] = {service.Id}", token);
+                await db.Database.ExecuteSqlAsync($"UPDATE [service].[Instances] SET [RetiredAt] = {now} WHERE [ServiceId] = {service.Id}", token);
+                await db.Database.ExecuteSqlAsync($"UPDATE [service].[MetricPoints] SET [ReceivedAt] = DATEADD(day, -2, [ReceivedAt]) WHERE [ServiceId] = {service.Id}", token);
             }
             Contracts.Services.CollectorObservationPage? expired = await new CollectorObservations(factory).QueryAsync(service.Id, 1, token);
             Assert.IsNotNull(expired);
@@ -106,7 +106,7 @@ public sealed class MetricIngestionTests(TestContext context)
                 {
                     Guid id = Guid.CreateVersion7();
                     string external = $"extra-{i}";
-                    await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[SourceScopeId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({id},{service.Id},{source.Id},{external},{now},{now})", token);
+                    await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[SourceScopeId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({id},{service.Id},{source.Id},{external},{now},{now})", token);
                 }
             }
             Contracts.Services.CollectorObservationPage? firstPage = await new CollectorObservations(factory).QueryAsync(service.Id, 1, token);
@@ -278,7 +278,7 @@ public sealed class MetricIngestionTests(TestContext context)
             await using ServiceObservabilityDbContext check = new(options);
             List<Domain.Telemetry.MetricPoint> rows = await check.MetricPoints.Include(x => x.Context).OrderBy(x => x.Kind).ToListAsync(token);
             Assert.HasCount(5, rows);
-            CollectionAssert.AreEqual(new byte[] { 1, 2, 3, 4, 5 }, rows.Select(x => x.Kind).ToArray());
+            Assert.AreSequenceEqual(new byte[] { 1, 2, 3, 4, 5 }, rows.Select(x => x.Kind).ToArray());
             Assert.AreEqual("gauge", Metric.Parser.ParseFrom(rows[0].Context.MetricPayload).Name);
             Assert.IsEmpty(Metric.Parser.ParseFrom(rows[0].Context.MetricPayload).Gauge.DataPoints);
             Assert.AreEqual(1.5, NumberDataPoint.Parser.ParseFrom(rows[0].PointPayload).AsDouble);

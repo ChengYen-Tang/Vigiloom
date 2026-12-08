@@ -94,7 +94,7 @@ public sealed class MicrosoftCatalogCacheTests(TestContext context)
         CatalogBatchResult retry = await cache.GetBatchAsync("Windows Server 2022", kbs, context.CancellationToken);
         Assert.IsFalse(retry.Complete);
         Assert.HasCount(1, retry.Evidence);
-        CollectionAssert.AreEqual(kbs, calls);
+        Assert.AreSequenceEqual(kbs, calls);
     }
 
     [TestMethod]

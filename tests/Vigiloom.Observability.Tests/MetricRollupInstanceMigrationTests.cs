@@ -37,19 +37,19 @@ public sealed class MetricRollupInstanceMigrationTests(TestContext context)
             IMigrator migrator = db.GetService<IMigrator>();
             await migrator.MigrateAsync("20261110195800_MetricRollups", token);
             // The current EF model contains columns that do not exist at this migration boundary.
-            await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO [service].[Sources] ([Id],[Name],[Verifier],[CreatedAt],[UpdatedAt]) VALUES ({source.Id},{source.Name},{source.Verifier},{now},{now})", token);
+            await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Sources] ([Id],[Name],[Verifier],[CreatedAt],[UpdatedAt]) VALUES ({source.Id},{source.Name},{source.Verifier},{now},{now})", token);
             foreach (MonitoredService? item in new[] { service, other })
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO [service].[Services] ([Id],[SourceId],[CandidateId],[ServiceKey],[ServiceNamespace],[Environment],[DisplayName],[ApprovedAt],[CreatedAt],[UpdatedAt],[IsPublic]) VALUES ({item.Id},{item.SourceId},{item.CandidateId},{item.ServiceKey},{item.ServiceNamespace},{item.Environment},{item.DisplayName},{item.ApprovedAt},{item.CreatedAt},{item.UpdatedAt},{false})", token);
-            await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO [service].[MetricRollupWindows] ([ServiceId],[WindowStart],[InputRevision],[IsComplete],[RawPruned]) VALUES ({service.Id},{start},{1L},{false},{false})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Services] ([Id],[SourceId],[CandidateId],[ServiceKey],[ServiceNamespace],[Environment],[DisplayName],[ApprovedAt],[CreatedAt],[UpdatedAt],[IsPublic]) VALUES ({item.Id},{item.SourceId},{item.CandidateId},{item.ServiceKey},{item.ServiceNamespace},{item.Environment},{item.DisplayName},{item.ApprovedAt},{item.CreatedAt},{item.UpdatedAt},{false})", token);
+            await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[MetricRollupWindows] ([ServiceId],[WindowStart],[InputRevision],[IsComplete],[RawPruned]) VALUES ({service.Id},{start},{1L},{false},{false})", token);
             window.RowId = await db.Database.SqlQuery<long>($"SELECT [RowId] AS [Value] FROM [service].[MetricRollupWindows] WHERE [ServiceId] = {service.Id} AND [WindowStart] = {start}").SingleAsync(token);
-            await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[SourceScopeId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({instance},{service.Id},{source.Id},{"node-a"},{now},{now})", token);
-            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[Instances] SET [RetiredAt] = {now} WHERE [Id] = {instance}", token);
+            await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[SourceScopeId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({instance},{service.Id},{source.Id},{"node-a"},{now},{now})", token);
+            await db.Database.ExecuteSqlAsync($"UPDATE [service].[Instances] SET [RetiredAt] = {now} WHERE [Id] = {instance}", token);
             Resource resource = new() { Attributes = { new KeyValue { Key = "service.name", Value = new AnyValue { StringValue = "test" } } } };
             Metric metric = new() { Name = "load", Gauge = new Gauge() };
             Assert.IsTrue(MetricSeriesIdentity.TryCreate(source.Id, service.Id, instance, resource, null, "", "", metric, [], out MetricSeriesIdentity? identified));
             Assert.IsTrue(MetricSeriesIdentity.TryCreate(source.Id, service.Id, null, resource, null, "", "", metric, [], out MetricSeriesIdentity? unidentified));
             Assert.IsNotNull(identified); Assert.IsNotNull(unidentified);
-            async Task Insert(byte[] hash, byte[] identity, int ordinal) => await db.Database.ExecuteSqlInterpolatedAsync($"""
+            async Task Insert(byte[] hash, byte[] identity, int ordinal) => await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO [service].[MetricRollupSeries] ([WindowRowId],[IdentityHash],[IdentityBytes],[CollisionOrdinal],[Mode],[QualityFlags],[RequiresRaw],[ResultVersion],[InputCount],[InputBytes],[ResultPayload])
                 VALUES ({window.RowId},{hash},{identity},{ordinal},{1},{0L},{false},{1},{1},{1L},{new byte[] { 1 }})
                 """, token);
@@ -72,13 +72,13 @@ public sealed class MetricRollupInstanceMigrationTests(TestContext context)
                 SqlException failure = await Assert.ThrowsAsync<SqlException>(() => migrator.MigrateAsync(null, token));
                 Assert.AreEqual(51006, failure.Number);
                 Assert.AreEqual(3, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM [service].[MetricRollupSeries]").SingleAsync(token));
-                await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM [service].[MetricRollupSeries] WHERE [IdentityHash] = {badHash}", token);
+                await db.Database.ExecuteSqlAsync($"DELETE FROM [service].[MetricRollupSeries] WHERE [IdentityHash] = {badHash}", token);
             }
             byte[]? mismatchedHash = identified.Fingerprint.ToByteArray(); mismatchedHash[0] ^= 1;
             await Insert(mismatchedHash, original, 0);
             SqlException hashFailure = await Assert.ThrowsAsync<SqlException>(() => migrator.MigrateAsync(null, token));
             Assert.AreEqual(51006, hashFailure.Number);
-            await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM [service].[MetricRollupSeries] WHERE [IdentityHash] = {mismatchedHash}", token);
+            await db.Database.ExecuteSqlAsync($"DELETE FROM [service].[MetricRollupSeries] WHERE [IdentityHash] = {mismatchedHash}", token);
             await migrator.MigrateAsync(null, token);
             db.ChangeTracker.Clear();
             MetricRollupSeries[] results = await db.MetricRollupSeries.OrderBy(x => x.RowId).ToArrayAsync(token);

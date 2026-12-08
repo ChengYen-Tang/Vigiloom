@@ -52,7 +52,7 @@ internal sealed class AdvisoryImportStore(IDbContextFactory<SecurityAnalysisDbCo
         IntelligenceSource? source = await LockSourceAsync(db, sourceId, token);
         if (source is null || !source.Enabled || source.Key != "github-reviewed") return AdvisoryStageResult.Conflict;
         AdvisoryImport? import = await db.AdvisoryImports
-            .FromSqlInterpolated($"SELECT * FROM [security].[AdvisoryImports] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {importId} AND [SourceId] = {sourceId}")
+            .FromSql($"SELECT * FROM [security].[AdvisoryImports] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {importId} AND [SourceId] = {sourceId}")
             .SingleOrDefaultAsync(token);
         if (import is null || !import.Version.AsSpan().SequenceEqual(expectedVersion) || !import.SourceVersion.AsSpan().SequenceEqual(source.Version) ||
             (import.Phase == 3 ? import.ReconciliationPhase : import.Phase) != (withdrawn ? 2 : 1) || import.Cursor != requestedCursor || page.From != import.WindowStart || page.To != import.WindowEnd ||
@@ -136,7 +136,7 @@ internal sealed class AdvisoryImportStore(IDbContextFactory<SecurityAnalysisDbCo
         IntelligenceSource? source = await LockSourceAsync(db, sourceId, token);
         if (source is null || !source.Enabled || source.Key != "github-reviewed") return false;
         AdvisoryImport? import = await db.AdvisoryImports
-            .FromSqlInterpolated($"SELECT * FROM [security].[AdvisoryImports] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {importId} AND [SourceId] = {sourceId}")
+            .FromSql($"SELECT * FROM [security].[AdvisoryImports] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {importId} AND [SourceId] = {sourceId}")
             .SingleOrDefaultAsync(token);
         if (import is null || import.Phase != 3 || import.ReconciliationPhase != 4 ||
             !import.Version.AsSpan().SequenceEqual(expectedVersion) || !import.SourceVersion.AsSpan().SequenceEqual(source.Version))
@@ -153,7 +153,7 @@ internal sealed class AdvisoryImportStore(IDbContextFactory<SecurityAnalysisDbCo
             !verified.Any(b => b.AdvisoryId == a.AdvisoryId && b.UpdatedAt >= a.UpdatedAt &&
                 (b.UpdatedAt > a.UpdatedAt || b.Digest == a.Digest && b.WithdrawnAt == a.WithdrawnAt)), token))
             return false;
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
+        await db.Database.ExecuteSqlAsync($"""
             UPDATE original SET [PageRowId] = verified.[PageRowId], [Ordinal] = verified.[Ordinal],
                 [Digest] = verified.[Digest], [UpdatedAt] = verified.[UpdatedAt], [WithdrawnAt] = verified.[WithdrawnAt]
             FROM [security].[AdvisoryImportEntries] AS original
@@ -177,7 +177,7 @@ internal sealed class AdvisoryImportStore(IDbContextFactory<SecurityAnalysisDbCo
         IntelligenceSource? source = await LockSourceAsync(db, sourceId, token);
         if (source is null || source.Key != "github-reviewed") return false;
         AdvisoryImport? import = await db.AdvisoryImports
-            .FromSqlInterpolated($"SELECT * FROM [security].[AdvisoryImports] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {importId} AND [SourceId] = {sourceId}")
+            .FromSql($"SELECT * FROM [security].[AdvisoryImports] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {importId} AND [SourceId] = {sourceId}")
             .SingleOrDefaultAsync(token);
         if (import is null) return false;
         import.RateLimitAttempts = Math.Min(import.RateLimitAttempts + 1, 20);
@@ -197,7 +197,7 @@ internal sealed class AdvisoryImportStore(IDbContextFactory<SecurityAnalysisDbCo
         IntelligenceSource? source = await LockSourceAsync(db, sourceId, token);
         if (source is null || !source.Enabled || source.Key != "github-reviewed") return null;
         AdvisoryImport? old = await db.AdvisoryImports
-            .FromSqlInterpolated($"SELECT * FROM [security].[AdvisoryImports] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {importId} AND [SourceId] = {sourceId}")
+            .FromSql($"SELECT * FROM [security].[AdvisoryImports] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {importId} AND [SourceId] = {sourceId}")
             .SingleOrDefaultAsync(token);
         if (old is null || old.Phase is not (1 or 2 or 3) || old.Cursor is null || old.RestartCount >= 3 ||
             !old.Version.AsSpan().SequenceEqual(expectedVersion) || !old.SourceVersion.AsSpan().SequenceEqual(source.Version)) return null;
@@ -227,7 +227,7 @@ internal sealed class AdvisoryImportStore(IDbContextFactory<SecurityAnalysisDbCo
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
         if (await LockSourceAsync(db, sourceId, token) is null) return false;
         AdvisoryImport? import = await db.AdvisoryImports
-            .FromSqlInterpolated($"SELECT * FROM [security].[AdvisoryImports] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {importId} AND [SourceId] = {sourceId}")
+            .FromSql($"SELECT * FROM [security].[AdvisoryImports] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {importId} AND [SourceId] = {sourceId}")
             .SingleOrDefaultAsync(token);
         if (import is null || import.Phase is not (1 or 2 or 3) || !import.Version.AsSpan().SequenceEqual(expectedVersion)) return false;
         import.Phase = 5;
@@ -244,7 +244,7 @@ internal sealed class AdvisoryImportStore(IDbContextFactory<SecurityAnalysisDbCo
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
         if (await LockSourceAsync(db, sourceId, token) is null) return false;
         AdvisoryImport? import = await db.AdvisoryImports
-            .FromSqlInterpolated($"SELECT * FROM [security].[AdvisoryImports] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {importId} AND [SourceId] = {sourceId}")
+            .FromSql($"SELECT * FROM [security].[AdvisoryImports] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {importId} AND [SourceId] = {sourceId}")
             .SingleOrDefaultAsync(token);
         if (import is null || import.Phase is not (1 or 2 or 3) || !import.Version.AsSpan().SequenceEqual(expectedVersion)) return false;
         import.FailureCode = code;
@@ -254,6 +254,6 @@ internal sealed class AdvisoryImportStore(IDbContextFactory<SecurityAnalysisDbCo
     }
 
     private static Task<IntelligenceSource?> LockSourceAsync(SecurityAnalysisDbContext db, Guid id, CancellationToken token) =>
-        db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}")
+        db.IntelligenceSources.FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}")
             .SingleOrDefaultAsync(token);
 }

@@ -16,7 +16,7 @@ internal sealed class RemoteCandidateObserver(HttpClient client, IDbContextFacto
         if (source.Version is not { Length: 8 }) return CandidateObservation.SourceUnavailable;
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-        Domain.ServiceSource? current = await db.Sources.FromSqlInterpolated($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {source.SourceId}")
+        Domain.ServiceSource? current = await db.Sources.FromSql($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {source.SourceId}")
             .SingleOrDefaultAsync(token);
         if (current is null || current.RevokedAt is not null || !current.Version.AsSpan().SequenceEqual(source.Version))
             return CandidateObservation.SourceUnavailable;

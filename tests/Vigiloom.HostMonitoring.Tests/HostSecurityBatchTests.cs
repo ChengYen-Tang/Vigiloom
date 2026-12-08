@@ -57,7 +57,7 @@ public sealed class HostSecurityBatchTests(TestContext context)
             await using (HostMonitoringDbContext db = await factory.CreateDbContextAsync(token))
             {
                 HostSecurityBatch stored = await db.HostSecurityBatches.SingleAsync(token);
-                CollectionAssert.AreEqual(payload, stored.Payload);
+                Assert.AreSequenceEqual(payload, stored.Payload);
                 Assert.AreEqual(chunk.BatchId, stored.BatchId);
                 Assert.AreEqual(1, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM scheduling.Outbox").SingleAsync(token));
             }
@@ -69,9 +69,9 @@ public sealed class HostSecurityBatchTests(TestContext context)
             Assert.IsFalse(await check.HostSecurityBatches.AnyAsync(x => x.BatchId == failed.BatchId, token));
             Assert.AreEqual(1, await check.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM scheduling.Outbox").SingleAsync(token));
             DateTimeOffset old = nowUtc.AddDays(-40);
-            await check.Database.ExecuteSqlInterpolatedAsync($"UPDATE scheduling.Outbox SET State = 2, CompletedAt = {old}", token);
+            await check.Database.ExecuteSqlAsync($"UPDATE scheduling.Outbox SET State = 2, CompletedAt = {old}", token);
             Guid pendingId = Guid.CreateVersion7();
-            await check.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO scheduling.Outbox (MessageId, MessageType, Payload, CreatedAt, AvailableAt, State, Attempts) VALUES ({pendingId}, N'temporal.service-work', N'{{}}', {old}, {old}, 0, 0)", token);
+            await check.Database.ExecuteSqlAsync($"INSERT INTO scheduling.Outbox (MessageId, MessageType, Payload, CreatedAt, AvailableAt, State, Attempts) VALUES ({pendingId}, N'temporal.service-work', N'{{}}', {old}, {old}, 0, 0)", token);
             Assert.AreEqual(1, await new HostWorkRetention(factory, new RetentionDays()).RunAsync(token));
             Assert.AreEqual(1, await check.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM scheduling.Outbox WHERE State = 0").SingleAsync(token));
         }, context.CancellationToken);

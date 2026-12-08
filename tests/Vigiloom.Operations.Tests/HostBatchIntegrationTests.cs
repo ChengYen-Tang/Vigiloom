@@ -150,15 +150,15 @@ public sealed class HostBatchIntegrationTests(TestContext context)
             using (JsonDocument? apiDocument = await securityClient.GetFromJsonAsync<JsonDocument>("/openapi/v1.json", token))
             {
                 JsonElement paths = apiDocument!.RootElement.GetProperty("paths");
-                Assert.IsFalse(paths.EnumerateObject().Any(path => path.Name.StartsWith("/internal/", StringComparison.Ordinal)));
+                Assert.DoesNotContain(path => path.Name.StartsWith("/internal/", StringComparison.Ordinal), paths.EnumerateObject());
                 JsonElement read = paths.GetProperty("/api/v1/devices/{deviceId}/baseline").GetProperty("get").GetProperty("security");
                 Assert.AreEqual(2, read.GetArrayLength());
                 JsonElement inventoryResponse = paths.GetProperty("/api/v1/devices/{deviceId}/inventory").GetProperty("get").GetProperty("responses").GetProperty("200");
                 Assert.IsTrue(inventoryResponse.GetProperty("content").GetProperty("application/json").TryGetProperty("schema", out _));
                 JsonElement inventorySecurity = paths.GetProperty("/api/v1/devices/{deviceId}/inventory").GetProperty("get").GetProperty("security");
-                Assert.IsTrue(inventorySecurity.EnumerateArray().Any(x => x.TryGetProperty("BrowserSession", out _)));
-                Assert.IsTrue(inventorySecurity.EnumerateArray().Any(x => x.TryGetProperty("ApiBearer", out _)));
-                Assert.IsFalse(inventorySecurity.EnumerateArray().Any(x => x.TryGetProperty("AgentBearer", out _)));
+                Assert.Contains(x => x.TryGetProperty("BrowserSession", out _), inventorySecurity.EnumerateArray());
+                Assert.Contains(x => x.TryGetProperty("ApiBearer", out _), inventorySecurity.EnumerateArray());
+                Assert.DoesNotContain(x => x.TryGetProperty("AgentBearer", out _), inventorySecurity.EnumerateArray());
                 JsonElement write = paths.GetProperty("/api/v1/agent-management/inventory-settings/platform").GetProperty("put").GetProperty("security");
                 Assert.AreEqual(1, write.GetArrayLength());
                 Assert.IsTrue(write[0].TryGetProperty("BrowserSession", out _));
@@ -362,7 +362,7 @@ public sealed class HostBatchIntegrationTests(TestContext context)
             }
             BaselineSettingsSnapshot? baselinePolicy = await client.GetFromJsonAsync<BaselineSettingsSnapshot>("/api/v1/agent/baseline-settings", token);
             Assert.IsNotNull(baselinePolicy);
-            Assert.IsTrue(baselinePolicy.Checks.Any(x => x.RevisionId == baselineRevision.Id));
+            Assert.Contains(x => x.RevisionId == baselineRevision.Id, baselinePolicy.Checks);
             BaselineCheck customCheck = new("draft", "SSH permissions", "linux", ["ubuntu:24.04"], BaselineSources.LinuxShadowOperation,
                 "/etc/ssh/sshd_config", "0600", "https://example.test/policy", "local");
             using (HttpResponseMessage staged = await securityClient.PostAsJsonAsync("/internal/v1/intelligence/custom-baselines/stage",
@@ -372,7 +372,7 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                 CustomBaselineStageResult? draft = await staged.Content.ReadFromJsonAsync<CustomBaselineStageResult>(cancellationToken: token);
                 Assert.AreEqual(CustomBaselineStageStatus.Staged, draft!.Status);
                 BaselineSettingsSnapshot? before = await client.GetFromJsonAsync<BaselineSettingsSnapshot>("/api/v1/agent/baseline-settings", token);
-                Assert.IsFalse(before!.Checks.Any(x => x.SourceId == draft.SourceId));
+                Assert.DoesNotContain(x => x.SourceId == draft.SourceId, before!.Checks);
                 if (temporalAddress is not null)
                 {
                     using HttpResponseMessage activate = await securityClient.PostAsJsonAsync($"/internal/v1/intelligence/sources/{draft.SourceId:D}/activation",
@@ -419,7 +419,7 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                     Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
                 DeviceInventoryView? inventory = await securityApi.GetFromJsonAsync<DeviceInventoryView>($"/api/v1/devices/{identity.DeviceId:D}/inventory", token);
                 Assert.AreEqual(identity.AgentId, inventory!.AgentId);
-                Assert.IsTrue(inventory.Sources.Any(source => source.Source == InventorySource.LinuxDpkg));
+                Assert.Contains(source => source.Source == InventorySource.LinuxDpkg, inventory.Sources);
                 InventorySourceView source = inventory.Sources.Single(source => source.Source == InventorySource.LinuxDpkg);
                 Assert.AreEqual(next.SnapshotId, source.CurrentSnapshotId);
                 Assert.AreEqual(1, source.CurrentItemCount);
@@ -548,7 +548,7 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                     Assert.IsTrue(readerVulnerabilities.Headers.CacheControl!.NoStore);
                 }
                 InventoryChangePage? readerChanges = await securityApi.GetFromJsonAsync<InventoryChangePage>($"/api/v1/devices/{identity.DeviceId:D}/inventory/changes?from={start}&until={end}", token);
-                Assert.IsTrue(readerChanges!.Items.Any(item => item.After?.Name == "Private software"));
+                Assert.Contains(item => item.After?.Name == "Private software", readerChanges!.Items);
                 string sigmaContent = await securityApi.GetStringAsync($"/api/v1/devices/{identity.DeviceId:D}/sigma-detections?from={start}&until={end}", token);
                 Assert.Contains("private-detection.yml", sigmaContent);
                 InventorySnapshotChunkView? readerProcess = await securityApi.GetFromJsonAsync<InventorySnapshotChunkView>($"/api/v1/devices/{identity.DeviceId:D}/inventory/{(int)process.Source}/snapshots/{process.SnapshotId:D}/chunks/0", token);
@@ -921,7 +921,7 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                 Assert.AreEqual(HttpStatusCode.NoContent, duplicateYara.StatusCode);
             Assert.AreEqual("yara", Assert.ContainsSingle(securityWriter.Batches).Kind);
             await using (HostMonitoringDbContext verify = new(hostOptions))
-                CollectionAssert.AreEqual(yara, (await verify.HostSecurityBatches.SingleAsync(x => x.BatchId == yaraId, token)).Payload);
+                Assert.AreSequenceEqual(yara, (await verify.HostSecurityBatches.SingleAsync(x => x.BatchId == yaraId, token)).Payload);
             HostMetricThresholdQuery series = new(identity.DeviceId, identity.AgentId, AgentMetricKind.CpuTotalPercent, "cpu", null);
             HostMetricThresholdCommand thresholdCommand = new(series, new(true, HostMetricComparison.AtLeast, 20, 120, ""), Guid.CreateVersion7());
             using (HttpResponseMessage savedThreshold = await client.PostAsJsonAsync("/internal/v1/host-threshold/update", thresholdCommand, token))
@@ -941,7 +941,7 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                 using HttpResponseMessage auditResponse = await client.PostAsJsonAsync("/internal/v1/audit/query", new AuditFeedRequest(source, auditQuery), token);
                 Assert.AreEqual(HttpStatusCode.OK, auditResponse.StatusCode);
                 AuditFeedPage? audit = await auditResponse.Content.ReadFromJsonAsync<AuditFeedPage>(cancellationToken: token);
-                Assert.IsTrue(audit!.Items.Any(x => x.Action == action && x.SubjectId == identity.DeviceId));
+                Assert.Contains(x => x.Action == action && x.SubjectId == identity.DeviceId, audit!.Items);
             }
             AgentLogRecord item = new(Guid.CreateVersion7(), nowUtc, "host event", null, null, null, null, null);
             AgentLogBatch batch = new(AgentLogBatchCodec.SchemaVersion, Guid.CreateVersion7(), nowUtc,
@@ -1266,7 +1266,7 @@ public sealed class HostBatchIntegrationTests(TestContext context)
             HostMetricThresholdInput concurrentInput = thresholdInput with { Version = normal.Threshold!.Version };
             HttpResponseMessage[] concurrent = await Task.WhenAll(proxyClient.PutAsJsonAsync(thresholdUrl, concurrentInput with { Value = 31 }, token),
                 proxyClient.PutAsJsonAsync(thresholdUrl, concurrentInput with { Value = 32 }, token));
-            try { CollectionAssert.AreEquivalent(new[] { HttpStatusCode.OK, HttpStatusCode.Conflict }, concurrent.Select(x => x.StatusCode).ToArray()); }
+            try { Assert.AreSequenceEqual(new[] { HttpStatusCode.OK, HttpStatusCode.Conflict }, concurrent.Select(x => x.StatusCode).ToArray(), SequenceOrder.InAnyOrder); }
             finally { foreach (HttpResponseMessage? response in concurrent) response.Dispose(); }
             using (HttpResponseMessage auditResponse = await client.PostAsJsonAsync("/internal/v1/audit/query", new AuditFeedRequest(AuditFeedSource.HostMetricThresholds, auditQuery), token))
             {

@@ -42,7 +42,7 @@ public sealed class HostDeviceDeletionTests(TestContext context)
                 AgentMetricKind.CpuCorePercent, "cpu", "core0", new(true, HostMetricComparison.AtLeast, 80, 60, ""), actor, token);
             Assert.IsNotNull(threshold);
             // Rows created before the audit gained a series snapshot must survive deletion as well.
-            await db.Database.ExecuteSqlInterpolatedAsync(
+            await db.Database.ExecuteSqlAsync(
                 $"UPDATE agent.HostMetricThresholdAudits SET AgentId=NULL, Kind=NULL, Source=NULL, Dimension=NULL WHERE ThresholdId={threshold.Id}", token);
             DeviceDeleted deletion = new(target.DeviceId, []);
             await HostDeviceDeletion.ExecuteAsync(db, deletion, token);
@@ -50,8 +50,8 @@ public sealed class HostDeviceDeletionTests(TestContext context)
 
             Assert.AreEqual(sibling.AgentId, await db.HostMetrics.Select(x => x.AgentId).SingleAsync(token));
             Assert.AreEqual(sibling.AgentId, await db.InboxStates.Select(x => x.Id).SingleAsync(token));
-            CollectionAssert.AreEquivalent(new Guid?[] { null, sibling.DeviceId },
-                await db.Set<AgentSetting>().Select(x => x.DeviceId).ToArrayAsync(token));
+            Assert.AreSequenceEqual(new Guid?[] { null, sibling.DeviceId },
+                await db.Set<AgentSetting>().Select(x => x.DeviceId).ToArrayAsync(token), SequenceOrder.InAnyOrder);
             Assert.IsFalse(await db.Set<HostMetricThreshold>().AnyAsync(token));
             HostHeartbeat heartbeat = new(factory, TimeProvider.System);
             Assert.AreEqual(AgentIdentityStatus.Invalid, await heartbeat.RecordAsync(target, null, token));

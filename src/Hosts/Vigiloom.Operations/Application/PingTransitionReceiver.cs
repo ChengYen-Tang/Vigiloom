@@ -23,7 +23,7 @@ public sealed class PingTransitionReceiver
         await using OperationsDbContext db = new(options);
         await db.Database.UseTransactionAsync(transaction, token);
         if (await DeviceHistoryDeletion.IsDeletedAsync(db, transition.DeviceId, token)) return;
-        PingTransitionCursor? cursor = await db.Set<PingTransitionCursor>().FromSqlInterpolated($"SELECT * FROM operations.PingTransitionCursors WITH (UPDLOCK, HOLDLOCK) WHERE DeviceId = {transition.DeviceId} AND Target = {transition.Target}")
+        PingTransitionCursor? cursor = await db.Set<PingTransitionCursor>().FromSql($"SELECT * FROM operations.PingTransitionCursors WITH (UPDLOCK, HOLDLOCK) WHERE DeviceId = {transition.DeviceId} AND Target = {transition.Target}")
             .SingleOrDefaultAsync(token);
         long current = cursor?.Generation ?? 0;
         if (current >= transition.Generation) return;

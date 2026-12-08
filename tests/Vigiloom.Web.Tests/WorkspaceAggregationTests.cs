@@ -57,7 +57,7 @@ public sealed class WorkspaceAggregationTests(TestContext context)
             Assert.IsNotNull(result); Assert.IsTrue(devices.ReadSecondPage);
             Assert.IsFalse(result.Ping.Unavailable); Assert.IsFalse(result.Agents.Unavailable); Assert.IsFalse(result.Services.Unavailable);
             Assert.AreEqual(12, result.Ping.Total); Assert.AreEqual(critical, result.Ping.Items[0].Id);
-            Assert.HasCount(10, result.Ping.Items); Assert.IsFalse(result.Ping.Items.Any(x => x.Id == host));
+            Assert.HasCount(10, result.Ping.Items); Assert.DoesNotContain(x => x.Id == host, result.Ping.Items);
             Assert.AreEqual(host, Assert.ContainsSingle(result.Agents.Items).Id); Assert.AreEqual("離線", result.Agents.Items[0].State);
             Assert.AreEqual(3, result.Services.Total);
             Assert.AreEqual("正常", result.Services.Items.Single(x => x.Id == healthyService).State);
@@ -125,7 +125,7 @@ public sealed class WorkspaceAggregationTests(TestContext context)
             {
                 TelemetryRequests++;
                 Guid[]? ids = await request.Content!.ReadFromJsonAsync<Guid[]>(cancellationToken: token);
-                CollectionAssert.AreEquivalent(new[] { healthy, waiting, stopped }, ids);
+                Assert.AreSequenceEqual(new[] { healthy, waiting, stopped }, ids, SequenceOrder.InAnyOrder);
                 DateTimeOffset now = DateTimeOffset.UtcNow;
                 return await Json(new Dictionary<Guid, DateTimeOffset?> { [healthy] = now, [waiting] = now, [stopped] = null });
             }

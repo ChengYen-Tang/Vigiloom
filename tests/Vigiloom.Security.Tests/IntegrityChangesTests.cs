@@ -33,9 +33,9 @@ public sealed class IntegrityChangesTests
         IntegrityComparison result = IntegrityChanges.Compare(old, next, StringComparer.Ordinal);
         Assert.IsFalse(result.NewBaseline);
         Assert.HasCount(3, result.Changes);
-        Assert.IsTrue(result.Changes.Any(x => x.Kind == IntegrityChangeKind.Modified && x.After?.Key == "modified"));
-        Assert.IsTrue(result.Changes.Any(x => x.Kind == IntegrityChangeKind.Added && x.After?.Key == "added"));
-        Assert.IsTrue(result.Changes.Any(x => x.Kind == IntegrityChangeKind.Removed && x.Before?.Key == "removed"));
+        Assert.Contains(x => x.Kind == IntegrityChangeKind.Modified && x.After?.Key == "modified", result.Changes);
+        Assert.Contains(x => x.Kind == IntegrityChangeKind.Added && x.After?.Key == "added", result.Changes);
+        Assert.Contains(x => x.Kind == IntegrityChangeKind.Removed && x.Before?.Key == "removed", result.Changes);
         Assert.HasCount(1, IntegrityChanges.Compare(old with { Entries = [unchanged] }, old with { Entries = [unchanged with { ContentDigest = "different" }] }, StringComparer.Ordinal).Changes);
         Assert.HasCount(1, IntegrityChanges.Compare(old with { Entries = [unchanged] }, old with { Entries = [unchanged with { Owner = "different" }] }, StringComparer.Ordinal).Changes);
         IntegrityComparison empty = IntegrityChanges.Compare(old, old with { Entries = [] }, StringComparer.Ordinal);

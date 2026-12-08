@@ -18,7 +18,7 @@ public sealed class ApplicationStateProjection(IDbContextFactory<ServiceObservab
         if (deliveryId is { } delivery)
         {
             if (delivery.Version != 7 || payloadHash?.Length != 32) throw new ArgumentException("A work ID and payload hash are required.");
-            int inserted = await db.Database.ExecuteSqlInterpolatedAsync($"""
+            int inserted = await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO scheduling.WorkReceipts (MessageId, PayloadHash, Result, CompletedAt)
                 SELECT {delivery}, {payloadHash}, NULL, SYSDATETIMEOFFSET()
                 WHERE NOT EXISTS (SELECT 1 FROM scheduling.WorkReceipts WITH (UPDLOCK, HOLDLOCK) WHERE MessageId = {delivery})

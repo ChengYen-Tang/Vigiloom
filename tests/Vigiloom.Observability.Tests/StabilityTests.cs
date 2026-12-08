@@ -277,7 +277,7 @@ public sealed class StabilityTests(TestContext context)
             IncidentEvidenceWorker worker2 = new(factory, restarted, options, TimeProvider.System, [], NullLogger<IncidentEvidenceWorker>.Instance);
             await Task.WhenAll(worker1.CollectAsync(token), worker2.CollectAsync(token));
             IncidentEvidence evidence = await db.IncidentEvidence.AsNoTracking().SingleAsync(x => x.Signal == (byte)DiagnosticSignal.Trace, token);
-            CollectionAssert.AreEqual(batch.Payload, evidence.Payload);
+            Assert.AreSequenceEqual(batch.Payload, evidence.Payload);
             ServiceEvidencePage<ServiceIncidentEvidence> retained = await new StabilityReader(factory)
                 .EvidenceAsync(service.Id, minute.AddMinutes(-1), minute.AddMinutes(2), 1, token);
             Assert.HasCount(2, retained.Items);
@@ -562,7 +562,7 @@ public sealed class StabilityTests(TestContext context)
             Assert.IsNotNull(result);
             Assert.IsTrue(result.Incomplete);
             byte[] after = await db.Services.AsNoTracking().Where(x => x.Id == service.Id).Select(x => x.Version).SingleAsync(token);
-            CollectionAssert.AreEqual(originalVersion, after, "Metric evaluation must keep Health Checks' service version valid.");
+            Assert.AreSequenceEqual(originalVersion, after, "Metric evaluation must keep Health Checks' service version valid.");
         }, context.CancellationToken);
     }
 
@@ -708,7 +708,7 @@ public sealed class StabilityTests(TestContext context)
             Assert.AreEqual(2, await db.TraceSpans.CountAsync(x => x.TraceId == error.TraceId.ToByteArray(), token));
             Span[] delivered = Assert.ContainsSingle(timeline.Deliveries);
             Assert.HasCount(3, delivered);
-            Assert.IsTrue(delivered.Any(x => x.TraceId == error.TraceId && TraceEvidence.Failed(x)));
+            Assert.Contains(x => x.TraceId == error.TraceId && TraceEvidence.Failed(x), delivered);
             Assert.IsFalse(await db.IncidentEvidence.AnyAsync(x => x.ServiceId == service.Id, token));
         }, context.CancellationToken);
     }

@@ -33,7 +33,7 @@ public sealed class IntegrityConfiguration(IDbContextFactory<SecurityAnalysisDbC
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
         if (await DeviceHistoryDeletion.IsDeletedAsync(db, deviceId, token)) return new(IntegrityConfigurationStatus.NotFound);
         IntegrityPolicyState? policy = await LockPolicyAsync(db, deviceId, token);
-        List<IntegrityScopeSetting> active = await db.IntegrityScopes.FromSqlInterpolated($"SELECT * FROM [security].[IntegrityScopes] WITH (UPDLOCK, HOLDLOCK) WHERE [DeviceId] = {deviceId} AND [RetiredAt] IS NULL")
+        List<IntegrityScopeSetting> active = await db.IntegrityScopes.FromSql($"SELECT * FROM [security].[IntegrityScopes] WITH (UPDLOCK, HOLDLOCK) WHERE [DeviceId] = {deviceId} AND [RetiredAt] IS NULL")
             .ToListAsync(token);
         if (active.Count >= IntegrityScope.MaximumScopes) return new(IntegrityConfigurationStatus.LimitReached);
         if (policy is null) db.IntegrityPolicyStates.Add(new IntegrityPolicyState { DeviceId = deviceId, Generation = 1 });
@@ -123,7 +123,7 @@ public sealed class IntegrityConfiguration(IDbContextFactory<SecurityAnalysisDbC
     }
 
     private static Task<IntegrityPolicyState?> LockPolicyAsync(SecurityAnalysisDbContext db, Guid deviceId, CancellationToken token) =>
-        db.IntegrityPolicyStates.FromSqlInterpolated($"SELECT * FROM [security].[IntegrityPolicyStates] WITH (XLOCK, HOLDLOCK) WHERE [DeviceId] = {deviceId}")
+        db.IntegrityPolicyStates.FromSql($"SELECT * FROM [security].[IntegrityPolicyStates] WITH (XLOCK, HOLDLOCK) WHERE [DeviceId] = {deviceId}")
             .SingleOrDefaultAsync(token);
 
     private static bool TryVersion(string? text, out byte[] version)

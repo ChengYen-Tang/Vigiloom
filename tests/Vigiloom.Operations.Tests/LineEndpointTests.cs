@@ -153,7 +153,7 @@ public sealed class LineEndpointTests(TestContext context)
             {
                 OperationAuditPage audits = await scope.ServiceProvider.GetRequiredService<OperationAuditQueryService>().QueryLineAsync(
                     new OperationAuditQuery(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddMinutes(5)), token);
-                Assert.IsTrue(audits.Items.Any(item => item.ActorId == session.AccountId));
+                Assert.Contains(item => item.ActorId == session.AccountId, audits.Items);
             }
             session.Role = "Read only";
             using (HttpResponseMessage denied = await client.GetAsync("/api/v1/admin/line", token))

@@ -16,7 +16,7 @@ public sealed class UbuntuFixCandidatesTests
         UbuntuOsvAdvisory second = Advisory("1.0-1", "3.0-1");
         UbuntuFixResult result = UbuntuFixCandidates.Find(Inventory, [first, second], CancellationToken.None);
         Assert.AreEqual(UbuntuFixStatus.Available, result.Status);
-        CollectionAssert.AreEqual(new[] { "3.0-1" }, result.Versions.ToArray());
+        Assert.AreSequenceEqual(new[] { "3.0-1" }, result.Versions.ToArray());
     }
 
     [TestMethod]
@@ -24,7 +24,7 @@ public sealed class UbuntuFixCandidatesTests
     {
         UbuntuOsvAdvisory first = Advisory("0", "1:2.0~rc1-1");
         UbuntuOsvAdvisory other = Advisory("0", "3:1.0-1") with { SourcePackage = "other" };
-        CollectionAssert.AreEqual(new[] { "1:2.0~rc1-1" }, UbuntuFixCandidates.Find(Inventory, [first, other], CancellationToken.None).Versions.ToArray());
+        Assert.AreSequenceEqual(new[] { "1:2.0~rc1-1" }, UbuntuFixCandidates.Find(Inventory, [first, other], CancellationToken.None).Versions.ToArray());
         Assert.AreEqual(UbuntuFixStatus.NotAffected, UbuntuFixCandidates.Find(Inventory with { SourceVersion = "1:2.0~rc1-1" }, [first], CancellationToken.None).Status);
     }
 

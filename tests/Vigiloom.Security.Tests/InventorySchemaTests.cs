@@ -30,7 +30,7 @@ public sealed class InventorySchemaTests
             await using (SecurityAnalysisDbContext db = new(options))
             {
                 await db.Database.MigrateAsync(token);
-                SqlException error = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlInterpolatedAsync($"""
+                SqlException error = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlAsync($"""
                     INSERT INTO [security].[InventoryChunks] ([AgentId], [Source], [Generation], [ChunkIndex], [Payload])
                     VALUES ({owner.AgentId}, {(int)chunk.Source}, {chunk.Generation}, {chunk.ChunkIndex}, {new byte[] { 1 }})
                     """, token));
@@ -38,13 +38,13 @@ public sealed class InventorySchemaTests
                 db.InventorySources.Add(new InventorySourceState(owner, chunk.Source));
                 db.InventorySnapshots.Add(new InventorySnapshot(owner, chunk, now));
                 await db.SaveChangesAsync(token);
-                SqlException invalidReason = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlInterpolatedAsync($"""
+                SqlException invalidReason = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlAsync($"""
                     UPDATE [security].[InventorySources] SET [LastRejectionReason] = 1
                     WHERE [AgentId] = {owner.AgentId} AND [Source] = {(int)chunk.Source}
                     """, token));
                 Assert.AreEqual(547, invalidReason.Number);
                 Assert.Contains("CK_InventorySources_RejectionReason", invalidReason.Message);
-                SqlException incomplete = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlInterpolatedAsync($"""
+                SqlException incomplete = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlAsync($"""
                     UPDATE [security].[InventorySnapshots] SET [Status] = 2, [FinishedAt] = {now}
                     WHERE [AgentId] = {owner.AgentId} AND [Generation] = 1
                     """, token));
@@ -85,12 +85,12 @@ public sealed class InventorySchemaTests
             DateTimeOffset now = DateTimeOffset.UtcNow;
             Guid agentId = Guid.CreateVersion7();
             Guid deviceId = Guid.CreateVersion7();
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
+            await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO [security].[InventoryChanges] ([AgentId], [DeviceId], [Source], [Generation], [ObservedAt], [Kind], [Key], [AfterJson])
                 VALUES ({agentId}, {deviceId}, 1, 1, {now}, 1, {"k"}, {"{}"})
                 """, token);
             DateTimeOffset recordedAt = await db.InventoryChanges.Select(x => x.RecordedAt).SingleAsync(token);
-            Assert.IsTrue(recordedAt > now.AddMinutes(-1));
+            Assert.IsGreaterThan(now.AddMinutes(-1), recordedAt);
             SqlException failure = await Assert.ThrowsAsync<SqlException>(() => db.GetService<IMigrator>().MigrateAsync("20261111205348_HostHardwareSources", token));
             Assert.AreEqual(51000, failure.Number);
             Assert.AreEqual(recordedAt, await db.InventoryChanges.Select(x => x.RecordedAt).SingleAsync(token));

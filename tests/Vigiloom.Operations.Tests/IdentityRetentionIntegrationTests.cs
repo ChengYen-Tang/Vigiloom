@@ -78,8 +78,8 @@ public sealed class IdentityRetentionIntegrationTests(TestContext context)
             await using IdentityAccessDbContext check = new(identityOptions);
             AccountAuditEvent[] remaining = await check.AccountAuditEvents.ToArrayAsync(token);
             Assert.HasCount(2, remaining);
-            Assert.IsTrue(remaining.Any(item => item.Action == "InitialAdministratorCreated"));
-            Assert.IsTrue(remaining.Any(item => item.Action == "Updated"));
+            Assert.Contains(item => item.Action == "InitialAdministratorCreated", remaining);
+            Assert.Contains(item => item.Action == "Updated", remaining);
             Assert.AreEqual(0, await check.ApiCredentialAuditEvents.CountAsync(token));
         }, outerToken), context.CancellationToken);
 }

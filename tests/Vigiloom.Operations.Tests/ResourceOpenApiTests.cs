@@ -22,7 +22,7 @@ public sealed class ResourceOpenApiTests(TestContext context)
         using HttpClient client = factory.CreateClient();
         using JsonDocument? document = await client.GetFromJsonAsync<JsonDocument>("/openapi/v1.json", context.CancellationToken);
         JsonElement paths = document!.RootElement.GetProperty("paths");
-        Assert.IsFalse(paths.EnumerateObject().Any(path => path.Name.StartsWith("/internal/", StringComparison.Ordinal)));
+        Assert.DoesNotContain(path => path.Name.StartsWith("/internal/", StringComparison.Ordinal), paths.EnumerateObject());
         JsonElement read = paths.GetProperty("/api/v1/devices").GetProperty("get");
         Assert.Contains("monitoring.read", read.GetProperty("description").GetString()!);
         Assert.IsTrue(read.GetProperty("security")[0].TryGetProperty("BrowserSession", out _));

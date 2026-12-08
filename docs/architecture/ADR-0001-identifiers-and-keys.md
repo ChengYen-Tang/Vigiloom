@@ -2,7 +2,7 @@
 
 - 狀態：Accepted（2026-11-01）。
 - 決策依據：使用者指示先訂定 UUID v7、資料 key 與索引規則，供後續開發 Agent 遵循。
-- 適用：Vigiloom 重寫的 .NET 10／EF Core 10／SQL Server 新模型、API、主機 Agent 契約及遙測接收。
+- 適用：Vigiloom 重寫的 .NET 11／EF Core 11／SQL Server 新模型、API、主機 Agent 契約及遙測接收。
 - 本次僅訂規格；尚未建立新模型、migration 或執行效能測試。舊 Pingvalue schema 不在本次直接修改。
 - 看板：DEC-02；落實於 TSK-ARC-02、TSK-BASE-02、TSK-ARC-03 及相關接收／查詢工作。
 

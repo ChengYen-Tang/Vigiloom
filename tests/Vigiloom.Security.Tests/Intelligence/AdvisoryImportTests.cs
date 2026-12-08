@@ -332,7 +332,7 @@ public sealed class AdvisoryImportTests(TestContext context)
             {
                 AdvisoryImportEntry[] entries = await dbCheck.AdvisoryImportEntries.OrderBy(x => x.Reconciliation).ToArrayAsync(token);
                 Assert.AreEqual(entries[1].PageRowId, entries[0].PageRowId);
-                CollectionAssert.AreEqual(entries[1].Digest, entries[0].Digest);
+                Assert.AreSequenceEqual(entries[1].Digest, entries[0].Digest);
                 Assert.AreEqual(entries[1].UpdatedAt, entries[0].UpdatedAt);
                 AdvisoryBuildResult result = await new AdvisoryRevisionBuilder(contexts, TimeProvider.System).StageAsync(source.Id, state.Id, state.Version, token);
                 Assert.IsNotNull(result.RevisionId);

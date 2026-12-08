@@ -74,7 +74,7 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
     internal async Task<HealthWork?> LoadAsync(HealthLease lease, CancellationToken token)
     {
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
-        bool current = await db.HealthSchedules.FromSqlInterpolated($"SELECT * FROM [service].[HealthSchedules] WHERE [TargetId] = {lease.TargetId} AND [LeaseOwner] = {lease.Owner} AND [Generation] = {lease.Generation} AND [Enabled] = 1 AND [LeaseUntil] > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')")
+        bool current = await db.HealthSchedules.FromSql($"SELECT * FROM [service].[HealthSchedules] WHERE [TargetId] = {lease.TargetId} AND [LeaseOwner] = {lease.Owner} AND [Generation] = {lease.Generation} AND [Enabled] = 1 AND [LeaseUntil] > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')")
             .AsNoTracking().AnyAsync(token);
         if (!current) return null;
         HealthTarget? target = await db.HealthTargets.AsNoTracking().SingleOrDefaultAsync(x => x.Id == lease.TargetId && x.Enabled, token);
@@ -99,7 +99,7 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
     {
         if (seconds is < 1 or > 60) throw new ArgumentOutOfRangeException(nameof(seconds));
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
-        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[HealthSchedules] SET [LeaseOwner] = NULL, [LeaseUntil] = NULL, [DueAt] = DATEADD(second, {seconds}, TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')) WHERE [TargetId] = {lease.TargetId} AND [LeaseOwner] = {lease.Owner} AND [Generation] = {lease.Generation}", token);
+        await db.Database.ExecuteSqlAsync($"UPDATE [service].[HealthSchedules] SET [LeaseOwner] = NULL, [LeaseUntil] = NULL, [DueAt] = DATEADD(second, {seconds}, TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')) WHERE [TargetId] = {lease.TargetId} AND [LeaseOwner] = {lease.Owner} AND [Generation] = {lease.Generation}", token);
     }
 
     internal async Task ExpireDueAsync(CancellationToken token)
@@ -128,10 +128,10 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
         if (identity is null) return;
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         if (await HealthTargetAdministration.LockServiceAsync(db, identity.ServiceId, identity.InstanceId, false, token) != HealthTargetStatus.Saved) return;
-        HealthTarget? target = await db.HealthTargets.FromSqlInterpolated($"SELECT * FROM [service].[HealthTargets] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {targetId}").SingleOrDefaultAsync(token);
+        HealthTarget? target = await db.HealthTargets.FromSql($"SELECT * FROM [service].[HealthTargets] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {targetId}").SingleOrDefaultAsync(token);
         if (target is null || !target.Enabled) return;
         HealthNetworkPolicy? policy = await db.HealthNetworkPolicies.FromSqlRaw("SELECT * FROM [service].[HealthNetworkPolicies] WITH (HOLDLOCK) WHERE [Name] = 'central'").SingleOrDefaultAsync(token);
-        HealthSchedule? schedule = await db.HealthSchedules.FromSqlInterpolated($"SELECT * FROM [service].[HealthSchedules] WITH (UPDLOCK, HOLDLOCK) WHERE [TargetId] = {targetId}").SingleOrDefaultAsync(token);
+        HealthSchedule? schedule = await db.HealthSchedules.FromSql($"SELECT * FROM [service].[HealthSchedules] WITH (UPDLOCK, HOLDLOCK) WHERE [TargetId] = {targetId}").SingleOrDefaultAsync(token);
         if (schedule is null || !schedule.Enabled) return;
         DateTimeOffset now = await DiscoveryTransaction.NowAsync(db, token);
         if (schedule.LeaseUntil is { } leaseUntil && leaseUntil > now) return;
@@ -145,7 +145,7 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
             DateTimeOffset boundary = await PolicyBoundaryAsync(db, targetId, policy.Id, policy.Generation, prior, token);
             if (boundary < expired) { expired = boundary; reason = 9; }
         }
-        int closed = await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[HealthStateIntervals] SET [EndedAt] = {expired} WHERE [TargetId] = {targetId} AND [EndedAt] IS NULL AND [StartedAt] <= {expired}", token);
+        int closed = await db.Database.ExecuteSqlAsync($"UPDATE [service].[HealthStateIntervals] SET [EndedAt] = {expired} WHERE [TargetId] = {targetId} AND [EndedAt] IS NULL AND [StartedAt] <= {expired}", token);
         if (closed != 1) throw new InvalidOperationException("The current health interval is missing or out of order.");
         db.HealthStateIntervals.Add(new HealthStateInterval(targetId, (byte)EvaluatedHealth.Unknown, reason, expired));
         HealthEvaluationState updated = result.State;
@@ -182,13 +182,13 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
             Domain.ServiceInstance? instance = db.Instances.Local.SingleOrDefault(x => x.Id == instanceId);
             if (instance is null || work.InstanceVersion is null || !instance.Version.AsSpan().SequenceEqual(work.InstanceVersion)) return false;
         }
-        HealthTarget? target = await db.HealthTargets.FromSqlInterpolated($"SELECT * FROM [service].[HealthTargets] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {work.Lease.TargetId}").SingleOrDefaultAsync(token);
+        HealthTarget? target = await db.HealthTargets.FromSql($"SELECT * FROM [service].[HealthTargets] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {work.Lease.TargetId}").SingleOrDefaultAsync(token);
         if (target is null || !target.Enabled || target.ServiceId != work.ServiceId || target.InstanceId != work.InstanceId ||
             !target.Version.AsSpan().SequenceEqual(work.TargetVersion)) return false;
-        HealthNetworkPolicy? policy = await db.HealthNetworkPolicies.FromSqlInterpolated($"SELECT * FROM [service].[HealthNetworkPolicies] WITH (HOLDLOCK) WHERE [Id] = {network.Id} AND [Generation] = {network.Generation}").SingleOrDefaultAsync(token);
+        HealthNetworkPolicy? policy = await db.HealthNetworkPolicies.FromSql($"SELECT * FROM [service].[HealthNetworkPolicies] WITH (HOLDLOCK) WHERE [Id] = {network.Id} AND [Generation] = {network.Generation}").SingleOrDefaultAsync(token);
         if (policy is null || !policy.Version.AsSpan().SequenceEqual(network.Version)) return false;
         HealthLease lease = work.Lease;
-        HealthSchedule? schedule = await db.HealthSchedules.FromSqlInterpolated($"SELECT * FROM [service].[HealthSchedules] WITH (UPDLOCK, HOLDLOCK) WHERE [TargetId] = {lease.TargetId} AND [LeaseOwner] = {lease.Owner} AND [Generation] = {lease.Generation} AND [Enabled] = 1 AND [LeaseUntil] > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')").SingleOrDefaultAsync(token);
+        HealthSchedule? schedule = await db.HealthSchedules.FromSql($"SELECT * FROM [service].[HealthSchedules] WITH (UPDLOCK, HOLDLOCK) WHERE [TargetId] = {lease.TargetId} AND [LeaseOwner] = {lease.Owner} AND [Generation] = {lease.Generation} AND [Enabled] = 1 AND [LeaseUntil] > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')").SingleOrDefaultAsync(token);
         if (schedule is null) return false;
         DateTimeOffset receivedAt = await DiscoveryTransaction.NowAsync(db, token);
         if (observedAt > receivedAt) observedAt = receivedAt;
@@ -211,7 +211,7 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
             latest.Update(lease.Generation, network.Generation, work.SourceVersion, work.ServiceVersion, work.InstanceVersion,
                 work.TargetVersion, network.Version, kind, observedAt, receivedAt);
         await db.SaveChangesAsync(token);
-        int completed = await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[HealthSchedules] SET [LeaseOwner] = NULL, [LeaseUntil] = NULL, [DueAt] = DATEADD(second, {work.IntervalSeconds}, TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')) WHERE [TargetId] = {lease.TargetId} AND [LeaseOwner] = {lease.Owner} AND [Generation] = {lease.Generation} AND [Enabled] = 1 AND [LeaseUntil] > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')", token);
+        int completed = await db.Database.ExecuteSqlAsync($"UPDATE [service].[HealthSchedules] SET [LeaseOwner] = NULL, [LeaseUntil] = NULL, [DueAt] = DATEADD(second, {work.IntervalSeconds}, TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')) WHERE [TargetId] = {lease.TargetId} AND [LeaseOwner] = {lease.Owner} AND [Generation] = {lease.Generation} AND [Enabled] = 1 AND [LeaseUntil] > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')", token);
         if (completed != 1) return false;
         await transaction.CommitAsync(token);
         return true;
@@ -231,9 +231,9 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
         Domain.MonitoredService service = db.Services.Local.Single(x => x.Id == identity.ServiceId);
         Domain.ServiceSource? source = db.Sources.Local.Single(x => x.Id == service.SourceId);
         if (source.Id != authenticated.SourceId || !source.Version.AsSpan().SequenceEqual(authenticated.Version)) return false;
-        HealthTarget? target = await db.HealthTargets.FromSqlInterpolated($"SELECT * FROM [service].[HealthTargets] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {targetId}").SingleOrDefaultAsync(token);
+        HealthTarget? target = await db.HealthTargets.FromSql($"SELECT * FROM [service].[HealthTargets] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {targetId}").SingleOrDefaultAsync(token);
         if (target is null || !target.Enabled || target.Mode != HealthCollectionMode.Push) return false;
-        HealthSchedule? schedule = await db.HealthSchedules.FromSqlInterpolated($"SELECT * FROM [service].[HealthSchedules] WITH (UPDLOCK, HOLDLOCK) WHERE [TargetId] = {targetId}").SingleOrDefaultAsync(token);
+        HealthSchedule? schedule = await db.HealthSchedules.FromSql($"SELECT * FROM [service].[HealthSchedules] WITH (UPDLOCK, HOLDLOCK) WHERE [TargetId] = {targetId}").SingleOrDefaultAsync(token);
         if (schedule is null || !schedule.Enabled) return false;
         if (await db.HealthObservations.AnyAsync(x => x.TargetId == targetId && x.ReportId == reportId, token)) return true;
         byte[]? instanceVersion = identity.InstanceId is { } instanceId ? db.Instances.Local.Single(x => x.Id == instanceId).Version : null;
@@ -296,7 +296,7 @@ internal sealed class HealthStore(IDbContextFactory<ServiceObservabilityDbContex
         if (transitions.Count != 0)
         {
             DateTimeOffset closedAt = transitions[0].At;
-            int closed = await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[HealthStateIntervals] SET [EndedAt] = {closedAt} WHERE [TargetId] = {work.Lease.TargetId} AND [EndedAt] IS NULL AND [StartedAt] <= {closedAt}", token);
+            int closed = await db.Database.ExecuteSqlAsync($"UPDATE [service].[HealthStateIntervals] SET [EndedAt] = {closedAt} WHERE [TargetId] = {work.Lease.TargetId} AND [EndedAt] IS NULL AND [StartedAt] <= {closedAt}", token);
             if (closed != 1) throw new InvalidOperationException("The current health interval is missing or out of order.");
             for (int i = 0; i < transitions.Count; i++)
             {

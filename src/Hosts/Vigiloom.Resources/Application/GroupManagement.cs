@@ -140,7 +140,7 @@ public sealed class GroupManagement(IDbContextFactory<ResourcesDbContext> contex
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, token);
         // Lock the group for membership/deletion and retain device locks until commit, without
         // serializable gap locks on unrelated groups' membership ranges.
-        Group? group = await db.Groups.FromSqlInterpolated($"SELECT * FROM [resources].[Groups] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}").SingleOrDefaultAsync(token);
+        Group? group = await db.Groups.FromSql($"SELECT * FROM [resources].[Groups] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}").SingleOrDefaultAsync(token);
         if (group is null) return new(GroupResultStatus.NotFound);
         if (!group.Version.AsSpan().SequenceEqual(version)) return new(GroupResultStatus.Conflict);
         Guid[] found = await db.Devices.FromSqlRaw("SELECT * FROM [resources].[Devices] WITH (HOLDLOCK)")
@@ -165,7 +165,7 @@ public sealed class GroupManagement(IDbContextFactory<ResourcesDbContext> contex
         if (!TryVersion(expectedVersion, out byte[]? version)) return Invalid("version", "請重新整理後再試。");
         await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        Group? group = await db.Groups.FromSqlInterpolated($"SELECT * FROM [resources].[Groups] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}").SingleOrDefaultAsync(token);
+        Group? group = await db.Groups.FromSql($"SELECT * FROM [resources].[Groups] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}").SingleOrDefaultAsync(token);
         if (group is null) return new(GroupResultStatus.NotFound);
         if (!group.Version.AsSpan().SequenceEqual(version)) return new(GroupResultStatus.Conflict);
         if (await db.Groups.AnyAsync(g => g.Id == id && g.Name == SelfServiceRegistration.GroupName, token))

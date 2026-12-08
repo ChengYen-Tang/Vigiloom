@@ -42,7 +42,7 @@ public sealed class TraceIngestionTests(TestContext context)
             {
                 await db.Database.MigrateAsync(token);
                 Guid id = Guid.CreateVersion7();
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO [logquota].[TracePolicies] ([Id],[Name],[SourceRate],[SourceBurst],[GlobalRate],[GlobalBurst],[CreatedAt],[UpdatedAt]) VALUES ({id},{"central"},{1},{100},{1},{100},TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'),TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'))", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO [logquota].[TracePolicies] ([Id],[Name],[SourceRate],[SourceBurst],[GlobalRate],[GlobalBurst],[CreatedAt],[UpdatedAt]) VALUES ({id},{"central"},{1},{100},{1},{100},TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'),TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'))", token);
                 await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
                 Assert.AreEqual(LogAdmissionStatus.Accepted, (await TraceAdmission.AdmitAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), [new(source.Id, service.Id, 1)], token)).Status);
                 await tx.CommitAsync(token);
@@ -145,7 +145,7 @@ public sealed class TraceIngestionTests(TestContext context)
             Domain.Telemetry.TraceSpan saved = await check.TraceSpans.Include(x => x.Context).SingleAsync(token);
             Assert.AreEqual(service.Id, saved.ServiceId);
             Assert.IsNotNull(saved.InstanceId);
-            CollectionAssert.AreEqual(span.TraceId.ToByteArray(), saved.TraceId);
+            Assert.AreSequenceEqual(span.TraceId.ToByteArray(), saved.TraceId);
             Assert.AreEqual("operation", Span.Parser.ParseFrom(saved.SpanPayload).Name);
             Assert.AreEqual("scope-schema", saved.Context.ScopeSchemaUrl);
             Assert.AreEqual(TraceIngestionStatus.Accepted, await ingestion.WriteAsync(source.Id, resource, scope, token));

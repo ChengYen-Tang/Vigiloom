@@ -302,9 +302,9 @@ public sealed class ServiceHttpMetricsTests(TestContext context)
             {
                 db.Sources.Add(source); db.Services.Add(service); db.MetricRollupWindows.Add(window);
                 await db.SaveChangesAsync(token);
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[SourceScopeId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({instance},{service.Id},{source.Id},{"node-a"},{now},{now})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[SourceScopeId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({instance},{service.Id},{source.Id},{"node-a"},{now},{now})", token);
                 if (staggered)
-                    await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[SourceScopeId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({otherInstance},{service.Id},{source.Id},{"node-b"},{now},{now})", token);
+                    await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[SourceScopeId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({otherInstance},{service.Id},{source.Id},{"node-b"},{now},{now})", token);
                 List<(int Status, ulong Population, double Seconds, Guid Instance, int Offset)> inputs = new()
                 {
                     (200, 8, 1.6, instance, 0), (500, 2, 0.8, instance, 0)

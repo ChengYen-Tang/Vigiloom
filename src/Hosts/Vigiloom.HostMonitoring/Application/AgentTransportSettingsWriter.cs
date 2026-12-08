@@ -15,7 +15,7 @@ internal static class AgentTransportSettingsWriter
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
         if (deviceId is Guid device && await HostDeviceDeletion.IsDeletedAsync(db, device, token)) return null;
         // Update locks serialize competing edits, including the missing platform or device row.
-        List<AgentSetting> rows = await db.Set<AgentSetting>().FromSqlInterpolated($"SELECT * FROM [agent].[Settings] WITH (UPDLOCK, HOLDLOCK) WHERE [DeviceId] IS NULL OR [DeviceId] = {deviceId}")
+        List<AgentSetting> rows = await db.Set<AgentSetting>().FromSql($"SELECT * FROM [agent].[Settings] WITH (UPDLOCK, HOLDLOCK) WHERE [DeviceId] IS NULL OR [DeviceId] = {deviceId}")
             .ToListAsync(token);
         AgentSetting? setting = rows.SingleOrDefault(x => x.DeviceId == deviceId);
         if (setting is null)

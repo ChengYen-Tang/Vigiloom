@@ -301,7 +301,7 @@ public sealed class AgentServiceUpdateTests(TestContext context)
                         replacementUpdater, replacementOutput);
                     await RunAsync("tar", token, "-xzf", Path.Combine(replacementOutput, "vigiloom-agent-linux-x64.tar.gz"), "-C", replacementBundle);
                 }
-                CollectionAssert.AreEqual(replacementHash, SHA256.HashData(await File.ReadAllBytesAsync(installedUpdater, token)));
+                Assert.AreSequenceEqual(replacementHash, SHA256.HashData(await File.ReadAllBytesAsync(installedUpdater, token)));
                 // Repair must work even when the installed Updater executable itself is missing.
                 if (windows)
                     await RunAsync("powershell.exe", token, "-NoProfile", "-Command",
@@ -321,7 +321,7 @@ public sealed class AgentServiceUpdateTests(TestContext context)
                 Assert.AreNotEqual("0", repairedUpdaterPid);
                 Assert.AreNotEqual(upgradedUpdaterPid, repairedUpdaterPid);
                 Assert.AreEqual(agentPidBeforeRepair, await ServicePidAsync(windows, agent: true, token));
-                CollectionAssert.AreEqual(replacementHash, SHA256.HashData(await File.ReadAllBytesAsync(installedUpdater, token)));
+                Assert.AreSequenceEqual(replacementHash, SHA256.HashData(await File.ReadAllBytesAsync(installedUpdater, token)));
 
                 if (windows)
                 {
@@ -350,7 +350,7 @@ public sealed class AgentServiceUpdateTests(TestContext context)
 
                 gate.Allow();
                 byte[] replay = await gate.Retried.WaitAsync(TimeSpan.FromMinutes(3), token);
-                CollectionAssert.AreEqual(blocked, replay);
+                Assert.AreSequenceEqual(blocked, replay);
                 await WaitUntilAsync(async () =>
                 {
                     await using HostMonitoringDbContext db = await agents.CreateDbContextAsync(token);
@@ -365,7 +365,7 @@ public sealed class AgentServiceUpdateTests(TestContext context)
                 {
                     HostLog[] records = await db.HostLogs.AsNoTracking().Where(x => x.AgentId == agentId && x.SourceId == logSource.Source.Settings.SourceId)
                         .OrderBy(x => x.RowId).ToArrayAsync(token);
-                    CollectionAssert.AreEqual(new[] { "before-update\n", "after-upgrade\n", "after-downgrade\n" }, records.Select(x => x.Content).ToArray());
+                    Assert.AreSequenceEqual(new[] { "before-update\n", "after-upgrade\n", "after-downgrade\n" }, records.Select(x => x.Content).ToArray());
                     Assert.IsTrue(records.All(x => x.GapReason is null));
                 }
             }

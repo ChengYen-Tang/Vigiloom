@@ -35,7 +35,7 @@ public sealed class DiagnosticsTests(TestContext context)
                 await db.Database.MigrateAsync(token);
                 Guid id = Guid.CreateVersion7();
                 string payload = "{}";
-                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                await db.Database.ExecuteSqlAsync($"""
                     INSERT INTO scheduling.Outbox (MessageId, MessageType, Payload, CreatedAt, AvailableAt, State, Attempts)
                     VALUES ({id}, 'test', {payload}, SYSDATETIMEOFFSET(), SYSDATETIMEOFFSET(), 0, 0)
                     """, token);
@@ -83,7 +83,7 @@ public sealed class DiagnosticsTests(TestContext context)
             Assert.AreEqual(2, actual.Speed.ConsecutiveFailures);
             Assert.AreEqual(ScannerDiagnosticFailure.Timeout, actual.Speed.FailureKind);
             await using (OperationsDbContext db = await operationsFactory.CreateDbContextAsync(token))
-                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [operations].[NetworkDiagnostics] SET [LeaseUntil] = DATEADD(second, -1, SYSDATETIMEOFFSET()) WHERE [Id] = {secondBoot}", token);
+                await db.Database.ExecuteSqlAsync($"UPDATE [operations].[NetworkDiagnostics] SET [LeaseUntil] = DATEADD(second, -1, SYSDATETIMEOFFSET()) WHERE [Id] = {secondBoot}", token);
             Assert.AreEqual(1, await new NetworkDiagnosticsStore(operationsFactory).CleanupExpiredAsync(token));
             workers = await client.GetFromJsonAsync<WorkerDiagnosticsInfo>("/internal/v1/diagnostics/workers", token);
             Assert.AreEqual(bootId, Assert.ContainsSingle(workers!.Workers).BootId);

@@ -71,7 +71,7 @@ public sealed class ApplicationLogStorageTests(TestContext context)
             await using CentralLogsDbContext check = new(options);
             Assert.AreEqual(1, await check.LogRecords.CountAsync(token));
             Assert.AreEqual(1, await check.LogContexts.CountAsync(token));
-            CollectionAssert.AreEqual(new byte[] { 2 }, (await check.LogRecords.SingleAsync(token)).RecordPayload);
+            Assert.AreSequenceEqual(new byte[] { 2 }, (await check.LogRecords.SingleAsync(token)).RecordPayload);
         }, context.CancellationToken);
 
     [TestMethod]
@@ -99,8 +99,8 @@ public sealed class ApplicationLogStorageTests(TestContext context)
             await using (CentralLogsDbContext db = new(options))
             {
                 LogRecord saved = await db.LogRecords.SingleAsync(token);
-                CollectionAssert.AreEqual(trace, saved.TraceId);
-                CollectionAssert.AreEqual(span, saved.SpanId);
+                Assert.AreSequenceEqual(trace, saved.TraceId);
+                Assert.AreSequenceEqual(span, saved.SpanId);
                 db.LogRecords.Add(new LogRecord { ServiceId = other, ContextId = contextId,
                     OccurredAt = now, ReceivedAt = now, RecordPayload = [4] });
                 await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync(token));

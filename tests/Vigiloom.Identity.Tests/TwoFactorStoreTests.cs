@@ -127,7 +127,7 @@ public sealed class TwoFactorStoreTests
             {
                 string?[] values = await db.UserTokens.Where(item => item.UserId == userId).Select(item => item.Value).ToArrayAsync(token);
                 Assert.HasCount(2, values);
-                Assert.IsFalse(values.Any(value => value is not null && (value.Contains(authenticatorKey, StringComparison.Ordinal) || value.Contains(recoveryCode, StringComparison.Ordinal))));
+                Assert.DoesNotContain(value => value is not null && (value.Contains(authenticatorKey, StringComparison.Ordinal) || value.Contains(recoveryCode, StringComparison.Ordinal)), values);
             }
             async Task<bool> Redeem()
             {

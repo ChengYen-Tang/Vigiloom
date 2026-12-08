@@ -22,7 +22,7 @@ public sealed class IntelligenceStatus(IDbContextFactory<SecurityAnalysisDbConte
         await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
         Domain.Intelligence.IntelligenceSource? source = await db.IntelligenceSources
-            .FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
+            .FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
             .AsNoTracking().SingleOrDefaultAsync(token);
         if (source is null || source.Key != "github-reviewed") return null;
         Domain.Intelligence.AdvisoryImport? import = await db.AdvisoryImports.AsNoTracking().Where(x => x.SourceId == sourceId)

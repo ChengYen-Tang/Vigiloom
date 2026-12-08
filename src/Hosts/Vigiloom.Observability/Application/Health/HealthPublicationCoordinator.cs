@@ -14,9 +14,9 @@ public static class HealthPublicationCoordinator
         if (db.Database.CurrentTransaction is null) throw new InvalidOperationException("A publication transaction is required.");
         Guid? sourceId = await db.Services.AsNoTracking().Where(x => x.Id == serviceId).Select(x => (Guid?)x.SourceId).SingleOrDefaultAsync(token);
         if (sourceId is null) return null;
-        ServiceSource? source = await db.Sources.FromSqlInterpolated($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId.Value}").SingleOrDefaultAsync(token);
+        ServiceSource? source = await db.Sources.FromSql($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId.Value}").SingleOrDefaultAsync(token);
         if (source is null) return null;
-        return await db.Services.FromSqlInterpolated($"SELECT * FROM [service].[Services] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {serviceId}").SingleOrDefaultAsync(token);
+        return await db.Services.FromSql($"SELECT * FROM [service].[Services] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {serviceId}").SingleOrDefaultAsync(token);
     }
 
     /// <summary>Invalidates current health evidence at the database-time publication boundary.</summary>

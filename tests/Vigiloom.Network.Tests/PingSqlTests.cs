@@ -221,7 +221,7 @@ public sealed class PingSqlTests
         PingSettingsSnapshot?[] concurrent = await Task.WhenAll(
             settings.UpdateAsync(input with { IntervalSeconds = 40, Version = saved.Version }, actor, token),
             settings.UpdateAsync(input with { IntervalSeconds = 50, Version = saved.Version }, actor, token));
-        Assert.AreEqual(1, concurrent.Count(x => x is not null));
+        Assert.ContainsSingle(x => x is not null, concurrent);
         Assert.HasCount(2, (await query.QueryPingAsync(range, token)).Items);
 
         await networkDb.Database.ExecuteSqlRawAsync("""
@@ -232,7 +232,7 @@ public sealed class PingSqlTests
         OperationAuditPage legacy = await query.QueryPingAsync(range, token);
         Assert.HasCount(2, legacy.Items);
         Assert.IsTrue(legacy.Items.All(x => x.PingSettings is not null && x.PingSettings.Current.RawRetentionDays is null));
-        await networkDb.Database.ExecuteSqlInterpolatedAsync($"UPDATE operations.AuditEvents SET Details = {"{\"Current\":{}}"} WHERE Kind = 2", token);
+        await networkDb.Database.ExecuteSqlAsync($"UPDATE operations.AuditEvents SET Details = {"{\"Current\":{}}"} WHERE Kind = 2", token);
         OperationAuditPage damaged = await query.QueryPingAsync(range, token);
         Assert.HasCount(2, damaged.Items);
         Assert.IsTrue(damaged.Items.All(x => x.PingSettings is null));
@@ -290,7 +290,7 @@ public sealed class PingSqlTests
         IReadOnlyList<PingLease>[] competing = await Task.WhenAll(store.ClaimAsync(policy, token), store.ClaimAsync(policy, token));
         PingLease[] leases = competing.SelectMany(x => x).ToArray();
         Assert.HasCount(3, leases, "Both device modes and the additional target must be scheduled.");
-        Assert.AreEqual(3, leases.Select(x => (x.DeviceId, x.Target)).Distinct().Count());
+        Assert.HasCount(3, leases.Select(x => (x.DeviceId, x.Target)).Distinct());
         foreach (PingLease? lease in leases) Assert.IsTrue(await store.CommitAsync(lease, policy, new(PingOutcome.Timeout, lease.Target, null), clock.Now, "central", token));
         foreach (int round in Enumerable.Range(0, 2))
         {
@@ -336,9 +336,9 @@ public sealed class PingSqlTests
         await DueAsync(network, token);
         PingLease original = Assert.ContainsSingle(await first.ClaimAsync(policy, 1, null, token));
         IReadOnlyList<PingLease> other = await second.ClaimAsync(policy, 8, null, token);
-        Assert.IsFalse(other.Any(item => item.DeviceId == original.DeviceId && item.Target == original.Target));
+        Assert.DoesNotContain(item => item.DeviceId == original.DeviceId && item.Target == original.Target, other);
         await using (NetworkDbContext db = network.CreateDbContext())
-            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE network.PingTargets SET LeaseUntil = DATEADD(second,-1,TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')) WHERE DeviceId = {original.DeviceId} AND Target = {original.Target}", token);
+            await db.Database.ExecuteSqlAsync($"UPDATE network.PingTargets SET LeaseUntil = DATEADD(second,-1,TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')) WHERE DeviceId = {original.DeviceId} AND Target = {original.Target}", token);
         PingLease recovered = Assert.ContainsSingle(await second.ClaimAsync(policy, 1, null, token));
         Assert.AreEqual(original.DeviceId, recovered.DeviceId);
         Assert.AreEqual(original.Target, recovered.Target);
@@ -518,7 +518,7 @@ public sealed class PingSqlTests
         PingTargetState target = await result.PingTargets.SingleAsync(item => item.DeviceId == device.Id, token);
         Assert.IsFalse(target.Enabled);
         Assert.AreEqual(Reachability.Unknown, target.State);
-        CollectionAssert.AreEqual(device.Version, target.DeviceVersion);
+        Assert.AreSequenceEqual(device.Version, target.DeviceVersion);
         Assert.AreEqual(1, await result.PingStateEvents.CountAsync(item => item.DeviceId == device.Id, token));
     });
 
@@ -842,8 +842,8 @@ public sealed class PingSqlTests
         Assert.AreEqual(30d, history.Buckets[0].AverageMilliseconds);
         Assert.IsNull(history.Buckets[1].AverageMilliseconds);
         Assert.IsFalse(history.RollupsPending);
-        Assert.IsTrue(history.Options.Any(x => x.Target is null && x.Location == "central"));
-        Assert.IsTrue(history.Options.Any(x => x.Target == "router" && x.Location == "central"));
+        Assert.Contains(x => x.Target is null && x.Location == "central", history.Options);
+        Assert.Contains(x => x.Target == "router" && x.Location == "central", history.Options);
         PingHistoryPage extreme = await new PingHistoryReader(network).QueryAsync(new(device.Id, start, start.AddMinutes(10), "extreme", "central"), token);
         Assert.IsTrue(extreme.Buckets[0].LatencyOverflow);
         Assert.IsNull(extreme.Buckets[0].AverageMilliseconds);
@@ -852,7 +852,7 @@ public sealed class PingSqlTests
         Assert.AreEqual(0L, afterRawRemoval.Total);
         Assert.HasCount(2, afterRawRemoval.Buckets);
         Assert.AreEqual(start.AddMinutes(5), afterRawRemoval.LastObservedAt);
-        Assert.IsTrue(afterRawRemoval.Options.Any(x => x.Target == "router"));
+        Assert.Contains(x => x.Target == "router", afterRawRemoval.Options);
     }, snapshotReads);
 
     [TestMethod]

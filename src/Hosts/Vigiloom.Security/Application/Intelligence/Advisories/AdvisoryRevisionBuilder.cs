@@ -24,9 +24,9 @@ internal sealed class AdvisoryRevisionBuilder(IDbContextFactory<SecurityAnalysis
         if (sourceId == Guid.Empty || importId == Guid.Empty || expectedVersion.Length != 8) return new(AdvisoryBuildStatus.Conflict);
         await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        IntelligenceSource? source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}").SingleOrDefaultAsync(token);
+        IntelligenceSource? source = await db.IntelligenceSources.FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}").SingleOrDefaultAsync(token);
         if (source is null || source.Key != "github-reviewed") return new(AdvisoryBuildStatus.Conflict);
-        AdvisoryImport? import = await db.AdvisoryImports.FromSqlInterpolated($"SELECT * FROM [security].[AdvisoryImports] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {importId} AND [SourceId] = {sourceId}").SingleOrDefaultAsync(token);
+        AdvisoryImport? import = await db.AdvisoryImports.FromSql($"SELECT * FROM [security].[AdvisoryImports] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {importId} AND [SourceId] = {sourceId}").SingleOrDefaultAsync(token);
         if (import is null) return new(AdvisoryBuildStatus.Conflict);
         if (import.Phase == 4 && import.ResultRevisionId is { } existing) return new(AdvisoryBuildStatus.AlreadyStaged, existing);
         if (!source.Enabled || import.Phase != 3 || import.ReconciliationPhase != 3 ||
@@ -58,7 +58,7 @@ internal sealed class AdvisoryRevisionBuilder(IDbContextFactory<SecurityAnalysis
         db.IntelligenceRevisions.Add(revision);
         await db.SaveChangesAsync(token);
         Guid? baseId = useBase ? active!.RevisionId : (Guid?)null;
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
+        await db.Database.ExecuteSqlAsync($"""
             INSERT INTO [security].[AdvisoryRevisionEntries] ([RevisionId], [EntryRowId], [AdvisoryId])
             SELECT {revision.Id}, old.[EntryRowId], old.[AdvisoryId]
             FROM [security].[AdvisoryRevisionEntries] old

@@ -62,7 +62,7 @@ internal sealed class DebianRevisionStage(IDbContextFactory<SecurityAnalysisDbCo
         Guid? restoreId = null;
         await using (Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token))
         {
-            IntelligenceSource? current = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
+            IntelligenceSource? current = await db.IntelligenceSources.FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
                 .SingleOrDefaultAsync(token);
             if (current is null || !current.Enabled || current.Key != SourceKey) return new(DebianStageStatus.Unavailable);
             if (!current.Version.AsSpan().SequenceEqual(expectedSourceVersion)) return new(DebianStageStatus.Conflict);
@@ -126,14 +126,14 @@ internal sealed class DebianRevisionStage(IDbContextFactory<SecurityAnalysisDbCo
             await producer;
             if (staged != count) throw new InvalidDataException("Debian tracker record count changed during staging.");
             await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-            IntelligenceSource? current = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
+            IntelligenceSource? current = await db.IntelligenceSources.FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
                 .SingleOrDefaultAsync(token);
             if (current is null || !current.Enabled || current.Key != SourceKey) return new(DebianStageStatus.Unavailable);
             if (!current.Version.AsSpan().SequenceEqual(expectedSourceVersion)) return new(DebianStageStatus.Conflict);
             if (!await lease.VerifyHeldAsync(token)) return new(DebianStageStatus.Conflict);
-            var candidate = await db.IntelligenceRevisions.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceRevisions] WITH (UPDLOCK, HOLDLOCK) WHERE [SourceId] = {sourceId} AND [Id] = {revision.Id}")
-                .Select(x => new { x.Id, x.Revoked, x.Normalized }).SingleOrDefaultAsync(token);
-            if (candidate is null || candidate.Revoked || candidate.Normalized ||
+            Guid? candidateId = await db.IntelligenceRevisions.FromSql($"SELECT * FROM [security].[IntelligenceRevisions] WITH (UPDLOCK, HOLDLOCK) WHERE [SourceId] = {sourceId} AND [Id] = {revision.Id}")
+                .Select(x => x.Revoked || x.Normalized ? (Guid?)null : x.Id).SingleOrDefaultAsync(token);
+            if (candidateId is not Guid stagedId ||
                 await db.IntelligenceRevisions.AnyAsync(x => x.SourceId == sourceId && x.Digest == digest && x.Revoked, token))
                 return new(DebianStageStatus.Unavailable);
             if (await db.DebianAdvisories.CountAsync(x => x.RevisionId == revision.Id, token) != count)
@@ -143,15 +143,15 @@ internal sealed class DebianRevisionStage(IDbContextFactory<SecurityAnalysisDbCo
                 IntelligenceRevision? original = await db.IntelligenceRevisions.SingleOrDefaultAsync(x => x.Id == originalId && x.SourceId == sourceId && x.ContentPurgedAt != null && !x.Revoked, token);
                 if (original is null || !original.Digest.AsSpan().SequenceEqual(digest) || await db.DebianAdvisories.AnyAsync(x => x.RevisionId == originalId, token))
                     return new(DebianStageStatus.Conflict);
-                await db.DebianAdvisories.Where(x => x.RevisionId == candidate.Id).ExecuteUpdateAsync(x => x.SetProperty(a => a.RevisionId, originalId), token);
+                await db.DebianAdvisories.Where(x => x.RevisionId == stagedId).ExecuteUpdateAsync(x => x.SetProperty(a => a.RevisionId, originalId), token);
                 original.Artifact = content; original.RecordCount = count; original.RetrievedAt = clock.GetUtcNow().ToUniversalTime();
                 original.Normalized = true; original.ContentPurgedAt = null;
                 await db.SaveChangesAsync(token);
-                await db.IntelligenceRevisions.Where(x => x.Id == candidate.Id).ExecuteDeleteAsync(token);
+                await db.IntelligenceRevisions.Where(x => x.Id == stagedId).ExecuteDeleteAsync(token);
                 await transaction.CommitAsync(token);
                 return new(DebianStageStatus.Staged, originalId);
             }
-            await db.IntelligenceRevisions.Where(x => x.Id == candidate.Id).ExecuteUpdateAsync(setters => setters.SetProperty(x => x.Normalized, true), token);
+            await db.IntelligenceRevisions.Where(x => x.Id == stagedId).ExecuteUpdateAsync(setters => setters.SetProperty(x => x.Normalized, true), token);
             await transaction.CommitAsync(token);
             return new(DebianStageStatus.Staged, revision.Id);
         }

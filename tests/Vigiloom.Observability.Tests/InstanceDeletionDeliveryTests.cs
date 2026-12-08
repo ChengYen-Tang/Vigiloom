@@ -138,7 +138,7 @@ public sealed class InstanceDeletionDeliveryTests(TestContext context)
             string[] envelopes = await scheduling.Database.SqlQueryRaw<string>("SELECT Payload AS [Value] FROM scheduling.Outbox").ToArrayAsync(token);
             ServiceEvent[] events = envelopes.Select(payload => JsonSerializer.Deserialize<ServiceEvent>(payload)!).ToArray();
             Assert.HasCount(2, events);
-            Assert.IsTrue(events.Any(message => message.Kind == OperationAuditWork.Kind));
+            Assert.Contains(message => message.Kind == OperationAuditWork.Kind, events);
             ServiceEvent deletion = events.Single(message => message.Kind == nameof(ServiceInstanceDeleted));
             InstanceDeploymentCleanup cleanup = new(new PooledDbContextFactory<ResourceDeploymentLinksDbContext>(deployments));
             await cleanup.HandleAsync(deletion, token);
@@ -164,7 +164,7 @@ public sealed class InstanceDeletionDeliveryTests(TestContext context)
             await RecordTraceAsync(instance.Id, 1);
             byte[][] retainedTraces = await operations.Set<TimelineRecord>().Where(x => x.Source == "service-trace")
                 .OrderBy(x => x.TraceId).Select(x => x.TraceId!).ToArrayAsync(token);
-            CollectionAssert.AreEqual(new byte[] { 2, 3, 4 }, retainedTraces.Select(trace => trace[15]).ToArray());
+            Assert.AreSequenceEqual(new byte[] { 2, 3, 4 }, retainedTraces.Select(trace => trace[15]).ToArray());
             Assert.AreEqual(3, await operations.Set<TimelineRecord>().CountAsync(x => x.Source != "service-trace", token));
             Assert.AreEqual(instance.Id, await operations.Database.SqlQueryRaw<Guid>(
                 "SELECT ResourceId AS [Value] FROM operations.AuditEvents").SingleAsync(token));

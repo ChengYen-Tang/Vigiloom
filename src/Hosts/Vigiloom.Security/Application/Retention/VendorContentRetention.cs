@@ -85,7 +85,7 @@ internal static class VendorContentRetention
         command.CommandText = "DECLARE @result int; EXEC @result = sys.sp_getapplock @Resource = @name, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 0; SELECT @result;";
         System.Data.Common.DbParameter? parameter = command.CreateParameter(); parameter.ParameterName = "@name"; parameter.DbType = DbType.String; parameter.Size = 255; parameter.Value = $"Vigiloom.Intelligence.Refresh.{sourceId:D}"; command.Parameters.Add(parameter);
         if (Convert.ToInt32(await command.ExecuteScalarAsync(token)) < 0) return false;
-        return await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}").AsNoTracking().AnyAsync(token);
+        return await db.IntelligenceSources.FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}").AsNoTracking().AnyAsync(token);
     }
 
     private static async Task<int> DeleteUbuntuOrphanAsync(SecurityAnalysisDbContext db, CancellationToken token)

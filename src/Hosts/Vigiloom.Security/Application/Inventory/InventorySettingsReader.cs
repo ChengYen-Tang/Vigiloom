@@ -16,7 +16,7 @@ public sealed class InventorySettingsReader : IInventorySettingsReader
                 .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
         await using SecurityAnalysisDbContext db = new(options);
         await db.Database.UseTransactionAsync(transaction, token);
-        List<Domain.Inventory.InventorySetting> rows = await db.InventorySettings.FromSqlInterpolated($"SELECT * FROM [security].[InventorySettings] WITH (HOLDLOCK) WHERE [DeviceId] IS NULL OR [DeviceId] = {deviceId}")
+        List<Domain.Inventory.InventorySetting> rows = await db.InventorySettings.FromSql($"SELECT * FROM [security].[InventorySettings] WITH (HOLDLOCK) WHERE [DeviceId] IS NULL OR [DeviceId] = {deviceId}")
             .AsNoTracking().ToListAsync(token);
         return InventoryConfiguration.ToView(deviceId, rows).Effective;
     }

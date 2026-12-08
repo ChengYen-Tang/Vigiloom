@@ -244,7 +244,7 @@ public sealed class ServiceWorkTests
                 ServiceWorkClient producer = new(client);
                 WorkflowHandle<ServiceWorkflow, string?>[] handles = await Task.WhenAll(ids.Select(id => producer.StartAsync(id, queue, new("test", id), TestContext.CancellationToken)));
                 string?[] results = await Task.WhenAll(handles.Select(handle => handle.GetResultAsync())).WaitAsync(TimeSpan.FromSeconds(30), TestContext.CancellationToken);
-                CollectionAssert.AreEquivalent(ids, results);
+                Assert.AreSequenceEqual(ids, results, SequenceOrder.InAnyOrder);
                 Assert.HasCount(ids.Length, handler.Counts);
                 Assert.IsTrue(handler.Counts.Values.All(count => count == 1));
             }, TestContext.CancellationToken), TestContext.CancellationToken);

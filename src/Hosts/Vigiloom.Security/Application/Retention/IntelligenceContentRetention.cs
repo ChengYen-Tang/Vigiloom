@@ -57,7 +57,7 @@ internal static class IntelligenceContentRetention
         var candidate = await Candidates(db, cutoff, protectedPrevious).OrderBy(x => x.RetrievedAt).ThenBy(x => x.RowId)
             .Select(x => new { x.Id, x.SourceId }).FirstOrDefaultAsync(token);
         if (candidate is null) return 0;
-        IntelligenceSource source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {candidate.SourceId}")
+        IntelligenceSource source = await db.IntelligenceSources.FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {candidate.SourceId}")
             .AsNoTracking().SingleAsync(token);
         protectedPrevious = await ProtectedPreviousAsync(db, token, candidate.SourceId);
         IntelligenceRevision? revision = await Candidates(db, cutoff, protectedPrevious).SingleOrDefaultAsync(x => x.Id == candidate.Id, token);

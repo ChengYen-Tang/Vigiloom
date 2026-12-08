@@ -43,7 +43,7 @@ public sealed class BaselineRefresh(IDbContextFactory<SecurityAnalysisDbContext>
     {
         await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        IntelligenceSource? source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Key] = {definition.Key}").SingleOrDefaultAsync(token);
+        IntelligenceSource? source = await db.IntelligenceSources.FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Key] = {definition.Key}").SingleOrDefaultAsync(token);
         if (source is null)
         {
             source = new IntelligenceSource { Key = definition.Key, Enabled = true };
@@ -58,7 +58,7 @@ public sealed class BaselineRefresh(IDbContextFactory<SecurityAnalysisDbContext>
     {
         await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        IntelligenceSource? source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {observed.Id}").SingleOrDefaultAsync(token);
+        IntelligenceSource? source = await db.IntelligenceSources.FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {observed.Id}").SingleOrDefaultAsync(token);
         if (source is null || !source.Enabled || !source.Version.AsSpan().SequenceEqual(observed.Version)) return BaselineRefreshResult.Conflict;
         source.LastCheckedAt = clock.GetUtcNow();
         source.LastError = error;

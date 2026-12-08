@@ -12,8 +12,8 @@ public sealed class AdvisoryPageStorageTests
         byte[] original = Encoding.UTF8.GetBytes("[\"" + new string('a', 10000) + "\"]");
         byte[] stored = AdvisoryPageStorage.Encode(original);
         Assert.IsLessThan(original.Length, stored.Length);
-        CollectionAssert.AreEqual(original, AdvisoryPageStorage.Decode(stored));
-        CollectionAssert.AreEqual(original, AdvisoryPageStorage.Decode(original));
+        Assert.AreSequenceEqual(original, AdvisoryPageStorage.Decode(stored));
+        Assert.AreSequenceEqual(original, AdvisoryPageStorage.Decode(original));
     }
 
     [TestMethod]

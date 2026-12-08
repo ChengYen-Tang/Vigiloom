@@ -28,17 +28,17 @@ public sealed class MetricSchemaTests(TestContext context)
             {
                 await db.GetService<IMigrator>().MigrateAsync("20261104045143_SourceCredentialVersion", token);
                 // Seed only columns available before the metric-name migration.
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO [service].[Sources] ([Id],[Name],[Verifier],[CreatedAt],[UpdatedAt]) VALUES ({source.Id},{source.Name},{source.Verifier},{now},{now})", token);
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO [service].[Services] ([Id],[SourceId],[CandidateId],[ServiceKey],[ServiceNamespace],[Environment],[DisplayName],[ApprovedAt],[CreatedAt],[UpdatedAt],[IsPublic]) VALUES ({service.Id},{service.SourceId},{service.CandidateId},{service.ServiceKey},{service.ServiceNamespace},{service.Environment},{service.DisplayName},{service.ApprovedAt},{service.CreatedAt},{service.UpdatedAt},{false})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Sources] ([Id],[Name],[Verifier],[CreatedAt],[UpdatedAt]) VALUES ({source.Id},{source.Name},{source.Verifier},{now},{now})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Services] ([Id],[SourceId],[CandidateId],[ServiceKey],[ServiceNamespace],[Environment],[DisplayName],[ApprovedAt],[CreatedAt],[UpdatedAt],[IsPublic]) VALUES ({service.Id},{service.SourceId},{service.CandidateId},{service.ServiceKey},{service.ServiceNamespace},{service.Environment},{service.DisplayName},{service.ApprovedAt},{service.CreatedAt},{service.UpdatedAt},{false})", token);
                 byte[] payload = [1, 2, 3];
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO [service].[MetricContexts] ([ServiceId],[ResourcePayload],[ScopePayload],[MetricPayload],[ResourceSchemaUrl],[ScopeSchemaUrl]) VALUES ({service.Id},{payload},{payload},{payload},{""},{""})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[MetricContexts] ([ServiceId],[ResourcePayload],[ScopePayload],[MetricPayload],[ResourceSchemaUrl],[ScopeSchemaUrl]) VALUES ({service.Id},{payload},{payload},{payload},{""},{""})", token);
                 await db.Database.MigrateAsync(token);
             }
             await using ServiceObservabilityDbContext check = new(options);
             MetricContext saved = await check.MetricContexts.SingleAsync(token);
             Assert.IsNull(saved.MetricName);
             Assert.IsNull(saved.MetricNameBytes);
-            CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, saved.MetricPayload);
+            Assert.AreSequenceEqual(new byte[] { 1, 2, 3 }, saved.MetricPayload);
         }, context.CancellationToken);
 
     [TestMethod]
@@ -65,8 +65,8 @@ public sealed class MetricSchemaTests(TestContext context)
             await using (ServiceObservabilityDbContext db = new(options))
             {
                 MetricPoint saved = await db.MetricPoints.Include(x => x.Context).SingleAsync(token);
-                CollectionAssert.AreEqual(new byte[] { 3 }, saved.Context.MetricPayload);
-                CollectionAssert.AreEqual(new byte[] { 4 }, saved.PointPayload);
+                Assert.AreSequenceEqual(new byte[] { 3 }, saved.Context.MetricPayload);
+                Assert.AreSequenceEqual(new byte[] { 4 }, saved.PointPayload);
                 db.MetricPoints.Add(new MetricPoint { ServiceId = second.Id, ContextId = contextId, OccurredAt = now, ReceivedAt = now, Kind = 1, PointPayload = [4] });
                 await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync(token));
             }

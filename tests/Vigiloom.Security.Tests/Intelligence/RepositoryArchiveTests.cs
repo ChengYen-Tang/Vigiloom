@@ -20,7 +20,7 @@ public sealed class RepositoryArchiveTests(TestContext context)
             paths.Add(path);
             return Task.CompletedTask;
         }, context.CancellationToken);
-        CollectionAssert.AreEqual(new[] { "iocs/hash-iocs.txt" }, paths);
+        Assert.AreSequenceEqual(new[] { "iocs/hash-iocs.txt" }, paths);
 
         archive.Position = 0;
         await Assert.ThrowsAsync<InvalidDataException>(() => RepositoryArchive.ReadAsync(archive, "sigma", Commit,

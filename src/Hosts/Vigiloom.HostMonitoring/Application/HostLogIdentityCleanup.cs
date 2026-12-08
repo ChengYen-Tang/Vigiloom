@@ -38,7 +38,7 @@ public sealed class HostLogIdentityCleanup(IDbContextFactory<HostMonitoringDbCon
         await AgentDeviceLock.AcquireReceiptAsync(db, agentId, token);
         if (await db.ReceivedBatches.AnyAsync(x => x.AgentId == agentId && EF.Property<bool>(x, "PendingDelivery"), token))
             return (null, 0);
-        Guid[] ids = await db.HostLogMessageIds.FromSqlInterpolated($"""
+        Guid[] ids = await db.HostLogMessageIds.FromSql($"""
             SELECT TOP (100) * FROM [agent].[HostLogMessageIds]
             WHERE [AgentId] = {agentId} AND [MessageId] > {after} ORDER BY [MessageId]
             """).AsNoTracking().Select(x => x.MessageId).ToArrayAsync(token);

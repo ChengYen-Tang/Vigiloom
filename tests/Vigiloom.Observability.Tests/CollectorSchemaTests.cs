@@ -67,8 +67,8 @@ public sealed class CollectorSchemaTests(TestContext context)
             OperationAuditQuery query = new(DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow.AddHours(1));
             OperationAuditPage history = await new OperationAuditQueryService(new PooledDbContextFactory<OperationsDbContext>(operations)).QueryCollectorsAsync(query, token);
             Assert.HasCount(3, history.Items);
-            CollectionAssert.AreEquivalent(new[] { CollectorAction.Registered, CollectorAction.RouteAdded, CollectorAction.RouteRemoved },
-                history.Items.Select(x => x.Collector!.Action).ToArray());
+            Assert.AreSequenceEqual(new[] { CollectorAction.Registered, CollectorAction.RouteAdded, CollectorAction.RouteRemoved },
+                history.Items.Select(x => x.Collector!.Action).ToArray(), SequenceOrder.InAnyOrder);
         }, context.CancellationToken);
 
     [TestMethod]

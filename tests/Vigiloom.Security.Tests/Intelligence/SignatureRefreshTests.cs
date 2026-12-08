@@ -124,8 +124,8 @@ public sealed class SignatureRefreshTests(TestContext context)
                 SignatureFilePage? files = await new IntelligenceStatus(contexts, clock).GetSignatureFilesAsync(source.Id, revision.Id, 1, token);
                 Assert.IsNotNull(files);
                 Assert.HasCount(5, files.Items);
-                Assert.IsTrue(files.Items.Any(x => x.Kind == "ioc"));
-                Assert.IsTrue(files.Items.Any(x => x.Kind == "yara"));
+                Assert.Contains(x => x.Kind == "ioc", files.Items);
+                Assert.Contains(x => x.Kind == "yara", files.Items);
                 Assert.AreEqual(1_323_582, await db.SignatureFiles.Where(x => x.Path == "yara/example.yar").Select(x => x.Content.Length).SingleAsync(token));
                 SignatureEvidenceView? evidence = await new IntelligenceStatus(contexts, clock).GetSignatureEvidenceAsync(source.Id, revision.Id, "yara/example.yar", token);
                 Assert.IsNotNull(evidence);
@@ -299,7 +299,7 @@ public sealed class SignatureRefreshTests(TestContext context)
             Assert.AreEqual(IocSourceAvailability.Ready, selection.Availability);
             IocSourceFile content = await catalog.ReadFileAsync(selection, IocSourceEligibility.HashPath, token);
             Assert.AreEqual(IocSourceAvailability.Ready, content.Availability);
-            CollectionAssert.AreEqual("hash;description"u8.ToArray(), content.Content);
+            Assert.AreSequenceEqual("hash;description"u8.ToArray(), content.Content);
             Assert.AreEqual("DRL-1.1", content.License);
             Assert.AreEqual($"https://github.com/Neo23x0/signature-base/blob/{First}/LICENSE", content.LicenseUrl);
             Assert.AreEqual(IocSourceAvailability.SelectionChanged,
@@ -417,7 +417,7 @@ public sealed class SignatureRefreshTests(TestContext context)
             SignatureFile file = new() { RevisionId = revision.Id, Path = "iocs/keywords.txt", Kind = 0, Digest = new byte[32], Content = [1] };
             db.IntelligenceSources.Add(source); db.IntelligenceRevisions.Add(revision); db.SignatureFiles.Add(file);
             await db.SaveChangesAsync(token);
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
+            await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO [security].[IocEntries] ([SignatureFileRowId], [LineNumber], [Kind], [Reason])
                 SELECT {file.RowId}, ROW_NUMBER() OVER (ORDER BY (SELECT NULL)), 'unsupported', 'unrecognized-ioc-format'
                 FROM (SELECT TOP (50001) 1 AS n FROM sys.all_objects a CROSS JOIN sys.all_objects b) AS numbers

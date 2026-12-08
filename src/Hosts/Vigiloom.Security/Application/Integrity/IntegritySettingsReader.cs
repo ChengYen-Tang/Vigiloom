@@ -16,9 +16,9 @@ public sealed class IntegritySettingsReader : IIntegritySettingsReader
                 .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
         await using SecurityAnalysisDbContext db = new(options);
         await db.Database.UseTransactionAsync(transaction, token);
-        Domain.Integrity.IntegrityPolicyState? policy = await db.IntegrityPolicyStates.FromSqlInterpolated($"SELECT * FROM [security].[IntegrityPolicyStates] WITH (HOLDLOCK) WHERE [DeviceId] = {deviceId}")
+        Domain.Integrity.IntegrityPolicyState? policy = await db.IntegrityPolicyStates.FromSql($"SELECT * FROM [security].[IntegrityPolicyStates] WITH (HOLDLOCK) WHERE [DeviceId] = {deviceId}")
             .AsNoTracking().SingleOrDefaultAsync(token);
-        List<Domain.Integrity.IntegrityScopeSetting> rows = await db.IntegrityScopes.FromSqlInterpolated($"SELECT * FROM [security].[IntegrityScopes] WITH (HOLDLOCK) WHERE [DeviceId] = {deviceId} AND [RetiredAt] IS NULL")
+        List<Domain.Integrity.IntegrityScopeSetting> rows = await db.IntegrityScopes.FromSql($"SELECT * FROM [security].[IntegrityScopes] WITH (HOLDLOCK) WHERE [DeviceId] = {deviceId} AND [RetiredAt] IS NULL")
             .AsNoTracking().ToListAsync(token);
         return IntegritySettingsSnapshot.Create(rows.Select(x => IntegrityConfiguration.View(x).Scope), policy?.Generation ?? 0);
     }

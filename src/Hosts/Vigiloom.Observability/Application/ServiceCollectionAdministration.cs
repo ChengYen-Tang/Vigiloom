@@ -26,9 +26,9 @@ public sealed class ServiceCollectionAdministration(IDbContextFactory<ServiceObs
         Guid? sourceId = await db.Services.AsNoTracking().Where(x => x.Id == serviceId).Select(x => (Guid?)x.SourceId).SingleOrDefaultAsync(token);
         if (sourceId is null) return ServiceCollectionStatus.NotFound;
         // Reception and source revocation lock source before service; hold both until commit.
-        Domain.ServiceSource? source = await db.Sources.FromSqlInterpolated($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId.Value}")
+        Domain.ServiceSource? source = await db.Sources.FromSql($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId.Value}")
             .SingleOrDefaultAsync(token);
-        Domain.MonitoredService? service = await db.Services.FromSqlInterpolated($"SELECT * FROM [service].[Services] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {serviceId}")
+        Domain.MonitoredService? service = await db.Services.FromSql($"SELECT * FROM [service].[Services] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {serviceId}")
             .SingleOrDefaultAsync(token);
         if (service is null || source is null) return ServiceCollectionStatus.NotFound;
         if (service.ArchivedAt is not null || !service.Version.AsSpan().SequenceEqual(expected) || (service.RevokedAt is not null) == stopped) return ServiceCollectionStatus.Conflict;

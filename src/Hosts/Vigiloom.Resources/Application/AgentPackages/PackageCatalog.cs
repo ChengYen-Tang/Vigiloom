@@ -83,7 +83,7 @@ public sealed class PackageCatalog(IDbContextFactory<ResourcesDbContext> context
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         var candidate = await db.AgentPackages.AsNoTracking().Where(p => p.Id == packageId).Select(p => new { p.Sha256 }).SingleOrDefaultAsync(token);
         if (candidate is null) return AgentPackageRemovalResult.NotFound;
-        AgentPackage[] related = await db.AgentPackages.FromSqlInterpolated($"SELECT * FROM [resources].[AgentPackages] WITH (UPDLOCK, HOLDLOCK) WHERE [Sha256] = {candidate.Sha256}").ToArrayAsync(token);
+        AgentPackage[] related = await db.AgentPackages.FromSql($"SELECT * FROM [resources].[AgentPackages] WITH (UPDLOCK, HOLDLOCK) WHERE [Sha256] = {candidate.Sha256}").ToArrayAsync(token);
         AgentPackage? selected = related.SingleOrDefault(p => p.Id == packageId);
         if (selected is null) return AgentPackageRemovalResult.NotFound;
         if (await db.AgentVersionAssignments.AnyAsync(a => a.PackageId == packageId, token) ||

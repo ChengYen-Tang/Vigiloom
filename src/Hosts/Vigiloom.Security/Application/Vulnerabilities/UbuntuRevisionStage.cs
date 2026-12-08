@@ -35,7 +35,7 @@ internal sealed class UbuntuRevisionStage(IDbContextFactory<SecurityAnalysisDbCo
         await using (SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token))
         await using (Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token))
         {
-            IntelligenceSource? source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
+            IntelligenceSource? source = await db.IntelligenceSources.FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
                 .SingleOrDefaultAsync(token);
             if (source is null || source.Key != SourceKey || !source.Enabled) return new(UbuntuStageStatus.Unavailable);
             if (!source.Version.AsSpan().SequenceEqual(expectedVersion) || !await lease.VerifyHeldAsync(token)) return new(UbuntuStageStatus.Conflict);
@@ -51,7 +51,7 @@ internal sealed class UbuntuRevisionStage(IDbContextFactory<SecurityAnalysisDbCo
                 CREATE TABLE #UbuntuAbandonedDocuments ([Digest] binary(32) NOT NULL, [MappingVersion] varchar(64) COLLATE Latin1_General_100_BIN2 NOT NULL,
                     PRIMARY KEY ([Digest], [MappingVersion]));
                 """, token);
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
+            await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO #UbuntuAbandonedDocuments ([Digest], [MappingVersion])
                 SELECT DISTINCT m.[Digest], m.[MappingVersion]
                 FROM [security].[UbuntuRevisionDocuments] AS m
@@ -103,13 +103,13 @@ internal sealed class UbuntuRevisionStage(IDbContextFactory<SecurityAnalysisDbCo
             MaximumDocumentBytes, MaximumScopes, token);
         await using SecurityAnalysisDbContext final = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction commit = await final.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        IntelligenceSource? current = await final.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
+        IntelligenceSource? current = await final.IntelligenceSources.FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
             .SingleOrDefaultAsync(token);
         if (current is null || current.Key != SourceKey || !current.Enabled) return new(UbuntuStageStatus.Unavailable);
         if (!current.Version.AsSpan().SequenceEqual(expectedVersion) || !await lease.VerifyHeldAsync(token)) return new(UbuntuStageStatus.Conflict);
-        var candidate = await final.IntelligenceRevisions.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceRevisions] WITH (UPDLOCK, HOLDLOCK) WHERE [SourceId] = {sourceId} AND [Id] = {revision.Id}")
-            .Select(x => new { x.Id, x.Revoked, x.Normalized }).SingleOrDefaultAsync(token);
-        if (candidate is null || candidate.Revoked || candidate.Normalized ||
+        bool canStage = await final.IntelligenceRevisions.FromSql($"SELECT * FROM [security].[IntelligenceRevisions] WITH (UPDLOCK, HOLDLOCK) WHERE [SourceId] = {sourceId} AND [Id] = {revision.Id}")
+            .Select(x => !x.Revoked && !x.Normalized).SingleOrDefaultAsync(token);
+        if (!canStage ||
             await final.IntelligenceRevisions.AnyAsync(x => x.SourceId == sourceId && x.Digest == digest && x.Revoked, token))
             return new(UbuntuStageStatus.Unavailable);
         if (await final.UbuntuRevisionDocuments.CountAsync(x => x.RevisionId == revision.Id, token) != count)

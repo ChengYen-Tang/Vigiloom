@@ -91,10 +91,10 @@ public sealed class HostMetricBehaviorTests(TestContext context)
                 Assert.AreEqual(0, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM sys.partitions WHERE object_id = OBJECT_ID('agent.HostMetricRollups') AND index_id > 0 AND data_compression_desc <> 'PAGE'").SingleAsync(token));
                 List<HostMetricRollup> series = await db.HostMetricRollups.AsNoTracking().ToListAsync(token);
                 Assert.HasCount(count, series);
-                Assert.IsTrue(series.Any(x => x.Source == "CPU" && x.Dimension is null));
-                Assert.IsTrue(series.Any(x => x.Source == "cpu " && x.Dimension is null));
-                Assert.IsTrue(series.Any(x => x.Source == "cpu" && x.Dimension == ""));
-                Assert.IsTrue(series.Any(x => x.Source == "cpu" && x.Dimension is null));
+                Assert.Contains(x => x.Source == "CPU" && x.Dimension is null, series);
+                Assert.Contains(x => x.Source == "cpu " && x.Dimension is null, series);
+                Assert.Contains(x => x.Source == "cpu" && x.Dimension == "", series);
+                Assert.Contains(x => x.Source == "cpu" && x.Dimension is null, series);
             }
             await using (HostMonitoringDbContext db = await factory.CreateDbContextAsync(token))
             {

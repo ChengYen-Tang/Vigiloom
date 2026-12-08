@@ -32,9 +32,9 @@ public sealed class LineWebhookTests
             """);
         string signature = Convert.ToBase64String(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), body));
         IReadOnlyList<string> groups = await LineWebhook.ReadGroupsAsync(secret, body, signature, CancellationToken.None);
-        CollectionAssert.AreEquivalent(new[] { "Cfirst", "Csecond" }, groups.ToArray());
+        Assert.AreSequenceEqual(new[] { "Cfirst", "Csecond" }, groups.ToArray(), SequenceOrder.InAnyOrder);
         IReadOnlyList<string> redelivery = await LineWebhook.ReadGroupsAsync(secret, body, signature, CancellationToken.None);
-        CollectionAssert.AreEquivalent(groups.ToArray(), redelivery.ToArray());
+        Assert.AreSequenceEqual(groups.ToArray(), redelivery.ToArray(), SequenceOrder.InAnyOrder);
     }
 
     [TestMethod]

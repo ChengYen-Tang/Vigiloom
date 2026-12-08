@@ -97,7 +97,7 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
             MsrcProductLookup byProduct = new(factory, TimeProvider.System);
             MsrcProductPage productPage = await byProduct.FindAsync(source.Id, first.RevisionId.Value, "Windows Server 2022 (Server Core installation)", null, token);
             Assert.AreEqual(MsrcCandidateStatus.Ready, productPage.Status);
-            Assert.IsTrue(productPage.Items.Any(x => x.Advisory.Cve == "CVE-2025-1234"));
+            Assert.Contains(x => x.Advisory.Cve == "CVE-2025-1234", productPage.Items);
             Assert.IsFalse(productPage.CoverageComplete); // Other CVEs in this fixture have no product scope.
             int indexedProducts = (await db.MsrcArtifacts.AsNoTracking().SingleAsync(token)).IndexedProductCount;
             await db.MsrcArtifacts.ExecuteUpdateAsync(x => x.SetProperty(a => a.IndexedProductCount, -1), token);
@@ -158,7 +158,7 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
             Assert.AreEqual(WindowsEvaluationStatus.Ready, evaluation.Status);
             Assert.AreEqual("Windows Server 2022 (Server Core installation)", evaluation.Product);
             Assert.IsNotNull(evaluation.HostSnapshotId);
-            Assert.IsTrue(evaluation.Candidates!.Any(x => x.Cve == "CVE-2025-1234"));
+            Assert.Contains(x => x.Cve == "CVE-2025-1234", evaluation.Candidates!);
             Assert.AreEqual("Moderate", evaluation.Cves!.Single(x => x.Cve == "CVE-2025-1234").MicrosoftSeverity);
             Assert.IsNotNull(evaluation.Updates);
             Assert.AreEqual(InventoryOutcome.Partial, evaluation.Updates.Outcome);
@@ -267,7 +267,7 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
             Contracts.Vulnerabilities.CurrentVulnerabilityPage? rankedSecond = await new WindowsAssessmentCurrent(factory, TimeProvider.System).GetAsync(owner, 2, null, null, rankedWindows.RankingVersion, token, riskKev);
             Assert.IsNotNull(rankedSecond);
             Assert.HasCount(3, rankedSecond.Items);
-            Assert.IsFalse(rankedWindows.Items.Select(x => x.Id).Intersect(rankedSecond.Items.Select(x => x.Id)).Any());
+            Assert.IsEmpty(rankedWindows.Items.Select(x => x.Id).Intersect(rankedSecond.Items.Select(x => x.Id)));
             await db.IntelligenceSources.Where(x => x.Id == epssSource.Id).ExecuteUpdateAsync(x => x.SetProperty(v => v.Enabled, false), token);
             Contracts.Vulnerabilities.CurrentVulnerabilityPage? rankingChanged = await new WindowsAssessmentCurrent(factory, TimeProvider.System).GetAsync(owner, 2, null, null, rankedWindows.RankingVersion, token, riskKev);
             Assert.IsTrue(rankingChanged!.RankingChanged);
@@ -281,7 +281,7 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
             Assert.IsNotNull(history.Items.Single().WindowsDetails);
             Assert.AreEqual("Moderate", history.Items.Single().WindowsDetails!.MicrosoftSeverity);
             Assert.HasCount(3, history.Items.Single().WindowsSnapshots!);
-            Assert.IsTrue(history.Items.Single().WindowsSnapshots!.Any(x => x.Source == InventorySource.WindowsUpdate && x.Outcome == InventoryOutcome.Partial));
+            Assert.Contains(x => x.Source == InventorySource.WindowsUpdate && x.Outcome == InventoryOutcome.Partial, history.Items.Single().WindowsSnapshots!);
             WindowsReassessment reassessment = new(factory, new OwnerResolver(owner), new OwnerFence(true), TimeProvider.System, NullLogger<WindowsReassessment>.Instance);
             await reassessment.RunAsync(token);
             Assert.AreEqual(1, await db.VulnerabilityRuns.CountAsync(x => x.SourceId == source.Id, token));
@@ -297,7 +297,7 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
             Assert.IsTrue(view.Windows.Items.Single().KnowledgeBaseIdsTruncated);
             Assert.AreEqual(0, view.Windows.Items.Single().ServerSelection);
             Assert.AreEqual(Guid.Empty, view.Windows.Items.Single().ServiceId);
-            CollectionAssert.AreEqual(new[] { "22222222-2222-4222-8222-222222222222" }, view.Windows.Items.Single().SupersededUpdateIds!.ToArray());
+            Assert.AreSequenceEqual(new[] { "22222222-2222-4222-8222-222222222222" }, view.Windows.Items.Single().SupersededUpdateIds!.ToArray());
             Assert.AreEqual(1, view.Windows.Items.Single().Cves.Single(x => x.Cve == "CVE-2025-1234").ProductDocuments);
             Assert.IsTrue(view.Windows.Items.Single().Cves.Single(x => x.Cve == "CVE-2025-1234").HasCustomerActionNotice);
             Contracts.Vulnerabilities.WindowsRemediationEvidence remediation = view.Windows.Items.Single().Cves.Single(x => x.Cve == "CVE-2025-1234").Remediations!.Single();
@@ -383,8 +383,8 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
             Contracts.Vulnerabilities.VulnerabilityHistoryPage? updatedHistory = await new VulnerabilityHistory(factory).GetAsync(owner.DeviceId, savedWithRelation.Items.Single().Id,
                 now.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1), null, token);
             Assert.IsNotNull(updatedHistory);
-            Assert.IsTrue(updatedHistory.Items.Any(x => x.State == (int)MatchState.Fixed));
-            Assert.IsTrue(updatedHistory.Items.Any(x => x.State == (int)MatchState.Unknown));
+            Assert.Contains(x => x.State == (int)MatchState.Fixed, updatedHistory.Items);
+            Assert.Contains(x => x.State == (int)MatchState.Unknown, updatedHistory.Items);
             DbContextOptions<OperationsDbContext> operationOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
             await using (OperationsDbContext operations = new(operationOptions)) await operations.Database.MigrateAsync(token);

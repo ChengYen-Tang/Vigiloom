@@ -58,7 +58,7 @@ public sealed class DeviceHistoryDeletionTests(TestContext context)
             Guid second = await db.Database.SqlQuery<Guid>($"SELECT Id AS [Value] FROM operations.Notifications WHERE MessageId={other.MessageId}").SingleAsync(token);
             string original = "Alert\ntarget\n\nAlert\nsibling";
             Guid pending = Guid.CreateVersion7(), attempted = Guid.CreateVersion7(), exclusive = Guid.CreateVersion7();
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
+            await db.Database.ExecuteSqlAsync($"""
                 INSERT operations.LineDeliveries (Id, NotificationId, GroupId, Recipient, Text, CreatedAt, FirstAttemptAt)
                 VALUES ({pending},{first},{Guid.CreateVersion7()},'pending',{original},{now},NULL),
                        ({attempted},{first},{Guid.CreateVersion7()},'attempted',{original},{now},{now}),

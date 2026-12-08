@@ -192,8 +192,8 @@ public sealed class HealthTargetAdministrationTests(TestContext context)
             Guid actor = Guid.CreateVersion7();
             HealthTargetResult[] results = await Task.WhenAll(admin.CreateAsync(new(service.Id, null, input), actor, token),
                 admin.CreateAsync(new(service.Id, null, input), actor, token));
-            Assert.AreEqual(1, results.Count(x => x.Status == HealthTargetStatus.Saved));
-            Assert.AreEqual(1, results.Count(x => x.Status == HealthTargetStatus.LimitReached));
+            Assert.ContainsSingle(x => x.Status == HealthTargetStatus.Saved, results);
+            Assert.ContainsSingle(x => x.Status == HealthTargetStatus.LimitReached, results);
             await using ServiceObservabilityDbContext check = new(serviceOptions);
             Assert.AreEqual(HealthTargetAdministration.MaxTargetsPerService, await check.HealthTargets.CountAsync(token));
         }, context.CancellationToken);

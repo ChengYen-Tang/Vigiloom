@@ -151,7 +151,7 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
     {
         await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
+        await db.Database.ExecuteSqlAsync($"""
             IF NOT EXISTS (SELECT 1 FROM network.DeletedPingDevices WITH (UPDLOCK,HOLDLOCK) WHERE DeviceId={deviceId})
                 INSERT network.DeletedPingDevices(DeviceId) VALUES ({deviceId});
             DELETE FROM network.PingTargets WHERE DeviceId={deviceId};
@@ -206,7 +206,7 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
     public async Task<bool> IsCurrentAsync(PingLease lease, CancellationToken token)
     {
         await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
-        if (!await db.PingTargets.FromSqlInterpolated($"SELECT * FROM [network].[PingTargets] WHERE [DeviceId] = {lease.DeviceId} AND [Target] = {lease.Target} AND [Generation] = {lease.Generation} AND [Enabled] = 1 AND [LeaseUntil] > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')").AsNoTracking().AnyAsync(token)) return false;
+        if (!await db.PingTargets.FromSql($"SELECT * FROM [network].[PingTargets] WHERE [DeviceId] = {lease.DeviceId} AND [Target] = {lease.Target} AND [Generation] = {lease.Generation} AND [Enabled] = 1 AND [LeaseUntil] > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')").AsNoTracking().AnyAsync(token)) return false;
         return await devices.IsCurrentAsync(lease.DeviceId, lease.DeviceVersion, lease.Target, token);
     }
 
@@ -241,7 +241,7 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
         await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
         PingSetting current = await db.PingSettings.FromSqlRaw("SELECT * FROM [network].[PingSettings] WITH (HOLDLOCK) WHERE [Name] = N'central'").SingleAsync(token);
         if (Convert.ToBase64String(current.Version) != settings.Version) return false;
-        PingTargetState? state = await db.PingTargets.FromSqlInterpolated($"SELECT * FROM [network].[PingTargets] WITH (UPDLOCK, HOLDLOCK) WHERE [DeviceId] = {lease.DeviceId} AND [Target] = {lease.Target} AND [Generation] = {lease.Generation} AND [Enabled] = 1 AND [LeaseUntil] > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')").SingleOrDefaultAsync(token);
+        PingTargetState? state = await db.PingTargets.FromSql($"SELECT * FROM [network].[PingTargets] WITH (UPDLOCK, HOLDLOCK) WHERE [DeviceId] = {lease.DeviceId} AND [Target] = {lease.Target} AND [Generation] = {lease.Generation} AND [Enabled] = 1 AND [LeaseUntil] > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')").SingleOrDefaultAsync(token);
         if (state is null) return false;
         if (!await devices.IsCurrentAsync(lease.DeviceId, lease.DeviceVersion, lease.Target, token)) return false;
         Reachability previous = state.State;

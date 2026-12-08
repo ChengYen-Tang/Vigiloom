@@ -50,13 +50,13 @@ public sealed class TraceSchemaTests(TestContext context)
             await using (ServiceObservabilityDbContext db = new(options))
             {
                 TraceSpan saved = await db.TraceSpans.AsNoTracking().Include(x => x.Context).SingleAsync(token);
-                CollectionAssert.AreEqual(traceId, saved.TraceId);
-                CollectionAssert.AreEqual(spanId, saved.SpanId);
-                CollectionAssert.AreEqual(new byte[] { 3 }, saved.SpanPayload);
+                Assert.AreSequenceEqual(traceId, saved.TraceId);
+                Assert.AreSequenceEqual(spanId, saved.SpanId);
+                Assert.AreSequenceEqual(new byte[] { 3 }, saved.SpanPayload);
                 Assert.AreEqual(now, saved.StartedAt);
                 Assert.AreEqual(contextId, saved.ContextId);
                 Assert.AreEqual("r", saved.Context.ResourceSchemaUrl);
-                CollectionAssert.AreEqual(new byte[] { 1 }, saved.Context.ResourcePayload);
+                Assert.AreSequenceEqual(new byte[] { 1 }, saved.Context.ResourcePayload);
                 db.TraceSpans.Add(new TraceSpan { ServiceId = second.Id, ContextId = contextId, StartedAt = now, EndedAt = now,
                     ReceivedAt = now, TraceId = traceId, SpanId = spanId, SpanPayload = [3] });
                 await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync(token));

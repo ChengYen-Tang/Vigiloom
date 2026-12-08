@@ -8,7 +8,7 @@ internal sealed class ServerWorkspaceIdentityClient(AuthenticationStateProvider 
 {
     public async Task<WorkspaceIdentity?> GetAsync(CancellationToken cancellationToken = default)
     {
-        AuthenticationState? state = await authentication.GetAuthenticationStateAsync();
+        AuthenticationState? state = await authentication.GetCurrentStateAsync();
         if (!SessionLifetime.IsCurrent(state.User)) return null;
         return await service.GetAsync(state.User, cancellationToken);
     }

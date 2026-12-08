@@ -60,7 +60,7 @@ internal sealed class ResourceDeploymentLinks(IDbContextFactory<ResourceDeployme
         await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
         resourcesDb.Database.SetDbConnection(db.Database.GetDbConnection());
         await resourcesDb.Database.UseTransactionAsync(tx.GetDbTransaction(), token);
-        ApplicationService? currentService = await resourcesDb.ApplicationServices.FromSqlInterpolated($"SELECT * FROM [resources].[ApplicationServices] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {serviceId}").SingleOrDefaultAsync(token);
+        ApplicationService? currentService = await resourcesDb.ApplicationServices.FromSql($"SELECT * FROM [resources].[ApplicationServices] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {serviceId}").SingleOrDefaultAsync(token);
         if (currentService is null) return new(DeploymentLinkMutationStatus.NotFound);
         if (currentService.RevokedAt != null || currentService.ArchivedAt != null) return new(DeploymentLinkMutationStatus.Conflict);
         // Serialize the final existence check with cleanup of this service's instance links.
@@ -69,7 +69,7 @@ internal sealed class ResourceDeploymentLinks(IDbContextFactory<ResourceDeployme
         ServiceInstanceSummary? instance = (await response.Content.ReadFromJsonAsync<ServiceInstanceSummary[]>(cancellationToken: token))?.SingleOrDefault();
         if (instance is null) return new(DeploymentLinkMutationStatus.NotFound);
         if (instance.RetiredAt != null) return new(DeploymentLinkMutationStatus.Conflict);
-        Device? device = await resourcesDb.Devices.FromSqlInterpolated($"SELECT * FROM [resources].[Devices] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {input.DeviceId}").SingleOrDefaultAsync(token);
+        Device? device = await resourcesDb.Devices.FromSql($"SELECT * FROM [resources].[Devices] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {input.DeviceId}").SingleOrDefaultAsync(token);
         if (device is null) return new(DeploymentLinkMutationStatus.NotFound);
         if (device.IsArchived) return new(DeploymentLinkMutationStatus.Conflict);
         DateTimeOffset now = await NowAsync(db, token);
@@ -100,7 +100,7 @@ internal sealed class ResourceDeploymentLinks(IDbContextFactory<ResourceDeployme
         if ((await response.Content.ReadFromJsonAsync<ServiceInstanceSummary[]>(cancellationToken: token))?.Length != 1)
             return DeploymentLinkMutationStatus.NotFound;
         await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
-        DeploymentLink? link = await db.Links.FromSqlInterpolated($"SELECT * FROM [resources].[DeploymentLinks] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}").SingleOrDefaultAsync(token);
+        DeploymentLink? link = await db.Links.FromSql($"SELECT * FROM [resources].[DeploymentLinks] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}").SingleOrDefaultAsync(token);
         if (link is null) return DeploymentLinkMutationStatus.NotFound;
         if (link.EndedAt != null || !expected.AsSpan().SequenceEqual(link.Version)) return DeploymentLinkMutationStatus.Conflict;
         DateTimeOffset now = await NowAsync(db, token);

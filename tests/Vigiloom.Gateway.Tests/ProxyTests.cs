@@ -232,8 +232,8 @@ public sealed class ProxyTests
         using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
         Guid id = Guid.CreateVersion7();
         JsonElement documents = await client.GetFromJsonAsync<JsonElement>("/openapi", TestContext.CancellationToken);
-        Assert.IsTrue(documents.EnumerateArray().Any(item => item.GetProperty("document").GetString() == "/openapi/security.json"));
-        Assert.IsTrue(documents.EnumerateArray().Any(item => item.GetProperty("document").GetString() == "/openapi/resources.json"));
+        Assert.Contains(item => item.GetProperty("document").GetString() == "/openapi/security.json", documents.EnumerateArray());
+        Assert.Contains(item => item.GetProperty("document").GetString() == "/openapi/resources.json", documents.EnumerateArray());
         Assert.AreEqual("resources-doc", await client.GetStringAsync("/openapi/resources.json", TestContext.CancellationToken));
         Assert.AreEqual("network-doc", await client.GetStringAsync("/openapi/network.json", TestContext.CancellationToken));
         Assert.AreEqual("host-monitoring-doc", await client.GetStringAsync("/openapi/host.json", TestContext.CancellationToken));
@@ -332,7 +332,7 @@ public sealed class ProxyTests
         HashSet<string> seen = new();
         for (int attempt = 0; attempt < 40 && seen.Count < 2; attempt++)
             seen.Add(await client.GetStringAsync("/status", TestContext.CancellationToken));
-        CollectionAssert.AreEquivalent(new[] { "first", "second" }, seen.ToArray());
+        Assert.AreSequenceEqual(new[] { "first", "second" }, seen.ToArray(), SequenceOrder.InAnyOrder);
     }
 
     [TestMethod]
@@ -639,8 +639,8 @@ public sealed class ProxyTests
         content.Headers.ContentType = new MediaTypeHeaderValue("application/x-protobuf");
         using HttpResponseMessage result = await client.PostAsync("/api/v1/otlp/v1/metrics", content, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.OK, result.StatusCode);
-        CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, received);
-        CollectionAssert.AreEqual(new byte[] { 9, 8 }, await result.Content.ReadAsByteArrayAsync(TestContext.CancellationToken));
+        Assert.AreSequenceEqual(new byte[] { 1, 2, 3 }, received);
+        Assert.AreSequenceEqual(new byte[] { 9, 8 }, await result.Content.ReadAsByteArrayAsync(TestContext.CancellationToken));
         HttpContext forwarded = await factory.Server.SendAsync(context =>
         {
             context.Connection.RemoteIpAddress = IPAddress.Parse("192.0.2.42");

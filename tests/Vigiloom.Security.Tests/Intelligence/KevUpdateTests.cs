@@ -184,7 +184,7 @@ public sealed class KevUpdateTests(TestContext context)
             ClientFactory clients = new(request =>
             {
                 calls++;
-                if (calls == 2) Assert.IsFalse(request.Headers.IfNoneMatch.Any());
+                if (calls == 2) Assert.IsEmpty(request.Headers.IfNoneMatch);
                 HttpResponseMessage? response = new(HttpStatusCode.OK) { Content = new StringContent(Catalog, Encoding.UTF8, "application/json") };
                 response.Headers.ETag = new System.Net.Http.Headers.EntityTagHeaderValue("\"version-1\"");
                 return response;
@@ -267,7 +267,7 @@ public sealed class KevUpdateTests(TestContext context)
                     initial.Headers.ETag = new System.Net.Http.Headers.EntityTagHeaderValue("\"version-1\"");
                     return initial;
                 }
-                Assert.IsTrue(request.Headers.IfNoneMatch.Any());
+                Assert.IsNotEmpty(request.Headers.IfNoneMatch);
                 using SecurityAnalysisDbContext db = contexts.CreateDbContext();
                 db.IntelligenceRevisions.Where(x => x.SourceId == source.Id).ExecuteUpdate(s => s.SetProperty(x => x.Revoked, true));
                 return new HttpResponseMessage(HttpStatusCode.NotModified);
@@ -317,7 +317,7 @@ public sealed class KevUpdateTests(TestContext context)
             }
             ClientFactory clients = new(request =>
             {
-                Assert.IsFalse(request.Headers.IfNoneMatch.Any());
+                Assert.IsEmpty(request.Headers.IfNoneMatch);
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
             });
             Assert.AreEqual(KevUpdateResult.Staged, await new KevUpdate(contexts, clients, TimeProvider.System).RunAsync(source.Id, token));

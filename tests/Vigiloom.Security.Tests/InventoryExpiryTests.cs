@@ -79,7 +79,7 @@ public sealed class InventoryExpiryTests
             }
             InventoryExpiry expiry = new(new Factory(options));
             Assert.AreEqual(0, await expiry.RunAsync(token));
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
+            await db.Database.ExecuteSqlAsync($"""
                 UPDATE [security].[InventorySnapshots] SET [StartedAt] = TODATETIMEOFFSET(DATEADD(hour, -25, SYSUTCDATETIME()), '+00:00')
                 WHERE [AgentId] = {owner.AgentId} AND [Generation] = 2
                 """, token);

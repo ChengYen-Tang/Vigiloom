@@ -24,11 +24,11 @@ public sealed class AdvisoryRecovery(IDbContextFactory<SecurityAnalysisDbContext
         await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
         Domain.Intelligence.IntelligenceSource? source = await db.IntelligenceSources
-            .FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
+            .FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
             .SingleOrDefaultAsync(token);
         if (source is null || source.Key != "github-reviewed") return AdvisoryRecoveryResult.NotFound;
         Domain.Intelligence.AdvisoryImport? import = await db.AdvisoryImports
-            .FromSqlInterpolated($"SELECT * FROM [security].[AdvisoryImports] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {request.ImportId} AND [SourceId] = {sourceId}")
+            .FromSql($"SELECT * FROM [security].[AdvisoryImports] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {request.ImportId} AND [SourceId] = {sourceId}")
             .SingleOrDefaultAsync(token);
         if (import is null) return AdvisoryRecoveryResult.NotFound;
         if (import.Phase is not (1 or 2 or 3) || !import.Version.AsSpan().SequenceEqual(version) ||

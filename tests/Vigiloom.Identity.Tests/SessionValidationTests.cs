@@ -47,7 +47,7 @@ public sealed class SessionValidationTests
                 Assert.IsTrue(response.Headers.CacheControl?.NoStore ?? false);
                 ValidatedSessionResponse? session = await response.Content.ReadFromJsonAsync<ValidatedSessionResponse>(cancellationToken: token);
                 Assert.AreEqual(account.Id, session!.AccountId);
-                CollectionAssert.Contains(session.Roles, "ReadOnly");
+            Assert.Contains("ReadOnly", session.Roles);
             }
             Assert.IsTrue((await users.UpdateSecurityStampAsync(account)).Succeeded);
             using HttpResponseMessage revoked = await client.PostAsJsonAsync("/internal/identity/sessions/validate", request, token);

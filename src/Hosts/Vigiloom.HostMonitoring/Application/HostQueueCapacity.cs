@@ -23,7 +23,7 @@ public sealed class HostQueueCapacity(IDbContextFactory<HostMonitoringDbContext>
     {
         await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-        List<AgentQueueCapacitySetting> rows = await db.Set<AgentQueueCapacitySetting>().FromSqlInterpolated($"SELECT * FROM [agent].[QueueCapacitySettings] WITH (HOLDLOCK) WHERE [DeviceId] IS NULL OR [DeviceId] = {identity.DeviceId}")
+        List<AgentQueueCapacitySetting> rows = await db.Set<AgentQueueCapacitySetting>().FromSql($"SELECT * FROM [agent].[QueueCapacitySettings] WITH (HOLDLOCK) WHERE [DeviceId] IS NULL OR [DeviceId] = {identity.DeviceId}")
             .AsNoTracking().ToListAsync(token);
         AgentQueueCapacitySnapshot snapshot = AgentQueueCapacityConfiguration.ToView(identity.DeviceId, rows).Effective;
         await transaction.CommitAsync(token);

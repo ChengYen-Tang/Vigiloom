@@ -26,8 +26,8 @@ public sealed class InventoryChangesTests
         InventoryEntry reused = process with { Key = "linux:boot:42:200", ProcessStartedAt = now.AddSeconds(1) };
         IReadOnlyList<InventoryChange> changes = InventoryChanges.Compare([process], [reused]);
         Assert.HasCount(2, changes);
-        Assert.IsTrue(changes.Any(x => x.Kind == InventoryChangeKind.Added));
-        Assert.IsTrue(changes.Any(x => x.Kind == InventoryChangeKind.Removed));
+        Assert.Contains(x => x.Kind == InventoryChangeKind.Added, changes);
+        Assert.Contains(x => x.Kind == InventoryChangeKind.Removed, changes);
     }
     [TestMethod]
     public void Compare_ReportsAdditionsRemovalsAndChangesWithCaseSensitiveKeys()
@@ -38,9 +38,9 @@ public sealed class InventoryChangesTests
         IReadOnlyList<InventoryChange> changes = InventoryChanges.Compare(previous, current);
 
         Assert.HasCount(3, changes);
-        Assert.IsTrue(changes.Any(x => x.Kind == InventoryChangeKind.Added && x.After?.Key == "a"));
-        Assert.IsTrue(changes.Any(x => x.Kind == InventoryChangeKind.Modified && x.Before?.Name == "old" && x.After?.Name == "updated"));
-        Assert.IsTrue(changes.Any(x => x.Kind == InventoryChangeKind.Removed && x.Before?.Key == "removed"));
+        Assert.Contains(x => x.Kind == InventoryChangeKind.Added && x.After?.Key == "a", changes);
+        Assert.Contains(x => x.Kind == InventoryChangeKind.Modified && x.Before?.Name == "old" && x.After?.Name == "updated", changes);
+        Assert.Contains(x => x.Kind == InventoryChangeKind.Removed && x.Before?.Key == "removed", changes);
     }
 
     [TestMethod]

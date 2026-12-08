@@ -13,7 +13,7 @@ public sealed class HostLogHistory(IDbContextFactory<CentralLogsDbContext> conte
     {
         if (deviceId.Version != 7 || agentId.Version != 7 || messageId.Version != 7) return null;
         await using CentralLogsDbContext db = await contexts.CreateDbContextAsync(token);
-        return await db.HostLogs.FromSqlInterpolated($"""
+        return await db.HostLogs.FromSql($"""
             SELECT h.* FROM logs.HostLogs AS h WHERE EXISTS
             (SELECT 1 FROM operations.TimelineRecords AS t WHERE t.Source = 'host-log'
              AND t.LocalLogRowId = h.RowId AND t.ResourceId = {deviceId})
@@ -29,7 +29,7 @@ public sealed class HostLogHistory(IDbContextFactory<CentralLogsDbContext> conte
             sourceId is { Version: not 7 } || filter?.IsValid() == false || !TryReadCursor(cursor, from, until, out (DateTimeOffset Time, long RowId)? position))
             throw new ArgumentException("Invalid host Log query.");
         await using CentralLogsDbContext db = await contexts.CreateDbContextAsync(token);
-        IQueryable<HostLog> query = db.HostLogs.FromSqlInterpolated($"""
+        IQueryable<HostLog> query = db.HostLogs.FromSql($"""
             SELECT h.* FROM logs.HostLogs AS h WHERE EXISTS
             (SELECT 1 FROM operations.TimelineRecords AS t WHERE t.Source = 'host-log'
              AND t.LocalLogRowId = h.RowId AND t.ResourceId = {deviceId})

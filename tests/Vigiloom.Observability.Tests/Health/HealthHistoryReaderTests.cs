@@ -87,7 +87,7 @@ public sealed class HealthHistoryReaderTests(TestContext context)
                 await using ServiceObservabilityDbContext db = new(options);
                 await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
                 if (refresh)
-                    await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[HealthSchedules] SET [EvidenceAt] = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'), [LastEvaluatedAt] = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') WHERE [TargetId] = {target.Id}", token);
+                    await db.Database.ExecuteSqlAsync($"UPDATE [service].[HealthSchedules] SET [EvidenceAt] = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'), [LastEvaluatedAt] = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') WHERE [TargetId] = {target.Id}", token);
                 else
                 {
                     await HealthInvalidation.ServiceAsync(db, service.Id, stopped, token);

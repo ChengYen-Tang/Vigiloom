@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using Vigiloom.Agent.Platforms.Linux.Metrics;
 
 namespace Vigiloom.Agent.Platforms.Linux.Tests;
@@ -39,9 +40,10 @@ public sealed class CpuReaderTests
     }
 
     [TestMethod]
+    [OSCondition(OperatingSystems.Linux)]
+    [SupportedOSPlatform("linux")]
     public async Task ReadAsync_OnLinuxReadsKernelCpuCounters()
     {
-        if (!OperatingSystem.IsLinux()) { Assert.Inconclusive("Requires a Linux kernel."); return; }
         IReadOnlyDictionary<string, CpuTicks>? values = await CpuReader.ReadAsync(TestContext.CancellationToken);
         Assert.IsNotNull(values);
         Assert.IsTrue(values.ContainsKey("cpu"));

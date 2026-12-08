@@ -37,7 +37,7 @@ public sealed class NetworkDataMigrationTests(TestContext context)
             await using NetworkDbContext copied = Create(target.ConnectionString);
             PingTargetState state = await copied.PingTargets.SingleAsync(token);
             Assert.AreEqual(42L, state.LastTransitionGeneration);
-            CollectionAssert.AreEqual(new byte[8], state.DeviceVersion);
+            Assert.AreSequenceEqual(new byte[8], state.DeviceVersion);
             Assert.IsNull(state.LeaseUntil);
             Assert.AreEqual(Reachability.Unreachable, state.State);
             Assert.AreEqual(1, await copied.PingStateEvents.CountAsync(token));

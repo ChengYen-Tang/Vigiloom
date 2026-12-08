@@ -266,7 +266,7 @@ public sealed class YaraRoutingTests(TestContext context)
                 Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
                 Assert.AreEqual("9", response.Headers.GetValues("Vigiloom-Windows-Update-Contract").Single());
                 InventorySourceStatus[]? sources = await response.Content.ReadFromJsonAsync<InventorySourceStatus[]>(cancellationToken: token);
-                Assert.IsTrue(sources!.Any(x => x.Source == InventorySource.WindowsUpdate && x.ActiveGeneration == 1));
+                Assert.Contains(x => x.Source == InventorySource.WindowsUpdate && x.ActiveGeneration == 1, sources!);
             }
             await using (SecurityAnalysisDbContext db = new(options))
             {
@@ -284,8 +284,8 @@ public sealed class YaraRoutingTests(TestContext context)
             {
                 Assert.AreEqual(HttpStatusCode.OK, compatible.StatusCode);
                 InventorySourceStatus[]? sources = await compatible.Content.ReadFromJsonAsync<InventorySourceStatus[]>(cancellationToken: token);
-                Assert.IsTrue(sources!.Any(x => x.Source == InventorySource.HostProcesses));
-                Assert.IsFalse(sources!.Any(x => x.Source == InventorySource.WindowsUpdate));
+                Assert.Contains(x => x.Source == InventorySource.HostProcesses, sources!);
+                Assert.DoesNotContain(x => x.Source == InventorySource.WindowsUpdate, sources!);
             }
             using (HttpResponseMessage inventory = await agent.GetAsync("/api/v1/agent/inventory-settings?contract=2", token))
             {
@@ -316,7 +316,7 @@ public sealed class YaraRoutingTests(TestContext context)
             Guid scopeId = scopeResult.Scope.Scope.Id;
             string integrityPath = $"/internal/v1/devices/{identity.DeviceId:D}/integrity/";
             DeviceIntegrityView? monitored = await securityClient.GetFromJsonAsync<DeviceIntegrityView>(integrityPath + $"?agentId={identity.AgentId:D}", token);
-            Assert.IsTrue(monitored!.Scopes.Any(scope => scope.ScopeId == scopeId));
+            Assert.Contains(scope => scope.ScopeId == scopeId, monitored!.Scopes);
             Assert.IsNotNull(await securityClient.GetFromJsonAsync<IntegrityChangePage>(integrityPath + "changes?" + query, token));
             using (HttpResponseMessage invalidIntegrity = await securityClient.GetAsync(integrityPath + "changes?" + query + "&cursor=invalid", token))
                 Assert.AreEqual(HttpStatusCode.BadRequest, invalidIntegrity.StatusCode);

@@ -20,7 +20,7 @@ public static class HostDeviceDeletion
         Guid device = change.DeviceId;
         string agentIds = JsonSerializer.Serialize(change.AgentIds);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
+        await db.Database.ExecuteSqlAsync($"""
             IF NOT EXISTS (SELECT 1 FROM agent.DeletedHostDevices WITH (UPDLOCK,HOLDLOCK) WHERE DeviceId = {device})
                 INSERT INTO agent.DeletedHostDevices(DeviceId) VALUES ({device});
 

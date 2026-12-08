@@ -44,10 +44,10 @@ public sealed class ApplicationEventHandler(IDbContextFactory<ServiceObservabili
     {
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
-        ServiceSource? source = await db.Sources.FromSqlInterpolated($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {message.SourceId}")
+        ServiceSource? source = await db.Sources.FromSql($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {message.SourceId}")
             .SingleOrDefaultAsync(token);
         if (source is null) throw new InvalidOperationException("Application source is not yet available.");
-        MonitoredService? existing = await db.Services.FromSqlInterpolated($"SELECT * FROM [service].[Services] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {message.ServiceId}")
+        MonitoredService? existing = await db.Services.FromSql($"SELECT * FROM [service].[Services] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {message.ServiceId}")
             .SingleOrDefaultAsync(token);
         if (existing is null)
         {

@@ -85,8 +85,8 @@ public sealed class RabbitEventTests(TestContext context)
             Guid[] ids = Enumerable.Range(0, 8).Select(_ => Guid.CreateVersion7()).ToArray();
             foreach (Guid id in ids) await publisher.PublishAsync(new(id, "device.changed", "{}"), token);
             await Task.WhenAll(receivedFirst.Completed.Task, receivedSecond.Completed.Task).WaitAsync(TimeSpan.FromSeconds(20), token);
-            CollectionAssert.AreEquivalent(ids, receivedFirst.Events.ToArray());
-            CollectionAssert.AreEquivalent(ids, receivedSecond.Events.ToArray());
+            Assert.AreSequenceEqual(ids, receivedFirst.Events.ToArray(), SequenceOrder.InAnyOrder);
+            Assert.AreSequenceEqual(ids, receivedSecond.Events.ToArray(), SequenceOrder.InAnyOrder);
             Assert.IsGreaterThan(0, firstWorker.Count);
             Assert.IsGreaterThan(0, secondWorker.Count);
         }

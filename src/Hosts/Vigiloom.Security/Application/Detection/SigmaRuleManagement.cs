@@ -51,7 +51,7 @@ internal sealed class SigmaRuleManagement(IDbContextFactory<SecurityAnalysisDbCo
 
         await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        Domain.Intelligence.IntelligenceSource? source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
+        Domain.Intelligence.IntelligenceSource? source = await db.IntelligenceSources.FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
             .AsNoTracking().SingleOrDefaultAsync(token);
         if (source is null) return SigmaRuleChangeResult.SourceUnavailable;
         SigmaRuleActivation? current = await db.SigmaRuleActivations.SingleOrDefaultAsync(x => x.SourceId == sourceId && x.Path == path, token);

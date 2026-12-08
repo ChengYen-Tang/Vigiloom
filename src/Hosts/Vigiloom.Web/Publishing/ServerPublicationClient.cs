@@ -69,7 +69,7 @@ internal sealed class ServerPublicationClient(AuthenticationStateProvider authen
 
     private async Task<Guid> ActorAsync(CancellationToken token)
     {
-        ClaimsPrincipal? principal = (await authentication.GetAuthenticationStateAsync()).User;
+        ClaimsPrincipal? principal = (await authentication.GetCurrentStateAsync()).User;
         if (!SessionLifetime.IsCurrent(principal) || (await identities.GetAsync(principal, token)) is not { } identity ||
             !identity.Roles.Contains(WorkspaceAccess.Administrator) || !Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty)
             throw new UnauthorizedAccessException();

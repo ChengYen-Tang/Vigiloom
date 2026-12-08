@@ -28,7 +28,7 @@ public sealed class AdvisoryCredentials(IDbContextFactory<SecurityAnalysisDbCont
         await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
         Domain.Intelligence.IntelligenceSource? source = await db.IntelligenceSources
-            .FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
+            .FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
             .SingleOrDefaultAsync(token);
         if (source is null || source.Key != "github-reviewed") return AdvisoryCredentialResult.NotFound;
         if (!source.Version.AsSpan().SequenceEqual(version)) return AdvisoryCredentialResult.Conflict;

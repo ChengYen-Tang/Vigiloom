@@ -21,7 +21,7 @@ public sealed class DurableBatchQueueTests
             QueuedBatch? pending = await reopened.PeekAsync(CancellationToken.None);
             Assert.IsNotNull(pending);
             Assert.AreEqual(batch.BatchId, pending.BatchId);
-            CollectionAssert.AreEqual(batch.Payload, pending.Payload);
+            Assert.AreSequenceEqual(batch.Payload, pending.Payload);
             Assert.IsTrue(await reopened.AcknowledgeAsync(batch.BatchId, CancellationToken.None));
             Assert.IsNull(await reopened.PeekAsync(CancellationToken.None));
         }

@@ -14,7 +14,7 @@ internal sealed class DashboardAuditRetention(IDbContextFactory<SchedulingDbCont
     public async Task<int> DeleteAsync(DateTimeOffset cutoff, int batchSize, CancellationToken token)
     {
         await using SchedulingDbContext db = await contexts.CreateDbContextAsync(token);
-        return await db.Database.ExecuteSqlInterpolatedAsync($"""
+        return await db.Database.ExecuteSqlAsync($"""
             DELETE FROM [scheduling].[DashboardAudit] WHERE [RowId] IN
             (SELECT TOP ({batchSize}) [RowId] FROM [scheduling].[DashboardAudit]
              WHERE [OccurredAt] < {cutoff} AND [Result] <> N'started' ORDER BY [OccurredAt], [RowId])

@@ -20,16 +20,16 @@ public sealed class RecurringJobContractsTests(TestContext context)
         Job retention = Job.FromExpression<INetworkPingRetentionJob>(work => work.RunAsync(CancellationToken.None), "network");
         object[] speedFilters = JobFilterProviders.Providers.GetFilters(speed).Select(filter => filter.Instance).ToArray();
         object[] retentionFilters = JobFilterProviders.Providers.GetFilters(retention).Select(filter => filter.Instance).ToArray();
-        Assert.IsTrue(speedFilters.OfType<AutomaticRetryAttribute>().Any(filter => filter.Attempts == 0));
-        Assert.IsTrue(retentionFilters.OfType<AutomaticRetryAttribute>().Any(filter => filter.Attempts == 3));
-        Assert.IsTrue(retentionFilters.OfType<DisableConcurrentExecutionAttribute>().Any());
+        Assert.Contains(filter => filter.Attempts == 0, speedFilters.OfType<AutomaticRetryAttribute>());
+        Assert.Contains(filter => filter.Attempts == 3, retentionFilters.OfType<AutomaticRetryAttribute>());
+        Assert.IsNotEmpty(retentionFilters.OfType<DisableConcurrentExecutionAttribute>());
     }
 
     [TestMethod]
     public Task SharedScheduleRunsWithoutNetworkHostAssembly() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            Assert.IsFalse(AppDomain.CurrentDomain.GetAssemblies().Any(assembly => assembly.GetName().Name == "Vigiloom.Network"));
+            Assert.DoesNotContain(assembly => assembly.GetName().Name == "Vigiloom.Network", AppDomain.CurrentDomain.GetAssemblies());
             ServiceCollection services = new();
             services.AddLogging();
             TestPingJob job = new();
@@ -61,7 +61,7 @@ public sealed class RecurringJobContractsTests(TestContext context)
                 Activator = provider.GetRequiredService<JobActivator>()
             }, storage);
             await job.Executed.Task.WaitAsync(TimeSpan.FromSeconds(20), token);
-            Assert.IsFalse(AppDomain.CurrentDomain.GetAssemblies().Any(assembly => assembly.GetName().Name == "Vigiloom.Network"));
+            Assert.DoesNotContain(assembly => assembly.GetName().Name == "Vigiloom.Network", AppDomain.CurrentDomain.GetAssemblies());
         }, context.CancellationToken);
 
     private sealed class TestPingJob : INetworkPingRollupJob

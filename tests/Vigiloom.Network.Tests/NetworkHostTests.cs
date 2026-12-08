@@ -111,7 +111,7 @@ public sealed class NetworkHostTests(TestContext context)
                 if (received!.Workers.Any(x => x.Ping.LastSuccess != null || x.Ping.LastFailure != null)) break;
                 await Task.Delay(250, token);
             }
-            Assert.IsTrue(received!.Workers.Any(x => x.Ping.LastSuccess != null || x.Ping.LastFailure != null));
+            Assert.Contains(x => x.Ping.LastSuccess != null || x.Ping.LastFailure != null, received!.Workers);
         }, outer), context.CancellationToken);
 
     [TestMethod]
@@ -356,7 +356,7 @@ public sealed class NetworkHostTests(TestContext context)
             Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
             PublicDeviceHistory? history = await response.Content.ReadFromJsonAsync<PublicDeviceHistory>(cancellationToken: token);
             Assert.IsNotNull(history);
-            Assert.IsTrue(history.Points.Any(point => point.From == allowedBucket));
+            Assert.Contains(point => point.From == allowedBucket, history.Points);
             Assert.IsTrue(history.Points.All(point => point.From >= allowedBucket));
         }
         using (HttpResponseMessage response = await client.PostAsJsonAsync("/internal/v1/public-ping", new[] { id }, token))

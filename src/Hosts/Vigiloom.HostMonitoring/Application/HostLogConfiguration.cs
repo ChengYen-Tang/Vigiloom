@@ -16,7 +16,7 @@ public sealed class HostMonitoringLogConfiguration(IDbContextFactory<HostMonitor
     {
         await using HostMonitoringDbContext db = await Contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-        List<HostLogSource> rows = await db.Set<HostLogSource>().FromSqlInterpolated($"SELECT * FROM [agent].[HostLogSources] WITH (HOLDLOCK) WHERE [DeviceId] = {agent.DeviceId} AND [RetiredAt] IS NULL")
+        List<HostLogSource> rows = await db.Set<HostLogSource>().FromSql($"SELECT * FROM [agent].[HostLogSources] WITH (HOLDLOCK) WHERE [DeviceId] = {agent.DeviceId} AND [RetiredAt] IS NULL")
             .AsNoTracking().ToListAsync(token);
         AgentLogSettingsSnapshot snapshot = AgentLogSettingsSnapshot.Create(rows.Select(x => x.ToSetting()));
         await transaction.CommitAsync(token);
@@ -47,7 +47,7 @@ public abstract class HostLogConfigurationCore<TContext>(IDbContextFactory<TCont
         await using TContext db = await Contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
         if (await HostDeviceDeletion.IsDeletedAsync(db, deviceId, token)) return new(HostLogConfigurationStatus.NotFound);
-        List<HostLogSource> active = await db.Set<HostLogSource>().FromSqlInterpolated($"SELECT * FROM [agent].[HostLogSources] WITH (UPDLOCK, HOLDLOCK) WHERE [DeviceId] = {deviceId} AND [RetiredAt] IS NULL").ToListAsync(token);
+        List<HostLogSource> active = await db.Set<HostLogSource>().FromSql($"SELECT * FROM [agent].[HostLogSources] WITH (UPDLOCK, HOLDLOCK) WHERE [DeviceId] = {deviceId} AND [RetiredAt] IS NULL").ToListAsync(token);
         if (active.Count >= AgentLogSettingsSnapshot.MaximumSources) return new(HostLogConfigurationStatus.LimitReached);
         db.Set<HostLogSource>().Add(source);
         await db.SaveChangesAsync(token);

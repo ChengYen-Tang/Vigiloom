@@ -31,13 +31,13 @@ public sealed class PublicationMigrationTests(TestContext context)
         Guid privateId = Guid.CreateVersion7();
         await using ServiceObservabilityDbContext db = new(options);
         await db.GetService<IMigrator>().MigrateAsync("20261113160900_ServicePublication", token);
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
+        await db.Database.ExecuteSqlAsync($"""
             INSERT INTO [service].[Sources] ([Id], [Name], [Verifier], [CreatedAt], [UpdatedAt])
             VALUES ({source.Id}, {"source"}, {new byte[32]}, {oldTime}, {oldTime})
             """, token);
         foreach ((Guid id, string name, bool isPublic) in new[] { (publicId, "public", true), (privateId, "private", false) })
         {
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
+            await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO [service].[Services] ([Id], [SourceId], [ServiceKey], [ServiceNamespace], [Environment], [DisplayName], [ApprovedAt], [CreatedAt], [UpdatedAt], [IsPublic], [PublicDisplayName], [PublicPolicyVersion])
                 VALUES ({id}, {source.Id}, {name}, {""}, {"production"}, {name}, {oldTime}, {oldTime}, {oldTime}, {isPublic}, {"old alias"}, {PublicationPolicy.BaselineVersion})
                 """, token);
@@ -53,7 +53,7 @@ public sealed class PublicationMigrationTests(TestContext context)
         Assert.AreEqual("public", existing.DisplayName);
         Assert.IsNull(await db.Database.SqlQueryRaw<int?>("SELECT COL_LENGTH('service.Services', 'PublicDisplayName') AS [Value]").SingleAsync(token));
         Assert.IsNull(rows.Single(x => x.Id == privateId).PublicSince);
-        SqlException failure = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlInterpolatedAsync(
+        SqlException failure = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlAsync(
             $"UPDATE [service].[Services] SET [IsPublic] = 1 WHERE [Id] = {privateId}", token));
         Assert.AreEqual(547, failure.Number);
     }, context.CancellationToken);
@@ -71,7 +71,7 @@ public sealed class PublicationMigrationTests(TestContext context)
         await using (ResourcesDbContext resources = new(resourceOptions))
         {
             await resources.GetService<IMigrator>().MigrateAsync("20261113160848_ResourcePublication", token);
-            await resources.Database.ExecuteSqlInterpolatedAsync($"""
+            await resources.Database.ExecuteSqlAsync($"""
                 INSERT INTO [resources].[Devices] ([Id], [Name], [Address], [HasAgent], [IsArchived], [CreatedAt], [UpdatedAt], [IsPublic], [PublicDisplayName], [PublicPolicyVersion])
                 VALUES ({deviceId}, {"router"}, {"10.1.2.3"}, {false}, {false}, {now}, {now}, {true}, {"Public router"}, {PublicationPolicy.BaselineVersion})
                 """, token);

@@ -60,7 +60,7 @@ public sealed class HostObservationReceiverTests(TestContext context)
             Assert.AreEqual(BatchReceiptStatus.Conflict, await receiver.ReceiveAsync(identity, conflictingItem, token));
             byte[] concurrent = AgentMetricBatchCodec.Serialize(batch with { BatchId = Guid.CreateVersion7() });
             BatchReceiptStatus[] results = await Task.WhenAll(receiver.ReceiveAsync(identity, concurrent, token), receiver.ReceiveAsync(identity, concurrent, token));
-            CollectionAssert.AreEquivalent(new[] { BatchReceiptStatus.Accepted, BatchReceiptStatus.AlreadyAccepted }, results);
+            Assert.AreSequenceEqual(new[] { BatchReceiptStatus.Accepted, BatchReceiptStatus.AlreadyAccepted }, results, SequenceOrder.InAnyOrder);
             AgentMetricPoint newItem = item with { MessageId = Guid.CreateVersion7() };
             byte[] first = AgentMetricBatchCodec.Serialize(batch with { BatchId = Guid.CreateVersion7(), Items = [newItem] });
             byte[] second = AgentMetricBatchCodec.Serialize(batch with { BatchId = Guid.CreateVersion7(), Items = [newItem] });

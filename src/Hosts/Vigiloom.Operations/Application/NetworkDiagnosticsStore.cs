@@ -21,7 +21,7 @@ public sealed class NetworkDiagnosticsStore(IDbContextFactory<OperationsDbContex
             throw new ArgumentException("Invalid scanner observation.");
         await using OperationsDbContext db = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
-        NetworkDiagnostic? row = await db.NetworkDiagnostics.FromSqlInterpolated($"SELECT * FROM [operations].[NetworkDiagnostics] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {input.BootId}").SingleOrDefaultAsync(token);
+        NetworkDiagnostic? row = await db.NetworkDiagnostics.FromSql($"SELECT * FROM [operations].[NetworkDiagnostics] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {input.BootId}").SingleOrDefaultAsync(token);
         if (row is null) { row = new NetworkDiagnostic { Id = input.BootId }; db.NetworkDiagnostics.Add(row); }
         DateTimeOffset now = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
         row.ObservedAt = now; row.LeaseUntil = now.AddSeconds(120);

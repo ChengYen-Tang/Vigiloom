@@ -11,7 +11,7 @@ internal sealed class ServerPingHistoryClient(AuthenticationStateProvider authen
 {
     public async Task<PingHistoryPage?> QueryAsync(PingHistoryQuery query, CancellationToken token)
     {
-        AuthenticationState? state = await authentication.GetAuthenticationStateAsync();
+        AuthenticationState? state = await authentication.GetCurrentStateAsync();
         if (!SessionLifetime.IsCurrent(state.User) || await identities.GetAsync(state.User, token) is null) throw new UnauthorizedAccessException();
         if (!PingHistoryValidation.Valid(query)) throw new ArgumentException("Invalid Ping history query.");
         if (await devices.GetAsync(query.DeviceId, token) is null) return null;

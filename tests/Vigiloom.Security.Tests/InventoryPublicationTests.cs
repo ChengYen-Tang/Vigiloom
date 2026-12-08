@@ -382,9 +382,9 @@ public sealed class InventoryPublicationTests
             Assert.HasCount(3, changes);
             Assert.IsTrue(changes.All(x => x.RecordedAt == now));
             Assert.IsTrue(changes.All(x => x.ObservedAt == now.AddDays(-30)));
-            Assert.IsTrue(changes.Any(x => x.Key == "one" && x.Kind == (int)InventoryChangeKind.Modified));
-            Assert.IsTrue(changes.Any(x => x.Key == "added" && x.Kind == (int)InventoryChangeKind.Added));
-            Assert.IsTrue(changes.Any(x => x.Key == "removed" && x.Kind == (int)InventoryChangeKind.Removed));
+            Assert.Contains(x => x.Key == "one" && x.Kind == (int)InventoryChangeKind.Modified, changes);
+            Assert.Contains(x => x.Key == "added" && x.Kind == (int)InventoryChangeKind.Added, changes);
+            Assert.Contains(x => x.Key == "removed" && x.Kind == (int)InventoryChangeKind.Removed, changes);
             Assert.IsFalse(await db.InventoryChunks.AnyAsync(x => x.Generation == 1, token));
 
             InventoryChunk invalid = Chunk(4, InventoryOutcome.Complete, []) with { Digest = new byte[32] };

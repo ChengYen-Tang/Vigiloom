@@ -19,7 +19,7 @@ public sealed class SignatureArchiveTests(TestContext context)
         Dictionary<string, SignatureFileKind> files = new();
         int count = await SignatureArchive.ReadAsync(archive, Commit, 10, (path, kind, bytes, digest, _) =>
         {
-            CollectionAssert.AreEqual(SHA256.HashData(bytes), digest);
+            Assert.AreSequenceEqual(SHA256.HashData(bytes), digest);
             files.Add(path, kind);
             return Task.CompletedTask;
         }, context.CancellationToken);

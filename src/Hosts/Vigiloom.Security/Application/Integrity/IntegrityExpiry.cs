@@ -39,7 +39,7 @@ public sealed class IntegrityExpiry(IDbContextFactory<SecurityAnalysisDbContext>
                 x.ActiveGeneration == candidate.Generation, token);
             IntegrityScan? scan = await db.IntegrityScans.SingleOrDefaultAsync(x => x.AgentId == candidate.AgentId && x.ScopeId == candidate.ScopeId &&
                 x.Generation == candidate.Generation && x.Status == IntegrityScanStatus.Staging, token);
-            IntegrityScopeSetting? scope = await db.IntegrityScopes.FromSqlInterpolated($"SELECT * FROM [security].[IntegrityScopes] WITH (HOLDLOCK) WHERE [Id] = {candidate.ScopeId}")
+            IntegrityScopeSetting? scope = await db.IntegrityScopes.FromSql($"SELECT * FROM [security].[IntegrityScopes] WITH (HOLDLOCK) WHERE [Id] = {candidate.ScopeId}")
                 .AsNoTracking().SingleOrDefaultAsync(token);
             if (state is null || scan is null || scope is null ||
                 scan.StartedAt > currentTime - StagingLifetime && scope.RetiredAt is null && scope.Revision == scan.ScopeRevision) continue;
@@ -67,7 +67,7 @@ public sealed class IntegrityExpiry(IDbContextFactory<SecurityAnalysisDbContext>
             db.ChangeTracker.Clear();
             await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
             if (!await AgentSnapshotLock.TryAcquireAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(), "Integrity", candidate.AgentId, 0, token)) continue;
-            IntegrityScopeSetting? scope = await db.IntegrityScopes.FromSqlInterpolated($"SELECT * FROM [security].[IntegrityScopes] WITH (HOLDLOCK) WHERE [Id] = {candidate.ScopeId}")
+            IntegrityScopeSetting? scope = await db.IntegrityScopes.FromSql($"SELECT * FROM [security].[IntegrityScopes] WITH (HOLDLOCK) WHERE [Id] = {candidate.ScopeId}")
                 .AsNoTracking().SingleOrDefaultAsync(token);
             IntegrityScopeState? state = await db.IntegrityScopeStates.SingleOrDefaultAsync(x => x.AgentId == candidate.AgentId && x.ScopeId == candidate.ScopeId, token);
             if (scope?.RetiredAt is null || state is null) continue;

@@ -35,7 +35,7 @@ public sealed class InventoryConfiguration(IDbContextFactory<SecurityAnalysisDbC
         await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
         if (deviceId is Guid targetId && await DeviceHistoryDeletion.IsDeletedAsync(db, targetId, token)) return null;
-        List<InventorySetting> rows = await db.InventorySettings.FromSqlInterpolated($"SELECT * FROM [security].[InventorySettings] WITH (UPDLOCK, HOLDLOCK) WHERE [DeviceId] IS NULL OR [DeviceId] = {deviceId}").ToListAsync(token);
+        List<InventorySetting> rows = await db.InventorySettings.FromSql($"SELECT * FROM [security].[InventorySettings] WITH (UPDLOCK, HOLDLOCK) WHERE [DeviceId] IS NULL OR [DeviceId] = {deviceId}").ToListAsync(token);
         InventorySetting? setting = rows.SingleOrDefault(x => x.DeviceId == deviceId);
         if (setting is null)
         {

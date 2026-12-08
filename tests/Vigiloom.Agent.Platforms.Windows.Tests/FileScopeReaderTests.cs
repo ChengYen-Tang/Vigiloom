@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using Vigiloom.Agent.Platforms.Windows.Integrity;
 using Vigiloom.Contracts.Agent.Integrity;
 
@@ -7,9 +8,10 @@ namespace Vigiloom.Agent.Platforms.Windows.Tests;
 public sealed class FileScopeReaderTests(TestContext context)
 {
     [TestMethod]
+    [OSCondition(OperatingSystems.Windows)]
+    [SupportedOSPlatform("windows")]
     public async Task ScansFileChangesAndHonorsExclusions()
     {
-        if (!OperatingSystem.IsWindows()) { Assert.Inconclusive("Requires Windows."); return; }
         string directory = Path.Combine(AppContext.BaseDirectory, "integrity-test-" + Guid.CreateVersion7().ToString("N"));
         Directory.CreateDirectory(directory);
         try
@@ -22,7 +24,7 @@ public sealed class FileScopeReaderTests(TestContext context)
             Assert.AreEqual(IntegrityScanOutcome.Complete, before.Outcome);
             string key = IntegrityKey.Create(IntegrityItemKind.File, ["observed.txt"]);
             IntegrityItem initial = before.Items.Single(item => item.Key == key);
-            Assert.IsFalse(before.Items.Any(item => item.Key.Contains("ignored.txt", StringComparison.OrdinalIgnoreCase)));
+            Assert.DoesNotContain(item => item.Key.Contains("ignored.txt", StringComparison.OrdinalIgnoreCase), before.Items);
             await File.WriteAllTextAsync(Path.Combine(directory, "observed.txt"), "after", context.CancellationToken);
             Core.Integrity.IntegrityReadResult after = await FileScopeReader.ReadAsync(scope, context.CancellationToken);
             Assert.AreEqual(IntegrityScanOutcome.Complete, after.Outcome);

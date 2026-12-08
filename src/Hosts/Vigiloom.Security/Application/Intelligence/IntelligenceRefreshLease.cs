@@ -79,7 +79,7 @@ internal sealed class IntelligenceRefreshLease(SecurityAnalysisDbContext context
         try
         {
             if (context.Database.GetDbConnection().State == ConnectionState.Open)
-                await context.Database.ExecuteSqlInterpolatedAsync($"EXEC sys.sp_releaseapplock @Resource = {resource}, @LockOwner = 'Session';");
+                await context.Database.ExecuteSqlAsync($"EXEC sys.sp_releaseapplock @Resource = {resource}, @LockOwner = 'Session';");
         }
         // A lost session no longer holds its lock; SqlClient can briefly still report it as open.
         catch (DbException) when (leaseLost) { }

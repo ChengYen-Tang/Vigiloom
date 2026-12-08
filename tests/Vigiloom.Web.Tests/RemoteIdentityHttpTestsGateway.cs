@@ -230,7 +230,7 @@ public sealed class RemoteIdentityHttpTestsGateway(TestContext context)
                 Assert.AreEqual(HttpStatusCode.Forbidden, denied.StatusCode);
                 using HttpResponseMessage download = await adminClient.GetAsync("/api/v1/agent-installers/1.2.3/win-x64", token);
                 Assert.AreEqual(HttpStatusCode.OK, download.StatusCode);
-                CollectionAssert.AreEqual(bytes, await download.Content.ReadAsByteArrayAsync(token));
+                Assert.AreSequenceEqual(bytes, await download.Content.ReadAsByteArrayAsync(token));
             }
             finally { Directory.Delete(installerCache, recursive: true); }
             using (HttpResponseMessage missingDevice = await adminClient.GetAsync($"/api/v1/agent-management/devices/{Guid.CreateVersion7():D}", token)) Assert.AreEqual(HttpStatusCode.NotFound, missingDevice.StatusCode);

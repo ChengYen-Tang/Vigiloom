@@ -18,10 +18,10 @@ public sealed class IntelligenceRevocation(IDbContextFactory<SecurityAnalysisDbC
         if (sourceId == Guid.Empty || revisionId.Version != 7 || actorId == Guid.Empty) throw new ArgumentException("Invalid identity.");
         await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        Domain.Intelligence.IntelligenceSource? source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
+        Domain.Intelligence.IntelligenceSource? source = await db.IntelligenceSources.FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
             .SingleOrDefaultAsync(token);
         if (source is null) return IntelligenceRevocationResult.NotFound;
-        Domain.Intelligence.IntelligenceRevision? revision = await db.IntelligenceRevisions.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceRevisions] WITH (UPDLOCK, HOLDLOCK) WHERE [SourceId] = {sourceId} AND [Id] = {revisionId}")
+        Domain.Intelligence.IntelligenceRevision? revision = await db.IntelligenceRevisions.FromSql($"SELECT * FROM [security].[IntelligenceRevisions] WITH (UPDLOCK, HOLDLOCK) WHERE [SourceId] = {sourceId} AND [Id] = {revisionId}")
             .SingleOrDefaultAsync(token);
         if (revision is null) return IntelligenceRevocationResult.NotFound;
         if (revision.Revoked) return IntelligenceRevocationResult.AlreadyRevoked;

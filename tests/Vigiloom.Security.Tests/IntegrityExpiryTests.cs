@@ -44,7 +44,7 @@ public sealed class IntegrityExpiryTests
             await db.SaveChangesAsync(token);
             Guid[] orderedStates = await db.IntegrityScopeStates.AsNoTracking().OrderBy(x => x.RowId).Select(x => x.AgentId).ToArrayAsync(token);
             Guid[] orderedStaging = await db.IntegrityScans.AsNoTracking().Where(x => x.Generation == 2).OrderBy(x => x.RowId).Select(x => x.AgentId).ToArrayAsync(token);
-            CollectionAssert.AreEqual(orderedStates, orderedStaging);
+            Assert.AreSequenceEqual(orderedStates, orderedStaging);
             List<(SqlConnection Connection, SqlTransaction Transaction)> held = new();
             try
             {

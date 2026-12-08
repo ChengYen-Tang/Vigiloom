@@ -29,7 +29,7 @@ internal sealed class ServerServiceDetailsClient(AuthenticationStateProvider aut
 
     private async Task AuthorizeAsync(CancellationToken token)
     {
-        AuthenticationState? state = await authentication.GetAuthenticationStateAsync();
+        AuthenticationState? state = await authentication.GetCurrentStateAsync();
         if (!SessionLifetime.IsCurrent(state.User) || await identities.GetAsync(state.User, token) is null)
             throw new UnauthorizedAccessException();
     }

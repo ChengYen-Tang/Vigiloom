@@ -34,7 +34,7 @@ public sealed class SpeedtestNetProbeTests
     private static SpeedLease Lease() => new(Guid.CreateVersion7(), Guid.CreateVersion7(), 10, 10);
     private static OoklaServer Server() => new() { Id = 18475, Url = "http://speedtest.example.com:8080/speedtest/upload.php", Location = "Taipei", Sponsor = "Example", Country = "Taiwan", Latitude = 25, Longitude = 121 };
     private static SpeedTestResult Measurement(long bytes, long ms, int success = 1, int failed = 0) =>
-        new() { BytesProcessed = bytes, ElapsedMilliseconds = ms, RequestsSucceeded = success, RequestsFailed = failed };
+        new() { BytesProcessed = bytes, ElapsedMilliseconds = ms, RequestsSucceeded = success, RequestsFailed = failed, Latency = null };
 
     [TestMethod]
     public async Task MeasureAsync_SelectsFastestSampleFromRecentBatches()
@@ -44,8 +44,8 @@ public sealed class SpeedtestNetProbeTests
         SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult<IServer[]>([server]),
-            GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 2 }),
-            GetServerLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 3 }),
+            GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(SpeedLatencySample.Create(server, 2)),
+            GetServerLatencyAsyncFunc = (_, _, _) => Task.FromResult(SpeedLatencySample.Create(server, 3)),
             GetDownloadSpeedAsyncFunc = (_, _, _) => Task.FromResult(samples.Dequeue()),
             GetUploadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Measurement(1_000_000, 2000))
         };
@@ -64,8 +64,8 @@ public sealed class SpeedtestNetProbeTests
         SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult<IServer[]>([server]),
-            GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 2 }),
-            GetServerLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 3 }),
+            GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(SpeedLatencySample.Create(server, 2)),
+            GetServerLatencyAsyncFunc = (_, _, _) => Task.FromResult(SpeedLatencySample.Create(server, 3)),
             GetDownloadSpeedAsyncFunc = (_, _, _) => Task.FromResult(downloads.Dequeue()),
             GetUploadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Measurement(1_000_000, 2000))
         };
@@ -110,8 +110,8 @@ public sealed class SpeedtestNetProbeTests
         SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult<IServer[]>([server]),
-            GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 2 }),
-            GetServerLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 3 }),
+            GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(SpeedLatencySample.Create(server, 2)),
+            GetServerLatencyAsyncFunc = (_, _, _) => Task.FromResult(SpeedLatencySample.Create(server, 3)),
             GetDownloadSpeedAsyncFunc = (_, _, _) => Task.FromResult(downloads.Dequeue()),
             GetUploadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Measurement(1_000_000, 2000))
         };
@@ -146,8 +146,8 @@ public sealed class SpeedtestNetProbeTests
         SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult<IServer[]>([server]),
-            GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 2 }),
-            GetServerLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 3 }),
+            GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(SpeedLatencySample.Create(server, 2)),
+            GetServerLatencyAsyncFunc = (_, _, _) => Task.FromResult(SpeedLatencySample.Create(server, 3)),
             GetDownloadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Measurement(1_000_000, 2000)),
             GetUploadSpeedAsyncFunc = async (_, _, token) =>
             {
@@ -185,8 +185,8 @@ public sealed class SpeedtestNetProbeTests
         SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult<IServer[]>([server]),
-            GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 2 }),
-            GetServerLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 3 }),
+            GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(SpeedLatencySample.Create(server, 2)),
+            GetServerLatencyAsyncFunc = (_, _, _) => Task.FromResult(SpeedLatencySample.Create(server, 3)),
             GetDownloadSpeedAsyncFunc = async (_, _, token) => { await Task.Delay(Timeout.InfiniteTimeSpan, token); return Measurement(0, 0); },
             GetUploadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Measurement(1_000_000, 2000))
         };
@@ -255,8 +255,8 @@ public sealed class SpeedtestNetProbeTests
         SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult<IServer[]>([server]),
-            GetFastestServerByLatencyAsyncFunc = (servers, _, _) => Task.FromResult(new LatencyTestResult { Server = servers[0], LatencyMilliseconds = 2 }),
-            GetServerLatencyAsyncFunc = (s, _, _) => Task.FromResult(new LatencyTestResult { Server = s, LatencyMilliseconds = 3 }),
+            GetFastestServerByLatencyAsyncFunc = (servers, _, _) => Task.FromResult(SpeedLatencySample.Create(servers[0], 2)),
+            GetServerLatencyAsyncFunc = (s, _, _) => Task.FromResult(SpeedLatencySample.Create(s, 3)),
             GetDownloadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Measurement(2_000_000, 2000)),
             GetUploadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Measurement(1_000_000, 2000))
         };
@@ -279,8 +279,8 @@ public sealed class SpeedtestNetProbeTests
         SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult<IServer[]>([server]),
-            GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 2 }),
-            GetServerLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 3 }),
+            GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(SpeedLatencySample.Create(server, 2)),
+            GetServerLatencyAsyncFunc = (_, _, _) => Task.FromResult(SpeedLatencySample.Create(server, 3)),
             GetDownloadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Measurement(100 * 1048576, 8000)),
             GetUploadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Measurement(72 * 1048576, 15000))
         };
@@ -298,8 +298,8 @@ public sealed class SpeedtestNetProbeTests
         SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult<IServer[]>([server]),
-            GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 2 }),
-            GetServerLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 3 }),
+            GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(SpeedLatencySample.Create(server, 2)),
+            GetServerLatencyAsyncFunc = (_, _, _) => Task.FromResult(SpeedLatencySample.Create(server, 3)),
             GetDownloadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Measurement(1024, 0)),
             GetUploadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Measurement(1024, 0))
         };
@@ -339,8 +339,8 @@ public sealed class SpeedtestNetProbeTests
         SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult<IServer[]>([server]),
-            GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 2 }),
-            GetServerLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 3 }),
+            GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(SpeedLatencySample.Create(server, 2)),
+            GetServerLatencyAsyncFunc = (_, _, _) => Task.FromResult(SpeedLatencySample.Create(server, 3)),
             GetDownloadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Measurement(2_000_000, 2000)),
             GetUploadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Measurement(1_000_000, 2000))
         };
@@ -367,8 +367,8 @@ public sealed class SpeedtestNetProbeTests
         SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult<IServer[]>([server]),
-            GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 2 }),
-            GetServerLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 3 }),
+            GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(SpeedLatencySample.Create(server, 2)),
+            GetServerLatencyAsyncFunc = (_, _, _) => Task.FromResult(SpeedLatencySample.Create(server, 3)),
             GetDownloadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Measurement(1_000_000, 1000)),
             GetUploadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Measurement(0, 1000, success: 0, failed: 1))
         };
@@ -441,8 +441,8 @@ public sealed class SpeedtestNetProbeTests
         SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult<IServer[]>([server]),
-            GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 2 }),
-            GetServerLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 3 }),
+            GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(SpeedLatencySample.Create(server, 2)),
+            GetServerLatencyAsyncFunc = (_, _, _) => Task.FromResult(SpeedLatencySample.Create(server, 3)),
             GetDownloadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Measurement(2_000_000, 2000)),
             GetUploadSpeedAsyncFunc = async (_, _, token) => { uploadStarted.SetResult(); await Task.Delay(Timeout.InfiniteTimeSpan, token); return Measurement(0, 0); }
         };

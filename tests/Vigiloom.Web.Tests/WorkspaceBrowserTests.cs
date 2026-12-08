@@ -1,11 +1,13 @@
 extern alias IdentityHost;
 
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.Playwright;
 using IdentityHost::Vigiloom.Identity.Domain;
 using IdentityHost::Vigiloom.Identity.Persistence;
@@ -187,9 +189,14 @@ public sealed class WorkspaceBrowserTests
         {
             const string setupSecret = "test-only-bootstrap-secret-with-adequate-length";
             using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token, seedAccounts: false);
-            using BrowserFactory factory = new(database.ConnectionString, setupSecret, TimeSpan.FromSeconds(15), identity.Address);
+            TimeSpan cookieLifetime = TimeSpan.FromSeconds(15);
+            using BrowserFactory factory = new(database.ConnectionString, setupSecret, cookieLifetime, identity.Address);
             factory.UseKestrel(0);
             factory.StartServer();
+            CookieAuthenticationOptions cookie = factory.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+                .Get(IdentityConstants.ApplicationScheme);
+            Assert.AreEqual(cookieLifetime, cookie.ExpireTimeSpan);
+            Assert.IsFalse(cookie.SlidingExpiration);
             await using (AsyncServiceScope scope = identity.Services.CreateAsyncScope())
                 Assert.AreEqual(InitialAdministratorStatus.Created, (await scope.ServiceProvider.GetRequiredService<InitialAdministrator>()
                     .CreateAsync(setupSecret, "admin", "Strong-Password-123", token)).Status);
@@ -203,12 +210,12 @@ public sealed class WorkspaceBrowserTests
             await page.GetByRole(AriaRole.Link, new() { Name = "登入", Exact = true }).ClickAsync();
             await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("admin");
             await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
-            DateTimeOffset beforeLogin = DateTimeOffset.UtcNow;
             await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
             await Assertions.Expect(page.Locator(".console-session")).ToHaveAttributeAsync("data-runtime", "Server", new() { Timeout = 15000 });
+            DateTimeOffset latestCookieExpiration = DateTimeOffset.UtcNow + cookieLifetime;
             await wasmGate.ReleaseAsync();
             Assert.AreEqual("admin", await page.Locator("#workspace-user").TextContentAsync());
-            TimeSpan remaining = beforeLogin.AddSeconds(17) - DateTimeOffset.UtcNow;
+            TimeSpan remaining = latestCookieExpiration - DateTimeOffset.UtcNow;
             if (remaining > TimeSpan.Zero) await Task.Delay(remaining, token);
             await ConfirmExpiredAsync(page);
             Assert.AreEqual(0, await page.Locator("#workspace-user").CountAsync());
@@ -305,10 +312,17 @@ public sealed class WorkspaceBrowserTests
             }));
             builder.ConfigureServices(services => services.AddTransient<IStartupFilter, ChartHarnessStartupFilter>());
             if (cookieLifetime is { } lifetime)
-                builder.ConfigureServices(services => services.ConfigureApplicationCookie(options =>
+                builder.ConfigureServices(services => services.PostConfigure<CookieAuthenticationOptions>(IdentityConstants.ApplicationScheme, options =>
                 {
                     options.ExpireTimeSpan = lifetime;
                     options.SlidingExpiration = false;
+                    Func<CookieValidatePrincipalContext, Task> validate = options.Events.OnValidatePrincipal;
+                    options.Events.OnValidatePrincipal = async context =>
+                    {
+                        await validate(context);
+                        // The application's principal validator can explicitly renew a cookie.
+                        context.ShouldRenew = false;
+                    };
                 }));
         }
     }

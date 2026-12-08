@@ -34,7 +34,7 @@ public sealed class HostLogRetentionTests(TestContext context)
                 foreach (Guid message in new[] { protectedId, freeId })
                 {
                     Guid batch = Guid.CreateVersion7(); Guid source = Guid.CreateVersion7();
-                    await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    await db.Database.ExecuteSqlAsync($"""
                         INSERT INTO logs.HostLogs (AgentId, BatchId, Ordinal, MessageId, SourceId, SourceKind, SourceName, ParserVersion, ReceivedAt, Content)
                         VALUES ({agent}, {batch}, 0, {message}, {source}, 0, N'system', 1, {received}, N'event')
                         """, token);
@@ -66,14 +66,14 @@ public sealed class HostLogRetentionTests(TestContext context)
             await db.Database.ExecuteSqlRawAsync("CREATE TABLE scheduling.Outbox (MessageId uniqueidentifier NOT NULL, MessageType nvarchar(128) NOT NULL, Payload nvarchar(max) NOT NULL)", token);
             Guid delivery = Guid.CreateVersion7(); Guid agent = Guid.CreateVersion7(); Guid message = Guid.CreateVersion7();
             Guid batch = Guid.CreateVersion7(); Guid source = Guid.CreateVersion7(); DateTimeOffset received = DateTimeOffset.UtcNow.AddDays(-30);
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
+            await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO logs.HostLogs (AgentId, BatchId, Ordinal, MessageId, SourceId, SourceKind, SourceName, ParserVersion, ReceivedAt, Content)
                 VALUES ({agent}, {batch}, 0, {message}, {source}, 0, N'system', 1, {received}, N'event')
                 """, token);
             HostLogDispatch dispatch = new(agent, Guid.CreateVersion7(), 1, [message]);
             TemporalWorkRequest work = new("security", new ServiceWork(HostLogDispatch.CombinedMessageType, JsonSerializer.Serialize(dispatch)));
             string payload = JsonSerializer.Serialize(work);
-            await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO scheduling.Outbox VALUES ({delivery}, N'temporal.service-work', {payload})", token);
+            await db.Database.ExecuteSqlAsync($"INSERT INTO scheduling.Outbox VALUES ({delivery}, N'temporal.service-work', {payload})", token);
             await db.Database.MigrateAsync(token);
             HostLogSecurityReference reference = await db.HostLogSecurityReferences.SingleAsync(token);
             Assert.AreEqual(delivery, reference.DeliveryId);
@@ -94,7 +94,7 @@ public sealed class HostLogRetentionTests(TestContext context)
             await using CentralLogsDbContext db = await factory.CreateDbContextAsync(token);
             await db.Database.MigrateAsync(token);
             string json = JsonSerializer.Serialize(ids);
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
+            await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO logs.HostLogs (AgentId, BatchId, Ordinal, MessageId, SourceId, SourceKind, SourceName, ParserVersion, ReceivedAt, Content)
                 SELECT {agent}, {batch}, 0, item.MessageId, {source}, 0, N'system', 1, {received}, N'event'
                 FROM OPENJSON({json}) WITH (MessageId uniqueidentifier '$.MessageId') item

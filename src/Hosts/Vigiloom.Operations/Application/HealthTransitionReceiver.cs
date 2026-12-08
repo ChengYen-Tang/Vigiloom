@@ -28,7 +28,7 @@ public sealed class HealthTransitionReceiver(TimelineWriter timeline)
         await db.Database.UseTransactionAsync(transaction, token);
         if (transition.InstanceId is Guid instanceId &&
             (await InstanceHistoryDeletion.FindDeletedAsync(db, [instanceId], token)).Length != 0) return;
-        HealthTransitionCursor? cursor = await db.Set<HealthTransitionCursor>().FromSqlInterpolated($"SELECT * FROM operations.HealthTransitionCursors WITH (UPDLOCK, HOLDLOCK) WHERE TargetId = {transition.TargetId}")
+        HealthTransitionCursor? cursor = await db.Set<HealthTransitionCursor>().FromSql($"SELECT * FROM operations.HealthTransitionCursors WITH (UPDLOCK, HOLDLOCK) WHERE TargetId = {transition.TargetId}")
             .SingleOrDefaultAsync(token);
         long current = cursor?.Generation ?? 0;
         if (current >= transition.Generation) return;

@@ -14,11 +14,11 @@ using Vigiloom.Contracts.Agent;
 namespace Vigiloom.Agent.Tests;
 
 [TestClass]
+[OSCondition(OperatingSystems.Linux)]
 [SupportedOSPlatform("linux")]
 public sealed class AgentUpdateWorkerTests(TestContext context)
 {
     [TestMethod]
-    [OSCondition(OperatingSystems.Linux)]
     [Timeout(15000, CooperativeCancellation = true)]
     public async Task ChangedServerDuringPollDoesNotConnectToUpdater()
     {
@@ -65,7 +65,6 @@ public sealed class AgentUpdateWorkerTests(TestContext context)
     }
 
     [TestMethod]
-    [OSCondition(OperatingSystems.Linux)]
     [Timeout(15000, CooperativeCancellation = true)]
     public async Task IncompatibleAssignmentStillRequestsResultSync()
     {
@@ -116,7 +115,6 @@ public sealed class AgentUpdateWorkerTests(TestContext context)
     }
 
     [TestMethod]
-    [OSCondition(OperatingSystems.Linux)]
     [Timeout(15000, CooperativeCancellation = true)]
     public async Task StoppingWorkerCancelsPendingUpdaterResponse()
     {

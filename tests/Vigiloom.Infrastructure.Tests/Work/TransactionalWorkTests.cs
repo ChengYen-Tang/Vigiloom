@@ -87,7 +87,7 @@ public sealed class TransactionalWorkTests
             await Assert.ThrowsAsync<InvalidOperationException>(() => handler.ExecuteAsync(work, token));
             fail = false;
             string?[] results = await Task.WhenAll(handler.ExecuteAsync(work, token), handler.ExecuteAsync(work, token));
-            CollectionAssert.AreEqual(new[] { "done", "done" }, results);
+            Assert.AreSequenceEqual(new[] { "done", "done" }, results);
             await Assert.ThrowsAsync<InvalidOperationException>(() => handler.ExecuteAsync(work with { Payload = "different" }, token));
             await using SqlCommand count = connection.CreateCommand();
             count.CommandText = "SELECT COUNT(*) FROM scheduling.TestWorkEffects";

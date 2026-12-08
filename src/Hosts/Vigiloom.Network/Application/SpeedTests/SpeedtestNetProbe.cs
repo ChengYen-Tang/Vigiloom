@@ -1,7 +1,7 @@
 using System.Net.Sockets;
 using NetPace.Core;
 using NetPace.Core.Clients.Ookla;
-using NetPace.Core.Clients.Ookla.Settings;
+using NetPace.Core.Settings;
 using Vigiloom.Contracts.SpeedTests;
 
 namespace Vigiloom.Network.Application.SpeedTests;
@@ -252,7 +252,8 @@ public sealed class SpeedtestNetProbe : ISpeedProbe
                         return new SpeedTestResult { BytesProcessed = results.Sum(result => result.Bytes),
                             ElapsedMilliseconds = clock.ElapsedMilliseconds,
                             RequestsSucceeded = results.Sum(result => result.Succeeded),
-                            RequestsFailed = results.Sum(result => result.Failed) };
+                            RequestsFailed = results.Sum(result => result.Failed),
+                            Latency = null };
                     }
                 }
                 catch (OperationCanceledException) when (phaseDeadline.IsCancellationRequested && !deadline.IsCancellationRequested)
@@ -343,9 +344,11 @@ public sealed class SpeedtestNetProbe : ISpeedProbe
         int downloadSize = forcedDownloadSize ?? DownloadSize(batchMiB, maximumDownloadSize);
         OoklaSpeedtestSettings settings = new(Profile.Medium)
         {
-            ServerDiscovery = new ServerDiscoverySettings { ServersUrl = "https://c.speedtest.net/speedtest-servers-static.php" },
-            LatencyTest = new LatencyTestSettings { LatencyTestIterations = 3, LatencyTestIntervalMilliseconds = 50 },
-            DownloadTest = new DownloadTestSettings { DownloadSizeMb = batchMiB, DownloadParallelTasks = parallelRequests, DownloadSizes = [downloadSize], DownloadSizeIterations = Math.Clamp(batchMiB, 8, 128) }
+            ServersUrl = "https://c.speedtest.net/speedtest-servers-static.php",
+            LatencyTest = new LatencyTestSettings { LatencyTestIterations = 3, LatencyTestIntervalMilliseconds = 50, LoadedLatencyEnabled = false },
+            DownloadTest = new DownloadTestSettings { DownloadSizeMb = batchMiB, DownloadParallelTasks = parallelRequests },
+            DownloadSizes = [downloadSize],
+            DownloadSizeIterations = Math.Clamp(batchMiB, 8, 128)
         };
         return new OoklaSpeedtest(settings, transport);
     }

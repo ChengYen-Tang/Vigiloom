@@ -43,7 +43,7 @@ public sealed class SecurityScheduleTests(TestContext context)
             List<RecurringJobDto> jobs = connection.GetRecurringJobs();
             foreach (string? id in new[] { "vigiloom-security-inventory-expiry", "vigiloom-security-integrity-expiry", "vigiloom-security-intelligence-refresh", "vigiloom-security-debian-refresh", "vigiloom-security-msrc-cvrf-refresh" })
                 Assert.AreEqual("security", jobs.Single(job => job.Id == id).Job.Queue);
-            Assert.IsFalse(jobs.Any(job => job.Id is "vigiloom-inventory-expiry" or "vigiloom-intelligence-refresh" or "vigiloom-debian-refresh"));
+            Assert.DoesNotContain(job => job.Id is "vigiloom-inventory-expiry" or "vigiloom-intelligence-refresh" or "vigiloom-debian-refresh", jobs);
         }, context.CancellationToken);
 
     public static void Probe() { }

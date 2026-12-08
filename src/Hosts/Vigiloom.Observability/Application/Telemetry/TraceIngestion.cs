@@ -92,7 +92,7 @@ internal sealed class TraceIngestion(IDbContextFactory<ServiceObservabilityDbCon
         TraceContext? shared = db.TraceContexts.Local.FirstOrDefault(item => Matches(item, proposed));
         if (shared is null)
         {
-            List<TraceContext> candidates = await db.TraceContexts.FromSqlInterpolated($"""
+            List<TraceContext> candidates = await db.TraceContexts.FromSql($"""
                 SELECT * FROM [service].[TraceContexts] WITH (UPDLOCK, HOLDLOCK)
                 WHERE [ServiceId] = {proposed.ServiceId} AND [ContentHash] = {proposed.ContentHash}
                 """).ToListAsync(token);

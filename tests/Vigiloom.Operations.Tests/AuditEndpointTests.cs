@@ -49,6 +49,6 @@ public sealed class AuditEndpointTests(TestContext context)
                 Assert.AreEqual(details, page!.Items.Single().AgentInboxSettings);
             }
             OperationAuditPage? general = await client.GetFromJsonAsync<OperationAuditPage>("/internal/v1/audit/general" + range, token);
-            Assert.IsFalse(general!.Items.Any(x => x.AgentInboxSettings is not null));
+            Assert.DoesNotContain(x => x.AgentInboxSettings is not null, general!.Items);
         }, context.CancellationToken);
 }

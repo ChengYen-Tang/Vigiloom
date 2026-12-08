@@ -24,7 +24,7 @@ public sealed class WorkHistoryIntegrationTests(TestContext context)
             await db.Database.MigrateAsync(token);
             Guid id = Guid.CreateVersion7();
             DateTimeOffset old = DateTimeOffset.UtcNow.AddDays(-40);
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
+            await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO scheduling.Outbox (MessageId, MessageType, Payload, CreatedAt, AvailableAt, State, Attempts, CompletedAt)
                 VALUES ({id}, {TemporalOutboxHandler.Type}, {"{}"}, {old}, {old}, {2}, {1}, {old})
                 """, token);
@@ -43,7 +43,7 @@ public sealed class WorkHistoryIntegrationTests(TestContext context)
             Assert.AreEqual(0L, (await remote.CountAsync(cutoff, excluded, token)).Count);
             await using (Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token))
             {
-                await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM scheduling.Outbox WHERE MessageId = {id}", token);
+                await db.Database.ExecuteSqlAsync($"DELETE FROM scheduling.Outbox WHERE MessageId = {id}", token);
                 Assert.AreEqual(0L, (await remote.DeleteBatchAsync(cutoff, 500, excluded, token)).Count);
                 await transaction.RollbackAsync(token);
             }

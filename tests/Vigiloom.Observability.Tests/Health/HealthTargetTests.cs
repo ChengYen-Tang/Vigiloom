@@ -53,7 +53,7 @@ public sealed class HealthTargetTests(TestContext context)
                 db.Sources.Add(source);
                 db.Services.AddRange(service, other);
                 await db.SaveChangesAsync(token);
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[SourceScopeId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({instanceId},{service.Id},{source.Id},{"node"},{now},{now})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[SourceScopeId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({instanceId},{service.Id},{source.Id},{"node"},{now},{now})", token);
                 db.HealthTargets.Add(new HealthTarget(service.Id, instanceId, "https://example.test/health", 30, 5, 3, 2, now));
                 await db.SaveChangesAsync(token);
             }
@@ -70,7 +70,7 @@ public sealed class HealthTargetTests(TestContext context)
                 int identity = await db.Database.SqlQueryRaw<int>("SELECT CONVERT(int, COLUMNPROPERTY(OBJECT_ID(N'[service].[HealthTargets]'), N'RowId', 'IsIdentity')) AS [Value]").SingleAsync(token);
                 Assert.AreEqual(1, identity);
                 await Assert.ThrowsAsync<Microsoft.Data.SqlClient.SqlException>(() =>
-                    db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[HealthTargets] SET [TimeoutSeconds] = 61 WHERE [Id] = {saved.Id}", token));
+                    db.Database.ExecuteSqlAsync($"UPDATE [service].[HealthTargets] SET [TimeoutSeconds] = 61 WHERE [Id] = {saved.Id}", token));
                 db.HealthTargets.Add(new HealthTarget(other.Id, instanceId, "https://example.test/health", 30, 5, 3, 2, now));
                 await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync(token));
             }

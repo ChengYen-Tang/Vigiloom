@@ -52,7 +52,7 @@ public sealed class SecurityWorkHandler(IConfiguration configuration, IHttpClien
                     sqlOptions => sqlOptions.UseCompatibilityLevel(SqlServerRegistration.CompatibilityLevel)).Options;
                 await using SecurityAnalysisDbContext db = new(options);
                 await db.Database.UseTransactionAsync(transaction, token);
-                Domain.YaraScan? scan = await db.YaraScans.FromSqlInterpolated($"SELECT * FROM [security].[YaraScans] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {started.ScanId} AND [AgentId] = {started.AgentId} AND [DeviceId] = {started.DeviceId}").SingleOrDefaultAsync(token);
+                Domain.YaraScan? scan = await db.YaraScans.FromSql($"SELECT * FROM [security].[YaraScans] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {started.ScanId} AND [AgentId] = {started.AgentId} AND [DeviceId] = {started.DeviceId}").SingleOrDefaultAsync(token);
                 if (scan is null) throw new InvalidOperationException("Scan start does not match a known scan.");
                 if (scan.Outcome is null && scan.StartedAt is null)
                 {
@@ -145,7 +145,7 @@ public sealed class SecurityWorkHandler(IConfiguration configuration, IHttpClien
                 options => options.UseCompatibilityLevel(SqlServerRegistration.CompatibilityLevel)).Options;
             await using SecurityAnalysisDbContext db = new(options);
             await db.Database.UseTransactionAsync(transaction, token);
-            Domain.YaraScan? scan = await db.YaraScans.FromSqlInterpolated($"SELECT * FROM [security].[YaraScans] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {batch.BatchId} AND [AgentId] = {batch.AgentId} AND [DeviceId] = {batch.DeviceId}").SingleOrDefaultAsync(token);
+            Domain.YaraScan? scan = await db.YaraScans.FromSql($"SELECT * FROM [security].[YaraScans] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {batch.BatchId} AND [AgentId] = {batch.AgentId} AND [DeviceId] = {batch.DeviceId}").SingleOrDefaultAsync(token);
             if (scan is null || scan.Outcome is not null && scan.Outcome != (int)YaraScanOutcome.Cancelled)
                 throw new InvalidOperationException("YARA result does not match a pending scan.");
             if (scan.Outcome is null)

@@ -206,8 +206,8 @@ public sealed class CollectorInteropTests(TestContext context)
                         var saved = await db.LogRecords.Select(x => new { x.ServiceId, x.RecordPayload }).ToArrayAsync(token);
                         Assert.HasCount(2, saved);
                         Assert.IsTrue(saved.All(x => x.ServiceId == billingId));
-                        CollectionAssert.AreEquivalent(new[] { "collector-http", "collector-grpc" },
-                            saved.Select(x => LogRecord.Parser.ParseFrom(x.RecordPayload).Body.StringValue).ToArray());
+                        Assert.AreSequenceEqual(new[] { "collector-http", "collector-grpc" },
+                            saved.Select(x => LogRecord.Parser.ParseFrom(x.RecordPayload).Body.StringValue).ToArray(), SequenceOrder.InAnyOrder);
                         return;
                     }
                     await Task.Delay(250, token);

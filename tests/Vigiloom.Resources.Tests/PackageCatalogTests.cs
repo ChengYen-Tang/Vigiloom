@@ -40,7 +40,7 @@ public sealed class PackageCatalogTests
                 Assert.IsNotNull(stream);
                 using MemoryStream copy = new();
                 await stream.CopyToAsync(copy, TestContext.CancellationToken);
-                CollectionAssert.AreEqual(contents, copy.ToArray());
+                Assert.AreSequenceEqual(contents, copy.ToArray());
             }
             store.Remove("1.2.3", "win-x64");
             Assert.IsNull(await store.OpenAsync("1.2.3", "win-x64", TestContext.CancellationToken));
@@ -119,7 +119,7 @@ public sealed class PackageCatalogTests
                     Assert.IsNotNull(archive);
                     using MemoryStream copied = new();
                     await archive.CopyToAsync(copied, token);
-                    CollectionAssert.AreEqual(contents, copied.ToArray());
+                    Assert.AreSequenceEqual(contents, copied.ToArray());
                 }
                 // A second service instance uses its own DI container and the shared cache and database.
                 IServiceCollection otherServices = new ServiceCollection().AddDbContextFactory<ResourcesDbContext>(options =>
@@ -129,14 +129,14 @@ public sealed class PackageCatalogTests
                 PackageLibraryTransport otherFiles = new(path);
                 AgentAssignments otherAssignments = new(otherContexts, otherFiles, null!, TimeProvider.System, new HostVersion());
                 AgentPackageAccess otherAccess = new(otherAssignments, otherFiles, otherContexts);
-                CollectionAssert.AreEqual(await access.ReadManifestAsync(agent.Id, target.ManifestSha256 + ".json", token),
+                Assert.AreSequenceEqual(await access.ReadManifestAsync(agent.Id, target.ManifestSha256 + ".json", token),
                     await otherAccess.ReadManifestAsync(agent.Id, target.ManifestSha256 + ".json", token));
                 await using (Stream? archive = await otherAccess.OpenArchiveAsync(agent.Id, sha, token))
                 {
                     Assert.IsNotNull(archive);
                     using MemoryStream copied = new();
                     await archive.CopyToAsync(copied, token);
-                    CollectionAssert.AreEqual(contents, copied.ToArray());
+                    Assert.AreSequenceEqual(contents, copied.ToArray());
                 }
                 await using (ResourcesDbContext db = await contexts.CreateDbContextAsync(token))
                 {

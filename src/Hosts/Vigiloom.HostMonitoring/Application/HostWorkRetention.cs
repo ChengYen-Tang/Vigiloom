@@ -16,7 +16,7 @@ public sealed class HostWorkRetention(IDbContextFactory<HostMonitoringDbContext>
             await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
             DateTimeOffset now = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
             DateTimeOffset cutoff = now.AddDays(-days);
-            int removed = await db.Database.ExecuteSqlInterpolatedAsync($"""
+            int removed = await db.Database.ExecuteSqlAsync($"""
                 ;WITH expired AS
                 (
                     SELECT TOP (500) * FROM scheduling.Outbox

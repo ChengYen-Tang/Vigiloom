@@ -52,7 +52,7 @@ public sealed class IntelligencePublication(IDbContextFactory<SecurityAnalysisDb
         await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
         IntelligenceSource? source = await db.IntelligenceSources
-            .FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
+            .FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
             .SingleOrDefaultAsync(token);
         if (source is null) return IntelligencePublicationResult.NotFound;
         DateTimeOffset now = clock.GetUtcNow().ToUniversalTime();
@@ -63,7 +63,7 @@ public sealed class IntelligencePublication(IDbContextFactory<SecurityAnalysisDb
         if (active?.RevisionId != expectedActiveRevisionId || (active is null ? version.Length != 0 : !active.Version.AsSpan().SequenceEqual(version)))
             return IntelligencePublicationResult.Conflict;
         var candidate = await db.IntelligenceRevisions
-            .FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceRevisions] WITH (UPDLOCK, HOLDLOCK) WHERE [SourceId] = {sourceId} AND [Id] = {revisionId}")
+            .FromSql($"SELECT * FROM [security].[IntelligenceRevisions] WITH (UPDLOCK, HOLDLOCK) WHERE [SourceId] = {sourceId} AND [Id] = {revisionId}")
             .Select(x => new { x.Id, x.RecordCount, x.Revoked, x.Normalized, x.ContentPurgedAt, x.SchemaVersion, x.MappingVersion, x.LicenseEvidence, x.Digest, x.ReleasedAt }).SingleOrDefaultAsync(token);
         if (candidate is null) return IntelligencePublicationResult.NotFound;
         if (candidate.Revoked || !candidate.Normalized || candidate.ContentPurgedAt is not null) return IntelligencePublicationResult.Unavailable;

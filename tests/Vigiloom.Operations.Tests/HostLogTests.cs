@@ -67,7 +67,7 @@ public sealed class HostLogTests(TestContext context)
                 new HostLogReadRequest(input.AgentId, [item.MessageId, Guid.CreateVersion7()]), token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, identities.StatusCode);
-                CollectionAssert.AreEquivalent(new[] { item.MessageId }, (await identities.Content.ReadFromJsonAsync<Guid[]>(cancellationToken: token))!);
+                Assert.AreSequenceEqual(new[] { item.MessageId }, (await identities.Content.ReadFromJsonAsync<Guid[]>(cancellationToken: token))!, SequenceOrder.InAnyOrder);
             }
             using (HttpResponseMessage read = await client.PostAsJsonAsync("/internal/v1/host-logs/read", new HostLogReadRequest(input.AgentId, [item.MessageId]), token))
             {
@@ -113,13 +113,13 @@ public sealed class HostLogTests(TestContext context)
             Assert.AreEqual(1, await logs.HostLogs.CountAsync(token));
             Assert.AreEqual(3, await logs.LogRecords.CountAsync(token));
             System.Text.Json.JsonElement latest = await client.GetFromJsonAsync<System.Text.Json.JsonElement>($"/internal/v1/application-logs/{appLog.ServiceId:D}/latest", token);
-            Assert.IsTrue(latest.GetProperty("lastReceivedAt").GetDateTimeOffset() > DateTimeOffset.UtcNow.AddMinutes(-1));
+            Assert.IsGreaterThan(DateTimeOffset.UtcNow.AddMinutes(-1), latest.GetProperty("lastReceivedAt").GetDateTimeOffset());
             using HttpResponseMessage latestBatch = await client.PostAsJsonAsync("/internal/v1/application-logs/latest-by-service", new[] { appLog.ServiceId, Guid.CreateVersion7() }, token);
             latestBatch.EnsureSuccessStatusCode();
             ApplicationLogLastReceived[]? lastTimes = await latestBatch.Content.ReadFromJsonAsync<ApplicationLogLastReceived[]>(cancellationToken: token);
             Assert.IsNotNull(lastTimes);
             Assert.AreEqual(appLog.ServiceId, lastTimes.Single().ServiceId);
-            Assert.IsTrue(lastTimes[0].ReceivedAt > DateTimeOffset.UtcNow.AddMinutes(-1));
+            Assert.IsGreaterThan(DateTimeOffset.UtcNow.AddMinutes(-1), lastTimes[0].ReceivedAt);
             await using OperationsDbContext timeline = await provider.GetRequiredService<IDbContextFactory<OperationsDbContext>>().CreateDbContextAsync(token);
             Assert.AreEqual(1, await timeline.Set<TimelineRecord>().CountAsync(x => x.Source == "host-log" && x.ResourceId == input.DeviceId, token));
             Assert.Contains("login", (await timeline.Set<TimelineRecord>().SingleAsync(x => x.Source == "host-log", token)).Evidence);
@@ -142,7 +142,7 @@ public sealed class HostLogTests(TestContext context)
             TelemetryPage<TelemetryLog, TelemetryContext>? history = await client.GetFromJsonAsync<TelemetryPage<TelemetryLog, TelemetryContext>>($"/internal/v1/application-logs/{appLog.ServiceId:D}?from={from}&to={until}", token);
             Assert.HasCount(3, history!.Items);
             Assert.HasCount(3, history.Contexts);
-            CollectionAssert.AreEqual(payload, history.Items[0].Record);
+            Assert.AreSequenceEqual(payload, history.Items[0].Record);
             TelemetryPage<TelemetryLog, TelemetryContext>? filtered = await client.GetFromJsonAsync<TelemetryPage<TelemetryLog, TelemetryContext>>($"/internal/v1/application-logs/{appLog.ServiceId:D}?from={from}&to={until}&page=1&traceId={Convert.ToHexString(traceId)}", token);
             Assert.HasCount(3, filtered!.Items);
             TelemetryPage<TelemetryLog, TelemetryContext>? absent = await client.GetFromJsonAsync<TelemetryPage<TelemetryLog, TelemetryContext>>($"/internal/v1/application-logs/{appLog.ServiceId:D}?from={from}&to={until}&page=1&traceId={new string('2', 32)}", token);
@@ -178,7 +178,7 @@ public sealed class HostLogTests(TestContext context)
             HostLogPage? hostSecond = await client.GetFromJsonAsync<HostLogPage>($"/internal/v1/host-logs/{input.DeviceId:D}?from={from}&until={until}&cursor={Uri.EscapeDataString(hostFirst.NextCursor)}", token);
             Assert.HasCount(2, hostSecond!.Items);
             Assert.IsNull(hostSecond.NextCursor);
-            Assert.AreEqual(27, hostFirst.Items.Concat(hostSecond.Items).Select(x => x.MessageId).Distinct().Count());
+            Assert.HasCount(27, hostFirst.Items.Concat(hostSecond.Items).Select(x => x.MessageId).Distinct());
             DateTimeOffset oldTime = DateTimeOffset.UtcNow.AddDays(-30);
             Domain.Logs.LogContext oldContext = new() { ServiceId = appLog.ServiceId, ResourcePayload = [], ScopePayload = [], ResourceSchemaUrl = "", ScopeSchemaUrl = "" };
             logs.LogRecords.Add(new Vigiloom.Operations.Domain.Logs.LogRecord

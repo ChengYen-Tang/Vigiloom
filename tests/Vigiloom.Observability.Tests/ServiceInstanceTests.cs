@@ -91,7 +91,7 @@ public sealed class ServiceInstanceTests(TestContext context)
             {
                 db.Services.Add(new MonitoredService(new ServiceCandidate(other.Id, "orders", "prod", "Orders", now), now));
                 await db.SaveChangesAsync(token);
-                await Assert.ThrowsAsync<Microsoft.Data.SqlClient.SqlException>(() => db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[Instances] SET [SourceScopeId] = {other.Id} WHERE [Id] = {first.InstanceId}", token));
+                await Assert.ThrowsAsync<Microsoft.Data.SqlClient.SqlException>(() => db.Database.ExecuteSqlAsync($"UPDATE [service].[Instances] SET [SourceScopeId] = {other.Id} WHERE [Id] = {first.InstanceId}", token));
             }
             InstanceResolution otherInstance = await Resolve(other.Id, "node");
             Assert.AreEqual(InstanceResolutionStatus.Resolved, otherInstance.Status);
@@ -111,7 +111,7 @@ public sealed class ServiceInstanceTests(TestContext context)
 
             await using (ServiceObservabilityDbContext db = new(options))
             {
-                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[Instances] SET [RetiredAt] = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') WHERE [Id] = {first.InstanceId}", token);
+                await db.Database.ExecuteSqlAsync($"UPDATE [service].[Instances] SET [RetiredAt] = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') WHERE [Id] = {first.InstanceId}", token);
                 Assert.AreEqual("node ", await db.Instances.Where(x => x.Id == trailingSpace.InstanceId).Select(x => x.ExternalInstanceId).SingleAsync(token));
             }
             Assert.AreEqual(InstanceResolutionStatus.Retired, (await Resolve(source.Id, "node")).Status);
@@ -146,7 +146,7 @@ public sealed class ServiceInstanceTests(TestContext context)
             InstanceResolution[]? results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Resolve()));
             string statuses = string.Join(", ", results.Select(x => x.Status));
             Assert.IsTrue(results.All(x => x.Status is InstanceResolutionStatus.Resolved or InstanceResolutionStatus.Busy), statuses);
-            Assert.IsTrue(results.Any(x => x.Status == InstanceResolutionStatus.Resolved), statuses);
+            Assert.Contains(x => x.Status == InstanceResolutionStatus.Resolved, results, statuses);
             for (int i = 0; i < results.Length; i++)
             {
                 // Busy is the bounded-lock contract; retry in a new transaction after the concurrent calls finish.
@@ -192,8 +192,8 @@ public sealed class ServiceInstanceTests(TestContext context)
                 return result;
             }
             InstanceResolution[] results = await Task.WhenAll(Resolve("last-a"), Resolve("last-b"));
-            Assert.AreEqual(1, results.Count(x => x.Status == InstanceResolutionStatus.Resolved));
-            Assert.AreEqual(1, results.Count(x => x.Status == InstanceResolutionStatus.CapacityReached));
+            Assert.ContainsSingle(x => x.Status == InstanceResolutionStatus.Resolved, results);
+            Assert.ContainsSingle(x => x.Status == InstanceResolutionStatus.CapacityReached, results);
             Assert.AreEqual(InstanceResolutionStatus.Resolved, (await Resolve("node-0")).Status);
             await using ServiceObservabilityDbContext check = new(options);
             Assert.AreEqual(1000, await check.Instances.CountAsync(token));
@@ -227,8 +227,8 @@ public sealed class ServiceInstanceTests(TestContext context)
                 return result;
             }
             InstanceResolution[] results = await Task.WhenAll(Resolve("first"), Resolve("second"));
-            Assert.AreEqual(1, results.Count(x => x.Status == InstanceResolutionStatus.Resolved));
-            Assert.AreEqual(1, results.Count(x => x.Status == InstanceResolutionStatus.CapacityReached));
+            Assert.ContainsSingle(x => x.Status == InstanceResolutionStatus.Resolved, results);
+            Assert.ContainsSingle(x => x.Status == InstanceResolutionStatus.CapacityReached, results);
             await using ServiceObservabilityDbContext check = new(options);
             Assert.AreEqual(1, await check.Instances.CountAsync(token));
         }, context.CancellationToken);

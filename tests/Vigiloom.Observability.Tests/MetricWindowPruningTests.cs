@@ -152,8 +152,8 @@ public sealed class MetricWindowPruningTests(TestContext context)
             await using (ServiceObservabilityDbContext verify = new(options))
             {
                 Domain.Telemetry.MetricPoint[] points = await verify.MetricPoints.Where(x => x.ServiceId == service.Id).ToArrayAsync(token);
-                CollectionAssert.AreEquivalent(new ulong[] { boundary, boundary + 1 },
-                    points.Select(x => NumberDataPoint.Parser.ParseFrom(x.PointPayload).TimeUnixNano).ToArray());
+                Assert.AreSequenceEqual(new ulong[] { boundary, boundary + 1 },
+                    points.Select(x => NumberDataPoint.Parser.ParseFrom(x.PointPayload).TimeUnixNano).ToArray(), SequenceOrder.InAnyOrder);
                 Assert.IsTrue((await verify.MetricRollupWindows.SingleAsync(x => x.ServiceId == service.Id && x.WindowStart == start, token)).RawPruned);
                 Assert.IsTrue(await verify.MetricRollupSeries.AnyAsync(x => x.ServiceId == service.Id, token));
             }

@@ -40,7 +40,7 @@ internal sealed class EpssSnapshotStage(IDbContextFactory<SecurityAnalysisDbCont
             LicenseEvidence = licenseEvidence, RecordCount = 0, Normalized = false };
         await using (IDbContextTransaction begin = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token))
         {
-            IntelligenceSource? locked = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}").SingleOrDefaultAsync(token);
+            IntelligenceSource? locked = await db.IntelligenceSources.FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}").SingleOrDefaultAsync(token);
             if (locked is null || !locked.Enabled || locked.Key != SourceKey) return new(EpssStageStatus.Unavailable);
             if (!locked.Version.AsSpan().SequenceEqual(expectedVersion) || !await lease.VerifyHeldAsync(token)) return new(EpssStageStatus.Conflict);
             IQueryable<IntelligenceRevision> abandoned = db.IntelligenceRevisions.Where(x => x.SourceId == sourceId && x.MappingVersion == Mapping && x.UpstreamVersion == "staging" && !x.Normalized && !x.Revoked &&
@@ -74,7 +74,7 @@ internal sealed class EpssSnapshotStage(IDbContextFactory<SecurityAnalysisDbCont
         await FlushAsync(db, lease, batch, token);
         byte[] digest = SHA256.HashData(artifact);
         await using IDbContextTransaction final = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        IntelligenceSource? current = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}").SingleOrDefaultAsync(token);
+        IntelligenceSource? current = await db.IntelligenceSources.FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}").SingleOrDefaultAsync(token);
         if (current is null || !current.Enabled || current.Key != SourceKey) return new(EpssStageStatus.Unavailable);
         if (!current.Version.AsSpan().SequenceEqual(expectedVersion) || !await lease.VerifyHeldAsync(token)) return new(EpssStageStatus.Conflict);
         if (metadata is null || await db.EpssScores.CountAsync(x => x.RevisionId == revision.Id, token) != count) throw new InvalidDataException("EPSS snapshot is incomplete.");

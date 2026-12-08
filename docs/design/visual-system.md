@@ -4,7 +4,7 @@ REQ-55 採群組優先的深色監控儀表。群組工作區分別呈現設備 
 
 ## 選型與約束
 
-- **元件**：MudBlazor 9.12.0（MIT），.NET 10 相容；由 Web.Client 統一引用並在 Server／WebAssembly 註冊服務。Vigiloom 自有封裝控制狀態文字、主題與無障礙語意，不讓各功能各裝一套元件庫。
+- **元件**：MudBlazor 9.14.0（MIT），.NET 11 相容；由 Web.Client 統一引用並在 Server／WebAssembly 註冊服務。Vigiloom 自有封裝控制狀態文字、主題與無障礙語意，不讓各功能各裝一套元件庫。
 - **圖表**：Vizor.ECharts 0.9.7／Apache ECharts 6（Apache-2.0），統一由 Web.Client 使用。圖表封裝接收已授權、已整理的資料；不要自行由圖表取得任意來源或把客戶資料送往第三方。監控序列保留缺值與實際時間，不將未知補成零。
 - 使用 [NuGet 集中版本](../../Directory.Packages.props)。選型參考 [MudBlazor 套件與授權](https://www.nuget.org/packages/MudBlazor/9.12.0)、[Vizor.ECharts 套件與授權](https://www.nuget.org/packages/Vizor.ECharts/0.9.7)；實際 SSR／Server／WebAssembly 與圖表載入必須在本需求測試，不以套件宣稱支援當驗證結果。
 - 顏色與空間來自共享樣式 token：石墨底色、分層面板、明亮文字、青綠操作色；以 4／8 px 節奏安排間距，表單控制目標至少 44 px 高。字體採本機系統無襯線字體，不依賴第三方字型 CDN。

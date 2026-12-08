@@ -21,7 +21,7 @@ public sealed class AgentBatchTests
         Assert.AreEqual(batch.BatchId, decoded.BatchId);
         Assert.AreEqual(first, decoded.Items[0]);
         Assert.AreEqual(second, decoded.Items[1]);
-        CollectionAssert.AreEqual(payload, AgentBatchCodec.Serialize(decoded));
+        Assert.AreSequenceEqual(payload, AgentBatchCodec.Serialize(decoded));
     }
 
     [TestMethod]

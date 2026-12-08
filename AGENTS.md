@@ -47,10 +47,10 @@ PR 合併後，確認目標分支已包含變更，再清理由本次工作建�
 ## 既有工作邊界
 
 使用者已於 2026-11-01 授權移除舊方案，建立全新 Solution、專案／測試骨架及相依關係。使用者已授權持續開發已討論且未明確擱置的產品需求，依看板前置條件安排，不必每完成一項需求就重新請求授權。
-既定方向為 .NET 10／Blazor／Web API／EF Core 10＋SQL Server；完整需求與 Task 以 [Vigiloom Project](https://github.com/users/ChengYen-Tang/projects/5) 為準。
+既定方向為 .NET 11／Blazor／Web API／EF Core 11＋SQL Server；完整需求與 Task 以 [Vigiloom Project](https://github.com/users/ChengYen-Tang/projects/5) 為準。
 
 架構邊界先讀 [ADR-0002](docs/architecture/ADR-0002-modular-platform-and-hosts.md)：模組化中央平台、可分程序的 Web／Worker、獨立 Agent／Updater。Blazor 使用 Auto、按頁面啟用；瀏覽器元件在 Web.Client，只參考 Contracts，不引用後端模組或 EF。
-測試專案一律 MSTest；目前使用範本的 MSTest 4.0.2／VSTest。共用設定在 tests/Directory.Build.props，套件版本在 Directory.Packages.props；不加入 xUnit／NUnit／TUnit，不建立假成功的佔位測試。
+測試專案一律 MSTest；目前使用範本的 MSTest 4.5.3／VSTest。共用設定在 tests/Directory.Build.props，套件版本在 Directory.Packages.props；不加入 xUnit／NUnit／TUnit，不建立假成功的佔位測試。
 
 資料庫測試先讀 [開發／測試資料庫隔離規範](docs/architecture/development-and-test-databases.md)。Windows 本機開發與測試都用同一個 LocalDB instance（預設 MSSQLLocalDB），使用不同資料庫與連線設定；開發 DB 持續保留，測試每次建立唯一臨時 DB。成功／失敗均清理並驗證刪除；中止殘留由明確擁有權 manifest 補清。清理不得操作開發／正式 DB、刪除系統 DB，或停止／刪除共用 LocalDB instance；只可透過 master 管理連線處理自己登記的臨時 DB。純單元測試不連 DB；LocalDB／SQL Server 測試標記 Integration／Database。fixture 與補清方式見 tests/Vigiloom.Testing.SqlServer/README.md；正式 migration／schema 驗證仍由 REQ-02-T02 完成。
 

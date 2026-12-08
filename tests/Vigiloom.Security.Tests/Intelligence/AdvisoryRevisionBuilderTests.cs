@@ -198,9 +198,9 @@ public sealed class AdvisoryRevisionBuilderTests(TestContext context)
                 .QueryIntelligenceAsync(new OperationAuditQuery(now.AddMinutes(-10), now.AddMinutes(1)), token);
             Assert.HasCount(3, audit.Items);
             Assert.IsTrue(audit.Items.All(x => x.ActorId == actor && x.ResourceId == source.Id));
-            Assert.AreEqual(1, audit.Items.Count(x => x.IntelligenceRevocation?.RevisionId == firstResult.RevisionId));
-            CollectionAssert.AreEquivalent(new[] { firstResult.RevisionId.Value, secondResult.RevisionId.Value },
-                audit.Items.Where(x => x.IntelligenceRevision is not null).Select(x => x.IntelligenceRevision!.RevisionId).ToArray());
+            Assert.ContainsSingle(x => x.IntelligenceRevocation?.RevisionId == firstResult.RevisionId, audit.Items);
+            Assert.AreSequenceEqual(new[] { firstResult.RevisionId.Value, secondResult.RevisionId.Value },
+                audit.Items.Where(x => x.IntelligenceRevision is not null).Select(x => x.IntelligenceRevision!.RevisionId).ToArray(), SequenceOrder.InAnyOrder);
         }, context.CancellationToken);
 
     [TestMethod]

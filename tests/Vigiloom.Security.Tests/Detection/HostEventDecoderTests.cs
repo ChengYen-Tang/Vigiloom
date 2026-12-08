@@ -21,7 +21,7 @@ public sealed class HostEventDecoderTests
         Assert.AreEqual("Security", result.Fields["Channel"].Single());
         Assert.AreEqual("Security", result.Fields["EventLog"].Single());
         Assert.AreEqual("alice", result.Fields["TargetUserName"].Single());
-        CollectionAssert.AreEqual(new[] { "192.0.2.1", "192.0.2.2" }, result.Fields["IpAddress"]);
+        Assert.AreSequenceEqual(new[] { "192.0.2.1", "192.0.2.2" }, result.Fields["IpAddress"]);
         Assert.IsFalse(result.Fields.ContainsKey("Image"));
         Assert.IsFalse(result.Fields.ContainsKey("User"));
     }

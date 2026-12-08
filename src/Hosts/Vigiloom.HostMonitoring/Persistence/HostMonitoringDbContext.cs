@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using Vigiloom.HostMonitoring.Domain;
+using Vigiloom.Infrastructure.Persistence;
 
 namespace Vigiloom.HostMonitoring.Persistence;
 
@@ -273,6 +274,7 @@ public sealed class HostMonitoringDesignTimeFactory : IDesignTimeDbContextFactor
     public HostMonitoringDbContext CreateDbContext(string[] args) => new(
         new DbContextOptionsBuilder<HostMonitoringDbContext>()
             .UseSqlServer("Server=(localdb)\\MSSQLLocalDB;Database=Vigiloom_Host_Development;Integrated Security=true;Encrypt=false",
-                sql => sql.MigrationsHistoryTable(HostMonitoringDbContext.MigrationHistory, "agent"))
+                sql => sql.UseCompatibilityLevel(SqlServerRegistration.CompatibilityLevel)
+                    .MigrationsHistoryTable(HostMonitoringDbContext.MigrationHistory, "agent"))
             .Options);
 }

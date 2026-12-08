@@ -46,7 +46,7 @@ public sealed class InventoryChangeQueryTests
                 foreach (InventoryChangeView? change in page.Items) Assert.IsTrue(seen.Add(change.After!.Key));
                 cursor = page.NextCursor;
             } while (cursor is not null);
-            CollectionAssert.AreEqual(new[] { 50, 50, 1 }, pageCounts);
+            Assert.AreSequenceEqual(new[] { 50, 50, 1 }, pageCounts);
             Assert.HasCount(101, seen);
             Assert.IsEmpty((await query.GetAsync(Guid.CreateVersion7(), now.AddHours(-1), now.AddHours(1), null, null, token)).Items);
             await Assert.ThrowsAsync<ArgumentException>(() => query.GetAsync(owner.DeviceId, now.AddHours(-1), now.AddHours(1), null, "invalid", token));

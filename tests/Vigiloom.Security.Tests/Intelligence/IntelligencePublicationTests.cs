@@ -126,7 +126,7 @@ public sealed class IntelligencePublicationTests(TestContext context)
                 await VersionAsync(contexts, token), false, actor, token));
             DateTimeOffset now = DateTimeOffset.UtcNow;
             OperationAuditPage audit = await new OperationAuditQueryService(operations).QueryIntelligenceAsync(new OperationAuditQuery(now.AddMinutes(-5), now.AddMinutes(1)), token);
-            Assert.AreEqual(1, audit.Items.Count(x => x.IntelligenceRevocation?.RevisionId == revision.Id));
+            Assert.ContainsSingle(x => x.IntelligenceRevocation?.RevisionId == revision.Id, audit.Items);
         }, context.CancellationToken);
 
     [TestMethod]
@@ -185,7 +185,7 @@ public sealed class IntelligencePublicationTests(TestContext context)
             DateTimeOffset now = DateTimeOffset.UtcNow;
             OperationAuditPage page = await new OperationAuditQueryService(operations).QueryIntelligenceAsync(new OperationAuditQuery(now.AddMinutes(-10), now.AddMinutes(1)), token);
             Assert.HasCount(3, page.Items);
-            Assert.IsTrue(page.Items.Any(x => x.IntelligenceRevision?.LargeReductionConfirmed == true));
+            Assert.Contains(x => x.IntelligenceRevision?.LargeReductionConfirmed == true, page.Items);
             IntelligencePolicy policy = new(contexts, new OperationAuditWriter(), TimeProvider.System);
             IntelligenceSourceView currentSource = (await status.GetSourcesAsync(1, token)).Items.Single();
             IntelligencePolicyUpdate change = new(true, 43_200, 259_200, 16 * 1024 * 1024, 50_000, currentSource.Version);
@@ -199,7 +199,7 @@ public sealed class IntelligencePublicationTests(TestContext context)
             await Assert.ThrowsAsync<InvalidOperationException>(() => invalidAudit.UpdateAsync(source.Id, change with { Version = afterPolicy.Version, Enabled = false }, actor, token));
             Assert.IsTrue((await status.GetSourcesAsync(1, token)).Items.Single().Enabled);
             OperationAuditPage policyAudit = await new OperationAuditQueryService(operations).QueryIntelligenceAsync(new OperationAuditQuery(now.AddMinutes(-10), now.AddMinutes(1)), token);
-            Assert.IsTrue(policyAudit.Items.Any(x => x.IntelligencePolicy?.Current.UpdateIntervalSeconds == 43_200));
+            Assert.Contains(x => x.IntelligencePolicy?.Current.UpdateIntervalSeconds == 43_200, policyAudit.Items);
             IntelligenceRevisionPage? revisions = await status.GetRevisionsAsync(source.Id, 1, token);
             Assert.IsNotNull(revisions);
             Assert.HasCount(3, revisions.Items);
@@ -207,7 +207,7 @@ public sealed class IntelligencePublicationTests(TestContext context)
             IntelligencePublicationResult[] concurrent = await Task.WhenAll(
                 publication.ActivateAsync(source.Id, reduced.Id, first.Id, currentVersion, true, actor, token),
                 publication.ActivateAsync(source.Id, reduced.Id, first.Id, currentVersion, true, actor, token));
-            CollectionAssert.AreEquivalent(new[] { IntelligencePublicationResult.Published, IntelligencePublicationResult.Conflict }, concurrent);
+            Assert.AreSequenceEqual(new[] { IntelligencePublicationResult.Published, IntelligencePublicationResult.Conflict }, concurrent, SequenceOrder.InAnyOrder);
             Assert.AreEqual(IntelligencePublicationResult.Published, await publication.ActivateScheduledAsync(source.Id, first.Id,
                 reduced.Id, await VersionAsync(contexts, token), token));
             await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())

@@ -130,7 +130,7 @@ public sealed class InstanceManagementTests(TestContext context)
             Assert.IsNotNull(archived.ArchivedAt);
             Assert.IsNotNull(archived.StoppedAt);
             await using (ServiceObservabilityDbContext db = new(options))
-                await Assert.ThrowsAsync<Microsoft.Data.SqlClient.SqlException>(() => db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[Services] SET [RevokedAt] = NULL WHERE [Id] = {service.Id}", token));
+                await Assert.ThrowsAsync<Microsoft.Data.SqlClient.SqlException>(() => db.Database.ExecuteSqlAsync($"UPDATE [service].[Services] SET [RevokedAt] = NULL WHERE [Id] = {service.Id}", token));
             Assert.AreEqual(ServiceCollectionStatus.Conflict, await admin.SetStoppedAsync(service.Id, archived.Version, false, actor, token));
             Assert.AreEqual(ServiceCollectionStatus.Conflict, await admin.SetArchivedAsync(service.Id, initial.Version, false, actor, token));
             await using (ServiceObservabilityDbContext db = new(options))
@@ -154,8 +154,8 @@ public sealed class InstanceManagementTests(TestContext context)
             IReadOnlyList<OperationAuditEntry> entries = (await new OperationAuditQueryService(new OperationsFactory(operations))
                 .QueryServiceCollectionsAsync(new(now.AddHours(-1), DateTimeOffset.UtcNow.AddHours(1)), token)).Items;
             Assert.HasCount(3, entries);
-            Assert.IsTrue(entries.Any(x => x.ResourceId == service.Id && x.ServiceCollection?.Action == ServiceCollectionAction.Archived));
-            Assert.IsTrue(entries.Any(x => x.ResourceId == service.Id && x.ServiceCollection?.Action == ServiceCollectionAction.Restored));
+            Assert.Contains(x => x.ResourceId == service.Id && x.ServiceCollection?.Action == ServiceCollectionAction.Archived, entries);
+            Assert.Contains(x => x.ResourceId == service.Id && x.ServiceCollection?.Action == ServiceCollectionAction.Restored, entries);
         }, context.CancellationToken);
 
     [TestMethod]
@@ -172,8 +172,8 @@ public sealed class InstanceManagementTests(TestContext context)
             {
                 await db.GetService<IMigrator>().MigrateAsync("20261104014140_ServiceCollectionVersion", token);
                 // Seed the historical schema explicitly; the current EF model has newer columns.
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO [service].[Sources] ([Id],[Name],[Verifier],[CreatedAt],[UpdatedAt]) VALUES ({source.Id},{source.Name},{source.Verifier},{now},{now})", token);
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO [service].[Services] ([Id],[SourceId],[ServiceKey],[Environment],[DisplayName],[ApprovedAt],[CreatedAt],[UpdatedAt],[IsPublic]) VALUES ({service},{source.Id},{"api"},{"prod"},{"API"},{now},{now},{now},{false})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Sources] ([Id],[Name],[Verifier],[CreatedAt],[UpdatedAt]) VALUES ({source.Id},{source.Name},{source.Verifier},{now},{now})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Services] ([Id],[SourceId],[ServiceKey],[Environment],[DisplayName],[ApprovedAt],[CreatedAt],[UpdatedAt],[IsPublic]) VALUES ({service},{source.Id},{"api"},{"prod"},{"API"},{now},{now},{now},{false})", token);
                 await db.Database.MigrateAsync(token);
             }
             await using (ServiceObservabilityDbContext db = new(options))
@@ -181,7 +181,7 @@ public sealed class InstanceManagementTests(TestContext context)
                 MonitoredService existing = await db.Services.AsNoTracking().SingleAsync(token);
                 Assert.AreEqual(service, existing.Id);
                 Assert.AreEqual("", existing.ServiceNamespace);
-                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[Services] SET [ServiceNamespace] = {" "} WHERE [Id] = {service}", token);
+                await db.Database.ExecuteSqlAsync($"UPDATE [service].[Services] SET [ServiceNamespace] = {" "} WHERE [Id] = {service}", token);
                 await Assert.ThrowsAsync<Microsoft.Data.SqlClient.SqlException>(() => db.GetService<IMigrator>().MigrateAsync("20261104014140_ServiceCollectionVersion", token));
             }
             await using ServiceObservabilityDbContext check = new(options);
@@ -279,9 +279,9 @@ public sealed class InstanceManagementTests(TestContext context)
             await using (ServiceObservabilityDbContext db = new(options))
             {
                 await db.GetService<IMigrator>().MigrateAsync("20261104010918_ServiceInstances", token);
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO [service].[Sources] ([Id],[Name],[Verifier],[CreatedAt],[UpdatedAt]) VALUES ({source.Id},{source.Name},{source.Verifier},{now},{now})", token);
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO [service].[Services] ([Id],[SourceId],[ServiceKey],[Environment],[DisplayName],[ApprovedAt],[CreatedAt],[UpdatedAt],[IsPublic]) VALUES ({service.Id},{source.Id},{"orders"},{"prod"},{"Orders"},{now},{now},{now},{false})", token);
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[SourceScopeId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({id},{service.Id},{source.Id},{"node"},{now},{now})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Sources] ([Id],[Name],[Verifier],[CreatedAt],[UpdatedAt]) VALUES ({source.Id},{source.Name},{source.Verifier},{now},{now})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Services] ([Id],[SourceId],[ServiceKey],[Environment],[DisplayName],[ApprovedAt],[CreatedAt],[UpdatedAt],[IsPublic]) VALUES ({service.Id},{source.Id},{"orders"},{"prod"},{"Orders"},{now},{now},{now},{false})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[SourceScopeId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({id},{service.Id},{source.Id},{"node"},{now},{now})", token);
                 await db.Database.MigrateAsync(token);
             }
             await using ServiceObservabilityDbContext verify = new(options);

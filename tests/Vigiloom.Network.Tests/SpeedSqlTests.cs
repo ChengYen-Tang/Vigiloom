@@ -97,7 +97,7 @@ public sealed class SpeedSqlTests
         await using (NetworkDbContext db = factory.CreateDbContext())
         {
             await db.GetService<IMigrator>().MigrateAsync("20261101172257_SpeedTests", token);
-            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE network.SpeedSettings SET Automatic=0, MaxMiB=123, UpdatedBy={Guid.CreateVersion7()}, NextAutomaticAt=NULL WHERE Name=N'central'", token);
+            await db.Database.ExecuteSqlAsync($"UPDATE network.SpeedSettings SET Automatic=0, MaxMiB=123, UpdatedBy={Guid.CreateVersion7()}, NextAutomaticAt=NULL WHERE Name=N'central'", token);
             await db.GetService<IMigrator>().MigrateAsync(null, token);
         }
         SpeedSettingsSnapshot customized = await settings.GetAsync(token);

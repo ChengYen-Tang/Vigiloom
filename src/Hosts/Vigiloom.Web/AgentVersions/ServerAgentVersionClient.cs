@@ -21,7 +21,7 @@ internal sealed class ServerAgentVersionClient(AuthenticationStateProvider authe
 
     private async Task<Guid> ActorAsync(bool administrator, CancellationToken token)
     {
-        ClaimsPrincipal? principal = (await authentication.GetAuthenticationStateAsync()).User;
+        ClaimsPrincipal? principal = (await authentication.GetCurrentStateAsync()).User;
         WorkspaceIdentity? identity = await identities.GetAsync(principal, token);
         if (!SessionLifetime.IsCurrent(principal) || identity is null ||
             !(identity.Roles.Contains(WorkspaceAccess.Administrator) || !administrator && identity.Roles.Contains(WorkspaceAccess.ReadOnly)) ||

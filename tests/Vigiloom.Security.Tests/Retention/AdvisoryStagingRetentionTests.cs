@@ -129,7 +129,7 @@ public sealed class AdvisoryStagingRetentionTests(TestContext context)
             db.AdvisoryRevisionEntries.Add(new AdvisoryRevisionEntry { RevisionId = revision.Id, EntryRowId = referencedEntry.RowId, AdvisoryId = referencedEntry.AdvisoryId });
             await db.SaveChangesAsync(token);
             Guid agentId = Guid.CreateVersion7(); Guid deviceId = Guid.CreateVersion7(); DateTimeOffset old = now.AddDays(-40); DateTimeOffset recent = now.AddDays(-5);
-            await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO security.InventoryChanges (AgentId, DeviceId, Source, Generation, ObservedAt, RecordedAt, Kind, [Key], AfterJson) VALUES ({agentId}, {deviceId}, {1}, {1}, {old}, {old}, {1}, {"old"}, {"{}"}), ({agentId}, {deviceId}, {1}, {1}, {recent}, {recent}, {1}, {"recent"}, {"{}"})", token);
+            await db.Database.ExecuteSqlAsync($"INSERT INTO security.InventoryChanges (AgentId, DeviceId, Source, Generation, ObservedAt, RecordedAt, Kind, [Key], AfterJson) VALUES ({agentId}, {deviceId}, {1}, {1}, {old}, {old}, {1}, {"old"}, {"{}"}), ({agentId}, {deviceId}, {1}, {1}, {recent}, {recent}, {1}, {"recent"}, {"{}"})", token);
             db.IntegrityChanges.AddRange(
                 new Vigiloom.Security.Domain.Integrity.IntegrityChangeRecord { AgentId = agentId, DeviceId = deviceId, ScopeId = Guid.CreateVersion7(), ScopeRevision = 1, Generation = 1, ObservedAt = old, RecordedAt = old, Kind = 1, Key = "old", AfterJson = "{}" },
                 new Vigiloom.Security.Domain.Integrity.IntegrityChangeRecord { AgentId = agentId, DeviceId = deviceId, ScopeId = Guid.CreateVersion7(), ScopeRevision = 1, Generation = 1, ObservedAt = recent, RecordedAt = recent, Kind = 1, Key = "recent", AfterJson = "{}" });

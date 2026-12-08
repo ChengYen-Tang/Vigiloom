@@ -17,7 +17,7 @@ public sealed class DeltaHistogramWindowTests
         DeltaHistogramWindow.Result result = DeltaHistogramWindow.Reduce([second, first], 100, 300);
         Assert.IsNotNull(result.Aggregate);
         Assert.AreEqual(7UL, result.Aggregate.Count);
-        CollectionAssert.AreEqual(new ulong[] { 6, 1 }, result.Aggregate.BucketCounts.ToArray());
+        Assert.AreSequenceEqual(new ulong[] { 6, 1 }, result.Aggregate.BucketCounts.ToArray());
         Assert.AreEqual(17.0, result.Aggregate.Sum);
         Assert.IsFalse(result.Aggregate.HasMin);
         Assert.AreEqual(6.0, result.Aggregate.Max);

@@ -41,7 +41,7 @@ public sealed class MsrcWindowsProductTests
     {
         MsrcDocument doc = MsrcCvrfReader.Read(Encoding.UTF8.GetBytes(MsrcCvrfReaderTests.Example), 10000, 100);
         MsrcCandidate candidate = new(doc.Id, doc, doc.Advisories.Single());
-        CollectionAssert.AreEqual(new[] { "Moderate" }, MsrcWindowsProduct.Severities(candidate, "Windows Server 2022 (Server Core installation)"));
+        Assert.AreSequenceEqual(new[] { "Moderate" }, MsrcWindowsProduct.Severities(candidate, "Windows Server 2022 (Server Core installation)"));
         Assert.IsTrue(MsrcWindowsProduct.HasProductReference(candidate, "Windows Server 2022 (Server Core installation)"));
         Assert.IsTrue(MsrcWindowsProduct.VendorKnownAffected(candidate, "Windows Server 2022"));
         Assert.IsFalse(MsrcWindowsProduct.VendorKnownAffected(candidate, "Windows Server 2022 (Server Core installation)"));

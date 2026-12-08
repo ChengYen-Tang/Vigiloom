@@ -211,7 +211,7 @@ public sealed class RemoteIdentityHttpTests
             Assert.IsFalse(string.IsNullOrEmpty(issued.Secret));
             Guid issuedId = Guid.Parse(issued.Secret!.Substring(4, 36));
             ApiCredentialPage listed = await management.ListAsync(adminPrincipal, 1, token);
-            Assert.IsTrue(listed.Credentials.Any(item => item.Id == issuedId));
+            Assert.Contains(item => item.Id == issuedId, listed.Credentials);
             using HttpClient apiReader = web.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
             apiReader.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", issued.Secret);
             using (HttpResponseMessage apiReaderAccess = await apiReader.GetAsync("/api/v1/access", token))
@@ -248,7 +248,7 @@ public sealed class RemoteIdentityHttpTests
             OperationAuditQuery auditQuery = new(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddMinutes(1), 1);
             await Assert.ThrowsAsync<UnauthorizedAccessException>(async () => await auditReader.QueryAsync(principal, AuditFeedSource.Accounts, auditQuery, token));
             AuditFeedPage auditPage = await auditReader.QueryAsync(adminPrincipal, AuditFeedSource.Accounts, auditQuery, token);
-            Assert.IsTrue(auditPage.Items.Any(item => item.Action == AuditFeedAction.AccountCreated));
+            Assert.Contains(item => item.Action == AuditFeedAction.AccountCreated, auditPage.Items);
             Dictionary<Guid, string> actorNames = await auditReader.NamesAsync(adminPrincipal, [administrator.Id], token);
             Assert.AreEqual("remote-admin", actorNames[administrator.Id]);
             string from = Uri.EscapeDataString(auditQuery.From.ToString("O", CultureInfo.InvariantCulture));

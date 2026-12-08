@@ -17,14 +17,14 @@ public sealed class DeviceDeletion(IDbContextFactory<ResourcesDbContext> context
         await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         if (!await PublicationMutationLock.TryAcquireAsync(db, token)) return DeviceResultStatus.Conflict;
-        Device? device = await db.Devices.FromSqlInterpolated(
+        Device? device = await db.Devices.FromSql(
             $"SELECT * FROM resources.Devices WITH (XLOCK,HOLDLOCK) WHERE Id={id}").SingleOrDefaultAsync(token);
         if (device is null) return DeviceResultStatus.NotFound;
         if (!device.Version.AsSpan().SequenceEqual(expected)) return DeviceResultStatus.Conflict;
 
         Guid[] agents = await db.Agents.Where(a => a.DeviceId == id).Select(a => a.Id).ToArrayAsync(token);
         DateTimeOffset now = clock.GetUtcNow();
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
+        await db.Database.ExecuteSqlAsync($"""
             DELETE FROM resources.DeploymentLinks WHERE DeviceId={id};
             UPDATE g SET UpdatedAt={now} FROM resources.Groups g
                 JOIN resources.DeviceGroups m ON m.GroupId=g.Id WHERE m.DeviceId={id};

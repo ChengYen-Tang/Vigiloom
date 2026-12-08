@@ -66,7 +66,7 @@ public sealed class HealthRunnerTests(TestContext context)
                     schedule.SetVersions(sourceRow.Version, service.Version, null, check.Version, policy.Version);
                     db.HealthObservations.Add(new HealthObservation(id, 1, policy.Generation, sourceRow.Version, service.Version,
                         null, check.Version, policy.Version, HealthObservationKind.Healthy, observed, observed));
-                    await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE service.HealthStateIntervals SET State = 1, Reason = 1, StartedAt = {observed} WHERE TargetId = {id}", token);
+                    await db.Database.ExecuteSqlAsync($"UPDATE service.HealthStateIntervals SET State = 1, Reason = 1, StartedAt = {observed} WHERE TargetId = {id}", token);
                     policy.ReplaceNetworks(["10.0.0.0/8"], observed.AddSeconds(1));
                     db.HealthNetworkRevisions.Add(new HealthNetworkRevision(policy, Guid.CreateVersion7(), observed.AddSeconds(1)));
                     db.TelemetryRetentionSettings.Add(new TelemetryRetentionSetting { LogDays = 45, TraceDays = 21 });
@@ -79,7 +79,7 @@ public sealed class HealthRunnerTests(TestContext context)
                     db.MetricPoints.Add(new MetricPoint { ServiceId = service.Id, Context = metricContext, OccurredAt = observed,
                         ReceivedAt = observed, Kind = 1, PointPayload = [7] });
                     await db.SaveChangesAsync(token);
-                    await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE service.HealthSchedules SET Generation = 42, LeaseUntil = SYSDATETIMEOFFSET() WHERE TargetId = {id}", token);
+                    await db.Database.ExecuteSqlAsync($"UPDATE service.HealthSchedules SET Generation = 42, LeaseUntil = SYSDATETIMEOFFSET() WHERE TargetId = {id}", token);
                 }
                 await ObservabilityDataMigration.CopyAsync(source.ConnectionString, target.ConnectionString, token);
                 LogQuotaSnapshot copiedQuota = await QuotaPolicyStore.GetTraceAsync(new PooledDbContextFactory<LogAdmissionDbContext>(targetQuotaOptions), token);
@@ -87,10 +87,10 @@ public sealed class HealthRunnerTests(TestContext context)
                 Assert.AreEqual(200, copiedQuota.Values.GlobalBurst);
                 await using ServiceObservabilityDbContext verify = new(targetOptions);
                 HealthSchedule result = await verify.HealthSchedules.SingleAsync(token);
-                CollectionAssert.AreEqual((await verify.Sources.SingleAsync(token)).Version, result.SourceVersion);
-                CollectionAssert.AreEqual((await verify.Services.SingleAsync(token)).Version, result.ServiceVersion);
-                CollectionAssert.AreEqual((await verify.HealthTargets.SingleAsync(token)).Version, result.TargetVersion);
-                CollectionAssert.AreEqual(new byte[8], result.NetworkVersion);
+                Assert.AreSequenceEqual((await verify.Sources.SingleAsync(token)).Version, result.SourceVersion);
+                Assert.AreSequenceEqual((await verify.Services.SingleAsync(token)).Version, result.ServiceVersion);
+                Assert.AreSequenceEqual((await verify.HealthTargets.SingleAsync(token)).Version, result.TargetVersion);
+                Assert.AreSequenceEqual(new byte[8], result.NetworkVersion);
                 Assert.AreEqual(42L, result.LastTransitionGeneration);
                 Assert.IsNull(result.LeaseUntil);
                 Assert.AreEqual(1, await verify.HealthStateIntervals.CountAsync(token));
@@ -99,12 +99,12 @@ public sealed class HealthRunnerTests(TestContext context)
                 Assert.AreEqual(21, retention.TraceDays);
                 TraceSpan span = await verify.TraceSpans.Include(item => item.Context).SingleAsync(token);
                 Assert.AreEqual(serviceId, span.ServiceId);
-                CollectionAssert.AreEqual(new byte[] { 3 }, span.SpanPayload);
-                CollectionAssert.AreEqual(new byte[] { 1 }, span.Context.ResourcePayload);
+                Assert.AreSequenceEqual(new byte[] { 3 }, span.SpanPayload);
+                Assert.AreSequenceEqual(new byte[] { 1 }, span.Context.ResourcePayload);
                 MetricPoint metric = await verify.MetricPoints.Include(item => item.Context).SingleAsync(token);
                 Assert.AreEqual(serviceId, metric.ServiceId);
                 Assert.AreEqual("migration.test", metric.Context.MetricName);
-                CollectionAssert.AreEqual(new byte[] { 7 }, metric.PointPayload);
+                Assert.AreSequenceEqual(new byte[] { 7 }, metric.PointPayload);
                 HealthStatusReader? reader = new(new PooledDbContextFactory<ServiceObservabilityDbContext>(targetOptions));
                 Assert.AreEqual(ServiceHealthState.Unknown, (await reader.ReadAsync(serviceId, token))!.State);
                 HealthStore store = new(new PooledDbContextFactory<ServiceObservabilityDbContext>(targetOptions));
@@ -128,7 +128,7 @@ public sealed class HealthRunnerTests(TestContext context)
             async Task Observe(HealthObservationKind kind)
             {
                 await using (ServiceObservabilityDbContext db = new(options))
-                    await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[HealthSchedules] SET [DueAt] = DATEADD(second,-1,TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')) WHERE [TargetId] = {targetId}", token);
+                    await db.Database.ExecuteSqlAsync($"UPDATE [service].[HealthSchedules] SET [DueAt] = DATEADD(second,-1,TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')) WHERE [TargetId] = {targetId}", token);
                 HealthLease lease = Assert.ContainsSingle(await store.ClaimAsync(1, token));
                 HealthWork? work = await store.LoadAsync(lease, token);
                 HealthNetworkSnapshot? network = await store.NetworkAsync(token);
@@ -325,7 +325,7 @@ public sealed class HealthRunnerTests(TestContext context)
                 // A second worker cannot take over until the previous worker's lease has expired.
                 Assert.IsEmpty(await new HealthStore(factory).ClaimAsync(1, token));
                 await using (ServiceObservabilityDbContext db = new(options))
-                    await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[HealthSchedules] SET [LeaseUntil] = DATEADD(second,-1,TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')) WHERE [TargetId] = {targetId}", token);
+                    await db.Database.ExecuteSqlAsync($"UPDATE [service].[HealthSchedules] SET [LeaseUntil] = DATEADD(second,-1,TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')) WHERE [TargetId] = {targetId}", token);
 
                 HealthLease replacement = Assert.ContainsSingle(await new HealthStore(factory).ClaimAsync(1, token));
                 Assert.IsGreaterThan(lease.Generation, replacement.Generation);
@@ -335,7 +335,7 @@ public sealed class HealthRunnerTests(TestContext context)
                     HealthSchedule held = await db.HealthSchedules.SingleAsync(token);
                     Assert.AreEqual(replacement.Owner, held.LeaseOwner);
                     Assert.AreEqual(replacement.Generation, held.Generation);
-                    await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[HealthSchedules] SET [LeaseUntil] = DATEADD(second,-1,TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')) WHERE [TargetId] = {targetId}", token);
+                    await db.Database.ExecuteSqlAsync($"UPDATE [service].[HealthSchedules] SET [LeaseUntil] = DATEADD(second,-1,TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')) WHERE [TargetId] = {targetId}", token);
                 }
 
                 server = ServeAsync(listener, null, null, cancellation.Token);
@@ -396,7 +396,7 @@ public sealed class HealthRunnerTests(TestContext context)
                 for (int attempt = 0; attempt < 2; attempt++)
                 {
                     await using (ServiceObservabilityDbContext db = new(options))
-                        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[HealthSchedules] SET [DueAt] = DATEADD(second,-1,TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')) WHERE [TargetId] = {targetId}", token);
+                        await db.Database.ExecuteSqlAsync($"UPDATE [service].[HealthSchedules] SET [DueAt] = DATEADD(second,-1,TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')) WHERE [TargetId] = {targetId}", token);
                     server = ServeAsync(listener, null, null, cancellation.Token);
                     await runner.RunOnceAsync(cancellation.Token);
                     await server;
@@ -457,7 +457,7 @@ public sealed class HealthRunnerTests(TestContext context)
                 await using (ServiceObservabilityDbContext db = new(options))
                 {
                     DateTimeOffset now = DateTimeOffset.UtcNow.AddSeconds(-1);
-                    await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[HealthTargets] SET [InstanceId] = {healthyInstance} WHERE [Id] = {healthyTarget}", token);
+                    await db.Database.ExecuteSqlAsync($"UPDATE [service].[HealthTargets] SET [InstanceId] = {healthyInstance} WHERE [Id] = {healthyTarget}", token);
                     HealthTarget target = new(serviceId, degradedInstance, $"http://127.0.0.1:{((IPEndPoint)degradedListener.LocalEndpoint).Port}/health", 30, 5, 3, 2, now);
                     target.SetEnabled(true, now);
                     degradedTarget = target.Id;
@@ -540,7 +540,7 @@ public sealed class HealthRunnerTests(TestContext context)
                 await runner.RunOnceAsync(cancellation.Token);
                 await server;
                 await using (ServiceObservabilityDbContext db = new(options))
-                    await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[HealthSchedules] SET [DueAt] = DATEADD(second,-1,TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')) WHERE [TargetId] = {targetId}", token);
+                    await db.Database.ExecuteSqlAsync($"UPDATE [service].[HealthSchedules] SET [DueAt] = DATEADD(second,-1,TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')) WHERE [TargetId] = {targetId}", token);
                 server = ServeAsync(listener, null, null, cancellation.Token);
                 await runner.RunOnceAsync(cancellation.Token);
                 await server;
@@ -564,13 +564,13 @@ public sealed class HealthRunnerTests(TestContext context)
                 Assert.AreEqual(Vigiloom.Contracts.Services.ServiceHealthState.Healthy, historical.Intervals[^1].State);
                 Assert.IsGreaterThan(0, historical.Coverage);
                 DateTimeOffset futureEvidence = DateTimeOffset.UtcNow.AddMinutes(5);
-                await verify.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[HealthSchedules] SET [EvidenceAt] = {futureEvidence}, [LastEvaluatedAt] = {futureEvidence} WHERE [TargetId] = {targetId}", token);
+                await verify.Database.ExecuteSqlAsync($"UPDATE [service].[HealthSchedules] SET [EvidenceAt] = {futureEvidence}, [LastEvaluatedAt] = {futureEvidence} WHERE [TargetId] = {targetId}", token);
                 Assert.AreEqual(new Vigiloom.Contracts.Services.ServiceHealthStatus(Vigiloom.Contracts.Services.ServiceHealthState.Unknown, 1, 1, Vigiloom.Contracts.Services.ServiceHealthUnknownReason.Invalidated), await status.ReadAsync(serviceId, token));
                 historical = await history.ReadAsync(serviceId, intervals[0].StartedAt, end, token);
                 Assert.IsNotNull(historical);
                 Assert.AreEqual(Vigiloom.Contracts.Services.ServiceHealthState.Unknown, historical.Intervals[^1].State);
                 DateTimeOffset oldEvidence = DateTimeOffset.UtcNow.AddSeconds(-70);
-                await verify.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[HealthSchedules] SET [EvidenceAt] = {oldEvidence}, [LastEvaluatedAt] = {oldEvidence} WHERE [TargetId] = {targetId}", token);
+                await verify.Database.ExecuteSqlAsync($"UPDATE [service].[HealthSchedules] SET [EvidenceAt] = {oldEvidence}, [LastEvaluatedAt] = {oldEvidence} WHERE [TargetId] = {targetId}", token);
                 Assert.AreEqual(new Vigiloom.Contracts.Services.ServiceHealthStatus(Vigiloom.Contracts.Services.ServiceHealthState.Unknown, 1, 1, Vigiloom.Contracts.Services.ServiceHealthUnknownReason.Expired), await status.ReadAsync(serviceId, token));
             }
             finally
@@ -610,12 +610,12 @@ public sealed class HealthRunnerTests(TestContext context)
                         HealthStateInterval[] stoppedIntervals = await db.HealthStateIntervals.AsNoTracking().OrderBy(x => x.RowId).ToArrayAsync(token);
                         Assert.AreEqual(stoppedAt, stoppedIntervals[1].EndedAt);
                         Assert.AreEqual(stoppedAt, stoppedIntervals[2].StartedAt);
-                        Assert.IsTrue(stoppedIntervals[1].StartedAt < stoppedAt);
+                        Assert.IsLessThan(stoppedAt, stoppedIntervals[1].StartedAt);
                         service.Resume(DateTimeOffset.UtcNow);
                         await db.SaveChangesAsync(token);
                     }
                     await using (ServiceObservabilityDbContext db = new(options))
-                        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[HealthSchedules] SET [DueAt] = DATEADD(second,-1,TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')) WHERE [TargetId] = {targetId}", token);
+                        await db.Database.ExecuteSqlAsync($"UPDATE [service].[HealthSchedules] SET [DueAt] = DATEADD(second,-1,TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')) WHERE [TargetId] = {targetId}", token);
                     server = ServeAsync(listener, null, null, cancellation.Token);
                     await runner.RunOnceAsync(cancellation.Token);
                     await server;
@@ -642,7 +642,7 @@ public sealed class HealthRunnerTests(TestContext context)
                     policy.ReplaceNetworks(["127.0.0.0/8"], policyChangedAt);
                     db.HealthNetworkRevisions.Add(new HealthNetworkRevision(policy, Guid.CreateVersion7(), policyChangedAt));
                     await db.SaveChangesAsync(token);
-                    await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[HealthSchedules] SET [DueAt] = DATEADD(second,-1,TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')) WHERE [TargetId] = {targetId}", token);
+                    await db.Database.ExecuteSqlAsync($"UPDATE [service].[HealthSchedules] SET [DueAt] = DATEADD(second,-1,TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')) WHERE [TargetId] = {targetId}", token);
                 }
                 server = ServeAsync(listener, null, null, cancellation.Token);
                 await runner.RunOnceAsync(cancellation.Token);
@@ -673,7 +673,7 @@ public sealed class HealthRunnerTests(TestContext context)
             HealthStore store = new(factory, [sink]);
             DateTimeOffset observedAt = (await store.NowAsync(token)).AddSeconds(-100);
             await using (ServiceObservabilityDbContext db = new(options))
-                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[HealthStateIntervals] SET [StartedAt] = {observedAt.AddSeconds(-10)} WHERE [TargetId] = {targetId}", token);
+                await db.Database.ExecuteSqlAsync($"UPDATE [service].[HealthStateIntervals] SET [StartedAt] = {observedAt.AddSeconds(-10)} WHERE [TargetId] = {targetId}", token);
             HealthLease lease = Assert.ContainsSingle(await store.ClaimAsync(1, token));
             HealthWork? work = await store.LoadAsync(lease, token);
             HealthNetworkSnapshot? network = await store.NetworkAsync(token);
@@ -713,7 +713,7 @@ public sealed class HealthRunnerTests(TestContext context)
                 schedule.SetVersions(source.Version, service.Version, null, target.Version, policy.Version);
                 db.HealthObservations.Add(new HealthObservation(targetId, 1, policy.Generation, source.Version, service.Version,
                     null, target.Version, policy.Version, HealthObservationKind.Healthy, observed, observed));
-                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[HealthStateIntervals] SET [State] = 1, [Reason] = 1, [StartedAt] = {observed} WHERE [TargetId] = {targetId}", token);
+                await db.Database.ExecuteSqlAsync($"UPDATE [service].[HealthStateIntervals] SET [State] = 1, [Reason] = 1, [StartedAt] = {observed} WHERE [TargetId] = {targetId}", token);
                 policy.ReplaceNetworks([], changed);
                 db.HealthNetworkRevisions.Add(new HealthNetworkRevision(policy, Guid.CreateVersion7(), changed));
                 await db.SaveChangesAsync(token);
@@ -755,8 +755,8 @@ public sealed class HealthRunnerTests(TestContext context)
             DateTimeOffset start = evidence.AddSeconds(-30);
             await using (ServiceObservabilityDbContext db = new(options))
             {
-                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[HealthSchedules] SET [State] = 1, [EvidenceAt] = {evidence}, [Streak] = 1, [StreakCount] = 2, [StreakAt] = {evidence}, [LastEvaluatedAt] = {evidence}, [NetworkVersion] = (SELECT [Version] FROM [service].[HealthNetworkPolicies] WHERE [Name] = 'central') WHERE [TargetId] = {targetId}", token);
-                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[HealthStateIntervals] SET [State] = 1, [Reason] = 1, [StartedAt] = {start} WHERE [TargetId] = {targetId}", token);
+                await db.Database.ExecuteSqlAsync($"UPDATE [service].[HealthSchedules] SET [State] = 1, [EvidenceAt] = {evidence}, [Streak] = 1, [StreakCount] = 2, [StreakAt] = {evidence}, [LastEvaluatedAt] = {evidence}, [NetworkVersion] = (SELECT [Version] FROM [service].[HealthNetworkPolicies] WHERE [Name] = 'central') WHERE [TargetId] = {targetId}", token);
+                await db.Database.ExecuteSqlAsync($"UPDATE [service].[HealthStateIntervals] SET [State] = 1, [Reason] = 1, [StartedAt] = {start} WHERE [TargetId] = {targetId}", token);
             }
             RecordingHealthSink recording = new();
             using HealthRunner runner = new(new PooledDbContextFactory<ServiceObservabilityDbContext>(options), TimeProvider.System, [recording]);

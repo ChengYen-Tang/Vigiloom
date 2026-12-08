@@ -42,9 +42,9 @@ public sealed class ServiceOpenApiTests(TestContext context)
         using HttpClient client = factory.CreateClient();
         using JsonDocument? document = await client.GetFromJsonAsync<JsonDocument>("/openapi/v1.json", context.CancellationToken);
         JsonElement paths = document!.RootElement.GetProperty("paths");
-        Assert.IsFalse(paths.EnumerateObject().Any(item => item.Name.StartsWith("/internal/", StringComparison.Ordinal)));
+        Assert.DoesNotContain(item => item.Name.StartsWith("/internal/", StringComparison.Ordinal), paths.EnumerateObject());
         JsonElement security = paths.GetProperty(path).GetProperty(method).GetProperty("security");
-        Assert.IsTrue(security.EnumerateArray().Any(item => item.TryGetProperty(scheme, out _)));
+        Assert.Contains(item => item.TryGetProperty(scheme, out _), security.EnumerateArray());
         if (path.EndsWith("/host-logs", StringComparison.Ordinal))
         {
             JsonElement webhook = paths.GetProperty("/api/v1/line/webhook").GetProperty("post");
@@ -54,7 +54,7 @@ public sealed class ServiceOpenApiTests(TestContext context)
             Assert.IsTrue(lineWrite.TryGetProperty("BrowserSession", out _));
             Assert.IsTrue(lineWrite.TryGetProperty("Antiforgery", out _));
             Assert.AreEqual(2, security.GetArrayLength());
-            Assert.IsTrue(security.EnumerateArray().Any(item => item.TryGetProperty("BrowserSession", out _)));
+            Assert.Contains(item => item.TryGetProperty("BrowserSession", out _), security.EnumerateArray());
         }
         if (typeof(TProgram) == typeof(NetworkHost::Program))
         {
@@ -82,13 +82,13 @@ public sealed class ServiceOpenApiTests(TestContext context)
             Assert.IsTrue(yaraAgent.GetProperty("security")[0].TryGetProperty("AgentBearer", out _));
             Assert.IsTrue(yaraAgent.GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").TryGetProperty("schema", out _));
             JsonElement capacityStatus = paths.GetProperty("/api/v1/devices/{id}/agent-queue-capacity-status").GetProperty("get").GetProperty("security");
-            Assert.IsTrue(capacityStatus.EnumerateArray().Any(item => item.TryGetProperty("ApiBearer", out _)));
+            Assert.Contains(item => item.TryGetProperty("ApiBearer", out _), capacityStatus.EnumerateArray());
             JsonElement capacityWrite = paths.GetProperty("/api/v1/agent-management/queue-capacity/platform").GetProperty("put");
             Assert.IsTrue(capacityWrite.GetProperty("security")[0].TryGetProperty("Antiforgery", out _));
             Assert.IsTrue(capacityWrite.GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").TryGetProperty("schema", out _));
             JsonElement metricSeriesSecurity = paths.GetProperty("/api/v1/devices/{deviceId}/host-metrics/series").GetProperty("get").GetProperty("security");
-            Assert.IsTrue(metricSeriesSecurity.EnumerateArray().Any(x => x.TryGetProperty("BrowserSession", out _)));
-            Assert.IsTrue(metricSeriesSecurity.EnumerateArray().Any(x => x.TryGetProperty("ApiBearer", out _)));
+            Assert.Contains(x => x.TryGetProperty("BrowserSession", out _), metricSeriesSecurity.EnumerateArray());
+            Assert.Contains(x => x.TryGetProperty("ApiBearer", out _), metricSeriesSecurity.EnumerateArray());
             JsonElement metricAdmin = paths.GetProperty("/api/v1/agent-management/metric-settings/platform").GetProperty("put");
             Assert.IsTrue(metricAdmin.GetProperty("security")[0].TryGetProperty("Antiforgery", out _));
             Assert.IsTrue(metricAdmin.GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").TryGetProperty("schema", out _));
@@ -97,10 +97,10 @@ public sealed class ServiceOpenApiTests(TestContext context)
             Assert.IsTrue(retentionWrite.TryGetProperty("BrowserSession", out _));
             Assert.IsTrue(retentionWrite.TryGetProperty("Antiforgery", out _));
             JsonElement integrityStatus = paths.GetProperty("/api/v1/devices/{id}/integrity/settings-status").GetProperty("get");
-            Assert.IsTrue(integrityStatus.GetProperty("security").EnumerateArray().Any(item => item.TryGetProperty("ApiBearer", out _)));
+            Assert.Contains(item => item.TryGetProperty("ApiBearer", out _), integrityStatus.GetProperty("security").EnumerateArray());
             Assert.IsTrue(integrityStatus.GetProperty("responses").GetProperty("200").GetProperty("content").GetProperty("application/json").TryGetProperty("schema", out _));
             JsonElement inventoryStatus = paths.GetProperty("/api/v1/devices/{id}/inventory-settings-status").GetProperty("get");
-            Assert.IsTrue(inventoryStatus.GetProperty("security").EnumerateArray().Any(item => item.TryGetProperty("ApiBearer", out _)));
+            Assert.Contains(item => item.TryGetProperty("ApiBearer", out _), inventoryStatus.GetProperty("security").EnumerateArray());
             JsonElement replayPath = paths.TryGetProperty("/api/v1/agent-management/replay-policy/", out JsonElement replay) ? replay : paths.GetProperty("/api/v1/agent-management/replay-policy");
             JsonElement replayWrite = replayPath.GetProperty("put").GetProperty("security")[0];
             Assert.IsTrue(replayWrite.TryGetProperty("BrowserSession", out _));

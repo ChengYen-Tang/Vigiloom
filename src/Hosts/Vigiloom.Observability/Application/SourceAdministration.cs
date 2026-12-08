@@ -32,7 +32,7 @@ public sealed class SourceAdministration(IDbContextFactory<ServiceObservabilityD
         if (sourceId.Version != 7 || actorId == Guid.Empty) throw new ArgumentException("A source and administrator are required.");
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-        Domain.ServiceSource? source = await db.Sources.FromSqlInterpolated($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
+        Domain.ServiceSource? source = await db.Sources.FromSql($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
             .SingleOrDefaultAsync(token);
         if (source is null) return false;
         if (source.RevokedAt is not null) return true;
@@ -63,7 +63,7 @@ public sealed class SourceAdministration(IDbContextFactory<ServiceObservabilityD
             throw new ArgumentException("A source, its current version and an administrator are required.");
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-        Domain.ServiceSource? source = await db.Sources.FromSqlInterpolated($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
+        Domain.ServiceSource? source = await db.Sources.FromSql($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
             .SingleOrDefaultAsync(token);
         if (source is null) return new(SourceRotationStatus.NotFound);
         if (source.RevokedAt is not null) return new(SourceRotationStatus.Revoked);

@@ -73,7 +73,7 @@ public sealed class DeviceDeletionTests(TestContext context)
             Assert.IsTrue(await db.AgentPackages.AnyAsync(row => row.Id == package.Id, token));
             Assert.IsFalse(await links.Links.AnyAsync(token));
             AuditFeedPage feed = await new DeviceAuditFeed(contexts).QueryAsync(new(now.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(1)), token);
-            CollectionAssert.AreEquivalent(new[] { AuditFeedAction.DeviceCreated, AuditFeedAction.DeviceDeleted }, feed.Items.Select(x => x.Action).ToArray());
+            Assert.AreSequenceEqual(new[] { AuditFeedAction.DeviceCreated, AuditFeedAction.DeviceDeleted }, feed.Items.Select(x => x.Action).ToArray(), SequenceOrder.InAnyOrder);
             Assert.IsTrue(feed.Items.All(x => x.SubjectId == device.Id && x.ActorId == actor));
             string payload = await db.Database.SqlQueryRaw<string>("SELECT Payload AS [Value] FROM scheduling.Outbox").SingleAsync(token);
             ServiceEvent envelope = JsonSerializer.Deserialize<ServiceEvent>(payload)!;

@@ -60,7 +60,7 @@ public sealed class ServiceGroupManagement(IDbContextFactory<ResourcesDbContext>
         Guid[] removeIds = remove.Distinct().ToArray();
         await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-        Group? group = await db.Groups.FromSqlInterpolated($"SELECT * FROM [resources].[Groups] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}").SingleOrDefaultAsync(token);
+        Group? group = await db.Groups.FromSql($"SELECT * FROM [resources].[Groups] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}").SingleOrDefaultAsync(token);
         if (group is null) return new(GroupResultStatus.NotFound);
         if (!group.Version.AsSpan().SequenceEqual(version)) return new(GroupResultStatus.Conflict);
         int count = await db.ApplicationServices.Where(s => addIds.Contains(s.Id)).CountAsync(token);

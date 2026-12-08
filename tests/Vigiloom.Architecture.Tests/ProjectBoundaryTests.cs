@@ -13,15 +13,15 @@ public sealed class ProjectBoundaryTests
         string[] references = project.Descendants("ProjectReference")
             .Select(x => Path.GetFileNameWithoutExtension(x.Attribute("Include")!.Value.Replace('\\', '/')))
             .ToArray();
-        CollectionAssert.AreEquivalent(new[] { "Vigiloom.Contracts" }, references);
+        Assert.AreSequenceEqual(new[] { "Vigiloom.Contracts" }, references, SequenceOrder.InAnyOrder);
     }
 
     [TestMethod]
     public void SolutionDoesNotReferenceLegacyModules()
     {
         XDocument solution = XDocument.Load(Path.Combine(RepositoryRoot(), "Vigiloom.slnx"));
-        Assert.IsFalse(solution.Descendants("Project").Any(x =>
-            x.Attribute("Path")!.Value.StartsWith("src/Modules/", StringComparison.OrdinalIgnoreCase)));
+        Assert.DoesNotContain(x => x.Attribute("Path")!.Value.StartsWith("src/Modules/", StringComparison.OrdinalIgnoreCase),
+            solution.Descendants("Project"));
     }
 
     private static string RepositoryRoot()

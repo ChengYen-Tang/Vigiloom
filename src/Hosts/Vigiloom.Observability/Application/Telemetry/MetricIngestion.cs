@@ -102,7 +102,7 @@ internal sealed class MetricIngestion(IDbContextFactory<ServiceObservabilityDbCo
         if (shared is null)
         {
             List<MetricContext> candidates = await db.MetricContexts
-                .FromSqlInterpolated($"""
+                .FromSql($"""
                     SELECT * FROM [service].[MetricContexts] WITH (UPDLOCK, HOLDLOCK)
                     WHERE [ServiceId] = {proposed.ServiceId} AND [ContentHash] = {proposed.ContentHash}
                     """)

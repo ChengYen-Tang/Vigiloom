@@ -110,7 +110,7 @@ public sealed class OperationsMigrationTests(TestContext context)
             await using (SchedulingDbContext db = await sourceProvider.GetRequiredService<IDbContextFactory<SchedulingDbContext>>().CreateDbContextAsync(token))
             {
                 Guid unrelated = Guid.CreateVersion7();
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO scheduling.Outbox (MessageId, MessageType, Payload, CreatedAt, AvailableAt, State, Attempts) VALUES ({delivery.Id}, 'line.push.v1', '{{}}', {now}, {now}, 0, 0), ({unrelated}, 'other.work', '{{}}', {now}, {now}, 0, 0)", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO scheduling.Outbox (MessageId, MessageType, Payload, CreatedAt, AvailableAt, State, Attempts) VALUES ({delivery.Id}, 'line.push.v1', '{{}}', {now}, {now}, 0, 0), ({unrelated}, 'other.work', '{{}}', {now}, {now}, 0, 0)", token);
             }
             Device device = new("Server", "server.example", true, now);
             await using (ResourcesDbContext db = await sourceProvider.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
@@ -128,25 +128,25 @@ public sealed class OperationsMigrationTests(TestContext context)
             string workPayload = JsonSerializer.Serialize(new HostLogDispatch(agentId, device.Id, 0, [eventMessage]));
             await using (SchedulingDbContext db = await sourceProvider.GetRequiredService<IDbContextFactory<SchedulingDbContext>>().CreateDbContextAsync(token))
             {
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO scheduling.Outbox (MessageId, MessageType, Payload, CreatedAt, AvailableAt, State, Attempts) VALUES ({sigmaWork}, {HostLogDispatch.MessageType}, {workPayload}, {now}, {now}, 0, 0), ({iocWork}, {HostLogDispatch.IocMessageType}, {workPayload}, {now}, {now}, 1, 1), ({finishedWork}, {HostLogDispatch.MessageType}, {workPayload}, {now}, {now}, 2, 1)", token);
-                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE scheduling.Outbox SET LeaseId = {Guid.CreateVersion7()}, LeaseUntil = {now.AddMinutes(1)} WHERE MessageId = {iocWork}", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO scheduling.Outbox (MessageId, MessageType, Payload, CreatedAt, AvailableAt, State, Attempts) VALUES ({sigmaWork}, {HostLogDispatch.MessageType}, {workPayload}, {now}, {now}, 0, 0), ({iocWork}, {HostLogDispatch.IocMessageType}, {workPayload}, {now}, {now}, 1, 1), ({finishedWork}, {HostLogDispatch.MessageType}, {workPayload}, {now}, {now}, 2, 1)", token);
+                await db.Database.ExecuteSqlAsync($"UPDATE scheduling.Outbox SET LeaseId = {Guid.CreateVersion7()}, LeaseUntil = {now.AddMinutes(1)} WHERE MessageId = {iocWork}", token);
             }
             Guid scopeId = Guid.CreateVersion7();
             Guid revision = Guid.CreateVersion7(); Guid securitySource = Guid.CreateVersion7(); Guid eventId = Guid.CreateVersion7();
             Guid ruleTest = Guid.CreateVersion7(); Guid activation = Guid.CreateVersion7(); Guid finding = Guid.CreateVersion7();
             await using (SecurityAnalysisDbContext db = await sourceProvider.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
             {
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO security.InventoryChanges (AgentId, DeviceId, Source, Generation, ObservedAt, RecordedAt, Kind, [Key], AfterJson) VALUES ({agentId}, {device.Id}, 1, 1, {now}, {now}, 1, 'package', '{{}}')", token);
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO security.IntegrityChanges (AgentId, DeviceId, ScopeId, ScopeRevision, Generation, ObservedAt, RecordedAt, Kind, [Key], AfterJson, CoverageGap) VALUES ({agentId}, {device.Id}, {scopeId}, 1, 1, {now}, {now}, 1, 'file', '{{}}', 1)", token);
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO security.BaselineObservations (AgentId,DeviceId,DeviceGeneration,BatchId,SourceId,RevisionId,ActivationVersion,CheckId,ObservedAt,ReceivedAt,OperatingSystem,Outcome) VALUES ({agentId},{device.Id},0,{eventId},{securitySource},{revision},'v1','check',{now},{now},'linux',2)", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO security.InventoryChanges (AgentId, DeviceId, Source, Generation, ObservedAt, RecordedAt, Kind, [Key], AfterJson) VALUES ({agentId}, {device.Id}, 1, 1, {now}, {now}, 1, 'package', '{{}}')", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO security.IntegrityChanges (AgentId, DeviceId, ScopeId, ScopeRevision, Generation, ObservedAt, RecordedAt, Kind, [Key], AfterJson, CoverageGap) VALUES ({agentId}, {device.Id}, {scopeId}, 1, 1, {now}, {now}, 1, 'file', '{{}}', 1)", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO security.BaselineObservations (AgentId,DeviceId,DeviceGeneration,BatchId,SourceId,RevisionId,ActivationVersion,CheckId,ObservedAt,ReceivedAt,OperatingSystem,Outcome) VALUES ({agentId},{device.Id},0,{eventId},{securitySource},{revision},'v1','check',{now},{now},'linux',2)", token);
                 // These source records normally reference intelligence data; the timeline only reads their event fields.
                 await db.Database.ExecuteSqlRawAsync("ALTER TABLE security.IocDetections NOCHECK CONSTRAINT ALL; ALTER TABLE security.SigmaRuleTests NOCHECK CONSTRAINT ALL; ALTER TABLE security.VulnerabilityFindings NOCHECK CONSTRAINT ALL; ALTER TABLE security.VulnerabilityEvaluations NOCHECK CONSTRAINT ALL;", token);
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO security.IocDetections (AgentId,DeviceId,MessageId,SourceId,RevisionId,Kind,Value,Field,SourceLine,ReceivedAt,EvaluatedAt) VALUES ({agentId},{device.Id},{eventId},{securitySource},{revision},'domain','example.org','url',1,{now},{now})", token);
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO security.SigmaRuleTests (Id,SourceId,RevisionId,Path,Digest,ActivationVersion,MatcherVersion,SamplesJson,Passed,ActorId,TestedAt) VALUES ({ruleTest},{securitySource},{revision},'rules/test','digest','v1','v1','[]',1,{agentId},{now})", token);
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO security.SigmaRuleActivations (Id,SourceId,Path,TestId,Enabled,UpdatedBy,UpdatedAt) VALUES ({activation},{securitySource},'rules/test',{ruleTest},1,{agentId},{now})", token);
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO security.SigmaDetectionResults (AgentId,DeviceId,DeviceGeneration,MessageId,ActivationId,TestId,ActivationVersion,Result,ReceivedAt,EvaluatedAt) VALUES ({agentId},{device.Id},0,{eventId},{activation},{ruleTest},0x0000000000000001,1,{now},{now})", token);
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO security.VulnerabilityFindings (Id,DeviceId,SourceId,IdentityHash,PackageKey,AdvisoryId,CurrentState,FirstEvaluatedAt,LastEvaluatedAt,LastRevisionId,LastRunId) VALUES ({finding},{device.Id},{securitySource},0x0000000000000000000000000000000000000000000000000000000000000000,'package','CVE-2026-1',1,{now},{now},{revision},{eventId})", token);
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO security.VulnerabilityEvaluations (RunId,FindingId,SourceId,RevisionId,AgentId,DeviceGeneration,HostSnapshotId,EvaluatedAt,MatcherVersion,Ecosystem,Architecture,State,Origin,Reason) VALUES ({eventId},{finding},{securitySource},{revision},{agentId},0,{scopeId},{now},'windows-v1','windows','x64',1,1,1)", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO security.IocDetections (AgentId,DeviceId,MessageId,SourceId,RevisionId,Kind,Value,Field,SourceLine,ReceivedAt,EvaluatedAt) VALUES ({agentId},{device.Id},{eventId},{securitySource},{revision},'domain','example.org','url',1,{now},{now})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO security.SigmaRuleTests (Id,SourceId,RevisionId,Path,Digest,ActivationVersion,MatcherVersion,SamplesJson,Passed,ActorId,TestedAt) VALUES ({ruleTest},{securitySource},{revision},'rules/test','digest','v1','v1','[]',1,{agentId},{now})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO security.SigmaRuleActivations (Id,SourceId,Path,TestId,Enabled,UpdatedBy,UpdatedAt) VALUES ({activation},{securitySource},'rules/test',{ruleTest},1,{agentId},{now})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO security.SigmaDetectionResults (AgentId,DeviceId,DeviceGeneration,MessageId,ActivationId,TestId,ActivationVersion,Result,ReceivedAt,EvaluatedAt) VALUES ({agentId},{device.Id},0,{eventId},{activation},{ruleTest},0x0000000000000001,1,{now},{now})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO security.VulnerabilityFindings (Id,DeviceId,SourceId,IdentityHash,PackageKey,AdvisoryId,CurrentState,FirstEvaluatedAt,LastEvaluatedAt,LastRevisionId,LastRunId) VALUES ({finding},{device.Id},{securitySource},0x0000000000000000000000000000000000000000000000000000000000000000,'package','CVE-2026-1',1,{now},{now},{revision},{eventId})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO security.VulnerabilityEvaluations (RunId,FindingId,SourceId,RevisionId,AgentId,DeviceGeneration,HostSnapshotId,EvaluatedAt,MatcherVersion,Ecosystem,Architecture,State,Origin,Reason) VALUES ({eventId},{finding},{securitySource},{revision},{agentId},0,{scopeId},{now},'windows-v1','windows','x64',1,1,1)", token);
             }
             AgentLogRecord record = new(eventMessage, now, "host event", null, null, null, null, null);
             AgentLogBatch batch = new(AgentLogBatchCodec.SchemaVersion, Guid.CreateVersion7(), now, Guid.CreateVersion7(),
@@ -166,9 +166,9 @@ public sealed class OperationsMigrationTests(TestContext context)
                     CREATE TABLE agent.YaraScans (RowId bigint IDENTITY NOT NULL PRIMARY KEY, Id uniqueidentifier NOT NULL,
                         DeviceId uniqueidentifier NOT NULL, CompletedAt datetimeoffset NULL, FilePath nvarchar(1024) NOT NULL, Outcome int NULL);
                     """, token);
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO agent.Agents (Id, DeviceId) VALUES ({agentId}, {device.Id})", token);
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO agent.AgentAudits (DeviceId,AgentId,ActorId,Action,OccurredAt,PreviousPackageId) VALUES ({device.Id},{agentId},{null},'AgentEnrolled',{now.AddSeconds(-2)},{null}), ({device.Id},{agentId},{legacyActor},'VersionAssignmentCancelled',{now.AddSeconds(-1)},{oldPackage})", token);
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO agent.YaraScans (Id,DeviceId,CompletedAt,FilePath,Outcome) VALUES ({Guid.CreateVersion7()},{device.Id},{now},'C:/sample',1)", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO agent.Agents (Id, DeviceId) VALUES ({agentId}, {device.Id})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO agent.AgentAudits (DeviceId,AgentId,ActorId,Action,OccurredAt,PreviousPackageId) VALUES ({device.Id},{agentId},{null},'AgentEnrolled',{now.AddSeconds(-2)},{null}), ({device.Id},{agentId},{legacyActor},'VersionAssignmentCancelled',{now.AddSeconds(-1)},{oldPackage})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO agent.YaraScans (Id,DeviceId,CompletedAt,FilePath,Outcome) VALUES ({Guid.CreateVersion7()},{device.Id},{now},'C:/sample',1)", token);
             }
             ServiceSource telemetrySource = new("source", new byte[32], now);
             MonitoredService application = new(new ServiceCandidate(telemetrySource.Id, "orders", "production", "Orders", now), now);
@@ -186,7 +186,7 @@ public sealed class OperationsMigrationTests(TestContext context)
                 db.HealthTargets.Add(healthTarget);
                 db.HealthSchedules.Add(new ObservabilityHost::Vigiloom.Observability.Domain.Health.HealthSchedule(healthTarget.Id, true, now));
                 await db.SaveChangesAsync(token);
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO service.HealthObservations (TargetId, LeaseGeneration, NetworkGeneration, SourceVersion, ServiceVersion, TargetVersion, NetworkVersion, Kind, ObservedAt, ReceivedAt) VALUES ({healthTarget.Id}, 1, 1, 0x0000000000000001, 0x0000000000000001, 0x0000000000000001, 0x0000000000000001, 2, {now}, {now})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO service.HealthObservations (TargetId, LeaseGeneration, NetworkGeneration, SourceVersion, ServiceVersion, TargetVersion, NetworkVersion, Kind, ObservedAt, ReceivedAt) VALUES ({healthTarget.Id}, 1, 1, 0x0000000000000001, 0x0000000000000001, 0x0000000000000001, 0x0000000000000001, 2, {now}, {now})", token);
             }
             Guid auditActor = Guid.CreateVersion7(); Guid auditGroup = Guid.CreateVersion7();
             PingAlert pingAlert = new() { DeviceId = device.Id, Target = "server.example", OpenedAt = now.AddMinutes(-1), RecoveredAt = now };
@@ -234,8 +234,8 @@ public sealed class OperationsMigrationTests(TestContext context)
             Assert.IsFalse(await logs.HostLogSecurityReferences.AnyAsync(x => x.DeliveryId == finishedWork, token));
             Domain.Logs.LogRecord copied = await logs.LogRecords.Include(x => x.Context).SingleAsync(token);
             Assert.AreEqual(application.Id, copied.ServiceId);
-            CollectionAssert.AreEqual(new byte[] { 3 }, copied.RecordPayload);
-            CollectionAssert.AreEqual(new byte[] { 1 }, copied.Context.ResourcePayload);
+            Assert.AreSequenceEqual(new byte[] { 3 }, copied.RecordPayload);
+            Assert.AreSequenceEqual(new byte[] { 1 }, copied.Context.ResourcePayload);
             LogQuotaAdministration targetQuota = new(targetProvider.GetRequiredService<IDbContextFactory<LogAdmissionDbContext>>());
             Assert.AreEqual(120, (await targetQuota.GetAsync(token)).Values.GlobalRate);
             await using (OperationsDbContext db = await targetProvider.GetRequiredService<IDbContextFactory<OperationsDbContext>>().CreateDbContextAsync(token))
@@ -256,17 +256,17 @@ public sealed class OperationsMigrationTests(TestContext context)
                 Assert.AreEqual(0L, (await db.Set<HealthTransitionCursor>().SingleAsync(token)).Generation);
                 List<TimelineRecord> timeline = await db.Set<TimelineRecord>().ToListAsync(token);
                 Assert.HasCount(11, timeline);
-                Assert.IsTrue(timeline.Any(x => x.Source == "host-log" && x.ResourceId == device.Id && x.LocalLogRowId != null && x.Evidence.Contains("host event")));
-                Assert.IsTrue(timeline.Any(x => x.Source == "service-log" && x.ResourceId == application.Id && x.LocalLogRowId == copied.RowId));
-                Assert.IsTrue(timeline.Any(x => x.Source == "yara" && x.ResourceId == device.Id && x.Summary == "YARA 掃描：C:/sample" && x.Evidence.EndsWith("結果 1")));
-                Assert.IsTrue(timeline.Any(x => x.Source == "service-trace" && x.ResourceId == application.Id && x.Evidence.Contains("01010101") && x.Evidence.Contains("02020202")));
-                Assert.IsTrue(timeline.Any(x => x.Source == "service-health" && x.ResourceId == application.Id && x.Summary == "服務健康檢查：Degraded" && x.Evidence.Contains(healthTarget.Id.ToString("D"))));
-                Assert.IsTrue(timeline.Any(x => x.Source == "inventory" && x.ResourceId == device.Id && x.Summary == "資產盤點變更：package"));
-                Assert.IsTrue(timeline.Any(x => x.Source == "integrity" && x.ResourceId == device.Id && x.Summary == "完整性變更：file" && x.Evidence.Contains("採集有缺口")));
-                Assert.IsTrue(timeline.Any(x => x.Source == "baseline" && x.Summary == "安全基準檢查：check" && x.Evidence.EndsWith("結果 Fail")));
-                Assert.IsTrue(timeline.Any(x => x.Source == "ioc" && x.Summary == "IOC 比對線索：domain example.org"));
-                Assert.IsTrue(timeline.Any(x => x.Source == "sigma" && x.Summary == "行為規則命中：rules/test" && x.RuleLink == $"/events/rules/{ruleTest:D}"));
-                Assert.IsTrue(timeline.Any(x => x.Source == "vulnerability" && x.Summary == "漏洞評估：CVE-2026-1"));
+                Assert.Contains(x => x.Source == "host-log" && x.ResourceId == device.Id && x.LocalLogRowId != null && x.Evidence.Contains("host event"), timeline);
+                Assert.Contains(x => x.Source == "service-log" && x.ResourceId == application.Id && x.LocalLogRowId == copied.RowId, timeline);
+                Assert.Contains(x => x.Source == "yara" && x.ResourceId == device.Id && x.Summary == "YARA 掃描：C:/sample" && x.Evidence.EndsWith("結果 1"), timeline);
+                Assert.Contains(x => x.Source == "service-trace" && x.ResourceId == application.Id && x.Evidence.Contains("01010101") && x.Evidence.Contains("02020202"), timeline);
+                Assert.Contains(x => x.Source == "service-health" && x.ResourceId == application.Id && x.Summary == "服務健康檢查：Degraded" && x.Evidence.Contains(healthTarget.Id.ToString("D")), timeline);
+                Assert.Contains(x => x.Source == "inventory" && x.ResourceId == device.Id && x.Summary == "資產盤點變更：package", timeline);
+                Assert.Contains(x => x.Source == "integrity" && x.ResourceId == device.Id && x.Summary == "完整性變更：file" && x.Evidence.Contains("採集有缺口"), timeline);
+                Assert.Contains(x => x.Source == "baseline" && x.Summary == "安全基準檢查：check" && x.Evidence.EndsWith("結果 Fail"), timeline);
+                Assert.Contains(x => x.Source == "ioc" && x.Summary == "IOC 比對線索：domain example.org", timeline);
+                Assert.Contains(x => x.Source == "sigma" && x.Summary == "行為規則命中：rules/test" && x.RuleLink == $"/events/rules/{ruleTest:D}", timeline);
+                Assert.Contains(x => x.Source == "vulnerability" && x.Summary == "漏洞評估：CVE-2026-1", timeline);
             }
             OperationAuditPage audits = await new OperationAuditQueryService(targetProvider.GetRequiredService<IDbContextFactory<OperationsDbContext>>())
                 .QueryGroupsAsync(new OperationAuditQuery(now.AddMinutes(-1), now.AddMinutes(1)), token);
@@ -294,7 +294,7 @@ public sealed class OperationsMigrationTests(TestContext context)
                 Assert.AreEqual(workPayload, request.Work.Payload);
                 Assert.AreEqual(1, await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM scheduling.Outbox WHERE MessageId = {iocWork} AND MessageType = {TemporalOutboxHandler.Type} AND State = 0 AND LeaseId IS NULL").SingleAsync(token));
                 Assert.AreEqual(0, await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM scheduling.Outbox WHERE MessageId = {finishedWork}").SingleAsync(token));
-                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE scheduling.Outbox SET AvailableAt = DATEADD(day, 1, {now}) WHERE MessageType = {TemporalOutboxHandler.Type}", token);
+                await db.Database.ExecuteSqlAsync($"UPDATE scheduling.Outbox SET AvailableAt = DATEADD(day, 1, {now}) WHERE MessageType = {TemporalOutboxHandler.Type}", token);
             }
             FakePush push = new();
             using HttpClient http = new(push);

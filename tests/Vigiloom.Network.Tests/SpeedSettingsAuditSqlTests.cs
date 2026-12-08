@@ -46,7 +46,7 @@ public sealed class SpeedSettingsAuditSqlTests
         Assert.AreEqual(12, details.RootElement.GetProperty("Current").GetProperty("IntervalHours").GetInt32());
         Assert.AreEqual(before.Version, details.RootElement.GetProperty("PreviousVersion").GetString());
         Assert.AreEqual(updated.Version, details.RootElement.GetProperty("CurrentVersion").GetString());
-        Assert.AreEqual(4, details.RootElement.EnumerateObject().Count());
+        Assert.HasCount(4, details.RootElement.EnumerateObject());
         Assert.AreEqual(TimeSpan.Zero, reader.GetFieldValue<DateTimeOffset>(4).Offset);
         Assert.IsFalse(await reader.ReadAsync(token));
     });
@@ -80,7 +80,7 @@ public sealed class SpeedSettingsAuditSqlTests
         SpeedSettingsSnapshot before = await first.GetAsync(token);
         SpeedSettingsInput input = new(false, 12, 100, 45, before.Version);
         SpeedSettingsSnapshot?[] results = await Task.WhenAll(first.UpdateAsync(input, Guid.CreateVersion7(), token), second.UpdateAsync(input, Guid.CreateVersion7(), token));
-        Assert.AreEqual(1, results.Count(x => x is not null));
+        Assert.ContainsSingle(x => x is not null, results);
         await using SqlConnection connection = new(connectionString);
         await connection.OpenAsync(token);
         await using SqlCommand command = connection.CreateCommand();

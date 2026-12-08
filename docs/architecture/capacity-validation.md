@@ -42,7 +42,7 @@ T05; do not infer end-to-end completion from the list or from a feature being
 merged. REQ-40 release validation remains in progress at the time of this
 profile.
 
-Agent distribution targets Windows x64 and x86 and Linux x64 within the .NET 10
+Agent distribution targets Windows x64 and x86 and Linux x64 within the .NET 11
 support conditions. Linux x86 and legacy Windows are excluded. The owner has
 approved using the Windows x64 result for corresponding Windows x86 acceptance;
 record this separately from a native x86 run. The tested service environments

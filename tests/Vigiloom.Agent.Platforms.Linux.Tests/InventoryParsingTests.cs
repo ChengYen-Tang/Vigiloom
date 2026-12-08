@@ -46,7 +46,7 @@ public sealed class InventoryParsingTests(TestContext context)
 
         Assert.AreEqual(InventoryReadStatus.Partial, result.Status);
         Assert.AreEqual(InventoryPartialReason.Other, result.PartialReason);
-        CollectionAssert.AreEquivalent(
-            new ListenerObservation[] { new("tcp", "::1", 443, 42), new("tcp", "::1", 443, 43) }, result.Items.ToArray());
+        Assert.AreSequenceEqual(
+            new ListenerObservation[] { new("tcp", "::1", 443, 42), new("tcp", "::1", 443, 43) }, result.Items.ToArray(), SequenceOrder.InAnyOrder);
     }
 }

@@ -115,7 +115,7 @@ public sealed class ApiCredentialHttpTests
             await using (IdentityAccessDbContext db = await contexts.CreateDbContextAsync(token))
             {
                 ApiCredential record = await db.ApiCredentials.SingleAsync(x => x.Id == id, token);
-                CollectionAssert.AreEqual(SHA256.HashData(WebEncoders.Base64UrlDecode(first[41..])), record.Verifier);
+                Assert.AreSequenceEqual(SHA256.HashData(WebEncoders.Base64UrlDecode(first[41..])), record.Verifier);
                 Assert.AreEqual(2, await db.ApiCredentialAuditEvents.CountAsync(token));
                 await db.Database.OpenConnectionAsync(token);
                 await using System.Data.Common.DbCommand command = db.Database.GetDbConnection().CreateCommand();

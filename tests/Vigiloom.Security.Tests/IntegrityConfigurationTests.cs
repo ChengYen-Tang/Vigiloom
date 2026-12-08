@@ -62,7 +62,7 @@ public sealed class IntegrityConfigurationTests
             IntegrityScopeAudit[] audits = await db.IntegrityScopeAudits.OrderBy(x => x.RowId).ToArrayAsync(token);
             Assert.AreEqual(3, (await db.IntegrityPolicyStates.SingleAsync(token)).Generation);
             Assert.HasCount(3, audits);
-            CollectionAssert.AreEqual(new[] { IntegrityScopeAction.Created, IntegrityScopeAction.Updated, IntegrityScopeAction.Retired }, audits.Select(x => x.Action).ToArray());
+            Assert.AreSequenceEqual(new[] { IntegrityScopeAction.Created, IntegrityScopeAction.Updated, IntegrityScopeAction.Retired }, audits.Select(x => x.Action).ToArray());
             Assert.IsTrue(audits.All(x => x.ActorId == actor && x.ScopeId == id));
             await Assert.ThrowsAsync<SqlException>(() => db.GetService<IMigrator>().MigrateAsync(previous, token));
             Assert.AreEqual(1, await db.IntegrityScopes.CountAsync(token));

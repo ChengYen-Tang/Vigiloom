@@ -39,8 +39,8 @@ public sealed class ScheduleRetirementTests(TestContext context)
             using (IStorageConnection connection = host.Services.GetRequiredService<JobStorage>().GetConnection())
             {
                 List<RecurringJobDto> jobs = connection.GetRecurringJobs();
-                Assert.IsFalse(jobs.Any(job => oldHost.Contains(job.Id)));
-                Assert.IsTrue(jobs.Any(job => job.Id == "vigiloom-host-service-metric-rollup" && job.Job.Queue == "host"));
+                Assert.DoesNotContain(job => oldHost.Contains(job.Id), jobs);
+                Assert.Contains(job => job.Id == "vigiloom-host-service-metric-rollup" && job.Job.Queue == "host", jobs);
             }
             GlobalConfiguration.Configuration.UseNoOpLogProvider();
             using (WebApplicationFactory<Program> host = new WebApplicationFactory<Program>().WithWebHostBuilder(web => Configure(web, database.ConnectionString, "Operations")))
@@ -48,8 +48,8 @@ public sealed class ScheduleRetirementTests(TestContext context)
             using (IStorageConnection connection = host.Services.GetRequiredService<JobStorage>().GetConnection())
             {
                 List<RecurringJobDto> jobs = connection.GetRecurringJobs();
-                Assert.IsFalse(jobs.Any(job => oldOperations.Contains(job.Id)));
-                Assert.IsTrue(jobs.Any(job => job.Id == "vigiloom-operations-retention" && job.Job.Queue == "operations"));
+                Assert.DoesNotContain(job => oldOperations.Contains(job.Id), jobs);
+                Assert.Contains(job => job.Id == "vigiloom-operations-retention" && job.Job.Queue == "operations", jobs);
             }
         }, context.CancellationToken);
 

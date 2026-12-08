@@ -41,7 +41,7 @@ internal sealed class MsrcSnapshotStage(IDbContextFactory<SecurityAnalysisDbCont
             LicenseEvidence = licenseEvidence, RecordCount = ordered.Length, Normalized = false };
         await using (Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction begin = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token))
         {
-            IntelligenceSource? locked = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}").SingleOrDefaultAsync(token);
+            IntelligenceSource? locked = await db.IntelligenceSources.FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}").SingleOrDefaultAsync(token);
             if (locked is null || !locked.Enabled || locked.Key != SourceKey) return new(MsrcStageStatus.Unavailable);
             if (!locked.Version.AsSpan().SequenceEqual(expectedVersion) || !await lease.VerifyHeldAsync(token)) return new(MsrcStageStatus.Conflict);
             IQueryable<IntelligenceRevision> abandoned = db.IntelligenceRevisions.Where(x => x.SourceId == sourceId && x.MappingVersion == Mapping && x.UpstreamVersion == "staging" && !x.Normalized && !x.Revoked &&
@@ -138,7 +138,7 @@ internal sealed class MsrcSnapshotStage(IDbContextFactory<SecurityAnalysisDbCont
         if (!ordered.SequenceEqual(after)) return new(MsrcStageStatus.Conflict);
         byte[] finalDigest = digest.GetHashAndReset();
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        IntelligenceSource? current = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}").SingleOrDefaultAsync(token);
+        IntelligenceSource? current = await db.IntelligenceSources.FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}").SingleOrDefaultAsync(token);
         if (current is null || !current.Enabled || current.Key != SourceKey) return new(MsrcStageStatus.Unavailable);
         if (!current.Version.AsSpan().SequenceEqual(expectedVersion) || !await lease.VerifyHeldAsync(token)) return new(MsrcStageStatus.Conflict);
         if (await db.MsrcDocuments.CountAsync(x => x.RevisionId == revision.Id, token) != ordered.Length) throw new InvalidDataException("MSRC snapshot is incomplete.");

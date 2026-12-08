@@ -22,14 +22,14 @@ public sealed class UbuntuOsvDocumentTests
         UbuntuOsvRecord record = UbuntuOsvReader.Read(raw, 1024);
         UbuntuOsvDocument document = await UbuntuOsvDocument.CreateAsync(record, raw, TestContext.CancellationToken);
 
-        CollectionAssert.AreEqual(SHA256.HashData(raw), document.Digest);
+        Assert.AreSequenceEqual(SHA256.HashData(raw), document.Digest);
         Assert.AreEqual(raw.Length, document.OriginalLength);
         Assert.HasCount(2, document.Scopes);
-        CollectionAssert.Contains(document.Scopes, new UbuntuPackageScope("Ubuntu:24.04:LTS", "openssl"));
-        CollectionAssert.Contains(document.Scopes, new UbuntuPackageScope("Ubuntu:22.04", "openssl"));
+        Assert.Contains(new UbuntuPackageScope("Ubuntu:24.04:LTS", "openssl"), document.Scopes);
+        Assert.Contains(new UbuntuPackageScope("Ubuntu:22.04", "openssl"), document.Scopes);
         using BrotliStream input = new(new MemoryStream(document.Compressed), CompressionMode.Decompress);
         using MemoryStream restored = new();
         await input.CopyToAsync(restored, TestContext.CancellationToken);
-        CollectionAssert.AreEqual(raw, restored.ToArray());
+        Assert.AreSequenceEqual(raw, restored.ToArray());
     }
 }

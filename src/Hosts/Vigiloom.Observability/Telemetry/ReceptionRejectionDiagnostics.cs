@@ -63,7 +63,7 @@ internal sealed class ReceptionRejectionDiagnostics(
                 deadline.CancelAfter(TimeSpan.FromSeconds(2));
                 await using ServiceObservabilityDbContext db = await contexts().CreateDbContextAsync(deadline.Token);
                 byte kind = (byte)(i + 1);
-                int affected = await db.Database.ExecuteSqlInterpolatedAsync($"""
+                int affected = await db.Database.ExecuteSqlAsync($"""
                     UPDATE [service].[ReceptionRejections]
                     SET [ObservedCount] = CASE WHEN [ObservedCount] > 9223372036854775807 - {delta} THEN 9223372036854775807 ELSE [ObservedCount] + {delta} END,
                         [FirstRecordedAt] = COALESCE([FirstRecordedAt], TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')),

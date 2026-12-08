@@ -19,7 +19,7 @@ public sealed class InstanceDeploymentCleanup(IDbContextFactory<ResourceDeployme
         await using ResourceDeploymentLinksDbContext db = await contexts.CreateDbContextAsync(cancellationToken);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         // A concurrent link creation holds the same service lock while verifying the instance.
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
+        await db.Database.ExecuteSqlAsync($"""
             DECLARE @service uniqueidentifier;
             SELECT @service = Id FROM resources.ApplicationServices WITH (UPDLOCK,HOLDLOCK) WHERE Id = {deleted.ServiceId};
             DELETE FROM resources.DeploymentLinks WHERE ServiceInstanceId = {deleted.InstanceId};

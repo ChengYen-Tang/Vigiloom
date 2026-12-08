@@ -75,7 +75,7 @@ public sealed class SigmaRefreshTests(TestContext context)
                 SigmaRulePage? rules = await new IntelligenceStatus(contexts, clock).GetSigmaRulesAsync(source.Id, revision.Id, 1, token);
                 Assert.IsNotNull(rules);
                 Assert.HasCount(2, rules.Items);
-                Assert.IsTrue(rules.Items.Any(x => x.Path.StartsWith("rules-threat-hunting/", StringComparison.Ordinal)));
+                Assert.Contains(x => x.Path.StartsWith("rules-threat-hunting/", StringComparison.Ordinal), rules.Items);
                 Assert.AreEqual("windows", rules.Items.Single(x => x.RuleId == "abc").Product);
                 Assert.IsNull(await new IntelligenceStatus(contexts, clock).GetSigmaRulesAsync(Guid.CreateVersion7(), revision.Id, 1, token));
                 Assert.AreEqual(1, await SigmaRevisionEligibility.IncludedCountAsync(check, source.Id, revision.Id, token));
@@ -272,7 +272,7 @@ public sealed class SigmaRefreshTests(TestContext context)
                 SigmaDetectionResult[] results = await db.SigmaDetectionResults.AsNoTracking().ToArrayAsync(token);
                 Assert.HasCount(2, results);
                 Assert.IsTrue(results.All(x => x.MessageId == oldMatch.MessageId));
-                CollectionAssert.AreEquivalent(new[] { olderTest.TestId!.Value, secondRuleTest.TestId!.Value }, results.Select(x => x.TestId).ToArray());
+                Assert.AreSequenceEqual(new[] { olderTest.TestId!.Value, secondRuleTest.TestId!.Value }, results.Select(x => x.TestId).ToArray(), SequenceOrder.InAnyOrder);
             }
             await using (OperationsDbContext db = new(operations))
                 Assert.AreEqual(2, await db.Set<Notification>().CountAsync(token));
@@ -335,14 +335,14 @@ public sealed class SigmaRefreshTests(TestContext context)
             SigmaSourcePage second = await catalog.ReadPageAsync(selection, first.NextPath, token);
             Assert.HasCount(6, second.Rules);
             Assert.IsNull(second.NextPath);
-            Assert.AreEqual(56, first.Rules.Concat(second.Rules).Select(x => x.Path).Distinct().Count());
+            Assert.HasCount(56, first.Rules.Concat(second.Rules).Select(x => x.Path).Distinct());
             SigmaSourceContentPage contentFirst = await catalog.ReadContentPageAsync(selection, null, token);
             Assert.HasCount(50, contentFirst.Rules);
             Assert.IsNotNull(contentFirst.NextPath);
             SigmaSourceContentPage contentSecond = await catalog.ReadContentPageAsync(selection, contentFirst.NextPath, token);
             Assert.HasCount(6, contentSecond.Rules);
             Assert.IsNull(contentSecond.NextPath);
-            Assert.AreEqual(56, contentFirst.Rules.Concat(contentSecond.Rules).Select(x => x.Rule!.Path).Distinct().Count());
+            Assert.HasCount(56, contentFirst.Rules.Concat(contentSecond.Rules).Select(x => x.Rule!.Path).Distinct());
             SigmaRuleInventory inventory = new(contexts, catalog);
             SigmaDetectionRulePage inventoryFirst = await inventory.GetAsync(null, token);
             Assert.HasCount(50, inventoryFirst.Items);
@@ -836,7 +836,7 @@ public sealed class SigmaRefreshTests(TestContext context)
             Assert.IsNotNull(nextHistoryPage);
             Assert.HasCount(1, nextHistoryPage.Items);
             Assert.IsNull(nextHistoryPage.NextCursor);
-            Assert.AreEqual(51, firstHistoryPage.Items.Concat(nextHistoryPage.Items).Select(x => x.MessageId).Distinct().Count());
+            Assert.HasCount(51, firstHistoryPage.Items.Concat(nextHistoryPage.Items).Select(x => x.MessageId).Distinct());
         }, context.CancellationToken);
 
     [TestMethod]

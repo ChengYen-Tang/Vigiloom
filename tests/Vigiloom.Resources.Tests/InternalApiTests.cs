@@ -112,7 +112,7 @@ public sealed class InternalApiTests
             Assert.IsNotNull(targets);
             Assert.HasCount(1, targets);
             Assert.AreEqual(active.Id, targets[0].Id);
-            CollectionAssert.AreEquivalent(new[] { "active.example", "extra.example" }, targets[0].Targets.ToArray());
+            Assert.AreSequenceEqual(new[] { "active.example", "extra.example" }, targets[0].Targets.ToArray(), SequenceOrder.InAnyOrder);
             DeviceAgentState? activeAgent = await client.GetFromJsonAsync<DeviceAgentState>($"/internal/v1/devices/{active.Id:D}/agent", token);
             DeviceAgentState? disabledAgent = await client.GetFromJsonAsync<DeviceAgentState>($"/internal/v1/devices/{disabled.Id:D}/agent", token);
             Assert.IsTrue(activeAgent?.Eligible);
@@ -121,8 +121,8 @@ public sealed class InternalApiTests
             Assert.AreEqual(HttpStatusCode.NotFound, missing.StatusCode);
             GroupMembers? members = await client.GetFromJsonAsync<GroupMembers>($"/internal/v1/groups/{group.Id:D}/members", token);
             Assert.IsNotNull(members);
-            CollectionAssert.AreEquivalent(new[] { active.Id }, members.DeviceIds.ToArray());
-            CollectionAssert.AreEquivalent(new[] { serviceId }, members.ServiceIds.ToArray());
+            Assert.AreSequenceEqual(new[] { active.Id }, members.DeviceIds.ToArray(), SequenceOrder.InAnyOrder);
+            Assert.AreSequenceEqual(new[] { serviceId }, members.ServiceIds.ToArray(), SequenceOrder.InAnyOrder);
             using HttpResponseMessage missingGroup = await client.GetAsync($"/internal/v1/groups/{Guid.CreateVersion7():D}/members", token);
             Assert.AreEqual(HttpStatusCode.NotFound, missingGroup.StatusCode);
 
@@ -151,7 +151,7 @@ public sealed class InternalApiTests
             Assert.IsNotNull(target);
             using HttpResponseMessage manifest = await client.GetAsync($"/internal/v1/agents/{agentId:D}/update/targets/{target.ManifestSha256}.json", token);
             Assert.AreEqual(HttpStatusCode.OK, manifest.StatusCode);
-            CollectionAssert.AreEqual(packageBytes, await client.GetByteArrayAsync($"/internal/v1/agents/{agentId:D}/update/packages/{archiveHash}", token));
+            Assert.AreSequenceEqual(packageBytes, await client.GetByteArrayAsync($"/internal/v1/agents/{agentId:D}/update/packages/{archiveHash}", token));
             using HttpResponseMessage cancelled = await client.PutAsJsonAsync($"/internal/v1/agents/{agentId:D}/assignment", new AgentVersionAssignmentCommand(null, target.Revision, actorId), token);
             Assert.AreEqual(VersionAssignmentResult.Saved, await cancelled.Content.ReadFromJsonAsync<VersionAssignmentResult>(cancellationToken: token));
             RecordedAgentUpdateTarget? recorded = await client.GetFromJsonAsync<RecordedAgentUpdateTarget>($"/internal/v1/agents/{agentId:D}/update-targets/{target.UpdateId:D}", token);

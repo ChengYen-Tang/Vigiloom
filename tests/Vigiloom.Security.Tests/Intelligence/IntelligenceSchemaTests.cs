@@ -27,7 +27,7 @@ public sealed class IntelligenceSchemaTests(TestContext context)
             await migrator.MigrateAsync(target, token);
             Guid id = Guid.CreateVersion7();
             string key = "cisa-kev";
-            await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO [security].[IntelligenceSources] ([Id], [Key], [Enabled]) VALUES ({id}, {key}, {true})", token);
+            await db.Database.ExecuteSqlAsync($"INSERT INTO [security].[IntelligenceSources] ([Id], [Key], [Enabled]) VALUES ({id}, {key}, {true})", token);
             await migrator.MigrateAsync(null, token);
             IntelligenceSource source = await db.IntelligenceSources.SingleAsync(token);
             Assert.AreEqual(86_400, source.UpdateIntervalSeconds);

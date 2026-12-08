@@ -187,7 +187,7 @@ public sealed class HostRetentionIntegrationTests(TestContext context)
             await using (AsyncServiceScope scope = operations.Services.CreateAsyncScope())
                 await scope.ServiceProvider.GetRequiredService<AuditRetentionCleanup>().RunAsync(token);
             await using HostMonitoringDbContext check = new(hostOptions);
-            Assert.IsTrue((await check.Set<AgentSettingAudit>().SingleAsync(token)).OccurredAt > DateTimeOffset.UtcNow.AddDays(-30));
+            Assert.IsGreaterThan(DateTimeOffset.UtcNow.AddDays(-30), (await check.Set<AgentSettingAudit>().SingleAsync(token)).OccurredAt);
         }, outerToken), context.CancellationToken);
 
     private sealed class SessionHandler : HttpMessageHandler

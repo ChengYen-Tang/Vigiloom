@@ -99,7 +99,7 @@ internal sealed class ServerHostMonitoringClient(AuthenticationStateProvider aut
     }
     private async Task<ClaimsPrincipal> AuthorizeAsync(CancellationToken token)
     {
-        AuthenticationState? state = await authentication.GetAuthenticationStateAsync();
+        AuthenticationState? state = await authentication.GetCurrentStateAsync();
         if (!SessionLifetime.IsCurrent(state.User) || await identities.GetAsync(state.User, token) is null) throw new UnauthorizedAccessException();
         return state.User;
     }

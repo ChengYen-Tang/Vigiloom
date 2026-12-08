@@ -101,16 +101,16 @@ public sealed class AgentVersionServicesTests(TestContext context)
             {
                 JsonElement paths = api!.RootElement.GetProperty("paths");
                 JsonElement packages = paths.GetProperty("/api/v1/agent-packages").GetProperty("get").GetProperty("security");
-                Assert.IsTrue(packages.EnumerateArray().Any(x => x.TryGetProperty("BrowserSession", out _)));
-                Assert.IsTrue(packages.EnumerateArray().Any(x => x.TryGetProperty("ApiBearer", out _)));
+                Assert.Contains(x => x.TryGetProperty("BrowserSession", out _), packages.EnumerateArray());
+                Assert.Contains(x => x.TryGetProperty("ApiBearer", out _), packages.EnumerateArray());
                 JsonElement cache = paths.GetProperty("/api/v1/agent-packages/cache").GetProperty("post").GetProperty("security");
                 Assert.AreEqual(1, cache.GetArrayLength());
                 Assert.IsTrue(cache[0].TryGetProperty("BrowserSession", out _));
                 Assert.IsTrue(cache[0].TryGetProperty("Antiforgery", out _));
                 JsonElement path = paths.GetProperty("/api/v1/agents/{id}/version-assignment");
                 JsonElement read = path.GetProperty("get").GetProperty("security");
-                Assert.IsTrue(read.EnumerateArray().Any(x => x.TryGetProperty("BrowserSession", out _)));
-                Assert.IsTrue(read.EnumerateArray().Any(x => x.TryGetProperty("ApiBearer", out _)));
+                Assert.Contains(x => x.TryGetProperty("BrowserSession", out _), read.EnumerateArray());
+                Assert.Contains(x => x.TryGetProperty("ApiBearer", out _), read.EnumerateArray());
                 JsonElement write = path.GetProperty("put");
                 Assert.IsTrue(write.GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
                 Assert.IsTrue(write.GetProperty("security")[0].TryGetProperty("Antiforgery", out _));
@@ -225,12 +225,12 @@ public sealed class AgentVersionServicesTests(TestContext context)
             Assert.AreEqual(device.Id, gatewayIdentity.GetProperty("deviceId").GetGuid());
             AgentVersionTarget? hostTarget = await hostClient.GetFromJsonAsync<AgentVersionTarget>("/api/v1/agent/version-assignment", token);
             Assert.AreEqual(target, hostTarget);
-            CollectionAssert.AreEqual(manifest, await hostClient.GetByteArrayAsync($"/api/v1/agent/update/targets/{manifestHash}.json", token));
-            CollectionAssert.AreEqual(archive, await hostClient.GetByteArrayAsync($"/api/v1/agent/update/packages/{archiveHash}", token));
+            Assert.AreSequenceEqual(manifest, await hostClient.GetByteArrayAsync($"/api/v1/agent/update/targets/{manifestHash}.json", token));
+            Assert.AreSequenceEqual(archive, await hostClient.GetByteArrayAsync($"/api/v1/agent/update/packages/{archiveHash}", token));
             AgentVersionTarget? gatewayTarget = await gatewayClient.GetFromJsonAsync<AgentVersionTarget>("/api/v1/agent/version-assignment", token);
             Assert.AreEqual(target, gatewayTarget);
-            CollectionAssert.AreEqual(manifest, await gatewayClient.GetByteArrayAsync($"/api/v1/agent/update/targets/{manifestHash}.json", token));
-            CollectionAssert.AreEqual(archive, await gatewayClient.GetByteArrayAsync($"/api/v1/agent/update/packages/{archiveHash}", token));
+            Assert.AreSequenceEqual(manifest, await gatewayClient.GetByteArrayAsync($"/api/v1/agent/update/targets/{manifestHash}.json", token));
+            Assert.AreSequenceEqual(archive, await gatewayClient.GetByteArrayAsync($"/api/v1/agent/update/packages/{archiveHash}", token));
             cachedPackage.FailRead = true;
             using (HttpResponseMessage unavailable = await hostClient.GetAsync($"/api/v1/agent/update/targets/{manifestHash}.json", token))
             {

@@ -279,7 +279,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
             await using (ServiceObservabilityDbContext db = await observationContexts.CreateDbContextAsync(token))
             {
                 Guid sourceId = await db.Services.Where(x => x.Id == serviceId).Select(x => x.SourceId).SingleAsync(token);
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[SourceScopeId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({instanceId},{serviceId},{sourceId},{"node"},{now},{now})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[SourceScopeId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({instanceId},{serviceId},{sourceId},{"node"},{now},{now})", token);
             }
             CreateDeploymentLinkCommand createLink = new(new(device.Id, instanceId, "Verified deployment"), Guid.CreateVersion7());
             using (HttpResponseMessage created = await resourcesClient.PostAsJsonAsync($"/internal/v1/application-services/{serviceId:D}/deployments", createLink, token))
@@ -425,7 +425,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
             Assert.AreEqual(2, await verify.MetricPoints.CountAsync(token));
             DateTimeOffset start = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 300 * 300).AddMinutes(-10);
             await using (ServiceObservabilityDbContext db = await observationContexts.CreateDbContextAsync(token))
-                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[Services] SET [ApprovedAt] = {start.AddMinutes(-1)} WHERE [Id] = {registration.ServiceId}", token);
+                await db.Database.ExecuteSqlAsync($"UPDATE [service].[Services] SET [ApprovedAt] = {start.AddMinutes(-1)} WHERE [Id] = {registration.ServiceId}", token);
             ulong timestamp = (ulong)start.AddSeconds(10).ToUnixTimeMilliseconds() * 1_000_000;
             Metric gauge = new() { Name = "load", Gauge = new Gauge { DataPoints = { new NumberDataPoint { TimeUnixNano = timestamp, AsDouble = 3.5 } } } };
             ExportMetricsServiceRequest payload = new()
@@ -569,13 +569,13 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                     secondTarget = await (from target in db.HealthTargets join instance in db.Instances on target.InstanceId equals instance.Id
                                           where target.ServiceId == workerServiceId && instance.ExternalInstanceId == "second-instance"
                                           select target.Id).SingleAsync(token);
-                    await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[HealthSchedules] SET [EvidenceAt] = {oldEvidence}, [LastEvaluatedAt] = {oldEvidence} WHERE [TargetId] = {secondTarget}", token);
-                    await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM [service].[HealthStateIntervals] WHERE [TargetId] = {secondTarget} AND [EndedAt] IS NOT NULL", token);
-                    await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[HealthStateIntervals] SET [StartedAt] = {oldEvidence} WHERE [TargetId] = {secondTarget} AND [EndedAt] IS NULL", token);
+                    await db.Database.ExecuteSqlAsync($"UPDATE [service].[HealthSchedules] SET [EvidenceAt] = {oldEvidence}, [LastEvaluatedAt] = {oldEvidence} WHERE [TargetId] = {secondTarget}", token);
+                    await db.Database.ExecuteSqlAsync($"DELETE FROM [service].[HealthStateIntervals] WHERE [TargetId] = {secondTarget} AND [EndedAt] IS NOT NULL", token);
+                    await db.Database.ExecuteSqlAsync($"UPDATE [service].[HealthStateIntervals] SET [StartedAt] = {oldEvidence} WHERE [TargetId] = {secondTarget} AND [EndedAt] IS NULL", token);
                 }
                 RecordingSelfHealthSink recording = new();
                 await new HealthStore(observationContexts, observation.Services.GetServices<IHealthTransitionSink>().Append(recording)).ExpireDueAsync(token);
-                Assert.IsTrue(recording.Transitions.Any(x => x.TargetId == secondTarget && x.State == ServiceHealthState.Unhealthy));
+                Assert.Contains(x => x.TargetId == secondTarget && x.State == ServiceHealthState.Unhealthy, recording.Transitions);
                 ServiceHealthHistory? history = await new HealthHistoryReader(observationContexts).ReadAsync(workerServiceId, oldEvidence.AddSeconds(1), DateTimeOffset.UtcNow.AddSeconds(-1), token);
                 DateTimeOffset afterExpiry = oldEvidence.AddSeconds(66);
                 Assert.AreEqual(ServiceHealthState.Unhealthy, history!.Intervals.Single(x => x.Start <= afterExpiry && x.End > afterExpiry).State);
@@ -610,7 +610,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                         .Single(x => x.Start <= afterExpiry && x.End > afterExpiry).State);
                     RecordingSelfHealthSink afterRetirement = new();
                     await new HealthStore(observationContexts, [afterRetirement]).ExpireDueAsync(token);
-                    Assert.IsFalse(afterRetirement.Transitions.Any(x => x.TargetId == secondTarget));
+                    Assert.DoesNotContain(x => x.TargetId == secondTarget, afterRetirement.Transitions);
                     Assert.AreEqual(InstanceChangeStatus.Updated, await admin.SetRetiredAsync(secondInstance.Id, secondInstance.Version, false, Guid.CreateVersion7(), token));
                 }
                 HealthTargetSnapshot[]? targets = await client.GetFromJsonAsync<HealthTargetSnapshot[]>($"/internal/v1/health-admin/targets?serviceId={workerServiceId:D}", token);

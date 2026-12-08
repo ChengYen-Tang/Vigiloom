@@ -28,14 +28,14 @@ internal static class LinuxAssessmentFence
             assessment.Findings is null || string.IsNullOrWhiteSpace(assessment.Ecosystem) ||
             maximumAge <= TimeSpan.Zero || maximumAge > TimeSpan.FromDays(30)) return false;
         if (await DeviceHistoryDeletion.IsDeletedAsync(db, owner.DeviceId, token)) return false;
-        Domain.Intelligence.IntelligenceSource? source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
+        Domain.Intelligence.IntelligenceSource? source = await db.IntelligenceSources.FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
             .SingleOrDefaultAsync(token);
         if (source is null || source.Key != (assessment.IsDebian ? DebianRevisionStage.SourceKey : UbuntuRevisionStage.SourceKey) || !source.Enabled || source.LastObservedRevisionId != revisionId ||
             !source.Version.AsSpan().SequenceEqual(assessment.SourceVersion) || source.LastSuccessfulCheckAt is not { } checkedAt ||
             checkedAt > now || checkedAt < now.AddSeconds(-source.StaleAfterSeconds)) return false;
-        var revision = await db.IntelligenceRevisions.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceRevisions] WITH (UPDLOCK, HOLDLOCK) WHERE [SourceId] = {sourceId} AND [Id] = {revisionId}")
-            .Select(x => new { x.Id, x.Revoked, x.Normalized }).SingleOrDefaultAsync(token);
-        if (revision is null || revision.Revoked || !revision.Normalized) return false;
+        bool available = await db.IntelligenceRevisions.FromSql($"SELECT * FROM [security].[IntelligenceRevisions] WITH (UPDLOCK, HOLDLOCK) WHERE [SourceId] = {sourceId} AND [Id] = {revisionId}")
+            .Select(x => !x.Revoked && x.Normalized).SingleOrDefaultAsync(token);
+        if (!available) return false;
         Domain.Intelligence.IntelligenceActivation? active = await db.IntelligenceActivations.SingleOrDefaultAsync(x => x.SourceId == sourceId, token);
         if (active is null || active.RevisionId != revisionId || !active.Version.AsSpan().SequenceEqual(assessment.ActivationVersion) ||
             !(assessment.IsDebian ? await DebianRevisionEligibility.IsEligibleAsync(db, sourceId, revisionId, token) :

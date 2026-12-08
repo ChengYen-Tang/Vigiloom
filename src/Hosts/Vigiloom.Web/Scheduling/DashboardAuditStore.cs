@@ -35,7 +35,7 @@ internal sealed class DashboardAuditStore(IDbContextFactory<SchedulingDbContext>
         await using SchedulingDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         foreach (long id in ids)
-            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [scheduling].[DashboardAudit] SET [Result] = {result} WHERE [RowId] = {id}", token);
+            await db.Database.ExecuteSqlAsync($"UPDATE [scheduling].[DashboardAudit] SET [Result] = {result} WHERE [RowId] = {id}", token);
         await transaction.CommitAsync(token);
     }
 

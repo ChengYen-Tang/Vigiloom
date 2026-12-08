@@ -81,7 +81,7 @@ internal sealed class SigmaTesting(IDbContextFactory<SecurityAnalysisDbContext> 
 
         await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        Domain.Intelligence.IntelligenceSource? source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {snapshot.SourceId}")
+        Domain.Intelligence.IntelligenceSource? source = await db.IntelligenceSources.FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {snapshot.SourceId}")
             .AsNoTracking().SingleOrDefaultAsync(token);
         if (source is null || await catalog.CheckSelectionAsync(db, snapshot, token) != SigmaAvailability.Ready)
             return new(SigmaTestingStatus.SourceUnavailable);

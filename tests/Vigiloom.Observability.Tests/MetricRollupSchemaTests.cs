@@ -79,14 +79,14 @@ public sealed class MetricRollupSchemaTests(TestContext context)
                 MetricPoint savedMetric = await valid.MetricPoints.AsNoTracking().SingleAsync(token);
                 Assert.AreEqual(metricContextId, savedMetric.ContextId);
                 Assert.AreEqual(now, savedMetric.OccurredAt);
-                CollectionAssert.AreEqual(new byte[] { 4, 5 }, savedMetric.PointPayload);
+                Assert.AreSequenceEqual(new byte[] { 4, 5 }, savedMetric.PointPayload);
                 MetricContext savedContext = await valid.MetricContexts.AsNoTracking().SingleAsync(token);
                 Assert.AreEqual(metricContextId, savedContext.RowId);
-                CollectionAssert.AreEqual(new byte[] { 1 }, savedContext.ResourcePayload);
+                Assert.AreSequenceEqual(new byte[] { 1 }, savedContext.ResourcePayload);
                 MetricRollupSeries[] saved = await valid.MetricRollupSeries.AsNoTracking().OrderBy(x => x.CollisionOrdinal).ToArrayAsync(token);
                 Assert.HasCount(2, saved);
-                CollectionAssert.AreEqual(new byte[] { 1 }, saved[0].ResultPayload);
-                CollectionAssert.AreEqual(new byte[] { 2 }, saved[1].IdentityBytes);
+                Assert.AreSequenceEqual(new byte[] { 1 }, saved[0].ResultPayload);
+                Assert.AreSequenceEqual(new byte[] { 2 }, saved[1].IdentityBytes);
             }
             await using (ServiceObservabilityDbContext duplicate = new(options))
             {
@@ -131,7 +131,7 @@ public sealed class MetricRollupSchemaTests(TestContext context)
                 SqlException error = await Assert.ThrowsAsync<SqlException>(() => newer.GetService<IMigrator>().MigrateAsync(versionMigration, token));
                 Assert.AreEqual(547, error.Number);
                 Assert.AreEqual(3, await newer.MetricRollupSeries.CountAsync(token));
-                Assert.IsTrue((await newer.Database.GetAppliedMigrationsAsync(token)).Any(x => x.EndsWith("_MetricRollupHistogramModes", StringComparison.Ordinal)));
+                Assert.Contains(x => x.EndsWith("_MetricRollupHistogramModes", StringComparison.Ordinal), (await newer.Database.GetAppliedMigrationsAsync(token)));
             }
         }, context.CancellationToken);
 }

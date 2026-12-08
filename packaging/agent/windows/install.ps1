@@ -8,12 +8,8 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 }
 . (Join-Path $PSScriptRoot 'platform.ps1')
 $version = [Environment]::OSVersion.Version
-$productType = if ($version.Major -eq 6) { (Get-CimInstance Win32_OperatingSystem).ProductType } else { 0 }
-if (-not (Test-AgentWindowsVersion $version $productType)) {
-    throw 'This Agent requires Windows 10 version 1607 or later, or Windows Server 2012 or later.'
-}
-if ($version.Major -eq 6) {
-    Write-Warning '.NET 10 support on Windows Server 2012 and 2012 R2 requires Extended Security Updates. Check the Microsoft support policy for this system.'
+if (-not (Test-AgentWindowsVersion $version)) {
+    throw 'This Agent requires Windows 10 version 1607 or later, or Windows Server 2016 or later, within the .NET 11 support policy.'
 }
 
 $bundle = $PSScriptRoot

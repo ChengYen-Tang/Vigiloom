@@ -53,7 +53,7 @@ internal sealed class IocHostLogHandler(IIocSource source, IHostLogReader logs, 
                 .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
         await using SecurityAnalysisDbContext db = new(options);
         await db.Database.UseTransactionAsync(transaction, cancellationToken);
-        Domain.Intelligence.IntelligenceSource? current = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
+        Domain.Intelligence.IntelligenceSource? current = await db.IntelligenceSources.FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
             .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         Domain.Intelligence.IntelligenceActivation? active = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId, cancellationToken);
         if (current is null || !current.Enabled || !current.IocDetectionEnabled) return;

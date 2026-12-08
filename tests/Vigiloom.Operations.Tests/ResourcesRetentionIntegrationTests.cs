@@ -83,6 +83,6 @@ public sealed class ResourcesRetentionIntegrationTests(TestContext context)
             await using (AsyncServiceScope scope = operations.Services.CreateAsyncScope())
                 await scope.ServiceProvider.GetRequiredService<AuditRetentionCleanup>().RunAsync(token);
             await using ResourcesDbContext check = new(resourcesOptions);
-            Assert.IsTrue((await check.DeviceAudits.SingleAsync(token)).OccurredAt > DateTimeOffset.UtcNow.AddDays(-30));
+            Assert.IsGreaterThan(DateTimeOffset.UtcNow.AddDays(-30), (await check.DeviceAudits.SingleAsync(token)).OccurredAt);
         }, outerToken), context.CancellationToken);
 }

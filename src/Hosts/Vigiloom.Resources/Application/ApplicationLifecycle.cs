@@ -18,7 +18,7 @@ public sealed class ApplicationLifecycle(IDbContextFactory<ResourcesDbContext> c
         if (expected.Length != 8) return ApplicationStateChangeStatus.Conflict;
         await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
-        Domain.ApplicationService? service = await db.ApplicationServices.FromSqlInterpolated($"SELECT * FROM [resources].[ApplicationServices] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}")
+        Domain.ApplicationService? service = await db.ApplicationServices.FromSql($"SELECT * FROM [resources].[ApplicationServices] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}")
             .SingleOrDefaultAsync(token);
         if (service is null) return ApplicationStateChangeStatus.NotFound;
         if (!service.Version.AsSpan().SequenceEqual(expected)) return ApplicationStateChangeStatus.Conflict;

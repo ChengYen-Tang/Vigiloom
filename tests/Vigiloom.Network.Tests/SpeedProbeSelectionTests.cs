@@ -12,7 +12,7 @@ public sealed class SpeedProbeSelectionTests
     public TestContext TestContext { get; set; } = null!;
     private static OoklaServer Server(int id) => new() { Id = id, Url = "http://speedtest.example.com:8080/speedtest/upload.php", Location = "Taipei", Sponsor = "Example", Country = "Taiwan", Latitude = 25, Longitude = 121 };
     private static SpeedTestResult Sample(long bytes, long duration, int success = 1, int failed = 0) => new()
-        { BytesProcessed = bytes, ElapsedMilliseconds = duration, RequestsSucceeded = success, RequestsFailed = failed };
+        { BytesProcessed = bytes, ElapsedMilliseconds = duration, RequestsSucceeded = success, RequestsFailed = failed, Latency = null };
 
     [TestMethod]
     public async Task RequestedServer_SearchesEntireDirectory()
@@ -23,8 +23,8 @@ public sealed class SpeedProbeSelectionTests
         SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult(candidates),
-            GetFastestServerByLatencyAsyncFunc = (servers, _, _) => { considered = servers; return Task.FromResult(new LatencyTestResult { Server = servers[0], LatencyMilliseconds = 1 }); },
-            GetServerLatencyAsyncFunc = (server, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 2 }),
+            GetFastestServerByLatencyAsyncFunc = (servers, _, _) => { considered = servers; return Task.FromResult(SpeedLatencySample.Create(servers[0], 1)); },
+            GetServerLatencyAsyncFunc = (server, _, _) => Task.FromResult(SpeedLatencySample.Create(server, 2)),
             GetDownloadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Sample(2_000_000, 2000, 2)),
             GetUploadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Sample(1_000_000, 2000, 3))
         };
@@ -57,8 +57,8 @@ public sealed class SpeedProbeSelectionTests
         SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult<IServer[]>([server]),
-            GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 1 }),
-            GetServerLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 1 }),
+            GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(SpeedLatencySample.Create(server, 1)),
+            GetServerLatencyAsyncFunc = (_, _, _) => Task.FromResult(SpeedLatencySample.Create(server, 1)),
             GetDownloadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Sample(0, 100, 0, 4)),
             GetUploadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Sample(1_000_000, 2000))
         };
@@ -73,8 +73,8 @@ public sealed class SpeedProbeSelectionTests
         SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult<IServer[]>([server]),
-            GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 1 }),
-            GetServerLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 1 }),
+            GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(SpeedLatencySample.Create(server, 1)),
+            GetServerLatencyAsyncFunc = (_, _, _) => Task.FromResult(SpeedLatencySample.Create(server, 1)),
             GetDownloadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Sample(1_000_000, 2000, 1, 2)),
             GetUploadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Sample(1_000_000, 2000))
         };

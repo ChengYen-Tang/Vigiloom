@@ -54,7 +54,7 @@ public sealed class IdentityAuditFeedSqlTests(TestContext testContext)
         Assert.HasCount(2, second.Items);
         Assert.IsFalse(second.HasMore);
         Guid?[] actual = first.Items.Skip(1).Concat(second.Items).Select(item => item.SubjectId).ToArray();
-        CollectionAssert.AreEqual(expected, actual);
+        Assert.AreSequenceEqual(expected, actual);
         AuditFeedPage credentials = await feed.QueryAsync(AuditFeedSource.ApiCredentials, range, token);
         Assert.HasCount(1, credentials.Items);
         Assert.AreEqual(AuditFeedAction.ApiCredentialIssued, credentials.Items[0].Action);

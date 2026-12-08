@@ -92,7 +92,7 @@ public sealed class MetricRollupEncodingTests
         Assert.IsNotNull(result);
         Assert.AreEqual(MetricRollupMode.CumulativeSumSnapshots, result.Mode);
         Google.Protobuf.Collections.RepeatedField<NumberDataPoint> values = ResourceMetrics.Parser.ParseFrom(result.ResultPayload).ScopeMetrics.Single().Metrics.Single().Sum.DataPoints;
-        CollectionAssert.AreEqual(new long[] { 100, 105, 2 }, values.Select(x => x.AsInt).ToArray());
+        Assert.AreSequenceEqual(new long[] { 100, 105, 2 }, values.Select(x => x.AsInt).ToArray());
         MetricRollupSeries? single = MetricRollupEncoding.Encode(Group(metric, 2, a), Window);
         Assert.IsNotNull(single);
         Assert.HasCount(1, ResourceMetrics.Parser.ParseFrom(single.ResultPayload).ScopeMetrics.Single().Metrics.Single().Sum.DataPoints);
@@ -119,8 +119,8 @@ public sealed class MetricRollupEncodingTests
         Assert.AreEqual(Window.End, aggregate.TimeUnixNano);
         Assert.AreEqual(1d, aggregate.Min);
         Assert.AreEqual(6d, aggregate.Max);
-        CollectionAssert.AreEqual(new double[] { 5 }, aggregate.ExplicitBounds.ToArray());
-        CollectionAssert.AreEqual(new ulong[] { 1, 2 }, aggregate.BucketCounts.ToArray());
+        Assert.AreSequenceEqual(new double[] { 5 }, aggregate.ExplicitBounds.ToArray());
+        Assert.AreSequenceEqual(new ulong[] { 1, 2 }, aggregate.BucketCounts.ToArray());
     }
 
     [TestMethod]

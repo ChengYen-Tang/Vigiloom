@@ -295,7 +295,7 @@ public sealed class AgentRegistration(IDbContextFactory<ResourcesDbContext> cont
     }
 
     private static Task<Device?> LockDeviceAsync(ResourcesDbContext db, Guid id, CancellationToken token) =>
-        db.Devices.FromSqlInterpolated($"SELECT * FROM [resources].[Devices] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}").SingleOrDefaultAsync(token);
+        db.Devices.FromSql($"SELECT * FROM [resources].[Devices] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}").SingleOrDefaultAsync(token);
 
     private static bool Eligible(Device device) => !device.IsArchived && device.IsEnabled && device.DeepMonitoring;
 }

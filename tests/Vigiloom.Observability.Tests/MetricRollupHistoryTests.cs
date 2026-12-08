@@ -43,7 +43,7 @@ public sealed class MetricRollupHistoryTests(TestContext context)
                 }
                 setup.MetricRollupWindows.Add(new MetricRollupWindow { ServiceId = other.Id, WindowStart = newest, InputRevision = 1 });
                 await setup.SaveChangesAsync(token);
-                await setup.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[SourceScopeId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({instance},{service.Id},{source.Id},{"node-a"},{now},{now})", token);
+                await setup.Database.ExecuteSqlAsync($"INSERT INTO [service].[Instances] ([Id],[ServiceId],[SourceScopeId],[ExternalInstanceId],[CreatedAt],[UpdatedAt]) VALUES ({instance},{service.Id},{source.Id},{"node-a"},{now},{now})", token);
                 MetricRollupWindow target = setup.MetricRollupWindows.Local.Single(x => x.ServiceId == service.Id && x.WindowStart == newest.AddMinutes(-5));
                 for (int i = 0; i < 55; i++)
                 {
@@ -61,7 +61,7 @@ public sealed class MetricRollupHistoryTests(TestContext context)
             Contracts.Services.MetricRollupWindowPage first = await history.MetricWindowsAsync(service.Id, from, to, null, token);
             Assert.HasCount(100, first.Items);
             Assert.IsNotNull(first.NextBefore);
-            CollectionAssert.AreEqual(new[] { "Pending", "Current", "Stale", "Incomplete", "UnsupportedVersion" },
+            Assert.AreSequenceEqual(new[] { "Pending", "Current", "Stale", "Incomplete", "UnsupportedVersion" },
                 first.Items.Take(5).Select(x => x.Status).ToArray());
             Assert.IsTrue(first.Items[1].RawPruned);
             Contracts.Services.MetricRollupWindowResponse future = first.Items[4];
@@ -84,7 +84,7 @@ public sealed class MetricRollupHistoryTests(TestContext context)
                 (await history.MetricPayloadAsync(service.Id, selected.WindowStart, selected.VersionToken, 1, 0, null, token)).Status);
             MetricRollupPayloadQuery payload = await history.MetricPayloadAsync(service.Id, selected.WindowStart, selected.VersionToken, 1, 1, null, token);
             Assert.AreEqual(MetricRollupReadStatus.Found, payload.Status);
-            CollectionAssert.AreEqual(new byte[] { 1, 2 }, payload.Payload);
+            Assert.AreSequenceEqual(new byte[] { 1, 2 }, payload.Payload);
             Assert.AreEqual(MetricRollupReadStatus.UnsupportedVersion,
                 (await history.MetricPayloadAsync(service.Id, selected.WindowStart, selected.VersionToken, 1, 2, null, token)).Status);
             await Assert.ThrowsAsync<ArgumentException>(() => history.MetricPayloadAsync(service.Id, selected.WindowStart, selected.VersionToken, 1, 50, null, token));
@@ -92,7 +92,7 @@ public sealed class MetricRollupHistoryTests(TestContext context)
             Assert.HasCount(2, filtered.Page!.Items);
             MetricRollupPayloadQuery filteredPayload = await history.MetricPayloadAsync(service.Id, selected.WindowStart, selected.VersionToken, 1, 1, instance, token);
             Assert.AreEqual(MetricRollupReadStatus.Found, filteredPayload.Status);
-            CollectionAssert.AreEqual(new byte[] { 1, 2 }, filteredPayload.Payload);
+            Assert.AreSequenceEqual(new byte[] { 1, 2 }, filteredPayload.Payload);
             MetricRollupSeriesQuery? nextSeries = await history.MetricSeriesAsync(service.Id, selected.WindowStart, selected.VersionToken, 2, null, token);
             Assert.HasCount(5, nextSeries.Page!.Items);
             Assert.IsFalse(nextSeries.Page.HasMore);

@@ -411,7 +411,7 @@ public sealed class DeviceChangeMessagingTests
                     {
                         ApplicationLifecycle lifecycle = scope.ServiceProvider.GetRequiredService<ApplicationLifecycle>();
                         ApplicationCatalog catalog = scope.ServiceProvider.GetRequiredService<ApplicationCatalog>();
-                        Assert.IsTrue((await catalog.ListAsync(1, token)).Any(s => s.Id == applicationService.Id));
+                        Assert.Contains(s => s.Id == applicationService.Id, (await catalog.ListAsync(1, token)));
                         IDbContextFactory<ResourcesDbContext> contexts = scope.ServiceProvider.GetRequiredService<IDbContextFactory<ResourcesDbContext>>();
                         async Task<string> VersionAsync()
                         {

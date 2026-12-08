@@ -42,7 +42,7 @@ public sealed class SecurityRetentionIntegrationTests(TestContext context)
             {
                 await db.Database.MigrateAsync(token);
                 DateTimeOffset old = DateTimeOffset.UtcNow.AddDays(-40);
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO scheduling.Outbox (MessageId, MessageType, Payload, CreatedAt, AvailableAt, State, Attempts, CompletedAt) VALUES ({Guid.CreateVersion7()}, {TemporalOutboxHandler.Type}, {"{}"}, {old}, {old}, {2}, {1}, {old})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO scheduling.Outbox (MessageId, MessageType, Payload, CreatedAt, AvailableAt, State, Attempts, CompletedAt) VALUES ({Guid.CreateVersion7()}, {TemporalOutboxHandler.Type}, {"{}"}, {old}, {old}, {2}, {1}, {old})", token);
             }
             await using (SecurityAnalysisDbContext db = new(securityOptions))
             {

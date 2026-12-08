@@ -45,7 +45,7 @@ public sealed class SecurityMigrationTests(TestContext context)
                 string filePath = "/tmp/test";
                 string rules = "rule test { condition: true }";
                 string output = "match";
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO agent.YaraScans (Id, AgentId, DeviceId, RequestedBy, FilePath, Rules, MaximumBytes, TimeoutSeconds, RequestedAt, Outcome, Output, CompletedAt) VALUES ({scanId}, {owner.AgentId}, {owner.DeviceId}, {Guid.CreateVersion7()}, {filePath}, {rules}, {1024L}, {30}, {DateTimeOffset.UtcNow}, {1}, {output}, {DateTimeOffset.UtcNow})", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO agent.YaraScans (Id, AgentId, DeviceId, RequestedBy, FilePath, Rules, MaximumBytes, TimeoutSeconds, RequestedAt, Outcome, Output, CompletedAt) VALUES ({scanId}, {owner.AgentId}, {owner.DeviceId}, {Guid.CreateVersion7()}, {filePath}, {rules}, {1024L}, {30}, {DateTimeOffset.UtcNow}, {1}, {output}, {DateTimeOffset.UtcNow})", token);
             }
             await SecurityTestDatabase.InitializeAsync(target.ConnectionString, token);
             await SecurityDataMigration.CopyAsync(source.ConnectionString, target.ConnectionString, false, token);

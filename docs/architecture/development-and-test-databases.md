@@ -51,4 +51,4 @@ LocalDB fixture 與手動補清入口見 [SQL Server 測試輔助工具](../../t
 - 模擬 runner 中止後，明確擁有權的殘留可補清，仍存活的 run 與開發資料不受影響。
 - LocalDB 引擎版本與相容層級有記錄；真實 SQL metadata 按 ADR-0001 驗證。
 
-來源：[SQL Server Express LocalDB](https://learn.microsoft.com/en-us/sql/database-engine/configure-windows/sql-server-express-localdb?view=sql-server-ver17)、[MSTest lifecycle](https://learn.microsoft.com/en-us/dotnet/core/testing/unit-testing-mstest-writing-tests-lifecycle)。沿用目前 MSTest 4.0.2 可用的生命週期，不假定後續版本的 fixture 功能已可使用。
+來源：[SQL Server Express LocalDB](https://learn.microsoft.com/en-us/sql/database-engine/configure-windows/sql-server-express-localdb?view=sql-server-ver17)、[MSTest lifecycle](https://learn.microsoft.com/en-us/dotnet/core/testing/unit-testing-mstest-writing-tests-lifecycle)。沿用目前 MSTest 4.5.3 可用的生命週期，不假定後續版本的 fixture 功能已可使用。

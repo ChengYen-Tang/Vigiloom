@@ -16,7 +16,7 @@ public sealed class DebianTrackerClientTests(TestContext context)
         Handler handler = new(() => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent("{}"u8.ToArray()) });
         using HttpClient client = new(handler);
         byte[] result = await new DebianTrackerClient(client).FetchAsync(1024, CancellationToken.None);
-        CollectionAssert.AreEqual("{}"u8.ToArray(), result);
+        Assert.AreSequenceEqual("{}"u8.ToArray(), result);
         Assert.AreEqual("https://security-tracker.debian.org/tracker/data/json", handler.RequestUri);
         Assert.AreEqual("gzip", handler.Encoding);
     }

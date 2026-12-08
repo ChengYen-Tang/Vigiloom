@@ -17,7 +17,7 @@ public sealed class IocParserTests
         Assert.AreEqual("invalid-hash", hashes[1].Reason);
 
         IocLine[] c2 = IocParser.Parse("iocs/c2-iocs.txt", Encoding.UTF8.GetBytes("example.org\n192.0.2.1\nhttps://example.org/path\n")).ToArray();
-        CollectionAssert.AreEqual(new[] { "domain", "ip", "unsupported" }, c2.Select(x => x.Kind).ToArray());
+        Assert.AreSequenceEqual(new[] { "domain", "ip", "unsupported" }, c2.Select(x => x.Kind).ToArray());
         IocLine regex = IocParser.Parse("iocs/filename-iocs.txt", "abc;80"u8.ToArray()).Single();
         Assert.AreEqual("filename-regex-not-supported", regex.Reason);
         Assert.AreEqual("abc;80", regex.Value);

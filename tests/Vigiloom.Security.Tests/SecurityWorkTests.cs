@@ -180,8 +180,8 @@ public sealed class SecurityWorkTests(TestContext context)
         using ServiceProvider provider = services.BuildServiceProvider();
         using IServiceScope scope = provider.CreateScope();
         IOutboxHandler[] handlers = scope.ServiceProvider.GetServices<IOutboxHandler>().ToArray();
-        Assert.IsTrue(handlers.Any(x => x.MessageType == HostLogDispatch.MessageType));
-        Assert.IsTrue(handlers.Any(x => x.MessageType == HostLogDispatch.IocMessageType));
+        Assert.Contains(x => x.MessageType == HostLogDispatch.MessageType, handlers);
+        Assert.Contains(x => x.MessageType == HostLogDispatch.IocMessageType, handlers);
     }
 
     private sealed class EmptyLogReader : IHostLogReader

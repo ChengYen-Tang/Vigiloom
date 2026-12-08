@@ -75,7 +75,7 @@ VIGILOOM_TEMPORAL_PASSWORD=VigiloomTemporalPreview
 
 ## 建置專案
 
-安裝 .NET 10 或更新版本的 SDK 後，在專案目錄執行：
+安裝 .NET 11 或更新版本的 SDK 後，在專案目錄執行：
 
 ```sh
 dotnet build Vigiloom.slnx --configuration Release

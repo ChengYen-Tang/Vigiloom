@@ -40,7 +40,7 @@ public sealed class MsrcCvrfReaderTests
         MsrcAdvisory? advisory = result.Advisories.Single();
         Assert.AreEqual("CVE-2025-1234", advisory.Cve);
         Assert.AreEqual(new MsrcProductStatus("11923", 3), advisory.ProductStatuses.Single());
-        CollectionAssert.AreEqual(new[] { new MsrcSeverity("11923", "Critical"), new MsrcSeverity("11924", "Moderate") }, advisory.Severities!.ToArray());
+        Assert.AreSequenceEqual(new[] { new MsrcSeverity("11923", "Critical"), new MsrcSeverity("11924", "Moderate") }, advisory.Severities!.ToArray());
         Assert.HasCount(2, advisory.Remediations);
         Assert.AreEqual(new MsrcRemediation("11923", "1234567", "10.0.20348.3000", "1234566", "Security Update"), advisory.Remediations[0]);
     }

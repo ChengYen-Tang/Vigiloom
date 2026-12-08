@@ -81,7 +81,7 @@ internal sealed class MsrcCandidateLookup(IDbContextFactory<SecurityAnalysisDbCo
     {
         if (result is not { Status: MsrcCandidateStatus.Ready, SourceId: { } sourceId, RevisionId: { } revisionId,
             SourceVersion: { Length: 8 } sourceVersion, ActivationVersion: { Length: 8 } activationVersion }) return false;
-        Domain.Intelligence.IntelligenceSource? source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
+        Domain.Intelligence.IntelligenceSource? source = await db.IntelligenceSources.FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
             .AsNoTracking().SingleOrDefaultAsync(token);
         Domain.Intelligence.IntelligenceActivation? activation = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId, token);
         bool current = source is { Enabled: true, Key: MsrcSnapshotStage.SourceKey } && source.Version.AsSpan().SequenceEqual(sourceVersion) && source.LastObservedRevisionId == revisionId &&

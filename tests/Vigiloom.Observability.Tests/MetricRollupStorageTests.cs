@@ -22,7 +22,7 @@ public sealed class MetricRollupStorageTests(TestContext context)
         Assert.AreEqual(MetricRollupStorage.CompressedVersion, stored.Version);
         Assert.AreEqual(raw.Length, stored.OriginalLength);
         Assert.IsLessThan(raw.Length, stored.Payload.Length);
-        CollectionAssert.AreEqual(raw, MetricRollupStorage.Decode(stored.Version, stored.Payload, stored.OriginalLength));
+        Assert.AreSequenceEqual(raw, MetricRollupStorage.Decode(stored.Version, stored.Payload, stored.OriginalLength));
 
         byte[] small = [1, 2, 3];
         (byte[] Payload, int Version, int? OriginalLength) unchanged = MetricRollupStorage.Encode(small);
@@ -41,8 +41,8 @@ public sealed class MetricRollupStorageTests(TestContext context)
     {
         byte[] raw = Enumerable.Repeat((byte)42, 2048).ToArray();
         byte[] compressed = Compress(raw);
-        CollectionAssert.AreEqual(raw, MetricRollupStorage.Decode(1, raw, null));
-        CollectionAssert.AreEqual(raw, MetricRollupStorage.Decode(2, compressed, raw.Length));
+        Assert.AreSequenceEqual(raw, MetricRollupStorage.Decode(1, raw, null));
+        Assert.AreSequenceEqual(raw, MetricRollupStorage.Decode(2, compressed, raw.Length));
         Assert.ThrowsExactly<InvalidDataException>(() => MetricRollupStorage.Decode(2, compressed, raw.Length - 1));
         Assert.ThrowsExactly<InvalidDataException>(() => MetricRollupStorage.Decode(2, compressed, raw.Length + 1));
         Assert.ThrowsExactly<InvalidDataException>(() => MetricRollupStorage.Decode(2, compressed, null));
@@ -85,8 +85,8 @@ public sealed class MetricRollupStorageTests(TestContext context)
             Assert.HasCount(3, page.Page.Items);
             Assert.AreEqual(1, page.Page.Items[1].ResultVersion);
             Assert.AreEqual(raw.Length, page.Page.Items[1].PayloadBytes);
-            CollectionAssert.AreEqual(raw, (await history.MetricPayloadAsync(service.Id, start, tokenString, 1, 0, null, token)).Payload);
-            CollectionAssert.AreEqual(raw, (await history.MetricPayloadAsync(service.Id, start, tokenString, 1, 1, null, token)).Payload);
+            Assert.AreSequenceEqual(raw, (await history.MetricPayloadAsync(service.Id, start, tokenString, 1, 0, null, token)).Payload);
+            Assert.AreSequenceEqual(raw, (await history.MetricPayloadAsync(service.Id, start, tokenString, 1, 1, null, token)).Payload);
             Assert.AreEqual(MetricRollupReadStatus.UnsupportedVersion,
                 (await history.MetricPayloadAsync(service.Id, start, tokenString, 1, 2, null, token)).Status);
             await using (ServiceObservabilityDbContext corrupt = new(options))
@@ -104,7 +104,7 @@ public sealed class MetricRollupStorageTests(TestContext context)
             IMigrator migrator = downgrade.GetService<IMigrator>();
             await migrator.MigrateAsync(previous, token);
             byte[] restored = await downgrade.Database.SqlQueryRaw<byte[]>("SELECT [ResultPayload] AS [Value] FROM [service].[MetricRollupSeries] WHERE [ResultVersion] = 1 AND [CollisionOrdinal] = 1").SingleAsync(token);
-            CollectionAssert.AreEqual(raw, restored);
+            Assert.AreSequenceEqual(raw, restored);
             await migrator.MigrateAsync(null, token);
         }, context.CancellationToken);
 

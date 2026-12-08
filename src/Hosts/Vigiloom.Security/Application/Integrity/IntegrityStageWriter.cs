@@ -28,7 +28,7 @@ public sealed class IntegrityStageWriter(IDetectionTimelineWriter? timeline = nu
                 .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
         await using SecurityAnalysisDbContext db = new(options);
         await db.Database.UseTransactionAsync(transaction, token);
-        IntegrityScopeSetting? setting = await db.IntegrityScopes.FromSqlInterpolated($"SELECT * FROM [security].[IntegrityScopes] WITH (HOLDLOCK) WHERE [Id] = {chunk.ScopeId} AND [DeviceId] = {owner.DeviceId} AND [RetiredAt] IS NULL")
+        IntegrityScopeSetting? setting = await db.IntegrityScopes.FromSql($"SELECT * FROM [security].[IntegrityScopes] WITH (HOLDLOCK) WHERE [Id] = {chunk.ScopeId} AND [DeviceId] = {owner.DeviceId} AND [RetiredAt] IS NULL")
             .AsNoTracking().SingleOrDefaultAsync(token);
         if (setting is null || setting.Revision != chunk.ScopeRevision) return IntegrityStageResult.Conflict;
         IntegrityScope? policy = IntegrityConfiguration.View(setting).Scope;

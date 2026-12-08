@@ -15,12 +15,12 @@ public sealed class KevCatalogClientTests
         using HttpClient http = new(new Handler(request =>
         {
             Assert.AreEqual("www.cisa.gov", request.RequestUri!.Host);
-            Assert.IsTrue(request.Headers.IfNoneMatch.Any());
+            Assert.IsNotEmpty(request.Headers.IfNoneMatch);
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
         }));
         KevDownload result = await new KevCatalogClient(http).FetchAsync("\"version\"", null, bytes.Length, CancellationToken.None);
-        CollectionAssert.AreEqual(bytes, result.Content);
-        CollectionAssert.AreEqual(SHA256.HashData(bytes), result.Digest);
+        Assert.AreSequenceEqual(bytes, result.Content);
+        Assert.AreSequenceEqual(SHA256.HashData(bytes), result.Digest);
     }
 
     [TestMethod]

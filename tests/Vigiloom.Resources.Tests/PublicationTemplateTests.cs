@@ -118,13 +118,13 @@ public sealed class PublicationTemplateTests(TestContext context)
         {
             foreach (string? invalid in new[] { "TEMPLATE-V1", "template-v1 " })
             {
-                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [resources].[Devices] SET [PublicPolicyVersion] = {invalid} WHERE [Id] = {device.Id}", token);
+                await db.Database.ExecuteSqlAsync($"UPDATE [resources].[Devices] SET [PublicPolicyVersion] = {invalid} WHERE [Id] = {device.Id}", token);
                 Assert.IsNull(await published.DeviceAsync(device.Id, token));
                 Assert.IsEmpty((await published.DevicesAsync(null, 1, group.Id, token)).Items);
                 Assert.IsNull(await published.GroupSummaryAsync(group.Id, token));
                 Assert.IsEmpty((await published.GroupsAsync(null, 1, token)).Items);
             }
-            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [resources].[Devices] SET [PublicPolicyVersion] = {PublicationPolicy.TemplateVersion} WHERE [Id] = {device.Id}", token);
+            await db.Database.ExecuteSqlAsync($"UPDATE [resources].[Devices] SET [PublicPolicyVersion] = {PublicationPolicy.TemplateVersion} WHERE [Id] = {device.Id}", token);
         }
         PublicationTemplateRetirementPreview retirement = (await changes.PreviewRetireAsync(first.Id, new(second.Id, second.Version), actor, token)).Value!;
         Assert.AreEqual(TemplateOperationStatus.Success, await changes.ConfirmRetireAsync(first.Id, new(retirement.Confirmation), actor, token));

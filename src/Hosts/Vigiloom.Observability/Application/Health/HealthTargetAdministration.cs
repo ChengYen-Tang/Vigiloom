@@ -78,10 +78,10 @@ public sealed class HealthTargetAdministration(IDbContextFactory<ServiceObservab
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         HealthTargetStatus status = await LockServiceAsync(db, identity.ServiceId, identity.InstanceId, input.Enabled, token);
         if (status is not HealthTargetStatus.Saved) return new(status);
-        HealthTarget? target = await db.HealthTargets.FromSqlInterpolated($"SELECT * FROM [service].[HealthTargets] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}").SingleOrDefaultAsync(token);
+        HealthTarget? target = await db.HealthTargets.FromSql($"SELECT * FROM [service].[HealthTargets] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}").SingleOrDefaultAsync(token);
         if (target is null) return new(HealthTargetStatus.NotFound);
         HealthNetworkPolicy? policy = await HealthInvalidation.LockPolicyAsync(db, token);
-        HealthSchedule? schedule = await db.HealthSchedules.FromSqlInterpolated($"SELECT * FROM [service].[HealthSchedules] WITH (UPDLOCK, HOLDLOCK) WHERE [TargetId] = {id}").SingleOrDefaultAsync(token);
+        HealthSchedule? schedule = await db.HealthSchedules.FromSql($"SELECT * FROM [service].[HealthSchedules] WITH (UPDLOCK, HOLDLOCK) WHERE [TargetId] = {id}").SingleOrDefaultAsync(token);
         if (schedule is null) throw new InvalidOperationException("Health check scheduling state is missing.");
         if (!target.Version.AsSpan().SequenceEqual(version)) return new(HealthTargetStatus.Conflict);
         db.Entry(target).Property(x => x.Version).OriginalValue = version;
@@ -103,7 +103,7 @@ public sealed class HealthTargetAdministration(IDbContextFactory<ServiceObservab
         bool changed = previousMode != target.Mode || !string.Equals(previousEndpoint, target.Endpoint, StringComparison.Ordinal) ||
             previous != AuditValues(target);
         if (!changed) return new(HealthTargetStatus.Saved, Map(target));
-        HealthStateInterval? interval = await db.HealthStateIntervals.FromSqlInterpolated($"SELECT * FROM [service].[HealthStateIntervals] WITH (UPDLOCK, HOLDLOCK) WHERE [TargetId] = {id} AND [EndedAt] IS NULL").SingleOrDefaultAsync(token);
+        HealthStateInterval? interval = await db.HealthStateIntervals.FromSql($"SELECT * FROM [service].[HealthStateIntervals] WITH (UPDLOCK, HOLDLOCK) WHERE [TargetId] = {id} AND [EndedAt] IS NULL").SingleOrDefaultAsync(token);
         DateTimeOffset boundary = priorBoundary.Item1;
         if (interval is not null && boundary < interval.StartedAt) boundary = interval.StartedAt;
         if (boundary > effectiveAt) effectiveAt = boundary;
@@ -135,13 +135,13 @@ public sealed class HealthTargetAdministration(IDbContextFactory<ServiceObservab
     {
         Guid? sourceId = await db.Services.AsNoTracking().Where(x => x.Id == serviceId).Select(x => (Guid?)x.SourceId).SingleOrDefaultAsync(token);
         if (sourceId is null) return HealthTargetStatus.NotFound;
-        Domain.ServiceSource? source = await db.Sources.FromSqlInterpolated($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId.Value}").SingleOrDefaultAsync(token);
-        Domain.MonitoredService? service = await db.Services.FromSqlInterpolated($"SELECT * FROM [service].[Services] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {serviceId}").SingleOrDefaultAsync(token);
+        Domain.ServiceSource? source = await db.Sources.FromSql($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId.Value}").SingleOrDefaultAsync(token);
+        Domain.MonitoredService? service = await db.Services.FromSql($"SELECT * FROM [service].[Services] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {serviceId}").SingleOrDefaultAsync(token);
         if (source is null || service is null) return HealthTargetStatus.NotFound;
         if (enabling && (source.RevokedAt is not null || service.RevokedAt is not null)) return HealthTargetStatus.Unavailable;
         if (instanceId is { } id)
         {
-            Domain.ServiceInstance? instance = await db.Instances.FromSqlInterpolated($"SELECT * FROM [service].[Instances] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id} AND [ServiceId] = {serviceId}").SingleOrDefaultAsync(token);
+            Domain.ServiceInstance? instance = await db.Instances.FromSql($"SELECT * FROM [service].[Instances] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id} AND [ServiceId] = {serviceId}").SingleOrDefaultAsync(token);
             if (instance is null) return HealthTargetStatus.NotFound;
             if (enabling && instance.RetiredAt is not null) return HealthTargetStatus.Unavailable;
         }

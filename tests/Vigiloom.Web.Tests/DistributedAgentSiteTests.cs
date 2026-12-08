@@ -227,7 +227,7 @@ public sealed class DistributedAgentSiteTests(TestContext context)
                     command.Parameters.AddWithValue("$id", expired.BatchId.ToString("D"));
                     await using SqliteDataReader row = await command.ExecuteReaderAsync(token);
                     Assert.IsTrue(await row.ReadAsync(token));
-                    CollectionAssert.AreEqual(expiredPayload, (byte[])row[0]);
+                    Assert.AreSequenceEqual(expiredPayload, (byte[])row[0]);
                     Assert.AreEqual((int)QueueRejection.Expired, row.GetInt32(1));
                 }
                 using HttpResponseMessage settings = await client.GetAsync("/api/v1/agent/settings", token);

@@ -37,7 +37,7 @@ public sealed class DataProtectionTests
             string[] keyFiles = Directory.GetFiles(keyPath, "*.xml");
             Assert.HasCount(1, keyFiles);
             XDocument key = XDocument.Load(keyFiles[0]);
-            Assert.IsTrue(key.Descendants().Any(element => element.Name.LocalName == "encryptedSecret"));
+            Assert.Contains(element => element.Name.LocalName == "encryptedSecret", key.Descendants());
             string restoredPath = Path.Combine(directory.FullName, "restored-keys");
             string restoredCertificate = Path.Combine(directory.FullName, "restored.pfx");
             Directory.Move(keyPath, restoredPath);

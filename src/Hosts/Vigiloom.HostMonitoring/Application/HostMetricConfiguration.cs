@@ -23,7 +23,7 @@ public sealed class HostMetricConfiguration(IDbContextFactory<HostMonitoringDbCo
     {
         await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-        List<AgentMetricSetting> rows = await db.Set<AgentMetricSetting>().FromSqlInterpolated($"SELECT * FROM [agent].[MetricSettings] WITH (HOLDLOCK) WHERE [DeviceId] IS NULL OR [DeviceId] = {identity.DeviceId}")
+        List<AgentMetricSetting> rows = await db.Set<AgentMetricSetting>().FromSql($"SELECT * FROM [agent].[MetricSettings] WITH (HOLDLOCK) WHERE [DeviceId] IS NULL OR [DeviceId] = {identity.DeviceId}")
             .AsNoTracking().ToListAsync(token);
         AgentMetricSettingsSnapshot snapshot = AgentMetricConfiguration.ToView(identity.DeviceId, rows).Effective;
         await transaction.CommitAsync(token);

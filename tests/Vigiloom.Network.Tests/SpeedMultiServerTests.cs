@@ -3,7 +3,6 @@ using System.Net;
 using System.Reflection;
 using NetPace.Core;
 using NetPace.Core.Clients.Ookla;
-using NetPace.Core.Clients.Ookla.Settings;
 using Vigiloom.Contracts.SpeedTests;
 using Vigiloom.Network.Application.SpeedTests;
 
@@ -23,22 +22,23 @@ public sealed class SpeedMultiServerTests
             Id = id, Url = $"http://s{id}.example.com:8080/speedtest/upload.php", Location = "City", Sponsor = $"S{id}", Country = "TW"
         }).ToArray();
         IServer[] ranked = await SpeedServerDiscovery.RankServersAsync(service, servers, TestContext.CancellationToken);
-        CollectionAssert.AreEqual(new[] { 3, 2, 1 }, ranked.Cast<OoklaServer>().Select(server => server.Id).ToArray());
+        Assert.AreSequenceEqual(new[] { 3, 2, 1 }, ranked.Cast<OoklaServer>().Select(server => server.Id).ToArray());
     }
 
     public class LatencyServiceProxy : DispatchProxy
     {
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
-            if (method?.Name != nameof(ISpeedTestService.GetServerLatencyAsync) || args is not [OoklaServer server, _, IProgress<RequestDiagnostic> diagnostics, CancellationToken token])
+            if (method?.Name != nameof(ISpeedTestService.GetServerLatencyAsync) ||
+                args is not [OoklaServer server, _, IProgress<RequestDiagnostic> diagnostics, CancellationToken token, CancellationToken])
                 throw new NotSupportedException("Unexpected speed test service call.");
             token.ThrowIfCancellationRequested();
             if (server.Id != 4) diagnostics.Report(new RequestDiagnostic
             {
-                StartedAt = DateTime.UnixEpoch, Sequence = 1, Url = server.Url,
+                StartedAt = DateTime.UnixEpoch, Sequence = 1, Url = server.Url, Kind = RequestKind.LatencyProbe,
                 Outcome = RequestOutcome.Succeeded, BytesProcessed = 1, ElapsedMilliseconds = 1
             });
-            return Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 4 - server.Id });
+            return Task.FromResult(SpeedLatencySample.Create(server, 4 - server.Id));
         }
     }
 
@@ -111,7 +111,7 @@ public sealed class SpeedMultiServerTests
         SpeedMeasurement result = await pending;
         Assert.AreEqual(SpeedTestState.Cancelled, result.State);
         Assert.AreEqual("D (#4) · s4.example.com", result.Server);
-        CollectionAssert.AreEquivalent(new[] { "s4.example.com", "s2.example.com", "s1.example.com", "s3.example.com" }, handler.Hosts.Keys.ToArray());
+        Assert.AreSequenceEqual(new[] { "s4.example.com", "s2.example.com", "s1.example.com", "s3.example.com" }, handler.Hosts.Keys.ToArray(), SequenceOrder.InAnyOrder);
     }
 
     [TestMethod]

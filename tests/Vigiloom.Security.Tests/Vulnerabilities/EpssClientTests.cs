@@ -14,7 +14,7 @@ public sealed class EpssClientTests
         using Handler handler = new("epss_scores-2026-11-14.csv.gz");
         using HttpClient client = new(handler);
         byte[] result = await new EpssClient(client).FetchAsync(1024, TestContext.CancellationToken);
-        CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, result);
+        Assert.AreSequenceEqual(new byte[] { 1, 2, 3 }, result);
         Assert.AreEqual(2, handler.Calls);
         Assert.AreEqual("/epss_scores-2026-11-14.csv.gz", handler.Target!.AbsolutePath);
     }

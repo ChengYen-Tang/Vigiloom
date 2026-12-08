@@ -49,7 +49,7 @@ internal static class ServiceInstanceDeletion
     }
 
     private static Task RemoveTelemetryAsync(ServiceObservabilityDbContext db, Guid serviceId, Guid instanceId, CancellationToken token)
-        => db.Database.ExecuteSqlInterpolatedAsync($"""
+        => db.Database.ExecuteSqlAsync($"""
             DECLARE @logs TABLE (Id bigint PRIMARY KEY);
             DECLARE @traces TABLE (Id bigint PRIMARY KEY);
             DECLARE @metrics TABLE (Id bigint PRIMARY KEY);

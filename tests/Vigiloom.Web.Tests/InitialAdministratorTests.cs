@@ -111,8 +111,8 @@ public sealed class InitialAdministratorTests
             Assert.AreEqual(HttpStatusCode.Redirect, loginResponse.StatusCode, await loginResponse.Content.ReadAsStringAsync(token));
             Assert.AreEqual("/", loginResponse.Headers.Location?.PathAndQuery);
             Assert.IsTrue(loginResponse.Headers.TryGetValues("Set-Cookie", out IEnumerable<string>? cookies));
-            Assert.IsTrue(cookies.Any(cookie => cookie.Contains(".AspNetCore.Identity.Application", StringComparison.Ordinal) &&
-                cookie.Contains("secure", StringComparison.OrdinalIgnoreCase) && cookie.Contains("httponly", StringComparison.OrdinalIgnoreCase)));
+            Assert.Contains(cookie => cookie.Contains(".AspNetCore.Identity.Application", StringComparison.Ordinal) &&
+                cookie.Contains("secure", StringComparison.OrdinalIgnoreCase) && cookie.Contains("httponly", StringComparison.OrdinalIgnoreCase), cookies);
             string sessionCookie = cookies.Single(cookie => cookie.StartsWith(".AspNetCore.Identity.Application=", StringComparison.Ordinal)).Split(';')[0];
             using HttpClient staleClient = factory.CreateClient(new WebApplicationFactoryClientOptions
             {

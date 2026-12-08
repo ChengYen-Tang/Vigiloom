@@ -23,7 +23,7 @@ public sealed class RemoteDevicePingSourceTests
                 PingTargetVerification? target = await request.Content!.ReadFromJsonAsync<PingTargetVerification>(cancellationToken: TestContext.CancellationToken);
                 Assert.IsNotNull(target);
                 Assert.AreEqual(id, target.DeviceId);
-                CollectionAssert.AreEqual(version, target.Version);
+                Assert.AreSequenceEqual(version, target.Version);
                 return new HttpResponseMessage(target.Target == "example.org" ? HttpStatusCode.OK : HttpStatusCode.NotFound);
             }
             Assert.AreEqual($"/internal/v1/devices/{id:D}/monitoring-context", request.RequestUri!.AbsolutePath);

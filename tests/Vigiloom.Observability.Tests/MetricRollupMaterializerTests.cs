@@ -160,8 +160,8 @@ public sealed class MetricRollupMaterializerTests(TestContext context)
             Assert.AreEqual(Vigiloom.Observability.Domain.Telemetry.MetricRollupMode.CumulativeHistogramSnapshots, series.Mode);
             Assert.IsFalse(series.RequiresRaw);
             Google.Protobuf.Collections.RepeatedField<HistogramDataPoint> points = ResourceMetrics.Parser.ParseFrom(MetricRollupStorage.Decode(series.ResultVersion, series.ResultPayload!, series.UncompressedPayloadBytes)).ScopeMetrics.Single().Metrics.Single().Histogram.DataPoints;
-            CollectionAssert.AreEqual(new ulong[] { 1, 3 }, points.Select(x => x.Count).ToArray());
-            CollectionAssert.AreEqual(new ulong[] { 2, 1 }, points[1].BucketCounts.ToArray());
+            Assert.AreSequenceEqual(new ulong[] { 1, 3 }, points.Select(x => x.Count).ToArray());
+            Assert.AreSequenceEqual(new ulong[] { 2, 1 }, points[1].BucketCounts.ToArray());
         }, context.CancellationToken);
 
     [TestMethod]

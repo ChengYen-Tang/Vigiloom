@@ -127,7 +127,7 @@ public sealed class LinuxInventorySqlTests(TestContext context)
             VulnerabilityHistoryPage? history = await new VulnerabilityHistory(new Factory(options)).GetAsync(owner.DeviceId, findingId, now.AddMinutes(-1), now.AddMinutes(1), null, token);
             Assert.IsNotNull(history);
             Assert.HasCount(5, history.Items);
-            CollectionAssert.AreEquivalent(new[] { (int)MatchState.Affected, (int)MatchState.Unknown, (int)MatchState.Affected, (int)MatchState.Fixed, (int)MatchState.Affected }, history.Items.Select(x => x.State).ToArray());
+            Assert.AreSequenceEqual(new[] { (int)MatchState.Affected, (int)MatchState.Unknown, (int)MatchState.Affected, (int)MatchState.Fixed, (int)MatchState.Affected }, history.Items.Select(x => x.State).ToArray(), SequenceOrder.InAnyOrder);
 
             Task PublishPackage(string version, long generation) => Publish(InventorySource.LinuxDpkg, InventoryChunkCodec.DpkgSourceSchemaVersion,
                 new InventoryEntry("openssl:amd64", "openssl", version, "amd64", SourcePackageName: "openssl", SourcePackageVersion: version), generation);
@@ -245,7 +245,7 @@ public sealed class LinuxInventorySqlTests(TestContext context)
             VulnerabilityHistoryPage? history = await new VulnerabilityHistory(new Factory(options)).GetAsync(owner.DeviceId, openssl.Id,
                 now.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(1), null, token);
             Assert.IsNotNull(history);
-            Assert.IsTrue(history.Items.Any(x => x.FixStatus == (int)UbuntuFixStatus.Available && x.FixedVersion == "2.0-1"));
+            Assert.Contains(x => x.FixStatus == (int)UbuntuFixStatus.Available && x.FixedVersion == "2.0-1", history.Items);
             Assert.IsTrue(history.Items.All(x => x.UbuntuPriority == "high"));
             Assert.AreEqual((int)PackageOrigin.AssumedDistribution, current.Items[0].Origin);
             Assert.AreEqual(1, current.UnknownPackageCount);
@@ -311,7 +311,7 @@ public sealed class LinuxInventorySqlTests(TestContext context)
             Assert.AreEqual("openssl:amd64", firstRiskPage.Items[0].PackageKey);
             Assert.AreEqual("rank-50", firstRiskPage.Items[1].PackageKey);
             Assert.AreEqual("rank-51", firstRiskPage.Items[2].PackageKey);
-            Assert.IsFalse(firstRiskPage.Items.Select(x => x.Id).Intersect(secondRiskPage.Items.Select(x => x.Id)).Any());
+            Assert.IsEmpty(firstRiskPage.Items.Select(x => x.Id).Intersect(secondRiskPage.Items.Select(x => x.Id)));
             await db.VulnerabilityEvaluations.Where(x => addedFindings.Contains(x.FindingId)).ExecuteDeleteAsync(token);
             await db.VulnerabilityFindings.Where(x => addedFindings.Contains(x.Id)).ExecuteDeleteAsync(token);
             await db.EpssScores.Where(x => x.RevisionId == epssRevision.Id && x.Cve == "CVE-2025-1051").ExecuteDeleteAsync(token);
@@ -354,12 +354,12 @@ public sealed class LinuxInventorySqlTests(TestContext context)
             CurrentVulnerabilityPage? gapSecond = await currentQuery.GetAsync(owner, 1, TimeSpan.FromHours(1), token, gapPage: 2, rankingVersion: gapFirst.RankingVersion);
             Assert.HasCount(2, gapSecond.CoverageGaps!);
             Assert.IsFalse(gapSecond.GapsHaveMore);
-            Assert.IsFalse(gapFirst.CoverageGaps!.Select(x => x.PackageKey).Intersect(gapSecond.CoverageGaps!.Select(x => x.PackageKey)).Any());
+            Assert.IsEmpty(gapFirst.CoverageGaps!.Select(x => x.PackageKey).Intersect(gapSecond.CoverageGaps!.Select(x => x.PackageKey)));
             await db.VulnerabilityUnknownPackages.Where(x => x.RunId == coverage.RunId && x.PackageKey.StartsWith("gap-")).ExecuteDeleteAsync(token);
             CurrentVulnerabilityPage filtered = await currentQuery.GetAsync(owner, 1, TimeSpan.FromHours(1), token, "OPENSSL", 0);
             Assert.HasCount(1, filtered.Items);
             Assert.AreEqual("openssl:amd64", filtered.Items[0].PackageKey);
-            Assert.HasCount(0, (await currentQuery.GetAsync(owner, 1, TimeSpan.FromHours(1), token, "%", null)).Items);
+            Assert.IsEmpty((await currentQuery.GetAsync(owner, 1, TimeSpan.FromHours(1), token, "%", null)).Items);
             await Assert.ThrowsAsync<ArgumentException>(() => currentQuery.GetAsync(owner, 1, TimeSpan.FromHours(1), token, null, 9));
             LinuxReassessment reassessment = new(new Factory(options), new OwnerResolver(owner), new OwnerFence(true), TimeProvider.System, NullLogger<LinuxReassessment>.Instance);
             int existingRunCount = await db.VulnerabilityRuns.CountAsync(token);
@@ -371,7 +371,7 @@ public sealed class LinuxInventorySqlTests(TestContext context)
             await using (IDbContextTransaction lockTransaction = await lockDb.Database.BeginTransactionAsync(IsolationLevel.Serializable, token))
             using (CancellationTokenSource queryStop = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
-                await lockDb.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {source.Id}").SingleAsync(token);
+                await lockDb.IntelligenceSources.FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {source.Id}").SingleAsync(token);
                 Task<CurrentVulnerabilityPage> blockedQuery = currentQuery.GetAsync(owner, 1, TimeSpan.FromHours(1), queryStop.Token);
                 List<Exception> failures = new();
                 try
@@ -449,7 +449,7 @@ public sealed class LinuxInventorySqlTests(TestContext context)
             Assert.IsNotNull(timeline);
             Assert.AreEqual((int)MatchState.Affected, timeline.Items[0].State);
             Assert.AreEqual((int)MatchState.Fixed, timeline.Items[1].State);
-            Assert.IsTrue(timeline.Items.Skip(2).Any(x => x.State == (int)MatchState.Affected));
+            Assert.Contains(x => x.State == (int)MatchState.Affected, timeline.Items.Skip(2));
             int afterRefreshCount = await db.VulnerabilityEvaluations.CountAsync(token);
             IntelligenceRevision newer = new()
             { SourceId = source.Id, UpstreamVersion = "newer", RetrievedAt = DateTimeOffset.UtcNow,

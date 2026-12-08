@@ -65,7 +65,7 @@ internal sealed class SigmaEnabledRules(IDbContextFactory<SecurityAnalysisDbCont
     {
         if (db.Database.CurrentTransaction is null || selection.Rules.Snapshot.SourceId is not { } sourceId)
             throw new InvalidOperationException("A transaction and selected source are required.");
-        Domain.Intelligence.IntelligenceSource? source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
+        Domain.Intelligence.IntelligenceSource? source = await db.IntelligenceSources.FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
             .AsNoTracking().SingleOrDefaultAsync(token);
         if (source is null || await catalog.CheckSelectionAsync(db, selection.Rules.Snapshot, token) != SigmaAvailability.Ready) return false;
         Guid[] ids = selection.Versions.Select(x => x.Id).ToArray();
