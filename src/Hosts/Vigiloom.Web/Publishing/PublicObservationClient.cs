@@ -31,6 +31,14 @@ internal sealed class PublicObservationClient(HttpClient client)
             ?? throw new InvalidOperationException("Missing application summary.");
     }
 
+    public async Task<IReadOnlyDictionary<Guid, DateTimeOffset?>> LatestTelemetryAsync(Guid[] ids, CancellationToken token)
+    {
+        using HttpResponseMessage response = await client.PostAsJsonAsync("internal/v1/reception/latest-by-service", ids, token);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<Dictionary<Guid, DateTimeOffset?>>(cancellationToken: token)
+            ?? throw new InvalidOperationException("Missing latest telemetry times.");
+    }
+
     public async Task<DateTimeOffset> TimeAsync(CancellationToken token) => await client.GetFromJsonAsync<DateTimeOffset>("internal/v1/public-observation/time", token);
     public async Task<ServiceHealthHistory?> HistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token)
     {

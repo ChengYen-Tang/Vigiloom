@@ -13,16 +13,20 @@ public static class DpkgReader
 
     internal static (PackageCommand.LineStatus Status, InstalledSoftware? Item) Parse(string line)
     {
-        string[] columns = line.Split('\t');
-        if (columns.Length != 7 || columns[0].Length != 3) return (PackageCommand.LineStatus.Invalid, null);
-        string? status = columns[0];
+        ReadOnlySpan<char> text = line;
+        Span<Range> columns = stackalloc Range[8];
+        if (text.Split(columns, '\t') != 7) return (PackageCommand.LineStatus.Invalid, null);
+        ReadOnlySpan<char> status = text[columns[0]];
+        if (status.Length != 3) return (PackageCommand.LineStatus.Invalid, null);
         if (!"uihrp".Contains(status[0]) || status[2] != ' ') return (PackageCommand.LineStatus.Invalid, null);
         if (status[1] is 'n' or 'c') return (PackageCommand.LineStatus.NotInstalled, null);
         if (status[1] != 'i') return (PackageCommand.LineStatus.Invalid, null);
-        (PackageCommand.LineStatus result, InstalledSoftware? item) = PackageFields.Read(columns, 1, 2, 3, 4, false);
+        (PackageCommand.LineStatus result, InstalledSoftware? item) = PackageFields.Read(text, columns[..7], 1, false);
         if (result != PackageCommand.LineStatus.Installed || item is null) return (result, item);
         // Missing source metadata remains unknown; package-name equality does not prove provenance.
-        return (result, item with { SourcePackageName = string.IsNullOrWhiteSpace(columns[5]) ? null : columns[5],
-            SourcePackageVersion = string.IsNullOrWhiteSpace(columns[6]) ? null : columns[6] });
+        ReadOnlySpan<char> source = text[columns[5]];
+        ReadOnlySpan<char> sourceVersion = text[columns[6]];
+        return (result, item with { SourcePackageName = source.IsWhiteSpace() ? null : source.ToString(),
+            SourcePackageVersion = sourceVersion.IsWhiteSpace() ? null : sourceVersion.ToString() });
     }
 }

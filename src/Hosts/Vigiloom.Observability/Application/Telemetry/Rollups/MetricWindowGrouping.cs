@@ -42,13 +42,15 @@ internal static class MetricWindowGrouping
                 {
                     Resource parsedResource = Resource.Parser.ParseFrom(row.Context.ResourcePayload);
                     InstrumentationScope? parsedScope = row.Context.ScopePayload.Length == 0 ? null : InstrumentationScope.Parser.ParseFrom(row.Context.ScopePayload);
+                    context.Descriptor = MetricSeriesIdentity.Prepare(parsedResource, parsedScope,
+                        row.Context.ResourceSchemaUrl, row.Context.ScopeSchemaUrl, metric);
                     context.Resource = parsedResource;
                     context.Scope = parsedScope;
                 }
                 Resource? resource = context.Resource;
                 InstrumentationScope? scope = context.Scope;
-                if (!MetricSeriesIdentity.TryCreate(sourceId, serviceId, row.InstanceId, resource, scope,
-                        row.Context.ResourceSchemaUrl, row.Context.ScopeSchemaUrl, metric, attributes, out MetricSeriesIdentity? identity) || identity is null)
+                if (context.Descriptor is not { } descriptor ||
+                    !descriptor.TryCreate(sourceId, serviceId, row.InstanceId, attributes, out MetricSeriesIdentity? identity) || identity is null)
                 { requiresRaw = true; continue; }
                 long bytes = (long)row.PointPayload.Length + row.Context.ResourcePayload.Length + row.Context.ScopePayload.Length +
                     row.Context.MetricPayload.Length + 2L * (row.Context.ResourceSchemaUrl.Length + row.Context.ScopeSchemaUrl.Length);
@@ -73,6 +75,7 @@ internal static class MetricWindowGrouping
         internal Metric Metadata { get; } = metadata;
         internal Resource? Resource { get; set; }
         internal InstrumentationScope? Scope { get; set; }
+        internal MetricSeriesIdentity.PreparedDescriptor? Descriptor { get; set; }
     }
 
     internal static bool TryParse(byte kind, Metric metadata, byte[] payload, out IMessage point,

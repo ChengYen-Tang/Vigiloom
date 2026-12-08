@@ -9,14 +9,17 @@ namespace Vigiloom.Web.Workspace;
 
 /// <summary>Combines independent source states without transferring an unbounded inventory to the browser.</summary>
 internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingStatusReader ping, IAgentOverviewReader agents, IGroupManagement groups, IServiceMembership services,
-    Vigiloom.Web.Publishing.PublicObservationClient observation, Vigiloom.Web.ServiceDetails.ServiceQueries details, TimeProvider clock, ILogger<WorkspaceOverviewReader> logger)
+    Vigiloom.Web.Publishing.PublicObservationClient observation, TimeProvider clock, ILogger<WorkspaceOverviewReader> logger)
 {
     private const int DisplayLimit = 10;
 
     public async Task<WorkspaceOverview> ReadAsync(CancellationToken token, Guid? groupId = null)
     {
-        (WorkspaceSection pingSection, WorkspaceSection agentSection) = await ReadDeviceSectionsAsync(token, groupId);
-        WorkspaceSection serviceSection = await ReadApplicationSectionAsync(token, groupId);
+        Task<(WorkspaceSection Ping, WorkspaceSection Agents)> deviceSections = ReadDeviceSectionsAsync(token, groupId);
+        Task<WorkspaceSection> applicationSection = ReadApplicationSectionAsync(token, groupId);
+        await Task.WhenAll(deviceSections, applicationSection);
+        (WorkspaceSection pingSection, WorkspaceSection agentSection) = await deviceSections;
+        WorkspaceSection serviceSection = await applicationSection;
         IReadOnlyList<WorkspaceGroup> groupItems = [];
         bool groupError = false;
         if (groupId.HasValue) return new(pingSection, agentSection, serviceSection, [], false, clock.GetUtcNow());
@@ -129,23 +132,27 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
             }
             if ((long)page * batch.PageSize >= batch.Total) break;
         }
-        if (!includeTelemetry) return new(count, attention, items) { Affected = affected, Healthy = healthy };
-        WorkspaceItem[] enriched = await Task.WhenAll(items.Select(async item =>
+        if (includeTelemetry && items.Count != 0)
         {
             try
             {
-                Contracts.Services.ServiceDetails? detail = await details.DetailAsync(item.Id, token);
-                DateTimeOffset? last = new[] { detail?.LastLogReceivedAt, detail?.LastMetricReceivedAt, detail?.LastTraceReceivedAt }.Max();
-                return item with { LastTelemetryAt = last, TelemetryUnavailable = detail is null };
+                IReadOnlyDictionary<Guid, DateTimeOffset?> times =
+                    await observation.LatestTelemetryAsync(items.Select(item => item.Id).ToArray(), token);
+                for (int i = 0; i < items.Count; i++)
+                {
+                    WorkspaceItem item = items[i];
+                    bool found = times.TryGetValue(item.Id, out DateTimeOffset? last);
+                    items[i] = item with { LastTelemetryAt = last, TelemetryUnavailable = !found };
+                }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
                 logger.LogWarning(ex, "Unable to load service telemetry reception time");
-                return item with { TelemetryUnavailable = true };
+                for (int i = 0; i < items.Count; i++) items[i] = items[i] with { TelemetryUnavailable = true };
             }
-        }));
-        return new(count, attention, enriched) { Affected = affected, Healthy = healthy };
+        }
+        return new(count, attention, items) { Affected = affected, Healthy = healthy };
     }
 
     private static int PingPriority(PingTargetStatus state) => state.State switch { Reachability.Unreachable => 0, Reachability.Unknown => 1, _ => 2 };

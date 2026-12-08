@@ -52,6 +52,15 @@ public sealed class ReceptionOverviewTests(TestContext context)
             Assert.AreEqual(now, remoteRows.Single(x => x.SourceId == sourceA.Id).LastLogAt);
             Assert.IsNull(remoteRows.Single(x => x.SourceId == sourceB.Id).LastLogAt);
 
+            Guid missing = Guid.CreateVersion7();
+            IReadOnlyDictionary<Guid, DateTimeOffset?> latest = await remote.LatestByServiceAsync(
+                [first.Id, second.Id, third.Id, missing], token);
+            Assert.HasCount(3, latest);
+            Assert.AreEqual(now.AddMinutes(-4), latest[first.Id]);
+            Assert.AreEqual(now, latest[second.Id]);
+            Assert.IsNull(latest[third.Id]);
+            Assert.IsFalse(latest.ContainsKey(missing));
+            Assert.AreEqual(now.AddMinutes(-3), (await overview.LatestByServiceAsync([third.Id], token))[third.Id]);
         }, context.CancellationToken);
     private sealed class RemoteLogTimes(IReadOnlyDictionary<Guid, DateTimeOffset> times) : IReceptionLogTimes
     {

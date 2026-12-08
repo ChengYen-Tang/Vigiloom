@@ -22,8 +22,10 @@ public static class TraceAdmission
             throw new InvalidOperationException("An open connection and its active transaction are required.");
         if (sources.Count == 0 || sources.Count > 256 || sources.Any(x => x.SourceId.Version != 7 || x.ServiceId.Version != 7 || x.Count <= 0))
             throw new ArgumentException("Authenticated service sources and positive counts are required.", nameof(sources));
-        (Guid SourceId, Guid ServiceId, long Count)[] groups = sources.GroupBy(x => (x.SourceId, x.ServiceId)).Select(x => (x.Key.SourceId, x.Key.ServiceId, Count: x.Sum(y => (long)y.Count)))
-            .OrderBy(x => x.SourceId).ThenBy(x => x.ServiceId).ToArray();
+        (Guid SourceId, Guid ServiceId, long Count)[] groups = sources
+            .AggregateBy(static source => (source.SourceId, source.ServiceId), 0L, static (count, source) => count + source.Count)
+            .Select(static group => (group.Key.SourceId, group.Key.ServiceId, Count: group.Value))
+            .OrderBy(static group => group.SourceId).ThenBy(static group => group.ServiceId).ToArray();
         long total = groups.Sum(x => x.Count);
         Policy policy = await ReadPolicyAsync(connection, transaction, token);
         if (total > policy.GlobalBurst || groups.Any(x => x.Count > policy.SourceBurst)) return new(LogAdmissionStatus.BatchTooLarge);

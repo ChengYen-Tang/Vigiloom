@@ -32,6 +32,7 @@ public sealed class WorkspaceAggregationTests(TestContext context)
             Guid critical = Guid.CreateVersion7(); Guid host = Guid.CreateVersion7();
             Guid healthyService = Guid.CreateVersion7(); Guid waitingService = Guid.CreateVersion7(); Guid stoppedService = Guid.CreateVersion7();
             Devices devices = new(critical, host);
+            Observations observations = new(healthyService, waitingService, stoppedService);
             using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address); builder.UseSetting("Services:Resources:Url", "http://resources");
@@ -42,8 +43,7 @@ public sealed class WorkspaceAggregationTests(TestContext context)
                     services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => devices);
                     services.AddHttpClient<RemoteGroupManagement>().ConfigurePrimaryHttpMessageHandler(() => new Groups());
                     services.AddHttpClient<RemoteServiceMembership>().ConfigurePrimaryHttpMessageHandler(() => new Membership(healthyService, waitingService, stoppedService));
-                    services.AddHttpClient<PublicObservationClient>().ConfigurePrimaryHttpMessageHandler(() => new Observations(healthyService, waitingService, stoppedService));
-                    services.AddHttpClient<Vigiloom.Web.ServiceDetails.ServiceQueries>().ConfigurePrimaryHttpMessageHandler(() => new Details());
+                    services.AddHttpClient<PublicObservationClient>().ConfigurePrimaryHttpMessageHandler(() => observations);
                     services.RemoveAll<IPingStatusReader>(); services.AddSingleton<IPingStatusReader>(new Ping(critical, host));
                     services.RemoveAll<IAgentOverviewReader>(); services.AddSingleton<IAgentOverviewReader>(new Agents());
                 });
@@ -64,6 +64,9 @@ public sealed class WorkspaceAggregationTests(TestContext context)
             Assert.AreEqual("尚未設定健康檢查", result.Services.Items.Single(x => x.Id == waitingService).State);
             Assert.IsNotNull(result.Services.Items.Single(x => x.Id == waitingService).LastTelemetryAt);
             Assert.IsNotNull(result.Services.Items.Single(x => x.Id == healthyService).LastTelemetryAt);
+            Assert.AreEqual(1, observations.TelemetryRequests);
+            Assert.IsNull(result.Services.Items.Single(x => x.Id == stoppedService).LastTelemetryAt);
+            Assert.IsFalse(result.Services.Items.Single(x => x.Id == stoppedService).TelemetryUnavailable);
             Assert.AreEqual("收集已停止", result.Services.Items.Single(x => x.Id == stoppedService).State);
             Assert.AreEqual(1, result.Services.Attention);
             Assert.HasCount(2, result.Groups);
@@ -114,20 +117,25 @@ public sealed class WorkspaceAggregationTests(TestContext context)
     }
     private sealed class Observations(Guid healthy, Guid waiting, Guid stopped) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Json(new Dictionary<Guid, PublicHealthOverview>
+        internal int TelemetryRequests { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            [healthy] = new(new(ServiceHealthState.Healthy, 1, 0), null, false, false),
-            [waiting] = new(new(ServiceHealthState.Unknown, 0, 0, ServiceHealthUnknownReason.NotConfigured), null, false, false),
-            [stopped] = new(new(ServiceHealthState.Unknown, 0, 0), null, true, false)
-        });
-    }
-    private sealed class Details : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
-        {
-            Guid id = Guid.Parse(request.RequestUri!.Segments[^1]);
-            DateTimeOffset now = DateTimeOffset.UtcNow;
-            return Json(new Vigiloom.Contracts.Services.ServiceDetails(id, "Service", "service", "", "prod", now, false, false, null, now, null, now));
+            if (request.RequestUri!.AbsolutePath == "/internal/v1/reception/latest-by-service")
+            {
+                TelemetryRequests++;
+                Guid[]? ids = await request.Content!.ReadFromJsonAsync<Guid[]>(cancellationToken: token);
+                CollectionAssert.AreEquivalent(new[] { healthy, waiting, stopped }, ids);
+                DateTimeOffset now = DateTimeOffset.UtcNow;
+                return await Json(new Dictionary<Guid, DateTimeOffset?> { [healthy] = now, [waiting] = now, [stopped] = null });
+            }
+            Assert.AreEqual("/internal/v1/public-observation/statuses", request.RequestUri.AbsolutePath);
+            return await Json(new Dictionary<Guid, PublicHealthOverview>
+            {
+                [healthy] = new(new(ServiceHealthState.Healthy, 1, 0), null, false, false),
+                [waiting] = new(new(ServiceHealthState.Unknown, 0, 0, ServiceHealthUnknownReason.NotConfigured), null, false, false),
+                [stopped] = new(new(ServiceHealthState.Unknown, 0, 0), null, true, false)
+            });
         }
     }
     private static Task<HttpResponseMessage> Json<T>(T value) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(value) });

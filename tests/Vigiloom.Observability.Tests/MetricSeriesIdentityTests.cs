@@ -28,6 +28,14 @@ public sealed class MetricSeriesIdentityTests
         MetricSeriesIdentity equivalent = Create(source, service, instance, reorderedResource, reorderedScope, metric, reordered);
         Assert.IsTrue(expected.SameSeries(equivalent));
         Assert.AreEqual(expected.Fingerprint, equivalent.Fingerprint);
+        MetricSeriesIdentity.PreparedDescriptor? descriptor =
+            MetricSeriesIdentity.Prepare(reorderedResource, reorderedScope, "", "", metric);
+        Assert.IsNotNull(descriptor);
+        Assert.IsTrue(descriptor.TryCreate(source, service, instance, reordered, out MetricSeriesIdentity? prepared));
+        Assert.IsNotNull(prepared);
+        Assert.IsTrue(expected.SameSeries(prepared));
+        Assert.AreEqual(expected.Fingerprint, prepared.Fingerprint);
+        Assert.IsFalse(descriptor.TryCreate(source, service, instance, [Attr("duplicate", "1"), Attr("duplicate", "2")], out _));
 
         reordered[0].Value.StringValue = "get";
         Assert.IsFalse(expected.SameSeries(Create(source, service, instance, reorderedResource, reorderedScope, metric, reordered)));
