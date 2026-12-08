@@ -31,7 +31,7 @@ using Vigiloom.Observability.Telemetry;
 using Vigiloom.Observability.Application.Telemetry.Stability;
 using StackExchange.Redis;
 
-var builder = WebApplication.CreateBuilder(args);
+WebApplicationBuilder? builder = WebApplication.CreateBuilder(args);
 builder.Services.AddOpenApi(options =>
 {
     options.ShouldInclude = description => description.RelativePath?.StartsWith("api/v1/", StringComparison.OrdinalIgnoreCase) == true;
@@ -101,7 +101,7 @@ if (!string.IsNullOrWhiteSpace(builder.Configuration["Services:Security:Url"]))
         .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
     builder.Services.AddScoped<ISecurityDetectionRetention>(services => services.GetRequiredService<RemoteSecurityRetention>());
 }
-var eventTopology = Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.Create(builder.Configuration);
+Vigiloom.Infrastructure.Messaging.EventTopology? eventTopology = Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.Create(builder.Configuration);
 Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEvents(builder.Services, eventTopology);
 Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEventWorkReceiver<ApplicationEventHandler>(builder.Services,
     Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.For(eventTopology, builder.Configuration, "observability"));
@@ -218,11 +218,11 @@ if (builder.Configuration.GetValue("Hangfire:Enabled", true))
     builder.Services.AddHostedService<ObservabilityMaintenanceSchedule>();
     builder.Services.AddHangfireServer(options => { options.Queues = ["observability"]; options.IsLightweightServer = true; });
 }
-var app = builder.Build();
+WebApplication? app = builder.Build();
 app.MapHealthChecks("/health/ready").AllowAnonymous();
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
 app.MapWorkHistoryEndpoints();
-var forwarded = TrustedProxyForwarding.Create(builder.Configuration);
+ForwardedHeadersOptions? forwarded = TrustedProxyForwarding.Create(builder.Configuration);
 if (forwarded is not null) app.UseForwardedHeaders(forwarded);
 app.UseWhen(context => context.Request.Path.StartsWithSegments(OtlpHttpEndpoints.Prefix) ||
     context.Request.Path.StartsWithSegments(SelfOtlpEndpoints.Prefix), otlp =>
@@ -253,7 +253,7 @@ app.MapGet("/internal/telemetry/source/identity", (HttpContext context) =>
     context.Response.Headers.CacheControl = "no-store";
     return Results.Ok(new { SourceId = context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)!.Value });
 }).RequireAuthorization("ServiceSource");
-var internalApi = app.MapGroup("/internal/v1");
+RouteGroupBuilder? internalApi = app.MapGroup("/internal/v1");
 internalApi.MapGet("/stability/settings", (StabilityPolicy policy, CancellationToken token) => policy.ReadAsync(token));
 internalApi.MapPut("/stability/settings", async (StabilitySettingsView input, StabilityPolicy policy, CancellationToken token) =>
 {
@@ -267,12 +267,12 @@ app.MapPost("/internal/v1/self-health", async (SelfHealthReport report, SelfSour
 {
     if (report.ReportId.Version != 7 || report.ObservedAt == default ||
         report.State is < HealthCheckObservationKind.Healthy or > HealthCheckObservationKind.Unhealthy) return Results.BadRequest();
-    var source = await selfSource.GetAsync(token);
-    var observation = await services.ObserveAsync(source, report.ServiceName, report.Environment, report.ServiceName, token);
+    AuthenticatedSource source = await selfSource.GetAsync(token);
+    CandidateObservation observation = await services.ObserveAsync(source, report.ServiceName, report.Environment, report.ServiceName, token);
     if (observation != CandidateObservation.AlreadyApproved) return Results.BadRequest();
-    var target = await registration.GetTargetAsync(source, report, token);
+    (Guid Id, DateTimeOffset? CreatedAt)? target = await registration.GetTargetAsync(source, report, token);
     if (target is null) return Results.NotFound();
-    var at = report.ObservedAt.ToUniversalTime();
+    DateTimeOffset at = report.ObservedAt.ToUniversalTime();
     if (target.Value.CreatedAt is { } created && at < created) at = created;
     return await store.CommitPushAsync(target.Value.Id, source, report.ReportId, at,
         (Vigiloom.Observability.Domain.Health.HealthObservationKind)report.State, token)
@@ -281,7 +281,7 @@ app.MapPost("/internal/v1/self-health", async (SelfHealthReport report, SelfSour
 app.MapPost("/api/v1/health-reports/{targetId:guid}", async (Guid targetId, PushHealthReport report, HttpContext context,
     HealthStore store, CancellationToken token) =>
 {
-    var source = ServiceSourceCredentialHandler.FromPrincipal(context.User);
+    AuthenticatedSource? source = ServiceSourceCredentialHandler.FromPrincipal(context.User);
     if (source is null) return Results.Unauthorized();
     if (report.ReportId.Version != 7 || report.ObservedAt == default || report.State is < HealthCheckObservationKind.Healthy or > HealthCheckObservationKind.Unhealthy) return Results.BadRequest();
     return await store.CommitPushAsync(targetId, source, report.ReportId, report.ObservedAt.ToUniversalTime(),
@@ -298,8 +298,8 @@ app.MapPost("/api/v1/service-discovery/observations", (HttpContext context, ICan
 internalApi.MapGet("/observation-sources/{id:guid}/active", async (Guid id,
     IDbContextFactory<ServiceObservabilityDbContext> contexts, CancellationToken token) =>
 {
-    await using var db = await contexts.CreateDbContextAsync(token);
-    var source = await db.Sources.AsNoTracking().Where(x => x.Id == id)
+    await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+    ApplicationSourceStatus? source = await db.Sources.AsNoTracking().Where(x => x.Id == id)
         .Select(x => new ApplicationSourceStatus(x.RevokedAt == null, x.Name)).SingleOrDefaultAsync(token);
     return Results.Ok(source ?? new ApplicationSourceStatus(false, null));
 });

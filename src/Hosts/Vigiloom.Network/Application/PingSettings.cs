@@ -16,14 +16,14 @@ public sealed class PingSettings(IDbContextFactory<NetworkDbContext> contexts, T
 
     public async Task<PingSettingsSnapshot> GetAsync(CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var setting = await db.PingSettings.AsNoTracking().SingleOrDefaultAsync(x => x.Name == "central", token);
+        await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
+        PingSetting? setting = await db.PingSettings.AsNoTracking().SingleOrDefaultAsync(x => x.Name == "central", token);
         return Map(setting ?? new PingSetting());
     }
 
     public async Task EnsureAsync(CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
         if (await db.PingSettings.AnyAsync(x => x.Name == "central", token)) return;
         db.PingSettings.Add(new PingSetting { CreatedAt = clock.GetUtcNow(), UpdatedAt = clock.GetUtcNow() });
         try { await db.SaveChangesAsync(token); }
@@ -39,8 +39,8 @@ public sealed class PingSettings(IDbContextFactory<NetworkDbContext> contexts, T
         try { version = Convert.FromBase64String(input.Version ?? ""); }
         catch (FormatException) { return null; }
         if (version.Length is not (0 or 8)) return null;
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var setting = await db.PingSettings.SingleOrDefaultAsync(x => x.Name == "central", token);
+        await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
+        PingSetting? setting = await db.PingSettings.SingleOrDefaultAsync(x => x.Name == "central", token);
         if (setting is null)
         {
             if (version.Length != 0) return null;
@@ -52,17 +52,17 @@ public sealed class PingSettings(IDbContextFactory<NetworkDbContext> contexts, T
             if (version.Length != 8) return null;
             db.Entry(setting).Property(x => x.Version).OriginalValue = version;
         }
-        var previous = Values(setting);
-        var previousVersion = Convert.ToBase64String(setting.Version);
+        PingSettingsAuditValues previous = Values(setting);
+        string previousVersion = Convert.ToBase64String(setting.Version);
         setting.IntervalSeconds = input.IntervalSeconds; setting.TimeoutSeconds = input.TimeoutSeconds;
         setting.FailureThreshold = input.FailureThreshold; setting.SuccessThreshold = input.SuccessThreshold;
         setting.MaxConcurrency = input.MaxConcurrency; setting.UpdatedAt = clock.GetUtcNow(); setting.UpdatedBy = actor;
         db.Entry(setting).Property(x => x.UpdatedAt).IsModified = true;
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         try { await db.SaveChangesAsync(token); }
         catch (DbUpdateConcurrencyException) { return null; }
         catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 }) { return null; }
-        var latestDue = clock.GetUtcNow().AddSeconds(input.IntervalSeconds);
+        DateTimeOffset latestDue = clock.GetUtcNow().AddSeconds(input.IntervalSeconds);
         await db.PingTargets.Where(x => x.Enabled && x.DueAt > latestDue)
             .ExecuteUpdateAsync(update => update.SetProperty(x => x.DueAt, latestDue), token);
         await audit.AppendAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(),

@@ -10,7 +10,7 @@ internal sealed class ControlledPhaseHandler(int downloadDelayMs = 200, int uplo
 {
     private static readonly byte[] Download = new byte[2 * 1048576];
     private static readonly byte[] UploadResponse = new byte[131072];
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private int uploadRequests;
     private int uploadProbes;
     private long uploadBytes, firstUpload, lastUpload, completedUploadTicks;
@@ -28,14 +28,14 @@ internal sealed class ControlledPhaseHandler(int downloadDelayMs = 200, int uplo
         {
             lock (gate)
             {
-                var current = firstUpload == 0 ? 0 : lastUpload - firstUpload;
+                long current = firstUpload == 0 ? 0 : lastUpload - firstUpload;
                 return (completedUploadTicks + current) / (double)System.Diagnostics.Stopwatch.Frequency;
             }
         }
     }
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
     {
-        var path = request.RequestUri!.AbsolutePath;
+        string path = request.RequestUri!.AbsolutePath;
         if (path == "/api/js/config-sdk") return new(System.Net.HttpStatusCode.ServiceUnavailable) { RequestMessage = request };
         HttpContent content;
         if (path.EndsWith("speedtest-servers-static.php", StringComparison.Ordinal))
@@ -43,7 +43,7 @@ internal sealed class ControlledPhaseHandler(int downloadDelayMs = 200, int uplo
         else if (path.EndsWith("latency.txt", StringComparison.Ordinal)) content = new StringContent("test=test");
         else if (request.Method == HttpMethod.Post)
         {
-            var length = request.Content?.Headers.ContentLength ?? 0;
+            long length = request.Content?.Headers.ContentLength ?? 0;
             if (length == 0)
             {
                 Interlocked.Increment(ref uploadProbes);
@@ -63,7 +63,7 @@ internal sealed class ControlledPhaseHandler(int downloadDelayMs = 200, int uplo
             {
                 if (slowUploads && length > 0)
                 {
-                    using var sink = new SlowSink(bytes => Interlocked.Add(ref slowUploadBytes, bytes), token);
+                    using SlowSink sink = new(bytes => Interlocked.Add(ref slowUploadBytes, bytes), token);
                     await request.Content.CopyToAsync(sink, token);
                 }
                 else await request.Content.CopyToAsync(Stream.Null, token);
@@ -71,7 +71,7 @@ internal sealed class ControlledPhaseHandler(int downloadDelayMs = 200, int uplo
             Interlocked.Increment(ref uploadRequests);
             // Scale the simulated transfer time with payload size; a fixed delay would
             // make larger uploads unrealistically fast and exhaust the phase budget.
-            var payloadUnits = Math.Max(1, (int)Math.Ceiling(length / 1048576d));
+            int payloadUnits = Math.Max(1, (int)Math.Ceiling(length / 1048576d));
             await Task.Delay(uploadDelayMs * payloadUnits, token);
             if (length > 0) lock (gate) { uploadBytes += length; lastUpload = System.Diagnostics.Stopwatch.GetTimestamp(); }
             content = new ByteArrayContent(UploadResponse);
@@ -79,9 +79,9 @@ internal sealed class ControlledPhaseHandler(int downloadDelayMs = 200, int uplo
         else
         {
             DownloadPaths.Enqueue(path);
-            var file = Path.GetFileNameWithoutExtension(path);
-            var side = int.Parse(file.AsSpan(6, file.IndexOf('x') - 6));
-            var unavailable = side > maximumDownloadSide;
+            string file = Path.GetFileNameWithoutExtension(path);
+            int side = int.Parse(file.AsSpan(6, file.IndexOf('x') - 6));
+            bool unavailable = side > maximumDownloadSide;
             await Task.Delay(downloadDelayMs, token);
             if (unavailable)
             {
@@ -107,7 +107,7 @@ internal sealed class ControlledPhaseHandler(int downloadDelayMs = 200, int uplo
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var count = base.Read(buffer.Span);
+            int count = base.Read(buffer.Span);
             read(count);
             return ValueTask.FromResult(count);
         }

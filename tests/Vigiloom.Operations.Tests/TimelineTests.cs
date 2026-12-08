@@ -34,38 +34,38 @@ public sealed class TimelineTests(TestContext context)
     public Task RetriedTimelineBatchDoesNotDuplicateEvents() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var services = new ServiceCollection();
+            ServiceCollection services = new();
             services.AddModuleSqlServer<OperationsDbContext>(database.ConnectionString, "operations");
             services.AddModuleSqlServer<SchedulingDbContext>(database.ConnectionString, "scheduling");
-            using var provider = services.BuildServiceProvider();
-            var contexts = provider.GetRequiredService<IDbContextFactory<OperationsDbContext>>();
-            await using (var db = await contexts.CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
-            await using (var db = await provider.GetRequiredService<IDbContextFactory<SchedulingDbContext>>().CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
-            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Operations"] = database.ConnectionString }).Build();
-            var handler = new OperationsWorkHandler(config, new NotificationWriter(), new OperationAuditWriter(), new TimelineWriter());
-            var service = Guid.CreateVersion7();
-            var delivery = new EventTimelineBatch(Enumerable.Range(0, 33).Select(i => new EventTimelineDelivery(Guid.CreateVersion7(),
+            using ServiceProvider provider = services.BuildServiceProvider();
+            IDbContextFactory<OperationsDbContext> contexts = provider.GetRequiredService<IDbContextFactory<OperationsDbContext>>();
+            await using (OperationsDbContext db = await contexts.CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
+            await using (SchedulingDbContext db = await provider.GetRequiredService<IDbContextFactory<SchedulingDbContext>>().CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
+            IConfigurationRoot config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Operations"] = database.ConnectionString }).Build();
+            OperationsWorkHandler handler = new(config, new NotificationWriter(), new OperationAuditWriter(), new TimelineWriter());
+            Guid service = Guid.CreateVersion7();
+            EventTimelineBatch delivery = new(Enumerable.Range(0, 33).Select(i => new EventTimelineDelivery(Guid.CreateVersion7(),
                 new EventTimelineEntry("service-trace", DateTimeOffset.UtcNow, service, "service", $"Trace {i}", "evidence", "/services"))).ToArray());
-            var payload = JsonSerializer.Serialize(delivery);
+            string payload = JsonSerializer.Serialize(delivery);
             await handler.ExecuteAsync(new(EventTimelineWork.BatchKind, payload, Guid.CreateVersion7().ToString("D")), token);
             await handler.ExecuteAsync(new(EventTimelineWork.BatchKind, payload, Guid.CreateVersion7().ToString("D")), token);
-            var correlated = delivery.Items[0] with { MessageId = Guid.CreateVersion7(), TraceId = new byte[16] };
+            EventTimelineDelivery? correlated = delivery.Items[0] with { MessageId = Guid.CreateVersion7(), TraceId = new byte[16] };
             correlated.TraceId[0] = 1;
-            foreach (var item in new[] { correlated, correlated with { MessageId = Guid.CreateVersion7() } })
+            foreach (EventTimelineDelivery? item in new[] { correlated, correlated with { MessageId = Guid.CreateVersion7() } })
                 await handler.ExecuteAsync(new(EventTimelineWork.Kind, JsonSerializer.Serialize(item), Guid.CreateVersion7().ToString("D")), token);
-            await using var verify = await contexts.CreateDbContextAsync(token);
+            await using OperationsDbContext verify = await contexts.CreateDbContextAsync(token);
             Assert.AreEqual(34, await verify.Set<TimelineRecord>().CountAsync(token));
             Assert.AreEqual(1, await verify.Set<TimelineRecord>().CountAsync(x => x.TraceId != null, token));
-            var beforeCompression = (await verify.Database.GetAppliedMigrationsAsync(token))
+            string beforeCompression = (await verify.Database.GetAppliedMigrationsAsync(token))
                 .TakeWhile(x => !x.EndsWith("_CompressTimelineRecords", StringComparison.Ordinal)).Last();
-            var migrator = verify.GetService<IMigrator>();
+            IMigrator migrator = verify.GetService<IMigrator>();
             await migrator.MigrateAsync(beforeCompression, token);
             Assert.AreEqual("NONE", await verify.Database.SqlQueryRaw<string>(
                 "SELECT data_compression_desc AS [Value] FROM sys.partitions WHERE object_id = OBJECT_ID('operations.TimelineRecords') AND index_id = 1").SingleAsync(token));
             await migrator.MigrateAsync(null, token);
             Assert.AreEqual("PAGE", await verify.Database.SqlQueryRaw<string>(
                 "SELECT data_compression_desc AS [Value] FROM sys.partitions WHERE object_id = OBJECT_ID('operations.TimelineRecords') AND index_id = 1").SingleAsync(token));
-            var entries = await verify.Set<TimelineRecord>().AsNoTracking().OrderBy(x => x.Summary).ToArrayAsync(token);
+            TimelineRecord[] entries = await verify.Set<TimelineRecord>().AsNoTracking().OrderBy(x => x.Summary).ToArrayAsync(token);
             Assert.HasCount(34, entries);
             Assert.IsTrue(entries.All(x => x.Evidence == "evidence" && x.Link == "/services"));
         }, context.CancellationToken);
@@ -109,21 +109,21 @@ public sealed class TimelineTests(TestContext context)
     public Task HealthTimelineCleanupPreservesRecentAndOtherSources() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var services = new ServiceCollection();
+            ServiceCollection services = new();
             services.AddModuleSqlServer<OperationsDbContext>(database.ConnectionString, "operations");
-            using var provider = services.BuildServiceProvider();
-            var factory = provider.GetRequiredService<IDbContextFactory<OperationsDbContext>>();
-            var resource = Guid.CreateVersion7();
-            await using (var db = await factory.CreateDbContextAsync(token))
+            using ServiceProvider provider = services.BuildServiceProvider();
+            IDbContextFactory<OperationsDbContext> factory = provider.GetRequiredService<IDbContextFactory<OperationsDbContext>>();
+            Guid resource = Guid.CreateVersion7();
+            await using (OperationsDbContext db = await factory.CreateDbContextAsync(token))
             {
                 await db.Database.MigrateAsync(token);
-                foreach (var (source, time) in new[] { ("service-health", DateTimeOffset.UtcNow.AddDays(-366)), ("service-health", DateTimeOffset.UtcNow), ("service-trace", DateTimeOffset.UtcNow.AddDays(-366)) })
+                foreach ((string source, DateTimeOffset time) in new[] { ("service-health", DateTimeOffset.UtcNow.AddDays(-366)), ("service-health", DateTimeOffset.UtcNow), ("service-trace", DateTimeOffset.UtcNow.AddDays(-366)) })
                     db.Set<TimelineRecord>().Add(new TimelineRecord { MessageId = Guid.CreateVersion7(), Source = source, Time = time,
                         ResourceId = resource, ResourceKind = "service", Summary = "summary", Evidence = "evidence", Link = "/services" });
                 await db.SaveChangesAsync(token);
             }
             Assert.AreEqual(1, await new TimelineLogCleanup(factory).RunHealthBatchAsync(365, token));
-            await using var verify = await factory.CreateDbContextAsync(token);
+            await using OperationsDbContext verify = await factory.CreateDbContextAsync(token);
             Assert.AreEqual(2, await verify.Set<TimelineRecord>().CountAsync(token));
             Assert.AreEqual(1, await verify.Set<TimelineRecord>().CountAsync(x => x.Source == "service-trace", token));
             Assert.AreEqual(1, await new TimelineLogCleanup(factory).RunTraceBatchAsync(7, token));
@@ -134,31 +134,31 @@ public sealed class TimelineTests(TestContext context)
     public Task EventsAreDeduplicatedAndFilteredByResourceGroup() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var services = new ServiceCollection();
+            ServiceCollection services = new();
             services.AddModuleSqlServer<OperationsDbContext>(database.ConnectionString, "operations");
             services.AddModuleSqlServer<SchedulingDbContext>(database.ConnectionString, "scheduling");
-            using var provider = services.BuildServiceProvider();
-            await using (var db = await provider.GetRequiredService<IDbContextFactory<OperationsDbContext>>().CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
-            await using (var db = await provider.GetRequiredService<IDbContextFactory<SchedulingDbContext>>().CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
-            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            using ServiceProvider provider = services.BuildServiceProvider();
+            await using (OperationsDbContext db = await provider.GetRequiredService<IDbContextFactory<OperationsDbContext>>().CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
+            await using (SchedulingDbContext db = await provider.GetRequiredService<IDbContextFactory<SchedulingDbContext>>().CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
+            IConfigurationRoot config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             { ["ConnectionStrings:Operations"] = database.ConnectionString }).Build();
-            var handler = new OperationsWorkHandler(config, new NotificationWriter(), new OperationAuditWriter(), new TimelineWriter());
-            var device = Guid.CreateVersion7();
-            var service = Guid.CreateVersion7();
-            var groupId = Guid.CreateVersion7();
-            var now = DateTimeOffset.UtcNow;
-            var hostEntry = new EventTimelineDelivery(Guid.CreateVersion7(), new("host-log", now, device, "device", "Host event", "reference", $"/devices/{device:D}"));
-            var serviceEntry = new EventTimelineDelivery(Guid.CreateVersion7(), new("service-health", now, service, "service", "Health event", "reference", $"/services/{service:D}"));
-            foreach (var item in new[] { hostEntry, serviceEntry })
+            OperationsWorkHandler handler = new(config, new NotificationWriter(), new OperationAuditWriter(), new TimelineWriter());
+            Guid device = Guid.CreateVersion7();
+            Guid service = Guid.CreateVersion7();
+            Guid groupId = Guid.CreateVersion7();
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            EventTimelineDelivery hostEntry = new(Guid.CreateVersion7(), new("host-log", now, device, "device", "Host event", "reference", $"/devices/{device:D}"));
+            EventTimelineDelivery serviceEntry = new(Guid.CreateVersion7(), new("service-health", now, service, "service", "Health event", "reference", $"/services/{service:D}"));
+            foreach (EventTimelineDelivery? item in new[] { hostEntry, serviceEntry })
             {
-                var delivery = new ServiceWork(EventTimelineWork.Kind, JsonSerializer.Serialize(item), Guid.CreateVersion7().ToString("D"));
+                ServiceWork delivery = new(EventTimelineWork.Kind, JsonSerializer.Serialize(item), Guid.CreateVersion7().ToString("D"));
                 await handler.ExecuteAsync(delivery, token);
                 await handler.ExecuteAsync(delivery with { DeliveryId = Guid.CreateVersion7().ToString("D") }, token);
             }
-            var conflicting = hostEntry with { Entry = hostEntry.Entry with { Summary = "Changed" } };
+            EventTimelineDelivery conflicting = hostEntry with { Entry = hostEntry.Entry with { Summary = "Changed" } };
             await Assert.ThrowsAsync<InvalidOperationException>(() => handler.ExecuteAsync(new(EventTimelineWork.Kind,
                 JsonSerializer.Serialize(conflicting), Guid.CreateVersion7().ToString("D")), token));
-            using var host = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
+            using WebApplicationFactory<Program> host = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
             {
                 web.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(new Dictionary<string, string?>
                 { ["ConnectionStrings:Operations"] = database.ConnectionString, ["Services:Resources:Url"] = "http://localhost/" }));
@@ -168,22 +168,22 @@ public sealed class TimelineTests(TestContext context)
                     s.AddHttpClient("Resources").ConfigurePrimaryHttpMessageHandler(() => new GroupHandler(new(groupId, [device], [])));
                 });
             });
-            using var client = host.CreateClient();
-            var from = Uri.EscapeDataString(now.AddMinutes(-1).ToString("O"));
-            var until = Uri.EscapeDataString(now.AddMinutes(1).ToString("O"));
-            var all = await client.GetFromJsonAsync<EventTimelinePage>($"/internal/v1/events?from={from}&until={until}", token);
+            using HttpClient client = host.CreateClient();
+            string from = Uri.EscapeDataString(now.AddMinutes(-1).ToString("O"));
+            string until = Uri.EscapeDataString(now.AddMinutes(1).ToString("O"));
+            EventTimelinePage? all = await client.GetFromJsonAsync<EventTimelinePage>($"/internal/v1/events?from={from}&until={until}", token);
             Assert.HasCount(2, all!.Items);
-            var filtered = await client.GetFromJsonAsync<EventTimelinePage>($"/internal/v1/events?from={from}&until={until}&groupId={groupId:D}", token);
+            EventTimelinePage? filtered = await client.GetFromJsonAsync<EventTimelinePage>($"/internal/v1/events?from={from}&until={until}&groupId={groupId:D}", token);
             Assert.AreEqual(device, filtered!.Items.Single().ResourceId);
             EventTimelinePage? outsideSelf = await client.GetFromJsonAsync<EventTimelinePage>($"/internal/v1/events?from={from}&until={until}&excludeSelf=true", token);
             Assert.AreEqual(service, Assert.ContainsSingle(outsideSelf!.Items).ResourceId);
-            var actor = Guid.CreateVersion7();
-            var access = new OperationAudit(actor, actor, now, new EventTimelineAccessed(now.AddMinutes(-1), now.AddMinutes(1), groupId, null, 1, 1, false));
-            using (var saved = await client.PostAsJsonAsync("/internal/v1/audit/event-access", access, token))
+            Guid actor = Guid.CreateVersion7();
+            OperationAudit access = new(actor, actor, now, new EventTimelineAccessed(now.AddMinutes(-1), now.AddMinutes(1), groupId, null, 1, 1, false));
+            using (HttpResponseMessage saved = await client.PostAsJsonAsync("/internal/v1/audit/event-access", access, token))
                 Assert.AreEqual(HttpStatusCode.NoContent, saved.StatusCode);
-            var audit = await client.GetFromJsonAsync<OperationAuditPage>($"/internal/v1/audit/event-timeline?from={from}&to={until}", token);
+            OperationAuditPage? audit = await client.GetFromJsonAsync<OperationAuditPage>($"/internal/v1/audit/event-timeline?from={from}&to={until}", token);
             Assert.AreEqual(actor, Assert.ContainsSingle(audit!.Items).ActorId);
-            var wrongKind = hostEntry with { MessageId = Guid.CreateVersion7(), Entry = hostEntry.Entry with { ResourceKind = "service" } };
+            EventTimelineDelivery wrongKind = hostEntry with { MessageId = Guid.CreateVersion7(), Entry = hostEntry.Entry with { ResourceKind = "service" } };
             await Assert.ThrowsAsync<ArgumentException>(() => handler.ExecuteAsync(new(EventTimelineWork.Kind,
                 JsonSerializer.Serialize(wrongKind), Guid.CreateVersion7().ToString("D")), token));
         }, context.CancellationToken);

@@ -17,13 +17,13 @@ public sealed class IntelligenceRefreshTests(TestContext context)
     public Task RunDue_RecordsInterruptedResponseAsFailure() =>
         ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
-            var contexts = new Factory(options);
-            var clients = new ClientFactory(() => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new BrokenResponseStream()) });
-            var refresh = new IntelligenceRefresh(contexts, clients, TimeProvider.System);
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
+            Factory contexts = new(options);
+            ClientFactory clients = new(() => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new BrokenResponseStream()) });
+            IntelligenceRefresh refresh = new(contexts, clients, TimeProvider.System);
             Assert.AreEqual(IntelligenceRefreshResult.Failed, await refresh.RunDueAsync(token));
-            await using var db = contexts.CreateDbContext();
-            var source = await db.IntelligenceSources.SingleAsync(token);
+            await using SecurityAnalysisDbContext db = contexts.CreateDbContext();
+            IntelligenceSource source = await db.IntelligenceSources.SingleAsync(token);
             Assert.AreEqual("KEV retrieval failed.", source.LastError);
             Assert.IsNotNull(source.LastCheckedAt);
             Assert.AreEqual(0, await db.IntelligenceRevisions.CountAsync(token));
@@ -33,12 +33,12 @@ public sealed class IntelligenceRefreshTests(TestContext context)
     public Task ConcurrentInitialization_CreatesOneSource() =>
         ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
-            var contexts = new Factory(options);
-            var refresh = new IntelligenceRefresh(contexts, new ClientFactory(() => throw new InvalidOperationException()), TimeProvider.System);
-            var sources = await Task.WhenAll(refresh.EnsureSourceAsync(token), refresh.EnsureSourceAsync(token));
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
+            Factory contexts = new(options);
+            IntelligenceRefresh refresh = new(contexts, new ClientFactory(() => throw new InvalidOperationException()), TimeProvider.System);
+            IntelligenceSource[] sources = await Task.WhenAll(refresh.EnsureSourceAsync(token), refresh.EnsureSourceAsync(token));
             Assert.AreEqual(sources[0].Id, sources[1].Id);
-            await using var db = contexts.CreateDbContext();
+            await using SecurityAnalysisDbContext db = contexts.CreateDbContext();
             Assert.AreEqual(1, await db.IntelligenceSources.CountAsync(token));
         }, context.CancellationToken);
 
@@ -46,14 +46,14 @@ public sealed class IntelligenceRefreshTests(TestContext context)
     public Task ConcurrentFirstRuns_CreateOneSourceAndOnlyOneDownload() =>
         ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            var contexts = new Factory(options);
-            using var entered = new ManualResetEventSlim();
-            using var release = new ManualResetEventSlim();
-            var calls = 0;
-            var clients = new ClientFactory(() =>
+            Factory contexts = new(options);
+            using ManualResetEventSlim entered = new();
+            using ManualResetEventSlim release = new();
+            int calls = 0;
+            ClientFactory clients = new(() =>
             {
                 Interlocked.Increment(ref calls);
                 entered.Set();
@@ -63,8 +63,8 @@ public sealed class IntelligenceRefreshTests(TestContext context)
                     Content = new StringContent("{\"catalogVersion\":\"v1\",\"dateReleased\":\"2026-11-01T12:30:00Z\",\"count\":0,\"vulnerabilities\":[]}", Encoding.UTF8, "application/json")
                 };
             });
-            var refresh = new IntelligenceRefresh(contexts, clients, TimeProvider.System);
-            var first = Task.Run(() => refresh.RunDueAsync(token), token);
+            IntelligenceRefresh refresh = new(contexts, clients, TimeProvider.System);
+            Task<IntelligenceRefreshResult> first = Task.Run(() => refresh.RunDueAsync(token), token);
             try
             {
                 Assert.IsTrue(entered.Wait(TimeSpan.FromSeconds(10), token));
@@ -78,9 +78,9 @@ public sealed class IntelligenceRefreshTests(TestContext context)
             Assert.AreEqual(IntelligenceRefreshResult.Staged, await first);
             Assert.AreEqual(1, calls);
             Assert.AreEqual(IntelligenceRefreshResult.NotDue, await refresh.RunDueAsync(token));
-            await using var db = contexts.CreateDbContext();
+            await using SecurityAnalysisDbContext db = contexts.CreateDbContext();
             Assert.AreEqual(1, await db.IntelligenceSources.CountAsync(token));
-            var source = await db.IntelligenceSources.SingleAsync(token);
+            IntelligenceSource? source = await db.IntelligenceSources.SingleAsync(token);
             source.Enabled = false;
             await db.SaveChangesAsync(token);
             Assert.AreEqual(IntelligenceRefreshResult.Disabled, await refresh.RunDueAsync(token));
@@ -89,8 +89,8 @@ public sealed class IntelligenceRefreshTests(TestContext context)
     [TestMethod]
     public void IsDue_UsesShortRetryAfterFailureAndDailyAfterSuccess()
     {
-        var now = DateTimeOffset.UtcNow;
-        var source = new IntelligenceSource { Key = "cisa-kev", LastCheckedAt = now.AddHours(-1), LastError = "failed" };
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        IntelligenceSource? source = new() { Key = "cisa-kev", LastCheckedAt = now.AddHours(-1), LastError = "failed" };
         Assert.IsTrue(IntelligenceRefresh.IsDue(source, now));
         source.LastError = null;
         Assert.IsFalse(IntelligenceRefresh.IsDue(source, now));
@@ -102,18 +102,18 @@ public sealed class IntelligenceRefreshTests(TestContext context)
     public Task Lease_IsPerSourceAndCanBeReacquiredAfterRelease() =>
         ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
-            var contexts = new Factory(options);
-            var firstSource = Guid.CreateVersion7();
-            var otherSource = Guid.CreateVersion7();
-            await using (var lease = await IntelligenceRefreshLease.TryAcquireAsync(contexts, firstSource, token))
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
+            Factory contexts = new(options);
+            Guid firstSource = Guid.CreateVersion7();
+            Guid otherSource = Guid.CreateVersion7();
+            await using (IntelligenceRefreshLease? lease = await IntelligenceRefreshLease.TryAcquireAsync(contexts, firstSource, token))
             {
                 Assert.IsNotNull(lease);
                 Assert.IsNull(await IntelligenceRefreshLease.TryAcquireAsync(contexts, firstSource, token));
-                await using var other = await IntelligenceRefreshLease.TryAcquireAsync(contexts, otherSource, token);
+                await using IntelligenceRefreshLease? other = await IntelligenceRefreshLease.TryAcquireAsync(contexts, otherSource, token);
                 Assert.IsNotNull(other);
             }
-            await using var again = await IntelligenceRefreshLease.TryAcquireAsync(contexts, firstSource, token);
+            await using IntelligenceRefreshLease? again = await IntelligenceRefreshLease.TryAcquireAsync(contexts, firstSource, token);
             Assert.IsNotNull(again);
         }, context.CancellationToken);
 
@@ -121,18 +121,18 @@ public sealed class IntelligenceRefreshTests(TestContext context)
     public Task CancelledDownload_ReleasesLease() =>
         ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
-            var contexts = new Factory(options);
-            var source = new IntelligenceSource { Key = "cisa-kev", Enabled = true };
-            await using (var db = contexts.CreateDbContext())
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
+            Factory contexts = new(options);
+            IntelligenceSource source = new() { Key = "cisa-kev", Enabled = true };
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
             {
                 db.IntelligenceSources.Add(source);
                 await db.SaveChangesAsync(token);
             }
-            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
-            var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var update = new KevUpdate(contexts, new WaitingClientFactory(waiting), TimeProvider.System);
-            var operation = update.RunAsync(source.Id, cancellation.Token);
+            using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+            TaskCompletionSource waiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            KevUpdate update = new(contexts, new WaitingClientFactory(waiting), TimeProvider.System);
+            Task<KevUpdateResult> operation = update.RunAsync(source.Id, cancellation.Token);
             try
             {
                 await waiting.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
@@ -144,7 +144,7 @@ public sealed class IntelligenceRefreshTests(TestContext context)
                 cancellation.Cancel();
                 try { await operation; } catch { /* Ensure cleanup before returning the database lease. */ }
             }
-            await using var lease = await IntelligenceRefreshLease.TryAcquireAsync(contexts, source.Id, token);
+            await using IntelligenceRefreshLease? lease = await IntelligenceRefreshLease.TryAcquireAsync(contexts, source.Id, token);
             Assert.IsNotNull(lease);
         }, context.CancellationToken);
 

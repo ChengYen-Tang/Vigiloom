@@ -15,17 +15,17 @@ public static class InventoryChunkBuilder
     {
         ArgumentNullException.ThrowIfNull(entries);
         if (entries.Count > InventoryChunkCodec.MaximumSnapshotItems) throw new ArgumentOutOfRangeException(nameof(entries));
-        var chunks = new List<IReadOnlyList<InventoryEntry>>();
-        var current = new List<InventoryEntry>(InventoryChunkCodec.MaximumItemsPerChunk);
-        var keys = new HashSet<string>(StringComparer.Ordinal);
-        var size = 2; // JSON array brackets.
+        List<IReadOnlyList<InventoryEntry>> chunks = new();
+        List<InventoryEntry> current = new(InventoryChunkCodec.MaximumItemsPerChunk);
+        HashSet<string>? keys = new(StringComparer.Ordinal);
+        int size = 2; // JSON array brackets.
         long completedBytes = 0;
-        var memberCount = 0;
-        var hasSourcePackage = false;
-        var hasWindowsRelease = false;
-        var hasWindowsInstallationType = false;
-        var hasWindowsRelationships = false;
-        foreach (var item in entries)
+        int memberCount = 0;
+        bool hasSourcePackage = false;
+        bool hasWindowsRelease = false;
+        bool hasWindowsInstallationType = false;
+        bool hasWindowsRelationships = false;
+        foreach (InventoryEntry? item in entries)
         {
             if (item is null || string.IsNullOrWhiteSpace(item.Key) || !keys.Add(item.Key))
                 throw new ArgumentException("Inventory keys must be present and unique within the source.", nameof(entries));
@@ -36,9 +36,9 @@ public static class InventoryChunkBuilder
             memberCount += (item.Members?.Count ?? 0) + (item.UpdateCves?.Count ?? 0) + (item.UpdateKbs?.Count ?? 0) + (item.UpdateSupersededIds?.Count ?? 0);
             if (memberCount > InventoryChunkCodec.MaximumSnapshotMembers)
                 throw new ArgumentException("Inventory snapshot has too many group members.", nameof(entries));
-            var measured = InventoryDigest.MeasureEntry(item);
+            int measured = InventoryDigest.MeasureEntry(item);
             if (measured > MaximumSingleEntryBytes) throw new ArgumentException("One inventory entry exceeds the chunk limit.", nameof(entries));
-            var nextSize = size + measured + (current.Count == 0 ? 0 : 1);
+            int nextSize = size + measured + (current.Count == 0 ? 0 : 1);
             if (current.Count > 0 && (current.Count == InventoryChunkCodec.MaximumItemsPerChunk || nextSize > TargetBytes))
             {
                 if (chunks.Count >= InventoryChunkCodec.MaximumChunks - 1)
@@ -55,22 +55,22 @@ public static class InventoryChunkBuilder
         }
         if (current.Count > 0 || chunks.Count == 0) chunks.Add(current.ToArray());
         if (chunks.Count > InventoryChunkCodec.MaximumChunks) throw new ArgumentException("Too many inventory chunks.", nameof(entries));
-        var measurements = chunks.Select(InventoryDigest.MeasureChunk).ToArray();
-        var totalBytes = measurements.Sum(value => (long)value.Bytes);
+        (int Bytes, byte[] Digest)[] measurements = chunks.Select(InventoryDigest.MeasureChunk).ToArray();
+        long totalBytes = measurements.Sum(value => (long)value.Bytes);
         if (totalBytes > InventoryChunkCodec.MaximumSnapshotBytes) throw new ArgumentException("Inventory snapshot exceeds its size limit.", nameof(entries));
-        var digest = InventoryDigest.Combine(measurements.Select(value => value.Digest).ToArray());
-        var result = new List<QueuedBatch>(chunks.Count);
-        for (var index = 0; index < chunks.Count; index++)
+        byte[] digest = InventoryDigest.Combine(measurements.Select(value => value.Digest).ToArray());
+        List<QueuedBatch> result = new(chunks.Count);
+        for (int index = 0; index < chunks.Count; index++)
         {
-            var batchId = Guid.CreateVersion7();
-            var schema = source == InventorySource.WindowsUpdate && hasWindowsRelationships ? InventoryChunkCodec.WindowsUpdateRelationshipsSchemaVersion :
+            Guid batchId = Guid.CreateVersion7();
+            int schema = source == InventorySource.WindowsUpdate && hasWindowsRelationships ? InventoryChunkCodec.WindowsUpdateRelationshipsSchemaVersion :
                 source == InventorySource.WindowsUpdate || source == InventorySource.HostSystem && hasWindowsInstallationType ? InventoryChunkCodec.WindowsUpdateSchemaVersion :
                 source == InventorySource.LinuxDpkg && hasSourcePackage ? InventoryChunkCodec.DpkgSourceSchemaVersion :
                 source == InventorySource.HostSystem && hasWindowsRelease ? InventoryChunkCodec.WindowsReleaseSchemaVersion :
                 source > InventorySource.HostVolumes ? InventoryChunkCodec.ProcessSchemaVersion : InventoryChunkCodec.SchemaVersion;
-            var chunk = new InventoryChunk(schema, batchId, enqueuedAt, snapshotId, generation, source,
+            InventoryChunk chunk = new(schema, batchId, enqueuedAt, snapshotId, generation, source,
                 observedAt, outcome, index, chunks.Count, entries.Count, totalBytes, digest, chunks[index], partialReason);
-            var bytes = InventoryChunkCodec.Serialize(chunk);
+            byte[] bytes = InventoryChunkCodec.Serialize(chunk);
             result.Add(new(batchId, enqueuedAt, Math.Max(1, chunks[index].Count), bytes));
         }
         return result;

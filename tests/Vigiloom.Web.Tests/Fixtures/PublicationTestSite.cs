@@ -31,8 +31,8 @@ internal static class PublicationTestSite
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (identityDb, outer) =>
         await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (resourcesDb, inner) =>
         {
-            using var identity = await IdentityTestService.StartAsync(identityDb.ConnectionString, inner);
-            using var resources = new WebApplicationFactory<ResourcesHost::Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(identityDb.ConnectionString, inner);
+            using WebApplicationFactory<ResourcesHost::Program> resources = new WebApplicationFactory<ResourcesHost::Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("ConnectionStrings:Resources", resourcesDb.ConnectionString);
                 builder.ConfigureTestServices(services =>
@@ -42,13 +42,13 @@ internal static class PublicationTestSite
                     services.AddSingleton<IApplicationSourceVerifier>(new ActiveSources());
                 });
             });
-            using var resourceClient = resources.CreateClient();
-            await using (var db = await resources.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(inner))
+            using HttpClient resourceClient = resources.CreateClient();
+            await using (ResourcesDbContext db = await resources.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(inner))
                 await db.Database.MigrateAsync(inner);
-            var options = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(resourcesDb.ConnectionString,
+            DbContextOptions<SchedulingDbContext> options = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(resourcesDb.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
-            await using (var db = new SchedulingDbContext(options)) await db.Database.MigrateAsync(inner);
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            await using (SchedulingDbContext db = new(options)) await db.Database.MigrateAsync(inner);
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseUrls("http://127.0.0.1:0");
                 builder.UseSetting("Services:Identity:Url", identity.Address);
@@ -91,8 +91,8 @@ internal static class PublicationTestSite
             if (!request.RequestUri!.AbsolutePath.EndsWith("/history", StringComparison.Ordinal) &&
                 !request.RequestUri.AbsolutePath.EndsWith("/publication-preview", StringComparison.Ordinal))
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
-            var now = DateTimeOffset.UtcNow;
-            var point = now.AddTicks(-(now.UtcTicks % TimeSpan.FromMinutes(5).Ticks)).AddDays(-2);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            DateTimeOffset point = now.AddTicks(-(now.UtcTicks % TimeSpan.FromMinutes(5).Ticks)).AddDays(-2);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                 { Content = JsonContent.Create(new PublicDeviceHistory([new(point, 12.34)], now)) });
         }

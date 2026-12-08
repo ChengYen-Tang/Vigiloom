@@ -23,11 +23,11 @@ public sealed class AgentPackageUiTests(TestContext context)
     public Task ReleasePageShowsCachedPlatformsAndHandlesUnavailableDownload() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            var hash = new string('a', 64);
-            var package = new AgentPackageView(Guid.CreateVersion7(), "1.0.0", "win-x64", 10, hash) { Cached = true };
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            string hash = new('a', 64);
+            AgentPackageView package = new(Guid.CreateVersion7(), "1.0.0", "win-x64", 10, hash) { Cached = true };
             AgentPackageView removed = new(Guid.CreateVersion7(), "0.9.0", "win-x64", 8, hash) { Cached = false };
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
                 builder.UseSetting("Services:Resources:Url", "http://resources");
@@ -47,9 +47,9 @@ public sealed class AgentPackageUiTests(TestContext context)
                         () => new Handler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
                 });
             });
-            using var client = PingTestSite.Client(web);
+            using HttpClient client = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(client, "admin", token);
-            using var management = await client.GetAsync("/settings/agent-packages", token);
+            using HttpResponseMessage management = await client.GetAsync("/settings/agent-packages", token);
             management.EnsureSuccessStatusCode();
             IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(await management.Content.ReadAsStringAsync(token), token);
             Assert.IsNotNull(document.QuerySelector("main a[href='/devices/agent-install']"));
@@ -132,7 +132,7 @@ public sealed class AgentPackageUiTests(TestContext context)
         {
             Assert.AreEqual(HttpMethod.Post, request.Method);
             Assert.AreEqual("/internal/v1/agent-packages/download", request.RequestUri!.AbsolutePath);
-            var body = await request.Content!.ReadFromJsonAsync<System.Text.Json.JsonElement>(cancellationToken: token);
+            System.Text.Json.JsonElement body = await request.Content!.ReadFromJsonAsync<System.Text.Json.JsonElement>(cancellationToken: token);
             Assert.AreEqual("1.0.0", body.GetProperty("version").GetString());
             Assert.AreEqual("linux-x64", body.GetProperty("runtimeIdentifier").GetString());
             return new HttpResponseMessage(HttpStatusCode.NotFound);

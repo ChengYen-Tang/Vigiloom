@@ -37,27 +37,27 @@ public sealed class NetworkInstancesTests(TestContext context)
     [TestMethod]
     public async Task DeviceEventUpdatesNetworkTargetThroughRabbit()
     {
-        var port = Environment.GetEnvironmentVariable("VIGILOOM_TEST_RABBITMQ_PORT");
+        string? port = Environment.GetEnvironmentVariable("VIGILOOM_TEST_RABBITMQ_PORT");
         if (string.IsNullOrWhiteSpace(port)) Assert.Inconclusive("Set VIGILOOM_TEST_RABBITMQ_PORT to an isolated test broker.");
         await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<NetworkDbContext>().UseSqlServer(database.ConnectionString,
+            DbContextOptions<NetworkDbContext> options = new DbContextOptionsBuilder<NetworkDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "network")).Options;
-            await using (var db = new NetworkDbContext(options)) await db.Database.MigrateAsync(token);
-            var resourceOptions = new DbContextOptionsBuilder<ResourcesDbContext>().UseSqlServer(database.ConnectionString,
+            await using (NetworkDbContext db = new(options)) await db.Database.MigrateAsync(token);
+            DbContextOptions<ResourcesDbContext> resourceOptions = new DbContextOptionsBuilder<ResourcesDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "resources")).Options;
-            await using (var db = new ResourcesDbContext(resourceOptions)) await db.Database.MigrateAsync(token);
-            var schedulingOptions = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(database.ConnectionString,
+            await using (ResourcesDbContext db = new(resourceOptions)) await db.Database.MigrateAsync(token);
+            DbContextOptions<SchedulingDbContext> schedulingOptions = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
-            await using (var db = new SchedulingDbContext(schedulingOptions)) await db.Database.MigrateAsync(token);
-            var device = new Device("Router", "router.example", false, DateTimeOffset.UtcNow);
-            var suffix = Guid.CreateVersion7().ToString("N");
-            var subscription = new EventSubscription("test.network." + suffix, [nameof(NetworkDeviceChanged)]);
-            var agent = new EventSubscription("test.agent." + suffix, [nameof(AgentDeviceChanged)]);
-            var topology = new EventTopology("test.network.exchange." + suffix, [subscription, agent]);
-            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            await using (SchedulingDbContext db = new(schedulingOptions)) await db.Database.MigrateAsync(token);
+            Device device = new("Router", "router.example", false, DateTimeOffset.UtcNow);
+            string suffix = Guid.CreateVersion7().ToString("N");
+            EventSubscription subscription = new("test.network." + suffix, [nameof(NetworkDeviceChanged)]);
+            EventSubscription agent = new("test.agent." + suffix, [nameof(AgentDeviceChanged)]);
+            EventTopology topology = new("test.network.exchange." + suffix, [subscription, agent]);
+            IConfigurationRoot config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             { ["RabbitMQ:HostName"] = "127.0.0.1", ["RabbitMQ:Port"] = port }).Build();
-            var services = new ServiceCollection();
+            ServiceCollection services = new();
             services.AddSingleton<IConfiguration>(config);
             services.AddSingleton(TimeProvider.System);
             services.AddPooledDbContextFactory<NetworkDbContext>(builder => builder.UseSqlServer(database.ConnectionString));
@@ -67,28 +67,28 @@ public sealed class NetworkInstancesTests(TestContext context)
             services.AddScoped<PingStore>();
             services.AddScoped<NetworkHost::Vigiloom.Network.DeviceChangeHandler>();
             services.AddScoped<IServiceEventHandler, EventWorkAdapter<NetworkHost::Vigiloom.Network.DeviceChangeHandler>>();
-            using var provider = services.BuildServiceProvider();
-            await using var connection = new RabbitConnection(config);
-            using var receiver = new RabbitEventReceiver(connection, topology, subscription,
+            using ServiceProvider provider = services.BuildServiceProvider();
+            await using RabbitConnection connection = new(config);
+            using RabbitEventReceiver receiver = new(connection, topology, subscription,
                 provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<RabbitEventReceiver>.Instance);
             try
             {
                 await receiver.StartAsync(token);
-                var publisher = new RabbitEventPublisher(connection, topology);
-                var handler = new EventOutboxHandler(publisher);
-                await using (var db = new ResourcesDbContext(resourceOptions))
-                await using (var tx = await db.Database.BeginTransactionAsync(token))
+                RabbitEventPublisher publisher = new(connection, topology);
+                EventOutboxHandler handler = new(publisher);
+                await using (ResourcesDbContext db = new(resourceOptions))
+                await using (Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token))
                 {
                     db.Devices.Add(device);
                     await new DeviceChangeOutbox(new ResourceWork(new EventOutbox(new OutboxWriter([handler]))))
                         .CommitAsync(db, device, token);
                 }
                 await new OutboxDispatcher(database.ConnectionString, [handler], NullLogger<OutboxDispatcher>.Instance).DispatchAsync(token);
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                 timeout.CancelAfter(TimeSpan.FromSeconds(20));
                 while (true)
                 {
-                    await using var db = new NetworkDbContext(options);
+                    await using NetworkDbContext db = new(options);
                     if (await db.PingTargets.AnyAsync(x => x.DeviceId == device.Id && x.Target == "router.example" && x.Enabled, timeout.Token)) break;
                     await Task.Delay(100, timeout.Token);
                 }
@@ -96,8 +96,8 @@ public sealed class NetworkInstancesTests(TestContext context)
             finally
             {
                 await receiver.StopAsync(CancellationToken.None);
-                var broker = await connection.GetAsync(CancellationToken.None);
-                await using var channel = await broker.CreateChannelAsync(cancellationToken: CancellationToken.None);
+                RabbitMQ.Client.IConnection broker = await connection.GetAsync(CancellationToken.None);
+                await using RabbitMQ.Client.IChannel channel = await broker.CreateChannelAsync(cancellationToken: CancellationToken.None);
                 await channel.QueueDeleteAsync(subscription.Queue, ifUnused: false, ifEmpty: false, noWait: false, CancellationToken.None);
                 await channel.QueueDeleteAsync(agent.Queue, ifUnused: false, ifEmpty: false, noWait: false, CancellationToken.None);
                 await channel.ExchangeDeleteAsync(topology.Exchange, cancellationToken: CancellationToken.None);
@@ -108,26 +108,26 @@ public sealed class NetworkInstancesTests(TestContext context)
     [TestMethod]
     public Task TwoNetworkHostsShareDueTargets() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
     {
-        var options = new DbContextOptionsBuilder<NetworkDbContext>().UseSqlServer(database.ConnectionString,
+        DbContextOptions<NetworkDbContext> options = new DbContextOptionsBuilder<NetworkDbContext>().UseSqlServer(database.ConnectionString,
             sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "network")).Options;
-        var scheduling = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(database.ConnectionString,
+        DbContextOptions<SchedulingDbContext> scheduling = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(database.ConnectionString,
             sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
-        await using (var db = new NetworkDbContext(options)) await db.Database.MigrateAsync(token);
-        await using (var db = new SchedulingDbContext(scheduling)) await db.Database.MigrateAsync(token);
-        var version = new byte[8];
-        var devices = new[] { new PingDeviceSnapshot(Guid.CreateVersion7(), version, ["first.example"]),
-            new PingDeviceSnapshot(Guid.CreateVersion7(), version, ["second.example"]) };
-        await using (var db = new NetworkDbContext(options))
+        await using (NetworkDbContext db = new(options)) await db.Database.MigrateAsync(token);
+        await using (SchedulingDbContext db = new(scheduling)) await db.Database.MigrateAsync(token);
+        byte[] version = new byte[8];
+        PingDeviceSnapshot[] devices = [ new PingDeviceSnapshot(Guid.CreateVersion7(), version, ["first.example"]),
+            new PingDeviceSnapshot(Guid.CreateVersion7(), version, ["second.example"]) ];
+        await using (NetworkDbContext db = new(options))
         {
             db.PingSettings.Add(new PingSetting { MaxConcurrency = 1, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow });
-            foreach (var device in devices)
+            foreach (PingDeviceSnapshot? device in devices)
                 db.PingTargets.Add(new PingTargetState { DeviceId = device.Id, Target = device.Targets[0], DeviceVersion = version,
                     Enabled = true, DueAt = DateTimeOffset.UtcNow.AddMinutes(-1) });
             await db.SaveChangesAsync(token);
         }
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var firstProbe = new Probe(release.Task);
-        var secondProbe = new Probe(release.Task);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Probe firstProbe = new(release.Task);
+        Probe secondProbe = new(release.Task);
         WebApplicationFactory<NetworkHost::Program> Create(Probe probe) => new WebApplicationFactory<NetworkHost::Program>().WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Hangfire:Enabled", "false");
@@ -140,24 +140,24 @@ public sealed class NetworkInstancesTests(TestContext context)
                 services.AddSingleton<IDevicePingSource>(new Source(devices));
                 services.RemoveAll<IPingProbe>();
                 services.AddSingleton<IPingProbe>(probe);
-                foreach (var item in services.Where(item => item.ImplementationType?.Name is "WorkDispatcher" or "SpeedWorker").ToArray()) services.Remove(item);
+                foreach (ServiceDescriptor? item in services.Where(item => item.ImplementationType?.Name is "WorkDispatcher" or "SpeedWorker").ToArray()) services.Remove(item);
             });
         });
         try
         {
-            using var first = Create(firstProbe);
-            using var firstClient = first.CreateClient();
-            var firstTarget = await firstProbe.Started.Task.WaitAsync(TimeSpan.FromSeconds(20), token);
-            using var second = Create(secondProbe);
-            using var secondClient = second.CreateClient();
-            var secondTarget = await secondProbe.Started.Task.WaitAsync(TimeSpan.FromSeconds(20), token);
+            using WebApplicationFactory<NetworkHost::Program> first = Create(firstProbe);
+            using HttpClient firstClient = first.CreateClient();
+            string firstTarget = await firstProbe.Started.Task.WaitAsync(TimeSpan.FromSeconds(20), token);
+            using WebApplicationFactory<NetworkHost::Program> second = Create(secondProbe);
+            using HttpClient secondClient = second.CreateClient();
+            string secondTarget = await secondProbe.Started.Task.WaitAsync(TimeSpan.FromSeconds(20), token);
             Assert.AreNotEqual(firstTarget, secondTarget);
             release.TrySetResult();
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromSeconds(20));
             while (true)
             {
-                await using var db = new NetworkDbContext(options);
+                await using NetworkDbContext db = new(options);
                 if (await db.PingSamples.CountAsync(deadline.Token) == 2) break;
                 await Task.Delay(100, deadline.Token);
             }
@@ -168,7 +168,7 @@ public sealed class NetworkInstancesTests(TestContext context)
     private sealed class Source(PingDeviceSnapshot[] devices) : IDevicePingSource
     {
         public async IAsyncEnumerable<PingDeviceSnapshot> ReadEnabledAsync([EnumeratorCancellation] CancellationToken token)
-        { foreach (var device in devices) yield return device; await Task.CompletedTask; }
+        { foreach (PingDeviceSnapshot? device in devices) yield return device; await Task.CompletedTask; }
         public Task<bool> IsCurrentAsync(Guid id, byte[] version, string target, CancellationToken token) => Task.FromResult(true);
         public Task<DeviceMonitoringContext> GetContextAsync(Guid id, CancellationToken token) => Task.FromResult(new DeviceMonitoringContext("Device", []));
     }

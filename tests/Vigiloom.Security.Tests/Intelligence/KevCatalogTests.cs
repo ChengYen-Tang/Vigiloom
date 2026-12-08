@@ -16,17 +16,17 @@ public sealed class KevCatalogTests(TestContext context)
     public Task Lookup_DistinguishesMissingStaleSelectionChangesAndRevokedContent() =>
         ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            var contexts = new Factory(options);
-            var catalog = new KevCatalog(contexts, TimeProvider.System);
+            Factory contexts = new(options);
+            KevCatalog catalog = new(contexts, TimeProvider.System);
             Assert.AreEqual(KevAvailability.Unavailable, (await catalog.GetActiveAsync(token)).Availability);
-            var source = new IntelligenceSource { Key = "cisa-kev", Enabled = true, LastSuccessfulCheckAt = DateTimeOffset.UtcNow };
-            var first = Revision(source.Id, 1);
-            var second = Revision(source.Id, 2);
-            var staged = Revision(source.Id, 3);
-            await using (var db = contexts.CreateDbContext())
+            IntelligenceSource source = new() { Key = "cisa-kev", Enabled = true, LastSuccessfulCheckAt = DateTimeOffset.UtcNow };
+            IntelligenceRevision first = Revision(source.Id, 1);
+            IntelligenceRevision second = Revision(source.Id, 2);
+            IntelligenceRevision staged = Revision(source.Id, 3);
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
             {
                 db.IntelligenceSources.Add(source);
                 db.IntelligenceRevisions.AddRange(first, second, staged);
@@ -39,29 +39,29 @@ public sealed class KevCatalogTests(TestContext context)
                 await db.SaveChangesAsync(token);
             }
             Assert.AreEqual(KevAvailability.NoActiveRevision, (await catalog.GetActiveAsync(token)).Availability);
-            await using (var db = contexts.CreateDbContext())
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
             {
                 db.IntelligenceActivations.Add(new IntelligenceActivation { SourceId = source.Id, RevisionId = first.Id, ActivatedAt = DateTimeOffset.UtcNow });
                 db.IntelligenceActivationEvents.Add(Event(source.Id, first.Id));
                 db.IntelligenceActivationEvents.Add(Event(source.Id, second.Id));
                 await db.SaveChangesAsync(token);
             }
-            var snapshot = await catalog.GetActiveAsync(token);
+            KevSnapshot? snapshot = await catalog.GetActiveAsync(token);
             Assert.AreEqual(KevAvailability.Ready, snapshot.Availability);
             Assert.AreEqual("official-https", snapshot.Origin);
-            var found = await catalog.FindCurrentAsync(source.Id, first.Id, snapshot.ActivationVersion!, ["CVE-2026-0001", "CVE-2026-9999"], token);
+            KevLookupResult? found = await catalog.FindCurrentAsync(source.Id, first.Id, snapshot.ActivationVersion!, ["CVE-2026-0001", "CVE-2026-9999"], token);
             Assert.AreEqual(KevAvailability.Ready, found.Availability);
             Assert.AreEqual("official-https", found.Origin);
             Assert.AreEqual(KevAvailability.Ready, (await catalog.FindCurrentAsync(source.Id, first.Id, snapshot.ActivationVersion!, [], token)).Availability);
-            var maximumBatch = Enumerable.Range(1, 500).Select(x => $"CVE-2026-{x:0000}").ToArray();
+            string[] maximumBatch = Enumerable.Range(1, 500).Select(x => $"CVE-2026-{x:0000}").ToArray();
             Assert.HasCount(1, (await catalog.FindCurrentAsync(source.Id, first.Id, snapshot.ActivationVersion!, maximumBatch, token)).Entries);
             Assert.HasCount(1, found.Entries);
             Assert.AreEqual("Unknown", found.Entries[0].RansomwareUse);
             CollectionAssert.AreEqual(new[] { "CWE-79" }, found.Entries[0].Cwes!.ToArray());
             Assert.AreEqual(KevAvailability.Unavailable, (await catalog.FindHistoricalAsync(source.Id, staged.Id, ["CVE-2026-0001"], token)).Availability);
-            await using (var db = contexts.CreateDbContext())
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
             {
-                var active = await db.IntelligenceActivations.SingleAsync(token);
+                IntelligenceActivation? active = await db.IntelligenceActivations.SingleAsync(token);
                 active.RevisionId = second.Id;
                 await db.SaveChangesAsync(token);
                 active.RevisionId = first.Id;
@@ -70,32 +70,32 @@ public sealed class KevCatalogTests(TestContext context)
             Assert.AreEqual(KevAvailability.SelectionChanged,
                 (await catalog.FindCurrentAsync(source.Id, first.Id, snapshot.ActivationVersion!, ["CVE-2026-0001"], token)).Availability);
             snapshot = await catalog.GetActiveAsync(token);
-            await using (var db = contexts.CreateDbContext())
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
             {
-                var item = await db.IntelligenceSources.SingleAsync(token);
+                IntelligenceSource? item = await db.IntelligenceSources.SingleAsync(token);
                 item.LastSuccessfulCheckAt = DateTimeOffset.UtcNow.AddDays(-4);
                 await db.SaveChangesAsync(token);
             }
-            var stale = await catalog.FindCurrentAsync(source.Id, first.Id, snapshot.ActivationVersion!, ["CVE-2026-0001"], token);
+            KevLookupResult stale = await catalog.FindCurrentAsync(source.Id, first.Id, snapshot.ActivationVersion!, ["CVE-2026-0001"], token);
             Assert.AreEqual(KevAvailability.Stale, stale.Availability);
             Assert.IsEmpty(stale.Entries);
-            var history = await catalog.FindHistoricalAsync(source.Id, first.Id, ["CVE-2026-0001"], token);
+            KevLookupResult history = await catalog.FindHistoricalAsync(source.Id, first.Id, ["CVE-2026-0001"], token);
             Assert.AreEqual(KevAvailability.Stale, history.Availability);
             Assert.IsTrue(history.Historical);
             Assert.HasCount(1, history.Entries);
-            await using (var db = contexts.CreateDbContext())
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
             {
-                var item = await db.IntelligenceSources.SingleAsync(token);
+                IntelligenceSource? item = await db.IntelligenceSources.SingleAsync(token);
                 item.Enabled = false;
                 await db.SaveChangesAsync(token);
             }
             Assert.AreEqual(KevAvailability.Disabled, (await catalog.FindHistoricalAsync(source.Id, first.Id, ["CVE-2026-0001"], token)).Availability);
-            await using (var db = contexts.CreateDbContext())
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
             {
-                var item = await db.IntelligenceSources.SingleAsync(token);
+                IntelligenceSource? item = await db.IntelligenceSources.SingleAsync(token);
                 item.Enabled = true;
                 item.LastSuccessfulCheckAt = DateTimeOffset.UtcNow;
-                var oldMapping = Revision(source.Id, 1);
+                IntelligenceRevision? oldMapping = Revision(source.Id, 1);
                 oldMapping.MappingVersion = "kev-raw-v1";
                 oldMapping.Revoked = true;
                 db.IntelligenceRevisions.Add(oldMapping);

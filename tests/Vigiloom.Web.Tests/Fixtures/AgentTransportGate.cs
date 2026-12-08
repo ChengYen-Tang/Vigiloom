@@ -37,17 +37,17 @@ internal sealed class AgentTransportGate : IStartupFilter
                 return;
             }
 
-            using var wire = new MemoryStream();
+            using MemoryStream wire = new();
             await context.Request.Body.CopyToAsync(wire, context.RequestAborted);
             wire.Position = 0;
-            using var decoded = new MemoryStream();
+            using MemoryStream decoded = new();
             if (context.Request.Headers.ContentEncoding.ToString() == "gzip")
             {
-                using var gzip = new GZipStream(wire, CompressionMode.Decompress, leaveOpen: true);
+                using GZipStream gzip = new(wire, CompressionMode.Decompress, leaveOpen: true);
                 await gzip.CopyToAsync(decoded, context.RequestAborted);
             }
             else await wire.CopyToAsync(decoded, context.RequestAborted);
-            var payload = decoded.ToArray();
+            byte[] payload = decoded.ToArray();
             if (AgentMetricBatchCodec.TryRead(payload, out _))
             {
                 if (reject)

@@ -24,17 +24,17 @@ public sealed class IntelligencePolicy(IDbContextFactory<SecurityAnalysisDbConte
         try { version = Convert.FromBase64String(input.Version); }
         catch (FormatException) { return IntelligencePolicyResult.Conflict; }
         if (version.Length != 8) return IntelligencePolicyResult.Conflict;
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        var source = await db.IntelligenceSources
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        IntelligenceSource? source = await db.IntelligenceSources
             .FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
             .SingleOrDefaultAsync(token);
         if (source is null) return IntelligencePolicyResult.NotFound;
         if (!source.Version.AsSpan().SequenceEqual(version)) return IntelligencePolicyResult.Conflict;
         if (!IntelligencePolicyLimits.ValidForSource(source.Key, input.MaximumBytes, input.MaximumRecords)) return IntelligencePolicyResult.Invalid;
         if (source.Key != "signature-base" && input.IocDetectionEnabled == true) return IntelligencePolicyResult.Invalid;
-        var before = Values(source);
-        var after = new IntelligencePolicyValues(input.Enabled, input.UpdateIntervalSeconds, input.StaleAfterSeconds, input.MaximumBytes, input.MaximumRecords,
+        IntelligencePolicyValues before = Values(source);
+        IntelligencePolicyValues after = new(input.Enabled, input.UpdateIntervalSeconds, input.StaleAfterSeconds, input.MaximumBytes, input.MaximumRecords,
             source.Key == "signature-base" ? input.IocDetectionEnabled ?? source.IocDetectionEnabled : null);
         if (before == after) return IntelligencePolicyResult.Unchanged;
         source.Enabled = input.Enabled;

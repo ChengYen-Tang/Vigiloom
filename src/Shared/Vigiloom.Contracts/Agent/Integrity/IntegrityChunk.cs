@@ -59,7 +59,7 @@ public static class IntegrityChunkCodec
         if (bytes.Length is < 1 or > AgentBatchCodec.MaximumBytes) return false;
         try
         {
-            var value = JsonSerializer.Deserialize<IntegrityChunk>(bytes, Options);
+            IntegrityChunk? value = JsonSerializer.Deserialize<IntegrityChunk>(bytes, Options);
             if (!IsValid(value)) return false;
             chunk = value;
             return true;
@@ -84,8 +84,8 @@ public static class IntegrityChunkCodec
         if (chunk.TotalItems == 0 && (chunk.ChunkCount != 1 || chunk.ChunkIndex != 0 || chunk.Items.Count != 0)) return false;
         if (chunk.TotalItems > 0 && chunk.Items.Count == 0) return false;
         if (chunk.Outcome is IntegrityScanOutcome.PermissionDenied or IntegrityScanOutcome.Unsupported or IntegrityScanOutcome.Error && chunk.TotalItems != 0) return false;
-        var keys = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var item in chunk.Items)
+        HashSet<string>? keys = new(StringComparer.Ordinal);
+        foreach (IntegrityItem? item in chunk.Items)
         {
             if (item is null || !IntegrityKey.IsValid(item.Kind, item.Key) || !keys.Add(item.Key) ||
                 !ValidDigest(item.ContentDigest) || !ValidDigest(item.SecurityDigest) ||

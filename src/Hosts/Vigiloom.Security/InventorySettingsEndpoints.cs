@@ -8,7 +8,7 @@ internal static class InventorySettingsEndpoints
 {
     internal static void MapPublicInventorySettings(this WebApplication app)
     {
-        var admin = app.MapGroup("/api/v1/agent-management/inventory-settings")
+        RouteGroupBuilder admin = app.MapGroup("/api/v1/agent-management/inventory-settings")
             .RequireAuthorization("Administrator").RequireRateLimiting("api-client");
         admin.MapGet("/platform", (InventoryConfiguration settings, HttpContext context, CancellationToken token) => ReadAsync(settings, null, context, token))
             .Produces<InventorySettingsView>().ProducesProblem(401).ProducesProblem(403).ProducesProblem(429);

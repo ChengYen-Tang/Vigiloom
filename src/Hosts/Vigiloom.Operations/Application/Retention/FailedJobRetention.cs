@@ -20,22 +20,22 @@ public sealed class FailedJobRetention(
     public async Task<int> RunAsync(CancellationToken token)
     {
         await settings.GetAsync(token); // Ensure the retention setting exists.
-        var monitor = storage.Storage.GetMonitoringApi();
-        var offset = 0;
-        var total = 0;
+        IMonitoringApi monitor = storage.Storage.GetMonitoringApi();
+        int offset = 0;
+        int total = 0;
         while (true)
         {
             token.ThrowIfCancellationRequested();
-            var batch = monitor.FailedJobs(offset, BatchSize);
+            Hangfire.Storage.Monitoring.JobList<Hangfire.Storage.Monitoring.FailedJobDto> batch = monitor.FailedJobs(offset, BatchSize);
             if (batch.Count == 0) return total;
-            var removed = 0;
-            await using (var db = await contexts.CreateDbContextAsync(token))
-            await using (var transaction = await db.Database.BeginTransactionAsync(token))
+            int removed = 0;
+            await using (OperationsDbContext db = await contexts.CreateDbContextAsync(token))
+            await using (Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token))
             {
-                var policy = await db.Set<AuditRetentionSetting>().FromSqlRaw(
+                AuditRetentionSetting? policy = await db.Set<AuditRetentionSetting>().FromSqlRaw(
                     "SELECT * FROM [operations].[AuditRetentionSettings] WITH (UPDLOCK, HOLDLOCK) WHERE [Slot] = 1").SingleAsync(token);
-                var cutoff = DateTime.UtcNow.AddDays(-policy.Days);
-                foreach (var job in batch)
+                DateTime cutoff = DateTime.UtcNow.AddDays(-policy.Days);
+                foreach (KeyValuePair<string, Hangfire.Storage.Monitoring.FailedJobDto> job in batch)
                 {
                     token.ThrowIfCancellationRequested();
                     if (job.Value.FailedAt is { } failedAt && failedAt < cutoff && DeleteIfExpired(job.Key, cutoff, token)) removed++;
@@ -50,15 +50,15 @@ public sealed class FailedJobRetention(
 
     private bool DeleteIfExpired(string jobId, DateTime cutoff, CancellationToken token)
     {
-        using var connection = storage.Storage.GetConnection();
-        using var transaction = (JobStorageTransaction)connection.CreateWriteTransaction();
+        using IStorageConnection connection = storage.Storage.GetConnection();
+        using JobStorageTransaction transaction = (JobStorageTransaction)connection.CreateWriteTransaction();
         transaction.AcquireDistributedJobLock(jobId, TimeSpan.FromSeconds(5));
-        var state = connection.GetStateData(jobId);
-        if (state?.Name != FailedState.StateName || !state.Data.TryGetValue("FailedAt", out var failedAt) ||
+        StateData? state = connection.GetStateData(jobId);
+        if (state?.Name != FailedState.StateName || !state.Data.TryGetValue("FailedAt", out string? failedAt) ||
             JobHelper.DeserializeDateTime(failedAt) >= cutoff) return false;
-        var change = new StateChangeContext(storage.Storage, connection, transaction, jobId,
+        StateChangeContext change = new(storage.Storage, connection, transaction, jobId,
             new DeletedState(), [FailedState.StateName], token);
-        var result = new BackgroundJobStateChanger().ChangeState(change);
+        IState result = new BackgroundJobStateChanger().ChangeState(change);
         transaction.Commit();
         return result?.Name == DeletedState.StateName;
     }

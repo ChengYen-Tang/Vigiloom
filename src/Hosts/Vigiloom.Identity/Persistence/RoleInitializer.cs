@@ -10,14 +10,14 @@ public static class RoleInitializer
     public static async Task InitializeAsync(IDbContextFactory<IdentityAccessDbContext> factory, CancellationToken cancellationToken = default)
     {
         // Allocate once outside the execution strategy so a retry never changes a proposed identifier.
-        var administratorId = ResourceIds.Create();
-        var readOnlyId = ResourceIds.Create();
-        await using var strategyContext = await factory.CreateDbContextAsync(cancellationToken);
-        var strategy = strategyContext.Database.CreateExecutionStrategy();
+        Guid administratorId = ResourceIds.Create();
+        Guid readOnlyId = ResourceIds.Create();
+        await using IdentityAccessDbContext strategyContext = await factory.CreateDbContextAsync(cancellationToken);
+        Microsoft.EntityFrameworkCore.Storage.IExecutionStrategy strategy = strategyContext.Database.CreateExecutionStrategy();
         await strategy.ExecuteAsync(async () =>
         {
-            await using var db = await factory.CreateDbContextAsync(cancellationToken);
-            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            await using IdentityAccessDbContext db = await factory.CreateDbContextAsync(cancellationToken);
+            await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(cancellationToken);
             // Serialize initializers across hosts; release on commit or rollback.
             await db.Database.ExecuteSqlRawAsync("""
                 DECLARE @result int;
@@ -25,7 +25,7 @@ public static class RoleInitializer
                     @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 30000;
                 IF @result < 0 THROW 50000, 'Could not acquire built-in role initialization lock.', 1;
                 """, cancellationToken);
-            var existing = await db.Roles.Select(role => role.NormalizedName).ToListAsync(cancellationToken);
+            List<string?>? existing = await db.Roles.Select(role => role.NormalizedName).ToListAsync(cancellationToken);
             if (!existing.Contains("ADMINISTRATOR")) db.Roles.Add(new Role(BuiltInRoles.Administrator, administratorId));
             if (!existing.Contains("READ ONLY")) db.Roles.Add(new Role(BuiltInRoles.ReadOnly, readOnlyId));
             await db.SaveChangesAsync(cancellationToken);

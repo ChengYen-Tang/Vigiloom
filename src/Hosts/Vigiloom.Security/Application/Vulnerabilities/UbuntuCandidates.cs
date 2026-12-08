@@ -20,7 +20,7 @@ internal static class UbuntuCandidates
             string.IsNullOrWhiteSpace(package) || package.Length > 256 || maximumDocuments is < 1 or > 1000 ||
             afterAdvisoryId is not null && (string.IsNullOrWhiteSpace(afterAdvisoryId) || afterAdvisoryId.Length > 128))
             throw new ArgumentException("A bounded Ubuntu package lookup is required.");
-        var eligible = await db.IntelligenceRevisions.AsNoTracking().AnyAsync(r => r.SourceId == sourceId && r.Id == revisionId &&
+        bool eligible = await db.IntelligenceRevisions.AsNoTracking().AnyAsync(r => r.SourceId == sourceId && r.Id == revisionId &&
             r.Normalized && !r.Revoked && r.MappingVersion == UbuntuRevisionStage.MappingVersion &&
             r.SchemaVersion == UbuntuRevisionStage.SchemaVersion && r.LicenseEvidence == UbuntuRevisionStage.LicenseEvidence &&
             !db.IntelligenceRevisions.Any(other => other.SourceId == sourceId && other.Digest == r.Digest && other.Revoked), token);
@@ -33,21 +33,21 @@ internal static class UbuntuCandidates
                 (afterAdvisoryId == null || string.Compare(member.AdvisoryId, afterAdvisoryId) > 0)
             orderby member.AdvisoryId
             select new { document.AdvisoryId, document.Digest, document.Compressed, document.OriginalLength };
-        var records = new List<UbuntuOsvRecord>();
+        List<UbuntuOsvRecord> records = new();
         long expanded = 0;
         await foreach (var document in query.Take(maximumDocuments + 1).AsAsyncEnumerable().WithCancellation(token))
         {
             if (document.OriginalLength is <= 0 or > 8 * 1024 * 1024) throw new InvalidDataException("Invalid Ubuntu document length.");
             if (records.Count == maximumDocuments || document.OriginalLength > MaximumExpandedBytes - expanded)
                 return new(false, records[^1].Id, records);
-            var bytes = GC.AllocateUninitializedArray<byte>(document.OriginalLength);
-            using var compressed = new MemoryStream(document.Compressed, writable: false);
-            await using var decompressor = new BrotliStream(compressed, CompressionMode.Decompress);
+            byte[]? bytes = GC.AllocateUninitializedArray<byte>(document.OriginalLength);
+            using MemoryStream compressed = new(document.Compressed, writable: false);
+            await using BrotliStream decompressor = new(compressed, CompressionMode.Decompress);
             await decompressor.ReadExactlyAsync(bytes, token);
             if (await decompressor.ReadAsync(new byte[1], token) != 0 || !CryptographicOperations.FixedTimeEquals(SHA256.HashData(bytes), document.Digest))
                 throw new InvalidDataException("Ubuntu document failed its integrity check.");
-            var record = UbuntuOsvReader.Read(bytes, document.OriginalLength);
-            var matches = record.Packages.Where(x => x.Ecosystem == ecosystem && x.SourcePackage == package).ToArray();
+            UbuntuOsvRecord record = UbuntuOsvReader.Read(bytes, document.OriginalLength);
+            UbuntuOsvAdvisory[] matches = record.Packages.Where(x => x.Ecosystem == ecosystem && x.SourcePackage == package).ToArray();
             if (record.Id != document.AdvisoryId || matches.Length == 0) throw new InvalidDataException("Ubuntu document index does not match its contents.");
             records.Add(record with { Packages = matches });
             expanded += document.OriginalLength;

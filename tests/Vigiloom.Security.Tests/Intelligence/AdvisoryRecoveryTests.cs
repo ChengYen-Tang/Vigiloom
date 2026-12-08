@@ -22,18 +22,19 @@ public sealed class AdvisoryRecoveryTests(TestContext context)
     public Task Recovery_AuditAndAbandonAreAtomic_AndRateLimitSurvives() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            var operationsOptions = new DbContextOptionsBuilder<OperationsDbContext>()
+            DbContextOptions<OperationsDbContext> operationsOptions = new DbContextOptionsBuilder<OperationsDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
-            var contexts = new Factory(options);
-            await using (var db = contexts.CreateDbContext()) await db.Database.MigrateAsync(token);
-            await using (var db = new OperationsDbContext(operationsOptions)) await db.Database.MigrateAsync(token);
-            var source = new IntelligenceSource { Key = "github-reviewed", Enabled = true };
-            var revision = new IntelligenceRevision { SourceId = source.Id, UpstreamVersion = "retained", RetrievedAt = DateTimeOffset.UtcNow,
+            Factory contexts = new(options);
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) await db.Database.MigrateAsync(token);
+            await using (OperationsDbContext db = new(operationsOptions)) await db.Database.MigrateAsync(token);
+            IntelligenceSource source = new() { Key = "github-reviewed", Enabled = true };
+            IntelligenceRevision revision = new()
+            { SourceId = source.Id, UpstreamVersion = "retained", RetrievedAt = DateTimeOffset.UtcNow,
                 Digest = new byte[32], Artifact = [], SchemaVersion = "test", MappingVersion = "test", LicenseEvidence = "test" };
             AdvisoryImport import;
-            await using (var db = contexts.CreateDbContext())
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
             {
                 db.IntelligenceSources.Add(source);
                 db.IntelligenceRevisions.Add(revision);
@@ -44,29 +45,29 @@ public sealed class AdvisoryRecoveryTests(TestContext context)
                 db.AdvisoryImports.Add(import);
                 await db.SaveChangesAsync(token);
             }
-            var input = new AdvisoryImportRecoveryRequest(import.Id, Convert.ToBase64String(import.Version));
-            var actor = Guid.CreateVersion7();
-            var failing = new AdvisoryRecovery(contexts, new FailingAudit(), TimeProvider.System);
+            AdvisoryImportRecoveryRequest input = new(import.Id, Convert.ToBase64String(import.Version));
+            Guid actor = Guid.CreateVersion7();
+            AdvisoryRecovery failing = new(contexts, new FailingAudit(), TimeProvider.System);
             Assert.AreEqual(AdvisoryRecoveryResult.Conflict, await failing.AbandonAsync(source.Id, input with { Version = Convert.ToBase64String(new byte[8]) }, actor, token));
             await Assert.ThrowsAsync<InvalidOperationException>(() => failing.AbandonAsync(source.Id, input, actor, token));
-            await using (var db = contexts.CreateDbContext())
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
             {
                 Assert.AreEqual(1, (await db.AdvisoryImports.SingleAsync(token)).Phase);
                 Assert.AreEqual(revision.Id, (await db.IntelligenceActivations.SingleAsync(token)).RevisionId);
             }
-            var recovery = new AdvisoryRecovery(contexts, new OperationAuditWriter(), TimeProvider.System);
+            AdvisoryRecovery recovery = new(contexts, new OperationAuditWriter(), TimeProvider.System);
             Assert.AreEqual(AdvisoryRecoveryResult.Abandoned, await recovery.AbandonAsync(source.Id, input, actor, token));
             AdvisoryImportProgressView? stopped = await new IntelligenceStatus(contexts, TimeProvider.System).GetAdvisoryProgressAsync(source.Id, token);
             Assert.IsNotNull(stopped);
             Assert.AreEqual("stopped", stopped.State);
             Assert.AreEqual("invalid-response", stopped.FailureCode);
             Assert.AreEqual(AdvisoryRecoveryResult.Conflict, await recovery.AbandonAsync(source.Id, input, actor, token));
-            var audit = await new OperationAuditQueryService(new OperationsFactory(operationsOptions))
+            OperationAuditPage audit = await new OperationAuditQueryService(new OperationsFactory(operationsOptions))
                 .QueryIntelligenceAsync(new OperationAuditQuery(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddMinutes(1)), token);
             Assert.HasCount(1, audit.Items);
             Assert.AreEqual(actor, audit.Items[0].ActorId);
             Assert.AreEqual(import.Id, audit.Items[0].AdvisoryImport?.ImportId);
-            var next = await new AdvisoryImportStore(contexts, TimeProvider.System).BeginAsync(source.Id, import.WindowStart, import.WindowEnd, token);
+            AdvisoryImport? next = await new AdvisoryImportStore(contexts, TimeProvider.System).BeginAsync(source.Id, import.WindowStart, import.WindowEnd, token);
             Assert.IsNotNull(next);
             Assert.IsNotNull(next.NotBefore);
             Assert.IsGreaterThan(DateTimeOffset.UtcNow, next.NotBefore.Value);

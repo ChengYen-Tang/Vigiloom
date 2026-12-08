@@ -10,9 +10,9 @@ internal sealed class MsrcDocumentClient(HttpClient client)
     internal async Task<IReadOnlyList<MsrcCatalogEntry>> GetCatalogAsync(int maximumBytes, int maximumEntries, CancellationToken token)
     {
         if (maximumBytes <= 0 || maximumEntries <= 0) throw new ArgumentOutOfRangeException(nameof(maximumBytes));
-        var content = await GetAsync(new Uri("https://api.msrc.microsoft.com/cvrf/v3.0/updates"), maximumBytes, token);
+        byte[] content = await GetAsync(new Uri("https://api.msrc.microsoft.com/cvrf/v3.0/updates"), maximumBytes, token);
         token.ThrowIfCancellationRequested();
-        var catalog = MsrcCatalogReader.Read(content, maximumBytes, maximumEntries);
+        IReadOnlyList<MsrcCatalogEntry> catalog = MsrcCatalogReader.Read(content, maximumBytes, maximumEntries);
         token.ThrowIfCancellationRequested();
         return catalog;
     }
@@ -21,7 +21,7 @@ internal sealed class MsrcDocumentClient(HttpClient client)
     {
         if (!MsrcCatalogReader.ValidId(id) || maximumBytes <= 0 || maximumRecords <= 0)
             throw new ArgumentException("A valid MSRC document identifier and positive bounds are required.");
-        var artifact = await GetAsync(new Uri($"https://api.msrc.microsoft.com/cvrf/v3.0/cvrf/{id}"), maximumBytes, token);
+        byte[] artifact = await GetAsync(new Uri($"https://api.msrc.microsoft.com/cvrf/v3.0/cvrf/{id}"), maximumBytes, token);
         token.ThrowIfCancellationRequested();
         MsrcDocument document;
         try { document = MsrcCvrfReader.Read(artifact, maximumBytes, maximumRecords); }
@@ -33,12 +33,12 @@ internal sealed class MsrcDocumentClient(HttpClient client)
 
     private async Task<byte[]> GetAsync(Uri endpoint, int maximumBytes, CancellationToken token)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
+        using HttpRequestMessage request = new(HttpMethod.Get, endpoint);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         request.Headers.AcceptEncoding.ParseAdd("identity");
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromMinutes(3));
-        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        using HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
         response.EnsureSuccessStatusCode();
         if (response.StatusCode != HttpStatusCode.OK || response.Content.Headers.ContentEncoding.Any(x => !string.Equals(x, "identity", StringComparison.OrdinalIgnoreCase)))
             throw new InvalidDataException("Unexpected MSRC response.");

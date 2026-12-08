@@ -22,17 +22,17 @@ public sealed class UbuntuDocumentSqlTests(TestContext context)
     public Task Publication_BlocksRollbackAcrossWithdrawalButAllowsLaterReappearance() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            await using var db = new SecurityAnalysisDbContext(options);
+            await using SecurityAnalysisDbContext db = new(options);
             await db.Database.MigrateAsync(token);
-            var source = new IntelligenceSource { Key = UbuntuRevisionStage.SourceKey, Enabled = true, LastSuccessfulCheckAt = DateTimeOffset.UtcNow };
-            var old = NewRevision(source.Id, 1);
-            var withdrawn = NewRevision(source.Id, 2);
-            var reappeared = NewRevision(source.Id, 3);
-            var future = NewRevision(source.Id, 4);
-            foreach (var revision in new[] { old, withdrawn, reappeared, future })
+            IntelligenceSource source = new() { Key = UbuntuRevisionStage.SourceKey, Enabled = true, LastSuccessfulCheckAt = DateTimeOffset.UtcNow };
+            IntelligenceRevision old = NewRevision(source.Id, 1);
+            IntelligenceRevision withdrawn = NewRevision(source.Id, 2);
+            IntelligenceRevision reappeared = NewRevision(source.Id, 3);
+            IntelligenceRevision future = NewRevision(source.Id, 4);
+            foreach (IntelligenceRevision? revision in new[] { old, withdrawn, reappeared, future })
             {
                 revision.MappingVersion = UbuntuRevisionStage.MappingVersion;
                 revision.SchemaVersion = UbuntuRevisionStage.SchemaVersion;
@@ -41,16 +41,16 @@ public sealed class UbuntuDocumentSqlTests(TestContext context)
             db.IntelligenceSources.Add(source);
             db.IntelligenceRevisions.AddRange(old, withdrawn, reappeared, future);
             await db.SaveChangesAsync(token);
-            var factory = new Factory(options);
+            Factory factory = new(options);
             await StageDocument(old, "2025-01-01T00:00:00Z", null);
             await StageDocument(withdrawn, "2025-02-01T00:00:00Z", "2025-02-02T00:00:00Z");
             await StageDocument(reappeared, "2025-03-01T00:00:00Z", null);
             await StageDocument(future, "2099-03-01T00:00:00Z", null);
-            var publication = new IntelligencePublication(factory, new OperationAuditWriter(), TimeProvider.System);
+            IntelligencePublication publication = new(factory, new OperationAuditWriter(), TimeProvider.System);
             Assert.AreEqual(IntelligencePublicationResult.Published,
                 await publication.ActivateScheduledAsync(source.Id, withdrawn.Id, null, "", token));
-            var activation = await db.IntelligenceActivations.AsNoTracking().SingleAsync(token);
-            var version = Convert.ToBase64String(activation.Version);
+            IntelligenceActivation activation = await db.IntelligenceActivations.AsNoTracking().SingleAsync(token);
+            string version = Convert.ToBase64String(activation.Version);
             Assert.AreEqual(IntelligencePublicationResult.Unavailable,
                 await publication.ActivateScheduledAsync(source.Id, old.Id, withdrawn.Id, version, token));
             Assert.AreEqual(IntelligencePublicationResult.Unavailable,
@@ -60,11 +60,11 @@ public sealed class UbuntuDocumentSqlTests(TestContext context)
 
             async Task StageDocument(IntelligenceRevision revision, string modified, string? withdrawnAt)
             {
-                var extra = withdrawnAt is null ? "" : $",\"withdrawn\":\"{withdrawnAt}\"";
-                var raw = Encoding.UTF8.GetBytes($"{{\"id\":\"UBUNTU-CVE-2025-0012\",\"modified\":\"{modified}\"{extra},\"affected\":[{{\"package\":{{\"ecosystem\":\"Ubuntu:24.04:LTS\",\"name\":\"openssl\"}}}}]}}");
-                var record = UbuntuOsvReader.Read(raw, 1024);
-                var document = await UbuntuOsvDocument.CreateAsync(record, raw, token);
-                var writer = await UbuntuRevisionWriter.OpenAsync(factory, revision.Id, revision.MappingVersion, token);
+                string extra = withdrawnAt is null ? "" : $",\"withdrawn\":\"{withdrawnAt}\"";
+                byte[] raw = Encoding.UTF8.GetBytes($"{{\"id\":\"UBUNTU-CVE-2025-0012\",\"modified\":\"{modified}\"{extra},\"affected\":[{{\"package\":{{\"ecosystem\":\"Ubuntu:24.04:LTS\",\"name\":\"openssl\"}}}}]}}");
+                UbuntuOsvRecord record = UbuntuOsvReader.Read(raw, 1024);
+                UbuntuOsvDocument document = await UbuntuOsvDocument.CreateAsync(record, raw, token);
+                UbuntuRevisionWriter writer = await UbuntuRevisionWriter.OpenAsync(factory, revision.Id, revision.MappingVersion, token);
                 await writer.WriteAsync([new(record.Id, document)], token);
                 await db.IntelligenceRevisions.Where(x => x.Id == revision.Id).ExecuteUpdateAsync(x => x.SetProperty(r => r.Normalized, true), token);
             }
@@ -74,45 +74,45 @@ public sealed class UbuntuDocumentSqlTests(TestContext context)
     public Task Candidates_RequireEligibleRevisionAndReportTruncation() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            await using var db = new SecurityAnalysisDbContext(options);
+            await using SecurityAnalysisDbContext db = new(options);
             await db.Database.MigrateAsync(token);
-            var source = new IntelligenceSource { Key = UbuntuRevisionStage.SourceKey, Enabled = true };
-            var revision = NewRevision(source.Id, 3);
+            IntelligenceSource source = new() { Key = UbuntuRevisionStage.SourceKey, Enabled = true };
+            IntelligenceRevision? revision = NewRevision(source.Id, 3);
             revision.MappingVersion = UbuntuRevisionStage.MappingVersion;
             revision.SchemaVersion = UbuntuRevisionStage.SchemaVersion;
             revision.LicenseEvidence = UbuntuRevisionStage.LicenseEvidence;
             db.IntelligenceSources.Add(source);
             db.IntelligenceRevisions.Add(revision);
             await db.SaveChangesAsync(token);
-            var writer = await UbuntuRevisionWriter.OpenAsync(new Factory(options), revision.Id, revision.MappingVersion, token);
-            foreach (var suffix in new[] { "0012", "0013" })
+            UbuntuRevisionWriter writer = await UbuntuRevisionWriter.OpenAsync(new Factory(options), revision.Id, revision.MappingVersion, token);
+            foreach (string? suffix in new[] { "0012", "0013" })
             {
-                var json = $$$"""
+                string json = $$$"""
                     {"id":"UBUNTU-CVE-2025-{{{suffix}}}","modified":"2025-01-01T00:00:00Z","affected":[{"package":{"ecosystem":"Ubuntu:24.04:LTS","name":"openssl"}}]}
                     """;
-                var raw = Encoding.UTF8.GetBytes(json);
-                var record = UbuntuOsvReader.Read(raw, 1024);
-                var document = await UbuntuOsvDocument.CreateAsync(record, raw, token);
+                byte[] raw = Encoding.UTF8.GetBytes(json);
+                UbuntuOsvRecord record = UbuntuOsvReader.Read(raw, 1024);
+                UbuntuOsvDocument document = await UbuntuOsvDocument.CreateAsync(record, raw, token);
                 await writer.WriteAsync([new(record.Id, document)], token);
             }
             await Assert.ThrowsAsync<InvalidDataException>(() => UbuntuCandidates.LoadAsync(db, source.Id, revision.Id, "Ubuntu:24.04:LTS", "openssl", 1, null, token));
             await db.IntelligenceRevisions.Where(x => x.Id == revision.Id).ExecuteUpdateAsync(x => x.SetProperty(r => r.Normalized, true), token);
-            var limited = await UbuntuCandidates.LoadAsync(db, source.Id, revision.Id, "Ubuntu:24.04:LTS", "openssl", 1, null, token);
+            UbuntuCandidatePage limited = await UbuntuCandidates.LoadAsync(db, source.Id, revision.Id, "Ubuntu:24.04:LTS", "openssl", 1, null, token);
             Assert.IsFalse(limited.Complete);
             Assert.HasCount(1, limited.Records);
-            var next = await UbuntuCandidates.LoadAsync(db, source.Id, revision.Id, "Ubuntu:24.04:LTS", "openssl", 1, limited.NextAfterAdvisoryId, token);
+            UbuntuCandidatePage next = await UbuntuCandidates.LoadAsync(db, source.Id, revision.Id, "Ubuntu:24.04:LTS", "openssl", 1, limited.NextAfterAdvisoryId, token);
             Assert.IsTrue(next.Complete);
             Assert.AreNotEqual(limited.Records[0].Id, next.Records.Single().Id);
-            var complete = await UbuntuCandidates.LoadAsync(db, source.Id, revision.Id, "Ubuntu:24.04:LTS", "openssl", 10, null, token);
+            UbuntuCandidatePage complete = await UbuntuCandidates.LoadAsync(db, source.Id, revision.Id, "Ubuntu:24.04:LTS", "openssl", 10, null, token);
             Assert.IsTrue(complete.Complete);
             Assert.HasCount(2, complete.Records);
-            var noMatch = await UbuntuCandidates.LoadAsync(db, source.Id, revision.Id, "Ubuntu:22.04", "openssl", 10, null, token);
+            UbuntuCandidatePage noMatch = await UbuntuCandidates.LoadAsync(db, source.Id, revision.Id, "Ubuntu:22.04", "openssl", 10, null, token);
             Assert.IsTrue(noMatch.Complete);
             Assert.HasCount(0, noMatch.Records);
-            var otherBytes = await db.UbuntuDocuments.AsNoTracking().Where(x => x.AdvisoryId.EndsWith("0013"))
+            byte[] otherBytes = await db.UbuntuDocuments.AsNoTracking().Where(x => x.AdvisoryId.EndsWith("0013"))
                 .Select(x => x.Compressed).SingleAsync(token);
             await db.UbuntuDocuments.Where(x => x.AdvisoryId.EndsWith("0012"))
                 .ExecuteUpdateAsync(x => x.SetProperty(d => d.Compressed, otherBytes), token);
@@ -123,15 +123,15 @@ public sealed class UbuntuDocumentSqlTests(TestContext context)
     public Task Refresh_StagesOfficialEndpointAndKeepsFailedUpdateUnpublished() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            await using var db = new SecurityAnalysisDbContext(options);
+            await using SecurityAnalysisDbContext db = new(options);
             await db.Database.MigrateAsync(token);
-            using var handler = new FeedHandler { Content = Convert.FromBase64String(UbuntuOsvArchiveTests.Valid) };
-            var refresh = new UbuntuRefresh(new Factory(options), new HttpFactory(handler), TimeProvider.System, new IntelligencePublication(new Factory(options), new OperationAuditWriter(), TimeProvider.System));
+            using FeedHandler handler = new() { Content = Convert.FromBase64String(UbuntuOsvArchiveTests.Valid) };
+            UbuntuRefresh refresh = new(new Factory(options), new HttpFactory(handler), TimeProvider.System, new IntelligencePublication(new Factory(options), new OperationAuditWriter(), TimeProvider.System));
             Assert.AreEqual(UbuntuRefreshResult.Disabled, await refresh.RunDueAsync(token));
-            var source = await db.IntelligenceSources.SingleAsync(x => x.Key == UbuntuRevisionStage.SourceKey, token);
+            IntelligenceSource? source = await db.IntelligenceSources.SingleAsync(x => x.Key == UbuntuRevisionStage.SourceKey, token);
             Assert.AreEqual(134217728, source.MaximumBytes);
             source.Enabled = true;
             await db.SaveChangesAsync(token);
@@ -141,7 +141,7 @@ public sealed class UbuntuDocumentSqlTests(TestContext context)
             source = await db.IntelligenceSources.SingleAsync(x => x.Key == UbuntuRevisionStage.SourceKey, token);
             Assert.IsNotNull(source.LastSuccessfulCheckAt);
             Assert.AreEqual((await db.IntelligenceRevisions.SingleAsync(x => x.Normalized, token)).Id, source.LastObservedRevisionId);
-            var observed = source.LastObservedRevisionId;
+            Guid? observed = source.LastObservedRevisionId;
             source.LastCheckedAt = DateTimeOffset.UtcNow.AddDays(-2);
             await db.SaveChangesAsync(token);
             db.ChangeTracker.Clear();
@@ -156,7 +156,7 @@ public sealed class UbuntuDocumentSqlTests(TestContext context)
             db.ChangeTracker.Clear();
             Assert.AreEqual(1, await db.IntelligenceRevisions.CountAsync(x => x.Normalized, token));
             Assert.AreEqual(observed, (await db.IntelligenceActivations.AsNoTracking().SingleAsync(token)).RevisionId);
-            var afterFailure = await db.IntelligenceSources.SingleAsync(x => x.Id == source.Id, token);
+            IntelligenceSource afterFailure = await db.IntelligenceSources.SingleAsync(x => x.Id == source.Id, token);
             Assert.IsNotNull(afterFailure.LastError);
             Assert.AreEqual(observed, afterFailure.LastObservedRevisionId);
         }, context.CancellationToken);
@@ -165,20 +165,20 @@ public sealed class UbuntuDocumentSqlTests(TestContext context)
     public Task Refresh_RecordsDatabaseWriteFailureAndBacksOff() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            await using var db = new SecurityAnalysisDbContext(options);
+            await using SecurityAnalysisDbContext db = new(options);
             await db.Database.MigrateAsync(token);
             db.IntelligenceSources.Add(new IntelligenceSource { Key = UbuntuRevisionStage.SourceKey, Enabled = true, MaximumBytes = 134217728, MaximumRecords = 150000 });
             await db.SaveChangesAsync(token);
             await db.Database.ExecuteSqlRawAsync("CREATE TRIGGER [security].[UbuntuTestFailure] ON [security].[UbuntuDocuments] AFTER INSERT AS THROW 51000, 'test insert failure', 1;", token);
-            using var handler = new FeedHandler { Content = Convert.FromBase64String(UbuntuOsvArchiveTests.Valid) };
-            var refresh = new UbuntuRefresh(new Factory(options), new HttpFactory(handler), TimeProvider.System, new IntelligencePublication(new Factory(options), new OperationAuditWriter(), TimeProvider.System));
+            using FeedHandler handler = new() { Content = Convert.FromBase64String(UbuntuOsvArchiveTests.Valid) };
+            UbuntuRefresh refresh = new(new Factory(options), new HttpFactory(handler), TimeProvider.System, new IntelligencePublication(new Factory(options), new OperationAuditWriter(), TimeProvider.System));
 
             Assert.AreEqual(UbuntuRefreshResult.Failed, await refresh.RunDueAsync(token));
             db.ChangeTracker.Clear();
-            var source = await db.IntelligenceSources.SingleAsync(x => x.Key == UbuntuRevisionStage.SourceKey, token);
+            IntelligenceSource? source = await db.IntelligenceSources.SingleAsync(x => x.Key == UbuntuRevisionStage.SourceKey, token);
             Assert.IsNotNull(source.LastError);
             Assert.IsNotNull(source.LastCheckedAt);
             Assert.IsNull(source.LastSuccessfulCheckAt);
@@ -200,52 +200,52 @@ public sealed class UbuntuDocumentSqlTests(TestContext context)
     public Task RevisionStage_RejectsDamagedArchiveThenRetriesAndReusesRevision() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            await using var db = new SecurityAnalysisDbContext(options);
+            await using SecurityAnalysisDbContext db = new(options);
             await db.Database.MigrateAsync(token);
-            var source = new IntelligenceSource { Key = UbuntuRevisionStage.SourceKey, Enabled = true, MaximumRecords = 100 };
+            IntelligenceSource source = new() { Key = UbuntuRevisionStage.SourceKey, Enabled = true, MaximumRecords = 100 };
             db.IntelligenceSources.Add(source);
             await db.SaveChangesAsync(token);
-            var factory = new Factory(options);
-            await using var lease = await IntelligenceRefreshLease.TryAcquireAsync(factory, source.Id, token);
+            Factory factory = new(options);
+            await using IntelligenceRefreshLease? lease = await IntelligenceRefreshLease.TryAcquireAsync(factory, source.Id, token);
             Assert.IsNotNull(lease);
-            var stage = new UbuntuRevisionStage(factory, TimeProvider.System);
-            var valid = Convert.FromBase64String(UbuntuOsvArchiveTests.Valid);
+            UbuntuRevisionStage stage = new(factory, TimeProvider.System);
+            byte[] valid = Convert.FromBase64String(UbuntuOsvArchiveTests.Valid);
             await Assert.ThrowsAsync<InvalidDataException>(() => stage.StageWithLeaseAsync(source.Id, source.Version, [.. valid, 1], lease, token));
             Assert.AreEqual(1, await db.IntelligenceRevisions.CountAsync(x => !x.Normalized, token));
-            var staged = await stage.StageWithLeaseAsync(source.Id, source.Version, valid, lease, token);
+            UbuntuStageResult? staged = await stage.StageWithLeaseAsync(source.Id, source.Version, valid, lease, token);
             Assert.AreEqual(UbuntuStageStatus.Staged, staged.Status);
-            var revision = await db.IntelligenceRevisions.SingleAsync(token);
+            IntelligenceRevision revision = await db.IntelligenceRevisions.SingleAsync(token);
             Assert.IsTrue(revision.Normalized);
             Assert.AreEqual(1, revision.RecordCount);
             Assert.AreEqual(1, await db.UbuntuRevisionDocuments.CountAsync(token));
             Assert.AreEqual(0, await db.IntelligenceActivations.CountAsync(token));
-            var abandoned = NewRevision(source.Id, 2);
+            IntelligenceRevision? abandoned = NewRevision(source.Id, 2);
             abandoned.MappingVersion = UbuntuRevisionStage.MappingVersion;
             db.IntelligenceRevisions.Add(abandoned);
             await db.SaveChangesAsync(token);
-            var existing = await db.UbuntuDocuments.AsNoTracking().SingleAsync(token);
-            var writer = await UbuntuRevisionWriter.OpenAsync(factory, abandoned.Id, UbuntuRevisionStage.MappingVersion, token);
-            var shared = new UbuntuOsvDocument(existing.Digest, existing.Compressed, existing.OriginalLength, []);
-            var orphan = new UbuntuOsvDocument(Enumerable.Repeat((byte)99, 32).ToArray(), [1], 1,
+            UbuntuDocument existing = await db.UbuntuDocuments.AsNoTracking().SingleAsync(token);
+            UbuntuRevisionWriter writer = await UbuntuRevisionWriter.OpenAsync(factory, abandoned.Id, UbuntuRevisionStage.MappingVersion, token);
+            UbuntuOsvDocument shared = new(existing.Digest, existing.Compressed, existing.OriginalLength, []);
+            UbuntuOsvDocument orphan = new(Enumerable.Repeat((byte)99, 32).ToArray(), [1], 1,
                 [new UbuntuPackageScope("Ubuntu:24.04:LTS", "orphan")]);
             await writer.WriteAsync([new(existing.AdvisoryId, shared), new("UBUNTU-CVE-2025-9999", orphan)], token);
             Assert.AreEqual(2, await db.UbuntuDocuments.CountAsync(token));
-            var repeated = await stage.StageWithLeaseAsync(source.Id, source.Version, valid, lease, token);
+            UbuntuStageResult repeated = await stage.StageWithLeaseAsync(source.Id, source.Version, valid, lease, token);
             Assert.AreEqual(UbuntuStageStatus.Unchanged, repeated.Status);
             Assert.AreEqual(staged.RevisionId, repeated.RevisionId);
             Assert.AreEqual(1, await db.IntelligenceRevisions.CountAsync(token));
             Assert.AreEqual(1, await db.UbuntuDocuments.CountAsync(token));
             Assert.AreEqual(1, await db.UbuntuRevisionDocuments.CountAsync(token));
             Assert.IsFalse(await db.UbuntuScopes.AnyAsync(x => x.SourcePackage == "orphan", token));
-            await db.IntelligenceRevisions.Where(x => x.Id == staged.RevisionId).ExecuteUpdateAsync(x => x.SetProperty(r => r.Normalized, false).SetProperty(r => r.ContentPurgedAt, DateTimeOffset.UtcNow).SetProperty(r => r.Artifact, Array.Empty<byte>()), token);
+            await db.IntelligenceRevisions.Where(x => x.Id == staged.RevisionId).ExecuteUpdateAsync(x => x.SetProperty(r => r.Normalized, false).SetProperty(r => r.ContentPurgedAt, DateTimeOffset.UtcNow).SetProperty(r => r.Artifact, []), token);
             db.IntelligenceActivationEvents.Add(new IntelligenceActivationEvent { SourceId = source.Id, RevisionId = staged.RevisionId!.Value, OccurredAt = DateTimeOffset.UtcNow, Scheduled = true });
             await db.SaveChangesAsync(token); db.ChangeTracker.Clear();
             Assert.AreEqual(UbuntuStageStatus.Conflict, (await stage.StageWithLeaseAsync(source.Id, source.Version, valid, lease, token)).Status);
             await db.UbuntuRevisionDocuments.Where(x => x.RevisionId == staged.RevisionId).ExecuteDeleteAsync(token);
-            var restored = await stage.StageWithLeaseAsync(source.Id, source.Version, valid, lease, token);
+            UbuntuStageResult restored = await stage.StageWithLeaseAsync(source.Id, source.Version, valid, lease, token);
             Assert.AreEqual(UbuntuStageStatus.Staged, restored.Status); Assert.AreEqual(staged.RevisionId, restored.RevisionId);
             Assert.IsNull((await db.IntelligenceRevisions.AsNoTracking().SingleAsync(token)).ContentPurgedAt);
             Assert.AreEqual(1, await db.UbuntuRevisionDocuments.CountAsync(token));
@@ -255,19 +255,19 @@ public sealed class UbuntuDocumentSqlTests(TestContext context)
     public Task Archive_StagesActualDocumentsWithoutPublishingRevision() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            await using var db = new SecurityAnalysisDbContext(options);
+            await using SecurityAnalysisDbContext db = new(options);
             await db.Database.MigrateAsync(token);
-            var source = new IntelligenceSource { Key = "ubuntu-archive-test" };
-            var revision = NewRevision(source.Id, 1);
+            IntelligenceSource source = new() { Key = "ubuntu-archive-test" };
+            IntelligenceRevision revision = NewRevision(source.Id, 1);
             db.IntelligenceSources.Add(source);
             db.IntelligenceRevisions.Add(revision);
             await db.SaveChangesAsync(token);
-            var writer = await UbuntuRevisionWriter.OpenAsync(new Factory(options), revision.Id, "ubuntu-v1", token);
-            using var archive = new MemoryStream(Convert.FromBase64String(UbuntuOsvArchiveTests.Valid));
-            var count = await UbuntuArchiveStaging.StageAsync(archive, writer, 20_000, 10, 1024, 10, token);
+            UbuntuRevisionWriter writer = await UbuntuRevisionWriter.OpenAsync(new Factory(options), revision.Id, "ubuntu-v1", token);
+            using MemoryStream archive = new(Convert.FromBase64String(UbuntuOsvArchiveTests.Valid));
+            int count = await UbuntuArchiveStaging.StageAsync(archive, writer, 20_000, 10, 1024, 10, token);
             Assert.AreEqual(1, count);
             Assert.AreEqual("UBUNTU-CVE-2025-0012", (await db.UbuntuRevisionDocuments.SingleAsync(token)).AdvisoryId);
             db.ChangeTracker.Clear();
@@ -278,31 +278,31 @@ public sealed class UbuntuDocumentSqlTests(TestContext context)
     public Task Writer_RollsBackIncompleteDocumentAndReusesCommittedDocument() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            await using var db = new SecurityAnalysisDbContext(options);
+            await using SecurityAnalysisDbContext db = new(options);
             await db.Database.MigrateAsync(token);
-            var source = new IntelligenceSource { Key = "ubuntu-writer-test" };
-            var first = NewRevision(source.Id, 1);
-            var second = NewRevision(source.Id, 2);
+            IntelligenceSource source = new() { Key = "ubuntu-writer-test" };
+            IntelligenceRevision first = NewRevision(source.Id, 1);
+            IntelligenceRevision second = NewRevision(source.Id, 2);
             db.IntelligenceSources.Add(source);
             db.IntelligenceRevisions.AddRange(first, second);
             await db.SaveChangesAsync(token);
-            var factory = new Factory(options);
-            var writer = await UbuntuRevisionWriter.OpenAsync(factory, first.Id, "ubuntu-v1", token);
-            var digest = Enumerable.Repeat((byte)7, 32).ToArray();
-            var scope = new UbuntuPackageScope("Ubuntu:24.04:LTS", "openssl");
-            var bad = new UbuntuOsvDocument(digest, [1], 1, [scope, scope]);
+            Factory factory = new(options);
+            UbuntuRevisionWriter writer = await UbuntuRevisionWriter.OpenAsync(factory, first.Id, "ubuntu-v1", token);
+            byte[] digest = Enumerable.Repeat((byte)7, 32).ToArray();
+            UbuntuPackageScope scope = new("Ubuntu:24.04:LTS", "openssl");
+            UbuntuOsvDocument bad = new(digest, [1], 1, [scope, scope]);
             await Assert.ThrowsAsync<DbUpdateException>(() => writer.WriteAsync([new("UBUNTU-CVE-2025-0012", bad)], token));
             Assert.AreEqual(0, await db.UbuntuDocuments.CountAsync(token));
             Assert.AreEqual(0, await db.UbuntuRevisionDocuments.CountAsync(token));
-            var good = bad with { Scopes = [scope] };
-            var oversized = good with { Compressed = new byte[UbuntuRevisionWriter.MaximumBatchBytes + 1] };
+            UbuntuOsvDocument good = bad with { Scopes = [scope] };
+            UbuntuOsvDocument oversized = good with { Compressed = new byte[UbuntuRevisionWriter.MaximumBatchBytes + 1] };
             await Assert.ThrowsAsync<ArgumentException>(() => writer.WriteAsync([new("UBUNTU-CVE-2025-0012", oversized)], token));
             Assert.AreEqual(0, await db.UbuntuDocuments.CountAsync(token));
             await writer.WriteAsync([new("UBUNTU-CVE-2025-0012", good)], token);
-            var next = await UbuntuRevisionWriter.OpenAsync(factory, second.Id, "ubuntu-v1", token);
+            UbuntuRevisionWriter next = await UbuntuRevisionWriter.OpenAsync(factory, second.Id, "ubuntu-v1", token);
             await next.WriteAsync([new("UBUNTU-CVE-2025-0012", good)], token);
             Assert.AreEqual(1, await db.UbuntuDocuments.CountAsync(token));
             Assert.AreEqual(1, await db.UbuntuScopes.CountAsync(token));
@@ -315,15 +315,15 @@ public sealed class UbuntuDocumentSqlTests(TestContext context)
     public Task Index_ReusesDocumentsAcrossRevisionsAndProtectsRetainedEvidence() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            await using var db = new SecurityAnalysisDbContext(options);
+            await using SecurityAnalysisDbContext db = new(options);
             await db.Database.MigrateAsync(token);
-            var source = new IntelligenceSource { Key = "ubuntu-test" };
-            var first = NewRevision(source.Id, 1);
-            var second = NewRevision(source.Id, 2);
-            var digest = new byte[32];
+            IntelligenceSource source = new() { Key = "ubuntu-test" };
+            IntelligenceRevision first = NewRevision(source.Id, 1);
+            IntelligenceRevision second = NewRevision(source.Id, 2);
+            byte[]? digest = new byte[32];
             digest[0] = 42;
             const string mapping = "ubuntu-v1";
             const string advisory = "UBUNTU-CVE-2025-0012";
@@ -338,7 +338,7 @@ public sealed class UbuntuDocumentSqlTests(TestContext context)
             db.ChangeTracker.Clear();
             Assert.AreEqual(1, await db.UbuntuDocuments.CountAsync(token));
             Assert.AreEqual(2, await db.UbuntuRevisionDocuments.CountAsync(token));
-            var matches = await (from scope in db.UbuntuScopes
+            List<string> matches = await (from scope in db.UbuntuScopes
                 join member in db.UbuntuRevisionDocuments on new { scope.Digest, scope.MappingVersion } equals new { member.Digest, member.MappingVersion }
                 where member.RevisionId == second.Id && scope.Ecosystem == "Ubuntu:24.04:LTS" && scope.SourcePackage == "openssl"
                 select member.AdvisoryId).ToListAsync(token);
@@ -353,10 +353,10 @@ public sealed class UbuntuDocumentSqlTests(TestContext context)
             db.UbuntuScopes.Add(new UbuntuScope { Digest = new byte[32], MappingVersion = mapping, Ecosystem = "Ubuntu:24.04:LTS", SourcePackage = "missing" });
             await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync(token));
             db.ChangeTracker.Clear();
-            var migrations = db.Database.GetMigrations().ToArray();
-            var index = Array.FindIndex(migrations, x => x.EndsWith("_VulnerabilityAssessment", StringComparison.Ordinal));
+            string[] migrations = db.Database.GetMigrations().ToArray();
+            int index = Array.FindIndex(migrations, x => x.EndsWith("_VulnerabilityAssessment", StringComparison.Ordinal));
             Assert.IsGreaterThan(0, index);
-            var migrator = db.GetService<IMigrator>();
+            IMigrator migrator = db.GetService<IMigrator>();
             await Assert.ThrowsAsync<SqlException>(() => migrator.MigrateAsync(migrations[index - 1], token));
             Assert.AreEqual(2, await db.UbuntuRevisionDocuments.CountAsync(token));
             await db.UbuntuRevisionDocuments.ExecuteDeleteAsync(token);

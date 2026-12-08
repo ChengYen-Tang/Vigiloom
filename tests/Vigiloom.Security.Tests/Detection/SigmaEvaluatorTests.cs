@@ -11,11 +11,11 @@ public sealed class SigmaEvaluatorTests(TestContext context)
     [TestMethod]
     public void Evaluate_UsesOneEventForSelectedRulesAndKeepsUnknownDistinct()
     {
-        var snapshot = Snapshot(SigmaAvailability.Ready);
-        var rules = new SigmaRuleSet(snapshot, [Rule("EventID", "4625"), Rule("TargetUserName", "alice")], []);
-        var log = Event();
+        SigmaSnapshot snapshot = Snapshot(SigmaAvailability.Ready);
+        SigmaRuleSet rules = new(snapshot, [Rule("EventID", "4625"), Rule("TargetUserName", "alice")], []);
+        HostLogEntry log = Event();
 
-        var result = SigmaEvaluator.Evaluate(rules, log, context.CancellationToken);
+        SigmaEventEvaluation result = SigmaEvaluator.Evaluate(rules, log, context.CancellationToken);
 
         Assert.AreEqual(log.AgentId, result.AgentId);
         Assert.AreEqual(log.MessageId, result.MessageId);
@@ -28,8 +28,8 @@ public sealed class SigmaEvaluatorTests(TestContext context)
     [TestMethod]
     public void Evaluate_UnavailableSource_DoesNotReportRuleResults()
     {
-        var rules = new SigmaRuleSet(Snapshot(SigmaAvailability.Stale), [Rule("EventID", "4625")], []);
-        var result = SigmaEvaluator.Evaluate(rules, Event(), context.CancellationToken);
+        SigmaRuleSet rules = new(Snapshot(SigmaAvailability.Stale), [Rule("EventID", "4625")], []);
+        SigmaEventEvaluation result = SigmaEvaluator.Evaluate(rules, Event(), context.CancellationToken);
         Assert.AreEqual(SigmaAvailability.Stale, result.Snapshot.Availability);
         Assert.IsEmpty(result.Rules);
     }
@@ -37,17 +37,17 @@ public sealed class SigmaEvaluatorTests(TestContext context)
     [TestMethod]
     public void Evaluate_CollectionGap_IsNotReportedAsNoMatch()
     {
-        var rules = new SigmaRuleSet(Snapshot(SigmaAvailability.Ready), [Rule("EventID", "4625")], []);
-        var log = Event() with { Gap = new(AgentLogGapReason.CursorLost, null) };
-        var result = SigmaEvaluator.Evaluate(rules, log, context.CancellationToken);
+        SigmaRuleSet rules = new(Snapshot(SigmaAvailability.Ready), [Rule("EventID", "4625")], []);
+        HostLogEntry log = Event() with { Gap = new(AgentLogGapReason.CursorLost, null) };
+        SigmaEventEvaluation result = SigmaEvaluator.Evaluate(rules, log, context.CancellationToken);
         Assert.AreEqual(SigmaMatch.Unknown, result.Rules[0].Result);
     }
 
     [TestMethod]
     public void Evaluate_Cancelled_StopsRuleEvaluation()
     {
-        var rules = new SigmaRuleSet(Snapshot(SigmaAvailability.Ready), [Rule("EventID", "4625")], []);
-        using var cancellation = new CancellationTokenSource();
+        SigmaRuleSet rules = new(Snapshot(SigmaAvailability.Ready), [Rule("EventID", "4625")], []);
+        using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
         Assert.ThrowsExactly<OperationCanceledException>(() => SigmaEvaluator.Evaluate(rules, Event(), cancellation.Token));
     }
@@ -57,8 +57,8 @@ public sealed class SigmaEvaluatorTests(TestContext context)
 
     private static SigmaCompiledEntry Rule(string field, string value)
     {
-        var yaml = $"title: Test\nlogsource:\n  product: windows\n  service: security\ndetection:\n  selection:\n    {field}: {value}\n  condition: selection\n";
-        var compiled = SigmaRuleCompiler.Compile(Encoding.UTF8.GetBytes(yaml));
+        string yaml = $"title: Test\nlogsource:\n  product: windows\n  service: security\ndetection:\n  selection:\n    {field}: {value}\n  condition: selection\n";
+        SigmaCompileResult compiled = SigmaRuleCompiler.Compile(Encoding.UTF8.GetBytes(yaml));
         Assert.IsNotNull(compiled.Rule, compiled.Error);
         return new(new($"rules/{field}.yml", "Test", null, "author", "DRL-1.1", "license", "source", "digest"), compiled.Rule);
     }

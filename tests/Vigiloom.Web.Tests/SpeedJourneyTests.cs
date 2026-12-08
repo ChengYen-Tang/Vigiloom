@@ -14,6 +14,7 @@ using Vigiloom.Infrastructure.Scheduling;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using NetworkHost::Vigiloom.Network.Application.SpeedTests;
 using NetworkHost::Vigiloom.Network.Persistence;
+using SpeedRun = NetworkHost::Vigiloom.Network.Domain.SpeedTests.SpeedRun;
 using Vigiloom.Testing.SpeedTests;
 using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Tests.Fixtures;
@@ -34,16 +35,16 @@ public sealed class SpeedJourneyTests
     public Task ScheduledMeasurementAppearsInHistory() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, outerToken) =>
         await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (identityDatabase, token) =>
     {
-        using var identity = await IdentityTestService.StartAsync(identityDatabase.ConnectionString, token);
+        using IdentityTestService identity = await IdentityTestService.StartAsync(identityDatabase.ConnectionString, token);
         GlobalConfiguration.Configuration.UseNoOpLogProvider();
         await HangfireSchemaInstaller.InstallAsync(database.ConnectionString, token);
-        var scheduling = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(database.ConnectionString,
+        DbContextOptions<SchedulingDbContext> scheduling = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(database.ConnectionString,
             sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
-        await using (var db = new SchedulingDbContext(scheduling)) await db.Database.MigrateAsync(token);
-        await using (var db = new NetworkDbContext(new DbContextOptionsBuilder<NetworkDbContext>()
+        await using (SchedulingDbContext db = new(scheduling)) await db.Database.MigrateAsync(token);
+        await using (NetworkDbContext db = new(new DbContextOptionsBuilder<NetworkDbContext>()
             .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "network")).Options))
             await db.Database.MigrateAsync(token);
-        using var network = new WebApplicationFactory<NetworkHost::Program>().WithWebHostBuilder(builder =>
+        using WebApplicationFactory<NetworkHost::Program> network = new WebApplicationFactory<NetworkHost::Program>().WithWebHostBuilder(builder =>
         {
             builder.UseUrls("http://127.0.0.1:0");
             builder.UseSetting("ConnectionStrings:Network", database.ConnectionString);
@@ -52,7 +53,7 @@ public sealed class SpeedJourneyTests
             builder.UseSetting("Temporal:EnableNetworkWorker", "false");
             builder.ConfigureTestServices(services =>
             {
-                foreach (var item in services.Where(x => x.ServiceType == typeof(IHostedService) &&
+                foreach (ServiceDescriptor? item in services.Where(x => x.ServiceType == typeof(IHostedService) &&
                     x.ImplementationType?.Name is "WorkDispatcher" or "PingWorker" or "NetworkDiagnosticsPublisher").ToArray()) services.Remove(item);
                 services.AddSingleton<IHttpMessageHandlerFactory>(new ControlledPhaseFactory(new ControlledPhaseHandler()));
                 services.RemoveAll<ISpeedProbe>();
@@ -61,8 +62,8 @@ public sealed class SpeedJourneyTests
             });
         });
         network.UseKestrel(0);
-        using var networkClient = network.CreateClient();
-        using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        using HttpClient networkClient = network.CreateClient();
+        using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Services:Identity:Url", identity.Address);
             builder.UseSetting("Services:Network:Url", networkClient.BaseAddress!.ToString());
@@ -74,27 +75,27 @@ public sealed class SpeedJourneyTests
         web.StartServer();
 
         {
-            using var playwright = await Playwright.CreateAsync();
-            await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
-            var page = await browser.NewPageAsync();
-            var baseUrl = web.ClientOptions.BaseAddress.ToString().TrimEnd('/');
+            using IPlaywright playwright = await Playwright.CreateAsync();
+            await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
+            IPage page = await browser.NewPageAsync();
+            string baseUrl = web.ClientOptions.BaseAddress.ToString().TrimEnd('/');
             await page.GotoAsync(baseUrl + "/settings/speed-tests");
             await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("admin");
             await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
             await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
             await page.GetByRole(AriaRole.Heading, new() { Name = "測速排程", Exact = true }).WaitForAsync();
-            var contexts = network.Services.GetRequiredService<IDbContextFactory<NetworkDbContext>>();
-            await using (var db = await contexts.CreateDbContextAsync(token))
+            IDbContextFactory<NetworkDbContext> contexts = network.Services.GetRequiredService<IDbContextFactory<NetworkDbContext>>();
+            await using (NetworkDbContext db = await contexts.CreateDbContextAsync(token))
                 await db.Database.ExecuteSqlRawAsync("UPDATE network.SpeedSettings SET NextAutomaticAt = DATEADD(minute,-1,TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')) WHERE Name=N'central'", token);
-            await using var scope = network.Services.CreateAsyncScope();
+            await using AsyncServiceScope scope = network.Services.CreateAsyncScope();
             await scope.ServiceProvider.GetRequiredService<SpeedQueue>().RequestAsync(Guid.CreateVersion7(), token);
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromSeconds(90));
             Guid id;
             while (true)
             {
-                await using var db = await contexts.CreateDbContextAsync(deadline.Token);
-                var run = await db.SpeedRuns.AsNoTracking().SingleAsync(deadline.Token);
+                await using NetworkDbContext db = await contexts.CreateDbContextAsync(deadline.Token);
+                SpeedRun run = await db.SpeedRuns.AsNoTracking().SingleAsync(deadline.Token);
                 if (run.State is not (SpeedTestState.Queued or SpeedTestState.Running))
                 {
                     Assert.AreEqual(SpeedTestState.Success, run.State, $"Diagnostic: {run.DiagnosticCode}");

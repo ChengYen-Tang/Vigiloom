@@ -22,13 +22,13 @@ internal sealed class IocHostLogHandler(IIocSource source, IHostLogReader logs, 
 
     public async Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken cancellationToken)
     {
-        var dispatch = JsonSerializer.Deserialize<HostLogDispatch>(message.Payload);
+        HostLogDispatch? dispatch = JsonSerializer.Deserialize<HostLogDispatch>(message.Payload);
         if (dispatch is null || dispatch.AgentId.Version != 7 || dispatch.DeviceId.Version != 7 ||
             dispatch.MessageIds is not { Count: > 0 and <= AgentLogBatchCodec.MaximumItems } ||
             dispatch.MessageIds.Any(x => x.Version != 7)) throw new InvalidDataException("Invalid host log dispatch.");
         if (await DeviceHistoryDeletion.IsDeletedAsync(connection, transaction, dispatch.DeviceId, cancellationToken)) return;
 
-        var selection = await source.GetActiveAsync(cancellationToken);
+        IocSourceSnapshot selection = await source.GetActiveAsync(cancellationToken);
         if (selection.Availability == IocSourceAvailability.Disabled) return;
         if (selection.Availability != IocSourceAvailability.Ready || selection.SourceId is not { } sourceId ||
             selection.RevisionId is not { } revisionId || selection.ActivationVersion is null)
@@ -37,8 +37,8 @@ internal sealed class IocHostLogHandler(IIocSource source, IHostLogReader logs, 
             logger.LogWarning("IOC source is unavailable: {Status}.", selection.Availability);
             throw new InvalidOperationException("The active IOC source is unavailable.");
         }
-        var hashes = await source.ReadFileAsync(selection, IocSourceEligibility.HashPath, cancellationToken);
-        var addresses = await source.ReadFileAsync(selection, IocSourceEligibility.C2Path, cancellationToken);
+        IocSourceFile hashes = await source.ReadFileAsync(selection, IocSourceEligibility.HashPath, cancellationToken);
+        IocSourceFile addresses = await source.ReadFileAsync(selection, IocSourceEligibility.C2Path, cancellationToken);
         if (hashes.Availability != IocSourceAvailability.Ready || addresses.Availability != IocSourceAvailability.Ready ||
             hashes.Content is null || addresses.Content is null)
         {
@@ -46,30 +46,30 @@ internal sealed class IocHostLogHandler(IIocSource source, IHostLogReader logs, 
             logger.LogWarning("IOC source changed or became unavailable while reading its files.");
             throw new InvalidOperationException("The IOC source changed or became unavailable.");
         }
-        var events = await logs.ReadAsync(dispatch.AgentId, dispatch.MessageIds, cancellationToken);
-        var matcher = new IocMatcher(hashes.Content, addresses.Content);
-        var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+        IReadOnlyList<HostLogEntry> events = await logs.ReadAsync(dispatch.AgentId, dispatch.MessageIds, cancellationToken);
+        IocMatcher matcher = new(hashes.Content, addresses.Content);
+        DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
             .UseSqlServer(connection, sql => sql.UseCompatibilityLevel(SqlServerRegistration.CompatibilityLevel)
                 .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-        await using var db = new SecurityAnalysisDbContext(options);
+        await using SecurityAnalysisDbContext db = new(options);
         await db.Database.UseTransactionAsync(transaction, cancellationToken);
-        var current = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
+        Domain.Intelligence.IntelligenceSource? current = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
             .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
-        var active = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId, cancellationToken);
+        Domain.Intelligence.IntelligenceActivation? active = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId, cancellationToken);
         if (current is null || !current.Enabled || !current.IocDetectionEnabled) return;
         if (active is null || active.RevisionId != revisionId || Convert.ToBase64String(active.Version) != selection.ActivationVersion)
             throw new InvalidOperationException("The active IOC source changed during evaluation.");
-        var messageIds = dispatch.MessageIds.ToArray();
-        var existing = (await db.IocDetections.AsNoTracking()
+        Guid[] messageIds = dispatch.MessageIds.ToArray();
+        HashSet<(Guid MessageId, string Kind, int SourceLine, string Field)>? existing = (await db.IocDetections.AsNoTracking()
             .Where(x => x.AgentId == dispatch.AgentId && x.RevisionId == revisionId && messageIds.Contains(x.MessageId))
             .Select(x => new { x.MessageId, x.Kind, x.SourceLine, x.Field }).ToArrayAsync(cancellationToken))
             .Select(x => (x.MessageId, x.Kind, x.SourceLine, x.Field)).ToHashSet();
-        var now = clock.GetUtcNow();
-        var notices = new List<NotificationRequest>();
-        var timelineEntries = new List<EventTimelineEntry>();
-        foreach (var log in events)
+        DateTimeOffset now = clock.GetUtcNow();
+        List<NotificationRequest> notices = new();
+        List<EventTimelineEntry> timelineEntries = new();
+        foreach (HostLogEntry? log in events)
         {
-            foreach (var match in matcher.Match(HostEventDecoder.Decode(log)).Distinct())
+            foreach (IocMatch? match in matcher.Match(HostEventDecoder.Decode(log)).Distinct())
             {
                 if (!existing.Add((log.MessageId, match.Kind, match.SourceLine, match.Field))) continue;
                 db.IocDetections.Add(new IocDetection
@@ -100,11 +100,11 @@ internal sealed class IocHostLogHandler(IIocSource source, IHostLogReader logs, 
         if (timeline is not null && timelineEntries.Count > 0)
             await timeline.WriteAsync(db, timelineEntries, cancellationToken);
         if (notifications is not null && notices.Count > 0)
-            foreach (var batch in notices.Chunk(200)) await notifications.WriteBatchAsync(batch, connection, transaction, cancellationToken);
+            foreach (NotificationRequest[]? batch in notices.Chunk(200)) await notifications.WriteBatchAsync(batch, connection, transaction, cancellationToken);
 
         async Task<bool> IsEnabledAsync()
         {
-            await using var command = connection.CreateCommand();
+            await using SqlCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = "SELECT TOP (1) 1 FROM [security].[IntelligenceSources] WHERE [Key] = 'signature-base' AND [Enabled] = 1 AND [IocDetectionEnabled] = 1";
             return await command.ExecuteScalarAsync(cancellationToken) is not null;

@@ -23,10 +23,10 @@ internal static class EventSummary
             "yara" => ["YARA 掃描"],
             _ => []
         };
-        foreach (var label in labels)
+        foreach (string? label in labels)
         {
             if (entry.Summary == label) return text[label];
-            var prefix = label + "：";
+            string prefix = label + "：";
             if (entry.Summary.StartsWith(prefix, StringComparison.Ordinal))
                 return text["{0}：{1}", text[label].Value, entry.Summary[prefix.Length..]];
         }

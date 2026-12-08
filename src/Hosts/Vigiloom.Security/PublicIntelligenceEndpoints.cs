@@ -10,7 +10,7 @@ internal static class PublicIntelligenceEndpoints
 {
     public static void MapPublicIntelligenceEndpoints(this WebApplication app)
     {
-        var admin = app.MapGroup("/api/v1/admin/intelligence/sources")
+        RouteGroupBuilder admin = app.MapGroup("/api/v1/admin/intelligence/sources")
             .RequireAuthorization("Administrator").RequireRateLimiting("api-client");
         admin.MapGet("/{sourceId:guid}/revisions/{revisionId:guid}/baseline-check", async (Guid sourceId, Guid revisionId,
             CustomBaselineStage stage, HttpContext context, CancellationToken token) =>
@@ -34,14 +34,14 @@ internal static class PublicIntelligenceEndpoints
         admin.MapGet("/", async (int? page, IntelligenceStatus status, HttpContext context, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "private, no-store";
-            var selected = page ?? 1;
+            int selected = page ?? 1;
             return selected is < 1 or > 1000 ? Results.BadRequest() : Results.Ok(await status.GetSourcesAsync(selected, token));
         }).Produces<IntelligenceSourcePage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403)
             .WithSummary("List intelligence source status");
         admin.MapGet("/{sourceId:guid}/revisions", async (Guid sourceId, int? page, IntelligenceStatus status, HttpContext context, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "private, no-store";
-            var selected = page ?? 1;
+            int selected = page ?? 1;
             if (selected is < 1 or > 1000) return Results.BadRequest();
             return await status.GetRevisionsAsync(sourceId, selected, token) is { } result ? Results.Ok(result) : Results.NotFound();
         }).Produces<IntelligenceRevisionPage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404)
@@ -49,7 +49,7 @@ internal static class PublicIntelligenceEndpoints
         admin.MapGet("/{sourceId:guid}/revisions/{revisionId:guid}/sigma-rules", async (Guid sourceId, Guid revisionId, int? page, IntelligenceStatus status, HttpContext context, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "private, no-store";
-            var selected = page ?? 1;
+            int selected = page ?? 1;
             if (selected is < 1 or > 1000) return Results.BadRequest();
             return await status.GetSigmaRulesAsync(sourceId, revisionId, selected, token) is { } result ? Results.Ok(result) : Results.NotFound();
         }).Produces<SigmaRulePage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404)
@@ -57,7 +57,7 @@ internal static class PublicIntelligenceEndpoints
         admin.MapGet("/{sourceId:guid}/revisions/{revisionId:guid}/signature-files", async (Guid sourceId, Guid revisionId, int? page, IntelligenceStatus status, HttpContext context, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "private, no-store";
-            var selected = page ?? 1;
+            int selected = page ?? 1;
             if (selected is < 1 or > 1000) return Results.BadRequest();
             return await status.GetSignatureFilesAsync(sourceId, revisionId, selected, token) is { } result ? Results.Ok(result) : Results.NotFound();
         }).Produces<SignatureFilePage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404)
@@ -72,7 +72,7 @@ internal static class PublicIntelligenceEndpoints
         admin.MapGet("/{sourceId:guid}/revisions/{revisionId:guid}/ioc-issues", async (Guid sourceId, Guid revisionId, string? path, int? page, IntelligenceStatus status, HttpContext context, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "private, no-store";
-            var selected = page ?? 1;
+            int selected = page ?? 1;
             if (selected is < 1 or > 2000 || path is null || path.Length is < 1 or > 512) return Results.BadRequest();
             return await status.GetIocIssuesAsync(sourceId, revisionId, path, selected, token) is { } result ? Results.Ok(result) : Results.NotFound();
         }).Produces<IocIssuePage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404)
@@ -87,7 +87,7 @@ internal static class PublicIntelligenceEndpoints
         {
             context.Response.Headers.CacheControl = "private, no-store";
             if (sourceId == Guid.Empty || input.ImportId.Version != 7) return Results.ValidationProblem(new Dictionary<string, string[]> { ["import"] = ["Invalid import identity."] });
-            var recovery = services.GetService<AdvisoryRecovery>();
+            AdvisoryRecovery? recovery = services.GetService<AdvisoryRecovery>();
             if (recovery is null) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             return await ApiMutation.ExecuteAsync(context, async actor => (await recovery.AbandonAsync(sourceId, input, actor, token)) switch
             {
@@ -101,7 +101,7 @@ internal static class PublicIntelligenceEndpoints
         {
             context.Response.Headers.CacheControl = "private, no-store";
             if (sourceId == Guid.Empty || !AdvisoryCredentials.Valid(input)) return Results.ValidationProblem(new Dictionary<string, string[]> { ["credential"] = ["Invalid credential settings."] });
-            var credentials = services.GetService<AdvisoryCredentials>();
+            AdvisoryCredentials? credentials = services.GetService<AdvisoryCredentials>();
             if (credentials is null) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             return await ApiMutation.ExecuteAsync(context, async actor => (await credentials.UpdateAsync(sourceId, input, actor, token)) switch
             {
@@ -115,7 +115,7 @@ internal static class PublicIntelligenceEndpoints
         {
             context.Response.Headers.CacheControl = "private, no-store";
             if (sourceId == Guid.Empty || !IntelligencePolicy.Valid(input)) return Results.ValidationProblem(new Dictionary<string, string[]> { ["policy"] = ["Invalid source policy."] });
-            var policy = services.GetService<IntelligencePolicy>();
+            IntelligencePolicy? policy = services.GetService<IntelligencePolicy>();
             if (policy is null) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             return await ApiMutation.ExecuteAsync(context, async actor => (await policy.UpdateAsync(sourceId, input, actor, token)) switch
             {
@@ -131,7 +131,7 @@ internal static class PublicIntelligenceEndpoints
             context.Response.Headers.CacheControl = "private, no-store";
             if (sourceId == Guid.Empty || input.RevisionId == Guid.Empty || input.ExpectedActiveRevisionId == Guid.Empty)
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["revision"] = ["Invalid source or revision identity."] });
-            var publication = services.GetService<IntelligencePublication>();
+            IntelligencePublication? publication = services.GetService<IntelligencePublication>();
             if (publication is null) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             return await ApiMutation.ExecuteAsync(context, async actor => (await publication.ActivateAsync(sourceId, input.RevisionId,
                 input.ExpectedActiveRevisionId, input.ExpectedVersion, input.ConfirmLargeReduction, input.ConfirmOfflineSource, actor, token)) switch
@@ -150,7 +150,7 @@ internal static class PublicIntelligenceEndpoints
             context.Response.Headers.CacheControl = "private, no-store";
             if (sourceId == Guid.Empty || revisionId.Version != 7)
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["revision"] = ["Invalid source or revision identity."] });
-            var revocation = services.GetService<IntelligenceRevocation>();
+            IntelligenceRevocation? revocation = services.GetService<IntelligenceRevocation>();
             if (revocation is null) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             return await ApiMutation.ExecuteAsync(context, async actor => (await revocation.RevokeAsync(sourceId, revisionId, actor, token)) switch
             {

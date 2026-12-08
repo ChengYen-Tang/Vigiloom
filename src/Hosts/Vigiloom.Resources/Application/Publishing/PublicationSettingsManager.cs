@@ -51,13 +51,13 @@ public sealed class PublicationSettingsManager(IDbContextFactory<ResourcesDbCont
         if (change.Public && !templateSelected && !serviceHistory && change.PolicyVersion != PublicationPolicy.BaselineVersion)
             return new(PublicationSaveStatus.Invalid);
 
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         if (!await PublicationMutationLock.TryAcquireAsync(db, token)) return new(PublicationSaveStatus.Conflict);
-        var now = clock.GetUtcNow().ToUniversalTime();
-        var previous = false;
-        var changedTemplate = false;
-        var changedPolicy = false;
+        DateTimeOffset now = clock.GetUtcNow().ToUniversalTime();
+        bool previous = false;
+        bool changedTemplate = false;
+        bool changedPolicy = false;
         Device? device = null;
         ApplicationService? service = null;
         if (kind == PublicationResourceKind.Device)
@@ -66,9 +66,9 @@ public sealed class PublicationSettingsManager(IDbContextFactory<ResourcesDbCont
             if (device is null) return new(PublicationSaveStatus.NotFound);
             if (device.IsArchived || !device.Version.AsSpan().SequenceEqual(expected)) return new(PublicationSaveStatus.Conflict);
             if (change.Public && !PublicationPolicy.TryValidateName(device.Name, out _)) return new(PublicationSaveStatus.Invalid);
-            var ids = new[] { device.PublicTemplateId, change.TemplateId }.Where(x => x.HasValue).Select(x => x!.Value).Distinct().ToArray();
-            var active = await db.PublicTemplates.AsNoTracking().Where(t => ids.Contains(t.Id) && !t.IsRetired).ToArrayAsync(token);
-            var selected = active.SingleOrDefault(t => t.Id == change.TemplateId);
+            Guid[] ids = new[] { device.PublicTemplateId, change.TemplateId }.Where(x => x.HasValue).Select(x => x!.Value).Distinct().ToArray();
+            PublicTemplate[] active = await db.PublicTemplates.AsNoTracking().Where(t => ids.Contains(t.Id) && !t.IsRetired).ToArrayAsync(token);
+            PublicTemplate? selected = active.SingleOrDefault(t => t.Id == change.TemplateId);
             if (templateSelected && (selected is null || !selected.Version.AsSpan().SequenceEqual(expectedTemplate))) return new(PublicationSaveStatus.Conflict);
             previous = device.IsPublic;
             changedTemplate = change.Public && (device.PublicPolicyVersion != change.PolicyVersion || device.PublicTemplateId != change.TemplateId);
@@ -78,7 +78,7 @@ public sealed class PublicationSettingsManager(IDbContextFactory<ResourcesDbCont
                 if (device.PublicSince == Device.PendingPublicSince) await DevicePublicationPeriod.ConfirmAsync(contexts, id, device.Version, logger, token);
                 return new(PublicationSaveStatus.Updated, await GetAsync(kind, id, token));
             }
-            var wasEffective = previous && (device.PublicPolicyVersion == PublicationPolicy.BaselineVersion && device.PublicTemplateId is null ||
+            bool wasEffective = previous && (device.PublicPolicyVersion == PublicationPolicy.BaselineVersion && device.PublicTemplateId is null ||
                 device.PublicPolicyVersion == PublicationPolicy.TemplateVersion && active.Any(t => t.Id == device.PublicTemplateId));
             if (templateSelected) device.SetTemplatePublication(selected!.Id, !wasEffective || changedTemplate && selected.HistoryDays > 0, now);
             else device.SetPublication(change.Public, change.PolicyVersion, now, change.Public && !wasEffective);
@@ -125,12 +125,12 @@ public sealed class PublicationSettingsManager(IDbContextFactory<ResourcesDbCont
     {
         try
         {
-            await using var db = await contexts.CreateDbContextAsync(token);
-            await using var transaction = await db.Database.BeginTransactionAsync(token);
+            await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+            await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
             if (!await PublicationMutationLock.TryAcquireAsync(db, token)) return;
-            var row = await db.ApplicationServices.SingleOrDefaultAsync(s => s.Id == id, token);
+            ApplicationService? row = await db.ApplicationServices.SingleOrDefaultAsync(s => s.Id == id, token);
             if (row is null || row.ArchivedAt is not null || !row.IsPublic || row.PublicSince != DateTimeOffset.MaxValue || !row.Version.AsSpan().SequenceEqual(version)) return;
-            var now = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
+            DateTimeOffset now = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
             row.ConfirmPublicSince(now);
             await db.SaveChangesAsync(token);
             await transaction.CommitAsync(token);

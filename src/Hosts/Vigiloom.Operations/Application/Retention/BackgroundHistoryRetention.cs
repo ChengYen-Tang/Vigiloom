@@ -20,8 +20,8 @@ internal static class BackgroundHistoryRetention
 
     internal static async Task<int> DeleteBatchAsync(OperationsDbContext db, DateTimeOffset cutoff, int batchSize, CancellationToken token)
     {
-        var transaction = db.Database.CurrentTransaction ?? throw new InvalidOperationException("A transaction is required.");
-        await using var command = db.Database.GetDbConnection().CreateCommand();
+        IDbContextTransaction transaction = db.Database.CurrentTransaction ?? throw new InvalidOperationException("A transaction is required.");
+        await using System.Data.Common.DbCommand command = db.Database.GetDbConnection().CreateCommand();
         command.Transaction = transaction.GetDbTransaction();
         command.CommandText = """
             DECLARE @expired TABLE (MessageId uniqueidentifier PRIMARY KEY, MessageType nvarchar(128) NOT NULL);
@@ -42,7 +42,7 @@ internal static class BackgroundHistoryRetention
 
     private static void Add(System.Data.Common.DbCommand command, string name, DbType type, object value)
     {
-        var parameter = command.CreateParameter();
+        System.Data.Common.DbParameter? parameter = command.CreateParameter();
         parameter.ParameterName = name; parameter.DbType = type; parameter.Value = value;
         command.Parameters.Add(parameter);
     }

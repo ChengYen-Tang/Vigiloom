@@ -36,9 +36,9 @@ public sealed class PingRollup
         Attempts++;
         if (sample.Succeeded)
         {
-            var value = sample.LatencyMilliseconds!.Value;
+            double value = sample.LatencyMilliseconds!.Value;
             Successes++;
-            var sum = LatencySum + value;
+            double sum = LatencySum + value;
             if (double.IsFinite(sum)) LatencySum = sum;
             else LatencyOverflow = true;
             LatencyMin = LatencyMin is null ? value : Math.Min(LatencyMin.Value, value);

@@ -13,21 +13,21 @@ public sealed class PublishedPolicies(IDbContextFactory<ResourcesDbContext> cont
     public async Task<PublicPage<PublishedGroupSummary>> GroupsAsync(string? search, int page, CancellationToken token)
     {
         ValidatePage(page);
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         IQueryable<Group> groups = db.Groups.AsNoTracking().Where(g => g.IsPublic && g.PublicPolicyVersion == PublicationPolicy.BaselineVersion);
         if (!string.IsNullOrWhiteSpace(search)) groups = groups.Where(g => g.Name.Contains(search));
-        var query = GroupSummaries(db, groups);
+        IQueryable<GroupSummaryRow> query = GroupSummaries(db, groups);
         GroupSummaryRow[] rows = await query.OrderBy(x => x.Group.Name).ThenBy(x => x.Group.RowId)
             .Skip((page - 1) * PageSize).Take(PageSize + 1).ToArrayAsync(token);
-        var items = rows.Select(MapGroup).OfType<PublishedGroupSummary>().Take(PageSize).ToArray();
+        PublishedGroupSummary[] items = rows.Select(MapGroup).OfType<PublishedGroupSummary>().Take(PageSize).ToArray();
         return new(items, page, rows.Length > PageSize);
     }
 
     public async Task<PublishedGroupSummary?> GroupSummaryAsync(Guid id, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         IQueryable<Group> groups = db.Groups.AsNoTracking().Where(g => g.Id == id && g.IsPublic && g.PublicPolicyVersion == PublicationPolicy.BaselineVersion);
-        var row = await GroupSummaries(db, groups).SingleOrDefaultAsync(token);
+        GroupSummaryRow? row = await GroupSummaries(db, groups).SingleOrDefaultAsync(token);
         return row is null ? null : MapGroup(row);
     }
 
@@ -57,7 +57,7 @@ public sealed class PublishedPolicies(IDbContextFactory<ResourcesDbContext> cont
     {
         ValidatePage(page);
         if (groupId is { } requestedGroup && await GroupAsync(requestedGroup, token) is null) return new([], page, false);
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         IQueryable<Device> devices = db.Devices.AsNoTracking().Where(d => d.IsPublic && !d.IsArchived);
         if (groupId is { } group)
             devices = devices.Where(d => db.DeviceGroups.Any(m => m.DeviceId == d.Id && m.GroupId == group) &&
@@ -71,7 +71,7 @@ public sealed class PublishedPolicies(IDbContextFactory<ResourcesDbContext> cont
             orderby d.Name, d.RowId
             select new { Device = d, Template = t };
         var rows = await query.Skip((page - 1) * PageSize).Take(PageSize + 1).ToArrayAsync(token);
-        var items = rows.Select(x => MapDevice(x.Device, x.Template)).OfType<PublishedDevicePolicy>().ToArray();
+        PublishedDevicePolicy[] items = rows.Select(x => MapDevice(x.Device, x.Template)).OfType<PublishedDevicePolicy>().ToArray();
         return new(items.Take(PageSize).ToArray(), page, rows.Length > PageSize);
     }
 
@@ -79,7 +79,7 @@ public sealed class PublishedPolicies(IDbContextFactory<ResourcesDbContext> cont
     {
         ValidatePage(page);
         if (groupId is { } requestedGroup && await GroupAsync(requestedGroup, token) is null) return new([], page, false);
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         IQueryable<ApplicationService> services = db.ApplicationServices.AsNoTracking().Where(s => s.IsPublic && s.ArchivedAt == null &&
             (EF.Functions.Collate(s.PublicPolicyVersion + "!", "Latin1_General_100_BIN2") == PublicationPolicy.BaselineVersion + "!" || EF.Functions.Collate(s.PublicPolicyVersion + "!", "Latin1_General_100_BIN2") == PublicationPolicy.ServiceHistoryVersion + "!" ||
              EF.Functions.Collate(s.PublicPolicyVersion + "!", "Latin1_General_100_BIN2") == PublicationPolicy.ServiceHistoryDetailsVersion + "!"));
@@ -89,7 +89,7 @@ public sealed class PublishedPolicies(IDbContextFactory<ResourcesDbContext> cont
         if (!string.IsNullOrWhiteSpace(search)) services = services.Where(s => s.DisplayName.Contains(search));
         ApplicationService[] rows = await services.OrderBy(s => s.DisplayName).ThenBy(s => s.RowId)
             .Skip((page - 1) * PageSize).Take(PageSize + 1).ToArrayAsync(token);
-        var items = rows.Select(MapService).OfType<PublishedServicePolicy>().ToArray();
+        PublishedServicePolicy[] items = rows.Select(MapService).OfType<PublishedServicePolicy>().ToArray();
         return new(items.Take(PageSize).ToArray(), page, rows.Length > PageSize);
     }
 
@@ -100,8 +100,8 @@ public sealed class PublishedPolicies(IDbContextFactory<ResourcesDbContext> cont
 
     public async Task<PublishedGroupPolicy?> GroupAsync(Guid id, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var group = await db.Groups.AsNoTracking().SingleOrDefaultAsync(g => g.Id == id && g.IsPublic, token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        Group? group = await db.Groups.AsNoTracking().SingleOrDefaultAsync(g => g.Id == id && g.IsPublic, token);
         if (group is null || group.PublicPolicyVersion != PublicationPolicy.BaselineVersion ||
             !PublicationPolicy.TryValidateName(group.Name, out string name)) return null;
         return new(group.Id, name, Convert.ToBase64String(group.Version));
@@ -109,7 +109,7 @@ public sealed class PublishedPolicies(IDbContextFactory<ResourcesDbContext> cont
 
     public async Task<PublishedDevicePolicy?> DeviceAsync(Guid id, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         var row = await (from d in db.Devices.AsNoTracking()
             join item in db.PublicTemplates.AsNoTracking().Where(t => !t.IsRetired) on d.PublicTemplateId equals (Guid?)item.Id into templates
             from t in templates.DefaultIfEmpty()
@@ -134,8 +134,8 @@ public sealed class PublishedPolicies(IDbContextFactory<ResourcesDbContext> cont
 
     public async Task<PublishedServicePolicy?> ServiceAsync(Guid id, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var service = await db.ApplicationServices.AsNoTracking().SingleOrDefaultAsync(s => s.Id == id && s.IsPublic && s.ArchivedAt == null, token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        ApplicationService? service = await db.ApplicationServices.AsNoTracking().SingleOrDefaultAsync(s => s.Id == id && s.IsPublic && s.ArchivedAt == null, token);
         return service is null ? null : MapService(service);
     }
 

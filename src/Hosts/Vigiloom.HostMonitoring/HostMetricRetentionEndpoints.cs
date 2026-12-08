@@ -20,7 +20,7 @@ internal static class HostMetricRetentionEndpoints
             try { return await settings.UpdateAsync(command.Input, command.Actor, token) is { } updated ? Results.Ok(updated) : Results.Conflict(); }
             catch (ArgumentException) { return Results.BadRequest(); }
         });
-        var admin = app.MapGroup("/api/v1/settings/host-metrics/retention").RequireAuthorization("Administrator");
+        RouteGroupBuilder admin = app.MapGroup("/api/v1/settings/host-metrics/retention").RequireAuthorization("Administrator");
         admin.MapGet("", async (HostOwnedMetricRetentionSettings settings, CancellationToken token) => Results.Ok(await settings.GetAsync(token)))
             .Produces<HostMetricRetentionSnapshot>().ProducesProblem(401).ProducesProblem(403);
         admin.MapPost("/preview", async (HostMetricRetentionPreviewRequest input, HttpContext context, HostOwnedMetricRetentionSettings settings, CancellationToken token) =>

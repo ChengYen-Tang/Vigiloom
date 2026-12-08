@@ -15,12 +15,12 @@ public sealed class PingAlertSink : IPingTransitionSink
     public async Task RecordAsync(PingTransition transition, DbConnection connection, DbTransaction transaction, CancellationToken token)
     {
         if (transition.Current is not (Reachability.Unreachable or Reachability.Reachable)) return;
-        var options = new DbContextOptionsBuilder<OperationsDbContext>()
+        DbContextOptions<OperationsDbContext> options = new DbContextOptionsBuilder<OperationsDbContext>()
             .UseSqlServer(connection, sql => sql.UseCompatibilityLevel(SqlServerRegistration.CompatibilityLevel)
                 .MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
-        await using var db = new OperationsDbContext(options);
+        await using OperationsDbContext db = new(options);
         await db.Database.UseTransactionAsync(transaction, token);
-        var alert = await db.PingAlerts.SingleOrDefaultAsync(x => x.DeviceId == transition.DeviceId &&
+        PingAlert? alert = await db.PingAlerts.SingleOrDefaultAsync(x => x.DeviceId == transition.DeviceId &&
             x.Target == transition.Target && x.RecoveredAt == null, token);
         if (transition.Current == Reachability.Unreachable)
         {
@@ -33,12 +33,13 @@ public sealed class PingAlertSink : IPingTransitionSink
             if (alert is null) return;
             alert.RecoveredAt = transition.OccurredAt;
         }
-        var alertEvent = new PingAlertEvent { AlertId = alert.Id, Generation = transition.Generation,
+        PingAlertEvent alertEvent = new()
+        { AlertId = alert.Id, Generation = transition.Generation,
             OccurredAt = transition.OccurredAt, IsRecovery = transition.Current == Reachability.Reachable,
             DeviceName = transition.Device.Name, GroupsJson = JsonSerializer.Serialize(transition.Device.Groups) };
         db.PingAlertEvents.Add(alertEvent);
-        var groups = transition.Device.Groups.Count == 0 ? "None" : string.Join(", ", transition.Device.Groups.Select(x => x.Name));
-        var title = transition.Current == Reachability.Reachable ? "Ping recovered" : "Ping unreachable";
+        string groups = transition.Device.Groups.Count == 0 ? "None" : string.Join(", ", transition.Device.Groups.Select(x => x.Name));
+        string title = transition.Current == Reachability.Reachable ? "Ping recovered" : "Ping unreachable";
         NotificationWriter.Add(db, new NotificationRequest(alertEvent.MessageId, "ping", transition.OccurredAt, title,
             $"Device: {transition.Device.Name}; Target: {transition.Target}; Groups: {groups}", ResourceId: transition.DeviceId));
         await db.SaveChangesAsync(token);

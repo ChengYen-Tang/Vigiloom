@@ -23,7 +23,7 @@ using Vigiloom.Infrastructure.Telemetry;
 using Vigiloom.BuildingBlocks.Operations;
 using Vigiloom.Contracts.Operations;
 
-var builder = WebApplication.CreateBuilder(args);
+WebApplicationBuilder? builder = WebApplication.CreateBuilder(args);
 builder.Services.AddScoped<HostAuditRetention>();
 builder.Services.AddOpenApi(options =>
 {
@@ -58,19 +58,19 @@ builder.Services.AddModuleSqlServer<HostMonitoringDbContext>(services =>
 builder.Services.AddServiceDiscovery();
 builder.Services.AddHttpClient<IHostLogSink, OperationsLogSink>((services, client) =>
 {
-    var address = services.GetRequiredService<IConfiguration>()["Services:Operations:Url"] ?? "http://vigiloom-operations";
+    string address = services.GetRequiredService<IConfiguration>()["Services:Operations:Url"] ?? "http://vigiloom-operations";
     client.BaseAddress = new Uri(address.TrimEnd('/') + "/");
     client.Timeout = TimeSpan.FromSeconds(30);
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddHttpClient<IHostLogIdentities, OperationsLogIdentities>((services, client) =>
 {
-    var address = services.GetRequiredService<IConfiguration>()["Services:Operations:Url"] ?? "http://vigiloom-operations";
+    string address = services.GetRequiredService<IConfiguration>()["Services:Operations:Url"] ?? "http://vigiloom-operations";
     client.BaseAddress = new Uri(address.TrimEnd('/') + "/");
     client.Timeout = TimeSpan.FromSeconds(5);
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddHttpClient<IHostWorkRetentionDays, OperationsWorkRetentionDays>((services, client) =>
 {
-    var address = services.GetRequiredService<IConfiguration>()["Services:Operations:Url"] ?? "http://vigiloom-operations";
+    string address = services.GetRequiredService<IConfiguration>()["Services:Operations:Url"] ?? "http://vigiloom-operations";
     client.BaseAddress = new Uri(address.TrimEnd('/') + "/");
     client.Timeout = TimeSpan.FromSeconds(5);
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
@@ -110,31 +110,31 @@ if (builder.Configuration.GetValue("Hangfire:Enabled", true))
 }
 builder.Services.AddHttpClient("resources", (services, client) =>
 {
-    var address = services.GetRequiredService<IConfiguration>()["Services:Resources:Url"] ?? "http://vigiloom-resources";
+    string address = services.GetRequiredService<IConfiguration>()["Services:Resources:Url"] ?? "http://vigiloom-resources";
     client.BaseAddress = new Uri(address.TrimEnd('/') + "/");
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddHttpClient("operations", (services, client) =>
 {
-    var address = services.GetRequiredService<IConfiguration>()["Services:Operations:Url"] ?? "http://vigiloom-operations";
+    string address = services.GetRequiredService<IConfiguration>()["Services:Operations:Url"] ?? "http://vigiloom-operations";
     client.BaseAddress = new Uri(address.TrimEnd('/') + "/");
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddHttpClient("security", (services, client) =>
 {
-    var address = services.GetRequiredService<IConfiguration>()["Services:Security:Url"] ?? "http://vigiloom-security";
+    string address = services.GetRequiredService<IConfiguration>()["Services:Security:Url"] ?? "http://vigiloom-security";
     client.BaseAddress = new Uri(address.TrimEnd('/') + "/");
     client.Timeout = TimeSpan.FromSeconds(30);
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddHttpClient<IRecordedAgentTargetReader, RecordedAgentTargets>((services, client) =>
 {
-    var address = services.GetRequiredService<IConfiguration>()["Services:Resources:Url"] ?? "http://vigiloom-resources";
+    string address = services.GetRequiredService<IConfiguration>()["Services:Resources:Url"] ?? "http://vigiloom-resources";
     client.BaseAddress = new Uri(address.TrimEnd('/') + "/");
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-var signalR = builder.Services.AddSignalR();
+ISignalRServerBuilder? signalR = builder.Services.AddSignalR();
 if (builder.Configuration.GetConnectionString("SignalR") is { Length: > 0 } backplane)
     signalR.AddStackExchangeRedis(backplane);
 if (builder.Configuration.GetValue("Temporal:Enabled", true))
 {
-    var eventTopology = Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.Create(builder.Configuration);
+    Vigiloom.Infrastructure.Messaging.EventTopology eventTopology = Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.Create(builder.Configuration);
     Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEvents(builder.Services, eventTopology);
     Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEventWorkReceiver<AgentChangeHandler>(builder.Services,
         Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.For(eventTopology, builder.Configuration, "agent"));
@@ -147,14 +147,14 @@ if (builder.Configuration.GetValue("Temporal:Enabled", true))
         provider.GetRequiredService<ILogger<OutboxDispatcher>>()));
     builder.Services.AddHostedService<WorkDispatcher>();
 }
-var app = builder.Build();
+WebApplication? app = builder.Build();
 app.MapHealthChecks("/health/ready").AllowAnonymous();
 app.MapPost("/internal/v1/audit/retention/count", async (AuditRetentionRequest request, HostAuditRetention retention, CancellationToken token) =>
     request.Cutoff.Offset != TimeSpan.Zero ? Results.BadRequest() : Results.Ok(await retention.CountAsync(request, token)));
 app.MapPost("/internal/v1/audit/retention/delete", async (AuditRetentionRequest request, HostAuditRetention retention, CancellationToken token) =>
     request.Cutoff.Offset != TimeSpan.Zero || request.BatchSize is < 1 or > 500 ? Results.BadRequest() : Results.Ok(await retention.DeleteAsync(request, token)));
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
-var forwardedHeaders = TrustedProxyForwarding.Create(builder.Configuration);
+ForwardedHeadersOptions? forwardedHeaders = TrustedProxyForwarding.Create(builder.Configuration);
 if (forwardedHeaders is not null) app.UseForwardedHeaders(forwardedHeaders);
 app.UseAuthentication();
 app.UseAuthorization();
@@ -181,7 +181,7 @@ app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/v1/agent/ch
 app.MapHub<AgentChannel>("/api/v1/agent/channel");
 app.MapGet("/api/v1/agent/identity", (HttpContext context) =>
 {
-    var identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;
+    RegisteredAgentIdentity identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;
     context.Response.Headers.CacheControl = "no-store";
     return Results.Ok(new AgentIdentityResponse(identity.AgentId, identity.DeviceId));
 }).Produces<AgentIdentityResponse>().ProducesProblem(401).ProducesProblem(403).ProducesProblem(429).ProducesProblem(503)
@@ -190,11 +190,11 @@ app.MapAgentSecuritySettingsEndpoints();
 app.MapGet("/api/v1/agent/yara-scans/next", async (HttpContext context, IHttpClientFactory clients, CancellationToken token) =>
 {
     context.Response.Headers.CacheControl = "private, no-store";
-    var identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;
-    using var response = await clients.CreateClient("security").PostAsJsonAsync("internal/v1/yara-scans/next", identity, token);
+    RegisteredAgentIdentity identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;
+    using HttpResponseMessage response = await clients.CreateClient("security").PostAsJsonAsync("internal/v1/yara-scans/next", identity, token);
     if (response.StatusCode == System.Net.HttpStatusCode.NoContent) return Results.NoContent();
     response.EnsureSuccessStatusCode();
-    var job = await response.Content.ReadFromJsonAsync<Vigiloom.Contracts.Agent.Security.YaraScanJob>(cancellationToken: token);
+    Vigiloom.Contracts.Agent.Security.YaraScanJob? job = await response.Content.ReadFromJsonAsync<Vigiloom.Contracts.Agent.Security.YaraScanJob>(cancellationToken: token);
     return job is null ? Results.StatusCode(StatusCodes.Status503ServiceUnavailable) : Results.Ok(job);
 }).Produces<Vigiloom.Contracts.Agent.Security.YaraScanJob>().Produces(204).ProducesProblem(401).ProducesProblem(503);
 app.MapAgentBatchEndpoints();
@@ -202,11 +202,11 @@ app.MapAgentUpdateDownloadEndpoints();
 app.MapGet("/api/v1/agent/version-assignment", async (HttpContext context, IHttpClientFactory clients, CancellationToken token) =>
 {
     context.Response.Headers.CacheControl = "private, no-store";
-    var identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;
-    using var response = await clients.CreateClient("resources").GetAsync($"internal/v1/agents/{identity.AgentId:D}/target", token);
+    RegisteredAgentIdentity identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;
+    using HttpResponseMessage response = await clients.CreateClient("resources").GetAsync($"internal/v1/agents/{identity.AgentId:D}/target", token);
     if (response.StatusCode == System.Net.HttpStatusCode.NoContent) return Results.NoContent();
     response.EnsureSuccessStatusCode();
-    var target = await response.Content.ReadFromJsonAsync<AgentVersionTarget>(cancellationToken: token);
+    AgentVersionTarget? target = await response.Content.ReadFromJsonAsync<AgentVersionTarget>(cancellationToken: token);
     return target is null ? Results.StatusCode(StatusCodes.Status503ServiceUnavailable) : Results.Ok(target);
 }).Produces<AgentVersionTarget>().Produces(204).ProducesProblem(401).ProducesProblem(403).ProducesProblem(429)
     .WithSummary("Read the authenticated Agent's current version assignment");
@@ -237,20 +237,20 @@ app.MapGet("/internal/v1/agents/{id:guid}/update-status", async (Guid id, HostUp
 app.MapPost("/internal/v1/agent-package-usage", async (AgentPackageUsageRequest request, IDbContextFactory<HostMonitoringDbContext> contexts,
     IHttpClientFactory clients, CancellationToken token) =>
 {
-    await using var db = await contexts.CreateDbContextAsync(token);
-    var ids = await db.AgentStatuses.AsNoTracking().Where(x => x.RuntimeVersion == request.Version && x.RuntimeIdentifier == request.RuntimeIdentifier)
+    await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
+    Guid[] ids = await db.AgentStatuses.AsNoTracking().Where(x => x.RuntimeVersion == request.Version && x.RuntimeIdentifier == request.RuntimeIdentifier)
         .Select(x => x.Id).ToArrayAsync(token);
     if (ids.Length == 0) return Results.Ok(new AgentPackageUsageResponse(false));
-    using var response = await clients.CreateClient("resources").PostAsJsonAsync("internal/v1/agents/active", ids, token);
+    using HttpResponseMessage response = await clients.CreateClient("resources").PostAsJsonAsync("internal/v1/agents/active", ids, token);
     response.EnsureSuccessStatusCode();
-    var active = await response.Content.ReadFromJsonAsync<Guid[]>(cancellationToken: token)
+    Guid[] active = await response.Content.ReadFromJsonAsync<Guid[]>(cancellationToken: token)
         ?? throw new InvalidOperationException("Resources returned an empty Agent list.");
     return Results.Ok(new AgentPackageUsageResponse(active.Length != 0));
 });
 app.MapGet("/api/v1/agent/queue-session", async (HttpContext context, HostHeartbeat service, CancellationToken token) =>
 {
     context.Response.Headers.CacheControl = "no-store";
-    var session = await service.GetSessionAsync((RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!, token);
+    AgentQueueSession? session = await service.GetSessionAsync((RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!, token);
     return session is null ? Results.Unauthorized() : Results.Ok(session);
 }).Produces<AgentQueueSession>().ProducesProblem(401).ProducesProblem(403).ProducesProblem(429).ProducesProblem(503)
   .WithSummary("Inspect the current Agent queue-report session");
@@ -265,12 +265,12 @@ app.MapPost("/api/v1/agent/queue-session", async (AgentQueueSessionRequest reque
     .WithSummary("Atomically establish an idempotent Agent queue-report session");
 app.MapGet("/api/v1/agent/settings", async (HttpContext context, HostAgentConfiguration service, CancellationToken token) =>
 {
-    var snapshot = await service.GetForAgentAsync((RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!, token);
+    AgentSettingsSnapshot? snapshot = await service.GetForAgentAsync((RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!, token);
     if (snapshot is null) return Results.Unauthorized();
-    var tag = new EntityTagHeaderValue($"\"{snapshot.Revision}\"");
+    EntityTagHeaderValue tag = new($"\"{snapshot.Revision}\"");
     context.Response.GetTypedHeaders().ETag = tag;
     context.Response.Headers.CacheControl = "private, no-store";
-    var requested = context.Request.GetTypedHeaders().IfNoneMatch;
+    IList<EntityTagHeaderValue> requested = context.Request.GetTypedHeaders().IfNoneMatch;
     if (requested?.Any(x => x.Equals(EntityTagHeaderValue.Any) || x.Compare(tag, useStrongComparison: false)) == true)
         return Results.StatusCode(StatusCodes.Status304NotModified);
     return Results.Ok(snapshot);
@@ -291,14 +291,14 @@ app.MapGet("/internal/v1/security-batches/{agentId:guid}/{batchId:guid}", async 
 app.MapDelete("/internal/v1/security-batches/{agentId:guid}/{batchId:guid}", async (Guid agentId, Guid batchId, Guid? deviceId,
     IDbContextFactory<HostMonitoringDbContext> contexts, CancellationToken token) =>
 {
-    await using var db = await contexts.CreateDbContextAsync(token);
+    await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
     await db.HostSecurityBatches.Where(x => x.AgentId == agentId && x.BatchId == batchId &&
         (deviceId == null || x.DeviceId == deviceId)).ExecuteDeleteAsync(token);
     return Results.NoContent();
 });
 app.MapPost("/internal/v1/agents/{id:guid}/notifications/{kind}", async (Guid id, string kind, IHubContext<AgentChannel> hub, CancellationToken token) =>
 {
-    var method = kind switch { "update" => "UpdateAvailable", "scan" => "ScanAvailable", _ => null };
+    string? method = kind switch { "update" => "UpdateAvailable", "scan" => "ScanAvailable", _ => null };
     if (method is null) return Results.BadRequest();
     await hub.Clients.Group(AgentChannel.Group(id)).SendAsync(method, token);
     return Results.Accepted();

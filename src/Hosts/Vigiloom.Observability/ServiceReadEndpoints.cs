@@ -10,11 +10,11 @@ internal static class ServiceReadEndpoints
 {
     internal static void MapServiceReads(this WebApplication app)
     {
-        var internalApi = app.MapGroup("/internal/v1/services/{id:guid}");
+        RouteGroupBuilder internalApi = app.MapGroup("/internal/v1/services/{id:guid}");
         internalApi.MapGet("/", DetailAsync);
         internalApi.MapGet("/instances", InstancesAsync);
         MapEvidence(internalApi);
-        var external = app.MapGroup("/api/v1/service-details/{id:guid}").RequireAuthorization("MonitoringApiRead")
+        RouteGroupBuilder external = app.MapGroup("/api/v1/service-details/{id:guid}").RequireAuthorization("MonitoringApiRead")
             .RequireRateLimiting("api-client");
         external.MapGet("/", DetailAsync).Produces<Vigiloom.Contracts.Services.ServiceDetails>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).WithSummary("Get an application service");
         external.MapGet("/instances", InstancesAsync).Produces<ServiceInstancePage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).WithSummary("List application service instances");

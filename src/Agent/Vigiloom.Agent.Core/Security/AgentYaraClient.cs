@@ -11,11 +11,11 @@ public sealed class AgentYaraClient(HttpClient http)
 {
     public async Task<YaraScanJob?> NextAsync(IdentityVault vault, Uri server, CancellationToken token)
     {
-        var (uri, credential) = await CredentialsAsync(vault, server, token);
+        (Uri uri, string? credential) = await CredentialsAsync(vault, server, token);
         if (credential is null) return null;
-        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(uri, "api/v1/agent/yara-scans/next"));
+        using HttpRequestMessage request = new(HttpMethod.Get, new Uri(uri, "api/v1/agent/yara-scans/next"));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
-        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+        using HttpResponseMessage response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
         if (response.StatusCode == HttpStatusCode.NoContent) return null;
         response.EnsureSuccessStatusCode();
         await response.Content.LoadIntoBufferAsync(512 * 1024, token);
@@ -24,8 +24,8 @@ public sealed class AgentYaraClient(HttpClient http)
 
     private static async Task<(Uri Server, string? Credential)> CredentialsAsync(IdentityVault vault, Uri server, CancellationToken token)
     {
-        var uri = IdentityClient.NormalizeServer(server);
-        var (identity, _) = await IdentityClient.ReadRegisteredAsync(vault, uri, token);
+        Uri uri = IdentityClient.NormalizeServer(server);
+        (IdentityState? identity, bool _) = await IdentityClient.ReadRegisteredAsync(vault, uri, token);
         return (uri, identity is null ? null : $"vla_{identity.AgentId!.Value:D}.{identity.MachineSecret}");
     }
 }

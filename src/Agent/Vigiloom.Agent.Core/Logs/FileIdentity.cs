@@ -22,11 +22,11 @@ internal static partial class WindowsFileIdentity
     internal static FileIdentity Read(SafeFileHandle handle)
     {
         if (GetFileType(handle) != 1) throw new IOException("A disk log file is required.");
-        if (!GetFileInformationByHandle(handle, out var info)) throw new Win32Exception(Marshal.GetLastPInvokeError());
-        if (!GetFileInformationByHandleEx(handle, 18, out var id, 24)) throw new Win32Exception(Marshal.GetLastPInvokeError());
+        if (!GetFileInformationByHandle(handle, out FileInformation info)) throw new Win32Exception(Marshal.GetLastPInvokeError());
+        if (!GetFileInformationByHandleEx(handle, 18, out FileIdInformation id, 24)) throw new Win32Exception(Marshal.GetLastPInvokeError());
         const uint Directory = 0x10;
         if ((info.Attributes & Directory) != 0) throw new IOException("A regular log file is required.");
-        var creation = ((ulong)info.CreationHigh << 32) | info.CreationLow;
+        ulong creation = ((ulong)info.CreationHigh << 32) | info.CreationLow;
         return new("windows", id.Volume, id.Low, id.High,
             creation == 0 ? null : checked((long)(creation / 10_000_000)),
             creation == 0 ? null : checked((uint)(creation % 10_000_000) * 100));
@@ -63,9 +63,9 @@ internal static partial class LinuxFileIdentity
     internal static FileStream OpenRead(string path, int bufferSize)
     {
         // O_NONBLOCK prevents a FIFO from blocking before the opened handle is classified.
-        var fd = Open(path, 0x800 | 0x80000); // O_RDONLY | O_NONBLOCK | O_CLOEXEC
+        int fd = Open(path, 0x800 | 0x80000); // O_RDONLY | O_NONBLOCK | O_CLOEXEC
         if (fd < 0) throw new Win32Exception(Marshal.GetLastPInvokeError());
-        var handle = new SafeFileHandle((nint)fd, ownsHandle: true);
+        SafeFileHandle handle = new((nint)fd, ownsHandle: true);
         try { return new FileStream(handle, FileAccess.Read, bufferSize, isAsync: false); }
         catch { handle.Dispose(); throw; }
     }
@@ -75,12 +75,12 @@ internal static partial class LinuxFileIdentity
         if (RuntimeInformation.ProcessArchitecture != Architecture.X64)
             throw new PlatformNotSupportedException("Linux file identity requires x64.");
         const uint TypeAndInode = 0x101, BirthTime = 0x800;
-        var addedRef = false;
+        bool addedRef = false;
         try
         {
             handle.DangerousAddRef(ref addedRef);
-            var descriptor = checked((int)handle.DangerousGetHandle());
-            if (Statx(332, descriptor, "", 0x1000, TypeAndInode | BirthTime, out var stat) != 0)
+            int descriptor = checked((int)handle.DangerousGetHandle());
+            if (Statx(332, descriptor, "", 0x1000, TypeAndInode | BirthTime, out StatxResult stat) != 0)
                 throw new Win32Exception(Marshal.GetLastPInvokeError());
             if ((stat.Mask & TypeAndInode) != TypeAndInode || (stat.Mode & 0xf000) != 0x8000)
                 throw new IOException("A regular file with a stable inode is required.");

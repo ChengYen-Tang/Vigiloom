@@ -24,34 +24,34 @@ internal sealed class PublicServiceHistoryReader(RemotePublicReader remote, Publ
     {
         if (id.Version != 7) return null;
         if (!Valid(from, to)) throw new ArgumentException("A UTC history window of at most 90 days is required.");
-        var before = await remote.ServicePolicyAsync(id, token);
+        PublishedServicePolicy? before = await remote.ServicePolicyAsync(id, token);
         if (before?.PublicSince is not { } publicSince ||
             (before.PolicyVersion != PublicationPolicy.ServiceHistoryDetailsVersion &&
              (requireDetails || before.PolicyVersion != PublicationPolicy.ServiceHistoryVersion))) return null;
-        var source = await RemoteVersionsAsync(observation, id, token);
+        SourceVersions? source = await RemoteVersionsAsync(observation, id, token);
         if (source is null) return null;
-        var now = await observation.TimeAsync(token);
-        var first = from > publicSince ? from : publicSince;
-        var oldest = now.AddDays(-90);
+        DateTimeOffset now = await observation.TimeAsync(token);
+        DateTimeOffset first = from > publicSince ? from : publicSince;
+        DateTimeOffset oldest = now.AddDays(-90);
         if (first < oldest) first = oldest;
-        var last = to < now ? to : now;
+        DateTimeOffset last = to < now ? to : now;
         T result;
         if (first >= last) result = project(last, last, now, []);
         else
         {
-            var rows = await observation.HistoryAsync(id, first, last, token);
+            ServiceHealthHistory? rows = await observation.HistoryAsync(id, first, last, token);
             if (rows is null) return null;
             result = project(first, last, now, rows.Intervals);
         }
-        var current = await RemoteVersionsAsync(observation, id, token);
+        SourceVersions? current = await RemoteVersionsAsync(observation, id, token);
         return current is not null && source.Service.AsSpan().SequenceEqual(current.Service) && source.Source.AsSpan().SequenceEqual(current.Source) &&
             before == await remote.ServicePolicyAsync(id, token) ? result : null;
     }
 
     private static async Task<SourceVersions?> RemoteVersionsAsync(PublicObservationClient client, Guid id, CancellationToken token)
     {
-        var versions = await client.VersionsAsync([id], token);
-        return versions.TryGetValue(id, out var value) ? new(value.Service, value.Source) : null;
+        Dictionary<Guid, PublicObservationVersions> versions = await client.VersionsAsync([id], token);
+        return versions.TryGetValue(id, out PublicObservationVersions? value) ? new(value.Service, value.Source) : null;
     }
 
     private sealed record SourceVersions(byte[] Service, byte[] Source);
@@ -59,10 +59,10 @@ internal sealed class PublicServiceHistoryReader(RemotePublicReader remote, Publ
     internal static IReadOnlyList<PublicHealthPeriod> ToPeriods(IReadOnlyList<ServiceHealthInterval> intervals)
     {
         const int maximumPeriods = 512;
-        var result = new List<PublicHealthPeriod>();
-        foreach (var interval in intervals)
+        List<PublicHealthPeriod>? result = new();
+        foreach (ServiceHealthInterval? interval in intervals)
         {
-            var state = interval.State switch
+            string state = interval.State switch
             {
                 ServiceHealthState.Healthy => "Healthy",
                 ServiceHealthState.Degraded => "Degraded",
@@ -82,21 +82,21 @@ internal sealed class PublicServiceHistoryReader(RemotePublicReader remote, Publ
 
     internal static IReadOnlyList<PublicHealthDay> ToDays(DateTimeOffset from, DateTimeOffset to, IReadOnlyList<ServiceHealthInterval> intervals)
     {
-        var days = new List<PublicHealthDay>(91);
-        var position = 0;
-        for (var start = from; start < to;)
+        List<PublicHealthDay> days = new(91);
+        int position = 0;
+        for (DateTimeOffset start = from; start < to;)
         {
-            var nextMidnight = new DateTimeOffset(start.UtcDateTime.Date.AddDays(1), TimeSpan.Zero);
-            var end = nextMidnight < to ? nextMidnight : to;
+            DateTimeOffset nextMidnight = new(start.UtcDateTime.Date.AddDays(1), TimeSpan.Zero);
+            DateTimeOffset end = nextMidnight < to ? nextMidnight : to;
             long healthy = 0, degraded = 0, unhealthy = 0, unknown = 0;
             while (position < intervals.Count && intervals[position].End <= start) position++;
-            for (var i = position; i < intervals.Count && intervals[i].Start < end; i++)
+            for (int i = position; i < intervals.Count && intervals[i].Start < end; i++)
             {
-                var item = intervals[i];
-                var segmentStart = item.Start > start ? item.Start : start;
-                var segmentEnd = item.End < end ? item.End : end;
+                ServiceHealthInterval item = intervals[i];
+                DateTimeOffset segmentStart = item.Start > start ? item.Start : start;
+                DateTimeOffset segmentEnd = item.End < end ? item.End : end;
                 if (segmentEnd <= segmentStart) continue;
-                var ticks = (segmentEnd - segmentStart).Ticks;
+                long ticks = (segmentEnd - segmentStart).Ticks;
                 switch (item.State)
                 {
                     case ServiceHealthState.Healthy: healthy += ticks; break;
@@ -105,11 +105,11 @@ internal sealed class PublicServiceHistoryReader(RemotePublicReader remote, Publ
                     default: unknown += ticks; break;
                 }
             }
-            var total = (end - start).Ticks;
-            var known = healthy + degraded + unhealthy;
+            long total = (end - start).Ticks;
+            long known = healthy + degraded + unhealthy;
             // Missing intervals are unknown, not healthy or downtime.
             if (known + unknown < total) unknown = total - known;
-            var state = unhealthy > 0 ? "Unhealthy" : degraded > 0 ? "Degraded" : unknown > 0 || known == 0 ? "Unknown" : "Healthy";
+            string state = unhealthy > 0 ? "Unhealthy" : degraded > 0 ? "Degraded" : unknown > 0 || known == 0 ? "Unknown" : "Healthy";
             days.Add(new(start, end, state, known == 0 ? null : healthy / (double)known, known / (double)total));
             start = end;
         }

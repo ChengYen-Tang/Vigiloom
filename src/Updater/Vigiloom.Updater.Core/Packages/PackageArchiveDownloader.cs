@@ -42,13 +42,13 @@ public sealed class PackageArchiveDownloader
 
     private async Task<string> DownloadCoreAsync(ArchiveDescriptor archive, string temporaryDirectory, TimeProvider clock, CancellationToken cancellationToken)
     {
-        for (var attempt = 1; ; attempt++)
+        for (int attempt = 1; ; attempt++)
         {
             try { return await DownloadOnceAsync(archive, temporaryDirectory, clock, cancellationToken); }
             catch (HttpRequestException error) when (attempt < 3 && IsTransient(error) &&
                 (error is not PackageSourceRetryException limited || limited.RetryAfter <= TimeSpan.FromSeconds(30)))
             {
-                var delay = error is PackageSourceRetryException response && response.RetryAfter > TimeSpan.Zero
+                TimeSpan delay = error is PackageSourceRetryException response && response.RetryAfter > TimeSpan.Zero
                     ? response.RetryAfter : TimeSpan.FromMilliseconds(200 * attempt + Random.Shared.Next(200));
                 await Task.Delay(delay, cancellationToken);
             }
@@ -64,37 +64,37 @@ public sealed class PackageArchiveDownloader
     {
         ArgumentNullException.ThrowIfNull(clock);
         Directory.CreateDirectory(temporaryDirectory);
-        var path = Path.Combine(temporaryDirectory, $"{Guid.CreateVersion7():N}.download");
-        var created = false;
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        string path = Path.Combine(temporaryDirectory, $"{Guid.CreateVersion7():N}.download");
+        bool created = false;
+        using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromMinutes(5));
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(packageBase, archive.Sha256));
+            using HttpRequestMessage request = new(HttpMethod.Get, new Uri(packageBase, archive.Sha256));
             request.Headers.Authorization = authorization;
-            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
+            using HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
             if (response.StatusCode is System.Net.HttpStatusCode.TooManyRequests or System.Net.HttpStatusCode.ServiceUnavailable &&
                 response.Headers.RetryAfter is { } retryAfter)
             {
-                var delay = retryAfter.Delta ?? (retryAfter.Date - clock.GetUtcNow()) ?? TimeSpan.Zero;
+                TimeSpan delay = retryAfter.Delta ?? (retryAfter.Date - clock.GetUtcNow()) ?? TimeSpan.Zero;
                 if (delay < TimeSpan.Zero) delay = TimeSpan.Zero;
                 throw new PackageSourceRetryException(response.StatusCode, delay);
             }
             response.EnsureSuccessStatusCode();
             if (response.Content.Headers.ContentLength is { } length && length != archive.Size)
                 throw new InvalidDataException("Package length does not match the manifest.");
-            await using var input = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
-            await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920,
+            await using Stream input = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
+            await using FileStream output = new(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920,
                 FileOptions.Asynchronous | FileOptions.SequentialScan);
             created = true;
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            var buffer = ArrayPool<byte>.Shared.Rent(81920);
+            using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(81920);
             try
             {
                 long total = 0;
                 while (true)
                 {
-                    var count = await input.ReadAsync(buffer.AsMemory(), deadline.Token).ConfigureAwait(false);
+                    int count = await input.ReadAsync(buffer.AsMemory(), deadline.Token).ConfigureAwait(false);
                     if (count == 0) break;
                     total += count;
                     if (total > archive.Size) throw new InvalidDataException("Package exceeds its signed size.");

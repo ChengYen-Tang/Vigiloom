@@ -58,32 +58,32 @@ public sealed class WorkspaceBrowserTests
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             const string setupSecret = "test-only-bootstrap-secret-with-adequate-length";
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token, seedAccounts: false);
-            using var factory = new BrowserFactory(database.ConnectionString, setupSecret, identityAddress: identity.Address);
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token, seedAccounts: false);
+            using BrowserFactory factory = new(database.ConnectionString, setupSecret, identityAddress: identity.Address);
             factory.UseKestrel(0);
             factory.StartServer();
-            await using (var scope = identity.Services.CreateAsyncScope())
+            await using (AsyncServiceScope scope = identity.Services.CreateAsyncScope())
             {
                 Assert.AreEqual(InitialAdministratorStatus.Created, (await scope.ServiceProvider.GetRequiredService<InitialAdministrator>()
                     .CreateAsync(setupSecret, "admin", "Strong-Password-123", token)).Status);
-                var users = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
-                var reader = new Account { UserName = "browser-reader" };
+                UserManager<Account> users = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
+                Account reader = new() { UserName = "browser-reader" };
                 Assert.IsTrue((await users.CreateAsync(reader, "Reader-Password-123")).Succeeded);
                 Assert.IsTrue((await users.AddToRoleAsync(reader, BuiltInRoles.ReadOnly)).Succeeded);
             }
-            var baseAddress = factory.ClientOptions.BaseAddress.ToString().TrimEnd('/');
-            using var playwright = await Playwright.CreateAsync();
-            await using var browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
-            await using var context = await browser.NewContextAsync();
-            var page = await context.NewPageAsync();
-            await using var wasmGate = await AutoRenderGate.HoldAsync(page);
-            var circuit = new TaskCompletionSource<IWebSocketRoute>(TaskCreationOptions.RunContinuationsAsynchronously);
+            string baseAddress = factory.ClientOptions.BaseAddress.ToString().TrimEnd('/');
+            using IPlaywright playwright = await Playwright.CreateAsync();
+            await using IBrowser browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
+            await using IBrowserContext context = await browser.NewContextAsync();
+            IPage? page = await context.NewPageAsync();
+            await using AutoRenderGate wasmGate = await AutoRenderGate.HoldAsync(page);
+            TaskCompletionSource<IWebSocketRoute> circuit = new(TaskCreationOptions.RunContinuationsAsynchronously);
             await page.RouteWebSocketAsync("**/_blazor*", socket =>
             {
                 socket.ConnectToServer();
                 circuit.TrySetResult(socket);
             });
-            var diagnostics = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            System.Collections.Concurrent.ConcurrentQueue<string> diagnostics = new();
             page.Console += (_, message) => diagnostics.Enqueue($"console {message.Type}: {message.Text}");
             page.PageError += (_, message) => diagnostics.Enqueue($"page error: {message}");
             page.Response += (_, response) => { if (response.Status >= 400 && response.Url.Contains("/_framework/", StringComparison.Ordinal)) diagnostics.Enqueue($"framework response: {response.Status} {new Uri(response.Url).AbsolutePath}"); };
@@ -119,10 +119,10 @@ public sealed class WorkspaceBrowserTests
             await OpenAccountMenuAsync(page);
             await page.GetByRole(AriaRole.Button, new() { Name = "重新確認登入狀態" }).ClickAsync();
             await page.Locator("#workspace-user").WaitForAsync(new() { State = WaitForSelectorState.Attached });
-            await using (var scope = identity.Services.CreateAsyncScope())
+            await using (AsyncServiceScope scope = identity.Services.CreateAsyncScope())
             {
-                var users = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
-                var reader = await users.FindByNameAsync("browser-reader");
+                UserManager<Account> users = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
+                Account? reader = await users.FindByNameAsync("browser-reader");
                 Assert.IsNotNull(reader);
                 Assert.IsTrue((await users.RemoveFromRoleAsync(reader, BuiltInRoles.ReadOnly)).Succeeded);
                 Assert.IsTrue((await users.AddToRoleAsync(reader, BuiltInRoles.Administrator)).Succeeded);
@@ -138,14 +138,14 @@ public sealed class WorkspaceBrowserTests
             await page.Locator("#workspace-user").WaitForAsync(new() { Timeout = 60000, State = WaitForSelectorState.Attached });
             await OpenAccountMenuAsync(page);
             Assert.Contains("Administrator", await page.Locator("[data-account-role]").InnerTextAsync());
-            var initialResources = await page.EvaluateAsync<string>("""
+            string initialResources = await page.EvaluateAsync<string>("""
                 async () => JSON.stringify({ caches: await caches.keys(), resources: performance.getEntriesByType('resource')
                     .filter(entry => entry.name.includes('/_framework/')).map(entry => new URL(entry.name).pathname).slice(-12) })
                 """);
 
             // Keep the same browser context so Auto can reuse its downloaded WebAssembly assets.
-            var reachedWebAssembly = await page.Locator(".console-session[data-runtime='WebAssembly']").CountAsync() > 0;
-            for (var attempt = 0; attempt < 2 && !reachedWebAssembly; attempt++)
+            bool reachedWebAssembly = await page.Locator(".console-session[data-runtime='WebAssembly']").CountAsync() > 0;
+            for (int attempt = 0; attempt < 2 && !reachedWebAssembly; attempt++)
             {
                 await AutoRenderGate.WaitForWebAssemblyCachedAsync(page);
                 await page.ReloadAsync();
@@ -156,7 +156,7 @@ public sealed class WorkspaceBrowserTests
                 }
                 catch (TimeoutException) { }
             }
-            var finalResources = await page.EvaluateAsync<string>("""
+            string finalResources = await page.EvaluateAsync<string>("""
                 async () => JSON.stringify({ caches: await caches.keys(), resources: performance.getEntriesByType('resource')
                     .filter(entry => entry.name.includes('/_framework/')).map(entry => new URL(entry.name).pathname).slice(-12) })
                 """);
@@ -170,10 +170,10 @@ public sealed class WorkspaceBrowserTests
             await context.SetOfflineAsync(false);
             await page.GetByRole(AriaRole.Button, new() { Name = "重新嘗試" }).ClickAsync();
             await page.Locator("#workspace-user").WaitForAsync(new() { State = WaitForSelectorState.Attached });
-            await using (var scope = identity.Services.CreateAsyncScope())
+            await using (AsyncServiceScope scope = identity.Services.CreateAsyncScope())
             {
-                var users = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
-                var reader = await users.FindByNameAsync("browser-reader");
+                UserManager<Account> users = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
+                Account? reader = await users.FindByNameAsync("browser-reader");
                 Assert.IsNotNull(reader);
                 Assert.IsTrue((await users.UpdateSecurityStampAsync(reader)).Succeeded);
             }
@@ -186,29 +186,29 @@ public sealed class WorkspaceBrowserTests
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             const string setupSecret = "test-only-bootstrap-secret-with-adequate-length";
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token, seedAccounts: false);
-            using var factory = new BrowserFactory(database.ConnectionString, setupSecret, TimeSpan.FromSeconds(15), identity.Address);
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token, seedAccounts: false);
+            using BrowserFactory factory = new(database.ConnectionString, setupSecret, TimeSpan.FromSeconds(15), identity.Address);
             factory.UseKestrel(0);
             factory.StartServer();
-            await using (var scope = identity.Services.CreateAsyncScope())
+            await using (AsyncServiceScope scope = identity.Services.CreateAsyncScope())
                 Assert.AreEqual(InitialAdministratorStatus.Created, (await scope.ServiceProvider.GetRequiredService<InitialAdministrator>()
                     .CreateAsync(setupSecret, "admin", "Strong-Password-123", token)).Status);
-            var baseAddress = factory.ClientOptions.BaseAddress.ToString().TrimEnd('/');
-            using var playwright = await Playwright.CreateAsync();
-            await using var browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
-            await using var context = await browser.NewContextAsync();
-            var page = await context.NewPageAsync();
-            await using var wasmGate = await AutoRenderGate.HoldAsync(page);
+            string baseAddress = factory.ClientOptions.BaseAddress.ToString().TrimEnd('/');
+            using IPlaywright playwright = await Playwright.CreateAsync();
+            await using IBrowser browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
+            await using IBrowserContext context = await browser.NewContextAsync();
+            IPage page = await context.NewPageAsync();
+            await using AutoRenderGate wasmGate = await AutoRenderGate.HoldAsync(page);
             await page.GotoAsync(baseAddress + "/workspace");
             await page.GetByRole(AriaRole.Link, new() { Name = "登入", Exact = true }).ClickAsync();
             await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("admin");
             await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
-            var beforeLogin = DateTimeOffset.UtcNow;
+            DateTimeOffset beforeLogin = DateTimeOffset.UtcNow;
             await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
             await Assertions.Expect(page.Locator(".console-session")).ToHaveAttributeAsync("data-runtime", "Server", new() { Timeout = 15000 });
             await wasmGate.ReleaseAsync();
             Assert.AreEqual("admin", await page.Locator("#workspace-user").TextContentAsync());
-            var remaining = beforeLogin.AddSeconds(17) - DateTimeOffset.UtcNow;
+            TimeSpan remaining = beforeLogin.AddSeconds(17) - DateTimeOffset.UtcNow;
             if (remaining > TimeSpan.Zero) await Task.Delay(remaining, token);
             await ConfirmExpiredAsync(page);
             Assert.AreEqual(0, await page.Locator("#workspace-user").CountAsync());
@@ -217,14 +217,14 @@ public sealed class WorkspaceBrowserTests
     [TestMethod]
     public async Task TimeSeriesChart_RendersRealTimeAxisInServerAndWebAssembly()
     {
-        using var factory = new BrowserFactory("Server=unused;Database=unused", "unused");
+        using BrowserFactory factory = new("Server=unused;Database=unused", "unused");
         factory.UseKestrel(0);
         factory.StartServer();
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
-        await using var context = await browser.NewContextAsync();
-        var page = await context.NewPageAsync();
-        await using var wasmGate = await AutoRenderGate.HoldAsync(page);
+        using IPlaywright playwright = await Playwright.CreateAsync();
+        await using IBrowser browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
+        await using IBrowserContext context = await browser.NewContextAsync();
+        IPage? page = await context.NewPageAsync();
+        await using AutoRenderGate wasmGate = await AutoRenderGate.HoldAsync(page);
         page.PageError += (_, error) => TestContext.WriteLine(error);
         page.Console += (_, message) => TestContext.WriteLine($"{message.Type}: {message.Text}");
         IResponse? response = await page.GotoAsync(factory.ClientOptions.BaseAddress.ToString().TrimEnd('/') + "/__test/chart");
@@ -240,14 +240,14 @@ public sealed class WorkspaceBrowserTests
 
     private static async Task OpenAccountMenuAsync(IPage page)
     {
-        ILocator menu = page.Locator(".console-session details");
+        ILocator menu = page.Locator(".console-session:is([data-runtime='Server'], [data-runtime='WebAssembly']) details");
         if (await menu.GetAttributeAsync("open") is null)
             await menu.Locator("summary").ClickAsync();
     }
 
     private static async Task ConfirmExpiredAsync(IPage page)
     {
-        var expired = page.GetByRole(AriaRole.Heading, new() { Name = "登入已過期或權限已變更" });
+        ILocator? expired = page.GetByRole(AriaRole.Heading, new() { Name = "登入已過期或權限已變更" });
         if (!await expired.IsVisibleAsync())
         {
             try
@@ -276,7 +276,7 @@ public sealed class WorkspaceBrowserTests
         Assert.AreEqual("time", result.GetProperty("axis").GetString());
         Assert.IsFalse(result.GetProperty("connect").GetBoolean());
         Assert.AreEqual(result.GetProperty("availableWidth").GetInt32(), result.GetProperty("renderedWidth").GetInt32(), 2);
-        var data = result.GetProperty("data");
+        System.Text.Json.JsonElement data = result.GetProperty("data");
         Assert.AreEqual(3, data.GetArrayLength());
         Assert.AreEqual(60000L, data[1][0].GetInt64() - data[0][0].GetInt64());
         Assert.AreEqual(43140000L, data[2][0].GetInt64() - data[1][0].GetInt64());

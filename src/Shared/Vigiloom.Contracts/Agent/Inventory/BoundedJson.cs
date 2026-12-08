@@ -9,8 +9,8 @@ internal static class BoundedJson
 {
     internal static byte[] Serialize<T>(T value, JsonSerializerOptions options)
     {
-        using var buffer = new LimitedBuffer(AgentBatchCodec.MaximumBytes);
-        using var writer = new Utf8JsonWriter(buffer);
+        using LimitedBuffer buffer = new(AgentBatchCodec.MaximumBytes);
+        using Utf8JsonWriter writer = new(buffer);
         JsonSerializer.Serialize(writer, value, options);
         writer.Flush();
         return buffer.WrittenSpan.ToArray();
@@ -18,8 +18,8 @@ internal static class BoundedJson
 
     internal static int Measure<T>(T value, JsonSerializerOptions options)
     {
-        using var buffer = new LimitedBuffer(AgentBatchCodec.MaximumBytes);
-        using var writer = new Utf8JsonWriter(buffer);
+        using LimitedBuffer buffer = new(AgentBatchCodec.MaximumBytes);
+        using Utf8JsonWriter writer = new(buffer);
         JsonSerializer.Serialize(writer, value, options);
         writer.Flush();
         return buffer.WrittenSpan.Length;
@@ -27,8 +27,8 @@ internal static class BoundedJson
 
     internal static (int Bytes, byte[] Digest) MeasureHash<T>(T value, JsonSerializerOptions options)
     {
-        using var buffer = new LimitedBuffer(AgentBatchCodec.MaximumBytes);
-        using var writer = new Utf8JsonWriter(buffer);
+        using LimitedBuffer buffer = new(AgentBatchCodec.MaximumBytes);
+        using Utf8JsonWriter writer = new(buffer);
         JsonSerializer.Serialize(writer, value, options);
         writer.Flush();
         return (buffer.WrittenSpan.Length, SHA256.HashData(buffer.WrittenSpan));
@@ -61,11 +61,11 @@ internal static class BoundedJson
 
         private void Ensure(int sizeHint)
         {
-            var remaining = limit - written;
+            int remaining = limit - written;
             if (sizeHint < 0 || Math.Max(1, sizeHint) > remaining) throw new ArgumentException("Inventory JSON exceeds its encoded size limit.");
-            var required = written + Math.Max(1, sizeHint);
+            int required = written + Math.Max(1, sizeHint);
             if (array is not null && array.Length >= required) return;
-            var next = ArrayPool<byte>.Shared.Rent(Math.Min(limit, Math.Max(required, array is null ? 4096 : array.Length * 2)));
+            byte[] next = ArrayPool<byte>.Shared.Rent(Math.Min(limit, Math.Max(required, array is null ? 4096 : array.Length * 2)));
             if (array is not null)
             {
                 array.AsSpan(0, written).CopyTo(next);

@@ -37,7 +37,7 @@ public static class ObservabilityDataMigration
 
     private static async Task RemoveInitialCountersAsync(SqlConnection target, SqlTransaction transaction, CancellationToken token)
     {
-        await using var command = new SqlCommand("""
+        await using SqlCommand command = new("""
             IF (SELECT COUNT(*) FROM service.ReceptionRejections) <> 3 OR EXISTS
                 (SELECT 1 FROM service.ReceptionRejections WHERE Kind NOT IN (1, 2, 3) OR ObservedCount <> 0
                     OR FirstRecordedAt IS NOT NULL OR LastRecordedAt IS NOT NULL OR ExampleIngress IS NOT NULL OR ExampleSourceId IS NOT NULL)

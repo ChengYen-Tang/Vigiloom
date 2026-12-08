@@ -22,22 +22,22 @@ public sealed class HealthHistoryReaderTests(TestContext context)
     public Task History_StableReadError_PreservesOriginalException() =>
         ExecuteHistoryAsync(false, async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
+            DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
-            var start = DateTimeOffset.UtcNow.AddMinutes(-3);
-            var source = new ServiceSource("source", new byte[32], start);
-            var service = new MonitoredService(new ServiceCandidate(source.Id, "orders", "prod", "Orders", start), start);
-            await using (var db = new ServiceObservabilityDbContext(options))
+            DateTimeOffset start = DateTimeOffset.UtcNow.AddMinutes(-3);
+            ServiceSource source = new("source", new byte[32], start);
+            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", start), start);
+            await using (ServiceObservabilityDbContext db = new(options))
             {
                 await db.Database.MigrateAsync(token);
                 db.Sources.Add(source); db.Services.Add(service); await db.SaveChangesAsync(token);
             }
-            var interceptor = new IntervalReadBarrier(true);
+            IntervalReadBarrier interceptor = new(true);
             interceptor.Release.TrySetResult();
-            var readOptions = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
+            DbContextOptions<ServiceObservabilityDbContext> readOptions = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).AddInterceptors(interceptor).Options;
-            var reader = new HealthHistoryReader(new PooledDbContextFactory<ServiceObservabilityDbContext>(readOptions));
-            var error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => reader.ReadAsync(service.Id, start, start.AddMinutes(1), token));
+            HealthHistoryReader reader = new(new PooledDbContextFactory<ServiceObservabilityDbContext>(readOptions));
+            InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => reader.ReadAsync(service.Id, start, start.AddMinutes(1), token));
             Assert.AreEqual("Injected interval read failure.", error.Message);
             Assert.AreEqual(1, interceptor.Count);
         });
@@ -53,39 +53,39 @@ public sealed class HealthHistoryReaderTests(TestContext context)
     public Task History_ConcurrentStateChange_RetriesConsistentVersion(bool snapshot, bool refresh, bool failFirstRead) =>
         ExecuteHistoryAsync(snapshot, async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
+            DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
-            var start = DateTimeOffset.UtcNow.AddMinutes(-3);
-            var stopped = start.AddSeconds(30);
-            var source = new ServiceSource("source", new byte[32], start);
-            var service = new MonitoredService(new ServiceCandidate(source.Id, "orders", "prod", "Orders", start), start);
-            var target = new HealthTarget(service.Id, null, "http://127.0.0.1/health", 3600, 5, 3, 2, start);
+            DateTimeOffset start = DateTimeOffset.UtcNow.AddMinutes(-3);
+            DateTimeOffset stopped = start.AddSeconds(30);
+            ServiceSource source = new("source", new byte[32], start);
+            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", start), start);
+            HealthTarget target = new(service.Id, null, "http://127.0.0.1/health", 3600, 5, 3, 2, start);
             target.SetEnabled(true, start);
-            await using (var db = new ServiceObservabilityDbContext(options))
+            await using (ServiceObservabilityDbContext db = new(options))
             {
                 if (snapshot) await db.Database.ExecuteSqlRawAsync("ALTER DATABASE CURRENT SET READ_COMMITTED_SNAPSHOT ON", token);
                 await db.Database.MigrateAsync(token);
                 db.Sources.Add(source); db.Services.Add(service); db.HealthTargets.Add(target);
-                var schedule = new HealthSchedule(target.Id, true, start);
+                HealthSchedule schedule = new(target.Id, true, start);
                 schedule.SetEvaluation(1, start, 1, 2, start, start);
                 db.HealthSchedules.Add(schedule); db.HealthStateIntervals.Add(new HealthStateInterval(target.Id, 1, 1, start));
-                var policy = new HealthNetworkPolicy(["127.0.0.0/8"], start);
+                HealthNetworkPolicy policy = new(["127.0.0.0/8"], start);
                 db.HealthNetworkPolicies.Add(policy);
                 await db.SaveChangesAsync(token);
                 schedule.SetVersions(source.Version, service.Version, null, target.Version, policy.Version);
                 await db.SaveChangesAsync(token);
             }
-            var interceptor = new IntervalReadBarrier(failFirstRead);
-            var readOptions = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
+            IntervalReadBarrier interceptor = new(failFirstRead);
+            DbContextOptions<ServiceObservabilityDbContext> readOptions = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).AddInterceptors(interceptor).Options;
-            var reader = new HealthHistoryReader(new PooledDbContextFactory<ServiceObservabilityDbContext>(readOptions));
-            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
-            var read = reader.ReadAsync(service.Id, start, start.AddSeconds(60), cancellation.Token);
+            HealthHistoryReader reader = new(new PooledDbContextFactory<ServiceObservabilityDbContext>(readOptions));
+            using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+            Task<ServiceHealthHistory?> read = reader.ReadAsync(service.Id, start, start.AddSeconds(60), cancellation.Token);
             try
             {
                 await interceptor.Reached.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
-                await using var db = new ServiceObservabilityDbContext(options);
-                await using var tx = await db.Database.BeginTransactionAsync(token);
+                await using ServiceObservabilityDbContext db = new(options);
+                await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
                 if (refresh)
                     await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE [service].[HealthSchedules] SET [EvidenceAt] = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'), [LastEvaluatedAt] = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') WHERE [TargetId] = {target.Id}", token);
                 else
@@ -95,7 +95,7 @@ public sealed class HealthHistoryReaderTests(TestContext context)
                 }
                 await tx.CommitAsync(token);
                 interceptor.Release.TrySetResult();
-                var result = await read.WaitAsync(TimeSpan.FromSeconds(10), token);
+                ServiceHealthHistory? result = await read.WaitAsync(TimeSpan.FromSeconds(10), token);
                 Assert.IsNotNull(result);
                 Assert.HasCount(refresh ? 1 : 2, result.Intervals);
                 Assert.AreEqual(ServiceHealthState.Healthy, result.Intervals[0].State);
@@ -118,14 +118,14 @@ public sealed class HealthHistoryReaderTests(TestContext context)
     public Task History_MissingParticipantIsUnknown_ExplicitlyDisabledIsExcluded() =>
         ExecuteHistoryAsync(false, async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
+            DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
-            var start = DateTimeOffset.UtcNow.AddMinutes(-3);
-            var source = new ServiceSource("source", new byte[32], start);
-            var service = new MonitoredService(new ServiceCandidate(source.Id, "orders", "prod", "Orders", start), start);
-            var first = new HealthTarget(service.Id, null, "http://127.0.0.1/a", 30, 5, 3, 2, start);
-            var second = new HealthTarget(service.Id, null, "http://127.0.0.1/b", 30, 5, 3, 2, start);
-            await using (var db = new ServiceObservabilityDbContext(options))
+            DateTimeOffset start = DateTimeOffset.UtcNow.AddMinutes(-3);
+            ServiceSource source = new("source", new byte[32], start);
+            MonitoredService service = new(new ServiceCandidate(source.Id, "orders", "prod", "Orders", start), start);
+            HealthTarget first = new(service.Id, null, "http://127.0.0.1/a", 30, 5, 3, 2, start);
+            HealthTarget second = new(service.Id, null, "http://127.0.0.1/b", 30, 5, 3, 2, start);
+            await using (ServiceObservabilityDbContext db = new(options))
             {
                 await db.Database.MigrateAsync(token);
                 db.Sources.Add(source); db.Services.Add(service); db.HealthTargets.AddRange(first, second);
@@ -136,13 +136,13 @@ public sealed class HealthHistoryReaderTests(TestContext context)
                 await db.SaveChangesAsync(token);
                 void Add(Guid id, byte state, int from, int to)
                 {
-                    var interval = new HealthStateInterval(id, state, 0, start.AddSeconds(from));
+                    HealthStateInterval interval = new(id, state, 0, start.AddSeconds(from));
                     interval.Close(start.AddSeconds(to));
                     db.HealthStateIntervals.Add(interval);
                 }
             }
-            var reader = new HealthHistoryReader(new PooledDbContextFactory<ServiceObservabilityDbContext>(options));
-            var result = await reader.ReadAsync(service.Id, start, start.AddSeconds(50), token);
+            HealthHistoryReader reader = new(new PooledDbContextFactory<ServiceObservabilityDbContext>(options));
+            ServiceHealthHistory? result = await reader.ReadAsync(service.Id, start, start.AddSeconds(50), token);
             Assert.IsNotNull(result);
             Assert.HasCount(3, result.Intervals);
             Assert.AreEqual(ServiceHealthState.Unknown, result.Intervals[1].State);

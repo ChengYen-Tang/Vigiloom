@@ -14,15 +14,15 @@ internal sealed class CorrelationDispatch(IHostLogReader logs, INotificationWrit
     internal async Task HandleAsync(SecurityAnalysisDbContext db, SigmaCorrelationEntry rule, SigmaEnabledRuleVersion version,
         Guid? revisionId, HostLogDispatch dispatch, IReadOnlyList<HostLogEntry> incoming, DateTimeOffset now, CancellationToken token)
     {
-        var captured = await new CorrelationEventStore(logs).CaptureAsync(db, version, dispatch, incoming, now, rule.Plan.Rule.Window, token);
+        CorrelationEventSet captured = await new CorrelationEventStore(logs).CaptureAsync(db, version, dispatch, incoming, now, rule.Plan.Rule.Window, token);
         IReadOnlyList<CorrelationObservation> observations;
         IReadOnlyDictionary<(Guid Agent, Guid Message), (Guid Device, long Generation)> devices;
         if (captured.CapacityExceeded)
         {
-            var byId = incoming.ToDictionary(x => x.MessageId);
+            Dictionary<Guid, HostLogEntry>? byId = incoming.ToDictionary(x => x.MessageId);
             observations = dispatch.MessageIds.Select(id =>
             {
-                if (!byId.TryGetValue(id, out var log))
+                if (!byId.TryGetValue(id, out HostLogEntry? log))
                     log = new(dispatch.AgentId, id, Guid.Empty, AgentLogSourceKind.WindowsEvent, "", 1, null, now, "",
                         null, null, null, null, null, new(AgentLogGapReason.SourceUnavailable, null));
                 return new CorrelationObservation(log, SigmaMatch.Unknown, null);
@@ -31,23 +31,23 @@ internal sealed class CorrelationDispatch(IHostLogReader logs, INotificationWrit
         }
         else
         {
-            var evaluated = CorrelationEvaluation.Evaluate(rule.Plan, captured.Events, CorrelationEventStore.MaximumLateness,
+            CorrelationEvaluationResult evaluated = CorrelationEvaluation.Evaluate(rule.Plan, captured.Events, CorrelationEventStore.MaximumLateness,
                 CorrelationEventStore.MaximumFutureSkew, CorrelationEventStore.MaximumEvents, token, version.Exceptions);
             observations = CorrelationEvaluation.ApplyCoverage(evaluated, rule.Plan.Rule.Window,
                 captured.CompleteSince, captured.IncompleteUntil).Observations;
             devices = captured.References.ToDictionary(x => (x.AgentId, x.MessageId), x => (x.DeviceId, x.DeviceGeneration));
         }
 
-        var existing = new Dictionary<(Guid Agent, Guid Message), SigmaDetectionResult>();
-        var pendingNotifications = new List<NotificationRequest>();
-        var pendingTimeline = new List<EventTimelineEntry>();
-        foreach (var group in observations.GroupBy(x => x.Event.AgentId))
+        Dictionary<(Guid Agent, Guid Message), SigmaDetectionResult> existing = new();
+        List<NotificationRequest> pendingNotifications = new();
+        List<EventTimelineEntry> pendingTimeline = new();
+        foreach (IGrouping<Guid, CorrelationObservation>? group in observations.GroupBy(x => x.Event.AgentId))
         {
-            foreach (var chunk in group.Select(x => x.Event.MessageId).Chunk(AgentLogBatchCodec.MaximumItems))
+            foreach (Guid[]? chunk in group.Select(x => x.Event.MessageId).Chunk(AgentLogBatchCodec.MaximumItems))
             {
-                var rows = await db.SigmaDetectionResults.Where(x => x.AgentId == group.Key && chunk.Contains(x.MessageId) &&
+                SigmaDetectionResult[] rows = await db.SigmaDetectionResults.Where(x => x.AgentId == group.Key && chunk.Contains(x.MessageId) &&
                     x.TestId == version.TestId && x.ActivationVersion == version.Version).ToArrayAsync(token);
-                foreach (var row in rows) existing.Add((row.AgentId, row.MessageId), row);
+                foreach (SigmaDetectionResult? row in rows) existing.Add((row.AgentId, row.MessageId), row);
             }
         }
         // A correlation can also update findings belonging to earlier events from another device.
@@ -56,8 +56,8 @@ internal sealed class CorrelationDispatch(IHostLogReader logs, INotificationWrit
         {
             token.ThrowIfCancellationRequested();
             if (observation.Result == SigmaMatch.No) continue;
-            var log = observation.Event;
-            var key = (log.AgentId, log.MessageId);
+            HostLogEntry log = observation.Event;
+            (Guid AgentId, Guid MessageId) key = (log.AgentId, log.MessageId);
             (Guid Device, long Generation) device = devices[key];
             if (!deletedDevices.TryGetValue(device.Device, out bool deleted))
             {
@@ -93,14 +93,14 @@ internal sealed class CorrelationDispatch(IHostLogReader logs, INotificationWrit
         await db.SaveChangesAsync(token);
         if (timeline is not null && pendingTimeline.Count != 0) await timeline.WriteAsync(db, pendingTimeline, token);
         if (notifications is not null && pendingNotifications.Count != 0)
-            foreach (var batch in pendingNotifications.Chunk(200))
+            foreach (NotificationRequest[]? batch in pendingNotifications.Chunk(200))
                 await notifications.WriteBatchAsync(batch, db.Database.GetDbConnection(), db.Database.CurrentTransaction!.GetDbTransaction(), token);
         db.ChangeTracker.Clear();
 
         async Task AddTimelineAsync(HostLogEntry log, Guid deviceId, SigmaMatch result, bool updated)
         {
-            var title = updated ? "行為規則後續命中" : result == SigmaMatch.Yes ? "行為規則命中" : "行為規則未評估";
-            var evidence = $"{(updated ? "先前未評估；" : "")}版本 {revisionId:D}；事件 {log.AgentId:D}/{log.MessageId:D}";
+            string title = updated ? "行為規則後續命中" : result == SigmaMatch.Yes ? "行為規則命中" : "行為規則未評估";
+            string evidence = $"{(updated ? "先前未評估；" : "")}版本 {revisionId:D}；事件 {log.AgentId:D}/{log.MessageId:D}";
             pendingTimeline.Add(new("sigma", updated ? now : log.ReceivedAt, deviceId, "device", $"{title}：{rule.Source.Path}", evidence,
                 $"/devices/{deviceId:D}/host-logs/{log.AgentId:D}/{log.MessageId:D}", $"/events/rules/{version.TestId:D}"));
             if (pendingTimeline.Count < 128) return;

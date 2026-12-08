@@ -24,7 +24,7 @@ internal static class IdentityAuditEndpoints
             context.Response.Headers.CacheControl = "no-store";
             if (await actors.FindAsync(request.Actor) is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (request.Ids.Length > AuditFeedLimits.PageSize) return Results.BadRequest();
-            var names = await db.Users.AsNoTracking().Where(user => request.Ids.Contains(user.Id) && user.UserName != null)
+            Dictionary<Guid, string> names = await db.Users.AsNoTracking().Where(user => request.Ids.Contains(user.Id) && user.UserName != null)
                 .ToDictionaryAsync(user => user.Id, user => user.UserName!, token);
             return Results.Ok(names);
         });

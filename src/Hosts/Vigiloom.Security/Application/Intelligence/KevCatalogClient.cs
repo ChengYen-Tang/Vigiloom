@@ -12,13 +12,13 @@ internal sealed class KevCatalogClient(HttpClient client)
     internal async Task<KevDownload> FetchAsync(string? etag, DateTimeOffset? modifiedAt, int maxBytes, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBytes);
-        using var request = new HttpRequestMessage(HttpMethod.Get, Feed);
+        using HttpRequestMessage request = new(HttpMethod.Get, Feed);
         request.Headers.AcceptEncoding.Add(new StringWithQualityHeaderValue("identity"));
         if (etag is not null) request.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Parse(etag));
         if (modifiedAt is not null) request.Headers.IfModifiedSince = modifiedAt;
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(60));
-        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        using HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
         if (response.StatusCode == HttpStatusCode.NotModified)
         {
             if (etag is null && modifiedAt is null) throw new InvalidDataException("Unexpected unconditional KEV not-modified response.");
@@ -27,7 +27,7 @@ internal sealed class KevCatalogClient(HttpClient client)
         response.EnsureSuccessStatusCode();
         if (response.StatusCode != HttpStatusCode.OK)
             throw new InvalidDataException("Unexpected KEV response status.");
-        var bytes = await BoundedHttpBody.ReadAsync(response.Content, maxBytes, timeout.Token);
+        byte[] bytes = await BoundedHttpBody.ReadAsync(response.Content, maxBytes, timeout.Token);
         return new(bytes, SHA256.HashData(bytes), response.Headers.ETag?.ToString(), response.Content.Headers.LastModified);
     }
 }

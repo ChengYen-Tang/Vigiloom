@@ -13,12 +13,12 @@ internal abstract class PollingWorker<T>(IServiceScopeFactory scopes, ILogger lo
     protected abstract Task RunAsync(T worker, CancellationToken token);
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(interval);
+        using PeriodicTimer timer = new(interval);
         do
         {
             try
             {
-                await using var scope = scopes.CreateAsyncScope();
+                await using AsyncServiceScope scope = scopes.CreateAsyncScope();
                 await RunAsync(scope.ServiceProvider.GetRequiredService<T>(), stoppingToken);
                 diagnostics?.Record(isPing, null);
             }
@@ -55,7 +55,7 @@ internal sealed class NetworkMaintenanceSchedule(IRecurringJobManager jobs) : IH
 {
     public Task StartAsync(CancellationToken token)
     {
-        var options = new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc };
+        RecurringJobOptions options = new() { TimeZone = TimeZoneInfo.Utc };
         jobs.AddOrUpdate("vigiloom-ping-retention", Job.FromExpression<INetworkPingRetentionJob>(job => job.RunAsync(CancellationToken.None), "network"), Cron.Hourly(), options);
         jobs.AddOrUpdate("vigiloom-speed-retention", Job.FromExpression<INetworkSpeedRetentionJob>(job => job.RunAsync(CancellationToken.None), "network"), Cron.Hourly(), options);
         jobs.AddOrUpdate("vigiloom-ping-rollup-backfill", Job.FromExpression<INetworkPingRollupJob>(job => job.RunAsync(CancellationToken.None), "network"), "* * * * *", options);

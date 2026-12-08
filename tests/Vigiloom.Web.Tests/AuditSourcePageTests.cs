@@ -20,18 +20,18 @@ public sealed class AuditSourcePageTests(TestContext context)
     public Task AccountsAuditSafelyDisplaysSystemAndUnknownActions() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             await identity.SeedAccountAuditAsync(token);
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address); builder.UseSetting("Services:Resources:Url", "http://resources");
                 builder.UseSetting("Services:HostMonitoring:Url", "http://host"); builder.UseSetting("Services:Operations:Url", "http://operations");
                 builder.UseSetting("Hangfire:Enabled", "false");
             });
-            using var admin = PingTestSite.Client(web); await PingTestSite.LoginAsync(admin, "admin", token);
-            using var response = await admin.GetAsync("/settings/audit?source=accounts", token);
+            using HttpClient admin = PingTestSite.Client(web); await PingTestSite.LoginAsync(admin, "admin", token);
+            using HttpResponseMessage response = await admin.GetAsync("/settings/audit?source=accounts", token);
             response.EnsureSuccessStatusCode();
-            var body = (await new AngleSharp.Html.Parser.HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token)).Body!.TextContent;
+            string body = (await new AngleSharp.Html.Parser.HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token)).Body!.TextContent;
             Assert.Contains(AuditFeedAction.PasswordResetCompleted.ToString(), body);
             Assert.Contains(AuditFeedAction.Unknown.ToString(), body); Assert.DoesNotContain("unapproved-sensitive-action", body);
         }, context.CancellationToken);
@@ -40,9 +40,9 @@ public sealed class AuditSourcePageTests(TestContext context)
     public Task AdministratorCanReadSelectedAuditSource() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            var handler = new AuditHandler();
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            AuditHandler handler = new();
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
                 builder.UseSetting("Services:Operations:Url", "http://operations");
@@ -52,25 +52,25 @@ public sealed class AuditSourcePageTests(TestContext context)
                 builder.ConfigureTestServices(services =>
                     services.AddHttpClient<RemoteAuditQuery>().ConfigurePrimaryHttpMessageHandler(() => handler));
             });
-            using var anonymous = PingTestSite.Client(web);
-            using var reader = PingTestSite.Client(web);
-            using var admin = PingTestSite.Client(web);
+            using HttpClient anonymous = PingTestSite.Client(web);
+            using HttpClient reader = PingTestSite.Client(web);
+            using HttpClient admin = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(reader, "reader", token);
             await PingTestSite.LoginAsync(admin, "admin", token);
-            var now = DateTimeOffset.UtcNow;
-            var api = $"/api/v1/operations/audit/agent-inbox?from={Uri.EscapeDataString(now.AddDays(-1).ToString("O"))}&to={Uri.EscapeDataString(now.AddDays(1).ToString("O"))}";
-            using (var response = await anonymous.GetAsync(api, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
-            using (var response = await reader.GetAsync(api, token)) Assert.AreEqual(HttpStatusCode.Forbidden, response.StatusCode);
-            using (var response = await admin.GetAsync(api, token))
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            string api = $"/api/v1/operations/audit/agent-inbox?from={Uri.EscapeDataString(now.AddDays(-1).ToString("O"))}&to={Uri.EscapeDataString(now.AddDays(1).ToString("O"))}";
+            using (HttpResponseMessage response = await anonymous.GetAsync(api, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
+            using (HttpResponseMessage response = await reader.GetAsync(api, token)) Assert.AreEqual(HttpStatusCode.Forbidden, response.StatusCode);
+            using (HttpResponseMessage response = await admin.GetAsync(api, token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
                 Assert.IsTrue(response.Headers.CacheControl?.NoStore);
-                var records = await response.Content.ReadFromJsonAsync<OperationAuditPage>(cancellationToken: token);
+                OperationAuditPage? records = await response.Content.ReadFromJsonAsync<OperationAuditPage>(cancellationToken: token);
                 Assert.AreEqual(new AgentInboxSettingsChanged(86400, 7, 3600, 2, "old", "new"), records!.Items.Single().AgentInboxSettings);
             }
-            using (var response = await anonymous.GetAsync("/settings/audit?source=agent-inbox", token))
+            using (HttpResponseMessage response = await anonymous.GetAsync("/settings/audit?source=agent-inbox", token))
                 Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode);
-            using (var response = await reader.GetAsync("/settings/audit?source=agent-inbox", token))
+            using (HttpResponseMessage response = await reader.GetAsync("/settings/audit?source=agent-inbox", token))
                 Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode);
             Assert.AreEqual("/internal/v1/audit/agent-inbox", handler.LastPath);
             using HttpResponseMessage invalidRange = await admin.GetAsync("/settings/audit?start=2026-02-02&end=2026-02-01", token);
@@ -85,12 +85,12 @@ public sealed class AuditSourcePageTests(TestContext context)
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             LastPath = request.RequestUri!.AbsolutePath;
-            var now = DateTimeOffset.UtcNow;
-            var actor = Guid.CreateVersion7();
-            var resource = Guid.CreateVersion7();
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            Guid actor = Guid.CreateVersion7();
+            Guid resource = Guid.CreateVersion7();
             if (LastPath.EndsWith("publication", StringComparison.Ordinal))
             {
-                var entries = new[] { PublicationResourceKind.Device, PublicationResourceKind.Service, PublicationResourceKind.Group }
+                OperationAuditEntry[] entries = new[] { PublicationResourceKind.Device, PublicationResourceKind.Service, PublicationResourceKind.Group }
                     .Select(kind => new OperationAuditEntry(now, actor, resource, null, Publication: new(kind, false, true, false))).ToArray();
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                     { Content = JsonContent.Create(new OperationAuditPage(entries, 1, false, false)) });

@@ -14,7 +14,7 @@ public sealed class CentralLogsDbContext(DbContextOptions<CentralLogsDbContext> 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("logs");
-        var host = modelBuilder.Entity<HostLog>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<HostLog> host = modelBuilder.Entity<HostLog>();
         host.ToTable("HostLogs", table => table.HasCheckConstraint("CK_CentralHostLogs_Gap", """
             ([GapReason] IS NULL AND [GapAffectedCount] IS NULL) OR
             ([GapReason] IS NOT NULL AND [GapReason] BETWEEN 1 AND 5 AND
@@ -35,12 +35,12 @@ public sealed class CentralLogsDbContext(DbContextOptions<CentralLogsDbContext> 
         host.HasIndex(x => new { x.AgentId, x.SourceId, x.ReceivedAt, x.RowId });
         host.HasIndex(x => new { x.AgentId, x.SourceId, x.OccurredAt, x.RowId });
 
-        var securityReference = modelBuilder.Entity<HostLogSecurityReference>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<HostLogSecurityReference> securityReference = modelBuilder.Entity<HostLogSecurityReference>();
         securityReference.ToTable("HostLogSecurityReferences");
         securityReference.HasKey(x => new { x.DeliveryId, x.AgentId, x.MessageId });
         securityReference.HasIndex(x => new { x.AgentId, x.MessageId });
 
-        var context = modelBuilder.Entity<LogContext>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<LogContext> context = modelBuilder.Entity<LogContext>();
         context.ToTable("LogContexts", table => table.HasCheckConstraint("CK_CentralLogContexts_Payload", "DATALENGTH([ResourcePayload]) <= 65536 AND DATALENGTH([ScopePayload]) <= 65536"));
         context.HasKey(x => x.RowId).IsClustered();
         context.Property(x => x.RowId).UseIdentityColumn();
@@ -50,7 +50,7 @@ public sealed class CentralLogsDbContext(DbContextOptions<CentralLogsDbContext> 
         context.Property(x => x.ResourceSchemaUrl).HasMaxLength(2048).IsRequired();
         context.Property(x => x.ScopeSchemaUrl).HasMaxLength(2048).IsRequired();
 
-        var log = modelBuilder.Entity<LogRecord>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<LogRecord> log = modelBuilder.Entity<LogRecord>();
         log.ToTable("LogRecords", table =>
         {
             table.HasCheckConstraint("CK_CentralLogRecords_Utc", "DATEPART(TZOFFSET, [OccurredAt]) = 0 AND DATEPART(TZOFFSET, [ReceivedAt]) = 0");

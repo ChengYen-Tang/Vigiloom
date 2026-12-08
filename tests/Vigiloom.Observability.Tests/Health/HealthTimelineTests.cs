@@ -8,9 +8,9 @@ public sealed class HealthTimelineTests
     [TestMethod]
     public void Aggregate_UsesDurationsAndUnknownCoverageInsteadOfCountingChecks()
     {
-        var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
-        var target = Guid.CreateVersion7();
-        var result = HealthTimeline.Aggregate(start, start.AddMinutes(60),
+        DateTimeOffset start = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        Guid target = Guid.CreateVersion7();
+        HealthTimelineResult? result = HealthTimeline.Aggregate(start, start.AddMinutes(60),
         [
             new(target, EvaluatedHealth.Healthy, start, start.AddMinutes(45)),
             new(target, EvaluatedHealth.Degraded, start.AddMinutes(45), start.AddMinutes(50)),
@@ -25,9 +25,9 @@ public sealed class HealthTimelineTests
     [TestMethod]
     public void Aggregate_CombinesConcurrentInstancesAndPreservesUnknown()
     {
-        var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
-        var a = Guid.CreateVersion7(); var b = Guid.CreateVersion7();
-        var result = HealthTimeline.Aggregate(start, start.AddMinutes(30),
+        DateTimeOffset start = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        Guid a = Guid.CreateVersion7(); Guid b = Guid.CreateVersion7();
+        HealthTimelineResult? result = HealthTimeline.Aggregate(start, start.AddMinutes(30),
         [
             new(a, EvaluatedHealth.Healthy, start, start.AddMinutes(30)),
             new(b, EvaluatedHealth.Unknown, start, start.AddMinutes(10)),
@@ -45,8 +45,8 @@ public sealed class HealthTimelineTests
     [TestMethod]
     public void Aggregate_NoParticipants_ReturnsUnknownWithoutAvailability()
     {
-        var start = DateTimeOffset.UnixEpoch;
-        var result = HealthTimeline.Aggregate(start, start.AddHours(1), []);
+        DateTimeOffset start = DateTimeOffset.UnixEpoch;
+        HealthTimelineResult result = HealthTimeline.Aggregate(start, start.AddHours(1), []);
         Assert.AreEqual(TimeSpan.FromHours(1), result.Unknown);
         Assert.IsNull(result.Availability);
         Assert.AreEqual(0d, result.Coverage);

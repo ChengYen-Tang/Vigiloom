@@ -7,7 +7,7 @@ internal static class InternalDeviceEndpoints
 {
     public static void MapInternalDeviceManagement(this RouteGroupBuilder api)
     {
-        var devices = api.MapGroup("/device-management");
+        RouteGroupBuilder devices = api.MapGroup("/device-management");
         devices.MapGet("/", async (string? search, string? sort, bool descending, bool archived, int page,
             Guid? groupId, bool? excludeSelf, DeviceManagement service, CancellationToken token) =>
             Results.Ok(await service.ListAsync(search, sort, descending, archived, page, token, groupId, excludeSelf == true)));

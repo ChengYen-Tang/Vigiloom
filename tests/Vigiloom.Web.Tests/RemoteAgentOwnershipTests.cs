@@ -13,12 +13,12 @@ public sealed class RemoteAgentOwnershipTests(TestContext context)
     [TestMethod]
     public async Task PreservesHistoricalLookupButOnlyAuthorizesCurrentActiveAgent()
     {
-        var device = Guid.CreateVersion7();
-        var agent = Guid.CreateVersion7();
-        var now = DateTimeOffset.UtcNow;
-        var value = new DeviceAgentOwnership(new DeviceAgentState(device, 7, true), new(agent, 7, now, null));
-        using var client = new HttpClient(new Handler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(value) })) { BaseAddress = new Uri("http://resources/") };
-        var resolver = new RemoteAgentOwnership(client);
+        Guid device = Guid.CreateVersion7();
+        Guid agent = Guid.CreateVersion7();
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        DeviceAgentOwnership? value = new(new DeviceAgentState(device, 7, true), new(agent, 7, now, null));
+        using HttpClient client = new(new Handler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(value) })) { BaseAddress = new Uri("http://resources/") };
+        RemoteAgentOwnership? resolver = new(client);
         Assert.AreEqual(agent, (await ((IDeviceInventoryAgent)resolver).ResolveAsync(device, context.CancellationToken)).AgentId);
         Assert.AreEqual(agent, (await ((IAgentOwnerResolver)resolver).ResolveAsync(device, context.CancellationToken))!.AgentId);
         value = value with { Registration = value.Registration! with { RevokedAt = now } };

@@ -10,7 +10,7 @@ internal sealed class RetiredSecuritySchedule(IRecurringJobManager jobs) : IHost
             "vigiloom-ubuntu-osv-refresh", "vigiloom-msrc-cvrf-refresh", "vigiloom-first-epss-refresh",
             "vigiloom-linux-reassessment", "vigiloom-windows-reassessment", "vigiloom-advisory-refresh",
             "vigiloom-sigma-refresh", "vigiloom-signature-refresh", "vigiloom-baseline-refresh", "vigiloom-integrity-expiry"];
-        foreach (var id in ids) jobs.RemoveIfExists(id);
+        foreach (string? id in ids) jobs.RemoveIfExists(id);
         return Task.CompletedTask;
     }
 

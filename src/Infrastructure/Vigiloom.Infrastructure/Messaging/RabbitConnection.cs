@@ -16,8 +16,8 @@ public sealed class RabbitConnection(IConfiguration configuration) : IAsyncDispo
         {
             if (connection is { IsOpen: true }) return connection;
             if (connection is not null) await connection.DisposeAsync();
-            var section = configuration.GetSection("RabbitMQ");
-            var factory = new ConnectionFactory
+            IConfigurationSection section = configuration.GetSection("RabbitMQ");
+            ConnectionFactory factory = new()
             {
                 HostName = section["HostName"] ?? "localhost",
                 Port = section.GetValue("Port", 5672),

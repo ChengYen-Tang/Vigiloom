@@ -12,9 +12,9 @@ internal sealed class YaraTimelineWriter(EventOutbox writer) : IYaraTimelineWrit
 {
     public async Task RecordAsync(SecurityAnalysisDbContext db, Guid scanId, Guid deviceId, string path, int outcome, DateTimeOffset completedAt, CancellationToken token)
     {
-        var entry = new EventTimelineEntry("yara", completedAt, deviceId, "device", $"YARA 掃描：{path}",
+        EventTimelineEntry entry = new("yara", completedAt, deviceId, "device", $"YARA 掃描：{path}",
             $"掃描 {scanId:D}；結果 {outcome}", $"/devices/{deviceId:D}/yara-scans?scan={scanId:D}");
-        var work = new ServiceWork(EventTimelineWork.Kind, JsonSerializer.Serialize(new EventTimelineDelivery(scanId, entry)));
+        ServiceWork work = new(EventTimelineWork.Kind, JsonSerializer.Serialize(new EventTimelineDelivery(scanId, entry)));
         await writer.WriteAsync(new ServiceEvent(Guid.CreateVersion7(), work.Kind, work.Payload), db, token);
     }
 }

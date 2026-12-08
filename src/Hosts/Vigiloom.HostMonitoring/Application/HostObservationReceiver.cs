@@ -21,23 +21,23 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
 
     public async Task<BatchReceiptResult> ReceiveDetailedAsync(RegisteredAgentIdentity identity, ReadOnlyMemory<byte> payload, CancellationToken token)
     {
-        var agentId = identity.AgentId;
+        Guid agentId = identity.AgentId;
         if (agentId.Version != 7) return BatchReceiptStatus.Unauthorized;
         IReadOnlyList<AgentRuntimeMessage>? runtimeItems = null;
         IReadOnlyList<AgentMetricPoint>? metricItems = null;
         AgentLogBatch? logBatch = null;
         YaraStartBatch? yaraStart = null;
         string? securityKind = null;
-        var securityItems = 0;
+        int securityItems = 0;
         Guid batchId;
         DateTimeOffset enqueuedAt;
-        if (AgentBatchCodec.TryRead(payload.Span, out var runtime))
+        if (AgentBatchCodec.TryRead(payload.Span, out AgentBatch? runtime))
         {
             batchId = runtime!.BatchId;
             enqueuedAt = runtime.EnqueuedAt;
             runtimeItems = runtime.Items;
         }
-        else if (AgentMetricBatchCodec.TryRead(payload.Span, out var metrics))
+        else if (AgentMetricBatchCodec.TryRead(payload.Span, out AgentMetricBatch? metrics))
         {
             batchId = metrics!.BatchId;
             enqueuedAt = metrics.EnqueuedAt;
@@ -49,7 +49,7 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
             batchId = logBatch!.BatchId;
             enqueuedAt = logBatch.EnqueuedAt;
         }
-        else if (InventoryChunkCodec.TryRead(payload.Span, out var inventory))
+        else if (InventoryChunkCodec.TryRead(payload.Span, out InventoryChunk? inventory))
         {
             if (security is null) return BatchReceiptStatus.CapacityExceeded;
             batchId = inventory!.BatchId;
@@ -57,7 +57,7 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
             securityItems = Math.Max(1, inventory.Items.Count);
             securityKind = "inventory";
         }
-        else if (IntegrityChunkCodec.TryRead(payload.Span, out var integrity))
+        else if (IntegrityChunkCodec.TryRead(payload.Span, out IntegrityChunk? integrity))
         {
             if (security is null) return BatchReceiptStatus.CapacityExceeded;
             batchId = integrity!.BatchId;
@@ -65,7 +65,7 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
             securityItems = Math.Max(1, integrity.Items.Count);
             securityKind = "integrity";
         }
-        else if (BaselineBatchCodec.TryRead(payload.Span, out var baseline))
+        else if (BaselineBatchCodec.TryRead(payload.Span, out BaselineBatch? baseline))
         {
             if (security is null) return BatchReceiptStatus.CapacityExceeded;
             batchId = baseline!.BatchId;
@@ -80,7 +80,7 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
             enqueuedAt = yaraStart.EnqueuedAt;
             securityItems = 1;
         }
-        else if (YaraResultBatchCodec.TryRead(payload.Span, out var yara))
+        else if (YaraResultBatchCodec.TryRead(payload.Span, out YaraResultBatch? yara))
         {
             if (security is null) return BatchReceiptStatus.CapacityExceeded;
             batchId = yara!.BatchId;
@@ -90,12 +90,12 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
         }
         else return BatchReceiptStatus.Invalid;
 
-        var digest = SHA256.HashData(payload.Span);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        byte[]? digest = SHA256.HashData(payload.Span);
+        await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         await AgentDeviceLock.AcquireReceiptAsync(db, agentId, token);
         if (await HostDeviceDeletion.IsDeletedAsync(db, identity.DeviceId, token)) return BatchReceiptStatus.Unauthorized;
-        var state = await db.InboxStates.SingleOrDefaultAsync(x => x.Id == agentId, token);
+        HostInboxState? state = await db.InboxStates.SingleOrDefaultAsync(x => x.Id == agentId, token);
         if (state is not null && (state.DeviceId != identity.DeviceId || state.DeviceGeneration != identity.DeviceGeneration))
             return BatchReceiptStatus.Unauthorized;
         var prior = await db.ReceivedBatches.AsNoTracking().Where(x => x.AgentId == agentId && x.BatchId == batchId)
@@ -109,9 +109,9 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
             return await DeliverLogAsync(identity, logBatch, digest, token);
         }
 
-        var policy = await db.ReplayPolicies.FromSqlRaw("SELECT * FROM [agent].[ReplayPolicies] WITH (HOLDLOCK) WHERE [Scope] = 1")
+        AgentReplayPolicy policy = await db.ReplayPolicies.FromSqlRaw("SELECT * FROM [agent].[ReplayPolicies] WITH (HOLDLOCK) WHERE [Scope] = 1")
             .AsNoTracking().SingleAsync(token);
-        var policyTime = await db.Database.SqlQuery<DateTimeOffset>($"SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
+        DateTimeOffset policyTime = await db.Database.SqlQuery<DateTimeOffset>($"SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
         async Task<BatchReceiptStatus> RejectAsync(BatchReceiptStatus status, AgentReplayIssue issue, bool advanceClock)
         {
             state ??= db.InboxStates.Add(new HostInboxState { Id = agentId, DeviceId = identity.DeviceId, DeviceGeneration = identity.DeviceGeneration }).Entity;
@@ -132,34 +132,34 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
             return await RejectAsync(BatchReceiptStatus.ClockUncertain, AgentReplayIssue.ClockUncertain, false);
         if (policy.Phase == AgentReplayPhase.Enforced)
         {
-            var previousWindow = await db.ReplayGenerations.AsNoTracking().Where(x => x.PolicyId == policy.Id && x.ValidThrough >= policyTime)
+            int? previousWindow = await db.ReplayGenerations.AsNoTracking().Where(x => x.PolicyId == policy.Id && x.ValidThrough >= policyTime)
                 .MaxAsync(x => (int?)x.WindowSeconds, token);
-            var window = Math.Max(policy.ReplayWindowSeconds, previousWindow ?? 0);
-            var rejection = AgentReplayWindow.Classify(enqueuedAt, policyTime, TimeSpan.FromSeconds(window),
+            int window = Math.Max(policy.ReplayWindowSeconds, previousWindow ?? 0);
+            BatchReceiptStatus? rejection = AgentReplayWindow.Classify(enqueuedAt, policyTime, TimeSpan.FromSeconds(window),
                 TimeSpan.FromSeconds(AgentInboxPolicyLimits.FutureSkewSeconds), state?.ReplayCleanedBefore);
             if (rejection is { } reason)
                 return await RejectAsync(reason, reason == BatchReceiptStatus.Expired ? AgentReplayIssue.Expired : AgentReplayIssue.TimestampAhead, true);
         }
 
-        var ids = runtimeItems is not null ? runtimeItems.Select(item => item.MessageId).ToArray() :
+        Guid[] ids = runtimeItems is not null ? runtimeItems.Select(item => item.MessageId).ToArray() :
             metricItems is not null ? metricItems.Select(item => item.MessageId).ToArray() :
             logBatch is not null ? logBatch.Items.Select(item => item.MessageId).ToArray() : [];
-        var runtimes = await db.RuntimeObservations.AsNoTracking().Where(x => x.AgentId == agentId && ids.Contains(x.MessageId))
+        Dictionary<Guid, RuntimeObservation>? runtimes = await db.RuntimeObservations.AsNoTracking().Where(x => x.AgentId == agentId && ids.Contains(x.MessageId))
             .ToDictionaryAsync(x => x.MessageId, token);
-        var points = await db.HostMetrics.AsNoTracking().Where(x => x.AgentId == agentId && ids.Contains(x.MessageId))
+        Dictionary<Guid, HostMetric>? points = await db.HostMetrics.AsNoTracking().Where(x => x.AgentId == agentId && ids.Contains(x.MessageId))
             .ToDictionaryAsync(x => x.MessageId, token);
-        var logIds = (await db.HostLogMessageIds.AsNoTracking().Where(x => x.AgentId == agentId && ids.Contains(x.MessageId))
+        HashSet<Guid>? logIds = (await db.HostLogMessageIds.AsNoTracking().Where(x => x.AgentId == agentId && ids.Contains(x.MessageId))
             .Select(x => x.MessageId).ToArrayAsync(token)).ToHashSet();
         if (runtimeItems is not null)
         {
-            foreach (var item in runtimeItems)
-                if (points.ContainsKey(item.MessageId) || logIds.Contains(item.MessageId) || runtimes.TryGetValue(item.MessageId, out var found) && !found.Matches(item))
+            foreach (AgentRuntimeMessage? item in runtimeItems)
+                if (points.ContainsKey(item.MessageId) || logIds.Contains(item.MessageId) || runtimes.TryGetValue(item.MessageId, out RuntimeObservation? found) && !found.Matches(item))
                     return BatchReceiptStatus.Conflict;
         }
         else if (metricItems is not null)
         {
-            foreach (var item in metricItems!)
-                if (runtimes.ContainsKey(item.MessageId) || logIds.Contains(item.MessageId) || points.TryGetValue(item.MessageId, out var found) && !found.Matches(item))
+            foreach (AgentMetricPoint? item in metricItems!)
+                if (runtimes.ContainsKey(item.MessageId) || logIds.Contains(item.MessageId) || points.TryGetValue(item.MessageId, out HostMetric? found) && !found.Matches(item))
                     return BatchReceiptStatus.Conflict;
         }
         else if (logBatch is not null && (runtimes.Count != 0 || points.Count != 0)) return BatchReceiptStatus.Conflict;
@@ -179,28 +179,28 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
             payload.Length > AgentBatchReceiver.MaximumRetainedBytesPerAgent - receiptBytes)
             return BatchReceiptStatus.CapacityExceeded;
 
-        var now = clock.GetUtcNow();
+        DateTimeOffset now = clock.GetUtcNow();
         state ??= db.InboxStates.Add(new HostInboxState { Id = agentId, DeviceId = identity.DeviceId, DeviceGeneration = identity.DeviceGeneration }).Entity;
         state.ReplayClockFloor = policyTime;
         state.LastReplayIssue = null;
         state.LastReplayIssueAt = null;
-        var receipt = new ReceivedBatch(agentId, batchId, digest, enqueuedAt, now, securityKind is null && yaraStart is null ? ids.Length : securityItems, payload.Length,
+        ReceivedBatch? receipt = new(agentId, batchId, digest, enqueuedAt, now, securityKind is null && yaraStart is null ? ids.Length : securityItems, payload.Length,
             policyTime, policyTime.AddDays(policy.ReceiptRetentionDays));
         db.ReceivedBatches.Add(receipt);
         if (logBatch is not null) db.Entry(receipt).Property("PendingDelivery").CurrentValue = true;
         if (runtimeItems is not null)
         {
-            for (var i = 0; i < runtimeItems.Count; i++)
+            for (int i = 0; i < runtimeItems.Count; i++)
                 if (!runtimes.ContainsKey(runtimeItems[i].MessageId)) db.RuntimeObservations.Add(new RuntimeObservation(agentId, batchId, i, runtimeItems[i], now));
         }
         else if (metricItems is not null)
         {
-            for (var i = 0; i < metricItems!.Count; i++)
+            for (int i = 0; i < metricItems!.Count; i++)
                 if (!points.ContainsKey(metricItems[i].MessageId)) db.HostMetrics.Add(new HostMetric(agentId, batchId, i, metricItems[i], now));
         }
         else if (logBatch is not null)
         {
-            foreach (var item in logBatch.Items)
+            foreach (AgentLogRecord? item in logBatch.Items)
                 if (!logIds.Contains(item.MessageId)) db.HostLogMessageIds.Add(new HostLogMessageId { AgentId = agentId, MessageId = item.MessageId, ReceivedAt = now });
         }
         else if (yaraStart is null)
@@ -226,7 +226,7 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
 
     private async Task<BatchReceiptResult> DeliverLogAsync(RegisteredAgentIdentity identity, AgentLogBatch batch, byte[] digest, CancellationToken token)
     {
-        var result = await logs!.ReceiveAsync(identity, batch, token);
+        LogReceipt result = await logs!.ReceiveAsync(identity, batch, token);
         if (result.Status != LogReceiptStatus.Accepted)
             return result.Status switch
             {
@@ -236,14 +236,14 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
                 LogReceiptStatus.BatchTooLarge => BatchReceiptStatus.LogBatchTooLarge,
                 _ => BatchReceiptStatus.CapacityExceeded
             };
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         await AgentDeviceLock.AcquireReceiptAsync(db, identity.AgentId, token);
-        var receipt = await db.ReceivedBatches.SingleOrDefaultAsync(x => x.AgentId == identity.AgentId && x.BatchId == batch.BatchId, token);
+        ReceivedBatch? receipt = await db.ReceivedBatches.SingleOrDefaultAsync(x => x.AgentId == identity.AgentId && x.BatchId == batch.BatchId, token);
         if (receipt is null) return BatchReceiptStatus.Expired;
         if (!CryptographicOperations.FixedTimeEquals(receipt.Digest, digest)) return BatchReceiptStatus.Conflict;
         db.Entry(receipt).Property("PendingDelivery").CurrentValue = false;
-        var state = await db.InboxStates.SingleAsync(x => x.Id == identity.AgentId, token);
+        HostInboxState state = await db.InboxStates.SingleAsync(x => x.Id == identity.AgentId, token);
         state.RecordCommittedBatch(receipt);
         await db.SaveChangesAsync(token);
         await transaction.CommitAsync(token);

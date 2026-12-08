@@ -23,28 +23,28 @@ internal sealed class LogWorker(AgentLogSettingsRuntime settings, AgentMetricSet
         AgentSettingsOwner? activeOwner = null;
         IAsyncDisposable? ownership = null;
         LogCollectionCycle? cycle = null;
-        var last = new Dictionary<Guid, LogSourceCycleStatus>();
-        var budget = sharedBudget ?? new SamplingBudgetCoordinator(clock);
-        var wasThrottled = false;
-        using var resources = monitor ?? new MetricResourceMonitor();
+        Dictionary<Guid, LogSourceCycleStatus>? last = new();
+        SamplingBudgetCoordinator budget = sharedBudget ?? new SamplingBudgetCoordinator(clock);
+        bool wasThrottled = false;
+        using IMetricResourceMonitor resources = monitor ?? new MetricResourceMonitor();
         try
         {
             while (!stoppingToken.IsCancellationRequested)
             {
-                var delay = PollInterval;
+                TimeSpan delay = PollInterval;
                 try
                 {
-                    var directory = configuration["Vigiloom:Agent:StateDirectory"];
-                    var server = configuration["Vigiloom:Agent:Server"];
-                    if (string.IsNullOrWhiteSpace(directory) || !Uri.TryCreate(server, UriKind.Absolute, out var uri))
+                    string? directory = configuration["Vigiloom:Agent:StateDirectory"];
+                    string? server = configuration["Vigiloom:Agent:Server"];
+                    if (string.IsNullOrWhiteSpace(directory) || !Uri.TryCreate(server, UriKind.Absolute, out Uri? uri))
                     {
                         if (ownership is not null) await ownership.DisposeAsync();
                         ownership = null; cycle = null; activeOwner = null; last.Clear(); settings.Bind(null); statusRuntime?.Bind(null);
                     }
                     else
                     {
-                        var vault = new IdentityVault(directory);
-                        var owner = await AgentSettingsClient.GetOwnerAsync(vault, uri, stoppingToken);
+                        IdentityVault vault = new(directory);
+                        AgentSettingsOwner? owner = await AgentSettingsClient.GetOwnerAsync(vault, uri, stoppingToken);
                         if (!IsCurrent(directory, server)) continue;
                         if (owner != activeOwner)
                         {
@@ -62,16 +62,16 @@ internal sealed class LogWorker(AgentLogSettingsRuntime settings, AgentMetricSet
                         }
                         if (owner is not null && cycle is not null && settings.SavedForOwner(owner) is { } saved && metrics.ForOwner(owner) is { } policy)
                         {
-                            await using var budgetLease = await budget.AcquireAsync(stoppingToken);
-                            var latestPolicy = metrics.ForOwner(owner);
-                            var latestSaved = settings.SavedForOwner(owner);
+                            await using IAsyncDisposable budgetLease = await budget.AcquireAsync(stoppingToken);
+                            AgentMetricSettings? latestPolicy = metrics.ForOwner(owner);
+                            AgentSavedLogSettings? latestSaved = settings.SavedForOwner(owner);
                             if (latestPolicy is null || latestSaved?.SaveToken != saved.SaveToken || !IsCurrent(directory, server)) continue;
                             policy = latestPolicy;
-                            var cpu = budget.Cpu;
-                            var io = budget.Io;
+                            SamplingCpuBudget cpu = budget.Cpu;
+                            SamplingIoBudget io = budget.Io;
                             cpu.SetAllowance(TimeSpan.FromMilliseconds(policy.CpuMillisecondsPerMinute));
                             io.SetAllowance((ulong)policy.IoLimitMiBPerMinute * 1024 * 1024);
-                            var throttled = cpu.Delay() != TimeSpan.Zero || io.Delay() != TimeSpan.Zero ||
+                            bool throttled = cpu.Delay() != TimeSpan.Zero || io.Delay() != TimeSpan.Zero ||
                                 SamplingMemoryBudget.IsExceeded(resources.ReadWorkingSetBytes(), (long)policy.WorkingSetLimitMiB * 1024 * 1024);
                             if (throttled != wasThrottled)
                             {
@@ -83,23 +83,23 @@ internal sealed class LogWorker(AgentLogSettingsRuntime settings, AgentMetricSet
                                 statusRuntime?.Record(owner, saved.Snapshot, true, [], clock.GetUtcNow());
                             if (!throttled)
                             {
-                                var beforeCpu = resources.ReadCpuTime();
-                                var beforeIo = await resources.ReadIoAsync(stoppingToken);
+                                TimeSpan beforeCpu = resources.ReadCpuTime();
+                                Core.Metrics.ProcessIoSnapshot beforeIo = await resources.ReadIoAsync(stoppingToken);
                                 try
                                 {
-                                    var results = await cycle.RunAsync(saved.Snapshot, saved.SaveToken,
+                                    IReadOnlyList<LogSourceCycleResult>? results = await cycle.RunAsync(saved.Snapshot, saved.SaveToken,
                                         () => IsCurrent(directory, server) && settings.SavedForOwner(owner)?.SaveToken == saved.SaveToken, stoppingToken);
                                     if (IsCurrent(directory, server) && settings.SavedForOwner(owner)?.SaveToken == saved.SaveToken)
                                         statusRuntime?.Record(owner, saved.Snapshot, false, results, clock.GetUtcNow());
                                     if (results.Any(result => result.MayHaveMore) && !results.Any(result => result.Status is LogSourceCycleStatus.Full or LogSourceCycleStatus.SettingsChanged))
                                         delay = TimeSpan.FromMilliseconds(250);
-                                    var activeIds = saved.Snapshot.Sources.Where(source => source.Enabled).Select(source => source.SourceId).ToHashSet();
-                                    foreach (var removed in last.Keys.Where(id => !activeIds.Contains(id)).ToArray()) last.Remove(removed);
-                                    foreach (var result in results)
+                                    HashSet<Guid>? activeIds = saved.Snapshot.Sources.Where(source => source.Enabled).Select(source => source.SourceId).ToHashSet();
+                                    foreach (Guid removed in last.Keys.Where(id => !activeIds.Contains(id)).ToArray()) last.Remove(removed);
+                                    foreach (LogSourceCycleResult? result in results)
                                     {
                                         if (result.Status is LogSourceCycleStatus.Unsupported or LogSourceCycleStatus.Unavailable or LogSourceCycleStatus.PermissionDenied or LogSourceCycleStatus.Conflict)
                                             failures?.Record(owner, AgentModule.Logs);
-                                        if (last.TryGetValue(result.SourceId, out var prior) && prior == result.Status) continue;
+                                        if (last.TryGetValue(result.SourceId, out LogSourceCycleStatus prior) && prior == result.Status) continue;
                                         last[result.SourceId] = result.Status;
                                         if (result.Status is LogSourceCycleStatus.Unsupported or LogSourceCycleStatus.Unavailable or LogSourceCycleStatus.PermissionDenied or LogSourceCycleStatus.Full or LogSourceCycleStatus.Conflict)
                                             logger.LogWarning("Agent log source {SourceId}: {Status}.", result.SourceId, result.Status);

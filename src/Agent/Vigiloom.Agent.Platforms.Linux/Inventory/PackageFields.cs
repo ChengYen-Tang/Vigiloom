@@ -11,7 +11,7 @@ internal static class PackageFields
             string.IsNullOrWhiteSpace(columns[name]) || string.IsNullOrWhiteSpace(columns[version]) ||
             string.IsNullOrWhiteSpace(columns[architecture]) || columns[architecture].Length > InventoryChunkCodec.MaximumArchitectureLength) return (PackageCommand.LineStatus.Invalid, null);
         // RPM supports multiple versions of the same package and architecture concurrently.
-        var key = multiVersion ? $"{columns[name]}:{columns[architecture]}:{columns[version]}" : columns[name];
+        string key = multiVersion ? $"{columns[name]}:{columns[architecture]}:{columns[version]}" : columns[name];
         if (key.Length > InventoryChunkCodec.MaximumEntryTextLength) return (PackageCommand.LineStatus.Invalid, null);
         return (PackageCommand.LineStatus.Installed, new(key, columns[name], columns[version],
             string.IsNullOrWhiteSpace(columns[supplier]) || columns[supplier] == "(none)" ? null : columns[supplier], columns[architecture]));

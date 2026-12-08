@@ -32,41 +32,41 @@ public sealed class ServiceScheduleRetirementTests(TestContext context)
         {
             GlobalConfiguration.Configuration.UseNoOpLogProvider();
 
-            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            IConfigurationRoot? config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             { ["ConnectionStrings:Vigiloom"] = database.ConnectionString }).Build();
-            var services = new ServiceCollection();
+            ServiceCollection services = new();
             services.AddSingleton<IConfiguration>(config);
             services.AddLogging();
             services.AddHangfire((_, settings) => settings.SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
                 .UseSimpleAssemblyNameTypeSerializer().UseRecommendedSerializerSettings()
                 .UseSqlServerStorage(database.ConnectionString, new Hangfire.SqlServer.SqlServerStorageOptions { PrepareSchemaIfNecessary = true }));
-            using var provider = services.BuildServiceProvider();
-            var jobs = provider.GetRequiredService<IBackgroundJobClient>();
-            var scheduled = jobs.Create(Job.FromExpression(() => Probe(CancellationToken.None)), new ScheduledState(TimeSpan.FromHours(1)));
-            var enqueued = jobs.Create(Job.FromExpression(() => Probe(CancellationToken.None)), new EnqueuedState());
-            var unrelated = jobs.Create(Job.FromExpression(() => Probe(CancellationToken.None)), new EnqueuedState());
-            var payload = new InvocationData("Vigiloom.Worker.Hosting.PingRetentionJob, Vigiloom.Worker", "RunAsync",
+            using ServiceProvider provider = services.BuildServiceProvider();
+            IBackgroundJobClient jobs = provider.GetRequiredService<IBackgroundJobClient>();
+            string scheduled = jobs.Create(Job.FromExpression(() => Probe(CancellationToken.None)), new ScheduledState(TimeSpan.FromHours(1)));
+            string enqueued = jobs.Create(Job.FromExpression(() => Probe(CancellationToken.None)), new EnqueuedState());
+            string unrelated = jobs.Create(Job.FromExpression(() => Probe(CancellationToken.None)), new EnqueuedState());
+            string payload = new InvocationData("Vigiloom.Worker.Hosting.PingRetentionJob, Vigiloom.Worker", "RunAsync",
                 JsonSerializer.Serialize(new[] { typeof(CancellationToken).AssemblyQualifiedName }), "[null]").SerializePayload();
-            await using (var sql = new SqlConnection(database.ConnectionString))
+            await using (SqlConnection sql = new(database.ConnectionString))
             {
                 await sql.OpenAsync(token);
-                await using var command = sql.CreateCommand();
+                await using SqlCommand command = sql.CreateCommand();
                 command.CommandText = "UPDATE [hangfire].[Job] SET [InvocationData] = @payload WHERE [Id] IN (@scheduled, @enqueued)";
                 command.Parameters.AddWithValue("@payload", payload);
                 command.Parameters.AddWithValue("@scheduled", long.Parse(scheduled));
                 command.Parameters.AddWithValue("@enqueued", long.Parse(enqueued));
                 Assert.AreEqual(2, await command.ExecuteNonQueryAsync(token));
             }
-            var storage = provider.GetRequiredService<JobStorage>();
-            var retirement = new LegacyWorkerRetirement(config, storage, jobs);
+            JobStorage storage = provider.GetRequiredService<JobStorage>();
+            LegacyWorkerRetirement retirement = new(config, storage, jobs);
             Assert.IsFalse(await retirement.RunAsync(token));
             provider.GetRequiredService<IRecurringJobManager>().AddOrUpdate("vigiloom-ping-retention",
                 Job.FromExpression<NetworkPingRetentionJob>(job => job.RunAsync(CancellationToken.None), "network"),
                 Cron.Hourly(), new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
-            await using (var sql = new SqlConnection(database.ConnectionString))
+            await using (SqlConnection sql = new(database.ConnectionString))
             {
                 await sql.OpenAsync(token);
-                await using var command = sql.CreateCommand();
+                await using SqlCommand command = sql.CreateCommand();
                 command.CommandText = "UPDATE [hangfire].[Hash] SET [Value] = REPLACE([Value], 'Vigiloom.Network', 'Missing.Network') WHERE [Key] = 'recurring-job:vigiloom-ping-retention' AND [Field] = 'Job' AND [Value] LIKE '%Vigiloom.Network%'";
                 Assert.AreEqual(1, await command.ExecuteNonQueryAsync(token));
             }
@@ -74,10 +74,10 @@ public sealed class ServiceScheduleRetirementTests(TestContext context)
             config["Services:Network:Url"] = "http://network";
             provider.GetRequiredService<IRecurringJobManager>().AddOrUpdate("test-legacy-worker",
                 Job.FromExpression(() => Probe(CancellationToken.None)), Cron.Hourly(), new RecurringJobOptions());
-            await using (var sql = new SqlConnection(database.ConnectionString))
+            await using (SqlConnection sql = new(database.ConnectionString))
             {
                 await sql.OpenAsync(token);
-                await using var command = sql.CreateCommand();
+                await using SqlCommand command = sql.CreateCommand();
                 command.CommandText = "UPDATE [hangfire].[Hash] SET [Value] = @payload WHERE [Key] = 'recurring-job:test-legacy-worker' AND [Field] = 'Job'";
                 command.Parameters.AddWithValue("@payload", payload);
                 Assert.AreEqual(1, await command.ExecuteNonQueryAsync(token));
@@ -85,7 +85,7 @@ public sealed class ServiceScheduleRetirementTests(TestContext context)
             Assert.IsFalse(await retirement.RunAsync(token));
             provider.GetRequiredService<IRecurringJobManager>().RemoveIfExists("test-legacy-worker");
             Assert.IsTrue(await retirement.RunAsync(token));
-            using var connection = storage.GetConnection();
+            using IStorageConnection connection = storage.GetConnection();
             Assert.AreEqual("Deleted", connection.GetStateData(scheduled)?.Name);
             Assert.AreEqual("Deleted", connection.GetStateData(enqueued)?.Name);
             Assert.AreEqual("Enqueued", connection.GetStateData(unrelated)?.Name);

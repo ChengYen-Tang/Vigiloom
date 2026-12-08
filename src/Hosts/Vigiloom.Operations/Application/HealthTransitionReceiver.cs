@@ -15,22 +15,22 @@ public sealed class HealthTransitionReceiver(TimelineWriter timeline)
 {
     public async Task ApplyAsync(HealthTransitionDelivery delivery, Guid deliveryId, DbConnection connection, DbTransaction transaction, CancellationToken token)
     {
-        var transition = delivery.Transition;
+        HealthTransition? transition = delivery.Transition;
         if (transition is null || transition.TargetId.Version != 7 || transition.ServiceId.Version != 7 ||
             transition.InstanceId is { Version: not 7 } || (transition.InstanceRetired && transition.InstanceId is null) ||
             transition.Generation <= delivery.PreviousTransitionGeneration ||
             delivery.PreviousTransitionGeneration < 0 || transition.ObservedAt == default || !Enum.IsDefined(transition.State) ||
             string.IsNullOrWhiteSpace(transition.ServiceName) || transition.Environment is null || delivery.Groups is null)
             throw new ArgumentException("Invalid health transition.");
-        var options = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(connection,
+        DbContextOptions<OperationsDbContext> options = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(connection,
             sql => sql.UseCompatibilityLevel(SqlServerRegistration.CompatibilityLevel).MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
-        await using var db = new OperationsDbContext(options);
+        await using OperationsDbContext db = new(options);
         await db.Database.UseTransactionAsync(transaction, token);
         if (transition.InstanceId is Guid instanceId &&
             (await InstanceHistoryDeletion.FindDeletedAsync(db, [instanceId], token)).Length != 0) return;
-        var cursor = await db.Set<HealthTransitionCursor>().FromSqlInterpolated($"SELECT * FROM operations.HealthTransitionCursors WITH (UPDLOCK, HOLDLOCK) WHERE TargetId = {transition.TargetId}")
+        HealthTransitionCursor? cursor = await db.Set<HealthTransitionCursor>().FromSqlInterpolated($"SELECT * FROM operations.HealthTransitionCursors WITH (UPDLOCK, HOLDLOCK) WHERE TargetId = {transition.TargetId}")
             .SingleOrDefaultAsync(token);
-        var current = cursor?.Generation ?? 0;
+        long current = cursor?.Generation ?? 0;
         if (current >= transition.Generation) return;
         if (current != delivery.PreviousTransitionGeneration)
             throw new InvalidOperationException("An earlier health transition has not yet been processed.");

@@ -13,17 +13,17 @@ public sealed class DevicePingSource(IDbContextFactory<ResourcesDbContext> conte
 {
     public async Task<DeviceMonitoringContext> GetContextAsync(Guid id, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         return await GetContextAsync(id, db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
     }
 
     public async Task<DeviceMonitoringContext?> VerifyAsync(PingTargetVerification target, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
-        var connection = db.Database.GetDbConnection();
-        var current = await IsCurrentAsync(target.DeviceId, target.Version, target.Target, connection, transaction.GetDbTransaction(), token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        DbConnection connection = db.Database.GetDbConnection();
+        bool current = await IsCurrentAsync(target.DeviceId, target.Version, target.Target, connection, transaction.GetDbTransaction(), token);
         if (!current) return null;
         return await GetContextAsync(target.DeviceId, connection, transaction.GetDbTransaction(), token);
     }
@@ -33,14 +33,14 @@ public sealed class DevicePingSource(IDbContextFactory<ResourcesDbContext> conte
         long after = 0;
         while (true)
         {
-            await using var db = await contexts.CreateDbContextAsync(token);
+            await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
             var devices = await db.Devices.AsNoTracking().Where(x => x.RowId > after && x.IsEnabled && !x.IsArchived)
                 .OrderBy(x => x.RowId).Take(250).Select(x => new { x.Id, x.RowId, x.Address, x.Version }).ToArrayAsync(token);
             if (devices.Length == 0) yield break;
             after = devices[^1].RowId;
-            var ids = devices.Select(x => x.Id).ToArray();
-            var targets = await db.DeviceTargets.AsNoTracking().Where(x => ids.Contains(x.DeviceId)).ToArrayAsync(token);
-            var lookup = targets.ToLookup(x => x.DeviceId, x => x.Address);
+            Guid[] ids = devices.Select(x => x.Id).ToArray();
+            Domain.DeviceTarget[] targets = await db.DeviceTargets.AsNoTracking().Where(x => ids.Contains(x.DeviceId)).ToArrayAsync(token);
+            ILookup<Guid, string> lookup = targets.ToLookup(x => x.DeviceId, x => x.Address);
             foreach (var device in devices)
                 yield return new(device.Id, device.Version, lookup[device.Id].Prepend(device.Address).Distinct(StringComparer.Ordinal).ToArray());
         }
@@ -48,7 +48,7 @@ public sealed class DevicePingSource(IDbContextFactory<ResourcesDbContext> conte
 
     public async Task<bool> IsCurrentAsync(Guid id, byte[] version, string target, DbConnection connection, DbTransaction transaction, CancellationToken token)
     {
-        await using var command = connection.CreateCommand();
+        await using DbCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
             SELECT COUNT(*) FROM resources.Devices d WITH (HOLDLOCK)
@@ -64,13 +64,13 @@ public sealed class DevicePingSource(IDbContextFactory<ResourcesDbContext> conte
 
     public async Task<DeviceMonitoringContext> GetContextAsync(Guid id, DbConnection connection, DbTransaction transaction, CancellationToken token)
     {
-        var options = new DbContextOptionsBuilder<ResourcesDbContext>()
+        DbContextOptions<ResourcesDbContext> options = new DbContextOptionsBuilder<ResourcesDbContext>()
             .UseSqlServer(connection, sql => sql.UseCompatibilityLevel(SqlServerRegistration.CompatibilityLevel)
                 .MigrationsHistoryTable("__EFMigrationsHistory", "resources")).Options;
-        await using var db = new ResourcesDbContext(options);
+        await using ResourcesDbContext db = new(options);
         await db.Database.UseTransactionAsync(transaction, token);
-        var name = await db.Devices.AsNoTracking().Where(x => x.Id == id).Select(x => x.Name).SingleAsync(token);
-        var groups = await (from member in db.DeviceGroups.AsNoTracking()
+        string name = await db.Devices.AsNoTracking().Where(x => x.Id == id).Select(x => x.Name).SingleAsync(token);
+        ResourceGroupSnapshot[] groups = await (from member in db.DeviceGroups.AsNoTracking()
                             join item in db.Groups.AsNoTracking() on member.GroupId equals item.Id
                             where member.DeviceId == id
                             orderby item.Name
@@ -80,7 +80,7 @@ public sealed class DevicePingSource(IDbContextFactory<ResourcesDbContext> conte
 
     private static void Add(DbCommand command, string name, DbType type, object value)
     {
-        var parameter = command.CreateParameter(); parameter.ParameterName = name; parameter.DbType = type; parameter.Value = value;
+        DbParameter? parameter = command.CreateParameter(); parameter.ParameterName = name; parameter.DbType = type; parameter.Value = value;
         command.Parameters.Add(parameter);
     }
 }

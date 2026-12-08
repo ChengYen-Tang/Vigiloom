@@ -14,15 +14,15 @@ internal static class MetricRollupEncoding
     internal static MetricRollupSeries? Encode(MetricWindowGrouping.Series series, MetricWindow window)
     {
         if (series.Identity.Encoded.Length > MaximumIdentityBytes || series.Points.Count == 0) return null;
-        var projected = MetricProjection.Reduce(series.Metadata, series.Points, window);
-        var metric = series.Metadata.Clone();
-        var (mode, quality, hasResult) = Populate(metric, series, projected, window);
+        MetricProjection projected = MetricProjection.Reduce(series.Metadata, series.Points, window);
+        Metric metric = series.Metadata.Clone();
+        (MetricRollupMode mode, MetricRollupQuality quality, bool hasResult) = Populate(metric, series, projected, window);
         byte[]? payload = null;
         if (hasResult)
         {
-            var scope = new ScopeMetrics { Scope = series.Scope, SchemaUrl = series.ScopeSchema };
+            ScopeMetrics scope = new() { Scope = series.Scope, SchemaUrl = series.ScopeSchema };
             scope.Metrics.Add(metric);
-            var resource = new ResourceMetrics { Resource = series.Resource, SchemaUrl = series.ResourceSchema };
+            ResourceMetrics resource = new() { Resource = series.Resource, SchemaUrl = series.ResourceSchema };
             resource.ScopeMetrics.Add(scope);
             if (resource.CalculateSize() <= MaximumPayloadBytes) payload = resource.ToByteArray();
             else quality |= MetricRollupQuality.Capacity;
@@ -40,7 +40,7 @@ internal static class MetricRollupEncoding
     private static (MetricRollupMode Mode, MetricRollupQuality Quality, bool HasResult) Populate(
         Metric metric, MetricWindowGrouping.Series series, MetricProjection projection, MetricWindow window)
     {
-        var quality = MetricRollupQuality.None;
+        MetricRollupQuality quality = MetricRollupQuality.None;
         switch (projection)
         {
             case MetricProjection.Gauge gauge:
@@ -57,7 +57,7 @@ internal static class MetricRollupEncoding
                 if (sum.Value.Overflow) quality |= MetricRollupQuality.Overflow;
                 if (series.Points.OfType<NumberDataPoint>().Any(x => x.Exemplars.Count > 0)) quality |= MetricRollupQuality.ExemplarsRequireRaw;
                 if (sum.Value.Integer is null && sum.Value.Floating is null) return (MetricRollupMode.DeltaSum, quality, false);
-                var point = new NumberDataPoint { StartTimeUnixNano = window.Start, TimeUnixNano = window.End };
+                NumberDataPoint? point = new() { StartTimeUnixNano = window.Start, TimeUnixNano = window.End };
                 point.Attributes.Add(((NumberDataPoint)series.Points[0]).Attributes);
                 if (sum.Value.Integer is { } integer) point.AsInt = integer;
                 else point.AsDouble = sum.Value.Floating!.Value;
@@ -71,7 +71,7 @@ internal static class MetricRollupEncoding
                 if (sum.Value.Decreased) quality |= MetricRollupQuality.Decreased;
                 if (sum.Value.MonotonicityUnknown) quality |= MetricRollupQuality.MonotonicityUnknown;
                 if (series.Points.OfType<NumberDataPoint>().Any(x => x.Exemplars.Count > 0)) quality |= MetricRollupQuality.ExemplarsRequireRaw;
-                foreach (var epoch in sum.Value.Epochs) AddSnapshots(metric.Sum.DataPoints, epoch.First, epoch.Last);
+                foreach (CumulativeSumWindow.Epoch? epoch in sum.Value.Epochs) AddSnapshots(metric.Sum.DataPoints, epoch.First, epoch.Last);
                 return (MetricRollupMode.CumulativeSumSnapshots, quality, metric.Sum.DataPoints.Count > 0);
             case MetricProjection.DeltaHistogram histogram:
                 quality |= Common(histogram.Value.Missing, histogram.Value.Invalid, histogram.Value.UnsupportedFields, histogram.Value.CapacityExceeded);
@@ -93,7 +93,7 @@ internal static class MetricRollupEncoding
                 if (histogram.Value.DistributionIncompatible) quality |= MetricRollupQuality.Incompatible;
                 if (histogram.Value.StatisticsUnverified) quality |= MetricRollupQuality.StatisticsUnverified;
                 if (series.Points.OfType<HistogramDataPoint>().Any(x => x.Exemplars.Count > 0)) quality |= MetricRollupQuality.ExemplarsRequireRaw;
-                foreach (var epoch in histogram.Value.Epochs) AddSnapshots(metric.Histogram.DataPoints, epoch.First, epoch.Last);
+                foreach (DistributionSnapshots.Epoch<HistogramDataPoint>? epoch in histogram.Value.Epochs) AddSnapshots(metric.Histogram.DataPoints, epoch.First, epoch.Last);
                 return (MetricRollupMode.CumulativeHistogramSnapshots, quality, metric.Histogram.DataPoints.Count > 0);
             case MetricProjection.Summary summary:
                 quality |= Common(summary.Value.Missing, summary.Value.Invalid, summary.Value.UnsupportedFields, summary.Value.CapacityExceeded);
@@ -102,7 +102,7 @@ internal static class MetricRollupEncoding
                 if (summary.Value.OverlappingEpochs) quality |= MetricRollupQuality.Overlap;
                 if (summary.Value.CountDecreased) quality |= MetricRollupQuality.Decreased;
                 if (summary.Value.StatisticsUnverified) quality |= MetricRollupQuality.StatisticsUnverified;
-                foreach (var epoch in summary.Value.Epochs) AddSnapshots(metric.Summary.DataPoints, epoch.First, epoch.Last);
+                foreach (DistributionSnapshots.Epoch<SummaryDataPoint>? epoch in summary.Value.Epochs) AddSnapshots(metric.Summary.DataPoints, epoch.First, epoch.Last);
                 return (MetricRollupMode.SummarySnapshots, quality, metric.Summary.DataPoints.Count > 0);
             default:
                 return (MetricRollupMode.Unsupported, MetricRollupQuality.Unsupported, false);
@@ -111,7 +111,7 @@ internal static class MetricRollupEncoding
 
     private static MetricRollupQuality Common(int missing, int invalid, bool unsupported, bool capacity)
     {
-        var result = MetricRollupQuality.None;
+        MetricRollupQuality result = MetricRollupQuality.None;
         if (missing > 0) result |= MetricRollupQuality.Missing;
         if (invalid > 0) result |= MetricRollupQuality.Invalid;
         if (unsupported) result |= MetricRollupQuality.Unsupported;

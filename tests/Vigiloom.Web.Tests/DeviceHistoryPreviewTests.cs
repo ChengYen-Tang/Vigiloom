@@ -17,11 +17,11 @@ public sealed class DeviceHistoryPreviewTests(TestContext context)
     [TestMethod]
     public async Task PreviewUsesNetworkServiceAndRespectsUnavailableResources()
     {
-        var id = Guid.CreateVersion7();
-        var now = DateTimeOffset.UtcNow;
-        var exists = true;
-        var calls = 0;
-        using var http = new HttpClient(new Handler(request =>
+        Guid id = Guid.CreateVersion7();
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        bool exists = true;
+        int calls = 0;
+        using HttpClient http = new(new Handler(request =>
         {
             calls++;
             Assert.AreEqual($"/internal/v1/ping/{id:D}/publication-preview", request.RequestUri!.AbsolutePath);
@@ -30,9 +30,9 @@ public sealed class DeviceHistoryPreviewTests(TestContext context)
                   { Content = JsonContent.Create(new PublicDeviceHistory([new(now, 12.5)])) }
                 : new HttpResponseMessage(HttpStatusCode.NotFound);
         })) { BaseAddress = new Uri("http://network/") };
-        var reader = new DeviceHistoryPreviewReader(new RemoteNetworkPublicClient(http));
+        DeviceHistoryPreviewReader reader = new(new RemoteNetworkPublicClient(http));
 
-        var result = await reader.ReadAsync(id, context.CancellationToken);
+        PublicDeviceHistory? result = await reader.ReadAsync(id, context.CancellationToken);
         Assert.AreEqual(12.5, Assert.ContainsSingle(result!.Points).AverageLatencyMilliseconds);
         exists = false;
         Assert.IsNull(await reader.ReadAsync(id, context.CancellationToken));
@@ -45,9 +45,9 @@ public sealed class DeviceHistoryPreviewTests(TestContext context)
     [TestCategory("Database")]
     public Task PreviewRequiresAdministrator() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
     {
-        using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-        var id = Guid.CreateVersion7();
-        using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+        Guid id = Guid.CreateVersion7();
+        using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Services:Identity:Url", identity.Address);
             builder.UseSetting("Services:Network:Url", "http://network");
@@ -57,15 +57,15 @@ public sealed class DeviceHistoryPreviewTests(TestContext context)
                 .ConfigurePrimaryHttpMessageHandler(() => new Handler(_ => new HttpResponseMessage(HttpStatusCode.OK)
                 { Content = JsonContent.Create(new PublicDeviceHistory([])) })));
         });
-        using var anonymous = PingTestSite.Client(web);
-        using var reader = PingTestSite.Client(web);
-        using var admin = PingTestSite.Client(web);
+        using HttpClient anonymous = PingTestSite.Client(web);
+        using HttpClient reader = PingTestSite.Client(web);
+        using HttpClient admin = PingTestSite.Client(web);
         await PingTestSite.LoginAsync(reader, "reader", token);
         await PingTestSite.LoginAsync(admin, "admin", token);
-        var path = $"/api/v1/admin/publications/devices/{id:D}/history-preview";
-        using (var response = await anonymous.GetAsync(path, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
-        using (var response = await reader.GetAsync(path, token)) Assert.AreEqual(HttpStatusCode.Forbidden, response.StatusCode);
-        using var allowed = await admin.GetAsync(path, token);
+        string path = $"/api/v1/admin/publications/devices/{id:D}/history-preview";
+        using (HttpResponseMessage response = await anonymous.GetAsync(path, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
+        using (HttpResponseMessage response = await reader.GetAsync(path, token)) Assert.AreEqual(HttpStatusCode.Forbidden, response.StatusCode);
+        using HttpResponseMessage allowed = await admin.GetAsync(path, token);
         Assert.AreEqual(HttpStatusCode.OK, allowed.StatusCode);
         Assert.IsTrue(allowed.Headers.CacheControl?.NoStore);
     }, context.CancellationToken);

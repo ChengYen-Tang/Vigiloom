@@ -13,13 +13,13 @@ public static class BootTimeReader
         try
         {
             token.ThrowIfCancellationRequested();
-            var options = new System.Management.EnumerationOptions { ReturnImmediately = true, Rewindable = false, Timeout = TimeSpan.FromSeconds(30) };
-            using var searcher = new ManagementObjectSearcher(new ManagementScope(@"root\cimv2"),
+            System.Management.EnumerationOptions options = new() { ReturnImmediately = true, Rewindable = false, Timeout = TimeSpan.FromSeconds(30) };
+            using ManagementObjectSearcher searcher = new(new ManagementScope(@"root\cimv2"),
                 new ObjectQuery("SELECT LastBootUpTime FROM Win32_OperatingSystem"), options);
-            using var results = searcher.Get();
-            using var iterator = results.GetEnumerator();
+            using ManagementObjectCollection results = searcher.Get();
+            using ManagementObjectCollection.ManagementObjectEnumerator iterator = results.GetEnumerator();
             if (!iterator.MoveNext()) return null;
-            using var item = (ManagementObject)iterator.Current;
+            using ManagementObject item = (ManagementObject)iterator.Current;
             token.ThrowIfCancellationRequested();
             if (item["LastBootUpTime"] is not string value) return null;
             return new DateTimeOffset(ManagementDateTimeConverter.ToDateTime(value)).ToUniversalTime();

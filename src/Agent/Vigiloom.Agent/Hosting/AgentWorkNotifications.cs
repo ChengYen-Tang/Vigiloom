@@ -20,8 +20,8 @@ internal sealed class AgentWorkNotifications : IDisposable
 
     private static async Task WaitAsync(SemaphoreSlim semaphore, TimeSpan delay, TimeProvider clock, CancellationToken token)
     {
-        using var timeout = new CancellationTokenSource(delay, clock);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, timeout.Token);
+        using CancellationTokenSource timeout = new(delay, clock);
+        using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(token, timeout.Token);
         try { await semaphore.WaitAsync(linked.Token); }
         catch (OperationCanceledException) when (!token.IsCancellationRequested && timeout.IsCancellationRequested) { }
     }

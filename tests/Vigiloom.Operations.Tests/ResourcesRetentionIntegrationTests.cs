@@ -28,36 +28,36 @@ public sealed class ResourcesRetentionIntegrationTests(TestContext context)
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (operationsDb, outerToken) =>
         await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (resourcesDb, token) =>
         {
-            var operationsOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(operationsDb.ConnectionString,
+            DbContextOptions<OperationsDbContext> operationsOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(operationsDb.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
-            await using (var db = new OperationsDbContext(operationsOptions)) await db.Database.MigrateAsync(token);
-            var schedulingOptions = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(operationsDb.ConnectionString,
+            await using (OperationsDbContext db = new(operationsOptions)) await db.Database.MigrateAsync(token);
+            DbContextOptions<SchedulingDbContext> schedulingOptions = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(operationsDb.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
-            await using (var db = new SchedulingDbContext(schedulingOptions)) await db.Database.MigrateAsync(token);
-            var resourcesOptions = new DbContextOptionsBuilder<ResourcesDbContext>().UseSqlServer(resourcesDb.ConnectionString,
+            await using (SchedulingDbContext db = new(schedulingOptions)) await db.Database.MigrateAsync(token);
+            DbContextOptions<ResourcesDbContext> resourcesOptions = new DbContextOptionsBuilder<ResourcesDbContext>().UseSqlServer(resourcesDb.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "resources")).Options;
-            var resourcesScheduling = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(resourcesDb.ConnectionString,
+            DbContextOptions<SchedulingDbContext> resourcesScheduling = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(resourcesDb.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
-            await using (var db = new SchedulingDbContext(resourcesScheduling)) await db.Database.MigrateAsync(token);
-            await using (var db = new ResourcesDbContext(resourcesOptions))
+            await using (SchedulingDbContext db = new(resourcesScheduling)) await db.Database.MigrateAsync(token);
+            await using (ResourcesDbContext db = new(resourcesOptions))
             {
                 await db.Database.MigrateAsync(token);
-                var now = DateTimeOffset.UtcNow;
-                var device = new Device("retention-device", "127.0.0.1", false, now);
+                DateTimeOffset now = DateTimeOffset.UtcNow;
+                Device device = new("retention-device", "127.0.0.1", false, now);
                 db.Devices.Add(device);
                 db.DeviceAudits.AddRange(new DeviceAudit(device.Id, Guid.CreateVersion7(), "updated", now.AddDays(-40)),
                     new DeviceAudit(device.Id, Guid.CreateVersion7(), "updated", now.AddDays(-5)));
                 await db.SaveChangesAsync(token);
             }
-            using var resources = new WebApplicationFactory<ResourcesHost::Program>().WithWebHostBuilder(web =>
+            using WebApplicationFactory<ResourcesHost::Program> resources = new WebApplicationFactory<ResourcesHost::Program>().WithWebHostBuilder(web =>
             {
                 web.UseSetting("Temporal:Enabled", "false");
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 { ["ConnectionStrings:Resources"] = resourcesDb.ConnectionString }));
                 web.ConfigureTestServices(HostWorkers.RemoveBackgroundWork);
             });
-            using var resourcesClient = resources.CreateClient();
-            using var operations = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
+            using HttpClient resourcesClient = resources.CreateClient();
+            using WebApplicationFactory<Program> operations = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
             {
                 web.UseEnvironment("Testing");
                 web.UseSetting("Hangfire:Enabled", "false");
@@ -71,18 +71,18 @@ public sealed class ResourcesRetentionIntegrationTests(TestContext context)
                     services.AddHttpClient("work-history-Resources").ConfigurePrimaryHttpMessageHandler(() => resources.Server.CreateHandler());
                 });
             });
-            using var client = operations.CreateClient();
-            var settings = await client.GetFromJsonAsync<AuditRetentionSnapshot>("/internal/v1/history/retention", token);
-            var actor = Guid.CreateVersion7();
-            using var previewResponse = await client.PostAsJsonAsync("/internal/v1/history/retention/preview", new RetentionPreviewChange(actor, new(30, settings!.Version)), token);
+            using HttpClient client = operations.CreateClient();
+            AuditRetentionSnapshot? settings = await client.GetFromJsonAsync<AuditRetentionSnapshot>("/internal/v1/history/retention", token);
+            Guid actor = Guid.CreateVersion7();
+            using HttpResponseMessage previewResponse = await client.PostAsJsonAsync("/internal/v1/history/retention/preview", new RetentionPreviewChange(actor, new(30, settings!.Version)), token);
             previewResponse.EnsureSuccessStatusCode();
-            var preview = await previewResponse.Content.ReadFromJsonAsync<AuditRetentionPreview>(cancellationToken: token);
+            AuditRetentionPreview? preview = await previewResponse.Content.ReadFromJsonAsync<AuditRetentionPreview>(cancellationToken: token);
             Assert.AreEqual(1L, preview!.AffectedRecords);
-            using var updated = await client.PutAsJsonAsync("/internal/v1/history/retention", new RetentionChange(actor, new(30, settings.Version, preview.ConfirmationToken)), token);
+            using HttpResponseMessage updated = await client.PutAsJsonAsync("/internal/v1/history/retention", new RetentionChange(actor, new(30, settings.Version, preview.ConfirmationToken)), token);
             updated.EnsureSuccessStatusCode();
-            await using (var scope = operations.Services.CreateAsyncScope())
+            await using (AsyncServiceScope scope = operations.Services.CreateAsyncScope())
                 await scope.ServiceProvider.GetRequiredService<AuditRetentionCleanup>().RunAsync(token);
-            await using var check = new ResourcesDbContext(resourcesOptions);
+            await using ResourcesDbContext check = new(resourcesOptions);
             Assert.IsTrue((await check.DeviceAudits.SingleAsync(token)).OccurredAt > DateTimeOffset.UtcNow.AddDays(-30));
         }, outerToken), context.CancellationToken);
 }

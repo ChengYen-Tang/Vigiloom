@@ -22,13 +22,13 @@ public sealed class TelemetryHistory(IDbContextFactory<ServiceObservabilityDbCon
     public async Task<TelemetryPage<TelemetrySpan, TelemetryContext>> TracesAsync(Guid serviceId, DateTimeOffset from, DateTimeOffset to,
         int page, byte[]? traceId, CancellationToken token)
     {
-        var rows = await new TraceHistory(contexts).QueryAsync(serviceId, from, to, page, token, traceId);
-        var indexes = new Dictionary<long, int>();
-        var shared = new List<TelemetryContext>();
-        var items = new List<TelemetrySpan>(rows.Items.Count);
-        foreach (var row in rows.Items)
+        TraceHistory.Page rows = await new TraceHistory(contexts).QueryAsync(serviceId, from, to, page, token, traceId);
+        Dictionary<long, int>? indexes = new();
+        List<TelemetryContext> shared = new();
+        List<TelemetrySpan> items = new(rows.Items.Count);
+        foreach (Domain.Telemetry.TraceSpan? row in rows.Items)
         {
-            if (!indexes.TryGetValue(row.ContextId, out var index))
+            if (!indexes.TryGetValue(row.ContextId, out int index))
             {
                 index = shared.Count; indexes.Add(row.ContextId, index);
                 shared.Add(new(row.Context.ResourcePayload, row.Context.ScopePayload, row.Context.ResourceSchemaUrl, row.Context.ScopeSchemaUrl));
@@ -42,13 +42,13 @@ public sealed class TelemetryHistory(IDbContextFactory<ServiceObservabilityDbCon
     public async Task<TelemetryPage<TelemetryMetricPoint, MetricTelemetryContext>> MetricsAsync(Guid serviceId, DateTimeOffset from,
         DateTimeOffset to, int page, CancellationToken token)
     {
-        var rows = await new MetricHistory(contexts).QueryAsync(serviceId, from, to, page, token);
-        var indexes = new Dictionary<long, int>();
-        var shared = new List<MetricTelemetryContext>();
-        var items = new List<TelemetryMetricPoint>(rows.Items.Count);
-        foreach (var row in rows.Items)
+        MetricHistory.Page rows = await new MetricHistory(contexts).QueryAsync(serviceId, from, to, page, token);
+        Dictionary<long, int>? indexes = new();
+        List<MetricTelemetryContext> shared = new();
+        List<TelemetryMetricPoint> items = new(rows.Items.Count);
+        foreach (Domain.Telemetry.MetricPoint? row in rows.Items)
         {
-            if (!indexes.TryGetValue(row.ContextId, out var index))
+            if (!indexes.TryGetValue(row.ContextId, out int index))
             {
                 index = shared.Count; indexes.Add(row.ContextId, index);
                 shared.Add(new(new(row.Context.ResourcePayload, row.Context.ScopePayload, row.Context.ResourceSchemaUrl, row.Context.ScopeSchemaUrl), row.Context.MetricPayload));

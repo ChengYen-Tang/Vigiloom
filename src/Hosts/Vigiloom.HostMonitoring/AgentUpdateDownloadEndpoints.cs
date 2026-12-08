@@ -23,11 +23,11 @@ internal static class AgentUpdateDownloadEndpoints
         IHttpClientFactory clients, ILoggerFactory logs, CancellationToken token)
     {
         context.Response.Headers.CacheControl = "no-store";
-        var identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;
-        var path = $"internal/v1/agents/{identity.AgentId:D}/update/{kind}/{Uri.EscapeDataString(name)}";
+        RegisteredAgentIdentity identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;
+        string path = $"internal/v1/agents/{identity.AgentId:D}/update/{kind}/{Uri.EscapeDataString(name)}";
         try
         {
-            using var response = await clients.CreateClient("resources").GetAsync(path, HttpCompletionOption.ResponseHeadersRead, token);
+            using HttpResponseMessage response = await clients.CreateClient("resources").GetAsync(path, HttpCompletionOption.ResponseHeadersRead, token);
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
                 context.Response.StatusCode = StatusCodes.Status404NotFound;

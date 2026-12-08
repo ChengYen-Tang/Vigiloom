@@ -18,7 +18,7 @@ internal sealed class RemoteLine(HttpClient client)
 {
     public async Task<LineChannelView> GetAsync(CancellationToken token)
     {
-        var result = await client.GetFromJsonAsync<LineChannelInfo>("internal/v1/line/", token)
+        LineChannelInfo result = await client.GetFromJsonAsync<LineChannelInfo>("internal/v1/line/", token)
             ?? throw new InvalidOperationException("Operations service returned an empty LINE configuration.");
         return new(result.Enabled, result.HasAccessToken, result.HasChannelSecret,
             result.Groups.Select(group => new LineGroupView(group.Id, group.ExternalId, group.Name, group.Approved, group.LastSeenAt)).ToArray(), result.AggregationSeconds);
@@ -29,14 +29,14 @@ internal sealed class RemoteLine(HttpClient client)
         PutAsync($"internal/v1/line/groups/{id:D}", new LineGroupChange(actor, name, approved), token);
     private async Task<bool> PutAsync<T>(string path, T input, CancellationToken token)
     {
-        using var response = await client.PutAsJsonAsync(path, input, token);
+        using HttpResponseMessage response = await client.PutAsJsonAsync(path, input, token);
         if (response.StatusCode == HttpStatusCode.BadRequest) return false;
         response.EnsureSuccessStatusCode();
         return true;
     }
     public async Task<Guid?> EnqueueTestAsync(Guid id, CancellationToken token)
     {
-        using var response = await client.PostAsync($"internal/v1/line/groups/{id:D}/test", null, token);
+        using HttpResponseMessage response = await client.PostAsync($"internal/v1/line/groups/{id:D}/test", null, token);
         if (response.StatusCode == HttpStatusCode.BadRequest) return null;
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<LineTestDelivery>(cancellationToken: token)
@@ -50,10 +50,10 @@ internal sealed class RemoteLine(HttpClient client)
     }
     public async Task<LineDeliveryView?> GetDeliveryAsync(Guid id, CancellationToken token)
     {
-        using var response = await client.GetAsync($"internal/v1/line/deliveries/{id:D}", token);
+        using HttpResponseMessage response = await client.GetAsync($"internal/v1/line/deliveries/{id:D}", token);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
-        var item = await response.Content.ReadFromJsonAsync<LineDeliveryInfo>(cancellationToken: token)
+        LineDeliveryInfo item = await response.Content.ReadFromJsonAsync<LineDeliveryInfo>(cancellationToken: token)
             ?? throw new InvalidOperationException("Operations service returned an empty LINE delivery.");
         return new(item.Id, item.Status, item.FailureCode, item.CreatedAt, item.CompletedAt);
     }

@@ -12,10 +12,10 @@ public sealed class MsrcDocumentClientTests
     [TestMethod]
     public async Task Fetch_UsesFixedEndpointAndChecksRequestedMonth()
     {
-        using var handler = new Handler(MsrcCvrfReaderTests.Example);
-        using var client = new HttpClient(handler);
-        var upstream = new MsrcDocumentClient(client);
-        var result = await upstream.FetchAsync("2025-Nov", 10000, 100, CancellationToken.None);
+        using Handler handler = new(MsrcCvrfReaderTests.Example);
+        using HttpClient client = new(handler);
+        MsrcDocumentClient upstream = new(client);
+        (byte[] Artifact, MsrcDocument Document) result = await upstream.FetchAsync("2025-Nov", 10000, 100, CancellationToken.None);
         Assert.AreEqual("https://api.msrc.microsoft.com/cvrf/v3.0/cvrf/2025-Nov", handler.Uri?.AbsoluteUri);
         Assert.AreEqual("application/json", handler.Accept);
         Assert.AreEqual("2025-Nov", result.Document.Id);
@@ -26,9 +26,9 @@ public sealed class MsrcDocumentClientTests
     [TestMethod]
     public async Task Fetch_RejectsOversizedOrEncodedResponses()
     {
-        using var handler = new Handler(MsrcCvrfReaderTests.Example);
-        using var client = new HttpClient(handler);
-        var upstream = new MsrcDocumentClient(client);
+        using Handler handler = new(MsrcCvrfReaderTests.Example);
+        using HttpClient client = new(handler);
+        MsrcDocumentClient upstream = new(client);
         await Assert.ThrowsAsync<InvalidDataException>(() => upstream.FetchAsync("2025-Nov", 10, 100, CancellationToken.None));
         handler.Encoded = true;
         await Assert.ThrowsExactlyAsync<InvalidDataException>(() => upstream.FetchAsync("2025-Nov", 10000, 100, CancellationToken.None));
@@ -37,9 +37,9 @@ public sealed class MsrcDocumentClientTests
     [TestMethod]
     public async Task Fetch_ObservesCallerCancellation()
     {
-        using var handler = new Handler(MsrcCvrfReaderTests.Example);
-        using var client = new HttpClient(handler);
-        using var cancellation = new CancellationTokenSource();
+        using Handler handler = new(MsrcCvrfReaderTests.Example);
+        using HttpClient client = new(handler);
+        using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
         await Assert.ThrowsAsync<OperationCanceledException>(() => new MsrcDocumentClient(client).FetchAsync("2025-Nov", 10000, 100, cancellation.Token));
     }
@@ -47,35 +47,35 @@ public sealed class MsrcDocumentClientTests
     [TestMethod]
     public async Task Fetch_RejectsRedirectAndUsesNonRedirectingTransport()
     {
-        using var transport = (HttpClientHandler)IntelligenceHttp.CreateKevHandler();
+        using HttpClientHandler transport = (HttpClientHandler)IntelligenceHttp.CreateKevHandler();
         Assert.IsFalse(transport.AllowAutoRedirect);
         Assert.AreEqual(DecompressionMethods.None, transport.AutomaticDecompression);
-        using var handler = new Handler(MsrcCvrfReaderTests.Example) { Redirect = true };
-        using var client = new HttpClient(handler);
+        using Handler handler = new(MsrcCvrfReaderTests.Example) { Redirect = true };
+        using HttpClient client = new(handler);
         await Assert.ThrowsAsync<HttpRequestException>(() => new MsrcDocumentClient(client).FetchAsync("2025-Nov", 10000, 100, CancellationToken.None));
     }
 
     [TestMethod]
     public async Task Transport_DoesNotFollowRealRedirect()
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        using TcpListener listener = new(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var server = Task.Run(async () =>
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(10));
+        Task server = Task.Run(async () =>
         {
-            using var socket = await listener.AcceptTcpClientAsync(deadline.Token);
-            await using var stream = socket.GetStream();
-            var buffer = new byte[2048];
+            using TcpClient socket = await listener.AcceptTcpClientAsync(deadline.Token);
+            await using NetworkStream stream = socket.GetStream();
+            byte[] buffer = new byte[2048];
             Assert.IsGreaterThan(0, await stream.ReadAsync(buffer, deadline.Token));
-            var response = Encoding.ASCII.GetBytes($"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{port}/redirected\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            byte[] response = Encoding.ASCII.GetBytes($"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{port}/redirected\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
             await stream.WriteAsync(response, deadline.Token);
         }, deadline.Token);
-        var failures = new List<Exception>();
+        List<Exception> failures = new();
         try
         {
-            using var client = new HttpClient(IntelligenceHttp.CreateKevHandler());
-            using var response = await client.GetAsync($"http://127.0.0.1:{port}/original", deadline.Token);
+            using HttpClient client = new(IntelligenceHttp.CreateKevHandler());
+            using HttpResponseMessage response = await client.GetAsync($"http://127.0.0.1:{port}/original", deadline.Token);
             Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode);
             await server;
             Assert.IsFalse(listener.Pending());
@@ -101,7 +101,7 @@ public sealed class MsrcDocumentClientTests
         {
             Uri = request.RequestUri;
             Accept = request.Headers.Accept.Single().MediaType;
-            var response = new HttpResponseMessage(Redirect ? HttpStatusCode.Redirect : HttpStatusCode.OK) { Content = new ByteArrayContent(Encoding.UTF8.GetBytes(json)) };
+            HttpResponseMessage? response = new(Redirect ? HttpStatusCode.Redirect : HttpStatusCode.OK) { Content = new ByteArrayContent(Encoding.UTF8.GetBytes(json)) };
             if (Redirect) response.Headers.Location = new Uri("https://example.invalid/");
             if (Encoded) response.Content.Headers.ContentEncoding.Add("gzip");
             return Task.FromResult(response);

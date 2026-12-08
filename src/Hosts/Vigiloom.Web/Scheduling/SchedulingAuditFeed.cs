@@ -17,21 +17,21 @@ public sealed class SchedulingAuditFeed(IDbContextFactory<SchedulingDbContext> c
     {
         if (from.Offset != TimeSpan.Zero || to.Offset != TimeSpan.Zero || to <= from || to - from > TimeSpan.FromDays(31) || page is < 1 or > 1000)
             throw new ArgumentException("Invalid audit range.");
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var offset = (page - 1) * PageSize;
-        var limit = PageSize + 1;
-        var rows = await db.Database.SqlQuery<DashboardAuditRow>($"SELECT [OccurredAt], [ActorId], [Action], [Result], [JobId] FROM [scheduling].[DashboardAudit] WHERE [OccurredAt] >= {from} AND [OccurredAt] < {to} ORDER BY [OccurredAt] DESC, [RowId] DESC OFFSET {offset} ROWS FETCH NEXT {limit} ROWS ONLY").ToArrayAsync(token);
-        var entries = rows.Take(PageSize).Select(row =>
+        await using SchedulingDbContext db = await contexts.CreateDbContextAsync(token);
+        int offset = (page - 1) * PageSize;
+        int limit = PageSize + 1;
+        DashboardAuditRow[] rows = await db.Database.SqlQuery<DashboardAuditRow>($"SELECT [OccurredAt], [ActorId], [Action], [Result], [JobId] FROM [scheduling].[DashboardAudit] WHERE [OccurredAt] >= {from} AND [OccurredAt] < {to} ORDER BY [OccurredAt] DESC, [RowId] DESC OFFSET {offset} ROWS FETCH NEXT {limit} ROWS ONLY").ToArrayAsync(token);
+        SchedulingAuditEntry[] entries = rows.Take(PageSize).Select(row =>
         {
-            var action = Action(row.Action);
-            var reference = (action is SchedulingAuditAction.Delete or SchedulingAuditAction.Requeue or SchedulingAuditAction.Enqueue) &&
-                long.TryParse(row.JobId, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0
+            SchedulingAuditAction action = Action(row.Action);
+            string? reference = (action is SchedulingAuditAction.Delete or SchedulingAuditAction.Requeue or SchedulingAuditAction.Enqueue) &&
+                long.TryParse(row.JobId, NumberStyles.None, CultureInfo.InvariantCulture, out long id) && id > 0
                 ? id.ToString(CultureInfo.InvariantCulture)
                 : (action is SchedulingAuditAction.RecurringRemove or SchedulingAuditAction.RecurringTrigger) &&
                     (row.JobId is "vigiloom-outbox-dispatch" or "vigiloom-speed-test" or "vigiloom-speed-retention" or "vigiloom-agent-inbox-retention" or "vigiloom-inventory-expiry" or "vigiloom-ping-rollup-backfill" or "vigiloom-intelligence-refresh" or "vigiloom-advisory-refresh" or "vigiloom-sigma-refresh" or "vigiloom-signature-refresh" or "vigiloom-debian-refresh" or "vigiloom-ubuntu-osv-refresh" or "vigiloom-linux-reassessment" or "vigiloom-windows-reassessment" or "vigiloom-msrc-cvrf-refresh") ? row.JobId : null;
             return new SchedulingAuditEntry(row.OccurredAt, row.ActorId, action, Outcome(row.Result), reference);
         }).ToArray();
-        var more = rows.Length > PageSize;
+        bool more = rows.Length > PageSize;
         return new(entries, page, more && page < 1000, more && page == 1000);
     }
 

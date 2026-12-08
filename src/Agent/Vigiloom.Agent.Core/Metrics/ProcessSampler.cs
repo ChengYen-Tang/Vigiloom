@@ -18,30 +18,30 @@ public sealed class ProcessSampler(TimeProvider clock)
     public ProcessSample Sample(TimeSpan maximumInterval, CancellationToken token, TimeSpan? collectionBudget = null)
     {
         token.ThrowIfCancellationRequested();
-        var budget = collectionBudget ?? TimeSpan.FromSeconds(2);
+        TimeSpan budget = collectionBudget ?? TimeSpan.FromSeconds(2);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(budget, TimeSpan.Zero);
-        var startedAt = clock.GetTimestamp();
-        var processes = Process.GetProcesses();
+        long startedAt = clock.GetTimestamp();
+        Process[] processes = Process.GetProcesses();
         try
         {
             Array.Sort(processes, static (a, b) => a.Id.CompareTo(b.Id));
-            var samples = new List<ProcessCounters>(Math.Min(processes.Length, MaximumProcesses));
-            var unavailable = 0;
-            var exhausted = false;
-            for (var i = 0; i < processes.Length && i < MaximumProcesses; i++)
+            List<ProcessCounters> samples = new(Math.Min(processes.Length, MaximumProcesses));
+            int unavailable = 0;
+            bool exhausted = false;
+            for (int i = 0; i < processes.Length && i < MaximumProcesses; i++)
             {
                 token.ThrowIfCancellationRequested();
-                var elapsed = clock.GetElapsedTime(startedAt, clock.GetTimestamp());
+                TimeSpan elapsed = clock.GetElapsedTime(startedAt, clock.GetTimestamp());
                 if (elapsed < TimeSpan.Zero || elapsed >= budget) { exhausted = true; break; }
                 try
                 {
-                    var process = processes[i];
+                    Process process = processes[i];
                     // Clear the enumeration snapshot before reading and recheck the
                     // process instance after the individual OS property reads.
                     process.Refresh();
-                    var started = process.StartTime.ToUniversalTime().Ticks;
-                    var cpu = process.TotalProcessorTime;
-                    var workingSet = process.WorkingSet64;
+                    long started = process.StartTime.ToUniversalTime().Ticks;
+                    TimeSpan cpu = process.TotalProcessorTime;
+                    long workingSet = process.WorkingSet64;
                     // StartTime is cached independently of Refresh. A fresh object
                     // is required to detect PID reuse across the property reads.
                     Process verification;
@@ -49,7 +49,7 @@ public sealed class ProcessSampler(TimeProvider clock)
                     catch (ArgumentException) { unavailable++; continue; }
                     using (verification)
                     {
-                        var verifiedStart = verification.StartTime.ToUniversalTime().Ticks;
+                        long verifiedStart = verification.StartTime.ToUniversalTime().Ticks;
                         if (started <= 0 || started != verifiedStart || cpu < TimeSpan.Zero || workingSet < 0) { unavailable++; continue; }
                         samples.Add(new(process.Id, started, cpu, workingSet));
                     }
@@ -63,7 +63,7 @@ public sealed class ProcessSampler(TimeProvider clock)
         }
         finally
         {
-            foreach (var process in processes) process.Dispose();
+            foreach (Process? process in processes) process.Dispose();
         }
     }
 }
@@ -83,15 +83,15 @@ public sealed class ProcessRateTracker(TimeProvider clock)
     public IReadOnlyList<ProcessRate> Update(IReadOnlyList<ProcessCounters> current, long timestamp, TimeSpan maximumInterval)
     {
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(maximumInterval, TimeSpan.Zero);
-        var elapsed = previousTimestamp is { } prior ? clock.GetElapsedTime(prior, timestamp) : TimeSpan.Zero;
-        var next = new Dictionary<(int, long), TimeSpan>(current.Count);
-        var result = new List<ProcessRate>(current.Count);
-        foreach (var item in current)
+        TimeSpan elapsed = previousTimestamp is { } prior ? clock.GetElapsedTime(prior, timestamp) : TimeSpan.Zero;
+        Dictionary<(int, long), TimeSpan>? next = new(current.Count);
+        List<ProcessRate> result = new(current.Count);
+        foreach (ProcessCounters? item in current)
         {
-            var key = (item.Id, item.StartedUtcTicks);
+            (int Id, long StartedUtcTicks) key = (item.Id, item.StartedUtcTicks);
             if (!next.TryAdd(key, item.CpuTime)) throw new ArgumentException("Duplicate process identity.", nameof(current));
             double? percent = null;
-            if (elapsed > TimeSpan.Zero && elapsed <= maximumInterval && previous.TryGetValue(key, out var old) && item.CpuTime >= old)
+            if (elapsed > TimeSpan.Zero && elapsed <= maximumInterval && previous.TryGetValue(key, out TimeSpan old) && item.CpuTime >= old)
                 percent = (item.CpuTime - old).TotalSeconds / elapsed.TotalSeconds * 100;
             result.Add(new(item, percent));
         }

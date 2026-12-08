@@ -12,7 +12,7 @@ internal sealed class RemoteJobOverview(HttpClient client)
 {
     public async Task<bool> DatabaseHealthyAsync(CancellationToken token)
     {
-        using var response = await client.GetAsync("health/ready", HttpCompletionOption.ResponseHeadersRead, token);
+        using HttpResponseMessage response = await client.GetAsync("health/ready", HttpCompletionOption.ResponseHeadersRead, token);
         if (response.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable) return false;
         response.EnsureSuccessStatusCode();
         return true;

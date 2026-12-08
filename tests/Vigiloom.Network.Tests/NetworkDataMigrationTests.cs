@@ -18,10 +18,10 @@ public sealed class NetworkDataMigrationTests(TestContext context)
         {
             static NetworkDbContext Create(string connection) => new(new DbContextOptionsBuilder<NetworkDbContext>().UseSqlServer(connection,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "network")).Options);
-            await using (var db = Create(source.ConnectionString)) await db.Database.MigrateAsync(token);
-            await using (var db = Create(target.ConnectionString)) await db.Database.MigrateAsync(token);
-            var device = Guid.CreateVersion7();
-            await using (var db = Create(source.ConnectionString))
+            await using (NetworkDbContext db = Create(source.ConnectionString)) await db.Database.MigrateAsync(token);
+            await using (NetworkDbContext db = Create(target.ConnectionString)) await db.Database.MigrateAsync(token);
+            Guid device = Guid.CreateVersion7();
+            await using (NetworkDbContext db = Create(source.ConnectionString))
             {
                 db.PingTargets.Add(new PingTargetState { DeviceId = device, Target = "example.org", DeviceVersion = [255, 255, 255, 255, 255, 255, 255, 255],
                     Generation = 42, LastTransitionGeneration = 12, Enabled = true, DueAt = DateTimeOffset.UtcNow, LeaseUntil = DateTimeOffset.UtcNow.AddMinutes(1), State = Reachability.Unreachable });
@@ -34,8 +34,8 @@ public sealed class NetworkDataMigrationTests(TestContext context)
                 await db.SaveChangesAsync(token);
             }
             await NetworkDataMigration.CopyAsync(source.ConnectionString, target.ConnectionString, token);
-            await using var copied = Create(target.ConnectionString);
-            var state = await copied.PingTargets.SingleAsync(token);
+            await using NetworkDbContext copied = Create(target.ConnectionString);
+            PingTargetState state = await copied.PingTargets.SingleAsync(token);
             Assert.AreEqual(42L, state.LastTransitionGeneration);
             CollectionAssert.AreEqual(new byte[8], state.DeviceVersion);
             Assert.IsNull(state.LeaseUntil);

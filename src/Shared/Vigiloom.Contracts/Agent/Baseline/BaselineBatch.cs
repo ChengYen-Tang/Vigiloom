@@ -23,7 +23,7 @@ public static class BaselineBatchCodec
     public static byte[] Serialize(BaselineBatch batch)
     {
         if (!IsValid(batch)) throw new ArgumentException("Invalid baseline batch.", nameof(batch));
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(batch, Options);
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(batch, Options);
         return bytes.Length <= AgentBatchCodec.MaximumBytes ? bytes : throw new ArgumentException("Baseline batch is too large.", nameof(batch));
     }
 
@@ -33,7 +33,7 @@ public static class BaselineBatchCodec
         if (bytes.Length is < 1 or > AgentBatchCodec.MaximumBytes) return false;
         try
         {
-            var value = JsonSerializer.Deserialize<BaselineBatch>(bytes, Options);
+            BaselineBatch? value = JsonSerializer.Deserialize<BaselineBatch>(bytes, Options);
             if (!IsValid(value)) return false;
             batch = value;
             return true;

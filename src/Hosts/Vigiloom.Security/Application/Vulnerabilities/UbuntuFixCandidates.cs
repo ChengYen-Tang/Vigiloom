@@ -15,41 +15,41 @@ internal static class UbuntuFixCandidates
         ArgumentNullException.ThrowIfNull(advisories);
         maximumWork = Math.Min(maximumWork, MaximumWork);
         if (maximumWork <= 0) return new(UbuntuFixStatus.LimitExceeded, []);
-        var relevant = advisories.Where(x => string.Equals(x.Ecosystem, inventory.Ecosystem, StringComparison.Ordinal) &&
+        UbuntuOsvAdvisory[] relevant = advisories.Where(x => string.Equals(x.Ecosystem, inventory.Ecosystem, StringComparison.Ordinal) &&
             string.Equals(x.SourcePackage, inventory.SourcePackage, StringComparison.Ordinal)).ToArray();
         if (relevant.Length == 0) return new(UbuntuFixStatus.EvidenceUnavailable, []);
-        var candidates = new SortedSet<string>(Comparer<string>.Create((a, b) =>
-            DebianVersion.TryCompare(a, b, out var order) ? order : throw new InvalidDataException("Invalid fixed version.")));
+        SortedSet<string> candidates = new(Comparer<string>.Create((a, b) =>
+            DebianVersion.TryCompare(a, b, out int order) ? order : throw new InvalidDataException("Invalid fixed version.")));
         long work = 0;
-        foreach (var advisory in relevant)
+        foreach (UbuntuOsvAdvisory? advisory in relevant)
         {
             token.ThrowIfCancellationRequested();
             work += advisory.Versions.Count;
             if (work > maximumWork) return new(UbuntuFixStatus.LimitExceeded, []);
-            foreach (var range in advisory.Ranges)
+            foreach (UbuntuOsvRangeEvidence? range in advisory.Ranges)
             {
                 work += range.Events.Count;
                 if (work > maximumWork) return new(UbuntuFixStatus.LimitExceeded, []);
-                foreach (var item in range.Events)
+                foreach (OsvVersionEvent item in range.Events)
                 {
                     if (range.Type != "ECOSYSTEM" || item.Kind != OsvEventKind.Fixed ||
-                        !DebianVersion.TryCompare(item.Version, inventory.SourceVersion, out var order) || order <= 0) continue;
+                        !DebianVersion.TryCompare(item.Version, inventory.SourceVersion, out int order) || order <= 0) continue;
                     candidates.Add(item.Version);
                     if (candidates.Count > MaximumCandidates) return new(UbuntuFixStatus.LimitExceeded, []);
                 }
             }
         }
         if (work > maximumWork / (candidates.Count + 1L)) return new(UbuntuFixStatus.LimitExceeded, []);
-        var estimatedWork = work * (candidates.Count + 1L);
-        var current = Aggregate(inventory);
+        long estimatedWork = work * (candidates.Count + 1L);
+        (MatchState State, bool Uncertain) current = Aggregate(inventory);
         if (current.Uncertain || current.State is MatchState.Unknown or MatchState.Unsupported or MatchState.NotEvaluated) return new(UbuntuFixStatus.EvidenceUnavailable, [], estimatedWork);
         if (current.State != MatchState.Affected) return new(UbuntuFixStatus.NotAffected, [], estimatedWork);
-        var accepted = new List<string>();
-        var uncertain = false;
-        foreach (var candidate in candidates)
+        List<string> accepted = new();
+        bool uncertain = false;
+        foreach (string? candidate in candidates)
         {
             token.ThrowIfCancellationRequested();
-            var evaluated = Aggregate(inventory with { SourceVersion = candidate });
+            (MatchState State, bool Uncertain) evaluated = Aggregate(inventory with { SourceVersion = candidate });
             uncertain |= evaluated.Uncertain;
             if (!evaluated.Uncertain && evaluated.State == MatchState.Fixed) accepted.Add(candidate);
         }
@@ -57,8 +57,8 @@ internal static class UbuntuFixCandidates
 
         (MatchState State, bool Uncertain) Aggregate(UbuntuOsvEvidence evidence)
         {
-            var states = new MatchState[relevant.Length];
-            for (var i = 0; i < relevant.Length; i++)
+            MatchState[]? states = new MatchState[relevant.Length];
+            for (int i = 0; i < relevant.Length; i++)
                 states[i] = UbuntuOsvMatch.EvaluateCancellable(evidence, relevant[i], token).State;
             return (UbuntuPackageEvaluation.Aggregate(states), states.Any(x => x is MatchState.Unknown or MatchState.Unsupported or MatchState.NotEvaluated));
         }

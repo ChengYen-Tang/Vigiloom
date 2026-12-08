@@ -13,24 +13,24 @@ internal sealed class IntelligenceRefreshLease(SecurityAnalysisDbContext context
     internal bool IsFor(Guid sourceId) => string.Equals(resource, $"Vigiloom.Intelligence.Refresh.{sourceId:D}", StringComparison.Ordinal);
     internal async Task<bool> VerifyHeldAsync(CancellationToken token)
     {
-        var connection = context.Database.GetDbConnection();
+        DbConnection connection = context.Database.GetDbConnection();
         if (connection.State != ConnectionState.Open) { leaseLost = true; return false; }
         try
         {
-            await using var command = connection.CreateCommand();
+            await using DbCommand command = connection.CreateCommand();
             command.CommandText = "SELECT CASE WHEN @@SPID = @session THEN APPLOCK_MODE('public', @name, 'Session') ELSE 'NoLock' END";
-            var parameter = command.CreateParameter();
+            DbParameter? parameter = command.CreateParameter();
             parameter.ParameterName = "@name";
             parameter.DbType = DbType.String;
             parameter.Size = 255;
             parameter.Value = resource;
             command.Parameters.Add(parameter);
-            var sessionParameter = command.CreateParameter();
+            DbParameter? sessionParameter = command.CreateParameter();
             sessionParameter.ParameterName = "@session";
             sessionParameter.DbType = DbType.Int32;
             sessionParameter.Value = sessionId;
             command.Parameters.Add(sessionParameter);
-            var held = string.Equals(await command.ExecuteScalarAsync(token) as string, "Exclusive", StringComparison.Ordinal);
+            bool held = string.Equals(await command.ExecuteScalarAsync(token) as string, "Exclusive", StringComparison.Ordinal);
             if (!held) leaseLost = true;
             return held;
         }
@@ -40,20 +40,20 @@ internal sealed class IntelligenceRefreshLease(SecurityAnalysisDbContext context
 
     internal static async Task<IntelligenceRefreshLease?> TryAcquireAsync(IDbContextFactory<SecurityAnalysisDbContext> contexts, Guid sourceId, CancellationToken token)
     {
-        var context = await contexts.CreateDbContextAsync(token);
-        var resource = $"Vigiloom.Intelligence.Refresh.{sourceId:D}";
+        SecurityAnalysisDbContext context = await contexts.CreateDbContextAsync(token);
+        string resource = $"Vigiloom.Intelligence.Refresh.{sourceId:D}";
         try
         {
             await context.Database.OpenConnectionAsync(token);
-            await using var command = context.Database.GetDbConnection().CreateCommand();
+            await using DbCommand command = context.Database.GetDbConnection().CreateCommand();
             command.CommandText = "DECLARE @result int; EXEC @result = sys.sp_getapplock @Resource = @name, @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 0; SELECT @result;";
-            var parameter = command.CreateParameter();
+            DbParameter? parameter = command.CreateParameter();
             parameter.ParameterName = "@name";
             parameter.DbType = DbType.String;
             parameter.Size = 255;
             parameter.Value = resource;
             command.Parameters.Add(parameter);
-            var result = Convert.ToInt32(await command.ExecuteScalarAsync(token));
+            int result = Convert.ToInt32(await command.ExecuteScalarAsync(token));
             if (result >= 0)
             {
                 command.CommandText = "SELECT @@SPID";

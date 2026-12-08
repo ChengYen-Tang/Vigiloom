@@ -11,7 +11,7 @@ internal static class SpeedTestEndpoints
         app.MapGet("/api/v1/speed-tests", async (DateTimeOffset from, DateTimeOffset to, SpeedHistory history, CancellationToken token,
             string? search = null, string sort = "time", bool descending = true, int page = 1) =>
         {
-            var query = new SpeedHistoryQuery(from, to, search, sort, descending, page);
+            SpeedHistoryQuery query = new(from, to, search, sort, descending, page);
             return SpeedHistory.Valid(query) ? Results.Ok(await history.QueryAsync(query, token)) : Results.ValidationProblem(new Dictionary<string, string[]> { ["range"] = ["Use a UTC range of at most 31 days and a valid sort/page."] });
         }).RequireAuthorization("MonitoringApiRead").RequireRateLimiting("api-client")
             .Produces<SpeedHistoryPage>().ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403).ProducesProblem(429)

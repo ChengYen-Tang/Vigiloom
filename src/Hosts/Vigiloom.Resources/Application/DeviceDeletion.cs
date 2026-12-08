@@ -39,7 +39,7 @@ public sealed class DeviceDeletion(IDbContextFactory<ResourcesDbContext> context
         db.DeviceAudits.Add(new DeviceAudit(id, actor, "deleted", now));
         await db.SaveChangesAsync(token);
         // Old registrations accumulate on reinstallation. Keep each cleanup message within the outbox limit.
-        foreach (Guid[] batch in agents.Chunk(128).DefaultIfEmpty(Array.Empty<Guid>()))
+        foreach (Guid[] batch in agents.Chunk(128).DefaultIfEmpty([]))
             await events.PublishAsync(db, new DeviceDeleted(id, batch), token);
         await transaction.CommitAsync(token);
         return DeviceResultStatus.Success;

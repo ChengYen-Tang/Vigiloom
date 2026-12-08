@@ -8,12 +8,12 @@ internal sealed class AgentEnrollmentWorker(AgentEnrollmentBootstrap bootstrap, 
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var directory = configuration["Vigiloom:Agent:StateDirectory"];
-        var server = configuration["Vigiloom:Agent:Server"];
+        string? directory = configuration["Vigiloom:Agent:StateDirectory"];
+        string? server = configuration["Vigiloom:Agent:Server"];
         if (string.IsNullOrWhiteSpace(directory) || !Path.IsPathFullyQualified(directory) ||
-            !Uri.TryCreate(server, UriKind.Absolute, out var uri) ||
+            !Uri.TryCreate(server, UriKind.Absolute, out Uri? uri) ||
             !File.Exists(Path.Combine(directory, AgentEnrollmentBootstrap.FileName))) return;
-        var vault = new IdentityVault(directory);
+        IdentityVault vault = new(directory);
         string? previousError = null;
         while (!stoppingToken.IsCancellationRequested)
         {

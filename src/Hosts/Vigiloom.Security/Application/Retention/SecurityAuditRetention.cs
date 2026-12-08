@@ -13,8 +13,8 @@ public sealed class SecurityAuditRetention : IAuditRetentionSource
 {
     public async Task<long> CountAsync(DbConnection connection, DbTransaction transaction, DateTimeOffset cutoff, CancellationToken token)
     {
-        await using var db = await OpenAsync(connection, transaction, token);
-        var previous = await IntelligenceContentRetention.ProtectedPreviousAsync(db, token);
+        await using SecurityAnalysisDbContext db = await OpenAsync(connection, transaction, token);
+        Guid[] previous = await IntelligenceContentRetention.ProtectedPreviousAsync(db, token);
         return await AuditRetentionQueries.CountAsync(db.InventorySettingAudits, cutoff, token) +
             await AuditRetentionQueries.CountAsync(db.IntegrityScopeAudits, cutoff, token) +
             await db.YaraScans.LongCountAsync(x => x.CompletedAt != null && x.CompletedAt < cutoff, token) +
@@ -31,50 +31,50 @@ public sealed class SecurityAuditRetention : IAuditRetentionSource
 
     public async Task<int> DeleteBatchAsync(DbConnection connection, DbTransaction transaction, DateTimeOffset cutoff, int batchSize, CancellationToken token)
     {
-        await using var db = await OpenAsync(connection, transaction, token);
-        var removed = await AuditRetentionQueries.DeleteBatchAsync(db.InventorySettingAudits, cutoff, batchSize, token);
+        await using SecurityAnalysisDbContext db = await OpenAsync(connection, transaction, token);
+        int removed = await AuditRetentionQueries.DeleteBatchAsync(db.InventorySettingAudits, cutoff, batchSize, token);
         if (removed < batchSize) removed += await AuditRetentionQueries.DeleteBatchAsync(db.IntegrityScopeAudits, cutoff, batchSize - removed, token);
         if (removed < batchSize)
         {
-            var scans = db.YaraScans.Where(x => x.CompletedAt != null && x.CompletedAt < cutoff)
+            IQueryable<long> scans = db.YaraScans.Where(x => x.CompletedAt != null && x.CompletedAt < cutoff)
                 .OrderBy(x => x.CompletedAt).ThenBy(x => x.RowId).Select(x => x.RowId).Take(batchSize - removed);
             removed += await db.YaraScans.Where(x => scans.Contains(x.RowId)).ExecuteDeleteAsync(token);
         }
         if (removed < batchSize)
         {
-            var changes = db.InventoryChanges.Where(x => x.RecordedAt < cutoff).OrderBy(x => x.RecordedAt).ThenBy(x => x.RowId).Select(x => x.RowId).Take(batchSize - removed);
+            IQueryable<long> changes = db.InventoryChanges.Where(x => x.RecordedAt < cutoff).OrderBy(x => x.RecordedAt).ThenBy(x => x.RowId).Select(x => x.RowId).Take(batchSize - removed);
             removed += await db.InventoryChanges.Where(x => changes.Contains(x.RowId)).ExecuteDeleteAsync(token);
         }
         if (removed < batchSize)
         {
-            var changes = db.IntegrityChanges.Where(x => x.RecordedAt < cutoff).OrderBy(x => x.RecordedAt).ThenBy(x => x.RowId).Select(x => x.RowId).Take(batchSize - removed);
+            IQueryable<long> changes = db.IntegrityChanges.Where(x => x.RecordedAt < cutoff).OrderBy(x => x.RecordedAt).ThenBy(x => x.RowId).Select(x => x.RowId).Take(batchSize - removed);
             removed += await db.IntegrityChanges.Where(x => changes.Contains(x.RowId)).ExecuteDeleteAsync(token);
         }
         if (removed < batchSize)
         {
-            var rows = OldEvaluations(db, cutoff).OrderBy(x => x.EvaluatedAt).ThenBy(x => x.RowId).Select(x => x.RowId).Take(batchSize - removed);
+            IQueryable<long> rows = OldEvaluations(db, cutoff).OrderBy(x => x.EvaluatedAt).ThenBy(x => x.RowId).Select(x => x.RowId).Take(batchSize - removed);
             removed += await OldEvaluations(db, cutoff).Where(x => rows.Contains(x.RowId)).ExecuteDeleteAsync(token);
         }
         if (removed < batchSize)
         {
-            var rows = OldBaselineObservations(db, cutoff).OrderBy(x => x.ReceivedAt).ThenBy(x => x.RowId).Select(x => x.RowId).Take(batchSize - removed);
+            IQueryable<long> rows = OldBaselineObservations(db, cutoff).OrderBy(x => x.ReceivedAt).ThenBy(x => x.RowId).Select(x => x.RowId).Take(batchSize - removed);
             removed += await OldBaselineObservations(db, cutoff).Where(x => rows.Contains(x.RowId)).ExecuteDeleteAsync(token);
         }
         while (removed < batchSize)
         {
-            var repositoryRows = await IntelligenceContentRetention.DeleteBatchAsync(db, cutoff, batchSize - removed, token);
+            int repositoryRows = await IntelligenceContentRetention.DeleteBatchAsync(db, cutoff, batchSize - removed, token);
             if (repositoryRows == 0) break;
             removed += repositoryRows;
         }
         while (removed < batchSize)
         {
-            var vendorRows = await VendorContentRetention.DeleteBatchAsync(db, cutoff, batchSize - removed, token);
+            int vendorRows = await VendorContentRetention.DeleteBatchAsync(db, cutoff, batchSize - removed, token);
             if (vendorRows == 0) break;
             removed += vendorRows;
         }
         while (removed < batchSize)
         {
-            var advisoryRows = await AdvisoryContentRetention.DeleteBatchAsync(db, cutoff, batchSize - removed, token);
+            int advisoryRows = await AdvisoryContentRetention.DeleteBatchAsync(db, cutoff, batchSize - removed, token);
             if (advisoryRows == 0) break;
             removed += advisoryRows;
         }
@@ -83,14 +83,14 @@ public sealed class SecurityAuditRetention : IAuditRetentionSource
             // The source lock is shared with import and abandonment, so references cannot change mid-batch.
             await db.IntelligenceSources.FromSqlRaw("SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Key] = 'github-reviewed'")
                 .AsNoTracking().SingleOrDefaultAsync(token);
-            var entries = db.AdvisoryImportEntries.Where(entry => db.AdvisoryImports.Any(import => import.Id == entry.ImportId &&
+            IQueryable<long> entries = db.AdvisoryImportEntries.Where(entry => db.AdvisoryImports.Any(import => import.Id == entry.ImportId &&
                     ((import.Phase == 4 && entry.Reconciliation) || ((import.Phase == 4 || import.Phase == 5) && import.StartedAt < cutoff))) &&
                 !db.AdvisoryRevisionEntries.Any(reference => reference.EntryRowId == entry.RowId)).OrderBy(entry => entry.RowId).Select(entry => entry.RowId).Take(batchSize - removed);
             removed += await db.AdvisoryImportEntries.Where(entry => entries.Contains(entry.RowId)).ExecuteDeleteAsync(token);
         }
         if (removed < batchSize)
         {
-            var pages = db.AdvisoryImportPages.Where(page => db.AdvisoryImports.Any(import => import.Id == page.ImportId &&
+            IQueryable<long> pages = db.AdvisoryImportPages.Where(page => db.AdvisoryImports.Any(import => import.Id == page.ImportId &&
                     ((import.Phase == 4 && page.Reconciliation) || ((import.Phase == 4 || import.Phase == 5) && import.StartedAt < cutoff))) &&
                 !db.AdvisoryImportEntries.Any(entry => entry.PageRowId == page.RowId)).OrderBy(page => page.RowId).Select(page => page.RowId).Take(batchSize - removed);
             removed += await db.AdvisoryImportPages.Where(page => pages.Contains(page.RowId)).ExecuteDeleteAsync(token);
@@ -110,9 +110,9 @@ public sealed class SecurityAuditRetention : IAuditRetentionSource
 
     private static async Task<SecurityAnalysisDbContext> OpenAsync(DbConnection connection, DbTransaction transaction, CancellationToken token)
     {
-        var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(connection,
+        DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(connection,
             sql => sql.UseCompatibilityLevel(150).MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-        var db = new SecurityAnalysisDbContext(options);
+        SecurityAnalysisDbContext db = new(options);
         await db.Database.UseTransactionAsync(transaction, token);
         return db;
     }

@@ -10,7 +10,7 @@ internal sealed class HostAuditRetention(IDbContextFactory<HostMonitoringDbConte
 {
     internal async Task<long> CountAsync(AuditRetentionRequest request, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
         return await AuditRetentionQueries.CountAsync(db.Set<HostLogSourceAudit>(), request.Cutoff, token) +
             await AuditRetentionQueries.CountAsync(db.Set<AgentSettingAudit>(), request.Cutoff, token) +
             await AuditRetentionQueries.CountAsync(db.Set<AgentQueueCapacityAudit>(), request.Cutoff, token) +
@@ -20,9 +20,9 @@ internal sealed class HostAuditRetention(IDbContextFactory<HostMonitoringDbConte
 
     internal async Task<int> DeleteAsync(AuditRetentionRequest request, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
-        var removed = await AuditRetentionQueries.DeleteBatchAsync(db.Set<HostLogSourceAudit>(), request.Cutoff, request.BatchSize, token);
+        await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        int removed = await AuditRetentionQueries.DeleteBatchAsync(db.Set<HostLogSourceAudit>(), request.Cutoff, request.BatchSize, token);
         if (removed < request.BatchSize) removed += await AuditRetentionQueries.DeleteBatchAsync(db.Set<AgentSettingAudit>(), request.Cutoff, request.BatchSize - removed, token);
         if (removed < request.BatchSize) removed += await AuditRetentionQueries.DeleteBatchAsync(db.Set<AgentQueueCapacityAudit>(), request.Cutoff, request.BatchSize - removed, token);
         if (removed < request.BatchSize) removed += await AuditRetentionQueries.DeleteBatchAsync(db.Set<AgentMetricSettingAudit>(), request.Cutoff, request.BatchSize - removed, token);

@@ -27,7 +27,7 @@ public sealed class EventOutboxHandler(RabbitEventPublisher publisher) : IOutbox
     public bool ClearPayloadAfterCompletion => true;
     public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken cancellationToken)
     {
-        var item = JsonSerializer.Deserialize<ServiceEvent>(message.Payload) ?? throw new InvalidOperationException("Missing event.");
+        ServiceEvent item = JsonSerializer.Deserialize<ServiceEvent>(message.Payload) ?? throw new InvalidOperationException("Missing event.");
         if (item.Id != message.MessageId) throw new InvalidOperationException("Event ID does not match the outbox.");
         return publisher.PublishAsync(item, cancellationToken);
     }

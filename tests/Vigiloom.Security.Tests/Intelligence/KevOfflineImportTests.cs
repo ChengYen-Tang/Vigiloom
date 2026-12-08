@@ -29,19 +29,19 @@ public sealed class KevOfflineImportTests(TestContext context)
     public Task Import_DoesNotReadASecondFileWhileSourceIsBusy() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString,
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            var operationsOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
+            DbContextOptions<OperationsDbContext> operationsOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
-            var contexts = new Factory(options);
-            await using (var db = contexts.CreateDbContext()) await db.Database.MigrateAsync(token);
-            await using (var db = new OperationsDbContext(operationsOptions)) await db.Database.MigrateAsync(token);
-            var source = new IntelligenceSource { Key = "cisa-kev", Enabled = true };
-            await using (var db = contexts.CreateDbContext()) { db.IntelligenceSources.Add(source); await db.SaveChangesAsync(token); }
-            var import = new KevOfflineImport(contexts, new OperationAuditWriter(), TimeProvider.System);
-            using var blocked = new BlockingStream(Catalog);
-            var first = import.ImportAsync(source.Id, blocked, Guid.CreateVersion7(), token);
-            using var second = new MemoryStream(Catalog);
+            Factory contexts = new(options);
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) await db.Database.MigrateAsync(token);
+            await using (OperationsDbContext db = new(operationsOptions)) await db.Database.MigrateAsync(token);
+            IntelligenceSource source = new() { Key = "cisa-kev", Enabled = true };
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) { db.IntelligenceSources.Add(source); await db.SaveChangesAsync(token); }
+            KevOfflineImport import = new(contexts, new OperationAuditWriter(), TimeProvider.System);
+            using BlockingStream blocked = new(Catalog);
+            Task<KevOfflineImportResult> first = import.ImportAsync(source.Id, blocked, Guid.CreateVersion7(), token);
+            using MemoryStream second = new(Catalog);
             Exception? failure = null;
             KevOfflineImportResult firstResult = default;
             try
@@ -64,56 +64,56 @@ public sealed class KevOfflineImportTests(TestContext context)
     public Task Import_ValidatesAndAuditsWithoutPretendingToCheckTheRemoteSource() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString,
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            var operationsOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
+            DbContextOptions<OperationsDbContext> operationsOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
-            var contexts = new Factory(options);
-            await using (var db = contexts.CreateDbContext()) await db.Database.MigrateAsync(token);
-            await using (var db = new OperationsDbContext(operationsOptions)) await db.Database.MigrateAsync(token);
-            var source = new IntelligenceSource { Key = "cisa-kev", Enabled = true };
-            await using (var db = contexts.CreateDbContext()) { db.IntelligenceSources.Add(source); await db.SaveChangesAsync(token); }
-            var actor = Guid.CreateVersion7();
-            var now = new DateTimeOffset(2026, 11, 15, 0, 0, 0, TimeSpan.Zero);
-            var clock = new TestClock(now);
-            var failed = new KevOfflineImport(contexts, new FailingAudit(), clock);
+            Factory contexts = new(options);
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) await db.Database.MigrateAsync(token);
+            await using (OperationsDbContext db = new(operationsOptions)) await db.Database.MigrateAsync(token);
+            IntelligenceSource source = new() { Key = "cisa-kev", Enabled = true };
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) { db.IntelligenceSources.Add(source); await db.SaveChangesAsync(token); }
+            Guid actor = Guid.CreateVersion7();
+            DateTimeOffset now = new(2026, 11, 15, 0, 0, 0, TimeSpan.Zero);
+            TestClock clock = new(now);
+            KevOfflineImport failed = new(contexts, new FailingAudit(), clock);
             await Assert.ThrowsAsync<InvalidOperationException>(() => failed.ImportAsync(source.Id, new MemoryStream(Catalog), actor, token));
-            await using (var db = contexts.CreateDbContext())
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
             {
                 Assert.AreEqual(0, await db.IntelligenceRevisions.CountAsync(token));
                 Assert.AreEqual(0, await db.KevRecords.CountAsync(token));
                 Assert.AreEqual(0, await db.OfflineImports.CountAsync(token));
             }
-            var import = new KevOfflineImport(contexts, new OperationAuditWriter(), clock);
+            KevOfflineImport import = new(contexts, new OperationAuditWriter(), clock);
             Assert.AreEqual(KevOfflineImportResult.Invalid, await import.ImportAsync(source.Id, new MemoryStream("invalid"u8.ToArray()), actor, token));
-            await using (var db = contexts.CreateDbContext())
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
             {
                 (await db.IntelligenceSources.SingleAsync(token)).MaximumBytes = 1024;
                 await db.SaveChangesAsync(token);
             }
             Assert.AreEqual(KevOfflineImportResult.Invalid, await import.ImportAsync(source.Id, new MemoryStream(new byte[1025]), actor, token));
             Assert.AreEqual(KevOfflineImportResult.Imported, await import.ImportAsync(source.Id, new MemoryStream(Catalog), actor, token));
-            await using var check = contexts.CreateDbContext();
+            await using SecurityAnalysisDbContext check = contexts.CreateDbContext();
             Assert.AreEqual(1, await check.IntelligenceRevisions.CountAsync(token));
             Assert.AreEqual(1, await check.KevRecords.CountAsync(token));
             Assert.AreEqual(actor, (await check.OfflineImports.SingleAsync(token)).ActorId);
             Assert.IsNull((await check.IntelligenceSources.SingleAsync(token)).LastSuccessfulCheckAt);
             Assert.AreEqual(0, await check.IntelligenceCaches.CountAsync(token));
             Assert.AreEqual(0, await check.IntelligenceActivations.CountAsync(token));
-            var revision = await check.IntelligenceRevisions.SingleAsync(token);
+            IntelligenceRevision revision = await check.IntelligenceRevisions.SingleAsync(token);
             Assert.AreEqual(KevUpdate.OfflineMappingVersion, revision.MappingVersion);
             Assert.AreEqual(KevUpdate.OfflineLicenseEvidence, revision.LicenseEvidence);
-            var publication = new IntelligencePublication(contexts, new OperationAuditWriter(), clock);
+            IntelligencePublication publication = new(contexts, new OperationAuditWriter(), clock);
             Assert.AreEqual(IntelligencePublicationResult.OfflineConfirmationRequired,
                 await publication.ActivateAsync(source.Id, revision.Id, null, "", false, actor, token));
             Assert.AreEqual(IntelligencePublicationResult.Published,
                 await publication.ActivateAsync(source.Id, revision.Id, null, "", false, true, actor, token));
-            var active = await new KevCatalog(contexts, clock).GetActiveAsync(token);
+            KevSnapshot? active = await new KevCatalog(contexts, clock).GetActiveAsync(token);
             Assert.AreEqual(KevAvailability.Ready, active.Availability);
             Assert.IsNull(active.LastSuccessfulCheckAt);
             Assert.AreEqual("administrator-import-unverified", active.Origin);
             Assert.AreEqual(KevUpdate.OfflineLicenseEvidence, active.LicenseEvidence);
-            var lookup = await new KevCatalog(contexts, clock).FindCurrentAsync(source.Id, revision.Id, active.ActivationVersion!, ["CVE-2026-1234"], token);
+            KevLookupResult lookup = await new KevCatalog(contexts, clock).FindCurrentAsync(source.Id, revision.Id, active.ActivationVersion!, ["CVE-2026-1234"], token);
             Assert.AreEqual("administrator-import-unverified", lookup.Origin);
             Assert.AreEqual(KevUpdate.OfflineMappingVersion, lookup.MappingVersion);
             Assert.IsFalse((await new IntelligenceStatus(contexts, clock).GetSourcesAsync(1, token)).Items.Single().IsStale);
@@ -123,14 +123,14 @@ public sealed class KevOfflineImportTests(TestContext context)
             Assert.AreEqual(KevOfflineImportResult.Imported, await import.ImportAsync(source.Id, new MemoryStream(Catalog), actor, token));
             Assert.AreEqual(KevAvailability.Stale, (await new KevCatalog(contexts, clock).GetActiveAsync(token)).Availability);
             Assert.AreEqual(KevUpdateResult.Staged, await new KevUpdate(contexts, new CatalogClient(), clock).RunAsync(source.Id, token));
-            await using var afterOnline = contexts.CreateDbContext();
+            await using SecurityAnalysisDbContext afterOnline = contexts.CreateDbContext();
             Assert.AreEqual(2, await afterOnline.IntelligenceRevisions.CountAsync(token));
             Assert.AreEqual(1, await afterOnline.IntelligenceRevisions.CountAsync(x => x.MappingVersion == KevUpdate.MappingVersion && x.LicenseEvidence == KevUpdate.LicenseEvidence, token));
-            var onlineRevision = await afterOnline.IntelligenceRevisions.SingleAsync(x => x.MappingVersion == KevUpdate.MappingVersion, token);
+            IntelligenceRevision onlineRevision = await afterOnline.IntelligenceRevisions.SingleAsync(x => x.MappingVersion == KevUpdate.MappingVersion, token);
             Assert.AreEqual(IntelligenceRevocationResult.Revoked, await new IntelligenceRevocation(contexts, new OperationAuditWriter(), clock)
                 .RevokeAsync(source.Id, revision.Id, actor, token));
             Assert.AreEqual(KevOfflineImportResult.Invalid, await import.ImportAsync(source.Id, new MemoryStream(Catalog), actor, token));
-            var version = Convert.ToBase64String((await afterOnline.IntelligenceActivations.AsNoTracking().SingleAsync(token)).Version);
+            string version = Convert.ToBase64String((await afterOnline.IntelligenceActivations.AsNoTracking().SingleAsync(token)).Version);
             Assert.AreEqual(IntelligencePublicationResult.Unavailable,
                 await publication.ActivateAsync(source.Id, onlineRevision.Id, revision.Id, version, false, actor, token));
         }, context.CancellationToken);

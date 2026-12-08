@@ -8,7 +8,7 @@ internal sealed class RemoteAgentSettings(HttpClient client) : IAgentSettings, I
 {
     public async Task<AgentSettingsView?> GetAsync(Guid? deviceId, CancellationToken token)
     {
-        using var response = await client.GetAsync(Path(deviceId), token);
+        using HttpResponseMessage response = await client.GetAsync(Path(deviceId), token);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<AgentSettingsView>(cancellationToken: token)
@@ -17,7 +17,7 @@ internal sealed class RemoteAgentSettings(HttpClient client) : IAgentSettings, I
 
     public async Task<AgentSettingsView?> UpdateAsync(Guid? deviceId, AgentSettingsUpdate update, Guid actorId, CancellationToken token)
     {
-        using var response = await client.PostAsJsonAsync(Path(deviceId), new AgentSettingsCommand(update, actorId), token);
+        using HttpResponseMessage response = await client.PostAsJsonAsync(Path(deviceId), new AgentSettingsCommand(update, actorId), token);
         if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Conflict) return null;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<AgentSettingsView>(cancellationToken: token)
@@ -29,7 +29,7 @@ internal sealed class RemoteAgentSettings(HttpClient client) : IAgentSettings, I
 
     async Task<AgentQueueCapacityView?> IAgentQueueCapacitySettings.GetAsync(Guid? deviceId, CancellationToken token)
     {
-        using var response = await client.GetAsync(CapacityPath(deviceId), token);
+        using HttpResponseMessage response = await client.GetAsync(CapacityPath(deviceId), token);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<AgentQueueCapacityView>(cancellationToken: token)
@@ -38,7 +38,7 @@ internal sealed class RemoteAgentSettings(HttpClient client) : IAgentSettings, I
 
     async Task<AgentQueueCapacityView?> IAgentQueueCapacitySettings.UpdateAsync(Guid? deviceId, AgentQueueCapacityUpdate update, Guid actorId, CancellationToken token)
     {
-        using var response = await client.PostAsJsonAsync(CapacityPath(deviceId), new AgentQueueCapacityCommand(update, actorId), token);
+        using HttpResponseMessage response = await client.PostAsJsonAsync(CapacityPath(deviceId), new AgentQueueCapacityCommand(update, actorId), token);
         if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Conflict) return null;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<AgentQueueCapacityView>(cancellationToken: token)
@@ -49,7 +49,7 @@ internal sealed class RemoteAgentSettings(HttpClient client) : IAgentSettings, I
         ? $"internal/v1/agent-queue-capacity/devices/{deviceId:D}" : "internal/v1/agent-queue-capacity/platform";
     async Task<AgentMetricSettingsView?> IAgentMetricSettings.GetAsync(Guid? deviceId, CancellationToken token)
     {
-        using var response = await client.GetAsync(MetricPath(deviceId), token);
+        using HttpResponseMessage response = await client.GetAsync(MetricPath(deviceId), token);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<AgentMetricSettingsView>(cancellationToken: token)
@@ -58,7 +58,7 @@ internal sealed class RemoteAgentSettings(HttpClient client) : IAgentSettings, I
 
     async Task<AgentMetricSettingsView?> IAgentMetricSettings.UpdateAsync(Guid? deviceId, AgentMetricSettingsUpdate update, Guid actorId, CancellationToken token)
     {
-        using var response = await client.PostAsJsonAsync(MetricPath(deviceId), new AgentMetricSettingsCommand(update, actorId), token);
+        using HttpResponseMessage response = await client.PostAsJsonAsync(MetricPath(deviceId), new AgentMetricSettingsCommand(update, actorId), token);
         if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Conflict) return null;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<AgentMetricSettingsView>(cancellationToken: token)

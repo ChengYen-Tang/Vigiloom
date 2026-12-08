@@ -27,8 +27,8 @@ internal static class AdvisoryContentRetention
 
     internal static IQueryable<AdvisoryImportEntry> ReclaimableEntries(SecurityAnalysisDbContext db, DateTimeOffset cutoff, Guid[] previous)
     {
-        var revisions = Candidates(db, cutoff, previous);
-        var removable = OrdinaryMembers(db).Where(member => revisions.Any(revision => revision.Id == member.RevisionId));
+        IQueryable<IntelligenceRevision> revisions = Candidates(db, cutoff, previous);
+        IQueryable<AdvisoryRevisionEntry>? removable = OrdinaryMembers(db).Where(member => revisions.Any(revision => revision.Id == member.RevisionId));
         return db.AdvisoryImportEntries.Where(entry => db.AdvisoryImports.Any(import => import.Id == entry.ImportId &&
             ((import.Phase == 4 && entry.Reconciliation) || ((import.Phase == 4 || import.Phase == 5) && import.StartedAt < cutoff))) &&
             !db.AdvisoryRevisionEntries.Any(reference => reference.EntryRowId == entry.RowId && !removable.Any(member => member.RowId == reference.RowId)));
@@ -36,7 +36,7 @@ internal static class AdvisoryContentRetention
 
     internal static IQueryable<AdvisoryImportPage> ReclaimablePages(SecurityAnalysisDbContext db, DateTimeOffset cutoff, Guid[] previous)
     {
-        var entries = ReclaimableEntries(db, cutoff, previous);
+        IQueryable<AdvisoryImportEntry>? entries = ReclaimableEntries(db, cutoff, previous);
         return db.AdvisoryImportPages.Where(page => db.AdvisoryImports.Any(import => import.Id == page.ImportId &&
             ((import.Phase == 4 && page.Reconciliation) || ((import.Phase == 4 || import.Phase == 5) && import.StartedAt < cutoff))) &&
             !db.AdvisoryImportEntries.Any(entry => entry.PageRowId == page.RowId && !entries.Any(reclaimable => reclaimable.RowId == entry.RowId)));
@@ -44,22 +44,22 @@ internal static class AdvisoryContentRetention
 
     public static async Task<long> CountAsync(SecurityAnalysisDbContext db, DateTimeOffset cutoff, Guid[] previous, CancellationToken token)
     {
-        var revisions = Candidates(db, cutoff, previous);
+        IQueryable<IntelligenceRevision> revisions = Candidates(db, cutoff, previous);
         return await revisions.LongCountAsync(x => x.ContentPurgedAt == null, token) +
             await OrdinaryMembers(db).LongCountAsync(x => revisions.Any(r => r.Id == x.RevisionId), token);
     }
 
     public static async Task<int> DeleteBatchAsync(SecurityAnalysisDbContext db, DateTimeOffset cutoff, int batchSize, CancellationToken token)
     {
-        var previous = await IntelligenceContentRetention.ProtectedPreviousAsync(db, token);
+        Guid[]? previous = await IntelligenceContentRetention.ProtectedPreviousAsync(db, token);
         var candidate = await Candidates(db, cutoff, previous).OrderBy(x => x.RetrievedAt).ThenBy(x => x.RowId).Select(x => new { x.Id, x.SourceId }).FirstOrDefaultAsync(token);
         if (candidate is null) return 0;
         await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {candidate.SourceId}")
             .AsNoTracking().SingleAsync(token);
         previous = await IntelligenceContentRetention.ProtectedPreviousAsync(db, token, candidate.SourceId);
-        var revision = await Candidates(db, cutoff, previous).SingleOrDefaultAsync(x => x.Id == candidate.Id, token);
+        IntelligenceRevision? revision = await Candidates(db, cutoff, previous).SingleOrDefaultAsync(x => x.Id == candidate.Id, token);
         if (revision is null) return 0;
-        var removed = 0;
+        int removed = 0;
         if (revision.ContentPurgedAt is null)
         {
             revision.ContentPurgedAt = DateTimeOffset.UtcNow; revision.Normalized = false;
@@ -67,7 +67,7 @@ internal static class AdvisoryContentRetention
         }
         if (removed < batchSize)
         {
-            var ids = OrdinaryMembers(db).Where(x => x.RevisionId == revision.Id).OrderBy(x => x.RowId).Select(x => x.RowId).Take(batchSize - removed);
+            IQueryable<long> ids = OrdinaryMembers(db).Where(x => x.RevisionId == revision.Id).OrderBy(x => x.RowId).Select(x => x.RowId).Take(batchSize - removed);
             removed += await db.AdvisoryRevisionEntries.Where(x => ids.Contains(x.RowId)).ExecuteDeleteAsync(token);
         }
         return removed;

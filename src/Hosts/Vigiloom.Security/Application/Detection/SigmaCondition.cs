@@ -9,8 +9,8 @@ internal static class SigmaCondition
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(expression);
         ArgumentNullException.ThrowIfNull(selections);
-        var parser = new Parser(expression, selections);
-        var result = parser.Or();
+        Parser? parser = new(expression, selections);
+        Func<HostEvent, SigmaMatch> result = parser.Or();
         if (!parser.End) throw new InvalidDataException("Unsupported Sigma condition.");
         return result;
     }
@@ -32,24 +32,24 @@ internal static class SigmaCondition
 
         internal Func<HostEvent, SigmaMatch> Or()
         {
-            var left = And();
+            Func<HostEvent, SigmaMatch>? left = And();
             while (Take("or"))
             {
-                var prior = left;
-                var right = And();
-                left = log => { var value = prior(log); return value == SigmaMatch.Yes ? value : OrResult(value, right(log)); };
+                Func<HostEvent, SigmaMatch> prior = left;
+                Func<HostEvent, SigmaMatch> right = And();
+                left = log => { SigmaMatch value = prior(log); return value == SigmaMatch.Yes ? value : OrResult(value, right(log)); };
             }
             return left;
         }
 
         private Func<HostEvent, SigmaMatch> And()
         {
-            var left = Unary();
+            Func<HostEvent, SigmaMatch>? left = Unary();
             while (Take("and"))
             {
-                var prior = left;
-                var right = Unary();
-                left = log => { var value = prior(log); return value == SigmaMatch.No ? value : AndResult(value, right(log)); };
+                Func<HostEvent, SigmaMatch> prior = left;
+                Func<HostEvent, SigmaMatch> right = Unary();
+                left = log => { SigmaMatch value = prior(log); return value == SigmaMatch.No ? value : AndResult(value, right(log)); };
             }
             return left;
         }
@@ -58,36 +58,36 @@ internal static class SigmaCondition
         {
             if (Take("not"))
             {
-                var inner = Unary();
+                Func<HostEvent, SigmaMatch> inner = Unary();
                 return log => inner(log) switch { SigmaMatch.Yes => SigmaMatch.No, SigmaMatch.No => SigmaMatch.Yes, _ => SigmaMatch.Unknown };
             }
             if (Take("("))
             {
-                var inner = Or();
+                Func<HostEvent, SigmaMatch> inner = Or();
                 if (!Take(")")) throw new InvalidDataException("Unclosed Sigma condition.");
                 return inner;
             }
             if (End) throw new InvalidDataException("Incomplete Sigma condition.");
-            var name = tokens[position++];
+            string name = tokens[position++];
             if (name is "1" or "all")
             {
                 if (!Take("of") || End) throw new InvalidDataException("Invalid Sigma selection group.");
-                var filter = tokens[position++];
+                string filter = tokens[position++];
                 string[] names;
                 if (filter == "them") names = selections.Keys.Where(x => !x.StartsWith('_')).ToArray();
                 else if (filter.Contains('*'))
                 {
-                    var pattern = new Regex(@"\A" + Regex.Escape(filter).Replace(@"\*", ".*", StringComparison.Ordinal) + @"\z",
+                    Regex pattern = new(@"\A" + Regex.Escape(filter).Replace(@"\*", ".*", StringComparison.Ordinal) + @"\z",
                         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
                     names = selections.Keys.Where(x => !x.StartsWith('_') && pattern.IsMatch(x)).ToArray();
                 }
                 else throw new InvalidDataException("Unsupported Sigma selection pattern.");
                 if (names.Length == 0) throw new InvalidDataException("Sigma selection pattern has no matches.");
-                var predicates = names.Select(Selection).ToArray();
+                Func<HostEvent, SigmaMatch>[] predicates = names.Select(Selection).ToArray();
                 return log =>
                 {
-                    var result = name == "all" ? SigmaMatch.Yes : SigmaMatch.No;
-                    foreach (var predicate in predicates)
+                    SigmaMatch result = name == "all" ? SigmaMatch.Yes : SigmaMatch.No;
+                    foreach (Func<HostEvent, SigmaMatch>? predicate in predicates)
                     {
                         result = name == "all" ? AndResult(result, predicate(log)) : OrResult(result, predicate(log));
                         if (name == "all" && result == SigmaMatch.No || name != "all" && result == SigmaMatch.Yes) break;
@@ -100,15 +100,15 @@ internal static class SigmaCondition
 
         private Func<HostEvent, SigmaMatch> Selection(string name)
         {
-            if (!selections.TryGetValue(name, out var alternatives) || alternatives.Length == 0 || alternatives.Any(x => x.Length == 0))
+            if (!selections.TryGetValue(name, out SigmaFieldCondition[][]? alternatives) || alternatives.Length == 0 || alternatives.Any(x => x.Length == 0))
                 throw new InvalidDataException("Unknown or empty Sigma selection.");
             return log =>
             {
-                var combined = SigmaMatch.No;
-                foreach (var fields in alternatives)
+                SigmaMatch combined = SigmaMatch.No;
+                foreach (SigmaFieldCondition[]? fields in alternatives)
                 {
-                    var result = SigmaMatch.Yes;
-                    foreach (var field in fields)
+                    SigmaMatch result = SigmaMatch.Yes;
+                    foreach (SigmaFieldCondition? field in fields)
                     {
                         result = AndResult(result, field.Evaluate(log));
                         if (result == SigmaMatch.No) break;

@@ -10,7 +10,7 @@ internal static class Program
             Console.WriteLine(SqlTestDatabase.RunManifestPath);
             await Console.Out.FlushAsync();
             if (await Console.In.ReadLineAsync() != "start") return 1;
-            await using var database = await SqlTestDatabase.CreateAsync(TestDatabaseServer.FromEnvironment());
+            await using SqlTestDatabase database = await SqlTestDatabase.CreateAsync(TestDatabaseServer.FromEnvironment());
             Console.WriteLine(database.ManifestPath);
             await Console.Out.FlushAsync();
             await Task.Delay(Timeout.InfiniteTimeSpan);

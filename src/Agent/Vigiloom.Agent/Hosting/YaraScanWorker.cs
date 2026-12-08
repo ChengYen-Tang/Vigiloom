@@ -19,36 +19,36 @@ internal sealed class YaraScanWorker(AgentYaraClient client, AgentSettingsRuntim
         (AgentSettingsOwner Owner, QueuedBatch Batch)? pending = null;
         while (!stoppingToken.IsCancellationRequested)
         {
-            var directory = configuration["Vigiloom:Agent:StateDirectory"];
-            var server = configuration["Vigiloom:Agent:Server"];
-            if (!string.IsNullOrWhiteSpace(directory) && Uri.TryCreate(server, UriKind.Absolute, out var uri))
+            string? directory = configuration["Vigiloom:Agent:StateDirectory"];
+            string? server = configuration["Vigiloom:Agent:Server"];
+            if (!string.IsNullOrWhiteSpace(directory) && Uri.TryCreate(server, UriKind.Absolute, out Uri? uri))
             {
                 try
                 {
-                    var vault = new IdentityVault(directory);
-                    await using var ownership = vault.AcquireYaraOwnership();
-                    var owner = await AgentSettingsClient.GetOwnerAsync(vault, uri, stoppingToken);
+                    IdentityVault vault = new(directory);
+                    await using IAsyncDisposable ownership = vault.AcquireYaraOwnership();
+                    AgentSettingsOwner? owner = await AgentSettingsClient.GetOwnerAsync(vault, uri, stoppingToken);
                     if (!IsCurrent(directory, server) || owner is null || pending is { } old && old.Owner != owner) pending = null;
                     if (owner is not null && pending is null && await client.NextAsync(vault, uri, stoppingToken) is { } job &&
                         IsCurrent(directory, server) && job.AgentId == owner.AgentId && await AgentSettingsClient.GetOwnerAsync(vault, uri, stoppingToken) == owner)
                     {
-                        var queue = new DurableBatchQueue(vault, owner.AgentId);
+                        DurableBatchQueue? queue = new(vault, owner.AgentId);
                         if (!await queue.ContainsForOwnerAsync(job.Id, owner, stoppingToken) && IsCurrent(directory, server) &&
                             await AgentSettingsClient.GetOwnerAsync(vault, uri, stoppingToken) == owner)
                         {
-                            var result = await ScanWithCancellationAsync(vault, uri, directory, job, owner, stoppingToken);
+                            YaraScanReport? result = await ScanWithCancellationAsync(vault, uri, directory, job, owner, stoppingToken);
                             if (result is not null)
                             {
-                                var now = clock.GetUtcNow();
-                                var batch = new YaraResultBatch(YaraResultBatchCodec.SchemaVersion, job.Id, now, result);
+                                DateTimeOffset now = clock.GetUtcNow();
+                                YaraResultBatch batch = new(YaraResultBatchCodec.SchemaVersion, job.Id, now, result);
                                 pending = (owner, new(job.Id, now, 1, YaraResultBatchCodec.Serialize(batch)));
                             }
                         }
                     }
                     if (pending is { } current && owner == current.Owner && IsCurrent(directory, server))
                     {
-                        var queue = new DurableBatchQueue(vault, owner.AgentId);
-                        var result = await queue.EnqueueManyForOwnerAsync([current.Batch], owner, stoppingToken);
+                        DurableBatchQueue queue = new(vault, owner.AgentId);
+                        EnqueueResult result = await queue.EnqueueManyForOwnerAsync([current.Batch], owner, stoppingToken);
                         if (result is EnqueueResult.Queued or EnqueueResult.AlreadyQueued or EnqueueResult.OwnerChanged) pending = null;
                         else logger.LogWarning("YARA result could not be queued: {Status}.", result);
                     }
@@ -59,7 +59,7 @@ internal sealed class YaraScanWorker(AgentYaraClient client, AgentSettingsRuntim
                     logger.LogWarning("YARA scan or result delivery failed: {ErrorType}.", error.GetType().Name);
                 }
             }
-            var seconds = settings.Current.SettingsPollSeconds * (0.8 + Random.Shared.NextDouble() * 0.4);
+            double seconds = settings.Current.SettingsPollSeconds * (0.8 + Random.Shared.NextDouble() * 0.4);
             try
             {
                 if (notifications is null) await Task.Delay(TimeSpan.FromSeconds(seconds), clock, stoppingToken);
@@ -76,9 +76,9 @@ internal sealed class YaraScanWorker(AgentYaraClient client, AgentSettingsRuntim
     private async Task<YaraScanReport?> ScanWithCancellationAsync(IdentityVault vault, Uri server, string directory,
         YaraScanJob job, AgentSettingsOwner owner, CancellationToken stoppingToken)
     {
-        using var scanStop = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-        using var pollingStop = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-        var monitor = MonitorCancellationAsync();
+        using CancellationTokenSource scanStop = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        using CancellationTokenSource pollingStop = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        Task monitor = MonitorCancellationAsync();
         try { return await ScanAsync(directory, job, owner, scanStop.Token); }
         catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested && scanStop.IsCancellationRequested) { return null; }
         finally
@@ -94,7 +94,7 @@ internal sealed class YaraScanWorker(AgentYaraClient client, AgentSettingsRuntim
                 await Task.Delay(TimeSpan.FromSeconds(5), clock, pollingStop.Token);
                 try
                 {
-                    var next = await client.NextAsync(vault, server, pollingStop.Token);
+                    YaraScanJob? next = await client.NextAsync(vault, server, pollingStop.Token);
                     if (next?.Id != job.Id) { await scanStop.CancelAsync(); return; }
                 }
                 catch (Exception ex) when (ex is HttpRequestException or IOException or System.Text.Json.JsonException)
@@ -107,46 +107,46 @@ internal sealed class YaraScanWorker(AgentYaraClient client, AgentSettingsRuntim
 
     private async Task<YaraScanReport?> ScanAsync(string directory, YaraScanJob job, AgentSettingsOwner owner, CancellationToken token)
     {
-        var request = job.Request;
+        YaraScanRequest? request = job.Request;
         if (job.Id.Version != 7 || request is null || string.IsNullOrWhiteSpace(request.FilePath) ||
             !Path.IsPathFullyQualified(request.FilePath) || string.IsNullOrWhiteSpace(request.Rules) || request.Rules.Length > 65536 ||
             request.MaximumBytes is <= 0 or > 1073741824 || request.TimeoutSeconds is < 1 or > 3600)
             return new(YaraScanOutcome.Failed, "", "Invalid scan request.", false, clock.GetUtcNow());
-        using var resources = new MetricResourceMonitor();
-        await using (var lease = await budget.AcquireAsync(token))
+        using MetricResourceMonitor resources = new();
+        await using (IAsyncDisposable lease = await budget.AcquireAsync(token))
         {
-            var policy = metrics.ForOwner(owner);
+            Contracts.Agent.AgentMetricSettings? policy = metrics.ForOwner(owner);
             if (policy is null) return null;
             budget.Cpu.SetAllowance(TimeSpan.FromMilliseconds(policy.CpuMillisecondsPerMinute));
             budget.Io.SetAllowance((ulong)policy.IoLimitMiBPerMinute * 1024 * 1024);
             if (budget.Cpu.Delay() > TimeSpan.Zero || budget.Io.Delay() > TimeSpan.Zero ||
                 SamplingMemoryBudget.IsExceeded(resources.ReadWorkingSetBytes(), (long)policy.WorkingSetLimitMiB * 1024 * 1024)) return null;
         }
-        var startedAt = clock.GetUtcNow();
-        var start = new YaraStartBatch(YaraStartBatchCodec.SchemaVersion, Guid.CreateVersion7(), startedAt, job.Id);
-        var queue = new DurableBatchQueue(new IdentityVault(directory), owner.AgentId);
-        var queued = await queue.EnqueueManyForOwnerAsync([new(start.BatchId, startedAt, 1, YaraStartBatchCodec.Serialize(start))], owner, token);
+        DateTimeOffset startedAt = clock.GetUtcNow();
+        YaraStartBatch start = new(YaraStartBatchCodec.SchemaVersion, Guid.CreateVersion7(), startedAt, job.Id);
+        DurableBatchQueue queue = new(new IdentityVault(directory), owner.AgentId);
+        EnqueueResult queued = await queue.EnqueueManyForOwnerAsync([new(start.BatchId, startedAt, 1, YaraStartBatchCodec.Serialize(start))], owner, token);
         if (queued is not (EnqueueResult.Queued or EnqueueResult.AlreadyQueued))
         {
             logger.LogWarning("YARA start could not be queued: {Status}.", queued);
             return null;
         }
-        var work = Path.Combine(directory, "yara-scans");
+        string work = Path.Combine(directory, "yara-scans");
         Directory.CreateDirectory(work);
-        foreach (var path in Directory.EnumerateFiles(work, "vigiloom-*.yar"))
+        foreach (string? path in Directory.EnumerateFiles(work, "vigiloom-*.yar"))
         {
-            var name = Path.GetFileNameWithoutExtension(path);
-            if (Guid.TryParseExact(name.AsSpan("vigiloom-".Length), "D", out var oldId) && oldId.Version == 7) File.Delete(path);
+            string name = Path.GetFileNameWithoutExtension(path);
+            if (Guid.TryParseExact(name.AsSpan("vigiloom-".Length), "D", out Guid oldId) && oldId.Version == 7) File.Delete(path);
         }
-        var rules = Path.Combine(work, $"vigiloom-{job.Id:D}.yar");
+        string rules = Path.Combine(work, $"vigiloom-{job.Id:D}.yar");
         try
         {
             await File.WriteAllTextAsync(rules, request.Rules, token);
-            var name = OperatingSystem.IsWindows() ? RuntimeInformation.ProcessArchitecture == Architecture.X86 ? "yara32.exe" : "yara64.exe" : "yara";
-            var installed = Path.Combine(AppContext.BaseDirectory, name);
-            var result = await YaraScanner.ScanAsync(File.Exists(installed) ? installed : name, rules, request.FilePath,
+            string name = OperatingSystem.IsWindows() ? RuntimeInformation.ProcessArchitecture == Architecture.X86 ? "yara32.exe" : "yara64.exe" : "yara";
+            string installed = Path.Combine(AppContext.BaseDirectory, name);
+            YaraScanResult result = await YaraScanner.ScanAsync(File.Exists(installed) ? installed : name, rules, request.FilePath,
                 request.MaximumBytes, TimeSpan.FromSeconds(request.TimeoutSeconds), token);
-            await using (var lease = await budget.AcquireAsync(token))
+            await using (IAsyncDisposable lease = await budget.AcquireAsync(token))
             {
                 if (result.CpuTime is { } cpu) budget.Cpu.Record(TimeSpan.Zero, cpu);
                 else if (result.Started) budget.Cpu.MarkUnknown();

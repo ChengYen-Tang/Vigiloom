@@ -15,47 +15,47 @@ internal static class DebianTrackerReader
             throw new InvalidDataException("Debian tracker input exceeds its configured bounds.");
         try
         {
-            var reader = new Utf8JsonReader(json, new JsonReaderOptions { MaxDepth = 32 });
+            Utf8JsonReader reader = new(json, new JsonReaderOptions { MaxDepth = 32 });
             Expect(ref reader, JsonTokenType.StartObject);
-            var packages = new HashSet<string>(StringComparer.Ordinal);
-            var count = 0;
+            HashSet<string> packages = new(StringComparer.Ordinal);
+            int count = 0;
             while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
             {
-                var package = Key(ref reader, packages);
+                string package = Key(ref reader, packages);
                 Expect(ref reader, JsonTokenType.StartObject);
-                var advisories = new HashSet<string>(StringComparer.Ordinal);
+                HashSet<string> advisories = new(StringComparer.Ordinal);
                 while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
                 {
-                    var advisory = Key(ref reader, advisories);
+                    string advisory = Key(ref reader, advisories);
                     Expect(ref reader, JsonTokenType.StartObject);
-                    var properties = new HashSet<string>(StringComparer.Ordinal);
+                    HashSet<string>? properties = new(StringComparer.Ordinal);
                     while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
                     {
-                        var property = Key(ref reader, properties);
+                        string property = Key(ref reader, properties);
                         if (property != "releases") { if (!reader.Read()) throw Invalid(); reader.Skip(); continue; }
                         Expect(ref reader, JsonTokenType.StartObject);
-                        var releases = new HashSet<string>(StringComparer.Ordinal);
+                        HashSet<string> releases = new(StringComparer.Ordinal);
                         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
                         {
-                            var release = Key(ref reader, releases);
+                            string release = Key(ref reader, releases);
                             Expect(ref reader, JsonTokenType.StartObject);
-                            var fields = new HashSet<string>(StringComparer.Ordinal);
+                            HashSet<string> fields = new(StringComparer.Ordinal);
                             string? status = null, fixedVersion = null;
                             while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
                             {
-                                var field = Key(ref reader, fields);
+                                string field = Key(ref reader, fields);
                                 if (!reader.Read()) throw Invalid();
                                 if (field is "status" or "fixed_version")
                                 {
                                     if (reader.TokenType is not (JsonTokenType.String or JsonTokenType.Null)) throw Invalid();
-                                    var value = reader.TokenType == JsonTokenType.Null ? null : reader.GetString();
+                                    string? value = reader.TokenType == JsonTokenType.Null ? null : reader.GetString();
                                     if (value is { Length: > 2048 }) throw Invalid();
                                     if (field == "status") status = value; else fixedVersion = value;
                                 }
                                 else reader.Skip();
                             }
                             if (reader.TokenType != JsonTokenType.EndObject || string.IsNullOrWhiteSpace(status) || ++count > maximumRecords) throw Invalid();
-                            var normalized = DebianTrackerStatus.Normalize(status, fixedVersion);
+                            (DebianAdvisoryState State, string? FixedVersion) normalized = DebianTrackerStatus.Normalize(status, fixedVersion);
                             stage(new(package, advisory, release, normalized.State, normalized.FixedVersion));
                         }
                         if (reader.TokenType != JsonTokenType.EndObject) throw Invalid();
@@ -72,7 +72,7 @@ internal static class DebianTrackerReader
     private static string Key(ref Utf8JsonReader reader, HashSet<string> seen)
     {
         if (reader.TokenType != JsonTokenType.PropertyName) throw Invalid();
-        var key = reader.GetString();
+        string? key = reader.GetString();
         if (string.IsNullOrWhiteSpace(key) || key.Length > 256 || !seen.Add(key)) throw Invalid();
         return key;
     }

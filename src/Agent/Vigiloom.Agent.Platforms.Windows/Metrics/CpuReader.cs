@@ -13,9 +13,9 @@ public readonly record struct CpuTicks(ulong Idle, ulong Kernel, ulong User)
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(maximumInterval, TimeSpan.Zero);
         if (elapsed <= TimeSpan.Zero || elapsed > maximumInterval || Idle < previous.Idle ||
             Kernel < previous.Kernel || User < previous.User) return null;
-        var idle = Idle - previous.Idle;
-        var kernel = Kernel - previous.Kernel;
-        var user = User - previous.User;
+        ulong idle = Idle - previous.Idle;
+        ulong kernel = Kernel - previous.Kernel;
+        ulong user = User - previous.User;
         if (idle > kernel) return null;
         double total = (double)kernel + user;
         return total > 0 ? ((double)(kernel - idle) + user) * 100 / total : null;
@@ -29,7 +29,7 @@ public static partial class CpuReader
     public static CpuTicks? Read()
     {
         if (GetActiveProcessorGroupCount() != 1) return null;
-        if (GetSystemTimes(out var idle, out var kernel, out var user) == 0)
+        if (GetSystemTimes(out FileTime idle, out FileTime kernel, out FileTime user) == 0)
             throw new Win32Exception(Marshal.GetLastPInvokeError());
         return new(idle.Value, kernel.Value, user.Value);
     }

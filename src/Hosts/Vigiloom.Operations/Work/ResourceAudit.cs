@@ -48,7 +48,7 @@ internal static class ResourceAudit
 
     private static OperationAudit Registration(AgentRegistrationAudit value)
     {
-        var action = value.Action switch
+        AgentRegistrationAction action = value.Action switch
         {
             "EnrollmentIssued" => AgentRegistrationAction.EnrollmentIssued,
             "AgentEnrolled" => AgentRegistrationAction.AgentEnrolled,
@@ -58,7 +58,7 @@ internal static class ResourceAudit
             "AgentRevoked" => AgentRegistrationAction.AgentRevoked,
             _ => throw new ArgumentException("Unsupported Agent registration action.")
         };
-        var actor = value.ActorId ?? value.AgentId ?? throw new ArgumentException("An actor or Agent is required.");
+        Guid actor = value.ActorId ?? value.AgentId ?? throw new ArgumentException("An actor or Agent is required.");
         return new(actor, value.DeviceId, value.OccurredAt, new AgentRegistrationRecorded(action, value.AgentId, value.ActorId is null));
     }
 

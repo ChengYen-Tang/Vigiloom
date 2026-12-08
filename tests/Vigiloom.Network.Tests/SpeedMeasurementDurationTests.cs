@@ -17,10 +17,10 @@ public sealed class SpeedMeasurementDurationTests
     [TestMethod]
     public async Task MeasureAsync_DefaultWaitsForFifteenSecondsInEachDirection()
     {
-        var server = Server();
-        var downloadCount = 0;
-        var uploadCount = 0;
-        var service = new SpeedTestMock
+        OoklaServer server = Server();
+        int downloadCount = 0;
+        int uploadCount = 0;
+        SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult<IServer[]>([server]),
             GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 2 }),
@@ -28,7 +28,7 @@ public sealed class SpeedMeasurementDurationTests
             GetDownloadSpeedAsyncFunc = (_, _, _) => { downloadCount++; return Task.FromResult(Sample()); },
             GetUploadSpeedAsyncFunc = (_, _, _) => { uploadCount++; return Task.FromResult(Sample()); }
         };
-        var result = await SpeedProbeTestFactory.Create(service).MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 100, 60), CancellationToken.None);
+        SpeedMeasurement? result = await SpeedProbeTestFactory.Create(service).MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 100, 60), CancellationToken.None);
         Assert.AreEqual(SpeedTestState.Success, result.State);
         Assert.AreEqual(8, downloadCount);
         Assert.AreEqual(8, uploadCount);
@@ -38,8 +38,8 @@ public sealed class SpeedMeasurementDurationTests
     [TestMethod]
     public async Task MeasureAsync_BudgetTooSmallForFifteenSecondsIsPartial()
     {
-        var server = Server();
-        var service = new SpeedTestMock
+        OoklaServer server = Server();
+        SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult<IServer[]>([server]),
             GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 2 }),
@@ -47,7 +47,7 @@ public sealed class SpeedMeasurementDurationTests
             GetDownloadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Sample()),
             GetUploadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Sample())
         };
-        var result = await SpeedProbeTestFactory.Create(service).MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 2, 60), CancellationToken.None);
+        SpeedMeasurement result = await SpeedProbeTestFactory.Create(service).MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 2, 60), CancellationToken.None);
         Assert.AreEqual(SpeedTestState.Partial, result.State);
         Assert.AreEqual("short_sample", result.DiagnosticCode);
         Assert.IsNotNull(result.DownloadMbps);
@@ -58,9 +58,9 @@ public sealed class SpeedMeasurementDurationTests
     [Timeout(15000, CooperativeCancellation = true)]
     public async Task MeasureAsync_DefaultStartsFourParallelDownloadRequests()
     {
-        var handler = new ConcurrentDownloadHandler();
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
-        var pending = new SpeedtestNetProbe(new HandlerFactory(handler)).MeasureAsync(
+        ConcurrentDownloadHandler handler = new();
+        using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+        Task<SpeedMeasurement> pending = new SpeedtestNetProbe(new HandlerFactory(handler)).MeasureAsync(
             new(Guid.CreateVersion7(), Guid.CreateVersion7(), 200, 60), cancellation.Token);
         try
         {
@@ -85,7 +85,7 @@ public sealed class SpeedMeasurementDurationTests
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var path = request.RequestUri!.AbsolutePath;
+            string path = request.RequestUri!.AbsolutePath;
             if (path == "/api/js/config-sdk")
                 return new(HttpStatusCode.OK) { Content = new StringContent("""
                     {"servers":[{"url":"http://speedtest.example.com:8080/speedtest/upload.php","lat":"25","lon":"121","name":"Taipei","country":"Taiwan","sponsor":"Example","id":"1"}]}

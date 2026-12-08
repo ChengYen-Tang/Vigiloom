@@ -32,8 +32,8 @@ internal sealed class TelemetryRetentionAccess(HttpClient client)
 
     private async Task<T?> SendAsync<T>(HttpMethod method, string path, object input, CancellationToken token)
     {
-        using var request = new HttpRequestMessage(method, path) { Content = JsonContent.Create(input) };
-        using var response = await client.SendAsync(request, token);
+        using HttpRequestMessage request = new(method, path) { Content = JsonContent.Create(input) };
+        using HttpResponseMessage response = await client.SendAsync(request, token);
         if (response.StatusCode == HttpStatusCode.Conflict) return default;
         if (response.StatusCode == HttpStatusCode.BadRequest) throw new ArgumentException("Invalid retention request.");
         response.EnsureSuccessStatusCode();

@@ -26,31 +26,31 @@ public sealed class InitialAdministratorEndpointTests
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             const string setupToken = "test-only-bootstrap-secret-with-adequate-length";
-            using var factory = new WebApplicationFactory<IdentityHost::Program>().WithWebHostBuilder(builder =>
+            using WebApplicationFactory<IdentityHost::Program> factory = new WebApplicationFactory<IdentityHost::Program>().WithWebHostBuilder(builder =>
                 builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
                     ["ConnectionStrings:VigiloomIdentity"] = database.ConnectionString,
                     ["Vigiloom:SetupToken"] = setupToken
                 })));
-            var contexts = factory.Services.GetRequiredService<IDbContextFactory<IdentityAccessDbContext>>();
-            await using (var db = await contexts.CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
+            IDbContextFactory<IdentityAccessDbContext> contexts = factory.Services.GetRequiredService<IDbContextFactory<IdentityAccessDbContext>>();
+            await using (IdentityAccessDbContext db = await contexts.CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
             await RoleInitializer.InitializeAsync(contexts, token);
-            using var client = factory.CreateClient();
-            using (var invalid = await client.PostAsJsonAsync("/internal/identity/accounts/initialize", new InitialAdministratorRequest(setupToken, "admin", ""), token))
+            using HttpClient client = factory.CreateClient();
+            using (HttpResponseMessage invalid = await client.PostAsJsonAsync("/internal/identity/accounts/initialize", new InitialAdministratorRequest(setupToken, "admin", ""), token))
             {
-                var result = await invalid.Content.ReadFromJsonAsync<InitialAdministratorResult>(cancellationToken: token);
+                InitialAdministratorResult? result = await invalid.Content.ReadFromJsonAsync<InitialAdministratorResult>(cancellationToken: token);
                 Assert.IsNotNull(result?.ErrorCodes);
                 Assert.Contains("PasswordTooShort", result.ErrorCodes);
                 Assert.HasCount(result.Errors.Count, result.ErrorCodes);
             }
-            var request = new InitialAdministratorRequest(setupToken, "admin", "short");
-            using (var first = await client.PostAsJsonAsync("/internal/identity/accounts/initialize", request, token))
+            InitialAdministratorRequest request = new(setupToken, "admin", "short");
+            using (HttpResponseMessage first = await client.PostAsJsonAsync("/internal/identity/accounts/initialize", request, token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, first.StatusCode);
                 Assert.IsTrue(first.Headers.CacheControl?.NoStore ?? false);
                 Assert.AreEqual(InitialAdministratorStatus.Created, (await first.Content.ReadFromJsonAsync<InitialAdministratorResult>(cancellationToken: token))!.Status);
             }
-            using var second = await client.PostAsJsonAsync("/internal/identity/accounts/initialize", request, token);
+            using HttpResponseMessage second = await client.PostAsJsonAsync("/internal/identity/accounts/initialize", request, token);
             Assert.AreEqual(InitialAdministratorStatus.AlreadyInitialized, (await second.Content.ReadFromJsonAsync<InitialAdministratorResult>(cancellationToken: token))!.Status);
         }, TestContext.CancellationToken);
 }

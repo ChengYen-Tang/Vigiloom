@@ -14,19 +14,19 @@ internal static class CollectorFailureComparison
         if (!complete || !active || freshness <= TimeSpan.Zero || maximumGap <= TimeSpan.Zero || samples.Count == 0)
             return new(FailureObservation.Unknown, null, null);
 
-        var groups = samples.OrderByDescending(x => x.MeasuredAt).GroupBy(x => x.MeasuredAt).Take(2).ToArray();
-        var latestGroup = groups[0].ToArray();
-        var latest = latestGroup[0];
+        IGrouping<ulong, FailureSample>[] groups = samples.OrderByDescending(x => x.MeasuredAt).GroupBy(x => x.MeasuredAt).Take(2).ToArray();
+        FailureSample[] latestGroup = groups[0].ToArray();
+        FailureSample latest = latestGroup[0];
         if (latest.MeasuredAt == 0 || latestGroup.Any(x => !Equivalent(latest, x)) || !Valid(latest))
             return new(FailureObservation.Unknown, null, null);
-        var latestAt = DateTimeOffset.FromUnixTimeMilliseconds((long)(latest.MeasuredAt / 1_000_000));
+        DateTimeOffset latestAt = DateTimeOffset.FromUnixTimeMilliseconds((long)(latest.MeasuredAt / 1_000_000));
         if (latestAt > through || latestGroup.Any(x => x.ReceivedAt > through)) return new(FailureObservation.Unknown, null, null);
         if (through - latestAt > freshness || latestGroup.Min(x => x.ReceivedAt) < through - freshness)
             return new(FailureObservation.Stale, null, latest.MeasuredAt);
         if (groups.Length < 2) return new(FailureObservation.Unknown, null, latest.MeasuredAt);
 
-        var earlierGroup = groups[1].ToArray();
-        var earlier = earlierGroup[0];
+        FailureSample[] earlierGroup = groups[1].ToArray();
+        FailureSample earlier = earlierGroup[0];
         if (earlierGroup.Any(x => !Equivalent(earlier, x)) || !Valid(earlier) || earlier.StartedAt != latest.StartedAt ||
             earlier.MeasuredAt >= latest.MeasuredAt || (latest.MeasuredAt - earlier.MeasuredAt) / 100 > (ulong)maximumGap.Ticks ||
             earlierGroup.Any(x => x.ReceivedAt > through) || earlier.Integer.HasValue != latest.Integer.HasValue)

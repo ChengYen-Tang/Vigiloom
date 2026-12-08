@@ -17,12 +17,12 @@ public sealed class SpeedMultiServerTests
     [TestMethod]
     public async Task RankServers_OrdersLatencyAndExcludesUnreachableCandidates()
     {
-        var service = DispatchProxy.Create<ISpeedTestService, LatencyServiceProxy>();
-        var servers = Enumerable.Range(1, 4).Select(id => new OoklaServer
+        ISpeedTestService service = DispatchProxy.Create<ISpeedTestService, LatencyServiceProxy>();
+        OoklaServer[] servers = Enumerable.Range(1, 4).Select(id => new OoklaServer
         {
             Id = id, Url = $"http://s{id}.example.com:8080/speedtest/upload.php", Location = "City", Sponsor = $"S{id}", Country = "TW"
         }).ToArray();
-        var ranked = await SpeedServerDiscovery.RankServersAsync(service, servers, TestContext.CancellationToken);
+        IServer[] ranked = await SpeedServerDiscovery.RankServersAsync(service, servers, TestContext.CancellationToken);
         CollectionAssert.AreEqual(new[] { 3, 2, 1 }, ranked.Cast<OoklaServer>().Select(server => server.Id).ToArray());
     }
 
@@ -45,10 +45,10 @@ public sealed class SpeedMultiServerTests
     [TestMethod]
     public async Task RankServers_PropagatesCallerCancellation()
     {
-        using var client = new HttpClient(new LatencyHandler());
-        var service = new OoklaSpeedtest(new OoklaSpeedtestSettings(Profile.Medium), client);
-        var server = new OoklaServer { Id = 1, Url = "http://s1.example.com:8080/speedtest/upload.php", Location = "City", Sponsor = "S1", Country = "TW" };
-        using var cancellation = new CancellationTokenSource();
+        using HttpClient client = new(new LatencyHandler());
+        OoklaSpeedtest service = new(new OoklaSpeedtestSettings(Profile.Medium), client);
+        OoklaServer server = new() { Id = 1, Url = "http://s1.example.com:8080/speedtest/upload.php", Location = "City", Sponsor = "S1", Country = "TW" };
+        using CancellationTokenSource cancellation = new();
         await cancellation.CancelAsync();
         await Assert.ThrowsAsync<OperationCanceledException>(() => SpeedServerDiscovery.RankServersAsync(service, [server], cancellation.Token));
     }
@@ -57,9 +57,9 @@ public sealed class SpeedMultiServerTests
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var host = request.RequestUri!.Host;
+            string host = request.RequestUri!.Host;
             if (host == "s4.example.com") return new(HttpStatusCode.ServiceUnavailable) { RequestMessage = request };
-            var delay = host == "s1.example.com" ? 120 : host == "s2.example.com" ? 60 : 10;
+            int delay = host == "s1.example.com" ? 120 : host == "s2.example.com" ? 60 : 10;
             await Task.Delay(delay, token);
             return new(HttpStatusCode.OK) { Content = new StringContent("test=test"), RequestMessage = request };
         }
@@ -69,16 +69,16 @@ public sealed class SpeedMultiServerTests
     [Timeout(15000, CooperativeCancellation = true)]
     public async Task AutomaticDownload_UsesFourServersWithSharedConcurrencyAndCancellation()
     {
-        var handler = new MultiHandler();
-        var probe = new SpeedtestNetProbe(new Factory(handler), 2000, 4, true);
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
-        var pending = probe.MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 200, 60), cancellation.Token);
+        MultiHandler handler = new();
+        SpeedtestNetProbe probe = new(new Factory(handler), 2000, 4, true);
+        using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+        Task<SpeedMeasurement> pending = probe.MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 200, 60), cancellation.Token);
         try
         {
             await handler.FourServersStarted.Task.WaitAsync(TimeSpan.FromSeconds(8), TestContext.CancellationToken);
         }
         finally { await cancellation.CancelAsync(); }
-        var result = await pending;
+        SpeedMeasurement result = await pending;
         Assert.AreEqual(SpeedTestState.Cancelled, result.State);
         Assert.HasCount(4, handler.Hosts);
         Assert.AreEqual(4, handler.ActiveWhenAllStarted);
@@ -88,9 +88,9 @@ public sealed class SpeedMultiServerTests
     [Timeout(15000, CooperativeCancellation = true)]
     public async Task AutomaticDownload_EnforcesOneSharedTrafficBudget()
     {
-        var handler = new MultiHandler(servePayload: true);
-        var probe = new SpeedtestNetProbe(new Factory(handler), 2000, 4, true);
-        var result = await probe.MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 2, 10), TestContext.CancellationToken);
+        MultiHandler handler = new(servePayload: true);
+        SpeedtestNetProbe probe = new(new Factory(handler), 2000, 4, true);
+        SpeedMeasurement result = await probe.MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 2, 10), TestContext.CancellationToken);
         Assert.AreEqual(SpeedTestState.BudgetExceeded, result.State);
         Assert.IsNotNull(result.Bytes);
         Assert.IsLessThanOrEqualTo(2L * 1024 * 1024, result.Bytes.Value);
@@ -100,15 +100,15 @@ public sealed class SpeedMultiServerTests
     [Timeout(15000, CooperativeCancellation = true)]
     public async Task FixedServers_KeepRequestedOrderAndPrimary()
     {
-        var handler = new MultiHandler();
-        var probe = new SpeedtestNetProbe(new Factory(handler), 2000, 4, true);
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
-        var pending = probe.MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 200, 60), null, cancellation.Token,
+        MultiHandler handler = new();
+        SpeedtestNetProbe probe = new(new Factory(handler), 2000, 4, true);
+        using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+        Task<SpeedMeasurement> pending = probe.MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 200, 60), null, cancellation.Token,
             multiServerDownload: true,
             fixedDownloadServerIds: [4, 2, 1, 3]);
         try { await handler.FourServersStarted.Task.WaitAsync(TimeSpan.FromSeconds(8), TestContext.CancellationToken); }
         finally { await cancellation.CancelAsync(); }
-        var result = await pending;
+        SpeedMeasurement result = await pending;
         Assert.AreEqual(SpeedTestState.Cancelled, result.State);
         Assert.AreEqual("D (#4) · s4.example.com", result.Server);
         CollectionAssert.AreEquivalent(new[] { "s4.example.com", "s2.example.com", "s1.example.com", "s3.example.com" }, handler.Hosts.Keys.ToArray());
@@ -117,9 +117,9 @@ public sealed class SpeedMultiServerTests
     [TestMethod]
     public async Task FixedServers_MissingIdDoesNotFallBackToDifferentHosts()
     {
-        var handler = new MultiHandler();
-        var probe = new SpeedtestNetProbe(new Factory(handler), 2000, 4, true);
-        var result = await probe.MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 200, 60), null,
+        MultiHandler handler = new();
+        SpeedtestNetProbe probe = new(new Factory(handler), 2000, 4, true);
+        SpeedMeasurement result = await probe.MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 200, 60), null,
             TestContext.CancellationToken, multiServerDownload: true, fixedDownloadServerIds: [1, 5]);
         Assert.AreEqual(SpeedTestState.NoServer, result.State);
         Assert.AreEqual("fixed_server_not_found", result.DiagnosticCode);
@@ -130,10 +130,10 @@ public sealed class SpeedMultiServerTests
     [Timeout(15000, CooperativeCancellation = true)]
     public async Task AutomaticDownload_FastServerRestartsWhileSlowServersAreActive()
     {
-        var handler = new MultiHandler(uneven: true);
-        var probe = new SpeedtestNetProbe(new Factory(handler), 2000, 4, true);
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
-        var pending = probe.MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 200, 60), null, cancellation.Token,
+        MultiHandler handler = new(uneven: true);
+        SpeedtestNetProbe probe = new(new Factory(handler), 2000, 4, true);
+        using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+        Task<SpeedMeasurement> pending = probe.MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 200, 60), null, cancellation.Token,
             multiServerDownload: true);
         bool wasSlowServerActive;
         try { wasSlowServerActive = await handler.FastRestarted.Task.WaitAsync(TimeSpan.FromSeconds(8), TestContext.CancellationToken); }
@@ -162,7 +162,7 @@ public sealed class SpeedMultiServerTests
         public TaskCompletionSource<bool> FastRestarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var uri = request.RequestUri!;
+            Uri uri = request.RequestUri!;
             if (uri.AbsolutePath == "/api/js/config-sdk")
                 return new(HttpStatusCode.OK) { Content = new StringContent("""
                     {"servers":[
@@ -187,7 +187,7 @@ public sealed class SpeedMultiServerTests
                 token.ThrowIfCancellationRequested();
                 if (uneven)
                 {
-                    var slow = uri.Host != "s1.example.com";
+                    bool slow = uri.Host != "s1.example.com";
                     if (!slow && Interlocked.Increment(ref fastRequests) > 8 && SlowActive > 0)
                         FastRestarted.TrySetResult(true);
                     if (slow) Interlocked.Increment(ref slowActive);
@@ -197,7 +197,7 @@ public sealed class SpeedMultiServerTests
                 }
                 if (servePayload)
                     return new(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[2 * 1024 * 1024]), RequestMessage = request };
-                var count = Interlocked.Increment(ref active);
+                int count = Interlocked.Increment(ref active);
                 int observed;
                 do { observed = maxActive; if (observed >= count) break; }
                 while (Interlocked.CompareExchange(ref maxActive, count, observed) != observed);

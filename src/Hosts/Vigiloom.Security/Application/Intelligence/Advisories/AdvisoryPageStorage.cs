@@ -6,8 +6,8 @@ internal static class AdvisoryPageStorage
 {
     internal static byte[] Encode(byte[] payload)
     {
-        using var output = new MemoryStream();
-        using (var gzip = new GZipStream(output, CompressionLevel.Fastest, leaveOpen: true))
+        using MemoryStream output = new();
+        using (GZipStream gzip = new(output, CompressionLevel.Fastest, leaveOpen: true))
             gzip.Write(payload);
         return output.Length < payload.Length ? output.ToArray() : payload;
     }
@@ -16,10 +16,10 @@ internal static class AdvisoryPageStorage
     {
         if (payload.Length < 3 || payload[0] != 0x1f || payload[1] != 0x8b || payload[2] != 0x08)
             return payload;
-        using var input = new MemoryStream(payload, writable: false);
-        using var gzip = new GZipStream(input, CompressionMode.Decompress);
-        using var output = new MemoryStream();
-        var buffer = new byte[8192];
+        using MemoryStream input = new(payload, writable: false);
+        using GZipStream gzip = new(input, CompressionMode.Decompress);
+        using MemoryStream output = new();
+        byte[] buffer = new byte[8192];
         int count;
         while ((count = gzip.Read(buffer)) != 0)
         {

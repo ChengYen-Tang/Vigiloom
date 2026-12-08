@@ -20,7 +20,7 @@ public sealed class ResourceWork(EventOutbox writer)
                 PublicationSettingAudit or ApplicationApprovalAudit or ApplicationStateAudit => true,
             _ => throw new ArgumentException("Unsupported resource work type.", nameof(message))
         };
-        var id = Guid.CreateVersion7();
+        Guid id = Guid.CreateVersion7();
         await writer.WriteAsync(new(id, typeof(T).Name, JsonSerializer.Serialize(message)), db, token);
         return id;
     }

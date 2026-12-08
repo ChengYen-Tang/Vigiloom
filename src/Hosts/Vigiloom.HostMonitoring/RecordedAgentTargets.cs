@@ -9,7 +9,7 @@ internal sealed class RecordedAgentTargets(HttpClient client) : IRecordedAgentTa
 {
     public async Task<RecordedAgentUpdateTarget?> GetAsync(Guid agentId, Guid updateId, CancellationToken token)
     {
-        using var response = await client.GetAsync($"internal/v1/agents/{agentId:D}/update-targets/{updateId:D}", token);
+        using HttpResponseMessage response = await client.GetAsync($"internal/v1/agents/{agentId:D}/update-targets/{updateId:D}", token);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<RecordedAgentUpdateTarget>(cancellationToken: token)

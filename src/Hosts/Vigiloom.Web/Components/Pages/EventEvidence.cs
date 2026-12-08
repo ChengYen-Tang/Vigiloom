@@ -12,8 +12,8 @@ internal static class EventEvidence
 
     public static string Format(EventTimelineEntry entry, IStringLocalizer<EventText> text)
     {
-        var guid = $"({GuidPattern})";
-        var field = $"({Field})";
+        string guid = $"({GuidPattern})";
+        string field = $"({Field})";
         (string Pattern, string Template)[] formats = entry.Source switch
         {
             "host-log" => [
@@ -34,11 +34,11 @@ internal static class EventEvidence
             "baseline" => [($"版本 {guid}；結果 {field}", "版本 {0}；結果 {1}")],
             _ => []
         };
-        foreach (var (pattern, template) in formats)
+        foreach ((string pattern, string template) in formats)
         {
-            var match = Regex.Match(entry.Evidence, $"\\A{pattern}\\z", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+            Match? match = Regex.Match(entry.Evidence, $"\\A{pattern}\\z", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
             if (!match.Success) continue;
-            var values = match.Groups.Values.Skip(1).Select(group => (object)group.Value).ToArray();
+            object[]? values = match.Groups.Values.Skip(1).Select(group => (object)group.Value).ToArray();
             if (entry.Source == "service-log" && values[0] is "未指定") values[0] = text["未指定"].Value;
             return text[template, values];
         }

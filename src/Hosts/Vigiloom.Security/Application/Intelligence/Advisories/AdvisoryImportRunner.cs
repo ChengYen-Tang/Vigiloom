@@ -21,25 +21,25 @@ internal sealed class AdvisoryImportRunner(IDbContextFactory<SecurityAnalysisDbC
         TimeSpan? duration = null, bool reconcile = false)
     {
         if (sourceId == Guid.Empty || importId == Guid.Empty) throw new ArgumentException("Invalid advisory source or import.");
-        var timeLimit = duration ?? SliceDuration;
+        TimeSpan timeLimit = duration ?? SliceDuration;
         if (timeLimit <= TimeSpan.Zero || timeLimit > SliceDuration) throw new ArgumentOutOfRangeException(nameof(duration));
-        await using var lease = await IntelligenceRefreshLease.TryAcquireAsync(contexts, sourceId, token);
+        await using IntelligenceRefreshLease? lease = await IntelligenceRefreshLease.TryAcquireAsync(contexts, sourceId, token);
         if (lease is null) return new(AdvisoryRunResult.Busy, importId);
-        var elapsed = Stopwatch.StartNew();
-        using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
+        Stopwatch elapsed = Stopwatch.StartNew();
+        using CancellationTokenSource budget = CancellationTokenSource.CreateLinkedTokenSource(token);
         budget.CancelAfter(timeLimit);
-        var store = new AdvisoryImportStore(contexts, clock);
-        using var http = clients.CreateClient(IntelligenceHttp.AdvisoryClientName);
-        var client = new AdvisoryClient(http, clock);
-        for (var pageCount = 0; pageCount < MaxPagesPerSlice && elapsed.Elapsed < timeLimit; pageCount++)
+        AdvisoryImportStore store = new(contexts, clock);
+        using HttpClient http = clients.CreateClient(IntelligenceHttp.AdvisoryClientName);
+        AdvisoryClient client = new(http, clock);
+        for (int pageCount = 0; pageCount < MaxPagesPerSlice && elapsed.Elapsed < timeLimit; pageCount++)
         {
             AdvisoryImport? import;
             bool sourceLimited;
             try
             {
-                await using var db = await contexts.CreateDbContextAsync(budget.Token);
+                await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(budget.Token);
                 import = await db.AdvisoryImports.AsNoTracking().SingleOrDefaultAsync(x => x.Id == importId && x.SourceId == sourceId, budget.Token);
-                var now = clock.GetUtcNow();
+                DateTimeOffset now = clock.GetUtcNow();
                 sourceLimited = await db.AdvisoryImports.AsNoTracking().AnyAsync(x => x.SourceId == sourceId && x.NotBefore > now, budget.Token);
             }
             catch (OperationCanceledException) when (!token.IsCancellationRequested && budget.IsCancellationRequested)
@@ -60,7 +60,7 @@ internal sealed class AdvisoryImportRunner(IDbContextFactory<SecurityAnalysisDbC
             if (import.Phase is not (1 or 2 or 3)) return new(AdvisoryRunResult.Conflict, importId);
             if (import.FailureCode is "invalid-response" or "cursor-rejected" or "limit-exceeded") return new(AdvisoryRunResult.Failed, importId);
             if (sourceLimited) return new(AdvisoryRunResult.RateLimited, importId);
-            var withdrawn = (import.Phase == 3 ? import.ReconciliationPhase : import.Phase) == 2;
+            bool withdrawn = (import.Phase == 3 ? import.ReconciliationPhase : import.Phase) == 2;
             AdvisoryPage page;
             try
             {
@@ -69,7 +69,7 @@ internal sealed class AdvisoryImportRunner(IDbContextFactory<SecurityAnalysisDbC
             }
             catch (AdvisoryRateLimitException error)
             {
-                using var persistenceBudget = CancellationTokenSource.CreateLinkedTokenSource(token);
+                using CancellationTokenSource persistenceBudget = CancellationTokenSource.CreateLinkedTokenSource(token);
                 persistenceBudget.CancelAfter(TimeSpan.FromSeconds(10));
                 try
                 {
@@ -89,7 +89,7 @@ internal sealed class AdvisoryImportRunner(IDbContextFactory<SecurityAnalysisDbC
             {
                 try
                 {
-                    var restarted = await store.RestartAsync(sourceId, importId, import.Version, budget.Token);
+                    AdvisoryImport? restarted = await store.RestartAsync(sourceId, importId, import.Version, budget.Token);
                     if (restarted is null)
                     {
                         if (import.RestartCount < 3) return new(AdvisoryRunResult.Conflict, importId);
@@ -106,7 +106,7 @@ internal sealed class AdvisoryImportRunner(IDbContextFactory<SecurityAnalysisDbC
             }
             catch (Exception error) when (error is HttpRequestException or IOException or InvalidDataException or OperationCanceledException && !token.IsCancellationRequested)
             {
-                var code = error switch
+                string code = error switch
                 {
                     InvalidDataException => "invalid-response",
                     OperationCanceledException => "request-timeout",
@@ -133,7 +133,7 @@ internal sealed class AdvisoryImportRunner(IDbContextFactory<SecurityAnalysisDbC
 
     private static async Task RecordFailureAsync(AdvisoryImportStore store, Guid sourceId, AdvisoryImport import, string code, CancellationToken token)
     {
-        using var persistenceBudget = CancellationTokenSource.CreateLinkedTokenSource(token);
+        using CancellationTokenSource persistenceBudget = CancellationTokenSource.CreateLinkedTokenSource(token);
         persistenceBudget.CancelAfter(TimeSpan.FromSeconds(10));
         try { await store.RecordFailureAsync(sourceId, import.Id, import.Version, code, persistenceBudget.Token); }
         catch (OperationCanceledException) when (!token.IsCancellationRequested && persistenceBudget.IsCancellationRequested) { }

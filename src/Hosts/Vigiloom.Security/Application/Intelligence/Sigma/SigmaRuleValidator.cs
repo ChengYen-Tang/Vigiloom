@@ -19,23 +19,23 @@ internal static class SigmaRuleValidator
         if (content.Length is < 1 or > MaximumRuleBytes) throw new InvalidDataException("Invalid Sigma rule size.");
         try
         {
-            var text = new UTF8Encoding(false, true).GetString(content);
-            var parser = new Parser(new StringReader(text));
-            var frames = new Stack<Frame>();
-            var metadata = new Dictionary<string, string>(StringComparer.Ordinal);
-            var documents = 0;
-            var count = 0;
-            var rootSeen = false;
-            var logSource = false;
-            var detection = false;
-            var correlation = false;
-            var logSourceSeen = false;
-            var detectionSeen = false;
-            var correlationSeen = false;
+            string text = new UTF8Encoding(false, true).GetString(content);
+            Parser parser = new(new StringReader(text));
+            Stack<Frame> frames = new();
+            Dictionary<string, string>? metadata = new(StringComparer.Ordinal);
+            int documents = 0;
+            int count = 0;
+            bool rootSeen = false;
+            bool logSource = false;
+            bool detection = false;
+            bool correlation = false;
+            bool logSourceSeen = false;
+            bool detectionSeen = false;
+            bool correlationSeen = false;
             while (parser.MoveNext())
             {
                 if (++count > MaximumEvents) throw new InvalidDataException("Sigma rule has too many YAML events.");
-                var current = parser.Current;
+                ParsingEvent? current = parser.Current;
                 if (current is AnchorAlias || current is NodeEvent node && (!node.Anchor.IsEmpty || !node.Tag.IsEmpty))
                     throw new InvalidDataException("YAML anchors, aliases and explicit tags are not supported.");
                 switch (current)
@@ -52,7 +52,7 @@ internal static class SigmaRuleValidator
                         }
                         else
                         {
-                            var parent = frames.Peek();
+                            Frame? parent = frames.Peek();
                             if (parent.Mapping)
                             {
                                 if (parent.ExpectingKey) throw new InvalidDataException("Complex YAML mapping keys are not supported.");
@@ -74,12 +74,12 @@ internal static class SigmaRuleValidator
                         break;
                     case MappingEnd or SequenceEnd:
                         if (frames.Count == 0) throw new InvalidDataException("Invalid YAML structure.");
-                        var frame = frames.Pop();
+                        Frame? frame = frames.Pop();
                         if (frame.Mapping && !frame.ExpectingKey) throw new InvalidDataException("Incomplete YAML mapping.");
                         break;
                     case Scalar scalar:
                         if (frames.Count == 0) throw new InvalidDataException("Sigma rule root must be a mapping.");
-                        var top = frames.Peek();
+                        Frame? top = frames.Peek();
                         if (!top.Mapping) break;
                         if (top.ExpectingKey)
                         {
@@ -109,14 +109,14 @@ internal static class SigmaRuleValidator
                 }
             }
             if (documents != 1 || !rootSeen || frames.Count != 0 || !(logSource && detection && !correlationSeen || correlation && !logSourceSeen && !detectionSeen) ||
-                !metadata.TryGetValue("title", out var title) || string.IsNullOrWhiteSpace(title) || title.Length > 256)
+                !metadata.TryGetValue("title", out string? title) || string.IsNullOrWhiteSpace(title) || title.Length > 256)
                 throw new InvalidDataException("Sigma rule is missing required fields.");
-            if (metadata.TryGetValue("license", out var declaredLicense) && (string.IsNullOrWhiteSpace(declaredLicense) ||
+            if (metadata.TryGetValue("license", out string? declaredLicense) && (string.IsNullOrWhiteSpace(declaredLicense) ||
                 declaredLicense == "~" || declaredLicense.Equals("null", StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidDataException("Sigma rule has an unresolved license declaration.");
             return new(title, Get("id"), Get("author"), Get("status"), Get("license"), Get("logsource.product"), Get("logsource.category"), Get("logsource.service"), correlation, Get("name"));
 
-            string? Get(string key) => metadata.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value) ? value : null;
+            string? Get(string key) => metadata.TryGetValue(key, out string? value) && !string.IsNullOrWhiteSpace(value) ? value : null;
         }
         catch (Exception error) when (error is YamlException or DecoderFallbackException)
         {

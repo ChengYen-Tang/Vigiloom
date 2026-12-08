@@ -28,14 +28,14 @@ internal sealed class UbuntuRevisionStage(IDbContextFactory<SecurityAnalysisDbCo
         ArgumentNullException.ThrowIfNull(lease);
         if (sourceId == Guid.Empty || expectedVersion is not { Length: 8 } || !lease.IsFor(sourceId))
             throw new ArgumentException("A source, its version and lease are required.");
-        var digest = SHA256.HashData(artifact);
+        byte[]? digest = SHA256.HashData(artifact);
         IntelligenceRevision revision;
         Guid? restoreId = null;
         int maximumEntries;
-        await using (var db = await contexts.CreateDbContextAsync(token))
-        await using (var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token))
+        await using (SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token))
+        await using (Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token))
         {
-            var source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
+            IntelligenceSource? source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
                 .SingleOrDefaultAsync(token);
             if (source is null || source.Key != SourceKey || !source.Enabled) return new(UbuntuStageStatus.Unavailable);
             if (!source.Version.AsSpan().SequenceEqual(expectedVersion) || !await lease.VerifyHeldAsync(token)) return new(UbuntuStageStatus.Conflict);
@@ -43,7 +43,7 @@ internal sealed class UbuntuRevisionStage(IDbContextFactory<SecurityAnalysisDbCo
             maximumEntries = source.MaximumRecords;
             if (await db.IntelligenceRevisions.AnyAsync(x => x.SourceId == sourceId && x.Digest == digest && x.Revoked, token))
                 return new(UbuntuStageStatus.Unavailable);
-            var abandoned = db.IntelligenceRevisions.Where(x => x.SourceId == sourceId && x.MappingVersion == MappingVersion && !x.Normalized && !x.Revoked &&
+            IQueryable<IntelligenceRevision> abandoned = db.IntelligenceRevisions.Where(x => x.SourceId == sourceId && x.MappingVersion == MappingVersion && !x.Normalized && !x.Revoked &&
                 !db.IntelligenceActivations.Any(a => a.RevisionId == x.Id) && !db.IntelligenceCaches.Any(c => c.RevisionId == x.Id) &&
                 !db.IntelligenceActivationEvents.Any(e => e.RevisionId == x.Id || e.PreviousRevisionId == x.Id) &&
                 !db.OfflineImports.Any(o => o.RevisionId == x.Id) && !db.AdvisoryImports.Any(i => i.BaseRevisionId == x.Id || i.ResultRevisionId == x.Id));
@@ -97,13 +97,13 @@ internal sealed class UbuntuRevisionStage(IDbContextFactory<SecurityAnalysisDbCo
             await transaction.CommitAsync(token);
         }
 
-        var writer = await UbuntuRevisionWriter.OpenAsync(contexts, revision.Id, MappingVersion, token);
-        using var archive = new MemoryStream(artifact, writable: false);
-        var count = await UbuntuArchiveStaging.StageAsync(archive, writer, MaximumExpandedBytes, maximumEntries,
+        UbuntuRevisionWriter writer = await UbuntuRevisionWriter.OpenAsync(contexts, revision.Id, MappingVersion, token);
+        using MemoryStream archive = new(artifact, writable: false);
+        int count = await UbuntuArchiveStaging.StageAsync(archive, writer, MaximumExpandedBytes, maximumEntries,
             MaximumDocumentBytes, MaximumScopes, token);
-        await using var final = await contexts.CreateDbContextAsync(token);
-        await using var commit = await final.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        var current = await final.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
+        await using SecurityAnalysisDbContext final = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction commit = await final.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        IntelligenceSource? current = await final.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
             .SingleOrDefaultAsync(token);
         if (current is null || current.Key != SourceKey || !current.Enabled) return new(UbuntuStageStatus.Unavailable);
         if (!current.Version.AsSpan().SequenceEqual(expectedVersion) || !await lease.VerifyHeldAsync(token)) return new(UbuntuStageStatus.Conflict);
@@ -114,7 +114,7 @@ internal sealed class UbuntuRevisionStage(IDbContextFactory<SecurityAnalysisDbCo
             return new(UbuntuStageStatus.Unavailable);
         if (await final.UbuntuRevisionDocuments.CountAsync(x => x.RevisionId == revision.Id, token) != count)
             throw new InvalidDataException("Ubuntu archive staged index is incomplete.");
-        var latestAllowed = clock.GetUtcNow().Add(UbuntuRevisionEligibility.MaximumClockSkew);
+        DateTimeOffset latestAllowed = clock.GetUtcNow().Add(UbuntuRevisionEligibility.MaximumClockSkew);
         if (await (from member in final.UbuntuRevisionDocuments
             join document in final.UbuntuDocuments on new { member.Digest, member.MappingVersion, member.AdvisoryId }
                 equals new { document.Digest, document.MappingVersion, document.AdvisoryId }
@@ -122,7 +122,7 @@ internal sealed class UbuntuRevisionStage(IDbContextFactory<SecurityAnalysisDbCo
             select document.RowId).AnyAsync(token)) throw new InvalidDataException("Ubuntu archive has timestamps in the future.");
         if (restoreId is { } originalId)
         {
-            var original = await final.IntelligenceRevisions.SingleOrDefaultAsync(x => x.Id == originalId && x.SourceId == sourceId && x.ContentPurgedAt != null && !x.Revoked, token);
+            IntelligenceRevision? original = await final.IntelligenceRevisions.SingleOrDefaultAsync(x => x.Id == originalId && x.SourceId == sourceId && x.ContentPurgedAt != null && !x.Revoked, token);
             if (original is null || !original.Digest.AsSpan().SequenceEqual(digest) || await (from member in final.UbuntuRevisionDocuments join document in final.UbuntuDocuments
                 on new { member.Digest, member.MappingVersion, member.AdvisoryId } equals new { document.Digest, document.MappingVersion, document.AdvisoryId }
                 where member.RevisionId == originalId && document.WithdrawnAt == null select member.RevisionId).AnyAsync(token)) return new(UbuntuStageStatus.Conflict);

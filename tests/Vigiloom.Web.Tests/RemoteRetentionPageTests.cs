@@ -26,9 +26,9 @@ public sealed class RemoteRetentionPageTests(TestContext context)
     public Task AdministratorPreviewsAndConfirmsRetention(bool telemetry) =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            var handler = new RetentionHandler(telemetry);
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            RetentionHandler handler = new(telemetry);
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
                 builder.UseSetting("Services:Operations:Url", "http://operations");
@@ -42,17 +42,17 @@ public sealed class RemoteRetentionPageTests(TestContext context)
                     else services.AddHttpClient<AuditRetentionAccess>().ConfigurePrimaryHttpMessageHandler(() => handler);
                 });
             });
-            using var admin = PingTestSite.Client(web); using var reader = PingTestSite.Client(web);
+            using HttpClient admin = PingTestSite.Client(web); using HttpClient reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token); await PingTestSite.LoginAsync(reader, "reader", token);
             string path = telemetry ? "/settings/telemetry-retention" : "/settings/audit?retention=true";
             string previewForm = telemetry ? "preview-telemetry" : "preview-audit-retention";
             string confirmForm = telemetry ? "confirm-telemetry" : "confirm-audit-retention";
-            using (var denied = await reader.GetAsync(path, token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
+            using (HttpResponseMessage denied = await reader.GetAsync(path, token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
             async Task<Dictionary<string, string>> Fields(HttpResponseMessage response, string name)
             {
                 response.EnsureSuccessStatusCode();
-                var document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
-                var form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == name);
+                AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
+                AngleSharp.Dom.IElement form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == name);
                 return form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
             }
             void Values(Dictionary<string, string> fields)
@@ -61,11 +61,11 @@ public sealed class RemoteRetentionPageTests(TestContext context)
                 fields["Input.LogDays"] = "10"; fields["Input.TraceDays"] = "5";
                 fields["Input.RawDays"] = "10"; fields["Input.RollupDays"] = "60"; fields["Input.HealthDays"] = "60";
             }
-            using var page = await admin.GetAsync(path, token);
+            using HttpResponseMessage page = await admin.GetAsync(path, token);
             Dictionary<string, string> fields = await Fields(page, previewForm); Values(fields);
-            using var preview = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
+            using HttpResponseMessage preview = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
             Dictionary<string, string> confirm = await Fields(preview, confirmForm); Assert.AreEqual("confirmation", confirm["Input.Confirmation"]); Values(confirm);
-            using var saved = await admin.PostAsync(path, new FormUrlEncodedContent(confirm), token);
+            using HttpResponseMessage saved = await admin.PostAsync(path, new FormUrlEncodedContent(confirm), token);
             Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
             Assert.IsTrue(handler.Updated);
         }, context.CancellationToken);
@@ -145,13 +145,13 @@ public sealed class RemoteRetentionPageTests(TestContext context)
         public bool Updated { get; private set; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var root = telemetry ? "/internal/v1/telemetry-retention" : "/internal/v1/history/retention";
+            string root = telemetry ? "/internal/v1/telemetry-retention" : "/internal/v1/history/retention";
             Assert.AreEqual(request.Method == HttpMethod.Post ? root + "/preview" : root, request.RequestUri!.AbsolutePath);
             if (request.Method == HttpMethod.Get)
                 return Json(telemetry ? (object)new TelemetryRetentionSnapshot(14, 7, "v1") : new AuditRetentionSnapshot(365, "v1"));
-            var body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken: token);
+            JsonElement body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken: token);
             Assert.AreNotEqual(Guid.Empty, body.GetProperty("actorId").GetGuid());
-            var input = body.GetProperty(telemetry ? "input" : "settings");
+            JsonElement input = body.GetProperty(telemetry ? "input" : "settings");
             Assert.AreEqual("v1", input.GetProperty("version").GetString());
             if (telemetry)
             {

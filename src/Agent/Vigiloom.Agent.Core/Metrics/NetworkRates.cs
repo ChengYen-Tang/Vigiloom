@@ -17,20 +17,20 @@ public sealed class NetworkSampler(TimeProvider clock)
 
     public NetworkSample Sample(TimeSpan maximumInterval)
     {
-        var devices = NetworkInterface.GetAllNetworkInterfaces();
+        NetworkInterface[] devices = NetworkInterface.GetAllNetworkInterfaces();
         Array.Sort(devices, static (a, b) => StringComparer.Ordinal.Compare(a.Id, b.Id));
-        var counters = new List<NetworkCounters>(Math.Min(devices.Length, MaximumInterfaces));
-        var unavailable = 0;
-        for (var index = 0; index < devices.Length && index < MaximumInterfaces; index++)
+        List<NetworkCounters> counters = new(Math.Min(devices.Length, MaximumInterfaces));
+        int unavailable = 0;
+        for (int index = 0; index < devices.Length && index < MaximumInterfaces; index++)
         {
-            var device = devices[index];
+            NetworkInterface device = devices[index];
             try
             {
-                var statistics = device.GetIPStatistics();
-                var received = statistics.BytesReceived;
-                var sent = statistics.BytesSent;
-                var receiveErrors = statistics.IncomingPacketsWithErrors;
-                var sendErrors = statistics.OutgoingPacketsWithErrors;
+                IPInterfaceStatistics statistics = device.GetIPStatistics();
+                long received = statistics.BytesReceived;
+                long sent = statistics.BytesSent;
+                long receiveErrors = statistics.IncomingPacketsWithErrors;
+                long sendErrors = statistics.OutgoingPacketsWithErrors;
                 if (received < 0 || sent < 0 || receiveErrors < 0 || sendErrors < 0 || string.IsNullOrWhiteSpace(device.Id))
                 {
                     unavailable++;
@@ -60,13 +60,13 @@ public sealed class NetworkRateTracker(TimeProvider clock)
     public IReadOnlyList<NetworkRate> Update(IReadOnlyList<NetworkCounters> current, long timestamp, TimeSpan maximumInterval)
     {
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(maximumInterval, TimeSpan.Zero);
-        var next = new Dictionary<string, NetworkCounters>(current.Count, StringComparer.Ordinal);
-        var result = new List<NetworkRate>(current.Count);
-        var elapsed = previousTimestamp is { } prior ? clock.GetElapsedTime(prior, timestamp) : TimeSpan.Zero;
-        foreach (var item in current)
+        Dictionary<string, NetworkCounters>? next = new(current.Count, StringComparer.Ordinal);
+        List<NetworkRate> result = new(current.Count);
+        TimeSpan elapsed = previousTimestamp is { } prior ? clock.GetElapsedTime(prior, timestamp) : TimeSpan.Zero;
+        foreach (NetworkCounters? item in current)
         {
             if (!next.TryAdd(item.Id, item)) throw new ArgumentException("Duplicate network interface ID.", nameof(current));
-            previous.TryGetValue(item.Id, out var old);
+            previous.TryGetValue(item.Id, out NetworkCounters? old);
             result.Add(new(item.Id, item.Name,
                 CounterRate.PerSecond(old?.ReceivedBytes, item.ReceivedBytes, elapsed, maximumInterval),
                 CounterRate.PerSecond(old?.SentBytes, item.SentBytes, elapsed, maximumInterval),

@@ -11,7 +11,7 @@ internal static class TelemetryHistoryEndpoints
             CollectorManagement observations, CancellationToken token, int page = 1) =>
         {
             if (page is < 1 or > 2_000) return Results.BadRequest();
-            var result = await observations.ObservationsAsync(serviceId, page, token);
+            CollectorObservationPage? result = await observations.ObservationsAsync(serviceId, page, token);
             return result is null ? Results.NotFound() : Results.Ok(result);
         }).RequireAuthorization(Vigiloom.Web.Authentication.AccessPolicies.Administrator).RequireRateLimiting("api-client")
             .Produces<CollectorObservationPage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(429)
@@ -19,7 +19,7 @@ internal static class TelemetryHistoryEndpoints
         app.MapGet("/api/v1/service-reception/collector-template", (HttpContext context) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            var stream = typeof(TelemetryHistoryEndpoints).Assembly.GetManifestResourceStream("Vigiloom.Collector.IsolatedSources.yaml")
+            Stream stream = typeof(TelemetryHistoryEndpoints).Assembly.GetManifestResourceStream("Vigiloom.Collector.IsolatedSources.yaml")
                 ?? throw new InvalidOperationException("Collector template is missing from the application package.");
             return Results.File(stream, "application/yaml", "vigiloom-collector-example.yaml");
         }).RequireAuthorization(Vigiloom.Web.Authentication.AccessPolicies.Administrator).RequireRateLimiting("api-client")
@@ -28,7 +28,7 @@ internal static class TelemetryHistoryEndpoints
         app.MapGet("/api/v1/service-reception/application-template", (HttpContext context) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            var stream = typeof(TelemetryHistoryEndpoints).Assembly.GetManifestResourceStream("Vigiloom.Collector.Application.env")
+            Stream stream = typeof(TelemetryHistoryEndpoints).Assembly.GetManifestResourceStream("Vigiloom.Collector.Application.env")
                 ?? throw new InvalidOperationException("Application template is missing from the application package.");
             return Results.File(stream, "text/plain; charset=utf-8", "vigiloom-application.env.example");
         }).RequireAuthorization(Vigiloom.Web.Authentication.AccessPolicies.Administrator).RequireRateLimiting("api-client")

@@ -18,7 +18,7 @@ internal sealed class ApplicationLogDelivery(HttpClient client) : IApplicationLo
         using HttpResponseMessage response = await client.PostAsJsonAsync(route, request, token);
         try
         {
-            var receipt = await response.Content.ReadFromJsonAsync<LogReceipt>(cancellationToken: token)
+            LogReceipt receipt = await response.Content.ReadFromJsonAsync<LogReceipt>(cancellationToken: token)
                 ?? throw new HttpRequestException("The Log service returned an empty response.");
             if (response.IsSuccessStatusCode != (receipt.Status == LogReceiptStatus.Accepted))
                 throw new HttpRequestException("The Log service returned an inconsistent response.");

@@ -9,7 +9,7 @@ public sealed class HttpHistogramRangeTests
     public void CumulativeSamplesIncludeChangesBetweenWindows()
     {
         HttpHistogramRange.Sample[] samples = [new(1, 10, 4, 2), new(1, 20, 7, 5), new(1, 30, 12, 9), new(1, 40, 15, 12)];
-        Assert.IsTrue(HttpHistogramRange.TryCalculate(samples, true, out var total));
+        Assert.IsTrue(HttpHistogramRange.TryCalculate(samples, true, out HttpHistogramRange.Total total));
         Assert.AreEqual(11UL, total.Count);
         Assert.AreEqual(10d, total.Sum);
         Assert.AreEqual(10UL, total.From);
@@ -34,7 +34,7 @@ public sealed class HttpHistogramRangeTests
     public void CumulativeResetIncludesNewEpoch()
     {
         HttpHistogramRange.Sample[] samples = [new(1, 10, 4, 2), new(1, 20, 7, 5), new(25, 30, 3, 2), new(25, 40, 8, 5)];
-        Assert.IsTrue(HttpHistogramRange.TryCalculate(samples, true, out var total));
+        Assert.IsTrue(HttpHistogramRange.TryCalculate(samples, true, out HttpHistogramRange.Total total));
         Assert.AreEqual(11UL, total.Count);
         Assert.AreEqual(8d, total.Sum);
     }

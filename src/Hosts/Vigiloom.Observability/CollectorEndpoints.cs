@@ -8,7 +8,7 @@ internal static class CollectorEndpoints
 {
     internal static void MapCollectorEndpoints(this WebApplication app)
     {
-        var group = app.MapGroup("/internal/v1/collectors");
+        RouteGroupBuilder group = app.MapGroup("/internal/v1/collectors");
         group.MapGet("/", async (CollectorAdministration collectors, CancellationToken token, int page = 1) =>
             page is < 1 or > 2000 ? Results.BadRequest() : Results.Ok(await collectors.ListAsync(page, token)));
         group.MapGet("/{id:guid}", async (Guid id, CollectorAdministration collectors, CancellationToken token) =>

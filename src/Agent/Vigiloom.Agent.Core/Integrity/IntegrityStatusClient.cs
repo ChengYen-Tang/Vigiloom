@@ -17,22 +17,22 @@ public sealed class IntegrityStatusClient(HttpClient http, TimeProvider clock)
     public async Task<IntegrityStatusResult> ReadAsync(IdentityVault vault, Uri server, Guid scopeId, CancellationToken token)
     {
         if (scopeId.Version != 7) throw new ArgumentException("A version 7 scope ID is required.", nameof(scopeId));
-        var expected = IdentityClient.NormalizeServer(server);
-        var (identity, mismatch) = await IdentityClient.ReadRegisteredAsync(vault, expected, token);
+        Uri expected = IdentityClient.NormalizeServer(server);
+        (IdentityState? identity, bool mismatch) = await IdentityClient.ReadRegisteredAsync(vault, expected, token);
         if (identity is null) return new(mismatch ? IntegrityStatusResultKind.ServerMismatch : IntegrityStatusResultKind.NotRegistered);
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15), clock);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(15), clock);
+        using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(expected, $"api/v1/agent/integrity-status/{scopeId:D}"));
+            using HttpRequestMessage request = new(HttpMethod.Get, new Uri(expected, $"api/v1/agent/integrity-status/{scopeId:D}"));
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", $"vla_{identity.AgentId!.Value:D}.{identity.MachineSecret}");
-            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token);
+            using HttpResponseMessage response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token);
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) return new(IntegrityStatusResultKind.Unauthorized);
             if (response.StatusCode != HttpStatusCode.OK) return new(IntegrityStatusResultKind.Unavailable);
             await response.Content.LoadIntoBufferAsync(8192, linked.Token);
-            var status = await response.Content.ReadFromJsonAsync<IntegrityScopeStatus>(cancellationToken: linked.Token);
+            IntegrityScopeStatus? status = await response.Content.ReadFromJsonAsync<IntegrityScopeStatus>(cancellationToken: linked.Token);
             if (!Valid(status, scopeId)) return new(IntegrityStatusResultKind.Invalid);
-            var (current, _) = await IdentityClient.ReadRegisteredAsync(vault, expected, linked.Token);
+            (IdentityState? current, bool _) = await IdentityClient.ReadRegisteredAsync(vault, expected, linked.Token);
             if (current?.AgentId != identity.AgentId) return new(IntegrityStatusResultKind.OwnerChanged);
             return new(IntegrityStatusResultKind.Success, status,
                 new AgentSettingsOwner(identity.AgentId!.Value, expected.AbsoluteUri, vault.StateDirectory));

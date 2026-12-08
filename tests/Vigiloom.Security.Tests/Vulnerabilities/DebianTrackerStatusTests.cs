@@ -21,7 +21,7 @@ public sealed class DebianTrackerStatusTests
     [DataRow(null, null, (int)DebianAdvisoryState.Undetermined, null)]
     public void Normalize_SeparatesVendorStateFromInstalledVersion(string? status, string? fixedVersion, int expectedState, string? expectedVersion)
     {
-        var result = DebianTrackerStatus.Normalize(status, fixedVersion);
+        (DebianAdvisoryState State, string? FixedVersion) result = DebianTrackerStatus.Normalize(status, fixedVersion);
         Assert.AreEqual((DebianAdvisoryState)expectedState, result.State);
         Assert.AreEqual(expectedVersion, result.FixedVersion);
     }

@@ -13,10 +13,10 @@ public sealed class PublicReaderRevocationTests
     [DataRow(true)]
     public async Task DeviceStatusRechecksPublicationBeforeReturning(bool revoke)
     {
-        var id = Guid.CreateVersion7();
-        var policy = new PublishedDevicePolicy(id, "Public device", "private.example", true, true, false, null, 0, null, "v1", null);
-        var resourceCalls = 0;
-        using var resources = Client(request =>
+        Guid id = Guid.CreateVersion7();
+        PublishedDevicePolicy policy = new(id, "Public device", "private.example", true, true, false, null, 0, null, "v1", null);
+        int resourceCalls = 0;
+        using HttpClient resources = Client(request =>
         {
             Assert.AreEqual($"/internal/v1/publications/devices/{id:D}", request.RequestUri!.AbsolutePath);
             resourceCalls++;
@@ -24,12 +24,12 @@ public sealed class PublicReaderRevocationTests
                 ? new HttpResponseMessage(HttpStatusCode.NotFound)
                 : new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(policy) };
         });
-        using var network = Client(request => new HttpResponseMessage(HttpStatusCode.OK)
+        using HttpClient network = Client(request => new HttpResponseMessage(HttpStatusCode.OK)
         { Content = JsonContent.Create(new PublicDevice(id, "Public device", "Operational", 1, null)) });
-        using var observability = Client(_ => throw new AssertFailedException("Unexpected observability request."));
-        var reader = new PublicReader(new RemotePublicReader(resources, new RemoteNetworkPublicClient(network), new PublicObservationClient(observability)));
+        using HttpClient observability = Client(_ => throw new AssertFailedException("Unexpected observability request."));
+        PublicReader reader = new(new RemotePublicReader(resources, new RemoteNetworkPublicClient(network), new PublicObservationClient(observability)));
 
-        var result = await reader.DeviceAsync(id, TestContext.CancellationToken);
+        PublicDevice? result = await reader.DeviceAsync(id, TestContext.CancellationToken);
 
         Assert.AreEqual(2, resourceCalls);
         if (revoke) Assert.IsNull(result);
@@ -41,14 +41,14 @@ public sealed class PublicReaderRevocationTests
     [DataRow(true)]
     public async Task GroupMembersAreHiddenWhenPolicyChangesDuringStatusRead(bool revokeGroup)
     {
-        var id = Guid.CreateVersion7(); var group = Guid.CreateVersion7();
-        var original = new PublishedDevicePolicy(id, "Public device", "private.example", true, true, false, null, 0, null, "v1", null);
-        var stricter = original with { ShowLatency = false, Version = "v2" };
-        var groupPolicy = new PublishedGroupPolicy(group, "Public group", "v1");
-        var pageCalls = 0; var groupCalls = 0;
-        using var resources = Client(request =>
+        Guid id = Guid.CreateVersion7(); Guid group = Guid.CreateVersion7();
+        PublishedDevicePolicy original = new(id, "Public device", "private.example", true, true, false, null, 0, null, "v1", null);
+        PublishedDevicePolicy stricter = original with { ShowLatency = false, Version = "v2" };
+        PublishedGroupPolicy groupPolicy = new(group, "Public group", "v1");
+        int pageCalls = 0; int groupCalls = 0;
+        using HttpClient resources = Client(request =>
         {
-            var path = request.RequestUri!.AbsolutePath;
+            string path = request.RequestUri!.AbsolutePath;
             if (path == $"/internal/v1/publications/groups/{group:D}")
             {
                 groupCalls++;
@@ -59,11 +59,11 @@ public sealed class PublicReaderRevocationTests
             pageCalls++;
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new PublicPage<PublishedDevicePolicy>([pageCalls == 1 || revokeGroup ? original : stricter], 1, false)) };
         });
-        using var network = Client(_ => new(HttpStatusCode.OK)
+        using HttpClient network = Client(_ => new(HttpStatusCode.OK)
             { Content = JsonContent.Create(new[] { new PublicDevice(id, "Public device", "Operational", 12, null) }) });
-        using var observability = Client(_ => throw new AssertFailedException("Unexpected observability request."));
-        var reader = new PublicReader(new RemotePublicReader(resources, new RemoteNetworkPublicClient(network), new PublicObservationClient(observability)));
-        var result = await reader.DevicesAsync(null, 1, group, TestContext.CancellationToken);
+        using HttpClient observability = Client(_ => throw new AssertFailedException("Unexpected observability request."));
+        PublicReader reader = new(new RemotePublicReader(resources, new RemoteNetworkPublicClient(network), new PublicObservationClient(observability)));
+        PublicPage<PublicDevice> result = await reader.DevicesAsync(null, 1, group, TestContext.CancellationToken);
         Assert.AreEqual(2, pageCalls);
         Assert.AreEqual(2, groupCalls);
         Assert.IsEmpty(result.Items);

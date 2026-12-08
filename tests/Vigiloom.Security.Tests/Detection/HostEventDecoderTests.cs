@@ -15,7 +15,7 @@ public sealed class HostEventDecoderTests
               <EventData><Data Name="TargetUserName">alice</Data><Data Name="IpAddress">192.0.2.1</Data><Data Name="IpAddress">192.0.2.2</Data></EventData>
             </Event>
             """;
-        var result = HostEventDecoder.Decode(Log(AgentLogSourceKind.WindowsEvent, xml));
+        HostEvent result = HostEventDecoder.Decode(Log(AgentLogSourceKind.WindowsEvent, xml));
         Assert.AreEqual(HostEventStatus.Ready, result.Status);
         Assert.AreEqual("4625", result.Fields["EventID"].Single());
         Assert.AreEqual("Security", result.Fields["Channel"].Single());
@@ -30,7 +30,7 @@ public sealed class HostEventDecoderTests
     public void Decode_Journal_PreservesTextAndMarksBinaryFields()
     {
         const string json = """[{"Encoding":"utf8","Value":"MESSAGE=authentication failed"},{"Encoding":"utf8","Value":"_PID=42"},{"Encoding":"base64","Value":"AP8="}]""";
-        var result = HostEventDecoder.Decode(Log(AgentLogSourceKind.Journal, json));
+        HostEvent result = HostEventDecoder.Decode(Log(AgentLogSourceKind.Journal, json));
         Assert.AreEqual(HostEventStatus.Ready, result.Status);
         Assert.AreEqual("authentication failed", result.Fields["MESSAGE"].Single());
         Assert.AreEqual("42", result.Fields["_PID"].Single());
@@ -40,7 +40,7 @@ public sealed class HostEventDecoderTests
     [TestMethod]
     public void Decode_GapAndMalformedPayload_AreNotNormalEvents()
     {
-        var gap = Log(AgentLogSourceKind.TextFile, "") with { Gap = new(AgentLogGapReason.CursorLost, null) };
+        HostLogEntry gap = Log(AgentLogSourceKind.TextFile, "") with { Gap = new(AgentLogGapReason.CursorLost, null) };
         Assert.AreEqual(HostEventStatus.Gap, HostEventDecoder.Decode(gap).Status);
         Assert.AreEqual(HostEventStatus.Invalid, HostEventDecoder.Decode(Log(AgentLogSourceKind.WindowsEvent, "<broken>")).Status);
         Assert.AreEqual(HostEventStatus.Invalid, HostEventDecoder.Decode(Log(AgentLogSourceKind.Journal, "{}" )).Status);

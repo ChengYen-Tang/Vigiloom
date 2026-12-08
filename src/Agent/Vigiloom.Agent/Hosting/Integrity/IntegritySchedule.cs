@@ -10,25 +10,22 @@ internal sealed class IntegritySchedule(TimeProvider clock)
 
     public IntegrityScope? Next(IReadOnlyList<IntegrityScope> scopes)
     {
-        var enabled = scopes.Where(scope => scope.Enabled).ToArray();
-        var current = enabled.Select(scope => scope.Id).ToHashSet();
-        foreach (var removed in attempts.Keys.Where(id => !current.Contains(id)).ToArray()) attempts.Remove(removed);
+        IntegrityScope[] enabled = scopes.Where(scope => scope.Enabled).ToArray();
+        HashSet<Guid>? current = enabled.Select(scope => scope.Id).ToHashSet();
+        foreach (Guid removed in attempts.Keys.Where(id => !current.Contains(id)).ToArray()) attempts.Remove(removed);
         if (enabled.Length == 0) { last = null; return null; }
 
-        var previous = last is { } id ? Array.FindIndex(enabled, scope => scope.Id == id) : -1;
-        for (var offset = 1; offset <= enabled.Length; offset++)
+        int previous = last is { } id ? Array.FindIndex(enabled, scope => scope.Id == id) : -1;
+        for (int offset = 1; offset <= enabled.Length; offset++)
         {
-            var scope = enabled[(previous + offset) % enabled.Length];
-            if (!attempts.TryGetValue(scope.Id, out var attempt) || attempt.Revision != scope.Revision ||
+            IntegrityScope? scope = enabled[(previous + offset) % enabled.Length];
+            if (!attempts.TryGetValue(scope.Id, out (long Revision, long Attempt, TimeSpan Delay) attempt) || attempt.Revision != scope.Revision ||
                 clock.GetElapsedTime(attempt.Attempt) >= attempt.Delay) return scope;
         }
         return null;
     }
 
-    public void Finish(IntegrityScope scope)
-    {
-        Record(scope, TimeSpan.FromSeconds(scope.ScanIntervalSeconds));
-    }
+    public void Finish(IntegrityScope scope) => Record(scope, TimeSpan.FromSeconds(scope.ScanIntervalSeconds));
 
     public void Defer(IntegrityScope scope, TimeSpan delay) => Record(scope, delay);
 

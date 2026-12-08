@@ -28,7 +28,7 @@ public sealed record AgentVersionTarget(Guid UpdateId, Guid PackageId, string Pa
         return UpdateId.Version == 7 && PackageId.Version == 7 && PackageVersion is { Length: > 0 and <= 128 } &&
             RuntimeIdentifier is "win-x64" or "win-x86" or "linux-x64" &&
             ManifestSha256 is { Length: 64 } && ManifestSha256.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f') &&
-            Revision is { Length: 12 } && Convert.TryFromBase64String(Revision, revision, out var written) && written == revision.Length;
+            Revision is { Length: 12 } && Convert.TryFromBase64String(Revision, revision, out int written) && written == revision.Length;
     }
 }
 

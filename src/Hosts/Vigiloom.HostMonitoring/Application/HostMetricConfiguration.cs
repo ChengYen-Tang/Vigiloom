@@ -11,21 +11,21 @@ public sealed class HostMetricConfiguration(IDbContextFactory<HostMonitoringDbCo
 {
     public async Task<AgentMetricSettingsView> GetAsync(Guid? deviceId, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        var rows = await db.Set<AgentMetricSetting>().AsNoTracking().Where(x => x.DeviceId == null || x.DeviceId == deviceId).ToListAsync(token);
-        var result = AgentMetricConfiguration.ToView(deviceId, rows);
+        await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        List<AgentMetricSetting> rows = await db.Set<AgentMetricSetting>().AsNoTracking().Where(x => x.DeviceId == null || x.DeviceId == deviceId).ToListAsync(token);
+        AgentMetricSettingsView result = AgentMetricConfiguration.ToView(deviceId, rows);
         await transaction.CommitAsync(token);
         return result;
     }
 
     public async Task<AgentMetricSettingsSnapshot> GetForAgentAsync(RegisteredAgentIdentity identity, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
-        var rows = await db.Set<AgentMetricSetting>().FromSqlInterpolated($"SELECT * FROM [agent].[MetricSettings] WITH (HOLDLOCK) WHERE [DeviceId] IS NULL OR [DeviceId] = {identity.DeviceId}")
+        await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        List<AgentMetricSetting> rows = await db.Set<AgentMetricSetting>().FromSqlInterpolated($"SELECT * FROM [agent].[MetricSettings] WITH (HOLDLOCK) WHERE [DeviceId] IS NULL OR [DeviceId] = {identity.DeviceId}")
             .AsNoTracking().ToListAsync(token);
-        var snapshot = AgentMetricConfiguration.ToView(identity.DeviceId, rows).Effective;
+        AgentMetricSettingsSnapshot snapshot = AgentMetricConfiguration.ToView(identity.DeviceId, rows).Effective;
         await transaction.CommitAsync(token);
         return snapshot;
     }
@@ -38,7 +38,7 @@ public sealed class HostMetricConfiguration(IDbContextFactory<HostMonitoringDbCo
         try { version = Convert.FromBase64String(update.Version ?? ""); }
         catch (FormatException) { return null; }
         if (version.Length is not (0 or 8)) return null;
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
         return await AgentMetricSettingsWriter.UpdateAsync(db, deviceId, update, actorId, clock.GetUtcNow(), version, token);
     }
 }

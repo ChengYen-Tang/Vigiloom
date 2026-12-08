@@ -9,8 +9,8 @@ public sealed class AdvisoryPageStorageTests
     [TestMethod]
     public void CompressedAndLegacyPagesReturnTheOriginalBytes()
     {
-        var original = Encoding.UTF8.GetBytes("[\"" + new string('a', 10000) + "\"]");
-        var stored = AdvisoryPageStorage.Encode(original);
+        byte[] original = Encoding.UTF8.GetBytes("[\"" + new string('a', 10000) + "\"]");
+        byte[] stored = AdvisoryPageStorage.Encode(original);
         Assert.IsLessThan(original.Length, stored.Length);
         CollectionAssert.AreEqual(original, AdvisoryPageStorage.Decode(stored));
         CollectionAssert.AreEqual(original, AdvisoryPageStorage.Decode(original));
@@ -20,14 +20,14 @@ public sealed class AdvisoryPageStorageTests
     public void CorruptedCompressedPageIsRejected()
     {
         Assert.Throws<InvalidDataException>(() => AdvisoryPageStorage.Decode([0x1f, 0x8b, 0x08, 0xff]));
-        var valid = AdvisoryPageStorage.Encode(Encoding.UTF8.GetBytes(new string('a', 10000)));
+        byte[] valid = AdvisoryPageStorage.Encode(Encoding.UTF8.GetBytes(new string('a', 10000)));
         Assert.Throws<InvalidDataException>(() => AdvisoryPageStorage.Decode(valid[..^4]));
     }
 
     [TestMethod]
     public void ExpandedPageCannotExceedImportLimit()
     {
-        var payload = new byte[AdvisoryClient.MaximumPageBytes + 1];
+        byte[] payload = new byte[AdvisoryClient.MaximumPageBytes + 1];
         Assert.Throws<InvalidDataException>(() => AdvisoryPageStorage.Decode(AdvisoryPageStorage.Encode(payload)));
     }
 }

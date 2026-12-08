@@ -30,8 +30,8 @@ public sealed class WindowsUpdateListener : ILocalUpdateListener
         ArgumentException.ThrowIfNullOrWhiteSpace(pipeName);
         this.pipeName = pipeName;
         this.stageCredential = stageCredential;
-        using var identity = WindowsIdentity.GetCurrent();
-        var owner = identity.User ?? throw new UnauthorizedAccessException("The Updater identity is unavailable.");
+        using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+        SecurityIdentifier owner = identity.User ?? throw new UnauthorizedAccessException("The Updater identity is unavailable.");
         security = new PipeSecurity();
         security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
         security.SetOwner(owner);
@@ -46,24 +46,24 @@ public sealed class WindowsUpdateListener : ILocalUpdateListener
     public async Task RunAsync(CancellationToken token)
     {
         if (Interlocked.Exchange(ref started, 1) != 0) throw new InvalidOperationException("The update listener is already running.");
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token, shutdown.Token);
+        using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(token, shutdown.Token);
         try
         {
             // Keep the first instance for the entire lifetime so another process cannot
             // acquire the name between requests.
-            await using var pipe = NamedPipeServerStreamAcl.Create(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+            await using NamedPipeServerStream pipe = NamedPipeServerStreamAcl.Create(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
                 PipeOptions.Asynchronous | PipeOptions.FirstPipeInstance, 4096, 4096, security);
             while (!cancellation.IsCancellationRequested)
             {
-                var connected = false;
+                bool connected = false;
                 try
                 {
                     await pipe.WaitForConnectionAsync(cancellation.Token);
                     connected = true;
-                    using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token);
+                    using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token);
                     deadline.CancelAfter(TimeSpan.FromSeconds(15));
-                    var request = await BoundedJsonFrame.ReadAsync<UpdateHandoff>(pipe, deadline.Token);
-                    var status = !request.IsValid() ? UpdateHandoffStatus.Rejected : request.StageCredential
+                    UpdateHandoff? request = await BoundedJsonFrame.ReadAsync<UpdateHandoff>(pipe, deadline.Token);
+                    UpdateHandoffStatus status = !request.IsValid() ? UpdateHandoffStatus.Rejected : request.StageCredential
                         ? stageCredential is not null && await stageCredential(request, deadline.Token) ? UpdateHandoffStatus.CredentialStaged : UpdateHandoffStatus.Rejected
                         : requests.Writer.TryWrite(request) ? UpdateHandoffStatus.Accepted : UpdateHandoffStatus.Busy;
                     await BoundedJsonFrame.WriteAsync(pipe, new UpdateHandoffResponse { Status = status }, deadline.Token);

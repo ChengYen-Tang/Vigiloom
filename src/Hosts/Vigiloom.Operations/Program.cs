@@ -30,7 +30,7 @@ using Vigiloom.Operations.ApplicationLogs;
 using Vigiloom.Operations.Work;
 using QuotaContract = Vigiloom.Contracts.Operations.LogQuotaSettings;
 
-var builder = WebApplication.CreateBuilder(args);
+WebApplicationBuilder? builder = WebApplication.CreateBuilder(args);
 builder.Services.AddAntiforgery();
 builder.Services.AddOpenApi(options =>
 {
@@ -73,7 +73,7 @@ builder.Services.AddScoped<HostLogRetention>();
 builder.Services.AddHttpClient("security-log-retention", (services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Security:Url"] ?? "http://vigiloom-security").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-var eventTopology = Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.Create(builder.Configuration);
+Vigiloom.Infrastructure.Messaging.EventTopology? eventTopology = Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.Create(builder.Configuration);
 Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEvents(builder.Services, eventTopology);
 Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEventWorkReceiver<OperationsWorkHandler>(builder.Services,
     Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.For(eventTopology, builder.Configuration, "operations"));
@@ -120,13 +120,13 @@ if (!string.IsNullOrWhiteSpace(builder.Configuration["Services:Security:Url"]))
         .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
     builder.Services.AddScoped<IAuditRetentionSource>(services => services.GetRequiredService<RemoteSecurityRetention>());
 }
-foreach (var serviceName in new[] { "Resources", "Network", "Observability", "Security" })
+foreach (string? serviceName in new[] { "Resources", "Network", "Observability", "Security" })
 {
-    var name = serviceName;
+    string? name = serviceName;
     if (string.IsNullOrWhiteSpace(builder.Configuration[$"Services:{name}:Url"])) continue;
     builder.Services.AddHttpClient("work-history-" + name, (services, client) =>
     {
-        var configuration = services.GetRequiredService<IConfiguration>();
+        IConfiguration? configuration = services.GetRequiredService<IConfiguration>();
         client.BaseAddress = new Uri(configuration[$"Services:{name}:Url"]!.TrimEnd('/') + "/");
         client.Timeout = TimeSpan.FromSeconds(5);
     }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
@@ -158,7 +158,7 @@ builder.Services.AddScoped<BaselineExceptionReader>();
 builder.Services.AddScoped<OperationAuditQueryService>();
 builder.Services.AddSingleton(services =>
 {
-    var config = services.GetRequiredService<IConfiguration>();
+    IConfiguration config = services.GetRequiredService<IConfiguration>();
     return new SchedulingReadStorage(config.GetConnectionString("Scheduling") ?? config.GetConnectionString("Operations")
         ?? throw new InvalidOperationException("ConnectionStrings:Scheduling is required."));
 });
@@ -197,9 +197,9 @@ builder.Services.AddScoped<ApplicationLogHistory>();
 builder.Services.AddScoped<ApplicationLogCleanup>();
 builder.Services.AddHostedService<WorkDispatcher>();
 builder.Services.AddHostedService<LineAggregationWorker>();
-var app = builder.Build();
+WebApplication? app = builder.Build();
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
-var forwardedHeaders = TrustedProxyForwarding.Create(builder.Configuration);
+ForwardedHeadersOptions? forwardedHeaders = TrustedProxyForwarding.Create(builder.Configuration);
 if (forwardedHeaders is not null) app.UseForwardedHeaders(forwardedHeaders);
 app.UseAuthentication();
 app.UseAuthorization();
@@ -216,7 +216,7 @@ app.MapGet("/internal/v1/diagnostics/jobs", async (SchedulingOverview overview, 
     Results.Ok(await overview.GetAsync(token)));
 app.MapGet("/internal/v1/diagnostics/scheduler", async (SchedulingHealth scheduler, CancellationToken token) =>
 {
-    var result = await scheduler.ReadAsync(token);
+    SchedulingHeartbeats result = await scheduler.ReadAsync(token);
     return Results.Ok(new SchedulerHeartbeatsInfo(result.ObservedAt, result.Values));
 });
 app.MapGet("/internal/v1/diagnostics/workers", async (NetworkDiagnosticsStore workers, CancellationToken token) => Results.Ok(await workers.ReadAsync(token)));
@@ -232,7 +232,7 @@ app.MapGet("/internal/v1/log-quota", async (SharedLogQuota quota, CancellationTo
 app.MapPost("/internal/v1/host-logs/security-work/{deliveryId:guid}/complete", async (Guid deliveryId, IDbContextFactory<CentralLogsDbContext> contexts, CancellationToken token) =>
 {
     if (deliveryId.Version != 7) return Results.BadRequest();
-    await using var db = await contexts.CreateDbContextAsync(token);
+    await using CentralLogsDbContext db = await contexts.CreateDbContextAsync(token);
     await db.HostLogSecurityReferences.Where(x => x.DeliveryId == deliveryId).ExecuteDeleteAsync(token);
     return Results.NoContent();
 });
@@ -253,7 +253,7 @@ app.MapPost("/internal/v1/host-logs/identities", async (HostLogReadRequest input
 {
     if (input.AgentId.Version != 7 || input.MessageIds is null || input.MessageIds.Count > Vigiloom.Contracts.Agent.AgentLogBatchCodec.MaximumItems)
         return Results.BadRequest();
-    await using var db = await contexts.CreateDbContextAsync(token);
+    await using CentralLogsDbContext db = await contexts.CreateDbContextAsync(token);
     return Results.Ok(await db.HostLogs.AsNoTracking().Where(x => x.AgentId == input.AgentId && input.MessageIds.Contains(x.MessageId))
         .Select(x => x.MessageId).ToArrayAsync(token));
 });
@@ -300,10 +300,10 @@ app.MapPost("/internal/v1/timeline/trace-cleanup", async (ApplicationLogCleanupR
 app.MapPut("/internal/v1/log-quota", async (LogQuotaUpdate input, SharedLogQuota quota, CancellationToken token) =>
 {
     if (input.Settings is null || input.ActorId == Guid.Empty) return Results.BadRequest();
-    var values = new LogQuotaValues(input.Settings.SourceRate, input.Settings.SourceBurst,
+    LogQuotaValues? values = new(input.Settings.SourceRate, input.Settings.SourceBurst,
         input.Settings.GlobalRate, input.Settings.GlobalBurst);
     if (!values.IsValid) return Results.BadRequest();
-    var updated = await quota.UpdateAsync(values, input.Settings.Version, input.ActorId, token);
+    LogQuotaSnapshot? updated = await quota.UpdateAsync(values, input.Settings.Version, input.ActorId, token);
     return updated is null ? Results.Conflict() : Results.Ok(Map(updated));
 });
 app.Run();

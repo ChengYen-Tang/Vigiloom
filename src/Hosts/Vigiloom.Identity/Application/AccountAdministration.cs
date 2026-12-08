@@ -17,32 +17,32 @@ public sealed class AccountAdministration(
 {
     public async Task<AccountPage> ListAsync(ClaimsPrincipal actor, int page = 1, CancellationToken cancellationToken = default)
     {
-        var actorId = await EnsureAdministratorAsync(actor);
+        Guid actorId = await EnsureAdministratorAsync(actor);
         await EnsureCurrentAdministratorAsync(actor, actorId);
         const int pageSize = 50;
         ArgumentOutOfRangeException.ThrowIfLessThan(page, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(page, int.MaxValue / pageSize);
-        var count = await db.Users.CountAsync(cancellationToken);
+        int count = await db.Users.CountAsync(cancellationToken);
         var accounts = await db.Users.AsNoTracking().OrderBy(user => user.UserName).ThenBy(user => user.Id)
             .Skip((page - 1) * pageSize).Take(pageSize)
             .Select(user => new { user.Id, user.UserName }).ToListAsync(cancellationToken);
-        var accountIds = accounts.Select(user => user.Id).ToArray();
+        Guid[] accountIds = accounts.Select(user => user.Id).ToArray();
         var roles = await (from membership in db.UserRoles.AsNoTracking()
                            join role in db.Roles.AsNoTracking() on membership.RoleId equals role.Id
                            where accountIds.Contains(membership.UserId)
                            select new { membership.UserId, role.Name }).ToListAsync(cancellationToken);
-        var byAccount = roles.ToLookup(role => role.UserId, role => role.Name ?? "");
+        ILookup<Guid, string> byAccount = roles.ToLookup(role => role.UserId, role => role.Name ?? "");
         return new AccountPage(accounts.Select(user => new AccountSummary(user.Id, user.UserName ?? "", byAccount[user.Id].ToArray())).ToArray(), count, page, pageSize);
     }
 
     public async Task<AccountSummary?> GetAsync(ClaimsPrincipal actor, Guid accountId, CancellationToken cancellationToken = default)
     {
-        var actorId = await EnsureAdministratorAsync(actor);
+        Guid actorId = await EnsureAdministratorAsync(actor);
         await EnsureCurrentAdministratorAsync(actor, actorId);
         var account = await db.Users.AsNoTracking().Where(user => user.Id == accountId)
             .Select(user => new { user.Id, user.UserName }).SingleOrDefaultAsync(cancellationToken);
         if (account is null) return null;
-        var roles = await (from membership in db.UserRoles.AsNoTracking()
+        string[] roles = await (from membership in db.UserRoles.AsNoTracking()
                            join role in db.Roles.AsNoTracking() on membership.RoleId equals role.Id
                            where membership.UserId == accountId
                            select role.Name ?? "").ToArrayAsync(cancellationToken);
@@ -52,16 +52,16 @@ public sealed class AccountAdministration(
     public async Task<ResetCodeResult> CreateAsync(ClaimsPrincipal actor, string userName, string role,
         CancellationToken cancellationToken = default)
     {
-        var actorId = await EnsureAdministratorAsync(actor);
+        Guid actorId = await EnsureAdministratorAsync(actor);
         if (!IsSupportedRole(role)) return new(AccountOperationResult.InvalidRole, null);
-        await using var transaction = await AccountMutationLock.AcquireAsync(db, cancellationToken);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await AccountMutationLock.AcquireAsync(db, cancellationToken);
         await EnsureCurrentAdministratorAsync(actor, actorId);
-        var account = new Account { UserName = userName };
-        var created = await users.CreateAsync(account);
+        Account account = new() { UserName = userName };
+        IdentityResult? created = await users.CreateAsync(account);
         if (!created.Succeeded) return new(AccountOperationFailure.From(created), null);
-        var assigned = await users.AddToRoleAsync(account, role);
+        IdentityResult? assigned = await users.AddToRoleAsync(account, role);
         if (!assigned.Succeeded) return new(AccountOperationFailure.From(assigned), null);
-        var code = await users.GeneratePasswordResetTokenAsync(account);
+        string code = await users.GeneratePasswordResetTokenAsync(account);
         db.AccountAuditEvents.Add(new AccountAuditEvent(actorId, account.Id, "AccountCreated", DateTimeOffset.UtcNow));
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -71,15 +71,15 @@ public sealed class AccountAdministration(
     public async Task<AccountOperationResult> RenameAsync(ClaimsPrincipal actor, Guid accountId, string userName,
         CancellationToken cancellationToken = default)
     {
-        var actorId = await EnsureAdministratorAsync(actor);
-        await using var transaction = await AccountMutationLock.AcquireAsync(db, cancellationToken);
+        Guid actorId = await EnsureAdministratorAsync(actor);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await AccountMutationLock.AcquireAsync(db, cancellationToken);
         await EnsureCurrentAdministratorAsync(actor, actorId);
-        var account = await users.FindByIdAsync(accountId.ToString());
+        Account? account = await users.FindByIdAsync(accountId.ToString());
         if (account is null) return AccountOperationResult.NotFound;
         if (account.UserName == userName) return AccountOperationResult.Success;
-        var renamed = await users.SetUserNameAsync(account, userName);
+        IdentityResult? renamed = await users.SetUserNameAsync(account, userName);
         if (!renamed.Succeeded) return AccountOperationFailure.From(renamed);
-        var rotated = await users.UpdateSecurityStampAsync(account);
+        IdentityResult? rotated = await users.UpdateSecurityStampAsync(account);
         if (!rotated.Succeeded) return AccountOperationFailure.From(rotated);
         db.AccountAuditEvents.Add(new AccountAuditEvent(actorId, accountId, "AccountRenamed", DateTimeOffset.UtcNow));
         await db.SaveChangesAsync(cancellationToken);
@@ -90,22 +90,22 @@ public sealed class AccountAdministration(
     public async Task<AccountOperationResult> SetRoleAsync(ClaimsPrincipal actor, Guid accountId, string role,
         CancellationToken cancellationToken = default)
     {
-        var actorId = await EnsureAdministratorAsync(actor);
+        Guid actorId = await EnsureAdministratorAsync(actor);
         if (!IsSupportedRole(role)) return AccountOperationResult.InvalidRole;
-        await using var transaction = await AccountMutationLock.AcquireAsync(db, cancellationToken);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await AccountMutationLock.AcquireAsync(db, cancellationToken);
         await EnsureCurrentAdministratorAsync(actor, actorId);
-        var account = await users.FindByIdAsync(accountId.ToString());
+        Account? account = await users.FindByIdAsync(accountId.ToString());
         if (account is null) return AccountOperationResult.NotFound;
-        var current = await users.GetRolesAsync(account);
+        IList<string> current = await users.GetRolesAsync(account);
         if (current.Count == 1 && current[0] == role) return AccountOperationResult.Success;
         if (current.Contains(BuiltInRoles.Administrator) && role != BuiltInRoles.Administrator &&
             !await HasOtherAvailableAdministratorAsync(accountId, cancellationToken))
             return AccountOperationResult.LastAdministrator;
-        var removed = await users.RemoveFromRolesAsync(account, current);
+        IdentityResult? removed = await users.RemoveFromRolesAsync(account, current);
         if (!removed.Succeeded) return AccountOperationFailure.From(removed);
-        var assigned = await users.AddToRoleAsync(account, role);
+        IdentityResult? assigned = await users.AddToRoleAsync(account, role);
         if (!assigned.Succeeded) return AccountOperationFailure.From(assigned);
-        var refreshed = await users.UpdateSecurityStampAsync(account);
+        IdentityResult? refreshed = await users.UpdateSecurityStampAsync(account);
         if (!refreshed.Succeeded) return AccountOperationFailure.From(refreshed);
         db.AccountAuditEvents.Add(new AccountAuditEvent(actorId, accountId, "AccountRoleChanged", DateTimeOffset.UtcNow));
         await db.SaveChangesAsync(cancellationToken);
@@ -116,16 +116,16 @@ public sealed class AccountAdministration(
     public async Task<AccountOperationResult> DeleteAsync(ClaimsPrincipal actor, Guid accountId,
         CancellationToken cancellationToken = default)
     {
-        var actorId = await EnsureAdministratorAsync(actor);
+        Guid actorId = await EnsureAdministratorAsync(actor);
         if (actorId == accountId) return AccountOperationResult.SelfDeletion;
-        await using var transaction = await AccountMutationLock.AcquireAsync(db, cancellationToken);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await AccountMutationLock.AcquireAsync(db, cancellationToken);
         await EnsureCurrentAdministratorAsync(actor, actorId);
-        var account = await users.FindByIdAsync(accountId.ToString());
+        Account? account = await users.FindByIdAsync(accountId.ToString());
         if (account is null) return AccountOperationResult.NotFound;
         if (await users.IsInRoleAsync(account, BuiltInRoles.Administrator) &&
             !await HasOtherAvailableAdministratorAsync(accountId, cancellationToken))
             return AccountOperationResult.LastAdministrator;
-        var deleted = await users.DeleteAsync(account);
+        IdentityResult? deleted = await users.DeleteAsync(account);
         if (!deleted.Succeeded) return AccountOperationFailure.From(deleted);
         db.AccountAuditEvents.Add(new AccountAuditEvent(actorId, accountId, "AccountDeleted", DateTimeOffset.UtcNow));
         await db.SaveChangesAsync(cancellationToken);
@@ -136,22 +136,22 @@ public sealed class AccountAdministration(
     public async Task<ResetCodeResult> IssuePasswordResetAsync(ClaimsPrincipal actor, Guid accountId,
         CancellationToken cancellationToken = default)
     {
-        var actorId = await EnsureAdministratorAsync(actor);
-        await using var transaction = await AccountMutationLock.AcquireAsync(db, cancellationToken);
+        Guid actorId = await EnsureAdministratorAsync(actor);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await AccountMutationLock.AcquireAsync(db, cancellationToken);
         await EnsureCurrentAdministratorAsync(actor, actorId);
-        var account = await users.FindByIdAsync(accountId.ToString());
+        Account? account = await users.FindByIdAsync(accountId.ToString());
         if (account is null) return new(AccountOperationResult.NotFound, null);
         if (await users.IsInRoleAsync(account, BuiltInRoles.Administrator) &&
             !await HasOtherAvailableAdministratorAsync(accountId, cancellationToken))
             return new(AccountOperationResult.LastAdministrator, null);
         if (await users.HasPasswordAsync(account))
         {
-            var removed = await users.RemovePasswordAsync(account);
+            IdentityResult? removed = await users.RemovePasswordAsync(account);
             if (!removed.Succeeded) return new(AccountOperationFailure.From(removed), null);
         }
-        var rotated = await users.UpdateSecurityStampAsync(account);
+        IdentityResult? rotated = await users.UpdateSecurityStampAsync(account);
         if (!rotated.Succeeded) return new(AccountOperationFailure.From(rotated), null);
-        var code = await users.GeneratePasswordResetTokenAsync(account);
+        string code = await users.GeneratePasswordResetTokenAsync(account);
         db.AccountAuditEvents.Add(new AccountAuditEvent(actorId, accountId, "PasswordResetIssued", DateTimeOffset.UtcNow));
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -161,22 +161,22 @@ public sealed class AccountAdministration(
     public async Task<AccountOperationResult> ResetTwoFactorAsync(ClaimsPrincipal actor, Guid accountId, string administratorPassword,
         CancellationToken cancellationToken = default)
     {
-        var actorId = await EnsureAdministratorAsync(actor);
+        Guid actorId = await EnsureAdministratorAsync(actor);
         if (actorId == accountId) return AccountOperationResult.SelfTwoFactorReset;
-        await using var transaction = await AccountMutationLock.AcquireAsync(db, cancellationToken);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await AccountMutationLock.AcquireAsync(db, cancellationToken);
         await EnsureCurrentAdministratorAsync(actor, actorId);
-        var administrator = await users.FindByIdAsync(actorId.ToString());
+        Account? administrator = await users.FindByIdAsync(actorId.ToString());
         if (administrator is null || !await users.CheckPasswordAsync(administrator, administratorPassword))
             return AccountOperationResult.InvalidCredentials;
-        var account = await users.FindByIdAsync(accountId.ToString());
+        Account? account = await users.FindByIdAsync(accountId.ToString());
         if (account is null) return AccountOperationResult.NotFound;
         if (!await users.GetTwoFactorEnabledAsync(account)) return AccountOperationResult.Success;
-        var disabled = await users.SetTwoFactorEnabledAsync(account, false);
+        IdentityResult? disabled = await users.SetTwoFactorEnabledAsync(account, false);
         if (!disabled.Succeeded) return AccountOperationFailure.From(disabled);
-        var removed = await users.RemoveAuthenticationTokenAsync(account, ProtectedUserStore.InternalProvider, ProtectedUserStore.AuthenticatorKeyName);
+        IdentityResult? removed = await users.RemoveAuthenticationTokenAsync(account, ProtectedUserStore.InternalProvider, ProtectedUserStore.AuthenticatorKeyName);
         if (!removed.Succeeded) return AccountOperationFailure.From(removed);
         _ = await users.GenerateNewTwoFactorRecoveryCodesAsync(account, 0);
-        var rotated = await users.UpdateSecurityStampAsync(account);
+        IdentityResult? rotated = await users.UpdateSecurityStampAsync(account);
         if (!rotated.Succeeded) return AccountOperationFailure.From(rotated);
         db.AccountAuditEvents.Add(new AccountAuditEvent(actorId, accountId, "TwoFactorResetByAdministrator", DateTimeOffset.UtcNow));
         await db.SaveChangesAsync(cancellationToken);
@@ -187,7 +187,7 @@ public sealed class AccountAdministration(
     private async Task<Guid> EnsureAdministratorAsync(ClaimsPrincipal actor)
     {
         if (!(await authorization.AuthorizeAsync(actor, BuiltInRoles.Administrator)).Succeeded ||
-            !Guid.TryParse(users.GetUserId(actor), out var actorId) || actorId == Guid.Empty)
+            !Guid.TryParse(users.GetUserId(actor), out Guid actorId) || actorId == Guid.Empty)
             throw new UnauthorizedAccessException("Administrator authorization is required.");
         return actorId;
     }
@@ -195,14 +195,14 @@ public sealed class AccountAdministration(
     private async Task EnsureCurrentAdministratorAsync(ClaimsPrincipal principal, Guid actorId)
     {
         // A request may wait for the lock while another administrator changes or revokes its actor.
-        var account = await CurrentAccount.FindValidAsync(db, users, principal, identityOptions);
+        Account? account = await CurrentAccount.FindValidAsync(db, users, principal, identityOptions);
         if (account is null || account.Id != actorId || !await users.IsInRoleAsync(account, BuiltInRoles.Administrator))
             throw new UnauthorizedAccessException("Administrator authorization is no longer valid.");
     }
 
     private Task<bool> HasOtherAvailableAdministratorAsync(Guid excluded, CancellationToken token)
     {
-        var now = DateTimeOffset.UtcNow;
+        DateTimeOffset now = DateTimeOffset.UtcNow;
         return (from account in db.Users
                 join membership in db.UserRoles on account.Id equals membership.UserId
                 join role in db.Roles on membership.RoleId equals role.Id

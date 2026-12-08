@@ -32,12 +32,12 @@ internal sealed class SigmaTesting(IDbContextFactory<SecurityAnalysisDbContext> 
             samples.Select(x => (x.AgentId, x.MessageId)).Distinct().Count() != samples.Count || !SigmaExceptions.Valid(exceptions))
             throw new ArgumentException("Invalid replay samples or administrator.");
 
-        var snapshot = await catalog.GetActiveAsync(token);
+        SigmaSnapshot? snapshot = await catalog.GetActiveAsync(token);
         if (snapshot.Availability != SigmaAvailability.Ready) return new(SigmaTestingStatus.SourceUnavailable);
-        var content = await catalog.ReadRuleAsync(snapshot, path, token);
+        SigmaSourceContent? content = await catalog.ReadRuleAsync(snapshot, path, token);
         if (content.Availability != SigmaAvailability.Ready || content.Rule is null || content.Content is null)
             return new(SigmaTestingStatus.SourceUnavailable);
-        var metadata = SigmaRuleValidator.Validate(content.Content);
+        SigmaRuleMetadata metadata = SigmaRuleValidator.Validate(content.Content);
         SigmaRuleSet rules;
         if (metadata.IsCorrelation)
         {
@@ -48,20 +48,20 @@ internal sealed class SigmaTesting(IDbContextFactory<SecurityAnalysisDbContext> 
         }
         else
         {
-            var compiled = SigmaRuleCompiler.Compile(content.Content, metadata);
+            SigmaCompileResult compiled = SigmaRuleCompiler.Compile(content.Content, metadata);
             if (compiled.Rule is null) return new(SigmaTestingStatus.RuleUnsupported, Detail: compiled.Error);
             rules = new(snapshot, [new(content.Rule, compiled.Rule)], []);
         }
 
-        var entries = new Dictionary<(Guid Agent, Guid Message), HostLogEntry>();
-        foreach (var group in samples.GroupBy(x => x.AgentId))
+        Dictionary<(Guid Agent, Guid Message), HostLogEntry> entries = new();
+        foreach (IGrouping<Guid, SigmaTestSample>? group in samples.GroupBy(x => x.AgentId))
         {
-            var found = await logs.ReadAsync(group.Key, group.Select(x => x.MessageId).ToArray(), token);
-            foreach (var entry in found) entries.Add((entry.AgentId, entry.MessageId), entry);
+            IReadOnlyList<HostLogEntry> found = await logs.ReadAsync(group.Key, group.Select(x => x.MessageId).ToArray(), token);
+            foreach (HostLogEntry? entry in found) entries.Add((entry.AgentId, entry.MessageId), entry);
         }
         if (entries.Count != samples.Count) return new(SigmaTestingStatus.EventUnavailable);
-        var replaySamples = samples.Select(x => new SigmaReplaySample(entries[(x.AgentId, x.MessageId)], x.Expected)).ToArray();
-        var replay = metadata.IsCorrelation
+        SigmaReplaySample[] replaySamples = samples.Select(x => new SigmaReplaySample(entries[(x.AgentId, x.MessageId)], x.Expected)).ToArray();
+        SigmaReplayResult replay = metadata.IsCorrelation
             ? SigmaReplay.RunCorrelation(rules, path, replaySamples, CorrelationEventStore.MaximumLateness,
                 CorrelationEventStore.MaximumFutureSkew, MaximumSamples, token, exceptions)
             : SigmaReplay.Run(rules, path, replaySamples, exceptions);
@@ -73,19 +73,19 @@ internal sealed class SigmaTesting(IDbContextFactory<SecurityAnalysisDbContext> 
         object evidence = new { Exceptions = exceptions ?? [], Samples = observations };
         if (metadata.IsCorrelation)
         {
-            var baseRule = rules.Correlations.Single(x => x.Source.Path == path).Plan.BaseRule.Source;
+            SigmaSourceRule baseRule = rules.Correlations.Single(x => x.Source.Path == path).Plan.BaseRule.Source;
             evidence = new { BasePath = baseRule.Path, BaseSha256 = baseRule.Sha256,
                 MaximumLatenessSeconds = (int)CorrelationEventStore.MaximumLateness.TotalSeconds,
                 MaximumFutureSkewSeconds = (int)CorrelationEventStore.MaximumFutureSkew.TotalSeconds, Exceptions = exceptions ?? [], Samples = observations };
         }
 
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        var source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {snapshot.SourceId}")
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        Domain.Intelligence.IntelligenceSource? source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {snapshot.SourceId}")
             .AsNoTracking().SingleOrDefaultAsync(token);
         if (source is null || await catalog.CheckSelectionAsync(db, snapshot, token) != SigmaAvailability.Ready)
             return new(SigmaTestingStatus.SourceUnavailable);
-        var record = new SigmaRuleTest
+        SigmaRuleTest record = new()
         {
             Id = Guid.CreateVersion7(), SourceId = snapshot.SourceId!.Value, RevisionId = snapshot.RevisionId!.Value,
             Path = content.Rule.Path, Digest = content.Rule.Sha256, ActivationVersion = snapshot.ActivationVersion!,

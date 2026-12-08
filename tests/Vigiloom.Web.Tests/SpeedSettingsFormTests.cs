@@ -20,9 +20,9 @@ public sealed class SpeedSettingsFormTests(TestContext context)
     public Task ScheduleAndRetentionFormsKeepIndependentVersions() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            var schedule = new Schedule(); var retention = new Retention(schedule);
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            Schedule schedule = new(); Retention retention = new(schedule);
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
                 builder.UseSetting("Hangfire:Enabled", "false");
@@ -32,28 +32,28 @@ public sealed class SpeedSettingsFormTests(TestContext context)
                     services.RemoveAll<ISpeedRetentionSettings>(); services.AddSingleton<ISpeedRetentionSettings>(retention);
                 });
             });
-            using var admin = PingTestSite.Client(web);
-            using var reader = PingTestSite.Client(web);
+            using HttpClient admin = PingTestSite.Client(web);
+            using HttpClient reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token);
             await PingTestSite.LoginAsync(reader, "reader", token);
             const string path = "/settings/speed-tests";
-            using (var denied = await reader.GetAsync(path, token))
+            using (HttpResponseMessage denied = await reader.GetAsync(path, token))
             {
                 Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
                 Assert.Contains("/account/access-denied", denied.Headers.Location?.OriginalString ?? "");
             }
-            using (var page = await admin.GetAsync(path, token))
+            using (HttpResponseMessage page = await admin.GetAsync(path, token))
             {
-                var html = await page.Content.ReadAsStringAsync(token);
+                string html = await page.Content.ReadAsStringAsync(token);
                 Assert.DoesNotContain("開始測速", WebUtility.HtmlDecode(html));
                 Dictionary<string, string> fields = await Fields(html, "speed-schedule", token);
                 fields["Input.Automatic"] = "false"; fields["Input.IntervalHours"] = "6";
                 fields["Input.MaxMiB"] = "200"; fields["Input.TimeoutSeconds"] = "45";
-                using var saved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
+                using HttpResponseMessage saved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
                 Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
                 Assert.IsFalse(schedule.Current.Automatic);
                 Assert.AreEqual("schedule-2", schedule.Current.Version);
-                using var stale = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
+                using HttpResponseMessage stale = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
                 Assert.Contains("設定已被變更", WebUtility.HtmlDecode(await stale.Content.ReadAsStringAsync(token)));
             }
             const string retentionPath = "/settings/speed/retention";
@@ -76,8 +76,8 @@ public sealed class SpeedSettingsFormTests(TestContext context)
 
     private static async Task<Dictionary<string, string>> Fields(string html, string name, CancellationToken token)
     {
-        var document = await new HtmlParser().ParseDocumentAsync(html, token);
-        var form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == name);
+        AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(html, token);
+        AngleSharp.Dom.IElement form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == name);
         return form.QuerySelectorAll("input[name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
     }
     private sealed class Schedule : ISpeedSettings

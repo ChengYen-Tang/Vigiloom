@@ -66,8 +66,8 @@ public sealed class InventoryQuery(IDbContextFactory<SecurityAnalysisDbContext> 
     public async Task<DeviceInventoryView> GetAsync(Guid deviceId, Guid? agentId, CancellationToken token)
     {
         if (agentId is null) return new(deviceId, null, []);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var sources = await (from state in db.InventorySources.AsNoTracking()
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        InventorySourceView[] sources = await (from state in db.InventorySources.AsNoTracking()
             join snapshot in db.InventorySnapshots.AsNoTracking() on
                 new { state.AgentId, state.Source, Generation = state.CurrentGeneration } equals
                 new { snapshot.AgentId, snapshot.Source, Generation = (long?)snapshot.Generation } into current
@@ -95,8 +95,8 @@ public sealed class InventoryQuery(IDbContextFactory<SecurityAnalysisDbContext> 
     {
         if (!Enum.IsDefined(source) || snapshotId.Version != 7 || chunkIndex is < 0 or >= InventoryChunkCodec.MaximumChunks)
             throw new ArgumentException("Invalid inventory snapshot query.");
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var payload = await (from state in db.InventorySources.AsNoTracking()
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        byte[]? payload = await (from state in db.InventorySources.AsNoTracking()
             join snapshot in db.InventorySnapshots.AsNoTracking() on
                 new { state.AgentId, state.Source } equals new { snapshot.AgentId, snapshot.Source }
             join chunk in db.InventoryChunks.AsNoTracking() on
@@ -108,7 +108,7 @@ public sealed class InventoryQuery(IDbContextFactory<SecurityAnalysisDbContext> 
                  snapshot.Status == Domain.Inventory.InventorySnapshotStatus.Partial && snapshot.Outcome == InventoryOutcome.Partial)
             select chunk.Payload).SingleOrDefaultAsync(token);
         if (payload is null) return null;
-        if (!InventoryChunkCodec.TryRead(payload, out var parsed) || parsed!.SnapshotId != snapshotId ||
+        if (!InventoryChunkCodec.TryRead(payload, out InventoryChunk? parsed) || parsed!.SnapshotId != snapshotId ||
             parsed.Source != source || parsed.ChunkIndex != chunkIndex)
             throw new InvalidDataException("The saved inventory chunk is invalid.");
         return new(parsed.SnapshotId, parsed.Source, parsed.ObservedAt, parsed.ChunkIndex, parsed.ChunkCount, parsed.Items);

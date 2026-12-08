@@ -18,20 +18,20 @@ internal static class GaugeWindow
     {
         ArgumentNullException.ThrowIfNull(points);
         if (end <= start || points.Count > MaximumPoints) throw new ArgumentOutOfRangeException(nameof(points));
-        var ordered = points.ToArray();
+        NumberDataPoint[] ordered = points.ToArray();
         if (ordered.Any(point => point is null || point.TimeUnixNano < start || point.TimeUnixNano >= end))
             throw new ArgumentException("Every point must belong to the requested window.", nameof(points));
         Array.Sort(ordered, static (left, right) => left.TimeUnixNano.CompareTo(right.TimeUnixNano));
-        var missing = 0;
-        var invalid = 0;
-        var ambiguous = false;
-        var unsupported = false;
-        var capacity = false;
-        var remainingBytes = KnownProtobufFields.MaximumWindowBytes;
-        for (var i = 0; i < ordered.Length; i++)
+        int missing = 0;
+        int invalid = 0;
+        bool ambiguous = false;
+        bool unsupported = false;
+        bool capacity = false;
+        long remainingBytes = KnownProtobufFields.MaximumWindowBytes;
+        for (int i = 0; i < ordered.Length; i++)
         {
-            var point = ordered[i];
-            var fields = KnownProtobufFields.Inspect(point, ref remainingBytes);
+            NumberDataPoint? point = ordered[i];
+            KnownProtobufFields.Check fields = KnownProtobufFields.Inspect(point, ref remainingBytes);
             if (fields == KnownProtobufFields.Check.Capacity) { capacity = true; break; }
             if (fields == KnownProtobufFields.Check.Unsupported) { unsupported = true; continue; }
             if (i > 0 && ordered[i - 1].TimeUnixNano == point.TimeUnixNano) ambiguous = true;
@@ -45,8 +45,8 @@ internal static class GaugeWindow
         NumberDataPoint? latest = null;
         if (ordered.Length > 0 && !unsupported && !capacity)
         {
-            var last = ordered[^1];
-            var tied = ordered.Length > 1 && ordered[^2].TimeUnixNano == last.TimeUnixNano;
+            NumberDataPoint last = ordered[^1];
+            bool tied = ordered.Length > 1 && ordered[^2].TimeUnixNano == last.TimeUnixNano;
             if (!tied && last.Flags == 0 && last.ValueCase != NumberDataPoint.ValueOneofCase.None &&
                 (last.ValueCase != NumberDataPoint.ValueOneofCase.AsDouble || double.IsFinite(last.AsDouble)))
                 latest = last.Clone();

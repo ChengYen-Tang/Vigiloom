@@ -11,7 +11,7 @@ internal static class AccountManagementEndpoints
             HttpContext context, AdministratorActorValidator actors, AccountAdministration accounts, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            var actor = await actors.FindAsync(request.Actor);
+            System.Security.Claims.ClaimsPrincipal? actor = await actors.FindAsync(request.Actor);
             if (actor is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
             object? result = action switch
             {

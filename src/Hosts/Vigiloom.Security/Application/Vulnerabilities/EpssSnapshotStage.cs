@@ -27,22 +27,23 @@ internal sealed class EpssSnapshotStage(IDbContextFactory<SecurityAnalysisDbCont
     {
         if (sourceId == Guid.Empty || expectedVersion is not { Length: 8 } || string.IsNullOrWhiteSpace(licenseEvidence) || licenseEvidence.Length > 1024)
             throw new ArgumentException("A source, version and licensing basis are required.");
-        await using var lease = await IntelligenceRefreshLease.TryAcquireAsync(contexts, sourceId, token);
+        await using IntelligenceRefreshLease? lease = await IntelligenceRefreshLease.TryAcquireAsync(contexts, sourceId, token);
         if (lease is null) return new(EpssStageStatus.Conflict);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var source = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Id == sourceId && x.Key == SourceKey, token);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        IntelligenceSource? source = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Id == sourceId && x.Key == SourceKey, token);
         if (source is null || !source.Enabled) return new(EpssStageStatus.Unavailable);
         if (!source.Version.AsSpan().SequenceEqual(expectedVersion)) return new(EpssStageStatus.Conflict);
-        var artifact = await client.FetchAsync(source.MaximumBytes, token);
-        var revision = new IntelligenceRevision { SourceId = sourceId, UpstreamVersion = "staging", RetrievedAt = clock.GetUtcNow().ToUniversalTime(),
+        byte[] artifact = await client.FetchAsync(source.MaximumBytes, token);
+        IntelligenceRevision revision = new()
+        { SourceId = sourceId, UpstreamVersion = "staging", RetrievedAt = clock.GetUtcNow().ToUniversalTime(),
             Digest = RandomNumberGenerator.GetBytes(32), Artifact = artifact, SchemaVersion = Schema, MappingVersion = Mapping,
             LicenseEvidence = licenseEvidence, RecordCount = 0, Normalized = false };
-        await using (var begin = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token))
+        await using (IDbContextTransaction begin = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token))
         {
-            var locked = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}").SingleOrDefaultAsync(token);
+            IntelligenceSource? locked = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}").SingleOrDefaultAsync(token);
             if (locked is null || !locked.Enabled || locked.Key != SourceKey) return new(EpssStageStatus.Unavailable);
             if (!locked.Version.AsSpan().SequenceEqual(expectedVersion) || !await lease.VerifyHeldAsync(token)) return new(EpssStageStatus.Conflict);
-            var abandoned = db.IntelligenceRevisions.Where(x => x.SourceId == sourceId && x.MappingVersion == Mapping && x.UpstreamVersion == "staging" && !x.Normalized && !x.Revoked &&
+            IQueryable<IntelligenceRevision> abandoned = db.IntelligenceRevisions.Where(x => x.SourceId == sourceId && x.MappingVersion == Mapping && x.UpstreamVersion == "staging" && !x.Normalized && !x.Revoked &&
                 !db.IntelligenceActivations.Any(a => a.RevisionId == x.Id) && !db.IntelligenceCaches.Any(c => c.RevisionId == x.Id) &&
                 !db.IntelligenceActivationEvents.Any(e => e.RevisionId == x.Id || e.PreviousRevisionId == x.Id) &&
                 !db.OfflineImports.Any(o => o.RevisionId == x.Id) && !db.AdvisoryImports.Any(i => i.BaseRevisionId == x.Id || i.ResultRevisionId == x.Id));
@@ -53,16 +54,16 @@ internal sealed class EpssSnapshotStage(IDbContextFactory<SecurityAnalysisDbCont
             await begin.CommitAsync(token);
         }
         db.ChangeTracker.Clear();
-        using var batch = new DataTable();
+        using DataTable batch = new();
         batch.Columns.Add("RevisionId", typeof(Guid));
         batch.Columns.Add("Cve", typeof(string));
         batch.Columns.Add("Probability", typeof(decimal));
         batch.Columns.Add("Percentile", typeof(decimal));
         EpssMetadata? metadata = null;
-        using var compressed = new MemoryStream(artifact, writable: false);
-        using var gzip = new GZipStream(compressed, CompressionMode.Decompress);
-        using var bounded = new EpssLimitedStream(gzip, MaximumExpandedBytes);
-        var count = await EpssCsv.ReadAsync(bounded, clock.GetUtcNow(), source.MaximumRecords,
+        using MemoryStream compressed = new(artifact, writable: false);
+        using GZipStream gzip = new(compressed, CompressionMode.Decompress);
+        using EpssLimitedStream bounded = new(gzip, MaximumExpandedBytes);
+        int count = await EpssCsv.ReadAsync(bounded, clock.GetUtcNow(), source.MaximumRecords,
             (value, _) => { metadata = value; return ValueTask.CompletedTask; },
             async (value, cancellation) =>
             {
@@ -71,17 +72,17 @@ internal sealed class EpssSnapshotStage(IDbContextFactory<SecurityAnalysisDbCont
             }, token);
         bounded.ValidateFooter(artifact);
         await FlushAsync(db, lease, batch, token);
-        var digest = SHA256.HashData(artifact);
-        await using var final = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        var current = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}").SingleOrDefaultAsync(token);
+        byte[] digest = SHA256.HashData(artifact);
+        await using IDbContextTransaction final = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        IntelligenceSource? current = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}").SingleOrDefaultAsync(token);
         if (current is null || !current.Enabled || current.Key != SourceKey) return new(EpssStageStatus.Unavailable);
         if (!current.Version.AsSpan().SequenceEqual(expectedVersion) || !await lease.VerifyHeldAsync(token)) return new(EpssStageStatus.Conflict);
         if (metadata is null || await db.EpssScores.CountAsync(x => x.RevisionId == revision.Id, token) != count) throw new InvalidDataException("EPSS snapshot is incomplete.");
-        var priorCount = await db.IntelligenceRevisions.AsNoTracking().Where(x => x.SourceId == sourceId && x.MappingVersion == Mapping && x.Normalized && !x.Revoked)
+        int? priorCount = await db.IntelligenceRevisions.AsNoTracking().Where(x => x.SourceId == sourceId && x.MappingVersion == Mapping && x.Normalized && !x.Revoked)
             .OrderByDescending(x => x.RetrievedAt).Select(x => (int?)x.RecordCount).FirstOrDefaultAsync(token);
         if (priorCount.HasValue && (long)count * 2 < priorCount.Value) throw new InvalidDataException("EPSS snapshot unexpectedly shrank.");
         if (await db.IntelligenceRevisions.AnyAsync(x => x.SourceId == sourceId && x.Digest == digest && x.Revoked, token)) return new(EpssStageStatus.Unavailable);
-        var existing = await db.IntelligenceRevisions.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId && x.Digest == digest && x.MappingVersion == Mapping && x.UpstreamVersion != "staging", token);
+        IntelligenceRevision? existing = await db.IntelligenceRevisions.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId && x.Digest == digest && x.MappingVersion == Mapping && x.UpstreamVersion != "staging", token);
         if (existing is not null)
         {
             if (existing.ContentPurgedAt is not null)
@@ -109,9 +110,9 @@ internal sealed class EpssSnapshotStage(IDbContextFactory<SecurityAnalysisDbCont
     private static async Task FlushAsync(SecurityAnalysisDbContext db, IntelligenceRefreshLease lease, DataTable batch, CancellationToken token)
     {
         if (batch.Rows.Count == 0) return;
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         if (!await lease.VerifyHeldAsync(token)) throw new InvalidOperationException("EPSS refresh lease was lost.");
-        using var copy = new SqlBulkCopy((SqlConnection)db.Database.GetDbConnection(), SqlBulkCopyOptions.CheckConstraints, (SqlTransaction)transaction.GetDbTransaction())
+        using SqlBulkCopy copy = new((SqlConnection)db.Database.GetDbConnection(), SqlBulkCopyOptions.CheckConstraints, (SqlTransaction)transaction.GetDbTransaction())
         { DestinationTableName = "[security].[EpssScores]", BatchSize = BatchSize };
         foreach (DataColumn column in batch.Columns) copy.ColumnMappings.Add(column.ColumnName, column.ColumnName);
         await copy.WriteToServerAsync(batch, token);

@@ -20,17 +20,17 @@ internal abstract class RemoteBearerAuthentication(IOptionsMonitor<Authenticatio
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        var hasBearer = AuthenticationHeaderValue.TryParse(Request.Headers.Authorization, out var authorization) &&
+        bool hasBearer = AuthenticationHeaderValue.TryParse(Request.Headers.Authorization, out AuthenticationHeaderValue? authorization) &&
             string.Equals(authorization.Scheme, "Bearer", StringComparison.OrdinalIgnoreCase) &&
             !string.IsNullOrWhiteSpace(authorization.Parameter);
         if (!hasBearer && !VerifyRejectedRequests) return AuthenticateResult.NoResult();
-        using var request = new HttpRequestMessage(HttpMethod.Get, IdentityPath);
+        using HttpRequestMessage request = new(HttpMethod.Get, IdentityPath);
         if (hasBearer) request.Headers.Authorization = authorization;
         ConfigureRequest(request);
         request.Headers.TryAddWithoutValidation("X-Forwarded-Proto", Request.Scheme);
         if (Context.Connection.RemoteIpAddress is { } address)
             request.Headers.TryAddWithoutValidation("X-Forwarded-For", address.ToString());
-        using var response = await clients.CreateClient(ClientName).SendAsync(request, Context.RequestAborted);
+        using HttpResponseMessage response = await clients.CreateClient(ClientName).SendAsync(request, Context.RequestAborted);
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             return AuthenticateResult.Fail("Invalid credential.");
         if (response.StatusCode == HttpStatusCode.TooManyRequests)
@@ -41,9 +41,9 @@ internal abstract class RemoteBearerAuthentication(IOptionsMonitor<Authenticatio
         }
         response.EnsureSuccessStatusCode();
         if (!hasBearer) return AuthenticateResult.Fail("A bearer credential is required.");
-        var claims = await ReadIdentityAsync(response, Context.RequestAborted);
+        Claim[]? claims = await ReadIdentityAsync(response, Context.RequestAborted);
         if (claims is null) return AuthenticateResult.Fail("Invalid identity response.");
-        var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, ClientName));
+        ClaimsPrincipal principal = new(new ClaimsIdentity(claims, ClientName));
         return AuthenticateResult.Success(new AuthenticationTicket(principal, ClientName));
     }
 

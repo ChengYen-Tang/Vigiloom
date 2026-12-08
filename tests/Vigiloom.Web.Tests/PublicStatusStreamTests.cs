@@ -19,8 +19,8 @@ public sealed class PublicStatusStreamTests(TestContext context)
     [DataRow(PublicationResourceKind.Group)]
     public async Task RevocationEndsStreamAndReleasesItsSlot(PublicationResourceKind kind)
     {
-        var id = Guid.CreateVersion7(); var now = DateTimeOffset.UtcNow; var reads = 0;
-        using var resources = Client(_ =>
+        Guid id = Guid.CreateVersion7(); DateTimeOffset now = DateTimeOffset.UtcNow; int reads = 0;
+        using HttpClient resources = Client(_ =>
         {
             if (Interlocked.Increment(ref reads) > 2) return new(HttpStatusCode.NotFound);
             object policy = kind switch
@@ -31,22 +31,22 @@ public sealed class PublicStatusStreamTests(TestContext context)
             };
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(policy) };
         });
-        using var network = Client(_ => new(HttpStatusCode.OK) { Content = JsonContent.Create(new PublicDevice(id, "Public device", "Operational", 1, null)) });
-        using var observation = Client(request =>
+        using HttpClient network = Client(_ => new(HttpStatusCode.OK) { Content = JsonContent.Create(new PublicDevice(id, "Public device", "Operational", 1, null)) });
+        using HttpClient observation = Client(request =>
         {
             object body = request.RequestUri!.AbsolutePath.EndsWith("/versions", StringComparison.Ordinal)
                 ? new[] { new PublicObservationVersions(id, [1], [2]) }
                 : new Dictionary<Guid, PublicHealthOverview> { [id] = new(new ServiceHealthStatus(ServiceHealthState.Healthy, 1, 0), now, false, false) };
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(body) };
         });
-        var reader = new PublicReader(new RemotePublicReader(resources, new RemoteNetworkPublicClient(network), new PublicObservationClient(observation)));
-        using var admission = new PublicStreamAdmission(1, TimeSpan.FromMilliseconds(20), TimeSpan.FromSeconds(5), TimeProvider.System);
-        var services = new ServiceCollection(); services.AddLogging(); services.AddRouting();
-        await using var provider = services.BuildServiceProvider();
-        var http = new DefaultHttpContext { RequestServices = provider, RequestAborted = context.CancellationToken };
-        await using var body = new MemoryStream(); http.Response.Body = body;
+        PublicReader reader = new(new RemotePublicReader(resources, new RemoteNetworkPublicClient(network), new PublicObservationClient(observation)));
+        using PublicStreamAdmission admission = new(1, TimeSpan.FromMilliseconds(20), TimeSpan.FromSeconds(5), TimeProvider.System);
+        ServiceCollection services = new(); services.AddLogging(); services.AddRouting();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        DefaultHttpContext? http = new() { RequestServices = provider, RequestAborted = context.CancellationToken };
+        await using MemoryStream body = new(); http.Response.Body = body;
         await new PublicStatusStream(kind, id, reader, admission).ExecuteAsync(http).WaitAsync(TimeSpan.FromSeconds(3), context.CancellationToken);
-        var text = Encoding.UTF8.GetString(body.ToArray());
+        string text = Encoding.UTF8.GetString(body.ToArray());
         Assert.Contains("event: status", text); Assert.Contains("event: unavailable", text);
         Assert.AreEqual(1, admission.Slots.CurrentCount);
     }

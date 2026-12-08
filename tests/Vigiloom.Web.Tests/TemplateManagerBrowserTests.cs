@@ -22,22 +22,22 @@ public sealed class TemplateManagerBrowserTests(TestContext context)
     [TestMethod]
     public Task TemplatePreviewShowsAffectedDeviceBeforeConfirming() => PublicationTestSite.ExecuteAsync(async (host, resources, token) =>
     {
-        var now = DateTimeOffset.UtcNow;
-        var template = new PublicTemplate("Network history", true, true, now, 7);
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        PublicTemplate template = new("Network history", true, true, now, 7);
         template.ConfirmHistorySince(now.AddDays(-3));
-        var device = new Device("Internal router", "router.example", false, now);
+        Device device = new("Internal router", "router.example", false, now);
         device.SetTemplatePublication(template.Id, false, now);
         device.ConfirmPublicSince(now.AddDays(-3));
-        await using (var db = await resources.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
+        await using (ResourcesDbContext db = await resources.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
         {
             db.PublicTemplates.Add(template); await db.SaveChangesAsync(token);
             db.Devices.Add(device); await db.SaveChangesAsync(token);
         }
         host.UseKestrel(0); host.StartServer();
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
-        await using var browserContext = await browser.NewContextAsync();
-        var page = await browserContext.NewPageAsync();
+        using IPlaywright playwright = await Playwright.CreateAsync();
+        await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
+        await using IBrowserContext browserContext = await browser.NewContextAsync();
+        IPage page = await browserContext.NewPageAsync();
         await page.GotoAsync(host.ClientOptions.BaseAddress.ToString().TrimEnd('/') + "/settings/publication");
         await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("admin");
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
@@ -61,11 +61,11 @@ public sealed class TemplateManagerBrowserTests(TestContext context)
     public Task AdministratorCreatesAndEditsPublicTemplates() => PublicationTestSite.ExecuteAsync(async (host, resources, token) =>
     {
         host.UseKestrel(0); host.StartServer();
-        var url = host.ClientOptions.BaseAddress.ToString().TrimEnd('/');
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
-        await using var browserContext = await browser.NewContextAsync(new() { ViewportSize = new() { Width = 1487, Height = 1058 } });
-        var page = await browserContext.NewPageAsync();
+        string url = host.ClientOptions.BaseAddress.ToString().TrimEnd('/');
+        using IPlaywright playwright = await Playwright.CreateAsync();
+        await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
+        await using IBrowserContext browserContext = await browser.NewContextAsync(new() { ViewportSize = new() { Width = 1487, Height = 1058 } });
+        IPage page = await browserContext.NewPageAsync();
         await page.GotoAsync($"{url}/settings/publication");
         await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("admin");
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");

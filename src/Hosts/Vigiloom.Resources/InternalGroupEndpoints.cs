@@ -7,7 +7,7 @@ internal static class InternalGroupEndpoints
 {
     public static void MapInternalGroupManagement(this RouteGroupBuilder api)
     {
-        var groups = api.MapGroup("/group-management");
+        RouteGroupBuilder groups = api.MapGroup("/group-management");
         groups.MapGet("/", async (string? search, int page, GroupManagement service, CancellationToken token) =>
             Results.Ok(await service.ListAsync(search, page, token)));
         groups.MapGet("/{id:guid}", async (Guid id, GroupManagement service, CancellationToken token) =>

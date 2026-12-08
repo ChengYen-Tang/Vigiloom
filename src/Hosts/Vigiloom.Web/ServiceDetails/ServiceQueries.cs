@@ -21,7 +21,7 @@ internal sealed class ServiceQueries(HttpClient client)
 
     public Task<ServiceHealthHistory?> HistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token)
     {
-        var path = QueryHelpers.AddQueryString($"internal/v1/health/{id:D}/history", new Dictionary<string, string?>
+        string path = QueryHelpers.AddQueryString($"internal/v1/health/{id:D}/history", new Dictionary<string, string?>
         {
             ["from"] = from.ToString("O", CultureInfo.InvariantCulture), ["to"] = to.ToString("O", CultureInfo.InvariantCulture)
         });
@@ -58,7 +58,7 @@ internal sealed class ServiceQueries(HttpClient client)
 
     private async Task<T?> GetAsync<T>(string path, CancellationToken token)
     {
-        using var response = await client.GetAsync(path, token);
+        using HttpResponseMessage response = await client.GetAsync(path, token);
         if (response.StatusCode == HttpStatusCode.NotFound) return default;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken: token)

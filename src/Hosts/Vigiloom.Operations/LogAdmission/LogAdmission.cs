@@ -27,18 +27,18 @@ public static class LogAdmission
         if (source.Kind is not (LogSourceKind.Agent or LogSourceKind.Application) || source.Id.Version != 7 || count <= 0)
             throw new ArgumentException("A trusted source and positive record count are required.");
 
-        var policy = await ReadPolicyAsync(connection, transaction, token);
+        Policy policy = await ReadPolicyAsync(connection, transaction, token);
         if (count > policy.SourceBurst || count > policy.GlobalBurst) return new(LogAdmissionStatus.BatchTooLarge);
-        var locked = await LockAndReadBucketsAsync(connection, transaction, source, token);
+        (DateTimeOffset Now, TokenBucket.State? Global, TokenBucket.State? Individual)? locked = await LockAndReadBucketsAsync(connection, transaction, source, token);
         if (locked is null) return new(LogAdmissionStatus.Busy);
-        var (now, global, individual) = locked.Value;
+        (DateTimeOffset now, TokenBucket.State? global, TokenBucket.State? individual) = locked.Value;
         global = TokenBucket.Refill(global, policy.GlobalBurst, policy.GlobalRate, policy.Version, policy.UpdatedAt, now);
         individual = TokenBucket.Refill(individual, policy.SourceBurst, policy.SourceRate, policy.Version, policy.UpdatedAt, now);
-        var needed = count * TokenBucket.Unit;
+        long needed = count * TokenBucket.Unit;
         if (global.Tokens < needed || individual.Tokens < needed)
         {
-            var globalWait = TokenBucket.RetryMicroseconds(needed - global.Tokens, policy.GlobalRate, global.LastRefill, now);
-            var sourceWait = TokenBucket.RetryMicroseconds(needed - individual.Tokens, policy.SourceRate, individual.LastRefill, now);
+            long globalWait = TokenBucket.RetryMicroseconds(needed - global.Tokens, policy.GlobalRate, global.LastRefill, now);
+            long sourceWait = TokenBucket.RetryMicroseconds(needed - individual.Tokens, policy.SourceRate, individual.LastRefill, now);
             return new(LogAdmissionStatus.RateLimited, TimeSpan.FromTicks(Math.Max(globalWait, sourceWait) * 10));
         }
         await SaveBucketsAsync(connection, transaction, source, global with { Tokens = global.Tokens - needed },
@@ -48,10 +48,10 @@ public static class LogAdmission
 
     private static async Task<Policy> ReadPolicyAsync(DbConnection connection, DbTransaction transaction, CancellationToken token)
     {
-        await using var command = connection.CreateCommand();
+        await using DbCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "SELECT [SourceRate], [SourceBurst], [GlobalRate], [GlobalBurst], [Version], [UpdatedAt] FROM [logquota].[Policies] WITH (HOLDLOCK) WHERE [Name] = N'central'";
-        await using var reader = await command.ExecuteReaderAsync(token);
+        await using DbDataReader reader = await command.ExecuteReaderAsync(token);
         return await reader.ReadAsync(token)
             ? new(reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3), reader.GetFieldValue<byte[]>(4), reader.GetFieldValue<DateTimeOffset>(5))
             : new(20, 100, 1_000, 2_000, [], DateTimeOffset.MinValue);
@@ -60,7 +60,7 @@ public static class LogAdmission
     private static async Task<(DateTimeOffset Now, TokenBucket.State? Global, TokenBucket.State? Individual)?> LockAndReadBucketsAsync(
         DbConnection connection, DbTransaction transaction, LogSource source, CancellationToken token)
     {
-        await using var command = connection.CreateCommand();
+        await using DbCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
             SET NOCOUNT ON;
@@ -76,17 +76,17 @@ public static class LogAdmission
             """;
         Add(command, "@global", DbType.Guid, Guid.Empty);
         Add(command, "@kind", DbType.Byte, (byte)source.Kind); Add(command, "@source", DbType.Guid, source.Id);
-        await using var reader = await command.ExecuteReaderAsync(token);
+        await using DbDataReader reader = await command.ExecuteReaderAsync(token);
         await reader.ReadAsync(token);
         if (reader.GetInt32(0) < 0) return null;
         await reader.NextResultAsync(token);
         await reader.ReadAsync(token);
-        var now = reader.GetFieldValue<DateTimeOffset>(0);
+        DateTimeOffset now = reader.GetFieldValue<DateTimeOffset>(0);
         await reader.NextResultAsync(token);
         TokenBucket.State? global = null, individual = null;
         while (await reader.ReadAsync(token))
         {
-            var bucket = new TokenBucket.State(reader.GetInt64(1), reader.GetFieldValue<DateTimeOffset>(2), reader.GetFieldValue<byte[]>(3), true);
+            TokenBucket.State bucket = new(reader.GetInt64(1), reader.GetFieldValue<DateTimeOffset>(2), reader.GetFieldValue<byte[]>(3), true);
             if (reader.GetByte(0) == 0) global = bucket;
             else individual = bucket;
         }
@@ -96,7 +96,7 @@ public static class LogAdmission
     private static async Task SaveBucketsAsync(DbConnection connection, DbTransaction transaction, LogSource source,
         TokenBucket.State global, TokenBucket.State individual, CancellationToken token)
     {
-        await using var command = connection.CreateCommand();
+        await using DbCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = Statement("global", global.Exists) + Statement("individual", individual.Exists);
         AddBucket(command, "global", 0, Guid.Empty, global);
@@ -117,7 +117,7 @@ public static class LogAdmission
 
     private static void Add(DbCommand command, string name, DbType type, object value, int size = 0)
     {
-        var parameter = command.CreateParameter(); parameter.ParameterName = name; parameter.DbType = type; parameter.Value = value;
+        DbParameter? parameter = command.CreateParameter(); parameter.ParameterName = name; parameter.DbType = type; parameter.Value = value;
         if (size != 0) parameter.Size = size;
         command.Parameters.Add(parameter);
     }

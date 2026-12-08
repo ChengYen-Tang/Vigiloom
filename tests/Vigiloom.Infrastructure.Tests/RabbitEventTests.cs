@@ -13,22 +13,22 @@ public sealed class RabbitEventTests(TestContext context)
     [TestMethod]
     public async Task FailedEventMovesBehindItsPredecessorWithoutChangingIdentity()
     {
-        var port = Environment.GetEnvironmentVariable("VIGILOOM_TEST_RABBITMQ_PORT");
+        string? port = Environment.GetEnvironmentVariable("VIGILOOM_TEST_RABBITMQ_PORT");
         if (string.IsNullOrWhiteSpace(port)) Assert.Inconclusive("Set VIGILOOM_TEST_RABBITMQ_PORT to an isolated test broker.");
-        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        IConfigurationRoot config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         { ["RabbitMQ:Port"] = port, ["RabbitMQ:HostName"] = "127.0.0.1" }).Build();
-        var suffix = Guid.CreateVersion7().ToString("N");
-        var subscription = new EventSubscription("test.order." + suffix, ["changed"]);
-        var topology = new EventTopology("test.order.exchange." + suffix, [subscription]);
-        await using var connection = new RabbitConnection(config);
-        var handler = new OrderedCollector();
-        using var services = new ServiceCollection().AddSingleton<IServiceEventHandler>(handler).BuildServiceProvider();
-        using var receiver = new RabbitEventReceiver(connection, topology, subscription, services.GetRequiredService<IServiceScopeFactory>(), NullLogger<RabbitEventReceiver>.Instance);
-        var token = context.CancellationToken;
+        string suffix = Guid.CreateVersion7().ToString("N");
+        EventSubscription subscription = new("test.order." + suffix, ["changed"]);
+        EventTopology topology = new("test.order.exchange." + suffix, [subscription]);
+        await using RabbitConnection connection = new(config);
+        OrderedCollector handler = new();
+        using ServiceProvider services = new ServiceCollection().AddSingleton<IServiceEventHandler>(handler).BuildServiceProvider();
+        using RabbitEventReceiver receiver = new(connection, topology, subscription, services.GetRequiredService<IServiceScopeFactory>(), NullLogger<RabbitEventReceiver>.Instance);
+        CancellationToken token = context.CancellationToken;
         try
         {
-            var publisher = new RabbitEventPublisher(connection, topology);
-            var second = Guid.CreateVersion7();
+            RabbitEventPublisher publisher = new(connection, topology);
+            Guid second = Guid.CreateVersion7();
             await publisher.PublishAsync(new(second, "changed", "second"), token);
             await publisher.PublishAsync(new(Guid.CreateVersion7(), "changed", "first"), token);
             await receiver.StartAsync(token);
@@ -38,8 +38,8 @@ public sealed class RabbitEventTests(TestContext context)
         finally
         {
             await receiver.StopAsync(CancellationToken.None);
-            var broker = await connection.GetAsync(CancellationToken.None);
-            await using var channel = await broker.CreateChannelAsync(cancellationToken: CancellationToken.None);
+            RabbitMQ.Client.IConnection broker = await connection.GetAsync(CancellationToken.None);
+            await using RabbitMQ.Client.IChannel channel = await broker.CreateChannelAsync(cancellationToken: CancellationToken.None);
             await channel.QueueDeleteAsync(subscription.Queue, ifUnused: false, ifEmpty: false, noWait: false, CancellationToken.None);
             await channel.ExchangeDeleteAsync(topology.Exchange, cancellationToken: CancellationToken.None);
         }
@@ -48,42 +48,42 @@ public sealed class RabbitEventTests(TestContext context)
     [TestMethod]
     public async Task PublishesToEachServiceAndSharesWorkBetweenInstances()
     {
-        var port = Environment.GetEnvironmentVariable("VIGILOOM_TEST_RABBITMQ_PORT");
+        string? port = Environment.GetEnvironmentVariable("VIGILOOM_TEST_RABBITMQ_PORT");
         if (string.IsNullOrWhiteSpace(port)) Assert.Inconclusive("Set VIGILOOM_TEST_RABBITMQ_PORT to an isolated test broker.");
-        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        IConfigurationRoot config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         { ["RabbitMQ:Port"] = port, ["RabbitMQ:HostName"] = "127.0.0.1" }).Build();
-        var suffix = Guid.CreateVersion7().ToString("N");
-        var first = new EventSubscription("test.first." + suffix, ["device.changed"]);
-        var second = new EventSubscription("test.second." + suffix, ["device.changed"]);
-        var topology = new EventTopology("test.exchange." + suffix, [first, second]);
-        await using var connection = new RabbitConnection(config);
-        var receivedFirst = new Collector(8);
-        var receivedSecond = new Collector(8);
-        var firstWorker = new InstanceCollector(receivedFirst);
-        var secondWorker = new InstanceCollector(receivedFirst);
-        using var firstServices = new ServiceCollection().AddSingleton<IServiceEventHandler>(firstWorker).BuildServiceProvider();
-        using var otherServices = new ServiceCollection().AddSingleton<IServiceEventHandler>(secondWorker).BuildServiceProvider();
-        using var secondServices = new ServiceCollection().AddSingleton<IServiceEventHandler>(receivedSecond).BuildServiceProvider();
-        using var a = new RabbitEventReceiver(connection, topology, first, firstServices.GetRequiredService<IServiceScopeFactory>(), NullLogger<RabbitEventReceiver>.Instance);
-        using var b = new RabbitEventReceiver(connection, topology, first, otherServices.GetRequiredService<IServiceScopeFactory>(), NullLogger<RabbitEventReceiver>.Instance);
-        using var c = new RabbitEventReceiver(connection, topology, second, secondServices.GetRequiredService<IServiceScopeFactory>(), NullLogger<RabbitEventReceiver>.Instance);
-        var token = context.CancellationToken;
+        string suffix = Guid.CreateVersion7().ToString("N");
+        EventSubscription first = new("test.first." + suffix, ["device.changed"]);
+        EventSubscription second = new("test.second." + suffix, ["device.changed"]);
+        EventTopology topology = new("test.exchange." + suffix, [first, second]);
+        await using RabbitConnection connection = new(config);
+        Collector receivedFirst = new(8);
+        Collector receivedSecond = new(8);
+        InstanceCollector firstWorker = new(receivedFirst);
+        InstanceCollector secondWorker = new(receivedFirst);
+        using ServiceProvider firstServices = new ServiceCollection().AddSingleton<IServiceEventHandler>(firstWorker).BuildServiceProvider();
+        using ServiceProvider otherServices = new ServiceCollection().AddSingleton<IServiceEventHandler>(secondWorker).BuildServiceProvider();
+        using ServiceProvider secondServices = new ServiceCollection().AddSingleton<IServiceEventHandler>(receivedSecond).BuildServiceProvider();
+        using RabbitEventReceiver a = new(connection, topology, first, firstServices.GetRequiredService<IServiceScopeFactory>(), NullLogger<RabbitEventReceiver>.Instance);
+        using RabbitEventReceiver b = new(connection, topology, first, otherServices.GetRequiredService<IServiceScopeFactory>(), NullLogger<RabbitEventReceiver>.Instance);
+        using RabbitEventReceiver c = new(connection, topology, second, secondServices.GetRequiredService<IServiceScopeFactory>(), NullLogger<RabbitEventReceiver>.Instance);
+        CancellationToken token = context.CancellationToken;
         try
         {
             await a.StartAsync(token); await b.StartAsync(token); await c.StartAsync(token);
-            var broker = await connection.GetAsync(token);
-            await using (var channel = await broker.CreateChannelAsync(cancellationToken: token))
+            RabbitMQ.Client.IConnection broker = await connection.GetAsync(token);
+            await using (RabbitMQ.Client.IChannel channel = await broker.CreateChannelAsync(cancellationToken: token))
             {
                 await topology.DeclareAsync(channel, token);
-                using var ready = CancellationTokenSource.CreateLinkedTokenSource(token);
+                using CancellationTokenSource ready = CancellationTokenSource.CreateLinkedTokenSource(token);
                 ready.CancelAfter(TimeSpan.FromSeconds(10));
                 while ((await channel.QueueDeclarePassiveAsync(first.Queue, ready.Token)).ConsumerCount < 2 ||
                        (await channel.QueueDeclarePassiveAsync(second.Queue, ready.Token)).ConsumerCount < 1)
                     await Task.Delay(50, ready.Token);
             }
-            var publisher = new RabbitEventPublisher(connection, topology);
-            var ids = Enumerable.Range(0, 8).Select(_ => Guid.CreateVersion7()).ToArray();
-            foreach (var id in ids) await publisher.PublishAsync(new(id, "device.changed", "{}"), token);
+            RabbitEventPublisher publisher = new(connection, topology);
+            Guid[] ids = Enumerable.Range(0, 8).Select(_ => Guid.CreateVersion7()).ToArray();
+            foreach (Guid id in ids) await publisher.PublishAsync(new(id, "device.changed", "{}"), token);
             await Task.WhenAll(receivedFirst.Completed.Task, receivedSecond.Completed.Task).WaitAsync(TimeSpan.FromSeconds(20), token);
             CollectionAssert.AreEquivalent(ids, receivedFirst.Events.ToArray());
             CollectionAssert.AreEquivalent(ids, receivedSecond.Events.ToArray());
@@ -93,8 +93,8 @@ public sealed class RabbitEventTests(TestContext context)
         finally
         {
             await a.StopAsync(CancellationToken.None); await b.StopAsync(CancellationToken.None); await c.StopAsync(CancellationToken.None);
-            var broker = await connection.GetAsync(CancellationToken.None);
-            await using var channel = await broker.CreateChannelAsync(cancellationToken: CancellationToken.None);
+            RabbitMQ.Client.IConnection broker = await connection.GetAsync(CancellationToken.None);
+            await using RabbitMQ.Client.IChannel channel = await broker.CreateChannelAsync(cancellationToken: CancellationToken.None);
             await channel.QueueDeleteAsync(first.Queue, ifUnused: false, ifEmpty: false, noWait: false, CancellationToken.None);
             await channel.QueueDeleteAsync(second.Queue, ifUnused: false, ifEmpty: false, noWait: false, CancellationToken.None);
             await channel.ExchangeDeleteAsync(topology.Exchange, cancellationToken: CancellationToken.None);

@@ -18,11 +18,11 @@ internal static class AgentMetricConfiguration
     private static AgentMetricSettingsOverrides Values(AgentMetricSetting? row) => new(row?.HostIntervalSeconds, row?.ProcessIntervalSeconds, row?.CpuMillisecondsPerMinute, row?.WorkingSetLimitMiB, row?.ProcessCollectionBudgetMs, row?.IoLimitMiBPerMinute);
     internal static AgentMetricSettingsView ToView(Guid? deviceId, IReadOnlyList<AgentMetricSetting> rows)
     {
-        var platform = rows.SingleOrDefault(x => x.DeviceId is null);
-        var device = deviceId is null ? null : rows.SingleOrDefault(x => x.DeviceId == deviceId);
-        var inherited = deviceId is null ? AgentMetricSettings.Default : Resolve(AgentMetricSettings.Default, Values(platform));
-        var effective = deviceId is null ? Resolve(inherited, Values(platform)) : Resolve(inherited, Values(device));
-        var scope = deviceId is null ? platform : device;
+        AgentMetricSetting? platform = rows.SingleOrDefault(x => x.DeviceId is null);
+        AgentMetricSetting? device = deviceId is null ? null : rows.SingleOrDefault(x => x.DeviceId == deviceId);
+        AgentMetricSettings inherited = deviceId is null ? AgentMetricSettings.Default : Resolve(AgentMetricSettings.Default, Values(platform));
+        AgentMetricSettings effective = deviceId is null ? Resolve(inherited, Values(platform)) : Resolve(inherited, Values(device));
+        AgentMetricSetting? scope = deviceId is null ? platform : device;
         return new(deviceId, Values(scope), scope is null ? "" : Convert.ToBase64String(scope.Version),
             AgentMetricSettingsSnapshot.Create(effective), AgentMetricSettingsSnapshot.Create(inherited));
     }

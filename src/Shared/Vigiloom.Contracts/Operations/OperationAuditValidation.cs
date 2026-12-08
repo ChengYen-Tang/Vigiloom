@@ -16,7 +16,7 @@ public static class OperationAuditValidation
         if (audit.ActorId == Guid.Empty || audit.ResourceId == Guid.Empty || audit.OccurredAt.Offset != TimeSpan.Zero || audit.OccurredAt == default)
             throw new ArgumentException("Invalid audit event metadata.", nameof(audit));
 
-        var (kind, details) = audit.Details switch
+        (short kind, string details) = audit.Details switch
         {
             EventTimelineAccessed access when IsValid(access) => (AuditKinds.EventTimelineAccessedV1, JsonSerializer.Serialize(access)),
             EventEvidenceAccessed access when IsValid(access) => (AuditKinds.EventEvidenceAccessedV1, JsonSerializer.Serialize(access)),
@@ -192,7 +192,7 @@ public static class OperationAuditValidation
         change.GraceUntil - change.ActivatedAt == TimeSpan.FromHours(24) + TimeSpan.FromMinutes(5) &&
         ((change.Previous == AgentReplayPhase.Disabled && change.Current == AgentReplayPhase.Grace && change.EnforcedAt is null) ||
          (change.Previous == AgentReplayPhase.Grace && change.Current == AgentReplayPhase.Enforced &&
-          change.EnforcedAt is { Offset: var offset } enforced && offset == TimeSpan.Zero && enforced >= change.GraceUntil)) &&
+          change.EnforcedAt is { Offset.Ticks: 0 } enforced && enforced >= change.GraceUntil)) &&
         IsVersion(change.PreviousVersion) && IsVersion(change.CurrentVersion);
 
     public static bool IsValid(AgentInboxSettingsChanged change) =>
@@ -208,7 +208,7 @@ public static class OperationAuditValidation
     {
         if (value is null || value.Length != 12) return false;
         Span<byte> bytes = stackalloc byte[8];
-        return Convert.TryFromBase64String(value, bytes, out var written) && written == bytes.Length;
+        return Convert.TryFromBase64String(value, bytes, out int written) && written == bytes.Length;
     }
 
 }

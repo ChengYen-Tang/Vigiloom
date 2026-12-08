@@ -16,16 +16,16 @@ public sealed class IntelligenceRevocation(IDbContextFactory<SecurityAnalysisDbC
     public async Task<IntelligenceRevocationResult> RevokeAsync(Guid sourceId, Guid revisionId, Guid actorId, CancellationToken token)
     {
         if (sourceId == Guid.Empty || revisionId.Version != 7 || actorId == Guid.Empty) throw new ArgumentException("Invalid identity.");
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        var source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        Domain.Intelligence.IntelligenceSource? source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
             .SingleOrDefaultAsync(token);
         if (source is null) return IntelligenceRevocationResult.NotFound;
-        var revision = await db.IntelligenceRevisions.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceRevisions] WITH (UPDLOCK, HOLDLOCK) WHERE [SourceId] = {sourceId} AND [Id] = {revisionId}")
+        Domain.Intelligence.IntelligenceRevision? revision = await db.IntelligenceRevisions.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceRevisions] WITH (UPDLOCK, HOLDLOCK) WHERE [SourceId] = {sourceId} AND [Id] = {revisionId}")
             .SingleOrDefaultAsync(token);
         if (revision is null) return IntelligenceRevocationResult.NotFound;
         if (revision.Revoked) return IntelligenceRevocationResult.AlreadyRevoked;
-        var active = await db.IntelligenceActivations.SingleOrDefaultAsync(x => x.SourceId == sourceId, token);
+        Domain.Intelligence.IntelligenceActivation? active = await db.IntelligenceActivations.SingleOrDefaultAsync(x => x.SourceId == sourceId, token);
         // Advisory snapshots can retain entries from earlier revisions. Invalidate the
         // active token whenever any advisory provenance is revoked; readers recheck eligibility.
         if (active is not null && (source.Key == "github-reviewed" ||

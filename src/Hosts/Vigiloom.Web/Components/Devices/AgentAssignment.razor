@@ -57,7 +57,7 @@
         {
             AgentPackagePage result = await Versions.PackagesAsync(page, token);
             packages.AddRange(result.Items.Where(item => item.Cached && (current.ReportedRuntimeIdentifier is null || current.ReportedRuntimeIdentifier == item.RuntimeIdentifier)));
-            if (!result.HasMore || result.Items.Count == 0) break;
+            if (result is not { HasMore: true, Items.Count: > 0 }) break;
         }
     }
 

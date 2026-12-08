@@ -8,7 +8,7 @@ public static class ServiceWorkWorker
 {
     public static TemporalWorker Create(ITemporalClient client, string taskQueue, IServiceWorkHandler handler)
     {
-        var activities = new ServiceActivities(handler);
+        ServiceActivities activities = new(handler);
         return new TemporalWorker(client, new TemporalWorkerOptions(taskQueue)
             .AddWorkflow<ServiceWorkflow>()
             .AddActivity(activities.ExecuteAsync));

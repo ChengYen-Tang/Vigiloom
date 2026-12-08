@@ -11,7 +11,7 @@ public sealed class NotificationReader(IDbContextFactory<OperationsDbContext> co
         if (query.Page is < 1 or > 1000 || query.Source is { Length: > 64 } || query.Start > query.End)
             throw new ArgumentOutOfRangeException(nameof(query));
         const int pageSize = 50;
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using OperationsDbContext db = await contexts.CreateDbContextAsync(token);
         var ping = db.PingAlerts.AsNoTracking().Where(x => query.Source == null || query.Source == "" || query.Source == "ping")
             .Select(x => new { x.Id, Source = "ping", ResourceId = x.DeviceId, Target = (string?)x.Target,
                 CheckId = (Guid?)null, x.OpenedAt, x.RecoveredAt, State = (int?)null, x.RowId });
@@ -34,24 +34,24 @@ public sealed class NotificationReader(IDbContextFactory<OperationsDbContext> co
         if (query.Page is < 1 or > 1000 || query.Source is { Length: > 64 } || query.Start > query.End)
             throw new ArgumentOutOfRangeException(nameof(query));
         const int pageSize = 50;
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var selected = db.Notifications.AsNoTracking();
+        await using OperationsDbContext db = await contexts.CreateDbContextAsync(token);
+        IQueryable<Domain.Notification>? selected = db.Notifications.AsNoTracking();
         if (!string.IsNullOrWhiteSpace(query.Source)) selected = selected.Where(x => x.Source == query.Source);
         if (query.Start is { } start)
         {
-            var from = new DateTimeOffset(start.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+            DateTimeOffset from = new(start.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
             selected = selected.Where(x => x.OccurredAt >= from);
         }
         if (query.End is { } end && end != DateOnly.MaxValue)
         {
-            var until = new DateTimeOffset(end.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+            DateTimeOffset until = new(end.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
             selected = selected.Where(x => x.OccurredAt < until);
         }
-        var rows = await selected.OrderByDescending(x => x.OccurredAt).ThenByDescending(x => x.RowId)
+        NotificationView[] rows = await selected.OrderByDescending(x => x.OccurredAt).ThenByDescending(x => x.RowId)
             .Skip((query.Page - 1) * pageSize).Take(pageSize + 1)
             .Select(x => new NotificationView(x.Id, x.MessageId, x.Source, x.OccurredAt, x.Title, x.Detail,
                 x.ResourceId, x.EvidenceOwnerId, x.EvidenceId, x.RuleTestId)).ToArrayAsync(token);
-        var retentionDays = await db.AuditRetentionSettings.AsNoTracking().Select(x => (int?)x.Days).SingleOrDefaultAsync(token) ?? 365;
+        int retentionDays = await db.AuditRetentionSettings.AsNoTracking().Select(x => (int?)x.Days).SingleOrDefaultAsync(token) ?? 365;
         return new(rows.Take(pageSize).ToArray(), query.Page, rows.Length > pageSize && query.Page < 1000, retentionDays);
     }
 }

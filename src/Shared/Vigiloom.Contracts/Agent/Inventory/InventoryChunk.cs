@@ -111,7 +111,7 @@ public static class InventoryChunkCodec
 
     private static JsonSerializerOptions CreateOptions()
     {
-        var options = AgentBatchJson.CreateOptions<InventoryEntry>(MaximumItemsPerChunk);
+        JsonSerializerOptions options = AgentBatchJson.CreateOptions<InventoryEntry>(MaximumItemsPerChunk);
         options.Converters.Add(new BoundedMembersConverter());
         return options;
     }
@@ -128,7 +128,7 @@ public static class InventoryChunkCodec
         if (bytes.Length is < 1 or > AgentBatchCodec.MaximumBytes) return false;
         try
         {
-            var parsed = JsonSerializer.Deserialize<InventoryChunk>(bytes, Options);
+            InventoryChunk? parsed = JsonSerializer.Deserialize<InventoryChunk>(bytes, Options);
             if (!IsValid(parsed)) return false;
             chunk = parsed;
             return true;
@@ -152,9 +152,9 @@ public static class InventoryChunkCodec
         if (chunk.TotalItems == 0 && (chunk.ChunkCount != 1 || chunk.ChunkIndex != 0 || chunk.Items.Count != 0)) return false;
         if (chunk.TotalItems > 0 && chunk.Items.Count == 0) return false;
         if (chunk.Outcome is InventoryOutcome.PermissionDenied or InventoryOutcome.Unsupported or InventoryOutcome.Error && chunk.TotalItems != 0) return false;
-        var keys = new HashSet<string>(StringComparer.Ordinal);
-        var memberCount = 0;
-        foreach (var item in chunk.Items)
+        HashSet<string>? keys = new(StringComparer.Ordinal);
+        int memberCount = 0;
+        foreach (InventoryEntry? item in chunk.Items)
         {
             if (item is null || !ValidText(item.Key, 2048, false) || !keys.Add(item.Key) || !ValidText(item.Name, 2048, false) ||
                 !ValidText(item.Version, 2048, true) || !ValidText(item.Architecture, 128, true) ||
@@ -192,7 +192,7 @@ public static class InventoryChunkCodec
                 chunk.SchemaVersion != WindowsUpdateRelationshipsSchemaVersion && (item.UpdateServerSelection is not null || item.UpdateServiceId is not null || item.UpdateSupersededIds is not null) ||
                 chunk.SchemaVersion == WindowsUpdateRelationshipsSchemaVersion && (item.UpdateServerSelection is not (>= 0 and <= 3) || item.UpdateSupersededIds is null) ||
                 item.UpdateSupersededIds is { Count: > MaximumMembers } ||
-                item.UpdateSupersededIds?.Any(member => !Guid.TryParseExact(member, "D", out var id) || id == Guid.Empty) == true ||
+                item.UpdateSupersededIds?.Any(member => !Guid.TryParseExact(member, "D", out Guid id) || id == Guid.Empty) == true ||
                 item.UpdateSupersededIds is { } superseded && superseded.Distinct(StringComparer.OrdinalIgnoreCase).Count() != superseded.Count ||
                 item.UpdateCves is { Count: > MaximumMembers } || item.UpdateKbs is { Count: > MaximumMembers } ||
                 item.UpdateCves?.Any(member => !ValidText(member, MaximumMemberLength, false)) == true ||
@@ -254,12 +254,12 @@ public static class InventoryChunkCodec
         public override IReadOnlyList<string> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             if (reader.TokenType != JsonTokenType.StartArray) throw new JsonException("Members must be an array.");
-            var members = new List<string>();
+            List<string> members = new();
             while (reader.Read())
             {
                 if (reader.TokenType == JsonTokenType.EndArray) return members;
                 if (members.Count >= MaximumMembers || reader.TokenType != JsonTokenType.String) throw new JsonException("Invalid inventory members.");
-                var member = reader.GetString();
+                string? member = reader.GetString();
                 if (!ValidText(member, MaximumMemberLength, false)) throw new JsonException("Invalid inventory member.");
                 members.Add(member!);
             }
@@ -269,7 +269,7 @@ public static class InventoryChunkCodec
         public override void Write(Utf8JsonWriter writer, IReadOnlyList<string> value, JsonSerializerOptions options)
         {
             writer.WriteStartArray();
-            foreach (var member in value) writer.WriteStringValue(member);
+            foreach (string? member in value) writer.WriteStringValue(member);
             writer.WriteEndArray();
         }
     }

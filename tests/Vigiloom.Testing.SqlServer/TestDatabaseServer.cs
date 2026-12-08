@@ -37,8 +37,8 @@ public sealed class TestDatabaseServer
     /// <summary>Uses explicit test-only environment settings, or the Windows LocalDB default.</summary>
     public static TestDatabaseServer FromEnvironment()
     {
-        var connection = Environment.GetEnvironmentVariable("VIGILOOM_TEST_SQL_CONNECTION");
-        var allowedSource = Environment.GetEnvironmentVariable("VIGILOOM_TEST_SQL_ALLOW_SOURCE");
+        string? connection = Environment.GetEnvironmentVariable("VIGILOOM_TEST_SQL_CONNECTION");
+        string? allowedSource = Environment.GetEnvironmentVariable("VIGILOOM_TEST_SQL_ALLOW_SOURCE");
         if (connection is null && allowedSource is null)
         {
             return LocalDb();
@@ -60,7 +60,7 @@ public sealed class TestDatabaseServer
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
         ArgumentException.ThrowIfNullOrWhiteSpace(allowedDataSource);
-        var connection = new SqlConnectionStringBuilder(connectionString);
+        SqlConnectionStringBuilder? connection = new(connectionString);
         if (!string.Equals(connection.InitialCatalog, "master", StringComparison.OrdinalIgnoreCase)
             || !string.Equals(connection.DataSource, allowedDataSource, StringComparison.OrdinalIgnoreCase)
             || string.Equals(connection.DataSource, LocalDbSource, StringComparison.OrdinalIgnoreCase)
@@ -74,7 +74,7 @@ public sealed class TestDatabaseServer
 
     internal string ForDatabase(string databaseName)
     {
-        var builder = new SqlConnectionStringBuilder(ConnectionString) { InitialCatalog = databaseName, Pooling = true };
+        SqlConnectionStringBuilder builder = new(ConnectionString) { InitialCatalog = databaseName, Pooling = true };
         return builder.ConnectionString;
     }
 }

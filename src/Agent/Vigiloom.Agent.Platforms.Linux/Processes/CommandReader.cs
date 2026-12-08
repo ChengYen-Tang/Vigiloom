@@ -13,31 +13,31 @@ internal static class CommandReader
     internal static async Task<(InventoryReadStatus Status, string Output)> ReadAsync(string path, string[] arguments, CancellationToken token)
     {
         if (!File.Exists(path)) return (InventoryReadStatus.Unsupported, "");
-        var start = new ProcessStartInfo(path)
+        ProcessStartInfo? start = new(path)
         {
             UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
             CreateNoWindow = true, StandardOutputEncoding = new UTF8Encoding(false, true)
         };
-        foreach (var argument in arguments) start.ArgumentList.Add(argument);
+        foreach (string? argument in arguments) start.ArgumentList.Add(argument);
         start.Environment["LC_ALL"] = "C";
         start.Environment["SYSTEMD_COLORS"] = "0";
         start.Environment["SYSTEMD_PAGER"] = "cat";
-        using var process = new Process { StartInfo = start };
-        var started = false;
+        using Process process = new() { StartInfo = start };
+        bool started = false;
         Task? errors = null;
         try
         {
             if (!process.Start()) return (InventoryReadStatus.Error, "");
             started = true;
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromSeconds(30));
             errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null, deadline.Token);
-            var output = new StringBuilder();
-            var buffer = new char[4096];
+            StringBuilder output = new();
+            char[] buffer = new char[4096];
             bool truncated = false;
             while (true)
             {
-                var count = await process.StandardOutput.ReadAsync(buffer.AsMemory(), deadline.Token);
+                int count = await process.StandardOutput.ReadAsync(buffer.AsMemory(), deadline.Token);
                 if (count == 0) break;
                 if (count > MaximumCharacters - output.Length) { truncated = true; break; }
                 output.Append(buffer, 0, count);
@@ -57,7 +57,7 @@ internal static class CommandReader
             if (started)
             {
                 Stop(process);
-                using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                using CancellationTokenSource cleanup = new(TimeSpan.FromSeconds(5));
                 await process.WaitForExitAsync(cleanup.Token);
                 if (errors is not null)
                 {

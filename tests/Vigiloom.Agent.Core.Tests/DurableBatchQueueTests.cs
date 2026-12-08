@@ -10,15 +10,15 @@ public sealed class DurableBatchQueueTests
     [TestMethod]
     public async Task QueuePersistsUntilAcknowledged()
     {
-        var root = Path.Combine(AppContext.BaseDirectory, "agent-test-" + Guid.NewGuid().ToString("N"));
+        string root = Path.Combine(AppContext.BaseDirectory, "agent-test-" + Guid.NewGuid().ToString("N"));
         try
         {
-            var id = Guid.CreateVersion7();
-            var batch = new QueuedBatch(Guid.CreateVersion7(), DateTimeOffset.UtcNow, 1, Encoding.UTF8.GetBytes("sample"));
-            var queue = new DurableBatchQueue(new IdentityVault(root), id, 4096, 4);
+            Guid id = Guid.CreateVersion7();
+            QueuedBatch batch = new(Guid.CreateVersion7(), DateTimeOffset.UtcNow, 1, Encoding.UTF8.GetBytes("sample"));
+            DurableBatchQueue queue = new(new IdentityVault(root), id, 4096, 4);
             Assert.AreEqual(EnqueueResult.Queued, await queue.EnqueueManyAsync([batch], CancellationToken.None));
-            var reopened = new DurableBatchQueue(new IdentityVault(root), id, 4096, 4);
-            var pending = await reopened.PeekAsync(CancellationToken.None);
+            DurableBatchQueue reopened = new(new IdentityVault(root), id, 4096, 4);
+            QueuedBatch? pending = await reopened.PeekAsync(CancellationToken.None);
             Assert.IsNotNull(pending);
             Assert.AreEqual(batch.BatchId, pending.BatchId);
             CollectionAssert.AreEqual(batch.Payload, pending.Payload);

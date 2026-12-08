@@ -29,7 +29,7 @@ public sealed class SigmaRuleValidatorTests(TestContext context)
     [TestMethod]
     public void Validate_PreservesMetadataAndDoesNotInterpretDetection()
     {
-        var yaml = """
+        string yaml = """
             title: Suspicious process
             id: 929a690e-bef0-4204-a928-ef5e620d6fcc
             name: suspicious_process
@@ -43,7 +43,7 @@ public sealed class SigmaRuleValidatorTests(TestContext context)
                   - '\\powershell.exe'
               condition: selection
             """;
-        var result = SigmaRuleValidator.Validate(Encoding.UTF8.GetBytes(yaml));
+        SigmaRuleMetadata result = SigmaRuleValidator.Validate(Encoding.UTF8.GetBytes(yaml));
         Assert.AreEqual("Suspicious process", result.Title);
         Assert.AreEqual("929a690e-bef0-4204-a928-ef5e620d6fcc", result.Id);
         Assert.AreEqual("suspicious_process", result.Name);
@@ -79,11 +79,11 @@ public sealed class SigmaRuleValidatorTests(TestContext context)
     [DataRow((byte)'K')]
     public async Task Archive_RejectsHugeDeclaredMetadataBeforeReadingItsBody(byte type)
     {
-        var header = new byte[512];
+        byte[]? header = new byte[512];
         Encoding.ASCII.GetBytes(Convert.ToString(1_073_741_824, 8).PadLeft(11, '0'), header.AsSpan(124, 11));
         header[156] = type;
-        using var archive = new MemoryStream();
-        using (var gzip = new GZipStream(archive, CompressionLevel.Fastest, leaveOpen: true)) await gzip.WriteAsync(header, context.CancellationToken);
+        using MemoryStream archive = new();
+        using (GZipStream gzip = new(archive, CompressionLevel.Fastest, leaveOpen: true)) await gzip.WriteAsync(header, context.CancellationToken);
         Assert.IsLessThan(1024, archive.Length);
         archive.Position = 0;
         await Assert.ThrowsAsync<InvalidDataException>(() => SigmaArchive.ReadAsync(archive, new string('a', 40), 50_000,
@@ -93,11 +93,11 @@ public sealed class SigmaRuleValidatorTests(TestContext context)
     [TestMethod]
     public async Task Archive_RejectsDigitsAfterNullInTarSize()
     {
-        var header = new byte[512];
+        byte[]? header = new byte[512];
         Encoding.ASCII.GetBytes("000000\0" + "00100", header.AsSpan(124, 12));
         header[156] = (byte)'0';
-        using var archive = new MemoryStream();
-        using (var gzip = new GZipStream(archive, CompressionLevel.Fastest, leaveOpen: true))
+        using MemoryStream archive = new();
+        using (GZipStream gzip = new(archive, CompressionLevel.Fastest, leaveOpen: true))
         {
             await gzip.WriteAsync(header, context.CancellationToken);
             await gzip.WriteAsync(new byte[1536], context.CancellationToken);
@@ -109,12 +109,12 @@ public sealed class SigmaRuleValidatorTests(TestContext context)
     [TestMethod]
     public async Task Archive_RejectsPaxSizeOverride()
     {
-        var body = Encoding.ASCII.GetBytes("15 size=999999\n");
-        var header = new byte[512];
+        byte[] body = Encoding.ASCII.GetBytes("15 size=999999\n");
+        byte[]? header = new byte[512];
         Encoding.ASCII.GetBytes(Convert.ToString(body.Length, 8).PadLeft(11, '0'), header.AsSpan(124, 11));
         header[156] = (byte)'x';
-        using var archive = new MemoryStream();
-        using (var gzip = new GZipStream(archive, CompressionLevel.Fastest, leaveOpen: true))
+        using MemoryStream archive = new();
+        using (GZipStream gzip = new(archive, CompressionLevel.Fastest, leaveOpen: true))
         {
             await gzip.WriteAsync(header, context.CancellationToken);
             await gzip.WriteAsync(body, context.CancellationToken);

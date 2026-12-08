@@ -31,7 +31,7 @@ public sealed class MsrcWindowsProductTests
     [DataRow(26100, "24H2", "Windows Server 2025")]
     public void ProductName_MapsSupportedWindowsServerReleases(int build, string release, string expected)
     {
-        var host = Host("Server") with { WindowsBuild = build, WindowsRelease = release };
+        InventoryEntry host = Host("Server") with { WindowsBuild = build, WindowsRelease = release };
         Assert.AreEqual(expected, MsrcWindowsProduct.ProductName(host));
         Assert.AreEqual(expected + " (Server Core installation)", MsrcWindowsProduct.ProductName(host with { WindowsInstallationType = "Server Core" }));
     }
@@ -39,18 +39,18 @@ public sealed class MsrcWindowsProductTests
     [TestMethod]
     public void HasProductReference_UsesScopedVendorRecordsAndPreservesAmbiguity()
     {
-        var doc = MsrcCvrfReader.Read(Encoding.UTF8.GetBytes(MsrcCvrfReaderTests.Example), 10000, 100);
-        var candidate = new MsrcCandidate(doc.Id, doc, doc.Advisories.Single());
+        MsrcDocument doc = MsrcCvrfReader.Read(Encoding.UTF8.GetBytes(MsrcCvrfReaderTests.Example), 10000, 100);
+        MsrcCandidate candidate = new(doc.Id, doc, doc.Advisories.Single());
         CollectionAssert.AreEqual(new[] { "Moderate" }, MsrcWindowsProduct.Severities(candidate, "Windows Server 2022 (Server Core installation)"));
         Assert.IsTrue(MsrcWindowsProduct.HasProductReference(candidate, "Windows Server 2022 (Server Core installation)"));
         Assert.IsTrue(MsrcWindowsProduct.VendorKnownAffected(candidate, "Windows Server 2022"));
         Assert.IsFalse(MsrcWindowsProduct.VendorKnownAffected(candidate, "Windows Server 2022 (Server Core installation)"));
-        var mixed = candidate with { Advisory = candidate.Advisory with { ProductStatuses = [.. candidate.Advisory.ProductStatuses, new("11923", 2)] } };
+        MsrcCandidate mixed = candidate with { Advisory = candidate.Advisory with { ProductStatuses = [.. candidate.Advisory.ProductStatuses, new("11923", 2)] } };
         Assert.IsTrue(MsrcWindowsProduct.VendorKnownAffected(mixed, "Windows Server 2022"));
         Assert.IsTrue(MsrcWindowsProduct.HasOtherProductStatus(mixed, "Windows Server 2022"));
         Assert.IsFalse(MsrcWindowsProduct.HasProductReference(candidate, "Windows Server 2019"));
         Assert.IsNull(MsrcWindowsProduct.HasProductReference(candidate with { Advisory = candidate.Advisory with { HasUnscopedStatus = true } }, "Windows Server 2022"));
-        var ambiguous = doc with { AmbiguousProductIds = new HashSet<string> { "11923" } };
+        MsrcDocument ambiguous = doc with { AmbiguousProductIds = new HashSet<string> { "11923" } };
         Assert.IsEmpty(MsrcWindowsProduct.Severities(candidate with { Document = ambiguous }, "Windows Server 2022"));
         Assert.IsFalse(MsrcWindowsProduct.VendorKnownAffected(candidate with { Document = ambiguous }, "Windows Server 2022"));
         Assert.IsNull(MsrcWindowsProduct.HasProductReference(candidate with { Document = ambiguous }, "Windows Server 2022"));
@@ -60,19 +60,19 @@ public sealed class MsrcWindowsProductTests
     [TestMethod]
     public void ProductDiscovery_FindsCvesWithoutAgentCveInputAndMarksGaps()
     {
-        var doc = MsrcCvrfReader.Read(Encoding.UTF8.GetBytes(MsrcCvrfReaderTests.Example), 10000, 100);
-        var advisory = doc.Advisories.Single();
-        var result = MsrcProductDiscovery.Discover(doc);
+        MsrcDocument doc = MsrcCvrfReader.Read(Encoding.UTF8.GetBytes(MsrcCvrfReaderTests.Example), 10000, 100);
+        MsrcAdvisory advisory = doc.Advisories.Single();
+        MsrcProductDiscoveryResult result = MsrcProductDiscovery.Discover(doc);
         Assert.IsTrue(result.Complete);
         Assert.Contains(new MsrcProductCandidate("Windows Server 2022 (Server Core installation)", advisory.Cve), result.Candidates);
 
-        var unscoped = doc with { Advisories = [advisory with { HasUnscopedStatus = true }] };
+        MsrcDocument unscoped = doc with { Advisories = [advisory with { HasUnscopedStatus = true }] };
         Assert.IsFalse(MsrcProductDiscovery.Discover(unscoped).Complete);
-        var duplicate = doc with { DuplicateAdvisoryIds = new HashSet<string> { advisory.Cve } };
+        MsrcDocument duplicate = doc with { DuplicateAdvisoryIds = new HashSet<string> { advisory.Cve } };
         Assert.IsFalse(MsrcProductDiscovery.Discover(duplicate).Complete);
-        var noScope = doc with { Advisories = [advisory with { ProductStatuses = [], Remediations = [] }] };
+        MsrcDocument noScope = doc with { Advisories = [advisory with { ProductStatuses = [], Remediations = [] }] };
         Assert.IsFalse(MsrcProductDiscovery.Discover(noScope).Complete);
-        var ambiguous = doc with { AmbiguousProductIds = new HashSet<string> { "11923" } };
+        MsrcDocument ambiguous = doc with { AmbiguousProductIds = new HashSet<string> { "11923" } };
         Assert.IsFalse(MsrcProductDiscovery.Discover(ambiguous).Complete);
         Assert.IsFalse(MsrcProductDiscovery.Discover(doc with { HasVulnerabilitySection = false }).Complete);
     }

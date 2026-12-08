@@ -18,10 +18,10 @@ public sealed class OtlpHttpReceiverTests
     [TestMethod]
     public async Task UsesAuthenticatedSourceAndAcknowledgesOnlyAfterExport()
     {
-        var sourceId = Guid.CreateVersion7();
-        var context = Context(sourceId);
-        var called = false;
-        var result = await OtlpHttpReceiver.ReceiveAsync(context, ExportLogsServiceRequest.Parser,
+        Guid sourceId = Guid.CreateVersion7();
+        DefaultHttpContext context = Context(sourceId);
+        bool called = false;
+        IResult result = await OtlpHttpReceiver.ReceiveAsync(context, ExportLogsServiceRequest.Parser,
             (AuthenticatedSource actual, ExportLogsServiceRequest _, CancellationToken _) =>
             {
                 called = true;
@@ -37,20 +37,20 @@ public sealed class OtlpHttpReceiverTests
     [TestMethod]
     public async Task RejectsUnauthenticatedAndBusyWithoutCallingExport()
     {
-        var called = false;
+        bool called = false;
         Task<ExportResult> Export(AuthenticatedSource source, ExportLogsServiceRequest request, CancellationToken token)
         {
             called = true;
             return Task.FromResult(new ExportResult(ExportStatus.Complete, 0));
         }
-        var anonymous = Context(null);
-        var denied = await OtlpHttpReceiver.ReceiveAsync(anonymous, ExportLogsServiceRequest.Parser,
+        DefaultHttpContext anonymous = Context(null);
+        IResult denied = await OtlpHttpReceiver.ReceiveAsync(anonymous, ExportLogsServiceRequest.Parser,
             Export, _ => new ExportLogsServiceResponse(), CancellationToken.None);
         await denied.ExecuteAsync(anonymous);
         Assert.AreEqual(401, anonymous.Response.StatusCode);
-        using var concurrency = new OtlpConcurrency();
-        for (var i = 0; i < 4; i++) await concurrency.Gate.WaitAsync(TestContext.CancellationToken);
-        var busy = Context(Guid.CreateVersion7());
+        using OtlpConcurrency concurrency = new();
+        for (int i = 0; i < 4; i++) await concurrency.Gate.WaitAsync(TestContext.CancellationToken);
+        DefaultHttpContext busy = Context(Guid.CreateVersion7());
         await OtlpTransportGuard.ProcessAsync(busy, _ => { called = true; return Task.CompletedTask; },
             concurrency, TimeSpan.FromSeconds(30));
         Assert.AreEqual(503, busy.Response.StatusCode);
@@ -60,14 +60,14 @@ public sealed class OtlpHttpReceiverTests
     [TestMethod]
     public async Task PassesServiceNamespaceToAuthenticatedExport()
     {
-        var context = Context(Guid.CreateVersion7());
-        var resource = new Resource();
+        DefaultHttpContext? context = Context(Guid.CreateVersion7());
+        Resource resource = new();
         resource.Attributes.Add(new KeyValue { Key = "service.namespace", Value = new AnyValue { StringValue = "payments" } });
-        var request = new ExportLogsServiceRequest();
+        ExportLogsServiceRequest request = new();
         request.ResourceLogs.Add(new ResourceLogs { Resource = resource });
         context.Request.Body = new MemoryStream(request.ToByteArray());
-        var seen = false;
-        var result = await OtlpHttpReceiver.ReceiveAsync(context, ExportLogsServiceRequest.Parser,
+        bool seen = false;
+        IResult result = await OtlpHttpReceiver.ReceiveAsync(context, ExportLogsServiceRequest.Parser,
             (AuthenticatedSource _, ExportLogsServiceRequest actual, CancellationToken _) =>
             {
                 seen = actual.ResourceLogs[0].Resource.Attributes[0].Value.StringValue == "payments";
@@ -81,9 +81,9 @@ public sealed class OtlpHttpReceiverTests
     [TestMethod]
     public async Task DeadlineCancelsWorkAndReleasesSlot()
     {
-        using var concurrency = new OtlpConcurrency();
-        var context = Context(Guid.CreateVersion7());
-        var canceled = false;
+        using OtlpConcurrency concurrency = new();
+        DefaultHttpContext context = Context(Guid.CreateVersion7());
+        bool canceled = false;
         await OtlpTransportGuard.ProcessAsync(context, async c =>
         {
             try { await Task.Delay(Timeout.InfiniteTimeSpan, c.RequestAborted); }
@@ -97,7 +97,7 @@ public sealed class OtlpHttpReceiverTests
 
     private static DefaultHttpContext Context(Guid? source)
     {
-        var context = new DefaultHttpContext();
+        DefaultHttpContext? context = new();
         context.Request.ContentType = OtlpResponse.ContentType;
         context.Request.Body = new MemoryStream();
         context.Response.Body = new MemoryStream();

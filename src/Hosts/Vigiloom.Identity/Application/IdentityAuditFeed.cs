@@ -11,18 +11,18 @@ public sealed class IdentityAuditFeed(IDbContextFactory<IdentityAccessDbContext>
     {
         if (!AuditFeedLimits.Valid(query) || source is not (AuditFeedSource.Accounts or AuditFeedSource.ApiCredentials))
             throw new ArgumentException("Invalid audit source or range.");
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var skip = (query.Page - 1) * AuditFeedLimits.PageSize;
-        var page = source == AuditFeedSource.Accounts
+        await using IdentityAccessDbContext db = await contexts.CreateDbContextAsync(token);
+        int skip = (query.Page - 1) * AuditFeedLimits.PageSize;
+        Row[] page = source == AuditFeedSource.Accounts
             ? await db.AccountAuditEvents.AsNoTracking().Where(x => x.OccurredAt >= query.From && x.OccurredAt < query.To)
                 .OrderByDescending(x => x.OccurredAt).ThenByDescending(x => x.RowId).Skip(skip).Take(AuditFeedLimits.PageSize + 1)
                 .Select(x => new Row(x.OccurredAt, x.ActorId, x.SubjectId, x.Action)).ToArrayAsync(token)
             : await db.ApiCredentialAuditEvents.AsNoTracking().Where(x => x.OccurredAt >= query.From && x.OccurredAt < query.To)
                 .OrderByDescending(x => x.OccurredAt).ThenByDescending(x => x.RowId).Skip(skip).Take(AuditFeedLimits.PageSize + 1)
                 .Select(x => new Row(x.OccurredAt, x.ActorId, x.CredentialId, x.Action)).ToArrayAsync(token);
-        var entries = page.Take(AuditFeedLimits.PageSize).Select(row =>
+        AuditFeedEntry[] entries = page.Take(AuditFeedLimits.PageSize).Select(row =>
             new AuditFeedEntry(row.OccurredAt, row.ActorId, row.SubjectId, Map(row.Action), AuditFeedOutcome.Recorded)).ToArray();
-        var more = page.Length > AuditFeedLimits.PageSize;
+        bool more = page.Length > AuditFeedLimits.PageSize;
         return new(source, entries, query.Page, more && query.Page < 1000, more && query.Page == 1000);
     }
 

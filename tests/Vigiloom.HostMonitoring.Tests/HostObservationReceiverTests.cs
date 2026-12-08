@@ -19,90 +19,90 @@ public sealed class HostObservationReceiverTests(TestContext context)
     public Task StoresAndDeduplicatesBatchesAndTheirItems() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<HostMonitoringDbContext>().UseSqlServer(database.ConnectionString,
+            DbContextOptions<HostMonitoringDbContext> options = new DbContextOptionsBuilder<HostMonitoringDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable(HostMonitoringDbContext.MigrationHistory, "agent")).Options;
-            var factory = new PooledDbContextFactory<HostMonitoringDbContext>(options);
-            await using (var db = await factory.CreateDbContextAsync(token))
+            PooledDbContextFactory<HostMonitoringDbContext> factory = new(options);
+            await using (HostMonitoringDbContext db = await factory.CreateDbContextAsync(token))
             {
                 await db.Database.MigrateAsync(token);
-                var policy = new AgentReplayPolicy();
-                var policyTime = await db.Database.SqlQuery<DateTimeOffset>($"SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
+                AgentReplayPolicy policy = new();
+                DateTimeOffset policyTime = await db.Database.SqlQuery<DateTimeOffset>($"SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
                 policy.InitializeFresh(policyTime);
                 policy.BeginCleanupCutover(policyTime);
                 db.ReplayPolicies.Add(policy);
                 await db.SaveChangesAsync(token);
             }
-            var receiver = new HostObservationReceiver(factory, TimeProvider.System);
-            var agentId = Guid.CreateVersion7();
-            var identity = new RegisteredAgentIdentity(agentId, Guid.CreateVersion7(), 1);
-            var now = DateTimeOffset.UtcNow;
-            var item = new AgentMetricPoint(Guid.CreateVersion7(), now, AgentMetricKind.CpuTotalPercent, "cpu", null, 42);
-            var batch = new AgentMetricBatch(AgentMetricBatchCodec.SchemaVersion, Guid.CreateVersion7(), now, [item]);
-            var data = AgentMetricBatchCodec.Serialize(batch);
+            HostObservationReceiver receiver = new(factory, TimeProvider.System);
+            Guid agentId = Guid.CreateVersion7();
+            RegisteredAgentIdentity identity = new(agentId, Guid.CreateVersion7(), 1);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            AgentMetricPoint item = new(Guid.CreateVersion7(), now, AgentMetricKind.CpuTotalPercent, "cpu", null, 42);
+            AgentMetricBatch batch = new(AgentMetricBatchCodec.SchemaVersion, Guid.CreateVersion7(), now, [item]);
+            byte[] data = AgentMetricBatchCodec.Serialize(batch);
             Assert.AreEqual(BatchReceiptStatus.Accepted, await receiver.ReceiveAsync(identity, data, token));
             Assert.AreEqual(BatchReceiptStatus.AlreadyAccepted, await receiver.ReceiveAsync(identity, data, token));
             Assert.AreEqual(BatchReceiptStatus.Unauthorized, await receiver.ReceiveAsync(identity with { DeviceGeneration = 2 }, data, token));
-            var expired = AgentMetricBatchCodec.Serialize(batch with { BatchId = Guid.CreateVersion7(), EnqueuedAt = now.AddDays(-2) });
+            byte[] expired = AgentMetricBatchCodec.Serialize(batch with { BatchId = Guid.CreateVersion7(), EnqueuedAt = now.AddDays(-2) });
             Assert.AreEqual(BatchReceiptStatus.Expired, await receiver.ReceiveAsync(identity, expired, token));
-            await using (var rejected = await factory.CreateDbContextAsync(token))
+            await using (HostMonitoringDbContext rejected = await factory.CreateDbContextAsync(token))
             {
-                var state = await rejected.InboxStates.SingleAsync(token);
+                HostInboxState state = await rejected.InboxStates.SingleAsync(token);
                 Assert.AreEqual(AgentReplayIssue.Expired, state.LastReplayIssue);
                 Assert.IsNotNull(state.ReplayClockFloor);
             }
-            var future = AgentMetricBatchCodec.Serialize(batch with { BatchId = Guid.CreateVersion7(), EnqueuedAt = now.AddMinutes(10) });
+            byte[] future = AgentMetricBatchCodec.Serialize(batch with { BatchId = Guid.CreateVersion7(), EnqueuedAt = now.AddMinutes(10) });
             Assert.AreEqual(BatchReceiptStatus.TimestampAhead, await receiver.ReceiveAsync(identity, future, token));
-            var changed = AgentMetricBatchCodec.Serialize(batch with { Items = [item with { Value = 43 }] });
+            byte[] changed = AgentMetricBatchCodec.Serialize(batch with { Items = [item with { Value = 43 }] });
             Assert.AreEqual(BatchReceiptStatus.Conflict, await receiver.ReceiveAsync(identity, changed, token));
-            var repeatedItem = AgentMetricBatchCodec.Serialize(batch with { BatchId = Guid.CreateVersion7() });
+            byte[] repeatedItem = AgentMetricBatchCodec.Serialize(batch with { BatchId = Guid.CreateVersion7() });
             Assert.AreEqual(BatchReceiptStatus.Accepted, await receiver.ReceiveAsync(identity, repeatedItem, token));
-            var conflictingItem = AgentMetricBatchCodec.Serialize(batch with { BatchId = Guid.CreateVersion7(), Items = [item with { Value = 43 }] });
+            byte[] conflictingItem = AgentMetricBatchCodec.Serialize(batch with { BatchId = Guid.CreateVersion7(), Items = [item with { Value = 43 }] });
             Assert.AreEqual(BatchReceiptStatus.Conflict, await receiver.ReceiveAsync(identity, conflictingItem, token));
-            var concurrent = AgentMetricBatchCodec.Serialize(batch with { BatchId = Guid.CreateVersion7() });
-            var results = await Task.WhenAll(receiver.ReceiveAsync(identity, concurrent, token), receiver.ReceiveAsync(identity, concurrent, token));
+            byte[] concurrent = AgentMetricBatchCodec.Serialize(batch with { BatchId = Guid.CreateVersion7() });
+            BatchReceiptStatus[] results = await Task.WhenAll(receiver.ReceiveAsync(identity, concurrent, token), receiver.ReceiveAsync(identity, concurrent, token));
             CollectionAssert.AreEquivalent(new[] { BatchReceiptStatus.Accepted, BatchReceiptStatus.AlreadyAccepted }, results);
-            var newItem = item with { MessageId = Guid.CreateVersion7() };
-            var first = AgentMetricBatchCodec.Serialize(batch with { BatchId = Guid.CreateVersion7(), Items = [newItem] });
-            var second = AgentMetricBatchCodec.Serialize(batch with { BatchId = Guid.CreateVersion7(), Items = [newItem] });
-            var repeatedResults = await Task.WhenAll(receiver.ReceiveAsync(identity, first, token), receiver.ReceiveAsync(identity, second, token));
+            AgentMetricPoint newItem = item with { MessageId = Guid.CreateVersion7() };
+            byte[] first = AgentMetricBatchCodec.Serialize(batch with { BatchId = Guid.CreateVersion7(), Items = [newItem] });
+            byte[] second = AgentMetricBatchCodec.Serialize(batch with { BatchId = Guid.CreateVersion7(), Items = [newItem] });
+            BatchReceiptStatus[] repeatedResults = await Task.WhenAll(receiver.ReceiveAsync(identity, first, token), receiver.ReceiveAsync(identity, second, token));
             Assert.IsTrue(repeatedResults.All(result => result == BatchReceiptStatus.Accepted));
-            await using var snapshot = await factory.CreateDbContextAsync(token);
+            await using HostMonitoringDbContext snapshot = await factory.CreateDbContextAsync(token);
             Assert.AreEqual(2, await snapshot.HostMetrics.CountAsync(token));
             Assert.AreEqual(5, await snapshot.ReceivedBatches.CountAsync(token));
             Assert.IsTrue(await snapshot.ReceivedBatches.AllAsync(x => x.TrustedReceivedAt != null && x.RetainUntil != null, token));
-            var sink = new TestLogSink();
-            var logReceiver = new HostObservationReceiver(factory, TimeProvider.System, sink);
-            var logId = Guid.CreateVersion7();
-            var record = new AgentLogRecord(logId, now, "message", null, null, null, null, null);
-            var log = new AgentLogBatch(AgentLogBatchCodec.SchemaVersion, Guid.CreateVersion7(), now,
+            TestLogSink sink = new();
+            HostObservationReceiver logReceiver = new(factory, TimeProvider.System, sink);
+            Guid logId = Guid.CreateVersion7();
+            AgentLogRecord record = new(logId, now, "message", null, null, null, null, null);
+            AgentLogBatch log = new(AgentLogBatchCodec.SchemaVersion, Guid.CreateVersion7(), now,
                 Guid.CreateVersion7(), AgentLogSourceKind.Journal, "System", 1, [record]);
-            var logBytes = AgentLogBatchCodec.Serialize(log);
+            byte[] logBytes = AgentLogBatchCodec.Serialize(log);
             Assert.AreEqual(BatchReceiptStatus.CapacityExceeded, await logReceiver.ReceiveAsync(identity, logBytes, token));
-            var changedLog = AgentLogBatchCodec.Serialize(log with { Items = [record with { Content = "changed" }] });
+            byte[] changedLog = AgentLogBatchCodec.Serialize(log with { Items = [record with { Content = "changed" }] });
             Assert.AreEqual(BatchReceiptStatus.Conflict, await logReceiver.ReceiveAsync(identity, changedLog, token));
-            var crossType = AgentMetricBatchCodec.Serialize(batch with { BatchId = Guid.CreateVersion7(), Items = [item with { MessageId = logId }] });
+            byte[] crossType = AgentMetricBatchCodec.Serialize(batch with { BatchId = Guid.CreateVersion7(), Items = [item with { MessageId = logId }] });
             Assert.AreEqual(BatchReceiptStatus.Conflict, await logReceiver.ReceiveAsync(identity, crossType, token));
             Assert.AreEqual(BatchReceiptStatus.Accepted, await logReceiver.ReceiveAsync(identity, logBytes, token));
             Assert.AreEqual(BatchReceiptStatus.AlreadyAccepted, await logReceiver.ReceiveAsync(identity, logBytes, token));
             Assert.AreEqual(2, sink.Calls);
             Assert.AreEqual(1, sink.StoredBatches);
 
-            var gate = new GateLogSink();
-            var delayedReceiver = new HostObservationReceiver(factory, TimeProvider.System, gate);
-            var delayed = log with { BatchId = Guid.CreateVersion7(), Items = [record with { MessageId = Guid.CreateVersion7() }] };
-            var delivery = delayedReceiver.ReceiveAsync(identity, AgentLogBatchCodec.Serialize(delayed), token);
+            GateLogSink gate = new();
+            HostObservationReceiver delayedReceiver = new(factory, TimeProvider.System, gate);
+            AgentLogBatch delayed = log with { BatchId = Guid.CreateVersion7(), Items = [record with { MessageId = Guid.CreateVersion7() }] };
+            Task<BatchReceiptStatus> delivery = delayedReceiver.ReceiveAsync(identity, AgentLogBatchCodec.Serialize(delayed), token);
             await gate.Started.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
-            await using (var otherDb = await factory.CreateDbContextAsync(token))
+            await using (HostMonitoringDbContext otherDb = await factory.CreateDbContextAsync(token))
             {
                 await otherDb.ReceivedBatches.Where(x => x.AgentId == agentId && x.BatchId == delayed.BatchId).ExecuteDeleteAsync(token);
-                var replacement = new ReceivedBatch(agentId, delayed.BatchId, new byte[32], now, now, 1, 1);
+                ReceivedBatch? replacement = new(agentId, delayed.BatchId, new byte[32], now, now, 1, 1);
                 otherDb.ReceivedBatches.Add(replacement);
                 otherDb.Entry(replacement).Property("PendingDelivery").CurrentValue = true;
                 await otherDb.SaveChangesAsync(token);
             }
             gate.Release.TrySetResult();
             Assert.AreEqual(BatchReceiptStatus.Conflict, await delivery);
-            await using var final = await factory.CreateDbContextAsync(token);
+            await using HostMonitoringDbContext final = await factory.CreateDbContextAsync(token);
             Assert.IsTrue(await final.ReceivedBatches.AnyAsync(x => x.BatchId == delayed.BatchId && EF.Property<bool>(x, "PendingDelivery"), token));
         }, context.CancellationToken);
 

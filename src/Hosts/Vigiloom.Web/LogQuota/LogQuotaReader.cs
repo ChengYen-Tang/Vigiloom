@@ -16,18 +16,18 @@ internal sealed class LogQuotaReader(HttpClient client)
 
     public async Task<LogQuotaSnapshot> GetSnapshotAsync(CancellationToken token)
     {
-        var value = await GetAsync(token);
+        QuotaContract value = await GetAsync(token);
         return new(new(value.SourceRate, value.SourceBurst, value.GlobalRate, value.GlobalBurst), value.Version);
     }
 
     public async Task<LogQuotaSnapshot?> UpdateAsync(LogQuotaValues values, string version, Guid actor, CancellationToken token)
     {
-        var input = new QuotaContract(values.SourceRate, values.SourceBurst, values.GlobalRate, values.GlobalBurst, version);
-        using var response = await client.PutAsJsonAsync("internal/v1/log-quota", new LogQuotaUpdate(input, actor), token);
+        QuotaContract input = new(values.SourceRate, values.SourceBurst, values.GlobalRate, values.GlobalBurst, version);
+        using HttpResponseMessage response = await client.PutAsJsonAsync("internal/v1/log-quota", new LogQuotaUpdate(input, actor), token);
         if (response.StatusCode == HttpStatusCode.Conflict) return null;
         if (response.StatusCode == HttpStatusCode.BadRequest) throw new ArgumentException("Invalid log quota policy.");
         response.EnsureSuccessStatusCode();
-        var result = await response.Content.ReadFromJsonAsync<QuotaContract>(cancellationToken: token)
+        QuotaContract result = await response.Content.ReadFromJsonAsync<QuotaContract>(cancellationToken: token)
             ?? throw new InvalidOperationException("Operations returned an empty log quota result.");
         return new(new(result.SourceRate, result.SourceBurst, result.GlobalRate, result.GlobalBurst), result.Version);
     }

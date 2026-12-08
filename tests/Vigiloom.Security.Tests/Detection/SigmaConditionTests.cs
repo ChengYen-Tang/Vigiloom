@@ -9,7 +9,7 @@ public sealed class SigmaConditionTests
     [TestMethod]
     public void Compile_UsesSigmaPrecedenceAndMissingFieldState()
     {
-        var rule = SigmaCondition.Compile("selection and not filter", Selections());
+        Func<HostEvent, SigmaMatch> rule = SigmaCondition.Compile("selection and not filter", Selections());
         Assert.AreEqual(SigmaMatch.Yes, rule(Event(new() { ["EventID"] = ["4625"], ["Account"] = ["alice"] })));
         Assert.AreEqual(SigmaMatch.No, rule(Event(new() { ["EventID"] = ["4625"], ["Account"] = ["system"] })));
         Assert.AreEqual(SigmaMatch.Unknown, rule(Event(new() { ["EventID"] = ["4625"] })));
@@ -19,9 +19,9 @@ public sealed class SigmaConditionTests
     [TestMethod]
     public void Compile_ThemExcludesPrivateSelectionsAndSupportsWildcardPatterns()
     {
-        var selections = Selections();
+        Dictionary<string, SigmaFieldCondition[][]> selections = Selections();
         selections.Add("_internal", [[new SigmaFieldCondition("Unexpected", [new("value")])]]);
-        var log = Event(new() { ["EventID"] = ["4625"], ["Account"] = ["alice"] });
+        HostEvent log = Event(new() { ["EventID"] = ["4625"], ["Account"] = ["alice"] });
         Assert.AreEqual(SigmaMatch.Yes, SigmaCondition.Compile("1 of them", selections)(log));
         Assert.AreEqual(SigmaMatch.Yes, SigmaCondition.Compile("1 of sel*ion", selections)(log));
         Assert.AreEqual(SigmaMatch.Unknown, SigmaCondition.Compile("all of them", selections)(Event(new() { ["EventID"] = ["4625"] })));

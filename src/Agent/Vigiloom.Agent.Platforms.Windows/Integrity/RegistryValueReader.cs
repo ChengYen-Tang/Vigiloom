@@ -20,13 +20,13 @@ public static partial class RegistryValueReader
         ArgumentNullException.ThrowIfNull(name);
         if (maximumBytes is < 0 or > 16 * 1024 * 1024) throw new ArgumentOutOfRangeException(nameof(maximumBytes));
         uint size = 0;
-        var status = RegQueryValueEx(key, name, 0, out var type, null, ref size);
+        int status = RegQueryValueEx(key, name, 0, out uint type, null, ref size);
         if (status != 0) return new(Map(status));
         if (size > maximumBytes) return new(RegistryValueReadStatus.TooLarge);
-        var bytes = new byte[(int)size];
+        byte[] bytes = new byte[(int)size];
         try
         {
-            var actual = size;
+            uint actual = size;
             int result;
             uint actualType;
             fixed (byte* buffer = bytes)

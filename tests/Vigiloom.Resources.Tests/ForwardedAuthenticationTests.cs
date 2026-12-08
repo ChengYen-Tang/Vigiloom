@@ -22,7 +22,7 @@ public sealed class ForwardedAuthenticationTests
     [DataRow(false, HttpStatusCode.BadRequest)]
     public async Task ApiCredentialsWorkOverHttpWithOrWithoutTrustedProxy(bool trusted, HttpStatusCode expected)
     {
-        using var app = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
+        using WebApplicationFactory<Program> app = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
         {
             web.UseUrls("http://127.0.0.1:0");
             web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
@@ -39,18 +39,18 @@ public sealed class ForwardedAuthenticationTests
             });
         });
         app.UseKestrel(0);
-        using var client = app.CreateClient();
-        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/agent-packages?page=0");
+        using HttpClient client = app.CreateClient();
+        using HttpRequestMessage request = new(HttpMethod.Get, "/api/v1/agent-packages?page=0");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "vlg_test");
         request.Headers.TryAddWithoutValidation("X-Forwarded-Proto", "https");
-        using var response = await client.SendAsync(request, TestContext.CancellationToken);
+        using HttpResponseMessage response = await client.SendAsync(request, TestContext.CancellationToken);
         Assert.AreEqual(expected, response.StatusCode);
         if (trusted)
         {
-            using var second = new HttpRequestMessage(HttpMethod.Get, "/api/v1/agent-packages?page=0");
+            using HttpRequestMessage second = new(HttpMethod.Get, "/api/v1/agent-packages?page=0");
             second.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "vlg_test");
             second.Headers.TryAddWithoutValidation("X-Forwarded-Proto", "https");
-            using var limited = await client.SendAsync(second, TestContext.CancellationToken);
+            using HttpResponseMessage limited = await client.SendAsync(second, TestContext.CancellationToken);
             Assert.AreEqual(HttpStatusCode.TooManyRequests, limited.StatusCode);
             Assert.AreEqual("60", limited.Headers.RetryAfter?.ToString());
         }

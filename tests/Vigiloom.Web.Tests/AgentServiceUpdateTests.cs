@@ -22,6 +22,8 @@ using Vigiloom.Contracts.Agent;
 using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using HostMonitoring::Vigiloom.HostMonitoring.Application;
 using HostMonitoring::Vigiloom.HostMonitoring.Persistence;
+using HostAgentStatus = HostMonitoring::Vigiloom.HostMonitoring.Domain.HostAgentStatus;
+using HostLog = OperationsHost::Vigiloom.Operations.Domain.Logs.HostLog;
 using ResourcesHost::Vigiloom.Resources.Domain;
 using ResourcesHost::Vigiloom.Resources.Persistence;
 using ResourcesHost::Vigiloom.Resources.Application.AgentIdentity;
@@ -61,24 +63,24 @@ public sealed class AgentServiceUpdateTests(TestContext context)
         await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (hostDatabase, middleToken) =>
         await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (operationsDatabase, token) =>
         {
-            var workspace = Required("GITHUB_WORKSPACE");
-            var prefix = windows ? "VIGILOOM_WINDOWS_" : "VIGILOOM_SYSTEMD_";
-            var initial = Required(prefix + "INITIAL_AGENT");
-            var updater = Required(prefix + "UPDATER");
-            var replacementUpdater = Required(prefix + "REPLACEMENT_UPDATER");
-            var archivePath = Required(prefix + "UPDATE_ARCHIVE");
-            var initialArchivePath = Required(prefix + "INITIAL_ARCHIVE");
-            var rid = windows ? Required("VIGILOOM_WINDOWS_RID") : "linux-x64";
+            string workspace = Required("GITHUB_WORKSPACE");
+            string prefix = windows ? "VIGILOOM_WINDOWS_" : "VIGILOOM_SYSTEMD_";
+            string initial = Required(prefix + "INITIAL_AGENT");
+            string updater = Required(prefix + "UPDATER");
+            string replacementUpdater = Required(prefix + "REPLACEMENT_UPDATER");
+            string archivePath = Required(prefix + "UPDATE_ARCHIVE");
+            string initialArchivePath = Required(prefix + "INITIAL_ARCHIVE");
+            string rid = windows ? Required("VIGILOOM_WINDOWS_RID") : "linux-x64";
             if (windows && rid is not ("win-x64" or "win-x86"))
                 throw new InvalidOperationException("The Windows service test requires a supported runtime identifier.");
-            var path = Path.Combine(Required("RUNNER_TEMP"), $"vigiloom-service-{Guid.CreateVersion7():N}");
+            string path = Path.Combine(Required("RUNNER_TEMP"), $"vigiloom-service-{Guid.CreateVersion7():N}");
             Directory.CreateDirectory(path);
             try
             {
-                using var packages = new SignedAgentPackages(await File.ReadAllBytesAsync(initialArchivePath, token),
+                using SignedAgentPackages packages = new(await File.ReadAllBytesAsync(initialArchivePath, token),
                     await File.ReadAllBytesAsync(archivePath, token), rid);
-                var output = Path.Combine(path, "output");
-                var bundle = Path.Combine(path, "bundle");
+                string output = Path.Combine(path, "output");
+                string bundle = Path.Combine(path, "bundle");
                 Directory.CreateDirectory(bundle);
                 if (windows)
                 {
@@ -94,63 +96,63 @@ public sealed class AgentServiceUpdateTests(TestContext context)
                     await RunAsync("tar", token, "-xzf", Path.Combine(output, "vigiloom-agent-linux-x64.tar.gz"), "-C", bundle);
                 }
 
-                using var caKey = RSA.Create(2048);
-                var caRequest = new CertificateRequest("CN=Vigiloom Systemd Test CA", caKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                using RSA caKey = RSA.Create(2048);
+                CertificateRequest caRequest = new("CN=Vigiloom Systemd Test CA", caKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
                 caRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
                 caRequest.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
-                using var ca = caRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(1));
-                var caPath = Path.Combine(path, "ca.pem");
+                using X509Certificate2 ca = caRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(1));
+                string caPath = Path.Combine(path, "ca.pem");
                 await File.WriteAllTextAsync(caPath, ca.ExportCertificatePem(), token);
-                var caDerPath = Path.Combine(path, "ca.cer");
+                string caDerPath = Path.Combine(path, "ca.cer");
                 await File.WriteAllBytesAsync(caDerPath, ca.Export(X509ContentType.Cert), token);
-                using var serverKey = RSA.Create(2048);
-                var serverRequest = new CertificateRequest("CN=Vigiloom Systemd Test", serverKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-                var san = new SubjectAlternativeNameBuilder(); san.AddIpAddress(IPAddress.Loopback);
+                using RSA serverKey = RSA.Create(2048);
+                CertificateRequest serverRequest = new("CN=Vigiloom Systemd Test", serverKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                SubjectAlternativeNameBuilder san = new(); san.AddIpAddress(IPAddress.Loopback);
                 serverRequest.CertificateExtensions.Add(san.Build());
                 serverRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
                 serverRequest.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
                 serverRequest.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection { new("1.3.6.1.5.5.7.3.1") }, true));
-                using var unsigned = serverRequest.Create(ca, DateTimeOffset.UtcNow.AddMinutes(-4), DateTimeOffset.UtcNow.AddHours(1), RandomNumberGenerator.GetBytes(16));
-                using var generatedCertificate = unsigned.CopyWithPrivateKey(serverKey);
-                var pfx = generatedCertificate.Export(X509ContentType.Pfx);
-                using var certificate = X509CertificateLoader.LoadPkcs12(pfx, null, X509KeyStorageFlags.UserKeySet);
+                using X509Certificate2 unsigned = serverRequest.Create(ca, DateTimeOffset.UtcNow.AddMinutes(-4), DateTimeOffset.UtcNow.AddHours(1), RandomNumberGenerator.GetBytes(16));
+                using X509Certificate2 generatedCertificate = unsigned.CopyWithPrivateKey(serverKey);
+                byte[] pfx = generatedCertificate.Export(X509ContentType.Pfx);
+                using X509Certificate2 certificate = X509CertificateLoader.LoadPkcs12(pfx, null, X509KeyStorageFlags.UserKeySet);
                 CryptographicOperations.ZeroMemory(pfx);
-                var gate = new AgentTransportGate();
-                using var publisher = packages.CreateClient();
-                var transport = new PackageLibraryTransport(Path.Combine(path, "cache"));
-                using var site = await DistributedAgentSite.StartAsync(resourcesDatabase.ConnectionString, hostDatabase.ConnectionString,
+                AgentTransportGate gate = new();
+                using HttpClient publisher = packages.CreateClient();
+                PackageLibraryTransport transport = new(Path.Combine(path, "cache"));
+                using DistributedAgentSite site = await DistributedAgentSite.StartAsync(resourcesDatabase.ConnectionString, hostDatabase.ConnectionString,
                     operationsDatabase.ConnectionString, certificate, gate, transport, new GitHubAgentReleases(publisher), token);
-                var resources = site.Resources.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>();
-                var agents = site.Host.Services.GetRequiredService<IDbContextFactory<HostMonitoringDbContext>>();
-                var logs = site.Operations.Services.GetRequiredService<IDbContextFactory<CentralLogsDbContext>>();
-                using var hostClient = site.Host.CreateClient();
-                var server = site.GatewayAddress;
-                await using var scope = site.Host.Services.CreateAsyncScope();
-                await using var resourceScope = site.Resources.Services.CreateAsyncScope();
-                var actor = Guid.CreateVersion7();
-                var configuration = scope.ServiceProvider.GetRequiredService<HostAgentConfiguration>();
-                var configured = await configuration.UpdateAsync(null, new(new(10, 60, 1), ""), actor, token);
+                IDbContextFactory<ResourcesDbContext> resources = site.Resources.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>();
+                IDbContextFactory<HostMonitoringDbContext> agents = site.Host.Services.GetRequiredService<IDbContextFactory<HostMonitoringDbContext>>();
+                IDbContextFactory<CentralLogsDbContext> logs = site.Operations.Services.GetRequiredService<IDbContextFactory<CentralLogsDbContext>>();
+                using HttpClient hostClient = site.Host.CreateClient();
+                Uri server = site.GatewayAddress;
+                await using AsyncServiceScope scope = site.Host.Services.CreateAsyncScope();
+                await using AsyncServiceScope resourceScope = site.Resources.Services.CreateAsyncScope();
+                Guid actor = Guid.CreateVersion7();
+                HostAgentConfiguration configuration = scope.ServiceProvider.GetRequiredService<HostAgentConfiguration>();
+                AgentSettingsView? configured = await configuration.UpdateAsync(null, new(new(10, 60, 1), ""), actor, token);
                 Assert.IsNotNull(configured);
-                var library = resourceScope.ServiceProvider.GetRequiredService<PackageCatalog>();
-                foreach (var version in new[] { "1.0.0", "1.1.0", "1.2.0" })
+                PackageCatalog library = resourceScope.ServiceProvider.GetRequiredService<PackageCatalog>();
+                foreach (string? version in new[] { "1.0.0", "1.1.0", "1.2.0" })
                     Assert.IsTrue(await library.DownloadAsync(version, rid, token));
 
-                var script = Path.Combine(workspace, windows ? "tests/Vigiloom.Web.Tests/Fixtures/windows-service-agent.ps1" : "tests/Vigiloom.Web.Tests/Fixtures/linux-systemd-agent.sh");
-                await using var installed = windows
+                string script = Path.Combine(workspace, windows ? "tests/Vigiloom.Web.Tests/Fixtures/windows-service-agent.ps1" : "tests/Vigiloom.Web.Tests/Fixtures/linux-systemd-agent.sh");
+                await using ServiceAgentProcess installed = windows
                     ? await ServiceAgentProcess.InstallWindowsAsync(script, bundle, caDerPath, server, "test-admin", "test-password", token)
                     : await ServiceAgentProcess.InstallLinuxAsync(script, bundle, caPath, server, "test-admin", "test-password", token);
                 Device device;
-                await using (var db = await resources.CreateDbContextAsync(token)) device = await db.Devices.SingleAsync(token);
-                var agentId = await WaitForAgentAsync(agents, device.Id, rid, token);
+                await using (ResourcesDbContext db = await resources.CreateDbContextAsync(token)) device = await db.Devices.SingleAsync(token);
+                Guid agentId = await WaitForAgentAsync(agents, device.Id, rid, token);
                 if (!windows) await VerifyLinuxInstallationPermissionsAsync(token);
-                var updaterState = windows
+                string updaterState = windows
                     ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "VigiloomAgent", "Updater")
                     : "/var/lib/vigiloom/updater";
-                var logPath = windows
+                string logPath = windows
                     ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "VigiloomAgent", "Agent", "cursor-test.log")
                     : "/var/lib/vigiloom/agent/cursor-test.log";
                 await AppendLogAsync(windows, logPath, "before-update", token);
-                var logSource = await scope.ServiceProvider.GetRequiredService<HostMonitoringLogConfiguration>().CreateAsync(device.Id,
+                HostLogConfigurationResult logSource = await scope.ServiceProvider.GetRequiredService<HostMonitoringLogConfiguration>().CreateAsync(device.Id,
                     new(AgentLogSourceKind.TextFile, "update-cursor-test", logPath, true, AgentTextLogMode.SingleLine), actor, token);
                 Assert.AreEqual(HostLogConfigurationStatus.Success, logSource.Status);
                 Assert.IsNotNull(logSource.Source);
@@ -161,37 +163,37 @@ public sealed class AgentServiceUpdateTests(TestContext context)
                 DateTimeOffset? appliedAt = null;
                 await WaitUntilAsync(async () =>
                 {
-                    await using var db = await agents.CreateDbContextAsync(token);
-                    var report = await db.AgentStatuses.AsNoTracking().SingleAsync(x => x.Id == agentId, token);
+                    await using HostMonitoringDbContext db = await agents.CreateDbContextAsync(token);
+                    HostAgentStatus report = await db.AgentStatuses.AsNoTracking().SingleAsync(x => x.Id == agentId, token);
                     if (report.AppliedConfigurationRevision != configured.Effective.Revision || report.ConfigurationAppliedAt is null) return false;
                     appliedAt = report.ConfigurationAppliedAt;
                     return true;
                 }, token);
                 gate.BlockSettings();
                 await WaitForLogEndAsync(hostClient, agents, agentId, device.Id, logSource.Source.Settings, DateTimeOffset.UtcNow, token);
-                var blocked = await gate.Blocked.WaitAsync(TimeSpan.FromMinutes(3), token);
-                Assert.IsTrue(AgentMetricBatchCodec.TryRead(blocked, out var original));
+                byte[] blocked = await gate.Blocked.WaitAsync(TimeSpan.FromMinutes(3), token);
+                Assert.IsTrue(AgentMetricBatchCodec.TryRead(blocked, out AgentMetricBatch? original));
                 Assert.IsNotNull(original);
-                var updaterPid = await ServicePidAsync(windows, agent: false, token);
-                var originalAgentPid = await ServicePidAsync(windows, agent: true, token);
+                string updaterPid = await ServicePidAsync(windows, agent: false, token);
+                string originalAgentPid = await ServicePidAsync(windows, agent: true, token);
                 Assert.AreNotEqual("0", updaterPid);
                 Assert.AreNotEqual("0", originalAgentPid);
 
-                var assignments = resourceScope.ServiceProvider.GetRequiredService<AgentAssignments>();
+                AgentAssignments assignments = resourceScope.ServiceProvider.GetRequiredService<AgentAssignments>();
                 await SetServiceRunningAsync(windows, running: false, token);
                 Assert.AreEqual(updaterPid, await ServicePidAsync(windows, agent: false, token));
-                var cancelled = await SetAssignmentAsync(resources, assignments, agentId, "1.0.0", actor, token);
+                Guid? cancelled = await SetAssignmentAsync(resources, assignments, agentId, "1.0.0", actor, token);
                 Assert.IsNotNull(cancelled);
                 Assert.IsNull(await SetAssignmentAsync(resources, assignments, agentId, null, actor, token));
-                var replaced = await SetAssignmentAsync(resources, assignments, agentId, "1.1.0", actor, token);
+                Guid? replaced = await SetAssignmentAsync(resources, assignments, agentId, "1.1.0", actor, token);
                 Assert.IsNotNull(replaced);
-                var current = await SetAssignmentAsync(resources, assignments, agentId, "1.2.0", actor, token);
+                Guid? current = await SetAssignmentAsync(resources, assignments, agentId, "1.2.0", actor, token);
                 Assert.IsNotNull(current);
                 Assert.AreNotEqual(cancelled, replaced);
                 Assert.AreNotEqual(replaced, current);
                 await SetServiceRunningAsync(windows, running: true, token);
                 await WaitForResultAsync(agents, agentId, current.Value, AgentUpdateResultKind.Failed, token, TimeSpan.FromMinutes(7));
-                var failed = windows
+                UpdateState? failed = windows
                     ? await new UpdateJournal(updaterState).ReadAsync(token)
                     : System.Text.Json.JsonSerializer.Deserialize<UpdateState>(await RunAsync("sudo", token, "-n", "python3", "-c",
                         "import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute('SELECT State FROM UpdateJournal WHERE Id=1').fetchone()[0])",
@@ -204,7 +206,7 @@ public sealed class AgentServiceUpdateTests(TestContext context)
                 await WaitUntilAsync(() => Task.FromResult(!Directory.Exists(failed.TargetDirectory)), token);
                 await WaitUntilAsync(async () =>
                 {
-                    await using var db = await agents.CreateDbContextAsync(token);
+                    await using HostMonitoringDbContext db = await agents.CreateDbContextAsync(token);
                     return await db.AgentStatuses.AnyAsync(x => x.Id == agentId && x.RuntimeVersion == "1.1.0", token);
                 }, token);
                 await AppendLogAsync(windows, logPath, "after-upgrade", token);
@@ -212,20 +214,20 @@ public sealed class AgentServiceUpdateTests(TestContext context)
                 await AssignAndWaitAsync(resources, agents, assignments, agentId, "1.0.0", AgentUpdateResultKind.Succeeded, actor, token, TimeSpan.FromMinutes(7));
                 await WaitUntilAsync(async () =>
                 {
-                    await using var db = await agents.CreateDbContextAsync(token);
+                    await using HostMonitoringDbContext db = await agents.CreateDbContextAsync(token);
                     return await db.AgentStatuses.AnyAsync(x => x.Id == agentId && x.RuntimeVersion == "1.0.0", token);
                 }, token);
                 await AppendLogAsync(windows, logPath, "after-downgrade", token);
                 await WaitForLogEndAsync(hostClient, agents, agentId, device.Id, logSource.Source.Settings, DateTimeOffset.UtcNow, token);
                 Assert.AreEqual(updaterPid, await ServicePidAsync(windows, agent: false, token),
                     "An Agent rollback or downgrade must not replace the Updater.");
-                var installedUpdater = Path.Combine(windows
+                string? installedUpdater = Path.Combine(windows
                     ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "VigiloomAgent", "Updater")
                     : "/opt/vigiloom/updater", "Vigiloom.Updater.dll");
-                var originalHash = SHA256.HashData(await File.ReadAllBytesAsync(Path.Combine(updater, "Vigiloom.Updater.dll"), token));
-                var replacementHash = SHA256.HashData(await File.ReadAllBytesAsync(Path.Combine(replacementUpdater, "Vigiloom.Updater.dll"), token));
+                byte[] originalHash = SHA256.HashData(await File.ReadAllBytesAsync(Path.Combine(updater, "Vigiloom.Updater.dll"), token));
+                byte[] replacementHash = SHA256.HashData(await File.ReadAllBytesAsync(Path.Combine(replacementUpdater, "Vigiloom.Updater.dll"), token));
                 Assert.IsFalse(originalHash.AsSpan().SequenceEqual(replacementHash), "The test requires different Updater builds.");
-                var upgradeId = await SetAssignmentAsync(resources, assignments, agentId, "1.1.0", actor, token);
+                Guid? upgradeId = await SetAssignmentAsync(resources, assignments, agentId, "1.1.0", actor, token);
                 Assert.IsNotNull(upgradeId);
                 installed.TrackReplacement(upgradeId.Value);
                 await WaitForResultAsync(agents, agentId, upgradeId.Value, AgentUpdateResultKind.Succeeded, token, TimeSpan.FromMinutes(7));
@@ -234,28 +236,28 @@ public sealed class AgentServiceUpdateTests(TestContext context)
                     if (!File.Exists(installedUpdater)) return false;
                     try
                     {
-                        var statusPath = Path.Combine(updaterState, "updater-replacement.status");
-                        var status = windows
+                        string statusPath = Path.Combine(updaterState, "updater-replacement.status");
+                        string status = windows
                             ? File.Exists(statusPath) ? await File.ReadAllTextAsync(statusPath, token) : ""
                             : await RunAsync("sudo", token, "-n", "sh", "-c", "test ! -f /var/lib/vigiloom/updater/updater-replacement.status || cat /var/lib/vigiloom/updater/updater-replacement.status");
                         if (status.Trim() != $"{upgradeId.Value:N} succeeded") return false;
-                        var baseDirectory = Path.GetDirectoryName(Path.GetDirectoryName(installedUpdater))!;
+                        string baseDirectory = Path.GetDirectoryName(Path.GetDirectoryName(installedUpdater))!;
                         if (Directory.Exists(Path.Combine(baseDirectory, "Updater.previous")) || Directory.Exists(Path.Combine(baseDirectory, "Updater.next")) ||
                             Directory.Exists(Path.Combine(baseDirectory, "updater.previous")) || Directory.Exists(Path.Combine(baseDirectory, "updater.next"))) return false;
-                        var hash = SHA256.HashData(await File.ReadAllBytesAsync(installedUpdater, token));
-                        var pid = await ServicePidAsync(windows, agent: false, token);
+                        byte[] hash = SHA256.HashData(await File.ReadAllBytesAsync(installedUpdater, token));
+                        string pid = await ServicePidAsync(windows, agent: false, token);
                         return hash.AsSpan().SequenceEqual(replacementHash) && pid != "0" && pid != updaterPid;
                     }
                     catch (IOException) { return false; }
                 }, token, TimeSpan.FromMinutes(4));
-                var upgradedUpdaterPid = await ServicePidAsync(windows, agent: false, token);
-                var reportAfterUpdate = DateTimeOffset.UtcNow;
+                string upgradedUpdaterPid = await ServicePidAsync(windows, agent: false, token);
+                DateTimeOffset reportAfterUpdate = DateTimeOffset.UtcNow;
                 string? lastObservation = null;
                 try
                 {
                     await WaitUntilAsync(async () =>
                     {
-                        await using var db = await agents.CreateDbContextAsync(token);
+                        await using HostMonitoringDbContext db = await agents.CreateDbContextAsync(token);
                         var row = await db.AgentStatuses.AsNoTracking().Where(x => x.Id == agentId).Select(x => new
                         {
                             x.LastHeartbeatAt, x.RuntimeVersion, x.RuntimeReportedAt, x.ConfigurationReportedAt,
@@ -276,14 +278,14 @@ public sealed class AgentServiceUpdateTests(TestContext context)
                 Assert.AreEqual(upgradedUpdaterPid, await ServicePidAsync(windows, agent: false, token));
                 Assert.AreNotEqual(originalAgentPid, await ServicePidAsync(windows, agent: true, token));
                 if (!windows) await VerifyLinuxInstallationPermissionsAsync(token);
-                await using (var db = await agents.CreateDbContextAsync(token))
+                await using (HostMonitoringDbContext db = await agents.CreateDbContextAsync(token))
                     Assert.IsFalse(await db.UpdateReceipts.AnyAsync(x => x.AgentId == agentId &&
                         (x.UpdateId == cancelled.Value || x.UpdateId == replaced.Value), token));
 
-                var agentPidBeforeRepair = await ServicePidAsync(windows, agent: true, token);
+                string agentPidBeforeRepair = await ServicePidAsync(windows, agent: true, token);
                 Assert.AreNotEqual("0", agentPidBeforeRepair);
-                var replacementOutput = Path.Combine(path, "replacement-output");
-                var replacementBundle = Path.Combine(path, "replacement-bundle");
+                string replacementOutput = Path.Combine(path, "replacement-output");
+                string replacementBundle = Path.Combine(path, "replacement-bundle");
                 Directory.CreateDirectory(replacementBundle);
                 if (windows)
                 {
@@ -315,7 +317,7 @@ public sealed class AgentServiceUpdateTests(TestContext context)
                         Path.Combine(replacementBundle, "repair-updater.ps1"));
                 else
                     await RunAsync("sudo", token, "-n", "bash", Path.Combine(replacementBundle, "repair-updater.sh"));
-                var repairedUpdaterPid = await ServicePidAsync(windows, agent: false, token);
+                string repairedUpdaterPid = await ServicePidAsync(windows, agent: false, token);
                 Assert.AreNotEqual("0", repairedUpdaterPid);
                 Assert.AreNotEqual(upgradedUpdaterPid, repairedUpdaterPid);
                 Assert.AreEqual(agentPidBeforeRepair, await ServicePidAsync(windows, agent: true, token));
@@ -333,7 +335,7 @@ public sealed class AgentServiceUpdateTests(TestContext context)
                     Assert.IsFalse(File.Exists("/etc/systemd/system/vigiloom-agent.service"));
                     Assert.IsFalse(File.Exists("/etc/systemd/system/vigiloom-updater.service"));
                 }
-                var removedAt = DateTimeOffset.UtcNow;
+                DateTimeOffset removedAt = DateTimeOffset.UtcNow;
                 if (windows)
                     await RunAsync("powershell.exe", token, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Path.Combine(bundle, "restore.ps1"));
                 else
@@ -342,26 +344,26 @@ public sealed class AgentServiceUpdateTests(TestContext context)
                 Assert.AreNotEqual("0", await ServicePidAsync(windows, agent: false, token));
                 await WaitUntilAsync(async () =>
                 {
-                    await using var db = await agents.CreateDbContextAsync(token);
+                    await using HostMonitoringDbContext db = await agents.CreateDbContextAsync(token);
                     return await db.AgentStatuses.AnyAsync(x => x.Id == agentId && x.LastHeartbeatAt > removedAt && x.RuntimeVersion == "1.1.0", token);
                 }, token);
 
                 gate.Allow();
-                var replay = await gate.Retried.WaitAsync(TimeSpan.FromMinutes(3), token);
+                byte[] replay = await gate.Retried.WaitAsync(TimeSpan.FromMinutes(3), token);
                 CollectionAssert.AreEqual(blocked, replay);
                 await WaitUntilAsync(async () =>
                 {
-                    await using var db = await agents.CreateDbContextAsync(token);
+                    await using HostMonitoringDbContext db = await agents.CreateDbContextAsync(token);
                     return await db.ReceivedBatches.CountAsync(x => x.AgentId == agentId && x.BatchId == original.BatchId, token) == 1;
                 }, token);
                 await WaitUntilAsync(async () =>
                 {
-                    await using var db = await logs.CreateDbContextAsync(token);
+                    await using CentralLogsDbContext db = await logs.CreateDbContextAsync(token);
                     return await db.HostLogs.CountAsync(x => x.AgentId == agentId && x.SourceId == logSource.Source.Settings.SourceId, token) >= 3;
                 }, token);
-                await using (var db = await logs.CreateDbContextAsync(token))
+                await using (CentralLogsDbContext db = await logs.CreateDbContextAsync(token))
                 {
-                    var records = await db.HostLogs.AsNoTracking().Where(x => x.AgentId == agentId && x.SourceId == logSource.Source.Settings.SourceId)
+                    HostLog[] records = await db.HostLogs.AsNoTracking().Where(x => x.AgentId == agentId && x.SourceId == logSource.Source.Settings.SourceId)
                         .OrderBy(x => x.RowId).ToArrayAsync(token);
                     CollectionAssert.AreEqual(new[] { "before-update\n", "after-upgrade\n", "after-downgrade\n" }, records.Select(x => x.Content).ToArray());
                     Assert.IsTrue(records.All(x => x.GapReason is null));
@@ -376,8 +378,8 @@ public sealed class AgentServiceUpdateTests(TestContext context)
         Guid agentId = default;
         await WaitUntilAsync(async () =>
         {
-            await using var db = await contexts.CreateDbContextAsync(token);
-            var agent = await db.AgentStatuses.AsNoTracking().SingleOrDefaultAsync(x => x.DeviceId == deviceId, token);
+            await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
+            HostAgentStatus? agent = await db.AgentStatuses.AsNoTracking().SingleOrDefaultAsync(x => x.DeviceId == deviceId, token);
             if (agent?.LastHeartbeatAt is null || agent.RuntimeIdentifier != rid) return false;
             agentId = agent.Id; return true;
         }, token);
@@ -403,9 +405,9 @@ public sealed class AgentServiceUpdateTests(TestContext context)
         {
             await WaitUntilAsync(async () =>
             {
-                using var response = await host.GetAsync($"/internal/v1/devices/{deviceId:D}/agent-log-status", token);
-                var status = response.StatusCode == HttpStatusCode.NotFound ? null : await response.Content.ReadFromJsonAsync<HostLogStatusView>(cancellationToken: token);
-                var match = status?.Report.Sources.FirstOrDefault(x => x.SourceId == source.SourceId);
+                using HttpResponseMessage response = await host.GetAsync($"/internal/v1/devices/{deviceId:D}/agent-log-status", token);
+                HostLogStatusView? status = response.StatusCode == HttpStatusCode.NotFound ? null : await response.Content.ReadFromJsonAsync<HostLogStatusView>(cancellationToken: token);
+                AgentLogSourceObservation? match = status?.Report.Sources.FirstOrDefault(x => x.SourceId == source.SourceId);
                 observation = $"throttled={status?.Report.Throttled}; state={match?.State}; generationMatches={match?.Generation == source.Generation}; observedAt={match?.ObservedAt:O}; ageSeconds={match?.AgeSeconds}; requiredAfter={after:O}";
                 return status?.Report.Throttled == false && match is not null && match.Generation == source.Generation &&
                     match.State == AgentLogSourceState.End && match.ObservedAt >= after;
@@ -413,7 +415,7 @@ public sealed class AgentServiceUpdateTests(TestContext context)
         }
         catch (TimeoutException error)
         {
-            await using var db = await agents.CreateDbContextAsync(token);
+            await using HostMonitoringDbContext db = await agents.CreateDbContextAsync(token);
             var row = await db.AgentStatuses.AsNoTracking().Where(x => x.Id == agentId).Select(x => new
             {
                 x.LastHeartbeatAt, x.RuntimeVersion, x.RuntimeReportedAt, x.QueueReportEpoch, x.QueueReportSequence,
@@ -433,14 +435,14 @@ public sealed class AgentServiceUpdateTests(TestContext context)
 
     private static async Task VerifyWindowsRuntimePreflightAsync(string bundle, CancellationToken token)
     {
-        foreach (var (directory, executable) in new[] { ("agent", "Vigiloom.Agent"), ("updater", "Vigiloom.Updater") })
+        foreach ((string directory, string executable) in new[] { ("agent", "Vigiloom.Agent"), ("updater", "Vigiloom.Updater") })
         {
-            var config = Path.Combine(bundle, "payload", directory, executable + ".runtimeconfig.json");
-            var original = await File.ReadAllBytesAsync(config, token);
+            string config = Path.Combine(bundle, "payload", directory, executable + ".runtimeconfig.json");
+            byte[] original = await File.ReadAllBytesAsync(config, token);
             try
             {
                 await File.WriteAllTextAsync(config, "{", token);
-                var error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => RunAsync("powershell.exe", token,
+                InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => RunAsync("powershell.exe", token,
                     "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", Path.Combine(bundle, "install.ps1")));
                 Assert.Contains("The bundled Agent or Updater could not start", error.Message);
             }
@@ -452,7 +454,7 @@ public sealed class AgentServiceUpdateTests(TestContext context)
     {
         if (windows && OperatingSystem.IsWindows())
         {
-            var runtime = new WindowsAgentRuntime(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "VigiloomAgent", "Agent"));
+            WindowsAgentRuntime runtime = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "VigiloomAgent", "Agent"));
             if (running) await runtime.StartAsync(token);
             else await runtime.StopAsync(token);
         }
@@ -464,7 +466,7 @@ public sealed class AgentServiceUpdateTests(TestContext context)
         AgentAssignments assignments, Guid agentId, string version, AgentUpdateResultKind result, Guid actor, CancellationToken token,
         TimeSpan? timeout = null)
     {
-        var updateId = await SetAssignmentAsync(resources, assignments, agentId, version, actor, token);
+        Guid? updateId = await SetAssignmentAsync(resources, assignments, agentId, version, actor, token);
         Assert.IsNotNull(updateId);
         await WaitForResultAsync(contexts, agentId, updateId.Value, result, token, timeout);
     }
@@ -475,14 +477,14 @@ public sealed class AgentServiceUpdateTests(TestContext context)
         Guid? package = null;
         if (version is not null)
         {
-            await using var db = await contexts.CreateDbContextAsync(token);
+            await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
             package = await db.AgentPackages.Where(x => x.Version == version).Select(x => x.Id).SingleAsync(token);
         }
-        var current = await assignments.GetAsync(agentId, token);
+        AgentVersionAssignmentView? current = await assignments.GetAsync(agentId, token);
         Assert.IsNotNull(current);
         Assert.AreEqual(VersionAssignmentResult.Saved, await assignments.SetAsync(agentId, new(package, current.Revision, actor), token));
-        await using var verify = await contexts.CreateDbContextAsync(token);
-        var assignment = await verify.AgentVersionAssignments.AsNoTracking().SingleAsync(x => x.AgentId == agentId, token);
+        await using ResourcesDbContext verify = await contexts.CreateDbContextAsync(token);
+        AgentVersionAssignment assignment = await verify.AgentVersionAssignments.AsNoTracking().SingleAsync(x => x.AgentId == agentId, token);
         Assert.AreEqual(package, assignment.PackageId);
         if (package is null) Assert.IsNull(assignment.UpdateId);
         else Assert.IsNotNull(assignment.UpdateId);
@@ -494,14 +496,14 @@ public sealed class AgentServiceUpdateTests(TestContext context)
     {
         await WaitUntilAsync(async () =>
         {
-            await using var db = await contexts.CreateDbContextAsync(token);
+            await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
             return await db.UpdateReceipts.AnyAsync(x => x.AgentId == agentId && x.UpdateId == updateId && x.Result == result, token);
         }, token, timeout);
     }
 
     private static async Task WaitUntilAsync(Func<Task<bool>> check, CancellationToken token, TimeSpan? timeout = null)
     {
-        var elapsed = Stopwatch.StartNew();
+        Stopwatch elapsed = Stopwatch.StartNew();
         while (elapsed.Elapsed < (timeout ?? TimeSpan.FromMinutes(4)))
         {
             if (await check()) return;
@@ -512,12 +514,12 @@ public sealed class AgentServiceUpdateTests(TestContext context)
 
     private static async Task<string> RunAsync(string file, CancellationToken token, params string[] arguments)
     {
-        var start = new ProcessStartInfo(file) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        ProcessStartInfo start = new(file) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
         if (OperatingSystem.IsWindows() && file.Equals("powershell.exe", StringComparison.OrdinalIgnoreCase)) WindowsPowerShell.Configure(start);
-        foreach (var argument in arguments) start.ArgumentList.Add(argument);
-        using var process = Process.Start(start) ?? throw new InvalidOperationException($"Could not start {file}.");
-        var output = process.StandardOutput.ReadToEndAsync();
-        var error = process.StandardError.ReadToEndAsync();
+        foreach (string? argument in arguments) start.ArgumentList.Add(argument);
+        using Process process = Process.Start(start) ?? throw new InvalidOperationException($"Could not start {file}.");
+        Task<string> output = process.StandardOutput.ReadToEndAsync();
+        Task<string> error = process.StandardError.ReadToEndAsync();
         try { await process.WaitForExitAsync(token); }
         catch (OperationCanceledException)
         {
@@ -525,8 +527,8 @@ public sealed class AgentServiceUpdateTests(TestContext context)
             await process.WaitForExitAsync(CancellationToken.None);
             throw;
         }
-        var result = await output;
-        var diagnostic = await error;
+        string result = await output;
+        string diagnostic = await error;
         if (process.ExitCode != 0) throw new InvalidOperationException($"{file} failed: {result} {diagnostic}");
         return result.Trim();
     }

@@ -16,14 +16,14 @@ public sealed class HostUpdateResults(IDbContextFactory<HostMonitoringDbContext>
     public async Task<AgentUpdateResultStatus> ReceiveAsync(RegisteredAgentIdentity identity, AgentUpdateResult report, CancellationToken token)
     {
         if (report is null || !report.IsValid()) return AgentUpdateResultStatus.Invalid;
-        var target = await targets.GetAsync(identity.AgentId, report.UpdateId, token);
+        RecordedAgentUpdateTarget? target = await targets.GetAsync(identity.AgentId, report.UpdateId, token);
         if (target is null || target.PackageId != report.PackageId || target.ManifestSha256 != report.ManifestSha256)
             return AgentUpdateResultStatus.Conflict;
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         await AgentDeviceLock.AcquireReceiptAsync(db, identity.AgentId, token);
         if (await HostDeviceDeletion.IsDeletedAsync(db, identity.DeviceId, token)) return AgentUpdateResultStatus.Conflict;
-        var existing = await db.UpdateReceipts.AsNoTracking().SingleOrDefaultAsync(x => x.AgentId == identity.AgentId && x.MessageId == report.MessageId, token);
+        AgentUpdateReceipt? existing = await db.UpdateReceipts.AsNoTracking().SingleOrDefaultAsync(x => x.AgentId == identity.AgentId && x.MessageId == report.MessageId, token);
         if (existing is not null) return AgentUpdateResults.Same(existing, report) ? AgentUpdateResultStatus.Success : AgentUpdateResultStatus.Conflict;
         if (await db.UpdateReceipts.AnyAsync(x => x.UpdateId == report.UpdateId && x.Sequence == report.Sequence, token)) return AgentUpdateResultStatus.Conflict;
         db.UpdateReceipts.Add(new AgentUpdateReceipt
@@ -39,7 +39,7 @@ public sealed class HostUpdateResults(IDbContextFactory<HostMonitoringDbContext>
 
     public async Task<AgentVersionObservation?> GetAsync(Guid agentId, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
         var agent = await db.AgentStatuses.AsNoTracking().Where(x => x.Id == agentId)
             .Select(x => new { x.RuntimeVersion, x.RuntimeIdentifier, x.RuntimeReportedAt }).SingleOrDefaultAsync(token);
         AgentUpdateReceiptView[] receipts = await db.UpdateReceipts.AsNoTracking()

@@ -13,8 +13,8 @@ public sealed class RepositoryArchiveTests(TestContext context)
     [TestMethod]
     public async Task Read_AcceptsOnlyTheSelectedRepositoryRoot()
     {
-        using var archive = Archive($"signature-base-{Commit}/iocs/hash-iocs.txt");
-        var paths = new List<string>();
+        using MemoryStream archive = Archive($"signature-base-{Commit}/iocs/hash-iocs.txt");
+        List<string> paths = new();
         await RepositoryArchive.ReadAsync(archive, "signature-base", Commit, (path, _, _) =>
         {
             paths.Add(path);
@@ -30,19 +30,19 @@ public sealed class RepositoryArchiveTests(TestContext context)
     [TestMethod]
     public async Task Read_RejectsPathTraversal()
     {
-        using var archive = Archive($"signature-base-{Commit}/iocs/../other.txt");
+        using MemoryStream archive = Archive($"signature-base-{Commit}/iocs/../other.txt");
         await Assert.ThrowsAsync<InvalidDataException>(() => RepositoryArchive.ReadAsync(archive, "signature-base", Commit,
             (_, _, _) => Task.CompletedTask, context.CancellationToken));
     }
 
     private static MemoryStream Archive(string path)
     {
-        var output = new MemoryStream();
-        using (var gzip = new GZipStream(output, CompressionLevel.Fastest, leaveOpen: true))
-        using (var tar = new TarWriter(gzip, leaveOpen: true))
+        MemoryStream? output = new();
+        using (GZipStream gzip = new(output, CompressionLevel.Fastest, leaveOpen: true))
+        using (TarWriter tar = new(gzip, leaveOpen: true))
         {
             tar.WriteEntry(new PaxGlobalExtendedAttributesTarEntry([new("comment", Commit)]));
-            using var content = new MemoryStream(Encoding.UTF8.GetBytes("example"));
+            using MemoryStream content = new(Encoding.UTF8.GetBytes("example"));
             tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, path) { DataStream = content });
         }
         output.Position = 0;

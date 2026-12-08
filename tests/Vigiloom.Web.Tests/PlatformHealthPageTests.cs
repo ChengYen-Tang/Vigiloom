@@ -25,8 +25,8 @@ public sealed class PlatformHealthPageTests(TestContext context)
     public Task AdministratorSeesIndependentWorkerHealth() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
                 builder.UseSetting("Services:Operations:Url", "http://operations");
@@ -39,18 +39,18 @@ public sealed class PlatformHealthPageTests(TestContext context)
                     services.RemoveAll<IAgentReceiverMonitoring>(); services.AddSingleton<IAgentReceiverMonitoring>(new Receiver());
                 });
             });
-            using var admin = PingTestSite.Client(web);
-            using var reader = PingTestSite.Client(web);
+            using HttpClient admin = PingTestSite.Client(web);
+            using HttpClient reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token);
             await PingTestSite.LoginAsync(reader, "reader", token);
-            using (var denied = await reader.GetAsync("/settings/jobs", token))
+            using (HttpResponseMessage denied = await reader.GetAsync("/settings/jobs", token))
             {
                 Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
                 Assert.Contains("/account/access-denied", denied.Headers.Location?.OriginalString ?? "");
             }
-            using var response = await admin.GetAsync("/settings/jobs", token);
+            using HttpResponseMessage response = await admin.GetAsync("/settings/jobs", token);
             Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
-            var page = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
+            AngleSharp.Html.Dom.IHtmlDocument? page = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
             Assert.Contains("平台健康", page.Body!.TextContent);
             Assert.Contains("排程器", page.Body.TextContent);
             using HttpResponseMessage diagnostics = await admin.GetAsync("/api/v1/operations/platform-status", token);

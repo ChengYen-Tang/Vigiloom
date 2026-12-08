@@ -11,14 +11,14 @@ public sealed class RemoteReceptionTests(TestContext context)
     [TestMethod]
     public async Task OverviewAndRejectionsUseObservationService()
     {
-        var id = Guid.CreateVersion7();
-        var now = DateTimeOffset.UtcNow;
-        using var http = new HttpClient(new Handler(id, now)) { BaseAddress = new Uri("http://observability/") };
-        var client = new ReceptionManagement(http);
-        var sources = await client.ListAsync(2, context.CancellationToken);
+        Guid id = Guid.CreateVersion7();
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        using HttpClient http = new(new Handler(id, now)) { BaseAddress = new Uri("http://observability/") };
+        ReceptionManagement client = new(http);
+        IReadOnlyList<SourceReceptionSummary> sources = await client.ListAsync(2, context.CancellationToken);
         Assert.AreEqual(id, sources.Single().SourceId);
         Assert.AreEqual(now, sources[0].LastLogAt);
-        var rejected = await client.RejectionsAsync(context.CancellationToken);
+        IReadOnlyList<ReceptionRejectionCount> rejected = await client.RejectionsAsync(context.CancellationToken);
         Assert.AreEqual(7L, rejected.Single().Count);
     }
 

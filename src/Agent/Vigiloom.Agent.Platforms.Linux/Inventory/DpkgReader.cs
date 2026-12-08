@@ -13,13 +13,13 @@ public static class DpkgReader
 
     internal static (PackageCommand.LineStatus Status, InstalledSoftware? Item) Parse(string line)
     {
-        var columns = line.Split('\t');
+        string[] columns = line.Split('\t');
         if (columns.Length != 7 || columns[0].Length != 3) return (PackageCommand.LineStatus.Invalid, null);
-        var status = columns[0];
+        string? status = columns[0];
         if (!"uihrp".Contains(status[0]) || status[2] != ' ') return (PackageCommand.LineStatus.Invalid, null);
         if (status[1] is 'n' or 'c') return (PackageCommand.LineStatus.NotInstalled, null);
         if (status[1] != 'i') return (PackageCommand.LineStatus.Invalid, null);
-        var (result, item) = PackageFields.Read(columns, 1, 2, 3, 4, false);
+        (PackageCommand.LineStatus result, InstalledSoftware? item) = PackageFields.Read(columns, 1, 2, 3, 4, false);
         if (result != PackageCommand.LineStatus.Installed || item is null) return (result, item);
         // Missing source metadata remains unknown; package-name equality does not prove provenance.
         return (result, item with { SourcePackageName = string.IsNullOrWhiteSpace(columns[5]) ? null : columns[5],

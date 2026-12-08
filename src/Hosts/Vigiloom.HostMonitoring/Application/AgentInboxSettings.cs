@@ -23,10 +23,10 @@ public abstract class AgentInboxSettingsCore<TContext>(IDbContextFactory<TContex
 
     public async Task<AgentInboxSettingsSnapshot> GetAsync(CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var policy = await db.Set<AgentReplayPolicy>().AsNoTracking().SingleAsync(token);
-        var deleted = await db.Set<HostInboxState>().SumAsync(x => (long?)x.InboxDeletedTotal, token) ?? 0;
-        var last = await db.Set<HostInboxState>().MaxAsync(x => x.InboxLastDeletedAt, token);
+        await using TContext db = await contexts.CreateDbContextAsync(token);
+        AgentReplayPolicy policy = await db.Set<AgentReplayPolicy>().AsNoTracking().SingleAsync(token);
+        long deleted = await db.Set<HostInboxState>().SumAsync(x => (long?)x.InboxDeletedTotal, token) ?? 0;
+        DateTimeOffset? last = await db.Set<HostInboxState>().MaxAsync(x => x.InboxLastDeletedAt, token);
         return new(policy.ReplayWindowSeconds, policy.ReceiptRetentionDays, policy.CleanupCutoverAt is not null,
             deleted, last, Convert.ToBase64String(policy.Version));
     }
@@ -39,12 +39,12 @@ public abstract class AgentInboxSettingsCore<TContext>(IDbContextFactory<TContex
         try { expected = Convert.FromBase64String(version ?? ""); }
         catch (FormatException) { return false; }
         if (expected.Length != 8) return false;
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
-        var policy = await db.Set<AgentReplayPolicy>().FromSqlRaw("SELECT * FROM [agent].[ReplayPolicies] WITH (XLOCK, HOLDLOCK) WHERE [Scope] = 1").SingleAsync(token);
+        await using TContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        AgentReplayPolicy? policy = await db.Set<AgentReplayPolicy>().FromSqlRaw("SELECT * FROM [agent].[ReplayPolicies] WITH (XLOCK, HOLDLOCK) WHERE [Scope] = 1").SingleAsync(token);
         if (!expected.AsSpan().SequenceEqual(policy.Version)) return false;
-        var now = await db.Database.SqlQuery<DateTimeOffset>($"SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
-        var previousVersion = Convert.ToBase64String(policy.Version);
+        DateTimeOffset now = await db.Database.SqlQuery<DateTimeOffset>($"SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
+        string previousVersion = Convert.ToBase64String(policy.Version);
         if (!policy.BeginCleanupCutover(now)) return false;
         await db.SaveChangesAsync(token);
         await audit.AppendAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(),
@@ -57,13 +57,13 @@ public abstract class AgentInboxSettingsCore<TContext>(IDbContextFactory<TContex
     public async Task<AgentInboxSettingsPreview?> PreviewAsync(int replaySeconds, int retentionDays, string version, Guid actor, CancellationToken token)
     {
         if (actor == Guid.Empty || !AgentInboxPolicyLimits.IsValid(replaySeconds, retentionDays)) throw new ArgumentException("Invalid inbox policy or administrator.");
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var policy = await db.Set<AgentReplayPolicy>().AsNoTracking().SingleAsync(token);
+        await using TContext db = await contexts.CreateDbContextAsync(token);
+        AgentReplayPolicy? policy = await db.Set<AgentReplayPolicy>().AsNoTracking().SingleAsync(token);
         if (!string.Equals(version, Convert.ToBase64String(policy.Version), StringComparison.Ordinal) || policy.CleanupCutoverAt is null) return null;
-        var now = await db.Database.SqlQuery<DateTimeOffset>($"SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
-        var receipts = await db.Set<ReceivedBatch>().LongCountAsync(token);
-        var fenced = await db.Set<HostInboxState>().LongCountAsync(x => x.ReplayCleanedBefore != null, token);
-        var proof = protector.Protect(JsonSerializer.Serialize(new PreviewProof(actor, replaySeconds, retentionDays, version, now)));
+        DateTimeOffset now = await db.Database.SqlQuery<DateTimeOffset>($"SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
+        long receipts = await db.Set<ReceivedBatch>().LongCountAsync(token);
+        long fenced = await db.Set<HostInboxState>().LongCountAsync(x => x.ReplayCleanedBefore != null, token);
+        string proof = protector.Protect(JsonSerializer.Serialize(new PreviewProof(actor, replaySeconds, retentionDays, version, now)));
         return new(policy.ReplayWindowSeconds, policy.ReceiptRetentionDays, replaySeconds, retentionDays, receipts, fenced, now, version, proof);
     }
 
@@ -75,19 +75,19 @@ public abstract class AgentInboxSettingsCore<TContext>(IDbContextFactory<TContex
         try { expected = Convert.FromBase64String(version ?? ""); }
         catch (FormatException) { return false; }
         if (expected.Length != 8) return false;
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        await using TContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         // HOLDLOCK alone or UPDLOCK does not block concurrent policy readers while adding generations.
-        var policy = await db.Set<AgentReplayPolicy>().FromSqlRaw("SELECT * FROM [agent].[ReplayPolicies] WITH (XLOCK, HOLDLOCK) WHERE [Scope] = 1").SingleAsync(token);
+        AgentReplayPolicy? policy = await db.Set<AgentReplayPolicy>().FromSqlRaw("SELECT * FROM [agent].[ReplayPolicies] WITH (XLOCK, HOLDLOCK) WHERE [Scope] = 1").SingleAsync(token);
         if (!expected.AsSpan().SequenceEqual(policy.Version)) return false;
-        var now = await db.Database.SqlQuery<DateTimeOffset>($"SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
+        DateTimeOffset now = await db.Database.SqlQuery<DateTimeOffset>($"SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
         if ((replaySeconds < policy.ReplayWindowSeconds || retentionDays < policy.ReceiptRetentionDays) &&
             !ValidProof(confirmationToken, actor, replaySeconds, retentionDays, version, now))
             throw new ArgumentException("A current preview is required before shortening inbox obligations.", nameof(confirmationToken));
-        var previousReplay = policy.ReplayWindowSeconds;
-        var previousRetention = policy.ReceiptRetentionDays;
-        var previousVersion = Convert.ToBase64String(policy.Version);
-        var generation = policy.ChangeInboxSettings(replaySeconds, retentionDays, now);
+        int previousReplay = policy.ReplayWindowSeconds;
+        int previousRetention = policy.ReceiptRetentionDays;
+        string previousVersion = Convert.ToBase64String(policy.Version);
+        AgentReplayGeneration? generation = policy.ChangeInboxSettings(replaySeconds, retentionDays, now);
         if (generation is not null) db.Set<AgentReplayGeneration>().Add(generation);
         await db.SaveChangesAsync(token);
         await audit.AppendAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(),
@@ -102,7 +102,7 @@ public abstract class AgentInboxSettingsCore<TContext>(IDbContextFactory<TContex
         if (token is not { Length: > 0 and <= 4096 }) return false;
         try
         {
-            var proof = JsonSerializer.Deserialize<PreviewProof>(protector.Unprotect(token));
+            PreviewProof? proof = JsonSerializer.Deserialize<PreviewProof>(protector.Unprotect(token));
             return proof is not null && proof.Actor == actor && proof.ReplaySeconds == replaySeconds && proof.RetentionDays == retentionDays &&
                 string.Equals(proof.Version, version, StringComparison.Ordinal) && proof.At.Offset == TimeSpan.Zero &&
                 proof.At <= now && now - proof.At <= TimeSpan.FromMinutes(5);

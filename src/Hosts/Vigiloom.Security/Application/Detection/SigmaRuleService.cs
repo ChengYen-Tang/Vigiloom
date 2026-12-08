@@ -19,8 +19,8 @@ public sealed class SigmaRuleService
 
     public async Task<(SigmaRuleTestStatus Status, SigmaRuleTestResponse? Result)> TestAsync(SigmaRuleTestRequest request, Guid actor, CancellationToken token)
     {
-        var samples = request.Samples.Select(x => new SigmaTestSample(x.AgentId, x.MessageId, (SigmaMatch)x.Expected)).ToArray();
-        var result = await testing.RunAsync(request.Path, samples, actor, token, request.Exceptions);
+        SigmaTestSample[] samples = request.Samples.Select(x => new SigmaTestSample(x.AgentId, x.MessageId, (SigmaMatch)x.Expected)).ToArray();
+        SigmaTestingResult result = await testing.RunAsync(request.Path, samples, actor, token, request.Exceptions);
         return (result.Status switch
         {
             SigmaTestingStatus.Saved => SigmaRuleTestStatus.Saved,

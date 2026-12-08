@@ -21,11 +21,11 @@ internal sealed class ReceptionRejectionDiagnostics(
 
     internal void Record(ReceptionRejectionKind kind, ReceptionIngress ingress, Guid? authenticatedSourceId = null)
     {
-        var index = (int)kind - 1;
+        int index = (int)kind - 1;
         if ((uint)index >= buckets.Length) throw new ArgumentOutOfRangeException(nameof(kind));
         if (ingress is not (ReceptionIngress.Discovery or ReceptionIngress.Otlp)) throw new ArgumentOutOfRangeException(nameof(ingress));
         if (kind == ReceptionRejectionKind.CredentialRejected && authenticatedSourceId is not null) throw new ArgumentException("Unverified credentials cannot identify a source.", nameof(authenticatedSourceId));
-        var bucket = buckets[index];
+        Bucket? bucket = buckets[index];
         lock (bucket)
         {
             if (bucket.Count < long.MaxValue) bucket.Count++;
@@ -36,18 +36,18 @@ internal sealed class ReceptionRejectionDiagnostics(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+        using PeriodicTimer timer = new(TimeSpan.FromSeconds(30));
         while (await timer.WaitForNextTickAsync(stoppingToken)) await FlushAsync(stoppingToken);
     }
 
     internal async Task FlushAsync(CancellationToken cancellationToken)
     {
-        for (var i = 0; i < buckets.Length; i++)
+        for (int i = 0; i < buckets.Length; i++)
         {
             long delta;
             byte ingress;
             Guid? sourceId;
-            var bucket = buckets[i];
+            Bucket? bucket = buckets[i];
             lock (bucket)
             {
                 delta = bucket.Count;
@@ -59,11 +59,11 @@ internal sealed class ReceptionRejectionDiagnostics(
             if (delta == 0) continue;
             try
             {
-                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 deadline.CancelAfter(TimeSpan.FromSeconds(2));
-                await using var db = await contexts().CreateDbContextAsync(deadline.Token);
-                var kind = (byte)(i + 1);
-                var affected = await db.Database.ExecuteSqlInterpolatedAsync($"""
+                await using ServiceObservabilityDbContext db = await contexts().CreateDbContextAsync(deadline.Token);
+                byte kind = (byte)(i + 1);
+                int affected = await db.Database.ExecuteSqlInterpolatedAsync($"""
                     UPDATE [service].[ReceptionRejections]
                     SET [ObservedCount] = CASE WHEN [ObservedCount] > 9223372036854775807 - {delta} THEN 9223372036854775807 ELSE [ObservedCount] + {delta} END,
                         [FirstRecordedAt] = COALESCE([FirstRecordedAt], TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')),

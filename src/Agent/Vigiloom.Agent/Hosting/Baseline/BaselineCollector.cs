@@ -18,7 +18,7 @@ internal static class BaselineCollector
                 Target: BaselineSources.LinuxShadowTarget, Expected: "0640-or-stricter" })
         {
             if (!OperatingSystem.IsLinux()) return (SystemName(), new(BaselineOutcome.NotApplicable));
-            var system = await SystemDetailsReader.ReadAsync(token);
+            LinuxSystemDetails system = await SystemDetailsReader.ReadAsync(token);
             return ($"{system.DistributionId ?? "unknown"}:{system.DistributionVersion ?? "unknown"}",
                 ShadowPermissions.Read(system.DistributionId, system.DistributionVersion));
         }
@@ -33,18 +33,18 @@ internal static class BaselineCollector
             if (check.Platform == "linux")
             {
                 if (!OperatingSystem.IsLinux()) return (SystemName(), new(BaselineOutcome.NotApplicable));
-                var system = await SystemDetailsReader.ReadAsync(token);
+                LinuxSystemDetails system = await SystemDetailsReader.ReadAsync(token);
                 if (system.DistributionId is null || system.DistributionVersion is null) return ("linux:unknown", new(BaselineOutcome.Unknown));
-                var name = $"{system.DistributionId}:{system.DistributionVersion}";
+                string? name = $"{system.DistributionId}:{system.DistributionVersion}";
                 if (!check.Versions.Contains(name, StringComparer.Ordinal)) return (name, new(BaselineOutcome.NotApplicable));
-                CustomBaselineCheck.TryMode(check.Expected, out var allowed);
+                CustomBaselineCheck.TryMode(check.Expected, out UnixFileMode allowed);
                 return (name, ShadowPermissions.ReadMode(check.Target, allowed));
             }
             if (!OperatingSystem.IsWindows()) return (SystemName(), new(BaselineOutcome.NotApplicable));
-            var separator = check.Target.LastIndexOf('\\');
-            var path = check.Target[5..separator];
-            var value = check.Target[(separator + 1)..];
-            var expected = uint.Parse(check.Expected, NumberStyles.None, CultureInfo.InvariantCulture);
+            int separator = check.Target.LastIndexOf('\\');
+            string path = check.Target[5..separator];
+            string value = check.Target[(separator + 1)..];
+            uint expected = uint.Parse(check.Expected, NumberStyles.None, CultureInfo.InvariantCulture);
             return NetworkSelection.ReadCurrent(path, value, expected, token);
         }
         return (SystemName(), new(BaselineOutcome.Unknown, "Unsupported baseline check"));

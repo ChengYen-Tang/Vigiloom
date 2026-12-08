@@ -15,10 +15,10 @@ internal static class HistogramValidation
         }
         if (!HistogramStatistics.Valid(point.Count, point.HasSum, point.Sum, point.HasMin, point.Min, point.HasMax, point.Max,
                 out sumBoundsUnverified)) return false;
-        for (var i = 0; i < point.ExplicitBounds.Count; i++)
+        for (int i = 0; i < point.ExplicitBounds.Count; i++)
             if (!double.IsFinite(point.ExplicitBounds[i]) || i > 0 && point.ExplicitBounds[i - 1] >= point.ExplicitBounds[i]) return false;
         ulong total = 0;
-        try { foreach (var count in point.BucketCounts) total = checked(total + count); }
+        try { foreach (ulong count in point.BucketCounts) total = checked(total + count); }
         catch (OverflowException) { return false; }
         if (point.BucketCounts.Count == 0)
         {
@@ -27,9 +27,9 @@ internal static class HistogramValidation
         }
         if (total != point.Count) return false;
         if (point.Count == 0) return true;
-        var first = 0;
+        int first = 0;
         while (point.BucketCounts[first] == 0) first++;
-        var last = point.BucketCounts.Count - 1;
+        int last = point.BucketCounts.Count - 1;
         while (point.BucketCounts[last] == 0) last--;
         if (point.Count == 1 && point.HasSum && !InBucket(point.ExplicitBounds, first, point.Sum)) return false;
         return (!point.HasMin || InBucket(point.ExplicitBounds, first, point.Min)) &&

@@ -43,10 +43,10 @@ public sealed class WorkspaceOverviewTests(TestContext context)
     [TestMethod]
     public Task OverviewUsesHostServiceForAgentStatus() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
     {
-        using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-        var reader = new OnlineAgentStatus();
-        var hostId = Guid.CreateVersion7();
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+        OnlineAgentStatus? reader = new();
+        Guid hostId = Guid.CreateVersion7();
+        using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Services:Identity:Url", identity.Address);
             builder.UseSetting("Services:Resources:Url", "http://resources");
@@ -64,15 +64,15 @@ public sealed class WorkspaceOverviewTests(TestContext context)
                 services.AddHttpClient<RemoteServiceMembership>().ConfigurePrimaryHttpMessageHandler(() => new OverviewUnavailable());
             });
         });
-        using var client = PingTestSite.Client(factory);
+        using HttpClient client = PingTestSite.Client(factory);
         await PingTestSite.LoginAsync(client, "reader", token);
-        var overview = await client.GetFromJsonAsync<WorkspaceOverview>("/api/v1/workspace/overview", token);
+        WorkspaceOverview? overview = await client.GetFromJsonAsync<WorkspaceOverview>("/api/v1/workspace/overview", token);
         Assert.IsNotNull(overview);
         Assert.AreEqual("連線中", overview.Agents.Items.Single(x => x.Id == hostId).State);
         Assert.AreEqual(1, overview.Agents.Healthy);
         Assert.AreEqual(1, overview.Ping.Healthy);
         reader.Fail = true;
-        var unavailable = await client.GetFromJsonAsync<WorkspaceOverview>("/api/v1/workspace/overview", token);
+        WorkspaceOverview? unavailable = await client.GetFromJsonAsync<WorkspaceOverview>("/api/v1/workspace/overview", token);
         Assert.IsNotNull(unavailable);
         Assert.IsTrue(unavailable.Agents.Unavailable);
         Assert.IsNull(unavailable.Agents.Healthy);
@@ -83,7 +83,7 @@ public sealed class WorkspaceOverviewTests(TestContext context)
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var now = DateTimeOffset.UtcNow;
+            DateTimeOffset now = DateTimeOffset.UtcNow;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new DevicePage(
                 [new(id, "Remote monitored host", "host.example", [], true, true, false, now, now, Convert.ToBase64String(new byte[8]))], 1, 50, 1)) });
         }
@@ -114,15 +114,15 @@ public sealed class WorkspaceOverviewTests(TestContext context)
     [Timeout(120000, CooperativeCancellation = true)]
     public Task Workspace_RendersIndependentHealthCardsAndNavigation() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
     {
-        using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-        var deviceId = Guid.CreateVersion7(); var hostId = Guid.CreateVersion7(); var serviceId = Guid.CreateVersion7();
-        var now = DateTimeOffset.UtcNow;
+        using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+        Guid deviceId = Guid.CreateVersion7(); Guid hostId = Guid.CreateVersion7(); Guid serviceId = Guid.CreateVersion7();
+        DateTimeOffset now = DateTimeOffset.UtcNow;
         WorkspaceOverview overview = new(
             new(2, 1, [new(deviceId, "Loopback router", "127.0.0.1", "不可達", now, 0), new(hostId, "Taipei database", "host.example", "可達", now, 2)]) { Healthy = 1, Affected = 1 },
             new(1, 1, [new(hostId, "Taipei database", "host.example", "離線", now, 0)]) { Healthy = 0, Affected = 1 },
             new(1, 1, [new(serviceId, "Orders", "prod", "未知或資料不足", now, 1)]) { Healthy = 0, Affected = 0 },
             [new(Guid.CreateVersion7(), "Taipei")], false, now);
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseUrls("http://127.0.0.1:0");
             builder.UseSetting("Services:Identity:Url", identity.Address);
@@ -133,10 +133,10 @@ public sealed class WorkspaceOverviewTests(TestContext context)
             { services.RemoveAll<IWorkspaceOverviewClient>(); services.AddSingleton<IWorkspaceOverviewClient>(new OverviewClient(overview)); });
         });
         factory.UseKestrel(0); factory.StartServer();
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
-        await using var browserContext = await browser.NewContextAsync(new() { ViewportSize = new() { Width = 1486, Height = 1058 } });
-        var page = await browserContext.NewPageAsync();
+        using IPlaywright playwright = await Playwright.CreateAsync();
+        await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
+        await using IBrowserContext browserContext = await browser.NewContextAsync(new() { ViewportSize = new() { Width = 1486, Height = 1058 } });
+        IPage page = await browserContext.NewPageAsync();
         string url = factory.ClientOptions.BaseAddress.ToString().TrimEnd('/');
         await page.GotoAsync(url + "/workspace");
         await page.GetByRole(AriaRole.Link, new() { Name = "登入", Exact = true }).ClickAsync();

@@ -46,27 +46,27 @@ internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricColle
     {
         token.ThrowIfCancellationRequested();
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(maximumInterval, TimeSpan.Zero);
-        var points = new List<AgentMetricPoint>();
-        var unavailable = new List<string>();
-        var failureSources = new Dictionary<string, string>(StringComparer.Ordinal);
+        List<AgentMetricPoint>? points = new();
+        List<string>? unavailable = new();
+        Dictionary<string, string>? failureSources = new(StringComparer.Ordinal);
         if (OperatingSystem.IsLinux())
         {
             token.ThrowIfCancellationRequested();
             try
             {
-                var cpus = await LinuxCpuReader.ReadAsync(token);
-                var now = clock.GetUtcNow();
-                var timestamp = clock.GetTimestamp();
+                IReadOnlyDictionary<string, LinuxCpuTicks>? cpus = await LinuxCpuReader.ReadAsync(token);
+                DateTimeOffset now = clock.GetUtcNow();
+                long timestamp = clock.GetTimestamp();
                 if (cpus is null) { previousCpu = null; unavailable.Add("cpu"); }
                 else
                 {
                     if (previousCpu is not null)
                     {
-                        var elapsed = clock.GetElapsedTime(previousCpuTimestamp, timestamp);
-                        foreach (var (name, current) in cpus)
+                        TimeSpan elapsed = clock.GetElapsedTime(previousCpuTimestamp, timestamp);
+                        foreach ((string name, LinuxCpuTicks current) in cpus)
                         {
-                            if (!previousCpu.TryGetValue(name, out var old)) continue;
-                            var value = current.PercentSince(old, elapsed, maximumInterval);
+                            if (!previousCpu.TryGetValue(name, out LinuxCpuTicks old)) continue;
+                            double? value = current.PercentSince(old, elapsed, maximumInterval);
                             if (value is { } percent)
                                 Add(points, now, name == "cpu" ? AgentMetricKind.CpuTotalPercent : AgentMetricKind.CpuCorePercent,
                                     "linux.proc.stat", name == "cpu" ? null : name[3..], percent);
@@ -83,8 +83,8 @@ internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricColle
             }
             try
             {
-                var memory = await LinuxMemoryReader.ReadAsync(token);
-                var now = clock.GetUtcNow();
+                Platforms.Linux.Metrics.MemorySnapshot? memory = await LinuxMemoryReader.ReadAsync(token);
+                DateTimeOffset now = clock.GetUtcNow();
                 if (memory is { } result)
                 {
                     Add(points, now, AgentMetricKind.MemoryTotalBytes, "linux.proc.meminfo", null, result.TotalBytes);
@@ -98,8 +98,8 @@ internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricColle
             token.ThrowIfCancellationRequested();
             try
             {
-                var load = await LinuxLoadReader.ReadAsync(token);
-                var now = clock.GetUtcNow();
+                Platforms.Linux.Metrics.LoadAverages? load = await LinuxLoadReader.ReadAsync(token);
+                DateTimeOffset now = clock.GetUtcNow();
                 if (load is { } averages)
                 {
                     Add(points, now, AgentMetricKind.LoadAverage1, "linux.proc.loadavg", null, averages.OneMinute);
@@ -112,8 +112,8 @@ internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricColle
             token.ThrowIfCancellationRequested();
             try
             {
-                var disks = await LinuxDiskReader.ReadAsync(token);
-                var timestamp = clock.GetTimestamp();
+                Platforms.Linux.Metrics.DiskSnapshot? disks = await LinuxDiskReader.ReadAsync(token);
+                long timestamp = clock.GetTimestamp();
                 if (disks is null)
                 {
                     previousDisks = null;
@@ -124,15 +124,15 @@ internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricColle
                     if (disks.Truncated || previousDisks is null) unavailable.Add("disk_io");
                     if (previousDisks is not null)
                     {
-                        var elapsed = clock.GetElapsedTime(previousDiskTimestamp, timestamp);
-                        foreach (var (name, current) in disks.Devices)
+                        TimeSpan elapsed = clock.GetElapsedTime(previousDiskTimestamp, timestamp);
+                        foreach ((string name, LinuxDiskCounters current) in disks.Devices)
                         {
-                            if (!previousDisks.TryGetValue(name, out var old) || current.Since(old, elapsed, maximumInterval) is not { } rates)
+                            if (!previousDisks.TryGetValue(name, out LinuxDiskCounters old) || current.Since(old, elapsed, maximumInterval) is not { } rates)
                             {
                                 if (!unavailable.Contains("disk_io")) unavailable.Add("disk_io");
                                 continue;
                             }
-                            var observedAt = clock.GetUtcNow();
+                            DateTimeOffset observedAt = clock.GetUtcNow();
                             Add(points, observedAt, AgentMetricKind.DiskReadBytesPerSecond, "linux.proc.diskstats", name, rates.ReadBytesPerSecond);
                             Add(points, observedAt, AgentMetricKind.DiskWriteBytesPerSecond, "linux.proc.diskstats", name, rates.WriteBytesPerSecond);
                             if (rates.ReadLatencyMilliseconds is { } readLatency)
@@ -157,10 +157,10 @@ internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricColle
             try
             {
                 windowsCores ??= new WindowsCpuCoreReader(clock);
-                var coreSample = windowsCores.Read(maximumInterval);
-                var coreTime = clock.GetUtcNow();
+                Platforms.Windows.Metrics.CpuCoreSample coreSample = windowsCores.Read(maximumInterval);
+                DateTimeOffset coreTime = clock.GetUtcNow();
                 if (coreSample.Incomplete) unavailable.Add("cpu_cores");
-                foreach (var (name, value) in coreSample.Cores)
+                foreach ((string name, double value) in coreSample.Cores)
                     Add(points, coreTime, AgentMetricKind.CpuCorePercent, "windows.pdh.processor-information", name, value);
                 if (coreSample.Total is { } total)
                     Add(points, coreTime, AgentMetricKind.CpuTotalPercent, "windows.pdh.processor-information", null, total);
@@ -173,9 +173,9 @@ internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricColle
             }
             try
             {
-                var cpu = WindowsCpuReader.Read();
-                var now = clock.GetUtcNow();
-                var timestamp = clock.GetTimestamp();
+                WindowsCpuTicks? cpu = WindowsCpuReader.Read();
+                DateTimeOffset now = clock.GetUtcNow();
+                long timestamp = clock.GetTimestamp();
                 if (!points.Any(x => x.Kind == AgentMetricKind.CpuTotalPercent) && cpu is { } current && previousWindowsCpu is { } old &&
                     current.PercentSince(old, clock.GetElapsedTime(previousWindowsCpuTimestamp, timestamp), maximumInterval) is { } percent)
                     Add(points, now, AgentMetricKind.CpuTotalPercent, "windows.system-times", null, percent);
@@ -186,16 +186,16 @@ internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricColle
             token.ThrowIfCancellationRequested();
             try
             {
-                var memory = WindowsMemoryReader.Read();
-                var now = clock.GetUtcNow();
+                Platforms.Windows.Metrics.MemorySnapshot memory = WindowsMemoryReader.Read();
+                DateTimeOffset now = clock.GetUtcNow();
                 Add(points, now, AgentMetricKind.MemoryTotalBytes, "windows.memory", null, memory.TotalBytes);
                 Add(points, now, AgentMetricKind.MemoryAvailableBytes, "windows.memory", null, memory.AvailableBytes);
             }
             catch (Win32Exception ex) { MarkFailure(unavailable, failureSources, "memory", ex); }
             try
             {
-                var pageFile = WindowsPageFileReader.Read();
-                var now = clock.GetUtcNow();
+                Platforms.Windows.Metrics.PageFileSnapshot pageFile = WindowsPageFileReader.Read();
+                DateTimeOffset now = clock.GetUtcNow();
                 Add(points, now, AgentMetricKind.PageFileTotalBytes, "windows.pagefile", null, pageFile.TotalBytes);
                 Add(points, now, AgentMetricKind.PageFileUsedBytes, "windows.pagefile", null, pageFile.UsedBytes);
             }
@@ -203,10 +203,10 @@ internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricColle
             try
             {
                 windowsDisks ??= new WindowsDiskReader(clock);
-                var sample = windowsDisks.Read(maximumInterval);
-                var now = clock.GetUtcNow();
+                Platforms.Windows.Metrics.DiskSample sample = windowsDisks.Read(maximumInterval);
+                DateTimeOffset now = clock.GetUtcNow();
                 if (sample.Incomplete) unavailable.Add("disk_io");
-                foreach (var disk in sample.Disks)
+                foreach (Platforms.Windows.Metrics.DiskReading? disk in sample.Disks)
                 {
                     if (disk.ReadBytesPerSecond is { } read) Add(points, now, AgentMetricKind.DiskReadBytesPerSecond, "windows.pdh.physicaldisk", disk.Instance, read);
                     if (disk.WriteBytesPerSecond is { } write) Add(points, now, AgentMetricKind.DiskWriteBytesPerSecond, "windows.pdh.physicaldisk", disk.Instance, write);
@@ -228,10 +228,10 @@ internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricColle
         token.ThrowIfCancellationRequested();
         try
         {
-            var snapshot = network.Sample(maximumInterval);
-            var now = clock.GetUtcNow();
+            NetworkSample snapshot = network.Sample(maximumInterval);
+            DateTimeOffset now = clock.GetUtcNow();
             if (snapshot.Truncated || snapshot.UnavailableInterfaces > 0) unavailable.Add("network");
-            foreach (var item in snapshot.Interfaces)
+            foreach (NetworkRate? item in snapshot.Interfaces)
             {
                 if (string.IsNullOrWhiteSpace(item.Id) || item.Id.Length > 256 || item.Id.Any(char.IsControl))
                 {
@@ -254,10 +254,10 @@ internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricColle
         token.ThrowIfCancellationRequested();
         try
         {
-            var volumes = OperatingSystem.IsLinux() ? await LinuxVolumeReader.ReadAsync(token) : VolumeReader.ReadWindows();
-            var now = clock.GetUtcNow();
+            VolumeSample volumes = OperatingSystem.IsLinux() ? await LinuxVolumeReader.ReadAsync(token) : VolumeReader.ReadWindows();
+            DateTimeOffset now = clock.GetUtcNow();
             if (volumes.Truncated || volumes.UnavailableVolumes > 0 || volumes.Volumes.Count == 0) unavailable.Add("volume");
-            foreach (var volume in volumes.Volumes)
+            foreach (VolumeCapacity? volume in volumes.Volumes)
             {
                 Add(points, now, AgentMetricKind.VolumeTotalBytes, "system.volume", volume.Mount, volume.TotalBytes);
                 Add(points, now, AgentMetricKind.VolumeAvailableBytes, "system.volume", volume.Mount, volume.AvailableBytes);
@@ -279,9 +279,9 @@ internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricColle
     {
         token.ThrowIfCancellationRequested();
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(maximumInterval, TimeSpan.Zero);
-        var points = new List<AgentMetricPoint>();
-        var unavailable = new List<string>();
-        var failureSources = new Dictionary<string, string>(StringComparer.Ordinal);
+        List<AgentMetricPoint> points = new();
+        List<string> unavailable = new();
+        Dictionary<string, string> failureSources = new(StringComparer.Ordinal);
         CollectProcesses(points, unavailable, failureSources, maximumInterval, token, collectionBudget);
         return new(points, unavailable, failureSources);
     }
@@ -290,13 +290,13 @@ internal sealed class HostMetricCollector(TimeProvider clock) : IHostMetricColle
     {
         try
         {
-            var sample = processes.Sample(maximumInterval, token, collectionBudget);
+            ProcessSample? sample = processes.Sample(maximumInterval, token, collectionBudget);
             if (sample.BudgetExhausted) unavailable.Add("process_budget");
             if (sample.Truncated || sample.UnavailableProcesses > 0 || sample.Processes.Count == 0 && !sample.BudgetExhausted) unavailable.Add("process");
-            var observedAt = clock.GetUtcNow();
-            foreach (var item in sample.Processes)
+            DateTimeOffset observedAt = clock.GetUtcNow();
+            foreach (ProcessRate? item in sample.Processes)
             {
-                var dimension = $"{item.Counters.Id}:{item.Counters.StartedUtcTicks}";
+                string dimension = $"{item.Counters.Id}:{item.Counters.StartedUtcTicks}";
                 Add(points, observedAt, AgentMetricKind.ProcessWorkingSetBytes, "system.process", dimension, item.Counters.WorkingSetBytes);
                 if (item.CpuPercent is { } percent)
                     Add(points, observedAt, AgentMetricKind.ProcessCpuPercent, "system.process", dimension, percent);

@@ -12,7 +12,7 @@ internal sealed class RemoteWorkspaceIdentity(HttpClient client, IOptions<Identi
 {
     public async Task<WorkspaceIdentity?> GetAsync(ClaimsPrincipal principal, CancellationToken token)
     {
-        var session = await ValidateAsync(principal, token);
+        ValidatedSessionResponse? session = await ValidateAsync(principal, token);
         if (session is null || (!session.Roles.Contains(WorkspaceAccess.Administrator) && !session.Roles.Contains(WorkspaceAccess.ReadOnly))) return null;
         return new WorkspaceIdentity(session.UserName, session.Roles);
     }
@@ -20,10 +20,10 @@ internal sealed class RemoteWorkspaceIdentity(HttpClient client, IOptions<Identi
     public async Task<ValidatedSessionResponse?> ValidateAsync(ClaimsPrincipal principal, CancellationToken token, bool allowLockedOut = false)
     {
         if (principal.HasClaim(claim => claim.Type == SessionLifetime.ExpirationClaim) && !SessionLifetime.IsCurrent(principal)) return null;
-        var id = principal.FindFirstValue(options.Value.ClaimsIdentity.UserIdClaimType);
-        var stamp = principal.FindFirstValue(options.Value.ClaimsIdentity.SecurityStampClaimType);
-        if (!Guid.TryParse(id, out var accountId) || string.IsNullOrEmpty(stamp)) return null;
-        using var response = await client.PostAsJsonAsync("internal/identity/sessions/validate", new ValidateSessionRequest(accountId, stamp, allowLockedOut), token);
+        string? id = principal.FindFirstValue(options.Value.ClaimsIdentity.UserIdClaimType);
+        string? stamp = principal.FindFirstValue(options.Value.ClaimsIdentity.SecurityStampClaimType);
+        if (!Guid.TryParse(id, out Guid accountId) || string.IsNullOrEmpty(stamp)) return null;
+        using HttpResponseMessage response = await client.PostAsJsonAsync("internal/identity/sessions/validate", new ValidateSessionRequest(accountId, stamp, allowLockedOut), token);
         if (response.StatusCode == HttpStatusCode.Unauthorized) return null;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<ValidatedSessionResponse>(cancellationToken: token)

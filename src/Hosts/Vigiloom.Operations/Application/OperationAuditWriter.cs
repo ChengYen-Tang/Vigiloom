@@ -15,8 +15,8 @@ public sealed class OperationAuditWriter : IOperationAuditWriter<OperationAudit>
         ArgumentNullException.ThrowIfNull(audit);
         if (connection.State != ConnectionState.Open || !ReferenceEquals(transaction.Connection, connection))
             throw new InvalidOperationException("An open connection and its active transaction are required.");
-        var (kind, details) = OperationAuditValidation.Encode(audit);
-        await using var command = connection.CreateCommand();
+        (short kind, string details) = OperationAuditValidation.Encode(audit);
+        await using DbCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "INSERT INTO operations.AuditEvents (ActorId, ResourceId, OccurredAt, Kind, Details) VALUES (@actor, @resource, @time, @kind, @details)";
         Add(command, "@actor", DbType.Guid, audit.ActorId);
@@ -29,7 +29,7 @@ public sealed class OperationAuditWriter : IOperationAuditWriter<OperationAudit>
 
     private static void Add(DbCommand command, string name, DbType type, object value, int size = 0)
     {
-        var parameter = command.CreateParameter();
+        DbParameter? parameter = command.CreateParameter();
         parameter.ParameterName = name;
         parameter.DbType = type;
         parameter.Value = value;

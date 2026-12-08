@@ -40,21 +40,21 @@ public sealed class LineEndpointTests(TestContext context)
     public Task ChannelGroupAndTestDeliveryAreManagedThroughInternalApi() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var services = new ServiceCollection();
+            ServiceCollection services = new();
             services.AddModuleSqlServer<OperationsDbContext>(database.ConnectionString, "operations");
             services.AddModuleSqlServer<SchedulingDbContext>(database.ConnectionString, "scheduling");
-            using var provider = services.BuildServiceProvider();
-            var factory = provider.GetRequiredService<IDbContextFactory<OperationsDbContext>>();
-            await using (var db = await factory.CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
-            await using (var db = await provider.GetRequiredService<IDbContextFactory<SchedulingDbContext>>().CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
-            var group = new LineGroup { ExternalId = "group", LastSeenAt = DateTimeOffset.UtcNow };
-            var session = new SessionHandler();
-            await using (var db = await factory.CreateDbContextAsync(token))
+            using ServiceProvider provider = services.BuildServiceProvider();
+            IDbContextFactory<OperationsDbContext> factory = provider.GetRequiredService<IDbContextFactory<OperationsDbContext>>();
+            await using (OperationsDbContext db = await factory.CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
+            await using (SchedulingDbContext db = await provider.GetRequiredService<IDbContextFactory<SchedulingDbContext>>().CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
+            LineGroup group = new() { ExternalId = "group", LastSeenAt = DateTimeOffset.UtcNow };
+            SessionHandler? session = new();
+            await using (OperationsDbContext db = await factory.CreateDbContextAsync(token))
             {
                 db.Set<LineGroup>().Add(group);
                 await db.SaveChangesAsync(token);
             }
-            using var host = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
+            using WebApplicationFactory<Program> host = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
             {
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 { ["ConnectionStrings:Operations"] = database.ConnectionString }));
@@ -66,99 +66,99 @@ public sealed class LineEndpointTests(TestContext context)
                     s.AddHttpClient<IdentityCookieValidator>().ConfigurePrimaryHttpMessageHandler(() => session);
                 });
             });
-            using var client = host.CreateClient();
-            var actor = Guid.CreateVersion7();
-            using (var saved = await client.PutAsJsonAsync("/internal/v1/line", new LineChannelChange(actor, true, "token", "secret", 15), token))
+            using HttpClient client = host.CreateClient();
+            Guid actor = Guid.CreateVersion7();
+            using (HttpResponseMessage saved = await client.PutAsJsonAsync("/internal/v1/line", new LineChannelChange(actor, true, "token", "secret", 15), token))
                 Assert.AreEqual(HttpStatusCode.NoContent, saved.StatusCode);
-            using (var saved = await client.PutAsJsonAsync($"/internal/v1/line/groups/{group.Id}", new LineGroupChange(actor, "Operations", true), token))
+            using (HttpResponseMessage saved = await client.PutAsJsonAsync($"/internal/v1/line/groups/{group.Id}", new LineGroupChange(actor, "Operations", true), token))
                 Assert.AreEqual(HttpStatusCode.NoContent, saved.StatusCode);
-            var settings = await client.GetFromJsonAsync<LineChannelInfo>("/internal/v1/line", token);
+            LineChannelInfo? settings = await client.GetFromJsonAsync<LineChannelInfo>("/internal/v1/line", token);
             Assert.IsNotNull(settings);
             Assert.AreEqual(15, settings.AggregationSeconds);
             Assert.IsTrue(settings.HasAccessToken && settings.HasChannelSecret && settings.Groups.Single().Approved);
-            using var response = await client.PostAsync($"/internal/v1/line/groups/{group.Id}/test", null, token);
+            using HttpResponseMessage response = await client.PostAsync($"/internal/v1/line/groups/{group.Id}/test", null, token);
             Assert.AreEqual(HttpStatusCode.Accepted, response.StatusCode);
-            var test = await response.Content.ReadFromJsonAsync<LineTestDelivery>(token);
+            LineTestDelivery? test = await response.Content.ReadFromJsonAsync<LineTestDelivery>(token);
             Assert.IsNotNull(test);
-            var status = await client.GetFromJsonAsync<LineDeliveryInfo>($"/internal/v1/line/deliveries/{test.Id}", token);
+            LineDeliveryInfo? status = await client.GetFromJsonAsync<LineDeliveryInfo>($"/internal/v1/line/deliveries/{test.Id}", token);
             Assert.AreEqual("pending", status?.Status);
-            var recent = await client.GetFromJsonAsync<LineDeliveryInfoSummary[]>("/internal/v1/line/deliveries", token);
+            LineDeliveryInfoSummary[]? recent = await client.GetFromJsonAsync<LineDeliveryInfoSummary[]>("/internal/v1/line/deliveries", token);
             Assert.AreEqual("Operations", recent?.Single().GroupName);
-            var body = Encoding.UTF8.GetBytes("""
+            byte[] body = Encoding.UTF8.GetBytes("""
                 {"destination":"Utest","events":[{"type":"join","source":{"type":"group","groupId":"Cnew"}}]}
                 """);
             async Task<HttpStatusCode> SendWebhookAsync(string signature)
             {
-                using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/line/webhook");
+                using HttpRequestMessage request = new(HttpMethod.Post, "/api/v1/line/webhook");
                 request.Content = new ByteArrayContent(body);
                 request.Headers.Add("x-line-signature", signature);
-                using var received = await client.SendAsync(request, token);
+                using HttpResponseMessage received = await client.SendAsync(request, token);
                 return received.StatusCode;
             }
             Assert.AreEqual(HttpStatusCode.Unauthorized, await SendWebhookAsync("invalid"));
-            var signature = Convert.ToBase64String(HMACSHA256.HashData(Encoding.UTF8.GetBytes("secret"), body));
+            string signature = Convert.ToBase64String(HMACSHA256.HashData(Encoding.UTF8.GetBytes("secret"), body));
             Assert.AreEqual(HttpStatusCode.OK, await SendWebhookAsync(signature));
             Assert.AreEqual(HttpStatusCode.OK, await SendWebhookAsync(signature));
-            var malformed = Encoding.UTF8.GetBytes("{\"events\":[");
-            using (var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/line/webhook"))
+            byte[] malformed = Encoding.UTF8.GetBytes("{\"events\":[");
+            using (HttpRequestMessage request = new(HttpMethod.Post, "/api/v1/line/webhook"))
             {
                 request.Content = new ByteArrayContent(malformed);
                 request.Headers.Add("x-line-signature", Convert.ToBase64String(HMACSHA256.HashData(Encoding.UTF8.GetBytes("secret"), malformed)));
-                using var rejected = await client.SendAsync(request, token);
+                using HttpResponseMessage rejected = await client.SendAsync(request, token);
                 Assert.AreEqual(HttpStatusCode.BadRequest, rejected.StatusCode);
             }
             settings = await client.GetFromJsonAsync<LineChannelInfo>("/internal/v1/line", token);
             Assert.IsFalse(settings!.Groups.Single(item => item.ExternalId == "Cnew").Approved);
-            using (var anonymous = await client.GetAsync("/api/v1/admin/line", token))
+            using (HttpResponseMessage anonymous = await client.GetAsync("/api/v1/admin/line", token))
                 Assert.AreEqual(HttpStatusCode.Unauthorized, anonymous.StatusCode);
-            var options = host.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(IdentityConstants.ApplicationScheme);
-            var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, session.AccountId.ToString("D")),
+            CookieAuthenticationOptions options = host.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(IdentityConstants.ApplicationScheme);
+            ClaimsIdentity identity = new([new Claim(ClaimTypes.NameIdentifier, session.AccountId.ToString("D")),
                 new Claim("AspNet.Identity.SecurityStamp", "stamp")], IdentityConstants.ApplicationScheme);
-            var cookie = options.TicketDataFormat.Protect(new AuthenticationTicket(new ClaimsPrincipal(identity), IdentityConstants.ApplicationScheme));
+            string cookie = options.TicketDataFormat.Protect(new AuthenticationTicket(new ClaimsPrincipal(identity), IdentityConstants.ApplicationScheme));
             client.DefaultRequestHeaders.Add("Cookie", $"{options.Cookie.Name}={cookie}");
             var update = new { Enabled = true, AccessToken = (string?)null, ChannelSecret = (string?)null, AggregationSeconds = 20 };
-            using (var missingCsrf = await client.PutAsJsonAsync("/api/v1/admin/line", update, token))
+            using (HttpResponseMessage missingCsrf = await client.PutAsJsonAsync("/api/v1/admin/line", update, token))
                 Assert.AreEqual(HttpStatusCode.BadRequest, missingCsrf.StatusCode);
-            var antiContext = new DefaultHttpContext { RequestServices = host.Services, User = new ClaimsPrincipal(identity) };
+            DefaultHttpContext? antiContext = new() { RequestServices = host.Services, User = new ClaimsPrincipal(identity) };
             antiContext.Request.Scheme = "https";
-            var antiforgery = host.Services.GetRequiredService<IAntiforgery>().GetAndStoreTokens(antiContext);
-            var antiCookie = antiContext.Response.Headers.SetCookie.Single()!.Split(';')[0];
+            AntiforgeryTokenSet antiforgery = host.Services.GetRequiredService<IAntiforgery>().GetAndStoreTokens(antiContext);
+            string antiCookie = antiContext.Response.Headers.SetCookie.Single()!.Split(';')[0];
             client.DefaultRequestHeaders.Remove("Cookie");
             client.DefaultRequestHeaders.Add("Cookie", $"{options.Cookie.Name}={cookie}; {antiCookie}");
             client.DefaultRequestHeaders.Add("RequestVerificationToken", antiforgery.RequestToken);
-            using (var saved = await client.PutAsJsonAsync("/api/v1/admin/line", update, token))
+            using (HttpResponseMessage saved = await client.PutAsJsonAsync("/api/v1/admin/line", update, token))
                 Assert.AreEqual(HttpStatusCode.NoContent, saved.StatusCode);
-            using (var invalidUpdate = await client.PutAsJsonAsync("/api/v1/admin/line", new { AccessToken = "replacement" }, token))
+            using (HttpResponseMessage invalidUpdate = await client.PutAsJsonAsync("/api/v1/admin/line", new { AccessToken = "replacement" }, token))
                 Assert.AreEqual(HttpStatusCode.BadRequest, invalidUpdate.StatusCode);
-            var publicSettings = await client.GetStringAsync("/api/v1/admin/line", token);
+            string publicSettings = await client.GetStringAsync("/api/v1/admin/line", token);
             Assert.DoesNotContain("secret", publicSettings);
             Assert.DoesNotContain("token", publicSettings);
-            var current = await client.GetFromJsonAsync<LineChannelView>("/api/v1/admin/line", token);
+            LineChannelView? current = await client.GetFromJsonAsync<LineChannelView>("/api/v1/admin/line", token);
             Assert.AreEqual(20, current!.AggregationSeconds);
-            using (var changed = await client.PutAsJsonAsync($"/api/v1/admin/line/groups/{group.Id:D}", new { Name = "Operations", Approved = true }, token))
+            using (HttpResponseMessage changed = await client.PutAsJsonAsync($"/api/v1/admin/line/groups/{group.Id:D}", new { Name = "Operations", Approved = true }, token))
                 Assert.AreEqual(HttpStatusCode.NoContent, changed.StatusCode);
-            using (var invalidGroup = await client.PutAsJsonAsync($"/api/v1/admin/line/groups/{group.Id:D}", new { Name = "No approval" }, token))
+            using (HttpResponseMessage invalidGroup = await client.PutAsJsonAsync($"/api/v1/admin/line/groups/{group.Id:D}", new { Name = "No approval" }, token))
                 Assert.AreEqual(HttpStatusCode.BadRequest, invalidGroup.StatusCode);
-            using (var testDelivery = await client.PostAsync($"/api/v1/admin/line/groups/{group.Id:D}/test", null, token))
+            using (HttpResponseMessage testDelivery = await client.PostAsync($"/api/v1/admin/line/groups/{group.Id:D}/test", null, token))
             {
                 Assert.AreEqual(HttpStatusCode.Accepted, testDelivery.StatusCode);
-                var delivery = await testDelivery.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: token);
-                var deliveryId = delivery.GetProperty("id").GetGuid();
-                using var detail = await client.GetAsync($"/api/v1/admin/line/deliveries/{deliveryId:D}", token);
+                JsonElement delivery = await testDelivery.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: token);
+                Guid deliveryId = delivery.GetProperty("id").GetGuid();
+                using HttpResponseMessage detail = await client.GetAsync($"/api/v1/admin/line/deliveries/{deliveryId:D}", token);
                 Assert.AreEqual(HttpStatusCode.OK, detail.StatusCode);
             }
-            using (var missing = await client.GetAsync($"/api/v1/admin/line/deliveries/{Guid.CreateVersion7():D}", token))
+            using (HttpResponseMessage missing = await client.GetAsync($"/api/v1/admin/line/deliveries/{Guid.CreateVersion7():D}", token))
                 Assert.AreEqual(HttpStatusCode.NotFound, missing.StatusCode);
-            await using (var scope = host.Services.CreateAsyncScope())
+            await using (AsyncServiceScope scope = host.Services.CreateAsyncScope())
             {
-                var audits = await scope.ServiceProvider.GetRequiredService<OperationAuditQueryService>().QueryLineAsync(
+                OperationAuditPage audits = await scope.ServiceProvider.GetRequiredService<OperationAuditQueryService>().QueryLineAsync(
                     new OperationAuditQuery(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddMinutes(5)), token);
                 Assert.IsTrue(audits.Items.Any(item => item.ActorId == session.AccountId));
             }
             session.Role = "Read only";
-            using (var denied = await client.GetAsync("/api/v1/admin/line", token))
+            using (HttpResponseMessage denied = await client.GetAsync("/api/v1/admin/line", token))
                 Assert.AreEqual(HttpStatusCode.Forbidden, denied.StatusCode);
-            using var invalid = await client.PutAsJsonAsync("/internal/v1/line", new LineChannelChange(Guid.Empty, true, null, null, 15), token);
+            using HttpResponseMessage invalid = await client.PutAsJsonAsync("/internal/v1/line", new LineChannelChange(Guid.Empty, true, null, null, 15), token);
             Assert.AreEqual(HttpStatusCode.BadRequest, invalid.StatusCode);
         }, context.CancellationToken);
 

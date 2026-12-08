@@ -61,9 +61,8 @@
     {
         if (Input.Source is not { Version: 7 } source || !Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor)) return;
         string endpoint = Input.Mode == HealthCollectionMode.Push ? "" : (Input.Endpoint?.Trim() ?? "");
-        if (endpoint.Length > 0 &&
-            (!Uri.TryCreate(endpoint, UriKind.Absolute, out Uri? uri) || uri.Scheme is not ("http" or "https") || uri.Host.Length == 0 ||
-            uri.UserInfo.Length > 0 || uri.Fragment.Length > 0))
+        if (endpoint.Length > 0 && (!Uri.TryCreate(endpoint, UriKind.Absolute, out Uri? uri) ||
+            uri is not { Scheme: "http" or "https", Host.Length: > 0, UserInfo.Length: 0, Fragment.Length: 0 }))
         {
             notice = T("請輸入有效的健康檢查網址。", "请输入有效的健康检查网址。", "Enter a valid health check URL.");
             return;

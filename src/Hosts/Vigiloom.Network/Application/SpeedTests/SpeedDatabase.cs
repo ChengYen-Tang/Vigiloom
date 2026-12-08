@@ -9,10 +9,10 @@ internal static class SpeedDatabase
 {
     public static async Task EnsureAsync(IDbContextFactory<NetworkDbContext> contexts, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
         if (await db.SpeedSettings.AnyAsync(x => x.Name == "central", token)) return;
-        var now = await NowAsync(db, token);
-        var setting = new SpeedSetting { CreatedAt = now, UpdatedAt = now };
+        DateTimeOffset now = await NowAsync(db, token);
+        SpeedSetting? setting = new() { CreatedAt = now, UpdatedAt = now };
         setting.NextAutomaticAt = NextAutomatic(now, setting.IntervalHours);
         db.SpeedSettings.Add(setting);
         try { await db.SaveChangesAsync(token); }
@@ -20,9 +20,7 @@ internal static class SpeedDatabase
     }
     public static Task<SpeedSetting> LockAsync(NetworkDbContext db, CancellationToken token) =>
         db.SpeedSettings.FromSqlRaw("SELECT * FROM network.SpeedSettings WITH (UPDLOCK,HOLDLOCK) WHERE Name=N'central'").SingleAsync(token);
-    public static async Task<DateTimeOffset> NowAsync(NetworkDbContext db, CancellationToken token)
-    {
-        return await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
-    }
+    public static async Task<DateTimeOffset> NowAsync(NetworkDbContext db, CancellationToken token) =>
+        await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
     public static DateTimeOffset NextAutomatic(DateTimeOffset now, int hours) => now.AddHours(hours);
 }

@@ -13,10 +13,10 @@ internal sealed class DetectionTimelineWriter(EventOutbox writer) : IDetectionTi
     public async Task WriteAsync(SecurityAnalysisDbContext db, IReadOnlyList<EventTimelineEntry> entries, CancellationToken token)
     {
         // Inventory keys can be 2048 characters; one event fits the nested JSON outbox limit.
-        foreach (var batch in entries.Chunk(1))
+        foreach (EventTimelineEntry[]? batch in entries.Chunk(1))
         {
-            var deliveries = batch.Select(entry => new EventTimelineDelivery(Guid.CreateVersion7(), entry)).ToArray();
-            var work = new ServiceWork(EventTimelineWork.BatchKind, JsonSerializer.Serialize(new EventTimelineBatch(deliveries)));
+            EventTimelineDelivery[] deliveries = batch.Select(entry => new EventTimelineDelivery(Guid.CreateVersion7(), entry)).ToArray();
+            ServiceWork work = new(EventTimelineWork.BatchKind, JsonSerializer.Serialize(new EventTimelineBatch(deliveries)));
             await writer.WriteAsync(new ServiceEvent(Guid.CreateVersion7(), work.Kind, work.Payload), db, token);
         }
     }

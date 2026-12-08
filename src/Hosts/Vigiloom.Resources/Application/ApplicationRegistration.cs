@@ -12,22 +12,22 @@ public sealed class ApplicationRegistration(IDbContextFactory<ResourcesDbContext
     public async Task<RegisterApplicationResult?> RegisterAsync(RegisterApplicationRequest request, CancellationToken token)
     {
         if (request.ActorId == Guid.Empty) throw new ArgumentException("An administrator is required.");
-        var proposed = new ApplicationService(request.SourceId, request.ServiceKey, request.Environment,
+        ApplicationService? proposed = new(request.SourceId, request.ServiceKey, request.Environment,
             request.DisplayName, request.ServiceNamespace, DateTimeOffset.UnixEpoch);
         if (!(await sources.GetAsync(proposed.SourceId, token)).Active) return null;
-        var namespaceBytes = Encoding.Unicode.GetBytes(proposed.ServiceNamespace);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        byte[] namespaceBytes = Encoding.Unicode.GetBytes(proposed.ServiceNamespace);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         await ApplicationDiscovery.LockAsync(db, transaction, token);
-        var existing = await db.ApplicationServices.AsNoTracking().SingleOrDefaultAsync(s => s.SourceId == proposed.SourceId &&
+        ApplicationService? existing = await db.ApplicationServices.AsNoTracking().SingleOrDefaultAsync(s => s.SourceId == proposed.SourceId &&
             s.ServiceNamespaceBytes == namespaceBytes && s.ServiceKey == proposed.ServiceKey && s.Environment == proposed.Environment, token);
         if (existing is not null) return existing.RevokedAt is null && existing.ArchivedAt is null
             ? new(existing.Id, false) : null;
 
-        var now = await ApplicationDiscovery.DatabaseTimeAsync(db, token);
-        var service = new ApplicationService(proposed.SourceId, proposed.ServiceKey, proposed.Environment,
+        DateTimeOffset now = await ApplicationDiscovery.DatabaseTimeAsync(db, token);
+        ApplicationService service = new(proposed.SourceId, proposed.ServiceKey, proposed.Environment,
             proposed.DisplayName, proposed.ServiceNamespace, now);
-        var candidate = await db.ApplicationCandidates.SingleOrDefaultAsync(c => c.SourceId == proposed.SourceId &&
+        ApplicationCandidate? candidate = await db.ApplicationCandidates.SingleOrDefaultAsync(c => c.SourceId == proposed.SourceId &&
             c.ServiceNamespaceBytes == namespaceBytes && c.ServiceKey == proposed.ServiceKey && c.Environment == proposed.Environment, token);
         if (candidate is not null) db.ApplicationCandidates.Remove(candidate);
         db.ApplicationServices.Add(service);

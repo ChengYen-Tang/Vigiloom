@@ -17,9 +17,9 @@ internal sealed class SamplingIoBudget(TimeProvider clock, TimeSpan window, ulon
     public TimeSpan Delay()
     {
         if (window <= TimeSpan.Zero || allowance == 0) throw new InvalidOperationException("Invalid sampling I/O budget.");
-        var now = clock.GetTimestamp();
+        long now = clock.GetTimestamp();
         if (windowStart is null) { windowStart = now; return TimeSpan.Zero; }
-        var elapsed = clock.GetElapsedTime(windowStart.Value, now);
+        TimeSpan elapsed = clock.GetElapsedTime(windowStart.Value, now);
         if (elapsed < TimeSpan.Zero || elapsed >= window)
         {
             windowStart = now;
@@ -34,9 +34,9 @@ internal sealed class SamplingIoBudget(TimeProvider clock, TimeSpan window, ulon
         if (after.ReadBytes < before.ReadBytes || after.WriteBytes < before.WriteBytes)
             throw new InvalidOperationException("The Agent I/O counters reset.");
         _ = Delay();
-        var read = after.ReadBytes - before.ReadBytes;
-        var write = after.WriteBytes - before.WriteBytes;
-        var total = read > ulong.MaxValue - write ? ulong.MaxValue : read + write;
+        ulong read = after.ReadBytes - before.ReadBytes;
+        ulong write = after.WriteBytes - before.WriteBytes;
+        ulong total = read > ulong.MaxValue - write ? ulong.MaxValue : read + write;
         consumed = total > ulong.MaxValue - consumed ? ulong.MaxValue : consumed + total;
     }
 

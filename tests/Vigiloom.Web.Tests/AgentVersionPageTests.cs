@@ -26,10 +26,10 @@ public sealed class AgentVersionPageTests(TestContext context)
     public Task ShowsUpdateStatusAndRestrictsAssignmentToAdministrator() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            var device = Guid.CreateVersion7(); var agent = Guid.CreateVersion7(); var package = Guid.CreateVersion7();
-            var versions = new Versions(agent, package);
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            Guid device = Guid.CreateVersion7(); Guid agent = Guid.CreateVersion7(); Guid package = Guid.CreateVersion7();
+            Versions? versions = new(agent, package);
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
                 builder.UseSetting("Services:Network:Url", "http://127.0.0.1:1");
@@ -49,7 +49,7 @@ public sealed class AgentVersionPageTests(TestContext context)
                     services.AddHttpClient<RemoteAgentStatus>().ConfigurePrimaryHttpMessageHandler(() => new UnavailableStatus());
                 });
             });
-            using var admin = PingTestSite.Client(web); using var reader = PingTestSite.Client(web);
+            using HttpClient admin = PingTestSite.Client(web); using HttpClient reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token); await PingTestSite.LoginAsync(reader, "reader", token);
             Guid group = Guid.CreateVersion7();
             string path = $"/devices/{device:D}?tab=agent&group={group:D}";
@@ -105,7 +105,7 @@ public sealed class AgentVersionPageTests(TestContext context)
         private readonly Guid snapshot = Guid.CreateVersion7();
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var now = DateTimeOffset.UtcNow;
+            DateTimeOffset now = DateTimeOffset.UtcNow;
             if (request.RequestUri!.AbsolutePath.EndsWith("/integrity/", StringComparison.Ordinal))
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new DeviceIntegrityView(device, agent, [])) });
             if (!request.RequestUri.AbsolutePath.Contains("/inventory/", StringComparison.Ordinal))

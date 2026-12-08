@@ -13,9 +13,9 @@ public sealed class MetricWindowBackfill(IDbContextFactory<ServiceObservabilityD
 
     public async Task RunAsync(CancellationToken token)
     {
-        await using var query = await contexts.CreateDbContextAsync(token);
-        var lastRow = await query.MetricContexts.MaxAsync(x => (long?)x.RowId, token) ?? 0;
-        var cursor = 0L;
+        await using ServiceObservabilityDbContext query = await contexts.CreateDbContextAsync(token);
+        long lastRow = await query.MetricContexts.MaxAsync(x => (long?)x.RowId, token) ?? 0;
+        long cursor = 0L;
         while (cursor < lastRow)
         {
             var pending = await query.MetricContexts.AsNoTracking()
@@ -37,24 +37,24 @@ public sealed class MetricWindowBackfill(IDbContextFactory<ServiceObservabilityD
 
     private async Task TrackAsync(long id, Guid serviceId, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var tx = await db.Database.BeginTransactionAsync(token);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
         if (!await ServiceInstanceResolver.LockServiceAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), serviceId, token)) return;
-        var context = await db.MetricContexts.SingleOrDefaultAsync(x => x.RowId == id && x.ServiceId == serviceId, token);
+        Domain.Telemetry.MetricContext? context = await db.MetricContexts.SingleOrDefaultAsync(x => x.RowId == id && x.ServiceId == serviceId, token);
         if (context is null || context.WindowsTracked) return;
-        var metadata = Metric.Parser.ParseFrom(context.MetricPayload);
-        var delta = metadata.DataCase switch
+        Metric metadata = Metric.Parser.ParseFrom(context.MetricPayload);
+        bool delta = metadata.DataCase switch
         {
             Metric.DataOneofCase.Sum => metadata.Sum.AggregationTemporality == AggregationTemporality.Delta,
             Metric.DataOneofCase.Histogram => metadata.Histogram.AggregationTemporality == AggregationTemporality.Delta,
             Metric.DataOneofCase.ExponentialHistogram => metadata.ExponentialHistogram.AggregationTemporality == AggregationTemporality.Delta,
             _ => false
         };
-        var starts = new HashSet<DateTimeOffset>();
+        HashSet<DateTimeOffset> starts = new();
         var points = db.MetricPoints.AsNoTracking().Where(x => x.ContextId == id).Select(x => new { x.Kind, x.PointPayload });
         await foreach (var point in points.AsAsyncEnumerable().WithCancellation(token))
         {
-            var time = point.Kind switch
+            ulong time = point.Kind switch
             {
                 1 or 2 => NumberDataPoint.Parser.ParseFrom(point.PointPayload).TimeUnixNano,
                 3 => HistogramDataPoint.Parser.ParseFrom(point.PointPayload).TimeUnixNano,
@@ -62,11 +62,11 @@ public sealed class MetricWindowBackfill(IDbContextFactory<ServiceObservabilityD
                 5 => SummaryDataPoint.Parser.ParseFrom(point.PointPayload).TimeUnixNano,
                 _ => 0UL
             };
-            if (!(delta ? MetricWindow.TryForDeltaEnd(time, out var window) : MetricWindow.TryForSample(time, out window)))
+            if (!(delta ? MetricWindow.TryForDeltaEnd(time, out MetricWindow window) : MetricWindow.TryForSample(time, out window)))
                 throw new InvalidOperationException("Metric point has no valid time window.");
             starts.Add(DateTimeOffset.UnixEpoch.AddTicks(checked((long)(window.Start / 100))));
         }
-        var changes = new Dictionary<Guid, HashSet<DateTimeOffset>> { [serviceId] = starts };
+        Dictionary<Guid, HashSet<DateTimeOffset>> changes = new() { [serviceId] = starts };
         if (await MetricWindowRevisions.MarkAsync(db, changes, token) != WindowRevisionResult.Updated)
             throw new InvalidOperationException("Metric windows could not be tracked.");
         context.WindowsTracked = true;

@@ -8,20 +8,20 @@ internal static class ServiceDetailsEndpoints
 {
     internal static void MapServiceDetailsEndpoints(this WebApplication app)
     {
-        var group = app.MapGroup("/api/v1/service-details/{serviceId:guid}")
+        RouteGroupBuilder group = app.MapGroup("/api/v1/service-details/{serviceId:guid}")
             .RequireAuthorization("MonitoringApiRead").RequireRateLimiting("api-client");
         group.MapGet("/deployments", async (Guid serviceId, IDeploymentLinks reader, HttpContext context, CancellationToken token, int page = 1) =>
         {
             if (serviceId.Version != 7 || page is < 1 or > 1000) return Results.BadRequest();
             context.Response.Headers.CacheControl = "no-store";
-            var result = await reader.ListAsync(serviceId, page, token);
+            DeploymentLinkPage? result = await reader.ListAsync(serviceId, page, token);
             return result is null ? Results.NotFound() : Results.Ok(result);
         }).Produces<DeploymentLinkPage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404)
             .WithSummary("List attested deployment relationships");
         group.MapPost("/deployments", async (Guid serviceId, CreateDeploymentLink input, IDeploymentLinks manager, HttpContext context, CancellationToken token) =>
             await ApiMutation.ExecuteAsync(context, async actor =>
             {
-                var result = await manager.CreateAsync(serviceId, input, actor, token);
+                DeploymentLinkResult result = await manager.CreateAsync(serviceId, input, actor, token);
                 return result.Status == DeploymentLinkStatus.Saved
                     ? Results.Created($"/api/v1/service-details/{serviceId:D}/deployments", new { result.Id })
                     : DeploymentResponse(result.Status);

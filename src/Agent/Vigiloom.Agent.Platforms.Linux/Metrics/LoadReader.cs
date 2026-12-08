@@ -15,15 +15,15 @@ public static class LoadReader
     public static LoadAverages? Parse(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var remaining = text.AsSpan().TrimStart();
+        ReadOnlySpan<char> remaining = text.AsSpan().TrimStart();
         Span<double> values = stackalloc double[3];
-        for (var i = 0; i < values.Length; i++)
+        for (int i = 0; i < values.Length; i++)
         {
-            var end = remaining.IndexOfAny(' ', '\t', '\n');
-            var number = end < 0 ? remaining : remaining[..end];
+            int end = remaining.IndexOfAny(' ', '\t', '\n');
+            ReadOnlySpan<char> number = end < 0 ? remaining : remaining[..end];
             if (!double.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out values[i]) ||
                 !double.IsFinite(values[i]) || values[i] < 0) return null;
-            remaining = end < 0 ? ReadOnlySpan<char>.Empty : remaining[end..].TrimStart();
+            remaining = end < 0 ? [] : remaining[end..].TrimStart();
         }
         return new(values[0], values[1], values[2]);
     }

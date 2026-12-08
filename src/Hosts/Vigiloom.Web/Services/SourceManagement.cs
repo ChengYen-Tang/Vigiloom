@@ -18,7 +18,7 @@ internal sealed class SourceManagement(HttpClient client)
 
     public async Task<bool> RevokeAsync(Guid id, Guid actor, CancellationToken token)
     {
-        using var response = await client.PostAsJsonAsync($"internal/v1/observation-sources/{id:D}/revoke", new RevokeServiceSourceCommand(actor), token);
+        using HttpResponseMessage response = await client.PostAsJsonAsync($"internal/v1/observation-sources/{id:D}/revoke", new RevokeServiceSourceCommand(actor), token);
         if (response.StatusCode == HttpStatusCode.NotFound) return false;
         response.EnsureSuccessStatusCode();
         return true;
@@ -28,7 +28,7 @@ internal sealed class SourceManagement(HttpClient client)
 
     private async Task<T> PostAsync<T>(string path, object command, CancellationToken token)
     {
-        using var response = await client.PostAsJsonAsync(path, command, token);
+        using HttpResponseMessage response = await client.PostAsJsonAsync(path, command, token);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken: token)
             ?? throw new InvalidOperationException("Observation service returned an empty response.");

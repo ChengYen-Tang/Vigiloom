@@ -125,11 +125,11 @@ public sealed class ServiceEvidenceReader(TelemetryHistory history, IApplication
 
     public async Task<ServiceEvidencePage<ServiceTraceEvidence>> TracesAsync(Guid serviceId, DateTimeOffset from, DateTimeOffset to, int page, CancellationToken token)
     {
-        var result = await history.TracesAsync(serviceId, from, to, page, null, token);
-        var items = new List<ServiceTraceEvidence>(result.Items.Count);
-        foreach (var item in result.Items)
+        TelemetryPage<TelemetrySpan, TelemetryContext> result = await history.TracesAsync(serviceId, from, to, page, null, token);
+        List<ServiceTraceEvidence> items = new(result.Items.Count);
+        foreach (TelemetrySpan? item in result.Items)
         {
-            var span = OtlpSpan.Parser.ParseFrom(item.Span);
+            OtlpSpan span = OtlpSpan.Parser.ParseFrom(item.Span);
             items.Add(new(item.StartedAt, item.EndedAt, item.ReceivedAt, item.InstanceId,
                 span.Name, span.Status?.Code.ToString() ?? "Unset", item.TraceId, item.SpanId, item.ParentSpanId));
         }

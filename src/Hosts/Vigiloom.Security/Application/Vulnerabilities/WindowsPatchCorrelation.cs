@@ -26,23 +26,23 @@ internal static class WindowsPatchCorrelation
         if (assessment.Status != WindowsEvaluationStatus.Ready || assessment.Candidates is null)
             throw new ArgumentException("A completed product assessment is required.", nameof(assessment));
         if (catalog is not null && now is null) throw new ArgumentException("Catalog observations require a reference time.", nameof(now));
-        var installed = InstalledKbs(assessment);
-        var replacements = new Dictionary<string, HashSet<WindowsCatalogReference>>(StringComparer.Ordinal);
-        var totalRelations = 0;
-        foreach (var item in catalog ?? [])
+        Dictionary<string, bool>? installed = InstalledKbs(assessment);
+        Dictionary<string, HashSet<WindowsCatalogReference>>? replacements = new(StringComparer.Ordinal);
+        int totalRelations = 0;
+        foreach (WindowsCatalogEvidence? item in catalog ?? [])
         {
             token.ThrowIfCancellationRequested();
             if (item.Product != assessment.Product || item.ObservedAt > now!.Value || item.ObservedAt < now.Value.AddDays(-1) ||
-                !Guid.TryParse(item.UpdateId, out var updateId) || updateId == Guid.Empty ||
+                !Guid.TryParse(item.UpdateId, out Guid updateId) || updateId == Guid.Empty ||
                 NormalizeKb(item.InstalledKb) is not { } installedKb || !installed.ContainsKey(installedKb)) continue;
             if (item.SupersededKbs.Count > 50_000 - totalRelations) throw new InvalidDataException("Catalog relations exceed the assessment limit.");
             totalRelations += item.SupersededKbs.Count;
-            foreach (var value in item.SupersededKbs)
+            foreach (string? value in item.SupersededKbs)
             {
                 token.ThrowIfCancellationRequested();
                 if (NormalizeKb(value) is { } superseded)
                 {
-                    if (!replacements.TryGetValue(superseded, out var available)) replacements.Add(superseded, available = []);
+                    if (!replacements.TryGetValue(superseded, out HashSet<WindowsCatalogReference>? available)) replacements.Add(superseded, available = []);
                     available.Add(new(installedKb, superseded, updateId, item.ObservedAt));
                 }
             }
@@ -50,23 +50,23 @@ internal static class WindowsPatchCorrelation
         return assessment.Candidates.GroupBy(x => x.Cve, StringComparer.Ordinal).Select(group =>
         {
             token.ThrowIfCancellationRequested();
-            var observed = new HashSet<string>(StringComparer.Ordinal);
-            var superseding = new HashSet<string>(StringComparer.Ordinal);
-            var references = new HashSet<WindowsCatalogReference>();
-            var reboot = false;
-            foreach (var candidate in group)
-                foreach (var fix in candidate.Remediations)
+            HashSet<string> observed = new(StringComparer.Ordinal);
+            HashSet<string> superseding = new(StringComparer.Ordinal);
+            HashSet<WindowsCatalogReference> references = new();
+            bool reboot = false;
+            foreach (WindowsProductCandidate? candidate in group)
+                foreach (MsrcRemediation? fix in candidate.Remediations)
                     if (NormalizeKb(fix.Description) is { } kb)
                     {
-                        if (installed.TryGetValue(kb, out var pending)) { observed.Add(kb); reboot |= pending; }
-                        if (replacements.TryGetValue(kb, out var newer))
-                            foreach (var reference in newer) { references.Add(reference); superseding.Add(reference.InstalledKb); reboot |= installed[reference.InstalledKb]; }
+                        if (installed.TryGetValue(kb, out bool pending)) { observed.Add(kb); reboot |= pending; }
+                        if (replacements.TryGetValue(kb, out HashSet<WindowsCatalogReference>? newer))
+                            foreach (WindowsCatalogReference? reference in newer) { references.Add(reference); superseding.Add(reference.InstalledKb); reboot |= installed[reference.InstalledKb]; }
                     }
-            var knownAffected = group.Any(x => x.VendorKnownAffected);
-            var orderedReferences = references.OrderBy(x => x.InstalledKb, StringComparer.Ordinal)
+            bool knownAffected = group.Any(x => x.VendorKnownAffected);
+            WindowsCatalogReference[] orderedReferences = references.OrderBy(x => x.InstalledKb, StringComparer.Ordinal)
                 .ThenBy(x => x.SupersededKb, StringComparer.Ordinal).ThenBy(x => x.UpdateId).ThenBy(x => x.ObservedAt).Take(40).ToArray();
-            var severity = group.SelectMany(x => x.Severities ?? []).OrderBy(SeverityRank).FirstOrDefault();
-            var evidence = new WindowsCveEvidence(group.Key, observed.Order(StringComparer.Ordinal).ToArray(),
+            string? severity = group.SelectMany(x => x.Severities ?? []).OrderBy(SeverityRank).FirstOrDefault();
+            WindowsCveEvidence? evidence = new(group.Key, observed.Order(StringComparer.Ordinal).ToArray(),
                 group.Any(x => x.HasCustomerActionNotice), reboot,
                 group.Any(x => x.ProductReference is null) || knownAffected && group.Any(x => x.OtherProductStatus), knownAffected,
                 superseding.Order(StringComparer.Ordinal).ToArray(), orderedReferences, references.Count > orderedReferences.Length, severity);
@@ -80,14 +80,14 @@ internal static class WindowsPatchCorrelation
 
     internal static Dictionary<string, bool> InstalledKbs(WindowsProductAssessment assessment)
     {
-        var installed = new Dictionary<string, bool>(StringComparer.Ordinal);
+        Dictionary<string, bool>? installed = new(StringComparer.Ordinal);
         if (assessment.QuickFix is { } quickFix)
-            foreach (var patch in quickFix.Items)
+            foreach (InventoryEntry? patch in quickFix.Items)
                 if (NormalizeKb(patch.Key) is { } kb) installed.TryAdd(kb, false);
         if (assessment.Updates is { } updates)
-            foreach (var update in updates.Items)
+            foreach (InventoryEntry? update in updates.Items)
                 if (update.UpdateInstalled == true)
-                    foreach (var value in update.UpdateKbs ?? [])
+                    foreach (string? value in update.UpdateKbs ?? [])
                         if (NormalizeKb(value) is { } kb)
                             installed[kb] = installed.GetValueOrDefault(kb) || update.UpdateRebootRequired == true;
         return installed;
@@ -96,7 +96,7 @@ internal static class WindowsPatchCorrelation
     private static string? NormalizeKb(string? value)
     {
         if (value is null) return null;
-        var digits = value.AsSpan();
+        ReadOnlySpan<char> digits = value.AsSpan();
         if (digits.StartsWith("KB", StringComparison.OrdinalIgnoreCase)) digits = digits[2..];
         return digits.Length is >= 6 and <= 10 && digits.IndexOfAnyExceptInRange('0', '9') < 0 ? digits.ToString() : null;
     }

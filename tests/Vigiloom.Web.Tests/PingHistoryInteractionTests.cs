@@ -24,10 +24,10 @@ public sealed class PingHistoryInteractionTests(TestContext context)
     [TestMethod]
     public Task ReaderCanFilterPingHistoryAndRejectAnInvertedRange() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
     {
-        using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-        var id = Guid.CreateVersion7();
-        var history = new History();
-        using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+        Guid id = Guid.CreateVersion7();
+        History? history = new();
+        using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseUrls("http://127.0.0.1:0");
             builder.UseSetting("Services:Identity:Url", identity.Address);
@@ -42,10 +42,10 @@ public sealed class PingHistoryInteractionTests(TestContext context)
             });
         });
         web.UseKestrel(0); web.StartServer();
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
-        await using var browserContext = await browser.NewContextAsync();
-        var page = await browserContext.NewPageAsync();
+        using IPlaywright playwright = await Playwright.CreateAsync();
+        await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
+        await using IBrowserContext browserContext = await browser.NewContextAsync();
+        IPage page = await browserContext.NewPageAsync();
         await page.GotoAsync(web.ClientOptions.BaseAddress.ToString().TrimEnd('/') + $"/devices/{id:D}/ping-history");
         await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
@@ -77,7 +77,7 @@ public sealed class PingHistoryInteractionTests(TestContext context)
         public Task<PingHistoryPage?> QueryAsync(PingHistoryQuery query, CancellationToken token)
         {
             LastQuery = query;
-            var at = query.From.AddHours(1);
+            DateTimeOffset at = query.From.AddHours(1);
             PingHistorySample[] samples = [new(at, at, PingOutcome.Success, true, 12, "127.0.0.1"),
                 new(at.AddMinutes(1), at.AddMinutes(1), PingOutcome.Timeout, false, null, "127.0.0.1")];
             if (query.Descending) Array.Reverse(samples);

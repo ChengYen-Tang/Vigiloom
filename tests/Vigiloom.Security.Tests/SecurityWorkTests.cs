@@ -148,21 +148,21 @@ public sealed class SecurityWorkTests(TestContext context)
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             await SecurityTestDatabase.InitializeAsync(database.ConnectionString, token);
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
-            var services = new ServiceCollection();
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
+            ServiceCollection services = new();
             services.AddLogging();
             services.AddSingleton(TimeProvider.System);
             services.AddSingleton<IDbContextFactory<SecurityAnalysisDbContext>>(new Factory(options));
             services.AddSingleton<IHostLogReader, EmptyLogReader>();
             services.AddScoped<ISigmaCatalog, SigmaCatalog>();
             services.AddHostDetection();
-            using var provider = services.BuildServiceProvider();
-            using var scope = provider.CreateScope();
-            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Security"] = database.ConnectionString }).Build();
-            using var http = new HttpClient(new HostHandler([])) { BaseAddress = new Uri("http://host/") };
-            var consumer = new SecurityWorkHandler(config, new TestClients(http), scope.ServiceProvider.GetServices<IOutboxHandler>());
-            var dispatch = new HostLogDispatch(Guid.CreateVersion7(), Guid.CreateVersion7(), 1, [Guid.CreateVersion7()]);
-            var work = new ServiceWork(HostLogDispatch.CombinedMessageType, JsonSerializer.Serialize(dispatch), Guid.CreateVersion7().ToString());
+            using ServiceProvider provider = services.BuildServiceProvider();
+            using IServiceScope scope = provider.CreateScope();
+            IConfigurationRoot config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Security"] = database.ConnectionString }).Build();
+            using HttpClient http = new(new HostHandler([])) { BaseAddress = new Uri("http://host/") };
+            SecurityWorkHandler consumer = new(config, new TestClients(http), scope.ServiceProvider.GetServices<IOutboxHandler>());
+            HostLogDispatch dispatch = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1, [Guid.CreateVersion7()]);
+            ServiceWork work = new(HostLogDispatch.CombinedMessageType, JsonSerializer.Serialize(dispatch), Guid.CreateVersion7().ToString());
             await consumer.ExecuteAsync(work, token);
             await consumer.ExecuteAsync(work, token);
         }, context.CancellationToken);
@@ -170,16 +170,16 @@ public sealed class SecurityWorkTests(TestContext context)
     [TestMethod]
     public void SecurityDetectionHandlersCanBeResolved()
     {
-        var services = new ServiceCollection();
+        ServiceCollection services = new();
         services.AddLogging();
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IDbContextFactory<SecurityAnalysisDbContext>>(new Factory(new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer("Server=localhost;Database=unused").Options));
         services.AddSingleton<IHostLogReader, EmptyLogReader>();
         services.AddScoped<ISigmaCatalog, SigmaCatalog>();
         services.AddHostDetection();
-        using var provider = services.BuildServiceProvider();
-        using var scope = provider.CreateScope();
-        var handlers = scope.ServiceProvider.GetServices<IOutboxHandler>().ToArray();
+        using ServiceProvider provider = services.BuildServiceProvider();
+        using IServiceScope scope = provider.CreateScope();
+        IOutboxHandler[] handlers = scope.ServiceProvider.GetServices<IOutboxHandler>().ToArray();
         Assert.IsTrue(handlers.Any(x => x.MessageType == HostLogDispatch.MessageType));
         Assert.IsTrue(handlers.Any(x => x.MessageType == HostLogDispatch.IocMessageType));
     }
@@ -195,18 +195,18 @@ public sealed class SecurityWorkTests(TestContext context)
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             await SecurityTestDatabase.InitializeAsync(database.ConnectionString, token);
-            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Security"] = database.ConnectionString }).Build();
-            using var http = new HttpClient(new HostHandler([])) { BaseAddress = new Uri("http://host/") };
-            var sigma = new RecordingHandler(HostLogDispatch.MessageType);
-            var ioc = new RecordingHandler(HostLogDispatch.IocMessageType);
-            var consumer = new SecurityWorkHandler(config, new TestClients(http), [sigma, ioc]);
-            var dispatch = new HostLogDispatch(Guid.CreateVersion7(), Guid.CreateVersion7(), 1, [Guid.CreateVersion7()]);
-            var work = new ServiceWork(HostLogDispatch.CombinedMessageType, JsonSerializer.Serialize(dispatch), Guid.CreateVersion7().ToString());
+            IConfigurationRoot config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Security"] = database.ConnectionString }).Build();
+            using HttpClient http = new(new HostHandler([])) { BaseAddress = new Uri("http://host/") };
+            RecordingHandler sigma = new(HostLogDispatch.MessageType);
+            RecordingHandler ioc = new(HostLogDispatch.IocMessageType);
+            SecurityWorkHandler consumer = new(config, new TestClients(http), [sigma, ioc]);
+            HostLogDispatch dispatch = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1, [Guid.CreateVersion7()]);
+            ServiceWork work = new(HostLogDispatch.CombinedMessageType, JsonSerializer.Serialize(dispatch), Guid.CreateVersion7().ToString());
             await consumer.ExecuteAsync(work, token);
             await consumer.ExecuteAsync(work, token);
             Assert.AreEqual(1, sigma.Calls);
             Assert.AreEqual(1, ioc.Calls);
-            var legacyIoc = new ServiceWork(HostLogDispatch.IocMessageType, work.Payload, Guid.CreateVersion7().ToString());
+            ServiceWork legacyIoc = new(HostLogDispatch.IocMessageType, work.Payload, Guid.CreateVersion7().ToString());
             await consumer.ExecuteAsync(legacyIoc, token);
             Assert.AreEqual(1, sigma.Calls);
             Assert.AreEqual(2, ioc.Calls);
@@ -228,12 +228,12 @@ public sealed class SecurityWorkTests(TestContext context)
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             await SecurityTestDatabase.InitializeAsync(database.ConnectionString, token);
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
-            var scans = new YaraScans(new Factory(options), TimeProvider.System, new FailingNotifier());
-            var identity = new RegisteredAgentIdentity(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
+            YaraScans scans = new(new Factory(options), TimeProvider.System, new FailingNotifier());
+            RegisteredAgentIdentity identity = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
             await Assert.ThrowsAsync<InvalidOperationException>(() => scans.CreateAsync(identity,
                 new("/tmp/file", "rule test { condition: true }", 1024, 30), Guid.CreateVersion7(), token));
-            await using var db = new SecurityAnalysisDbContext(options);
+            await using SecurityAnalysisDbContext db = new(options);
             Assert.AreEqual(0, await db.YaraScans.CountAsync(token));
         }, context.CancellationToken);
 
@@ -247,19 +247,19 @@ public sealed class SecurityWorkTests(TestContext context)
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             await SecurityTestDatabase.InitializeAsync(database.ConnectionString, token);
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
-            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>()).Build();
-            var notifier = new YaraScanNotifier(new Vigiloom.Infrastructure.Messaging.EventOutbox(new OutboxWriter([new EventHandler()])));
-            var timeline = new YaraTimelineWriter(new Vigiloom.Infrastructure.Messaging.EventOutbox(new OutboxWriter([new EventHandler()])));
-            var scans = new YaraScans(new Factory(options), TimeProvider.System, notifier, timeline);
-            var identity = new RegisteredAgentIdentity(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
-            var created = await scans.CreateAsync(identity, new("/tmp/file", "rule test { condition: true }", 1024, 30), Guid.CreateVersion7(), token);
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
+            IConfigurationRoot config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>()).Build();
+            YaraScanNotifier notifier = new(new Vigiloom.Infrastructure.Messaging.EventOutbox(new OutboxWriter([new EventHandler()])));
+            YaraTimelineWriter timeline = new(new Vigiloom.Infrastructure.Messaging.EventOutbox(new OutboxWriter([new EventHandler()])));
+            YaraScans scans = new(new Factory(options), TimeProvider.System, notifier, timeline);
+            RegisteredAgentIdentity identity = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
+            YaraScanJob? created = await scans.CreateAsync(identity, new("/tmp/file", "rule test { condition: true }", 1024, 30), Guid.CreateVersion7(), token);
             Assert.IsNotNull(created);
             Assert.IsTrue(await scans.CancelAsync(identity.DeviceId, created.Id, token));
             Assert.IsFalse(await scans.CancelAsync(identity.DeviceId, created.Id, token));
-            await using var connection = new SqlConnection(database.ConnectionString);
+            await using SqlConnection connection = new(database.ConnectionString);
             await connection.OpenAsync(token);
-            await using var command = connection.CreateCommand();
+            await using SqlCommand command = connection.CreateCommand();
             command.CommandText = "SELECT COUNT(*) FROM scheduling.Outbox WHERE MessageType = 'rabbitmq.service-event' AND Payload LIKE '%YaraScanChanged%'";
             Assert.AreEqual(2, (int)(await command.ExecuteScalarAsync(token))!);
             command.CommandText = "SELECT COUNT(*) FROM scheduling.Outbox WHERE MessageType = 'rabbitmq.service-event' AND Payload LIKE '%event-timeline.append.v1%'";
@@ -283,11 +283,11 @@ public sealed class SecurityWorkTests(TestContext context)
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             await SecurityTestDatabase.InitializeAsync(database.ConnectionString, token);
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
-            var scans = new YaraScans(new Factory(options), TimeProvider.System);
-            var identity = new RegisteredAgentIdentity(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
-            var other = new RegisteredAgentIdentity(Guid.CreateVersion7(), identity.DeviceId, 1);
-            var created = await scans.CreateAsync(identity, new("/tmp/file", "rule test { condition: true }", 1024, 30), Guid.CreateVersion7(), token);
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
+            YaraScans? scans = new(new Factory(options), TimeProvider.System);
+            RegisteredAgentIdentity? identity = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
+            RegisteredAgentIdentity other = new(Guid.CreateVersion7(), identity.DeviceId, 1);
+            YaraScanJob? created = await scans.CreateAsync(identity, new("/tmp/file", "rule test { condition: true }", 1024, 30), Guid.CreateVersion7(), token);
             Assert.IsNotNull(created);
             Assert.AreEqual(created.Id, (await scans.NextAsync(identity, token))!.Id);
             Assert.IsNull(await scans.NextAsync(other, token));
@@ -306,41 +306,42 @@ public sealed class SecurityWorkTests(TestContext context)
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             await SecurityTestDatabase.InitializeAsync(database.ConnectionString, token);
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
-            var now = DateTimeOffset.UtcNow;
-            var source = new Vigiloom.Security.Domain.Intelligence.IntelligenceSource { Key = BaselineSources.LinuxShadow };
-            var revision = new Vigiloom.Security.Domain.Intelligence.IntelligenceRevision { SourceId = source.Id, UpstreamVersion = "1", RetrievedAt = now,
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            IntelligenceSource source = new() { Key = BaselineSources.LinuxShadow };
+            IntelligenceRevision revision = new()
+            { SourceId = source.Id, UpstreamVersion = "1", RetrievedAt = now,
                 Digest = new byte[32], Artifact = [1], SchemaVersion = "1", MappingVersion = "1", LicenseEvidence = "test", RecordCount = 1 };
-            await using (var db = new SecurityAnalysisDbContext(options))
+            await using (SecurityAnalysisDbContext db = new(options))
             {
                 db.IntelligenceSources.Add(source); db.IntelligenceRevisions.Add(revision);
                 db.IntelligenceActivationEvents.Add(new() { SourceId = source.Id, RevisionId = revision.Id, OccurredAt = now, Scheduled = true });
                 await db.SaveChangesAsync(token);
             }
-            var agent = Guid.CreateVersion7(); var device = Guid.CreateVersion7();
-            var batch = new BaselineBatch(BaselineBatchCodec.SchemaVersion, Guid.CreateVersion7(), now,
+            Guid agent = Guid.CreateVersion7(); Guid device = Guid.CreateVersion7();
+            BaselineBatch batch = new(BaselineBatchCodec.SchemaVersion, Guid.CreateVersion7(), now,
                 [new(source.Id, revision.Id, "AAAAAAAAAAA=", BaselineSources.LinuxShadowCheck, now, "debian:12", BaselineOutcome.Pass, "private evidence"),
                  new(source.Id, revision.Id, "AAAAAAAAAAA=", BaselineSources.LinuxShadowCheck, now, "debian:12", BaselineOutcome.Fail, "private evidence")]);
-            var host = new HostHandler(BaselineBatchCodec.Serialize(batch));
-            using var http = new HttpClient(host) { BaseAddress = new Uri("http://host/") };
-            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Security"] = database.ConnectionString }).Build();
-            var reference = new HostSecurityBatchReady(agent, batch.BatchId, device, 1, "baseline");
-            var work = new ServiceWork(nameof(HostSecurityBatchReady), JsonSerializer.Serialize(reference), Guid.CreateVersion7().ToString());
-            var failing = new SecurityWorkHandler(config, new TestClients(http), workWriter: new Vigiloom.Infrastructure.Messaging.EventOutbox(new OutboxWriter([])));
+            HostHandler host = new(BaselineBatchCodec.Serialize(batch));
+            using HttpClient http = new(host) { BaseAddress = new Uri("http://host/") };
+            IConfigurationRoot config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Security"] = database.ConnectionString }).Build();
+            HostSecurityBatchReady reference = new(agent, batch.BatchId, device, 1, "baseline");
+            ServiceWork work = new(nameof(HostSecurityBatchReady), JsonSerializer.Serialize(reference), Guid.CreateVersion7().ToString());
+            SecurityWorkHandler failing = new(config, new TestClients(http), workWriter: new Vigiloom.Infrastructure.Messaging.EventOutbox(new OutboxWriter([])));
             await Assert.ThrowsExactlyAsync<ArgumentException>(() => failing.ExecuteAsync(work, token));
-            await using (var db = new SecurityAnalysisDbContext(options)) Assert.AreEqual(0, await db.BaselineObservations.CountAsync(token));
+            await using (SecurityAnalysisDbContext db = new(options)) Assert.AreEqual(0, await db.BaselineObservations.CountAsync(token));
             Assert.AreEqual(0, host.Deletes);
-            var consumer = new SecurityWorkHandler(config, new TestClients(http), workWriter: new Vigiloom.Infrastructure.Messaging.EventOutbox(new OutboxWriter([new EventHandler()])));
+            SecurityWorkHandler consumer = new(config, new TestClients(http), workWriter: new Vigiloom.Infrastructure.Messaging.EventOutbox(new OutboxWriter([new EventHandler()])));
             await consumer.ExecuteAsync(work, token);
             await consumer.ExecuteAsync(work, token);
-            await using (var db = new SecurityAnalysisDbContext(options)) Assert.AreEqual(2, await db.BaselineObservations.CountAsync(token));
-            await using var connection = new SqlConnection(database.ConnectionString);
+            await using (SecurityAnalysisDbContext db = new(options)) Assert.AreEqual(2, await db.BaselineObservations.CountAsync(token));
+            await using SqlConnection connection = new(database.ConnectionString);
             await connection.OpenAsync(token);
-            await using var command = connection.CreateCommand();
+            await using SqlCommand command = connection.CreateCommand();
             command.CommandText = "SELECT Payload FROM scheduling.Outbox WHERE MessageType = 'rabbitmq.service-event'";
-            var envelope = JsonSerializer.Deserialize<Vigiloom.Infrastructure.Messaging.ServiceEvent>((string)(await command.ExecuteScalarAsync(token))!);
+            Infrastructure.Messaging.ServiceEvent? envelope = JsonSerializer.Deserialize<Vigiloom.Infrastructure.Messaging.ServiceEvent>((string)(await command.ExecuteScalarAsync(token))!);
             Assert.AreEqual(EventTimelineWork.BatchKind, envelope!.Kind);
-            var deliveries = JsonSerializer.Deserialize<EventTimelineBatch>(envelope.Payload)!;
+            EventTimelineBatch deliveries = JsonSerializer.Deserialize<EventTimelineBatch>(envelope.Payload)!;
             Assert.HasCount(2, deliveries.Items);
             Assert.AreNotEqual(deliveries.Items[0].MessageId, deliveries.Items[1].MessageId);
             Assert.IsTrue(deliveries.Items.All(x => x.Entry.Source == "baseline" && x.Entry.ResourceId == device && !x.Entry.Evidence.Contains("private evidence")));
@@ -353,34 +354,34 @@ public sealed class SecurityWorkTests(TestContext context)
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             await SecurityTestDatabase.InitializeAsync(database.ConnectionString, token);
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
-            var config = new ConfigurationBuilder().Build();
-            var writer = new DetectionTimelineWriter(new Vigiloom.Infrastructure.Messaging.EventOutbox(new OutboxWriter([new EventHandler()])));
-            var device = Guid.CreateVersion7();
-            var longKey = new string('測', 2048);
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
+            IConfigurationRoot config = new ConfigurationBuilder().Build();
+            DetectionTimelineWriter writer = new(new Vigiloom.Infrastructure.Messaging.EventOutbox(new OutboxWriter([new EventHandler()])));
+            Guid device = Guid.CreateVersion7();
+            string longKey = new('測', 2048);
             EventTimelineEntry[] entries = [new("inventory", DateTimeOffset.UtcNow, device, "device", "資產盤點變更：" + longKey, "evidence", $"/devices/{device:D}")];
-            await using (var db = new SecurityAnalysisDbContext(options))
+            await using (SecurityAnalysisDbContext db = new(options))
             {
-                await using var transaction = await db.Database.BeginTransactionAsync(token);
+                await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
                 await writer.WriteAsync(db, entries, token);
                 await transaction.RollbackAsync(token);
             }
-            await using var connection = new SqlConnection(database.ConnectionString);
+            await using SqlConnection connection = new(database.ConnectionString);
             await connection.OpenAsync(token);
-            await using var command = connection.CreateCommand();
+            await using SqlCommand command = connection.CreateCommand();
             command.CommandText = "SELECT COUNT(*) FROM scheduling.Outbox";
             Assert.AreEqual(0, (int)(await command.ExecuteScalarAsync(token))!);
-            await using (var db = new SecurityAnalysisDbContext(options))
+            await using (SecurityAnalysisDbContext db = new(options))
             {
-                await using var transaction = await db.Database.BeginTransactionAsync(token);
+                await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
                 await writer.WriteAsync(db, entries, token);
                 await transaction.CommitAsync(token);
             }
             command.CommandText = "SELECT Payload FROM scheduling.Outbox";
-            var envelope = JsonSerializer.Deserialize<Vigiloom.Infrastructure.Messaging.ServiceEvent>((string)(await command.ExecuteScalarAsync(token))!);
+            Infrastructure.Messaging.ServiceEvent? envelope = JsonSerializer.Deserialize<Vigiloom.Infrastructure.Messaging.ServiceEvent>((string)(await command.ExecuteScalarAsync(token))!);
             Assert.AreEqual(EventTimelineWork.BatchKind, envelope!.Kind);
-            var batch = JsonSerializer.Deserialize<EventTimelineBatch>(envelope.Payload)!;
-            var entry = Assert.ContainsSingle(batch.Items).Entry;
+            EventTimelineBatch batch = JsonSerializer.Deserialize<EventTimelineBatch>(envelope.Payload)!;
+            EventTimelineEntry entry = Assert.ContainsSingle(batch.Items).Entry;
             Assert.AreEqual(device, entry.ResourceId);
             Assert.AreEqual("資產盤點變更：" + longKey, entry.Summary);
         }, context.CancellationToken);
@@ -390,25 +391,25 @@ public sealed class SecurityWorkTests(TestContext context)
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             await SecurityTestDatabase.InitializeAsync(database.ConnectionString, token);
-            var agent = Guid.CreateVersion7();
-            var device = Guid.CreateVersion7();
-            var now = DateTimeOffset.UtcNow;
-            var item = new IntegrityItem(IntegrityKey.Create(IntegrityItemKind.File, ["test"]), IntegrityItemKind.File, new string('a', 64));
-            var measured = IntegrityDigest.MeasureChunk([item]);
-            var chunk = new IntegrityChunk(6, Guid.CreateVersion7(), now, Guid.CreateVersion7(), 1, Guid.CreateVersion7(), 1, now,
+            Guid agent = Guid.CreateVersion7();
+            Guid device = Guid.CreateVersion7();
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            IntegrityItem item = new(IntegrityKey.Create(IntegrityItemKind.File, ["test"]), IntegrityItemKind.File, new string('a', 64));
+            (int Bytes, byte[] Digest) measured = IntegrityDigest.MeasureChunk([item]);
+            IntegrityChunk chunk = new(6, Guid.CreateVersion7(), now, Guid.CreateVersion7(), 1, Guid.CreateVersion7(), 1, now,
                 IntegrityScanOutcome.Complete, false, null, 0, 1, 1, measured.Bytes, IntegrityDigest.Combine([measured.Digest]), [item]);
-            var host = new HostHandler(IntegrityChunkCodec.Serialize(chunk));
-            using var http = new HttpClient(host) { BaseAddress = new Uri("http://host/") };
-            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Security"] = database.ConnectionString }).Build();
-            var consumer = new SecurityWorkHandler(config, new TestClients(http));
-            var reference = new HostSecurityBatchReady(agent, chunk.BatchId, device, 1, "integrity");
-            var work = new ServiceWork(nameof(HostSecurityBatchReady), JsonSerializer.Serialize(reference), Guid.CreateVersion7().ToString());
+            HostHandler host = new(IntegrityChunkCodec.Serialize(chunk));
+            using HttpClient http = new(host) { BaseAddress = new Uri("http://host/") };
+            IConfigurationRoot config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Security"] = database.ConnectionString }).Build();
+            SecurityWorkHandler consumer = new(config, new TestClients(http));
+            HostSecurityBatchReady reference = new(agent, chunk.BatchId, device, 1, "integrity");
+            ServiceWork work = new(nameof(HostSecurityBatchReady), JsonSerializer.Serialize(reference), Guid.CreateVersion7().ToString());
             await consumer.ExecuteAsync(work, token);
             await consumer.ExecuteAsync(work, token);
             Assert.AreEqual(1, host.Gets);
             Assert.AreEqual(2, host.Deletes);
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
-            await using var db = new SecurityAnalysisDbContext(options);
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
+            await using SecurityAnalysisDbContext db = new(options);
             Assert.AreEqual(0, await db.IntegrityScans.CountAsync(token));
         }, context.CancellationToken);
 
@@ -417,31 +418,31 @@ public sealed class SecurityWorkTests(TestContext context)
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             await SecurityTestDatabase.InitializeAsync(database.ConnectionString, token);
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
-            var agent = Guid.CreateVersion7();
-            var device = Guid.CreateVersion7();
-            var now = DateTimeOffset.UtcNow;
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
+            Guid agent = Guid.CreateVersion7();
+            Guid device = Guid.CreateVersion7();
+            DateTimeOffset now = DateTimeOffset.UtcNow;
             InventoryEntry[] items = [new("a", "a", "1", "x64")];
-            var measured = InventoryDigest.MeasureChunk(items);
-            var active = new InventoryChunk(4, Guid.CreateVersion7(), now, Guid.CreateVersion7(), 2,
+            (int Bytes, byte[] Digest) measured = InventoryDigest.MeasureChunk(items);
+            InventoryChunk active = new(4, Guid.CreateVersion7(), now, Guid.CreateVersion7(), 2,
                 InventorySource.LinuxDpkg, now, InventoryOutcome.Complete, 0, 2, 2, measured.Bytes * 2L,
                 InventoryDigest.Combine([measured.Digest, measured.Digest]), items);
-            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Security"] = database.ConnectionString }).Build();
+            IConfigurationRoot config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Security"] = database.ConnectionString }).Build();
             async Task Deliver(InventoryChunk chunk)
             {
-                var host = new HostHandler(InventoryChunkCodec.Serialize(chunk));
-                using var http = new HttpClient(host) { BaseAddress = new Uri("http://host/") };
-                var consumer = new SecurityWorkHandler(config, new TestClients(http));
-                var reference = new HostSecurityBatchReady(agent, chunk.BatchId, device, 1, "inventory");
-                var work = new ServiceWork(nameof(HostSecurityBatchReady), JsonSerializer.Serialize(reference), Guid.CreateVersion7().ToString());
+                HostHandler host = new(InventoryChunkCodec.Serialize(chunk));
+                using HttpClient http = new(host) { BaseAddress = new Uri("http://host/") };
+                SecurityWorkHandler consumer = new(config, new TestClients(http));
+                HostSecurityBatchReady reference = new(agent, chunk.BatchId, device, 1, "inventory");
+                ServiceWork work = new(nameof(HostSecurityBatchReady), JsonSerializer.Serialize(reference), Guid.CreateVersion7().ToString());
                 await consumer.ExecuteAsync(work, token);
                 Assert.AreEqual(1, host.Deletes);
             }
             await Deliver(active);
             await Deliver(active with { Generation = 3, SnapshotId = Guid.CreateVersion7(), BatchId = Guid.CreateVersion7(), TotalBytes = 4 });
             await Deliver(active with { Generation = 1, SnapshotId = Guid.CreateVersion7(), BatchId = Guid.CreateVersion7() });
-            await using var db = new SecurityAnalysisDbContext(options);
-            var state = await db.InventorySources.SingleAsync(token);
+            await using SecurityAnalysisDbContext db = new(options);
+            InventorySourceState state = await db.InventorySources.SingleAsync(token);
             Assert.AreEqual(2L, state.ActiveGeneration);
             Assert.AreEqual(0L, state.ClosedGeneration);
             Assert.AreEqual(1, await db.InventoryChunks.CountAsync(token));
@@ -453,44 +454,44 @@ public sealed class SecurityWorkTests(TestContext context)
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             await SecurityTestDatabase.InitializeAsync(database.ConnectionString, token);
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
-            var agent = Guid.CreateVersion7();
-            var device = Guid.CreateVersion7();
-            var id = Guid.CreateVersion7();
-            var now = DateTimeOffset.UtcNow;
-            await using (var db = new SecurityAnalysisDbContext(options))
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
+            Guid agent = Guid.CreateVersion7();
+            Guid device = Guid.CreateVersion7();
+            Guid id = Guid.CreateVersion7();
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            await using (SecurityAnalysisDbContext db = new(options))
             {
                 db.YaraScans.Add(new YaraScan { Id = id, AgentId = agent, DeviceId = device, RequestedBy = Guid.CreateVersion7(),
                     FilePath = "/tmp/test", Rules = "rule test { condition: true }", MaximumBytes = 1024, TimeoutSeconds = 30, RequestedAt = now });
                 await db.SaveChangesAsync(token);
             }
-            var payload = YaraResultBatchCodec.Serialize(new(YaraResultBatchCodec.SchemaVersion, id, now,
+            byte[] payload = YaraResultBatchCodec.Serialize(new(YaraResultBatchCodec.SchemaVersion, id, now,
                 new(YaraScanOutcome.Completed, "matched", "", false, now)));
-            var fake = new HostHandler(payload);
-            using var http = new HttpClient(fake) { BaseAddress = new Uri("http://host/") };
-            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Security"] = database.ConnectionString }).Build();
-            var consumer = new SecurityWorkHandler(config, new TestClients(http), timeline: new YaraTimelineWriter(new Vigiloom.Infrastructure.Messaging.EventOutbox(new OutboxWriter([new EventHandler()]))));
-            var reference = new HostSecurityBatchReady(agent, id, device, 1, "yara");
-            var work = new ServiceWork(nameof(HostSecurityBatchReady), JsonSerializer.Serialize(reference), Guid.CreateVersion7().ToString());
-            var failing = new SecurityWorkHandler(config, new TestClients(http), timeline: new YaraTimelineWriter(new Vigiloom.Infrastructure.Messaging.EventOutbox(new OutboxWriter([]))));
+            HostHandler fake = new(payload);
+            using HttpClient http = new(fake) { BaseAddress = new Uri("http://host/") };
+            IConfigurationRoot config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Security"] = database.ConnectionString }).Build();
+            SecurityWorkHandler consumer = new(config, new TestClients(http), timeline: new YaraTimelineWriter(new Vigiloom.Infrastructure.Messaging.EventOutbox(new OutboxWriter([new EventHandler()]))));
+            HostSecurityBatchReady reference = new(agent, id, device, 1, "yara");
+            ServiceWork work = new(nameof(HostSecurityBatchReady), JsonSerializer.Serialize(reference), Guid.CreateVersion7().ToString());
+            SecurityWorkHandler failing = new(config, new TestClients(http), timeline: new YaraTimelineWriter(new Vigiloom.Infrastructure.Messaging.EventOutbox(new OutboxWriter([]))));
             await Assert.ThrowsExactlyAsync<ArgumentException>(() => failing.ExecuteAsync(work, token));
-            await using (var beforeRetry = new SecurityAnalysisDbContext(options))
+            await using (SecurityAnalysisDbContext beforeRetry = new(options))
                 Assert.IsNull((await beforeRetry.YaraScans.SingleAsync(token)).Outcome);
             Assert.AreEqual(0, fake.Deletes);
             await consumer.ExecuteAsync(work, token);
             await consumer.ExecuteAsync(work, token);
-            await using var verify = new SecurityAnalysisDbContext(options);
-            var scan = await verify.YaraScans.SingleAsync(token);
+            await using SecurityAnalysisDbContext verify = new(options);
+            YaraScan scan = await verify.YaraScans.SingleAsync(token);
             Assert.AreEqual("matched", scan.Output);
             Assert.AreEqual((int)YaraScanOutcome.Completed, scan.Outcome);
-            await using var connection = new SqlConnection(database.ConnectionString);
+            await using SqlConnection connection = new(database.ConnectionString);
             await connection.OpenAsync(token);
-            await using var command = connection.CreateCommand();
+            await using SqlCommand command = connection.CreateCommand();
             command.CommandText = "SELECT Payload FROM scheduling.Outbox WHERE MessageType = 'rabbitmq.service-event'";
-            var envelope = JsonSerializer.Deserialize<Vigiloom.Infrastructure.Messaging.ServiceEvent>((string)(await command.ExecuteScalarAsync(token))!);
+            Infrastructure.Messaging.ServiceEvent? envelope = JsonSerializer.Deserialize<Vigiloom.Infrastructure.Messaging.ServiceEvent>((string)(await command.ExecuteScalarAsync(token))!);
             Assert.IsNotNull(envelope);
             Assert.AreEqual(Vigiloom.Contracts.Events.EventTimelineWork.Kind, envelope.Kind);
-            var timeline = JsonSerializer.Deserialize<Vigiloom.Contracts.Events.EventTimelineDelivery>(envelope.Payload);
+            EventTimelineDelivery? timeline = JsonSerializer.Deserialize<Vigiloom.Contracts.Events.EventTimelineDelivery>(envelope.Payload);
             Assert.AreEqual(id, timeline!.MessageId);
             Assert.AreEqual(device, timeline.Entry.ResourceId);
             Assert.AreEqual("yara", timeline.Entry.Source);
@@ -505,39 +506,39 @@ public sealed class SecurityWorkTests(TestContext context)
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             await SecurityTestDatabase.InitializeAsync(database.ConnectionString, token);
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
-            var agent = Guid.CreateVersion7();
-            var device = Guid.CreateVersion7();
-            var id = Guid.CreateVersion7();
-            var now = DateTimeOffset.UtcNow;
-            await using (var db = new SecurityAnalysisDbContext(options))
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
+            Guid agent = Guid.CreateVersion7();
+            Guid device = Guid.CreateVersion7();
+            Guid id = Guid.CreateVersion7();
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            await using (SecurityAnalysisDbContext db = new(options))
             {
                 db.YaraScans.Add(new YaraScan { Id = id, AgentId = agent, DeviceId = device, RequestedBy = Guid.CreateVersion7(),
                     FilePath = "/tmp/test", Rules = "rule test { condition: true }", MaximumBytes = 1024, TimeoutSeconds = 30, RequestedAt = now });
                 await db.SaveChangesAsync(token);
             }
-            using var http = new HttpClient();
-            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Security"] = database.ConnectionString }).Build();
-            var consumer = new SecurityWorkHandler(config, new TestClients(http));
-            var start = new YaraScanStarted(id, agent, device, now);
-            var work = new ServiceWork(nameof(YaraScanStarted), JsonSerializer.Serialize(start), Guid.CreateVersion7().ToString());
+            using HttpClient http = new();
+            IConfigurationRoot config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Security"] = database.ConnectionString }).Build();
+            SecurityWorkHandler consumer = new(config, new TestClients(http));
+            YaraScanStarted start = new(id, agent, device, now);
+            ServiceWork work = new(nameof(YaraScanStarted), JsonSerializer.Serialize(start), Guid.CreateVersion7().ToString());
             await consumer.ExecuteAsync(work, token);
             await consumer.ExecuteAsync(work, token);
             await consumer.ExecuteAsync(new(nameof(YaraScanStarted), JsonSerializer.Serialize(start with { StartedAt = now.AddSeconds(5) }), Guid.CreateVersion7().ToString()), token);
-            await using (var db = new SecurityAnalysisDbContext(options))
+            await using (SecurityAnalysisDbContext db = new(options))
             {
-                var scan = await db.YaraScans.SingleAsync(token);
+                YaraScan? scan = await db.YaraScans.SingleAsync(token);
                 Assert.AreEqual(now, scan.StartedAt);
                 scan.Outcome = (int)YaraScanOutcome.Cancelled;
                 scan.CompletedAt = now.AddSeconds(10);
                 await db.SaveChangesAsync(token);
             }
             await consumer.ExecuteAsync(new(nameof(YaraScanStarted), JsonSerializer.Serialize(start with { StartedAt = now.AddSeconds(20) }), Guid.CreateVersion7().ToString()), token);
-            await using var verify = new SecurityAnalysisDbContext(options);
-            var result = await verify.YaraScans.SingleAsync(token);
+            await using SecurityAnalysisDbContext verify = new(options);
+            YaraScan result = await verify.YaraScans.SingleAsync(token);
             Assert.AreEqual(now, result.StartedAt);
             Assert.AreEqual((int)YaraScanOutcome.Cancelled, result.Outcome);
-            var scans = new YaraScans(new Factory(options), TimeProvider.System);
+            YaraScans? scans = new(new Factory(options), TimeProvider.System);
             Assert.AreEqual(now, (await scans.GetAsync(device, id, token))!.StartedAt);
         }, context.CancellationToken);
 

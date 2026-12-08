@@ -25,10 +25,10 @@ public sealed class DeploymentLinkPageTests(TestContext context)
     public Task AdministratorCanCreateAndEndRelationshipThroughApi() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            var service = Guid.CreateVersion7(); var device = Guid.CreateVersion7(); var instance = Guid.CreateVersion7();
-            var links = new Links(service, device, instance);
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            Guid service = Guid.CreateVersion7(); Guid device = Guid.CreateVersion7(); Guid instance = Guid.CreateVersion7();
+            Links links = new(service, device, instance);
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
                 builder.UseSetting("Services:Resources:Url", "http://resources");
@@ -42,16 +42,16 @@ public sealed class DeploymentLinkPageTests(TestContext context)
                     services.AddHttpClient<InstanceManagement>().ConfigurePrimaryHttpMessageHandler(() => new InstanceHandler(service, instance));
                 });
             });
-            using var admin = PingTestSite.Client(web);
-            using var reader = PingTestSite.Client(web);
-            using var anonymous = PingTestSite.Client(web);
+            using HttpClient admin = PingTestSite.Client(web);
+            using HttpClient reader = PingTestSite.Client(web);
+            using HttpClient anonymous = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token);
             await PingTestSite.LoginAsync(reader, "reader", token);
-            var api = $"/api/v1/service-details/{service:D}/deployments";
-            var input = new CreateDeploymentLink(device, instance, "Verified deployment");
-            using (var denied = await anonymous.GetAsync(api, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
-            using (var denied = await reader.PostAsJsonAsync(api, input, token)) Assert.AreEqual(HttpStatusCode.Forbidden, denied.StatusCode);
-            using (var denied = await admin.PostAsJsonAsync(api, input, token)) Assert.AreEqual(HttpStatusCode.BadRequest, denied.StatusCode);
+            string api = $"/api/v1/service-details/{service:D}/deployments";
+            CreateDeploymentLink input = new(device, instance, "Verified deployment");
+            using (HttpResponseMessage denied = await anonymous.GetAsync(api, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
+            using (HttpResponseMessage denied = await reader.PostAsJsonAsync(api, input, token)) Assert.AreEqual(HttpStatusCode.Forbidden, denied.StatusCode);
+            using (HttpResponseMessage denied = await admin.PostAsJsonAsync(api, input, token)) Assert.AreEqual(HttpStatusCode.BadRequest, denied.StatusCode);
             await CookieApi.UseAntiforgeryAsync(admin, token);
             using (HttpResponseMessage created = await admin.PostAsJsonAsync(api, input, token))
                 Assert.AreEqual(HttpStatusCode.Created, created.StatusCode);

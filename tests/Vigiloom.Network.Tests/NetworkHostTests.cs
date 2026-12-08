@@ -50,21 +50,21 @@ public sealed class NetworkHostTests(TestContext context)
     [TestMethod]
     public void SpeedtestHttpHandlersArePooledAcrossMeasurements()
     {
-        using var network = new WebApplicationFactory<NetworkHost::Program>().WithWebHostBuilder(web =>
+        using WebApplicationFactory<NetworkHost::Program> network = new WebApplicationFactory<NetworkHost::Program>().WithWebHostBuilder(web =>
         {
             web.UseSetting("ConnectionStrings:Network", "Server=localhost;Database=unused;Integrated Security=true;Encrypt=false");
             web.UseSetting("Hangfire:Enabled", "false");
             web.UseSetting("Temporal:EnableNetworkWorker", "false");
             web.ConfigureTestServices(services =>
             {
-                foreach (var item in services.Where(x => x.ServiceType == typeof(IHostedService) &&
+                foreach (ServiceDescriptor? item in services.Where(x => x.ServiceType == typeof(IHostedService) &&
                     x.ImplementationType?.Name is "WorkDispatcher" or "PingWorker" or "SpeedWorker" or "NetworkDiagnosticsPublisher").ToArray()) services.Remove(item);
             });
         });
-        using var startup = network.CreateClient();
-        var factory = network.Services.GetRequiredService<IHttpMessageHandlerFactory>();
-        using var first = factory.CreateHandler(SpeedtestNetProbe.HttpClientName);
-        using var second = factory.CreateHandler(SpeedtestNetProbe.HttpClientName);
+        using HttpClient startup = network.CreateClient();
+        IHttpMessageHandlerFactory factory = network.Services.GetRequiredService<IHttpMessageHandlerFactory>();
+        using HttpMessageHandler first = factory.CreateHandler(SpeedtestNetProbe.HttpClientName);
+        using HttpMessageHandler second = factory.CreateHandler(SpeedtestNetProbe.HttpClientName);
         Assert.AreSame(first, second);
     }
 
@@ -74,16 +74,16 @@ public sealed class NetworkHostTests(TestContext context)
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (networkDb, outer) =>
         await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (operationsDb, token) =>
         {
-            var networkOptions = new DbContextOptionsBuilder<NetworkDbContext>().UseSqlServer(networkDb.ConnectionString,
+            DbContextOptions<NetworkDbContext> networkOptions = new DbContextOptionsBuilder<NetworkDbContext>().UseSqlServer(networkDb.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "network")).Options;
-            await using (var db = new NetworkDbContext(networkOptions)) await db.Database.MigrateAsync(token);
-            var scheduleOptions = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(networkDb.ConnectionString,
+            await using (NetworkDbContext db = new(networkOptions)) await db.Database.MigrateAsync(token);
+            DbContextOptions<SchedulingDbContext> scheduleOptions = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(networkDb.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
-            await using (var db = new SchedulingDbContext(scheduleOptions)) await db.Database.MigrateAsync(token);
-            var operationsOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(operationsDb.ConnectionString,
+            await using (SchedulingDbContext db = new(scheduleOptions)) await db.Database.MigrateAsync(token);
+            DbContextOptions<OperationsDbContext> operationsOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(operationsDb.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
-            await using (var db = new OperationsDbContext(operationsOptions)) await db.Database.MigrateAsync(token);
-            using var operations = new WebApplicationFactory<OperationsHost::Program>().WithWebHostBuilder(web =>
+            await using (OperationsDbContext db = new(operationsOptions)) await db.Database.MigrateAsync(token);
+            using WebApplicationFactory<OperationsHost::Program> operations = new WebApplicationFactory<OperationsHost::Program>().WithWebHostBuilder(web =>
             {
                 web.UseEnvironment("Production");
                 web.UseSetting("Hangfire:Enabled", "false");
@@ -92,9 +92,9 @@ public sealed class NetworkHostTests(TestContext context)
                 web.UseSetting("ConnectionStrings:Scheduling", operationsDb.ConnectionString);
             });
             operations.UseKestrel(0);
-            using var operationsClient = operations.CreateClient();
-            var address = operations.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
-            using var network = new WebApplicationFactory<NetworkHost::Program>().WithWebHostBuilder(web =>
+            using HttpClient operationsClient = operations.CreateClient();
+            string address = operations.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+            using WebApplicationFactory<NetworkHost::Program> network = new WebApplicationFactory<NetworkHost::Program>().WithWebHostBuilder(web =>
             {
                 web.UseEnvironment("Production");
                 web.UseSetting("Hangfire:Enabled", "false");
@@ -103,9 +103,9 @@ public sealed class NetworkHostTests(TestContext context)
                 web.UseSetting("Services:Resources:Url", "http://127.0.0.1:1");
                 web.UseSetting("Services:Operations:Url", address);
             });
-            using var networkClient = network.CreateClient();
+            using HttpClient networkClient = network.CreateClient();
             WorkerDiagnosticsInfo? received = null;
-            for (var i = 0; i < 80; i++)
+            for (int i = 0; i < 80; i++)
             {
                 received = await operationsClient.GetFromJsonAsync<WorkerDiagnosticsInfo>("/internal/v1/diagnostics/workers", token);
                 if (received!.Workers.Any(x => x.Ping.LastSuccess != null || x.Ping.LastFailure != null)) break;
@@ -117,53 +117,53 @@ public sealed class NetworkHostTests(TestContext context)
     [TestMethod]
     public Task IndependentHostRunsPingAndQueuesTransition() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
     {
-        var networkOptions = new DbContextOptionsBuilder<NetworkDbContext>().UseSqlServer(database.ConnectionString,
+        DbContextOptions<NetworkDbContext> networkOptions = new DbContextOptionsBuilder<NetworkDbContext>().UseSqlServer(database.ConnectionString,
             sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "network")).Options;
-        var schedulingOptions = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(database.ConnectionString,
+        DbContextOptions<SchedulingDbContext> schedulingOptions = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(database.ConnectionString,
             sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
-        await using (var db = new NetworkDbContext(networkOptions)) await db.Database.MigrateAsync(token);
-        await using (var db = new SchedulingDbContext(schedulingOptions)) await db.Database.MigrateAsync(token);
-        var setup = new SqlServerStorage(database.ConnectionString, SchedulingRegistration.StorageOptions(prepareSchema: true));
+        await using (NetworkDbContext db = new(networkOptions)) await db.Database.MigrateAsync(token);
+        await using (SchedulingDbContext db = new(schedulingOptions)) await db.Database.MigrateAsync(token);
+        SqlServerStorage setup = new(database.ConnectionString, SchedulingRegistration.StorageOptions(prepareSchema: true));
         using (setup.GetConnection()) { }
-        var id = Guid.CreateVersion7();
-        var version = new byte[8];
-        var published = true;
-        var withdrawDuringRead = false;
-        var narrowDuringRead = false;
-        var policyReads = 0;
-        var now = DateTimeOffset.UtcNow;
-        var bucket = TimeSpan.FromMinutes(5);
-        var allowedBucket = now.AddTicks(-(now.UtcTicks % bucket.Ticks)).AddMinutes(-10);
-        var publishedSince = allowedBucket.AddMinutes(-12);
-        var historySince = allowedBucket.AddMinutes(-2);
-        var resourceBuilder = WebApplication.CreateSlimBuilder();
+        Guid id = Guid.CreateVersion7();
+        byte[] version = new byte[8];
+        bool published = true;
+        bool withdrawDuringRead = false;
+        bool narrowDuringRead = false;
+        int policyReads = 0;
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        TimeSpan bucket = TimeSpan.FromMinutes(5);
+        DateTimeOffset allowedBucket = now.AddTicks(-(now.UtcTicks % bucket.Ticks)).AddMinutes(-10);
+        DateTimeOffset publishedSince = allowedBucket.AddMinutes(-12);
+        DateTimeOffset historySince = allowedBucket.AddMinutes(-2);
+        WebApplicationBuilder resourceBuilder = WebApplication.CreateSlimBuilder();
         resourceBuilder.WebHost.UseUrls("http://127.0.0.1:0");
-        await using var resources = resourceBuilder.Build();
+        await using WebApplication resources = resourceBuilder.Build();
         resources.MapGet("/internal/v1/device-management/{deviceId:guid}", (Guid deviceId) =>
             deviceId == id ? Results.Ok(new DeviceDetails(id, "Example", "example.org", [], false, true, false,
                 DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, Convert.ToBase64String(version))) : Results.NotFound());
         resources.MapGet("/internal/v1/publications/devices/{deviceId:guid}", (Guid deviceId) =>
         {
-            var read = Interlocked.Increment(ref policyReads);
+            int read = Interlocked.Increment(ref policyReads);
             if (withdrawDuringRead && read == 2) published = false;
             return deviceId == id && published ? Results.Ok(new PublishedDevicePolicy(id, "Public Example", "example.org", true, false, false,
                 publishedSince, narrowDuringRead && read == 2 ? 0 : 1, historySince, Convert.ToBase64String(version), "template")) : Results.NotFound();
         });
         await resources.StartAsync(token);
-        var resourceAddress = resources.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
-        await using (var db = new NetworkDbContext(networkOptions))
+        string resourceAddress = resources.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+        await using (NetworkDbContext db = new(networkOptions))
         {
             db.PingTargets.Add(new PingTargetState { DeviceId = id, Target = "example.org", DeviceVersion = version,
                 Enabled = true, Successes = 1, DueAt = DateTimeOffset.UtcNow.AddMinutes(-1) });
-            foreach (var start in new[] { allowedBucket.AddMinutes(-5), allowedBucket })
+            foreach (DateTimeOffset start in new[] { allowedBucket.AddMinutes(-5), allowedBucket })
             {
-                var rollup = new PingRollup(id, "example.org", "central", start);
+                PingRollup rollup = new(id, "example.org", "central", start);
                 rollup.Add(new PingSample(id, "example.org", null, "central", 1, start, start, PingOutcome.Success, 3));
                 db.PingRollups.Add(rollup);
             }
             await db.SaveChangesAsync(token);
         }
-        using var host = new WebApplicationFactory<NetworkHost::Program>().WithWebHostBuilder(builder =>
+        using WebApplicationFactory<NetworkHost::Program> host = new WebApplicationFactory<NetworkHost::Program>().WithWebHostBuilder(builder =>
         {
             builder.UseUrls("http://127.0.0.1:0");
             builder.UseSetting("Hangfire:Enabled", "true");
@@ -181,57 +181,57 @@ public sealed class NetworkHostTests(TestContext context)
                 services.AddSingleton<IDevicePingSource>(new Source(id, version));
                 services.RemoveAll<IPingProbe>();
                 services.AddSingleton<IPingProbe, Probe>();
-                foreach (var item in services.Where(item => item.ImplementationType?.Name is "WorkDispatcher" or "SpeedWorker").ToArray()) services.Remove(item);
+                foreach (ServiceDescriptor? item in services.Where(item => item.ImplementationType?.Name is "WorkDispatcher" or "SpeedWorker").ToArray()) services.Remove(item);
             });
         });
         host.UseKestrel(0);
         host.StartServer();
-        using (var jobs = host.Services.GetRequiredService<JobStorage>().GetConnection())
+        using (IStorageConnection jobs = host.Services.GetRequiredService<JobStorage>().GetConnection())
         {
-            var recurring = jobs.GetRecurringJobs();
-            foreach (var jobId in new[] { "vigiloom-speed-test", "vigiloom-speed-retention", "vigiloom-ping-retention", "vigiloom-ping-rollup-backfill" })
+            List<RecurringJobDto> recurring = jobs.GetRecurringJobs();
+            foreach (string? jobId in new[] { "vigiloom-speed-test", "vigiloom-speed-retention", "vigiloom-ping-retention", "vigiloom-ping-rollup-backfill" })
             {
-                var job = recurring.Single(item => item.Id == jobId);
+                RecurringJobDto job = recurring.Single(item => item.Id == jobId);
                 Assert.AreEqual("network", job.Job.Queue);
             }
         }
-        var address = host.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
-        using var client = new HttpClient { BaseAddress = new Uri(address) };
+        string address = host.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+        using HttpClient client = new() { BaseAddress = new Uri(address) };
         client.DefaultRequestHeaders.Add("X-Forwarded-Proto", "https");
         client.DefaultRequestHeaders.Add("X-Forwarded-For", "198.51.100.23");
-        using (var response = await client.GetAsync("/api/v1/speed-tests?from=2026-01-01T00%3A00%3A00Z&to=2026-01-02T00%3A00%3A00Z", token))
+        using (HttpResponseMessage response = await client.GetAsync("/api/v1/speed-tests?from=2026-01-01T00%3A00%3A00Z&to=2026-01-02T00%3A00%3A00Z", token))
             Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
-        using (var response = await client.GetAsync("/api/v1/settings/speed-tests", token))
+        using (HttpResponseMessage response = await client.GetAsync("/api/v1/settings/speed-tests", token))
             Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
-        using (var response = await client.GetAsync($"/api/v1/devices/{id:D}/ping", token))
+        using (HttpResponseMessage response = await client.GetAsync($"/api/v1/devices/{id:D}/ping", token))
             Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "vlg_valid");
-        using (var response = await client.PostAsJsonAsync("/api/v1/speed-tests", new { }, token))
+        using (HttpResponseMessage response = await client.PostAsJsonAsync("/api/v1/speed-tests", new { }, token))
             Assert.AreEqual(HttpStatusCode.MethodNotAllowed, response.StatusCode);
-        using (var response = await client.GetAsync("/api/v1/speed-tests?from=2026-01-01T00%3A00%3A00Z&to=2026-01-02T00%3A00%3A00Z", token))
+        using (HttpResponseMessage response = await client.GetAsync("/api/v1/speed-tests?from=2026-01-01T00%3A00%3A00Z&to=2026-01-02T00%3A00%3A00Z", token))
             Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
-        using (var response = await client.GetAsync("/api/v1/settings/speed-tests", token))
+        using (HttpResponseMessage response = await client.GetAsync("/api/v1/settings/speed-tests", token))
             Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
-        using (var response = await client.GetAsync($"/api/v1/devices/{id:D}/ping", token))
+        using (HttpResponseMessage response = await client.GetAsync($"/api/v1/devices/{id:D}/ping", token))
         {
             Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
-            var status = await response.Content.ReadFromJsonAsync<DevicePingStatus>(cancellationToken: token);
+            DevicePingStatus? status = await response.Content.ReadFromJsonAsync<DevicePingStatus>(cancellationToken: token);
             Assert.IsNotNull(status);
             Assert.AreEqual("example.org", Assert.ContainsSingle(status.Targets).Target);
         }
-        using (var response = await client.PostAsJsonAsync("/internal/v1/ping/statuses", new[] { new PingDeviceSnapshot(id, version, ["example.org"]) }, token))
+        using (HttpResponseMessage response = await client.PostAsJsonAsync("/internal/v1/ping/statuses", new[] { new PingDeviceSnapshot(id, version, ["example.org"]) }, token))
         {
             Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
-            var statuses = await response.Content.ReadFromJsonAsync<Dictionary<Guid, DevicePingStatus>>(cancellationToken: token);
+            Dictionary<Guid, DevicePingStatus>? statuses = await response.Content.ReadFromJsonAsync<Dictionary<Guid, DevicePingStatus>>(cancellationToken: token);
             Assert.IsNotNull(statuses);
             Assert.AreEqual("example.org", Assert.ContainsSingle(statuses[id].Targets).Target);
         }
-        using (var response = await client.PostAsJsonAsync("/internal/v1/speed/history", new SpeedHistoryQuery(now.AddDays(-1), now), token))
+        using (HttpResponseMessage response = await client.PostAsJsonAsync("/internal/v1/speed/history", new SpeedHistoryQuery(now.AddDays(-1), now), token))
         {
             Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
             Assert.IsNotNull(await response.Content.ReadFromJsonAsync<SpeedHistoryPage>(cancellationToken: token));
         }
-        using (var gateway = new WebApplicationFactory<GatewayHost::Program>().WithWebHostBuilder(builder =>
+        using (WebApplicationFactory<GatewayHost::Program> gateway = new WebApplicationFactory<GatewayHost::Program>().WithWebHostBuilder(builder =>
         {
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
@@ -244,139 +244,139 @@ public sealed class NetworkHostTests(TestContext context)
                 services.AddSingleton<IApiCredentialValidation, CredentialValidation>();
             });
         }))
-        using (var throughGateway = gateway.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") }))
+        using (HttpClient throughGateway = gateway.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") }))
         {
-            using (var denied = await throughGateway.GetAsync("/api/v1/speed-tests?from=2026-01-01T00%3A00%3A00Z&to=2026-01-02T00%3A00%3A00Z", token))
+            using (HttpResponseMessage denied = await throughGateway.GetAsync("/api/v1/speed-tests?from=2026-01-01T00%3A00%3A00Z&to=2026-01-02T00%3A00%3A00Z", token))
                 Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
             throughGateway.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "vlg_valid");
-            using (var allowed = await throughGateway.GetAsync("/api/v1/speed-tests?from=2026-01-01T00%3A00%3A00Z&to=2026-01-02T00%3A00%3A00Z", token))
+            using (HttpResponseMessage allowed = await throughGateway.GetAsync("/api/v1/speed-tests?from=2026-01-01T00%3A00%3A00Z&to=2026-01-02T00%3A00%3A00Z", token))
                 Assert.AreEqual(HttpStatusCode.OK, allowed.StatusCode);
-            using (var internalApi = await throughGateway.GetAsync("/internal/v1/ping/settings", token))
+            using (HttpResponseMessage internalApi = await throughGateway.GetAsync("/internal/v1/ping/settings", token))
                 Assert.AreEqual(HttpStatusCode.NotFound, internalApi.StatusCode);
         }
-        using (var response = await client.PostAsJsonAsync("/internal/v1/ping/history", new PingHistoryQuery(id, allowedBucket, allowedBucket.AddMinutes(5), "example.org", "central"), token))
+        using (HttpResponseMessage response = await client.PostAsJsonAsync("/internal/v1/ping/history", new PingHistoryQuery(id, allowedBucket, allowedBucket.AddMinutes(5), "example.org", "central"), token))
         {
             Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
             Assert.IsNotNull(await response.Content.ReadFromJsonAsync<PingHistoryPage>(cancellationToken: token));
         }
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(20));
         while (true)
         {
-            await using var db = new NetworkDbContext(networkOptions);
+            await using NetworkDbContext db = new(networkOptions);
             if (await db.PingSamples.AnyAsync(deadline.Token)) break;
             await Task.Delay(100, deadline.Token);
         }
-        await using var connection = new SqlConnection(database.ConnectionString);
+        await using SqlConnection connection = new(database.ConnectionString);
         await connection.OpenAsync(token);
-        await using var command = connection.CreateCommand();
+        await using SqlCommand command = connection.CreateCommand();
         command.CommandText = "SELECT COUNT(*) FROM scheduling.Outbox";
         Assert.AreEqual(1, (int)(await command.ExecuteScalarAsync(token))!);
-        var actor = Guid.CreateVersion7();
-        var pingSettings = await client.GetFromJsonAsync<PingSettingsSnapshot>("/internal/v1/ping/settings", token);
+        Guid actor = Guid.CreateVersion7();
+        PingSettingsSnapshot? pingSettings = await client.GetFromJsonAsync<PingSettingsSnapshot>("/internal/v1/ping/settings", token);
         Assert.IsNotNull(pingSettings);
-        var pingInput = new PingSettingsInput(pingSettings.IntervalSeconds, pingSettings.TimeoutSeconds, pingSettings.FailureThreshold,
+        PingSettingsInput pingInput = new(pingSettings.IntervalSeconds, pingSettings.TimeoutSeconds, pingSettings.FailureThreshold,
             pingSettings.SuccessThreshold, pingSettings.MaxConcurrency, pingSettings.Version);
-        using (var response = await client.PostAsJsonAsync("/internal/v1/ping/settings", new PingSettingsCommand(pingInput, actor), token))
+        using (HttpResponseMessage response = await client.PostAsJsonAsync("/internal/v1/ping/settings", new PingSettingsCommand(pingInput, actor), token))
             Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
-        using (var response = await client.PostAsJsonAsync("/internal/v1/ping/settings", new PingSettingsCommand(pingInput, actor), token))
+        using (HttpResponseMessage response = await client.PostAsJsonAsync("/internal/v1/ping/settings", new PingSettingsCommand(pingInput, actor), token))
             Assert.AreEqual(HttpStatusCode.Conflict, response.StatusCode);
-        var pingRetention = await client.GetFromJsonAsync<PingRetentionSnapshot>("/internal/v1/ping/retention", token);
+        PingRetentionSnapshot? pingRetention = await client.GetFromJsonAsync<PingRetentionSnapshot>("/internal/v1/ping/retention", token);
         Assert.IsNotNull(pingRetention);
-        var pingPreviewRequest = new PingRetentionPreviewRequest(1, 1, pingRetention.Version);
-        using (var response = await client.PostAsJsonAsync("/internal/v1/ping/retention/preview", new PingRetentionPreviewCommand(pingPreviewRequest, actor), token))
+        PingRetentionPreviewRequest pingPreviewRequest = new(1, 1, pingRetention.Version);
+        using (HttpResponseMessage response = await client.PostAsJsonAsync("/internal/v1/ping/retention/preview", new PingRetentionPreviewCommand(pingPreviewRequest, actor), token))
         {
             Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
-            var preview = await response.Content.ReadFromJsonAsync<PingRetentionPreview>(cancellationToken: token);
+            PingRetentionPreview? preview = await response.Content.ReadFromJsonAsync<PingRetentionPreview>(cancellationToken: token);
             Assert.IsNotNull(preview);
-            using var update = await client.PostAsJsonAsync("/internal/v1/ping/retention", new PingRetentionCommand(new PingRetentionInput(1, 1, pingRetention.Version, preview.ConfirmationToken), actor), token);
+            using HttpResponseMessage update = await client.PostAsJsonAsync("/internal/v1/ping/retention", new PingRetentionCommand(new PingRetentionInput(1, 1, pingRetention.Version, preview.ConfirmationToken), actor), token);
             Assert.AreEqual(HttpStatusCode.OK, update.StatusCode);
         }
-        var speedSettings = await client.GetFromJsonAsync<SpeedSettingsSnapshot>("/internal/v1/speed/settings", token);
+        SpeedSettingsSnapshot? speedSettings = await client.GetFromJsonAsync<SpeedSettingsSnapshot>("/internal/v1/speed/settings", token);
         Assert.IsNotNull(speedSettings);
-        var input = new SpeedSettingsInput(false, 6, 2, 40, speedSettings.Version);
-        using (var response = await client.PostAsJsonAsync("/internal/v1/speed/settings", new SpeedSettingsCommand(input, actor), token))
+        SpeedSettingsInput input = new(false, 6, 2, 40, speedSettings.Version);
+        using (HttpResponseMessage response = await client.PostAsJsonAsync("/internal/v1/speed/settings", new SpeedSettingsCommand(input, actor), token))
             Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
-        using (var response = await client.PostAsJsonAsync("/internal/v1/speed/settings", new SpeedSettingsCommand(input, actor), token))
+        using (HttpResponseMessage response = await client.PostAsJsonAsync("/internal/v1/speed/settings", new SpeedSettingsCommand(input, actor), token))
             Assert.AreEqual(HttpStatusCode.Conflict, response.StatusCode);
-        var retention = await client.GetFromJsonAsync<SpeedRetentionSnapshot>("/internal/v1/speed/retention", token);
+        SpeedRetentionSnapshot? retention = await client.GetFromJsonAsync<SpeedRetentionSnapshot>("/internal/v1/speed/retention", token);
         Assert.IsNotNull(retention);
-        using (var response = await client.PostAsJsonAsync("/internal/v1/speed/retention/preview", new SpeedRetentionPreviewCommand(30, retention.Version, actor), token))
+        using (HttpResponseMessage response = await client.PostAsJsonAsync("/internal/v1/speed/retention/preview", new SpeedRetentionPreviewCommand(30, retention.Version, actor), token))
         {
             Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
-            var preview = await response.Content.ReadFromJsonAsync<SpeedRetentionPreview>(cancellationToken: token);
+            SpeedRetentionPreview? preview = await response.Content.ReadFromJsonAsync<SpeedRetentionPreview>(cancellationToken: token);
             Assert.IsNotNull(preview);
-            using var update = await client.PostAsJsonAsync("/internal/v1/speed/retention", new SpeedRetentionCommand(new SpeedRetentionInput(30, retention.Version, preview.ConfirmationToken), actor), token);
+            using HttpResponseMessage update = await client.PostAsJsonAsync("/internal/v1/speed/retention", new SpeedRetentionCommand(new SpeedRetentionInput(30, retention.Version, preview.ConfirmationToken), actor), token);
             Assert.AreEqual(HttpStatusCode.OK, update.StatusCode);
         }
-        using (var response = await client.PostAsync($"/internal/v1/speed/{Guid.CreateVersion7():D}/cancel", null, token))
+        using (HttpResponseMessage response = await client.PostAsync($"/internal/v1/speed/{Guid.CreateVersion7():D}/cancel", null, token))
             Assert.AreEqual(HttpStatusCode.NotFound, response.StatusCode);
         client.DefaultRequestHeaders.Authorization = null;
-        using (var response = await client.GetAsync($"/api/v1/public/devices/{id:D}/ping", token))
+        using (HttpResponseMessage response = await client.GetAsync($"/api/v1/public/devices/{id:D}/ping", token))
         {
             Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
             Assert.IsFalse((await response.Content.ReadAsStringAsync(token)).Contains("example.org", StringComparison.Ordinal));
-            var result = await response.Content.ReadFromJsonAsync<PublicDevice>(cancellationToken: token);
+            PublicDevice? result = await response.Content.ReadFromJsonAsync<PublicDevice>(cancellationToken: token);
             Assert.IsNotNull(result);
             Assert.AreEqual("Public Example", result.Name);
             Assert.IsTrue(result.HasPublicHistory);
             Assert.IsNull(result.LatencyMilliseconds);
             Assert.IsNull(result.ObservedAt);
         }
-        var from = Uri.EscapeDataString(DateTimeOffset.UtcNow.AddHours(-1).ToString("O"));
-        var to = Uri.EscapeDataString(allowedBucket.AddMinutes(5).ToString("O"));
-        using (var response = await client.GetAsync($"/api/v1/public/devices/{id:D}/ping/history?from={from}&to={to}", token))
+        string from = Uri.EscapeDataString(DateTimeOffset.UtcNow.AddHours(-1).ToString("O"));
+        string to = Uri.EscapeDataString(allowedBucket.AddMinutes(5).ToString("O"));
+        using (HttpResponseMessage response = await client.GetAsync($"/api/v1/public/devices/{id:D}/ping/history?from={from}&to={to}", token))
         {
             Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
-            var history = await response.Content.ReadFromJsonAsync<PublicDeviceHistory>(cancellationToken: token);
+            PublicDeviceHistory? history = await response.Content.ReadFromJsonAsync<PublicDeviceHistory>(cancellationToken: token);
             Assert.IsNotNull(history);
             Assert.AreEqual(allowedBucket, Assert.ContainsSingle(history.Points).From);
         }
         publishedSince = allowedBucket.AddMinutes(-2);
         historySince = allowedBucket.AddMinutes(-12);
-        using (var response = await client.GetAsync($"/api/v1/public/devices/{id:D}/ping/history?from={from}&to={to}", token))
+        using (HttpResponseMessage response = await client.GetAsync($"/api/v1/public/devices/{id:D}/ping/history?from={from}&to={to}", token))
         {
             Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
-            var history = await response.Content.ReadFromJsonAsync<PublicDeviceHistory>(cancellationToken: token);
+            PublicDeviceHistory? history = await response.Content.ReadFromJsonAsync<PublicDeviceHistory>(cancellationToken: token);
             Assert.AreEqual(allowedBucket, Assert.ContainsSingle(history!.Points).From);
         }
-        var laterFrom = Uri.EscapeDataString(allowedBucket.AddMinutes(1).ToString("O"));
-        using (var response = await client.GetAsync($"/api/v1/public/devices/{id:D}/ping/history?from={laterFrom}&to={to}", token))
+        string laterFrom = Uri.EscapeDataString(allowedBucket.AddMinutes(1).ToString("O"));
+        using (HttpResponseMessage response = await client.GetAsync($"/api/v1/public/devices/{id:D}/ping/history?from={laterFrom}&to={to}", token))
         {
             Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
             Assert.IsEmpty((await response.Content.ReadFromJsonAsync<PublicDeviceHistory>(cancellationToken: token))!.Points);
         }
         narrowDuringRead = true;
         policyReads = 0;
-        using (var response = await client.GetAsync($"/api/v1/public/devices/{id:D}/ping/history?from={from}&to={to}", token))
+        using (HttpResponseMessage response = await client.GetAsync($"/api/v1/public/devices/{id:D}/ping/history?from={from}&to={to}", token))
             Assert.AreEqual(HttpStatusCode.NotFound, response.StatusCode);
         narrowDuringRead = false;
-        using (var response = await client.GetAsync($"/internal/v1/ping/{id:D}/publication-preview", token))
+        using (HttpResponseMessage response = await client.GetAsync($"/internal/v1/ping/{id:D}/publication-preview", token))
         {
             Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
-            var history = await response.Content.ReadFromJsonAsync<PublicDeviceHistory>(cancellationToken: token);
+            PublicDeviceHistory? history = await response.Content.ReadFromJsonAsync<PublicDeviceHistory>(cancellationToken: token);
             Assert.IsNotNull(history);
             Assert.IsTrue(history.Points.Any(point => point.From == allowedBucket));
             Assert.IsTrue(history.Points.All(point => point.From >= allowedBucket));
         }
-        using (var response = await client.PostAsJsonAsync("/internal/v1/public-ping", new[] { id }, token))
+        using (HttpResponseMessage response = await client.PostAsJsonAsync("/internal/v1/public-ping", new[] { id }, token))
         {
             Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
-            var batch = await response.Content.ReadFromJsonAsync<PublicDevice[]>(cancellationToken: token);
+            PublicDevice[]? batch = await response.Content.ReadFromJsonAsync<PublicDevice[]>(cancellationToken: token);
             Assert.IsNotNull(batch);
             Assert.AreEqual(id, Assert.ContainsSingle(batch).Id);
         }
         withdrawDuringRead = true;
         policyReads = 0;
-        using (var response = await client.GetAsync($"/api/v1/public/devices/{id:D}/ping", token))
+        using (HttpResponseMessage response = await client.GetAsync($"/api/v1/public/devices/{id:D}/ping", token))
             Assert.AreEqual(HttpStatusCode.NotFound, response.StatusCode);
         published = true;
         policyReads = 0;
-        using (var response = await client.GetAsync($"/api/v1/public/devices/{id:D}/ping/history?from={from}&to={to}", token))
+        using (HttpResponseMessage response = await client.GetAsync($"/api/v1/public/devices/{id:D}/ping/history?from={from}&to={to}", token))
             Assert.AreEqual(HttpStatusCode.NotFound, response.StatusCode);
         published = true;
         policyReads = 0;
-        using (var response = await client.GetAsync($"/internal/v1/ping/{id:D}/publication-preview", token))
+        using (HttpResponseMessage response = await client.GetAsync($"/internal/v1/ping/{id:D}/publication-preview", token))
             Assert.AreEqual(HttpStatusCode.NotFound, response.StatusCode);
     }, context.CancellationToken);
 

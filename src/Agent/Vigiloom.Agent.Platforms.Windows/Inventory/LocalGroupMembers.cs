@@ -15,22 +15,22 @@ internal static partial class LocalGroupMembers
     internal static (IReadOnlyList<string> Members, bool Partial, bool LimitReached) Read(
         string groupName, int remaining, CancellationToken token)
     {
-        var members = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var partial = false;
-        var limitReached = false;
+        HashSet<string>? members = new(StringComparer.OrdinalIgnoreCase);
+        bool partial = false;
+        bool limitReached = false;
         nuint resume = 0;
         uint result;
         do
         {
             // Once enumeration starts, drain ERROR_MORE_DATA pages to release the RPC cursor.
-            result = NetLocalGroupGetMembers(null, groupName, 0, out var buffer, PageBytes,
-                out var count, out _, ref resume);
+            result = NetLocalGroupGetMembers(null, groupName, 0, out nint buffer, PageBytes,
+                out uint count, out _, ref resume);
             try
             {
                 if (result is not (0 or MoreData)) { partial = true; break; }
                 for (uint i = 0; i < count && !limitReached && !token.IsCancellationRequested; i++)
                 {
-                    var pointer = Marshal.ReadIntPtr(buffer, checked((int)i * IntPtr.Size));
+                    nint pointer = Marshal.ReadIntPtr(buffer, checked((int)i * IntPtr.Size));
                     if (pointer == IntPtr.Zero) { partial = true; continue; }
                     string sid;
                     try { sid = new SecurityIdentifier(pointer).Value; }

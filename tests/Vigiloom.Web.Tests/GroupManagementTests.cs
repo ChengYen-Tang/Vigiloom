@@ -29,25 +29,25 @@ public sealed class GroupManagementTests(TestContext context)
     [TestCategory("Browser")]
     public Task GroupPagesRetainInputAndUpdateMembershipThroughResources() => PublicationTestSite.ExecuteAsync(async (web, resources, token) =>
     {
-        using var groupWeb = web.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        using WebApplicationFactory<Program> groupWeb = web.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             services.AddHttpClient<PublicObservationClient>().ConfigurePrimaryHttpMessageHandler(() => new UnknownObservation())));
-        using var client = groupWeb.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
-        using (var loginPage = await client.GetAsync("/account/login", token))
+        using HttpClient client = groupWeb.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        using (HttpResponseMessage loginPage = await client.GetAsync("/account/login", token))
         {
-            var fields = await FieldsAsync(loginPage, "login", token);
+            Dictionary<string, string>? fields = await FieldsAsync(loginPage, "login", token);
             fields["Input.UserName"] = "admin";
             fields["Input.Password"] = "Strong-Password-123";
-            using var login = await client.PostAsync("/account/login", new FormUrlEncodedContent(fields), token);
+            using HttpResponseMessage login = await client.PostAsync("/account/login", new FormUrlEncodedContent(fields), token);
             Assert.AreEqual(HttpStatusCode.Redirect, login.StatusCode);
         }
-        var actor = Guid.CreateVersion7();
-        await using var scope = groupWeb.Services.CreateAsyncScope();
-        var groups = scope.ServiceProvider.GetRequiredService<IGroupManagement>();
-        var devices = scope.ServiceProvider.GetRequiredService<IDeviceManagement>();
-        var created = await groups.CreateAsync(new GroupInput("Office", "Test"), actor, token);
+        Guid actor = Guid.CreateVersion7();
+        await using AsyncServiceScope scope = groupWeb.Services.CreateAsyncScope();
+        IGroupManagement? groups = scope.ServiceProvider.GetRequiredService<IGroupManagement>();
+        IDeviceManagement devices = scope.ServiceProvider.GetRequiredService<IDeviceManagement>();
+        GroupResult? created = await groups.CreateAsync(new GroupInput("Office", "Test"), actor, token);
         Assert.AreEqual(GroupResultStatus.Success, created.Status);
-        var group = created.Group!;
-        var device = await devices.CreateAsync(new DeviceInput("Router", "router.example", [], false), actor, token);
+        GroupDetails? group = created.Group!;
+        DeviceResult device = await devices.CreateAsync(new DeviceInput("Router", "router.example", [], false), actor, token);
         Assert.IsNotNull(device.Device);
         const string createGroup = "/groups?edit=true";
         using (HttpResponseMessage edit = await client.GetAsync(createGroup, token))
@@ -132,15 +132,15 @@ public sealed class GroupManagementTests(TestContext context)
             Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
         }
 
-        await using var selfDb = await resources.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token);
-        var self = new Group("Self", DateTimeOffset.UtcNow);
+        await using ResourcesDbContext selfDb = await resources.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token);
+        Group self = new("Self", DateTimeOffset.UtcNow);
         selfDb.Groups.Add(self);
         await selfDb.SaveChangesAsync(token);
-        var selfGroup = await groups.GetAsync(self.Id, token);
+        GroupDetails? selfGroup = await groups.GetAsync(self.Id, token);
         Assert.IsTrue(selfGroup!.IsSelf);
-        using var selfPage = await client.GetAsync($"/groups/{self.Id:D}", token);
+        using HttpResponseMessage selfPage = await client.GetAsync($"/groups/{self.Id:D}", token);
         selfPage.EnsureSuccessStatusCode();
-        var selfDocument = await new HtmlParser().ParseDocumentAsync(await selfPage.Content.ReadAsStringAsync(token), token);
+        AngleSharp.Html.Dom.IHtmlDocument selfDocument = await new HtmlParser().ParseDocumentAsync(await selfPage.Content.ReadAsStringAsync(token), token);
         Assert.IsNull(selfDocument.QuerySelector("input[value='group-delete']"));
         Assert.AreEqual(GroupResultStatus.Protected, (await groups.DeleteAsync(self.Id, selfGroup.Version, actor, token)).Status);
         Assert.AreEqual(GroupResultStatus.Invalid, (await groups.UpdateAsync(self.Id, new("Renamed", null, selfGroup.Version), actor, token)).Status);

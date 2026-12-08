@@ -29,11 +29,11 @@ internal sealed class UbuntuRevisionWriter
         ArgumentNullException.ThrowIfNull(contexts);
         if (revisionId == Guid.Empty || string.IsNullOrWhiteSpace(mappingVersion) || mappingVersion.Length > 64)
             throw new ArgumentException("A revision and mapping version are required.");
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
         if (!await db.IntelligenceRevisions.AsNoTracking().AnyAsync(x => x.Id == revisionId && x.MappingVersion == mappingVersion && !x.Normalized && !x.Revoked, token))
             throw new InvalidOperationException("The staging revision is unavailable.");
-        var digests = new HashSet<string>(StringComparer.Ordinal);
-        await foreach (var digest in db.UbuntuDocuments.AsNoTracking().Where(x => x.MappingVersion == mappingVersion)
+        HashSet<string> digests = new(StringComparer.Ordinal);
+        await foreach (byte[]? digest in db.UbuntuDocuments.AsNoTracking().Where(x => x.MappingVersion == mappingVersion)
             .Select(x => x.Digest).Take(MaximumKnownDocuments + 1).AsAsyncEnumerable().WithCancellation(token))
         {
             digests.Add(Convert.ToHexString(digest));
@@ -49,25 +49,25 @@ internal sealed class UbuntuRevisionWriter
             batch.Sum(x => (long)x.Document.Compressed.Length) > MaximumBatchBytes ||
             batch.Any(x => x.Document.Compressed.Length == 0 || x.Document.OriginalLength is < 1 or > 8 * 1024 * 1024))
             throw new ArgumentException("Ubuntu staging batch exceeds its bounds.", nameof(batch));
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, token);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, token);
         var revision = await db.IntelligenceRevisions.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceRevisions] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {revisionId}")
             .Select(x => new { x.MappingVersion, x.Normalized, x.Revoked }).SingleOrDefaultAsync(token);
         if (revision is null || revision.Normalized || revision.Revoked || revision.MappingVersion != mappingVersion)
             throw new InvalidOperationException("The staging revision is unavailable.");
-        var newDigests = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var item in batch)
+        HashSet<string> newDigests = new(StringComparer.Ordinal);
+        foreach (UbuntuPreparedDocument? item in batch)
         {
-            var document = item.Document;
+            UbuntuOsvDocument document = item.Document;
             if (string.IsNullOrWhiteSpace(item.AdvisoryId) || item.AdvisoryId.Length > 128 || document.Digest.Length != 32)
                 throw new InvalidDataException("Invalid Ubuntu document identity.");
-            var digest = Convert.ToHexString(document.Digest);
+            string? digest = Convert.ToHexString(document.Digest);
             if (!knownDigests.Contains(digest) && newDigests.Add(digest))
             {
                 db.UbuntuDocuments.Add(new UbuntuDocument { Digest = document.Digest, MappingVersion = mappingVersion,
                     AdvisoryId = item.AdvisoryId, Compressed = document.Compressed, OriginalLength = document.OriginalLength,
                     ModifiedAt = document.ModifiedAt, WithdrawnAt = document.WithdrawnAt });
-                foreach (var scope in document.Scopes)
+                foreach (UbuntuPackageScope scope in document.Scopes)
                     db.UbuntuScopes.Add(new UbuntuScope { Digest = document.Digest, MappingVersion = mappingVersion,
                         Ecosystem = scope.Ecosystem, SourcePackage = scope.SourcePackage });
             }

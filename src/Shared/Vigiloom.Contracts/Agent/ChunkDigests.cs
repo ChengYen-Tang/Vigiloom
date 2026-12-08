@@ -9,8 +9,8 @@ internal static class ChunkDigests
     {
         ArgumentNullException.ThrowIfNull(ordered);
         if (ordered.Count < 1 || ordered.Count > maximumChunks) throw new ArgumentOutOfRangeException(nameof(ordered));
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        foreach (var digest in ordered)
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (byte[]? digest in ordered)
         {
             if (digest is not { Length: 32 }) throw new ArgumentException("Each chunk digest must be SHA-256.", nameof(ordered));
             hash.AppendData(digest);

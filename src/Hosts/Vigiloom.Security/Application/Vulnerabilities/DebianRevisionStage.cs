@@ -25,7 +25,7 @@ internal sealed class DebianRevisionStage(IDbContextFactory<SecurityAnalysisDbCo
         ArgumentNullException.ThrowIfNull(content);
         if (sourceId == Guid.Empty || expectedSourceVersion is not { Length: 8 } || string.IsNullOrWhiteSpace(licenseEvidence) || licenseEvidence.Length > 1024)
             throw new ArgumentException("A source, version and documented licensing basis are required.");
-        await using var lease = await IntelligenceRefreshLease.TryAcquireAsync(contexts, sourceId, token);
+        await using IntelligenceRefreshLease? lease = await IntelligenceRefreshLease.TryAcquireAsync(contexts, sourceId, token);
         if (lease is null) return new(DebianStageStatus.Busy);
         return await StageWithLeaseAsync(sourceId, expectedSourceVersion, content, licenseEvidence, lease, token);
     }
@@ -39,30 +39,30 @@ internal sealed class DebianRevisionStage(IDbContextFactory<SecurityAnalysisDbCo
         if (sourceId == Guid.Empty || expectedSourceVersion is not { Length: 8 } || string.IsNullOrWhiteSpace(licenseEvidence) || licenseEvidence.Length > 1024)
             throw new ArgumentException("A source, version and documented licensing basis are required.");
         int maximumBytes, maximumRecords;
-        await using (var read = await contexts.CreateDbContextAsync(token))
+        await using (SecurityAnalysisDbContext read = await contexts.CreateDbContextAsync(token))
         {
-            var source = await read.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Id == sourceId && x.Key == SourceKey, token);
+            IntelligenceSource? source = await read.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Id == sourceId && x.Key == SourceKey, token);
             if (source is null || !source.Enabled) return new(DebianStageStatus.Unavailable);
             if (!source.Version.AsSpan().SequenceEqual(expectedSourceVersion)) return new(DebianStageStatus.Conflict);
             maximumBytes = source.MaximumBytes;
             maximumRecords = source.MaximumRecords;
         }
 
-        var count = 0;
+        int count = 0;
         DebianTrackerReader.Read(content, maximumBytes, maximumRecords, _ => { token.ThrowIfCancellationRequested(); count++; });
-        var digest = SHA256.HashData(content);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var now = clock.GetUtcNow().ToUniversalTime();
-        var revision = new IntelligenceRevision
+        byte[]? digest = SHA256.HashData(content);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        DateTimeOffset now = clock.GetUtcNow().ToUniversalTime();
+        IntelligenceRevision? revision = new()
         {
             SourceId = sourceId, UpstreamVersion = Convert.ToHexStringLower(digest), RetrievedAt = now, Digest = digest,
             Artifact = content, SchemaVersion = SchemaVersion, MappingVersion = MappingVersion,
             LicenseEvidence = licenseEvidence, RecordCount = count, Normalized = false
         };
         Guid? restoreId = null;
-        await using (var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token))
+        await using (Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token))
         {
-            var current = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
+            IntelligenceSource? current = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
                 .SingleOrDefaultAsync(token);
             if (current is null || !current.Enabled || current.Key != SourceKey) return new(DebianStageStatus.Unavailable);
             if (!current.Version.AsSpan().SequenceEqual(expectedSourceVersion)) return new(DebianStageStatus.Conflict);
@@ -70,7 +70,7 @@ internal sealed class DebianRevisionStage(IDbContextFactory<SecurityAnalysisDbCo
             if (await db.IntelligenceRevisions.AnyAsync(x => x.SourceId == sourceId && x.Digest == digest && x.Revoked, token))
                 return new(DebianStageStatus.Unavailable);
             // The source lease excludes another live importer. Keep revoked and referenced revisions as audit evidence.
-            var abandoned = db.IntelligenceRevisions.Where(x => x.SourceId == sourceId && x.MappingVersion == MappingVersion && !x.Normalized && !x.Revoked &&
+            IQueryable<IntelligenceRevision> abandoned = db.IntelligenceRevisions.Where(x => x.SourceId == sourceId && x.MappingVersion == MappingVersion && !x.Normalized && !x.Revoked &&
                 !db.IntelligenceActivations.Any(a => a.RevisionId == x.Id) && !db.IntelligenceCaches.Any(c => c.RevisionId == x.Id) &&
                 !db.IntelligenceActivationEvents.Any(e => e.RevisionId == x.Id || e.PreviousRevisionId == x.Id) &&
                 !db.OfflineImports.Any(o => o.RevisionId == x.Id) &&
@@ -97,12 +97,12 @@ internal sealed class DebianRevisionStage(IDbContextFactory<SecurityAnalysisDbCo
         }
         db.ChangeTracker.Clear();
 
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
-        var channel = Channel.CreateBounded<DebianTrackerRecord>(new BoundedChannelOptions(BatchSize * 2)
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(token);
+        Channel<DebianTrackerRecord> channel = Channel.CreateBounded<DebianTrackerRecord>(new BoundedChannelOptions(BatchSize * 2)
         {
             SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.Wait
         });
-        var producer = Task.Run(() =>
+        Task producer = Task.Run(() =>
         {
             try
             {
@@ -112,11 +112,11 @@ internal sealed class DebianRevisionStage(IDbContextFactory<SecurityAnalysisDbCo
             }
             catch (Exception error) { channel.Writer.TryComplete(error); }
         }, CancellationToken.None);
-        var batch = new List<DebianAdvisory>(BatchSize);
-        var staged = 0;
+        List<DebianAdvisory> batch = new(BatchSize);
+        int staged = 0;
         try
         {
-            await foreach (var record in channel.Reader.ReadAllAsync(token))
+            await foreach (DebianTrackerRecord? record in channel.Reader.ReadAllAsync(token))
             {
                 batch.Add(new DebianAdvisory { RevisionId = revision.Id, SourcePackage = record.SourcePackage, AdvisoryId = record.AdvisoryId,
                     Release = record.Release, State = (int)record.State, FixedVersion = record.FixedVersion });
@@ -125,8 +125,8 @@ internal sealed class DebianRevisionStage(IDbContextFactory<SecurityAnalysisDbCo
             if (batch.Count != 0) await SaveBatchAsync();
             await producer;
             if (staged != count) throw new InvalidDataException("Debian tracker record count changed during staging.");
-            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-            var current = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
+            await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+            IntelligenceSource? current = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
                 .SingleOrDefaultAsync(token);
             if (current is null || !current.Enabled || current.Key != SourceKey) return new(DebianStageStatus.Unavailable);
             if (!current.Version.AsSpan().SequenceEqual(expectedSourceVersion)) return new(DebianStageStatus.Conflict);
@@ -140,7 +140,7 @@ internal sealed class DebianRevisionStage(IDbContextFactory<SecurityAnalysisDbCo
                 throw new InvalidDataException("Debian tracker staged index is incomplete.");
             if (restoreId is { } originalId)
             {
-                var original = await db.IntelligenceRevisions.SingleOrDefaultAsync(x => x.Id == originalId && x.SourceId == sourceId && x.ContentPurgedAt != null && !x.Revoked, token);
+                IntelligenceRevision? original = await db.IntelligenceRevisions.SingleOrDefaultAsync(x => x.Id == originalId && x.SourceId == sourceId && x.ContentPurgedAt != null && !x.Revoked, token);
                 if (original is null || !original.Digest.AsSpan().SequenceEqual(digest) || await db.DebianAdvisories.AnyAsync(x => x.RevisionId == originalId, token))
                     return new(DebianStageStatus.Conflict);
                 await db.DebianAdvisories.Where(x => x.RevisionId == candidate.Id).ExecuteUpdateAsync(x => x.SetProperty(a => a.RevisionId, originalId), token);
@@ -168,7 +168,7 @@ internal sealed class DebianRevisionStage(IDbContextFactory<SecurityAnalysisDbCo
             db.DebianAdvisories.AddRange(batch);
             await db.SaveChangesAsync(token);
             staged += batch.Count;
-            foreach (var entry in batch) db.Entry(entry).State = EntityState.Detached;
+            foreach (DebianAdvisory? entry in batch) db.Entry(entry).State = EntityState.Detached;
             batch.Clear();
         }
     }

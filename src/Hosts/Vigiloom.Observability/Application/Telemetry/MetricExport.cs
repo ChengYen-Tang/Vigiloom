@@ -24,31 +24,31 @@ internal sealed class MetricExport(IDbContextFactory<ServiceObservabilityDbConte
             request.ResourceMetrics.Sum(x => x.ScopeMetrics.Sum(y => (long)y.Metrics.Count)) > MaximumGroups)
             return new(ExportStatus.Invalid, 0);
         long totalPoints = 0;
-        foreach (var resource in request.ResourceMetrics)
-        foreach (var scope in resource.ScopeMetrics)
-        foreach (var metric in scope.Metrics)
+        foreach (ResourceMetrics? resource in request.ResourceMetrics)
+        foreach (ScopeMetrics? scope in resource.ScopeMetrics)
+        foreach (Metric? metric in scope.Metrics)
         {
-            var count = Count(metric);
+            int count = Count(metric);
             if (count < 0 || (totalPoints += count) > MaximumPoints) return new(ExportStatus.Invalid, 0);
         }
         long rejected = 0;
-        var groups = new List<Group>();
-        foreach (var resource in request.ResourceMetrics)
-        foreach (var scope in resource.ScopeMetrics)
-        foreach (var metric in scope.Metrics)
+        List<Group> groups = new();
+        foreach (ResourceMetrics? resource in request.ResourceMetrics)
+        foreach (ScopeMetrics? scope in resource.ScopeMetrics)
+        foreach (Metric? metric in scope.Metrics)
         {
-            var count = Count(metric);
+            int count = Count(metric);
             if (count < 0) return new(ExportStatus.Invalid, 0);
             if (count == 0) continue;
-            if (!ResourceIdentity.TryRead(resource.Resource, out var identity) || identity is null ||
-                !MetricIngestion.TryPrepare(resource, scope, metric, out var data) || data is null)
+            if (!ResourceIdentity.TryRead(resource.Resource, out ResourceIdentity? identity) || identity is null ||
+                !MetricIngestion.TryPrepare(resource, scope, metric, out MetricIngestion.MetricGroup? data) || data is null)
                 rejected += count;
             else groups.Add(new(resource, scope, identity, data));
         }
-        var keys = BatchAuthorization.Order(groups.Select(x => x.Identity));
-        foreach (var key in keys)
+        ServiceKey[] keys = BatchAuthorization.Order(groups.Select(x => x.Identity));
+        foreach (ServiceKey? key in keys)
         {
-            var observation = version is null
+            CandidateObservation observation = version is null
                 ? await candidates.ObserveAsync(authenticatedSourceId, key.Name, key.Environment, key.Name, token, key.Namespace)
                 : await candidates.ObserveAsync(new AuthenticatedSource(authenticatedSourceId, version), key.Name, key.Environment, key.Name, token, key.Namespace);
             if (observation is CandidateObservation.Busy or CandidateObservation.CapacityReached)
@@ -56,30 +56,30 @@ internal sealed class MetricExport(IDbContextFactory<ServiceObservabilityDbConte
             if (observation is CandidateObservation.SourceUnavailable) return new(ExportStatus.Unauthorized, 0);
         }
         if (groups.Count == 0) return new(rejected == 0 ? ExportStatus.Complete : ExportStatus.Partial, rejected);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var tx = await db.Database.BeginTransactionAsync(token);
-        var connection = db.Database.GetDbConnection();
-        var transaction = tx.GetDbTransaction();
-        var authorization = await BatchAuthorization.LockAsync(db, tx, authenticatedSourceId, keys, token, version);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
+        System.Data.Common.DbConnection connection = db.Database.GetDbConnection();
+        System.Data.Common.DbTransaction transaction = tx.GetDbTransaction();
+        BatchAuthorizationResult authorization = await BatchAuthorization.LockAsync(db, tx, authenticatedSourceId, keys, token, version);
         if (authorization.SourceUnavailable) return new(ExportStatus.Unauthorized, 0);
-        var bindings = authorization.Bindings;
+        Dictionary<ServiceKey, ServiceReceptionBinding?>? bindings = authorization.Bindings;
         if (bindings is null) return new(ExportStatus.Retry, 0);
-        var received = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
-        var accepted = 0;
-        var changes = new Dictionary<Guid, HashSet<DateTimeOffset>>();
+        DateTimeOffset received = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
+        int accepted = 0;
+        Dictionary<Guid, HashSet<DateTimeOffset>>? changes = new();
         List<(Guid ServiceId, DiagnosticBatch Batch)> buffered = [];
         StabilityOptions? policy = diagnostics is null ? null :
             await StabilityPolicy.CurrentAsync(db, diagnostics.Options, token);
-        var serviceNotAuthorized = false;
-        foreach (var group in groups)
+        bool serviceNotAuthorized = false;
+        foreach (Group? group in groups)
         {
-            var key = ServiceKey.From(group.Identity);
-            var binding = bindings[key];
+            ServiceKey key = ServiceKey.From(group.Identity);
+            ServiceReceptionBinding? binding = bindings[key];
             if (binding is null)
             { rejected += group.Data.Points.Count; serviceNotAuthorized = true; continue; }
             if (MetricIngestion.CheckTimes(group.Data, binding.ApprovedAt, received) != MetricIngestionStatus.Accepted)
             { rejected += group.Data.Points.Count; continue; }
-            var instance = await ServiceInstanceResolver.ResolveAsync(connection, transaction, authenticatedSourceId,
+            InstanceResolution instance = await ServiceInstanceResolver.ResolveAsync(connection, transaction, authenticatedSourceId,
                 key.Name, key.Environment, group.Identity.InstanceId, token, key.Namespace);
             if (instance.Status is InstanceResolutionStatus.Busy or InstanceResolutionStatus.CapacityReached) return new(ExportStatus.Retry, 0);
             if (instance.Status is not (InstanceResolutionStatus.Resolved or InstanceResolutionStatus.Unidentified))
@@ -117,7 +117,7 @@ internal sealed class MetricExport(IDbContextFactory<ServiceObservabilityDbConte
         }
         if (accepted > 0)
         {
-            var revision = await MetricWindowRevisions.MarkAsync(db, changes, token);
+            WindowRevisionResult revision = await MetricWindowRevisions.MarkAsync(db, changes, token);
             if (revision == WindowRevisionResult.RawPruned)
                 return new(ExportStatus.Partial, rejected + accepted, ServiceNotAuthorized: serviceNotAuthorized, MetricWindowPruned: true);
             if (revision == WindowRevisionResult.CapacityExceeded) return new(ExportStatus.Retry, 0);

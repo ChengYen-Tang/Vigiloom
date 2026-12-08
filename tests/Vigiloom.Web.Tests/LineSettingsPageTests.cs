@@ -23,9 +23,9 @@ public sealed class LineSettingsPageTests(TestContext context)
     public Task AdministratorCanConfigureGroupAndQueueTest() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            var line = new EditableLine();
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            EditableLine line = new();
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseUrls("http://127.0.0.1:0");
                 builder.UseSetting("Services:Identity:Url", identity.Address); builder.UseSetting("Services:Operations:Url", "http://operations");
@@ -33,9 +33,9 @@ public sealed class LineSettingsPageTests(TestContext context)
                 builder.ConfigureTestServices(services => services.AddHttpClient<RemoteLine>().ConfigurePrimaryHttpMessageHandler(() => line));
             });
             web.UseKestrel(0); web.StartServer();
-            using var playwright = await Playwright.CreateAsync();
-            await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
-            var page = await browser.NewPageAsync();
+            using IPlaywright playwright = await Playwright.CreateAsync();
+            await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
+            IPage page = await browser.NewPageAsync();
             await page.GotoAsync(web.ClientOptions.BaseAddress.ToString().TrimEnd('/') + "/settings/line");
             await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("admin");
             await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
@@ -74,30 +74,30 @@ public sealed class LineSettingsPageTests(TestContext context)
     public Task SettingsRequireAdministratorAndDoNotFillSecrets() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
                 builder.UseSetting("Services:Operations:Url", "http://operations");
                 builder.UseSetting("Hangfire:Enabled", "false");
                 builder.ConfigureTestServices(services => services.AddHttpClient<RemoteLine>().ConfigurePrimaryHttpMessageHandler(() => new LineHandler()));
             });
-            using var anonymous = PingTestSite.Client(web);
-            using var reader = PingTestSite.Client(web);
-            using var admin = PingTestSite.Client(web);
+            using HttpClient anonymous = PingTestSite.Client(web);
+            using HttpClient reader = PingTestSite.Client(web);
+            using HttpClient admin = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(reader, "reader", token);
             await PingTestSite.LoginAsync(admin, "admin", token);
-            using (var denied = await anonymous.GetAsync("/settings/line", token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
-            using (var denied = await reader.GetAsync("/settings/line", token))
+            using (HttpResponseMessage denied = await anonymous.GetAsync("/settings/line", token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
+            using (HttpResponseMessage denied = await reader.GetAsync("/settings/line", token))
             {
                 Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
                 Assert.Contains("/account/access-denied", denied.Headers.Location?.OriginalString ?? "");
             }
             admin.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en");
-            using (var english = await admin.GetAsync("/settings/line", token))
+            using (HttpResponseMessage english = await admin.GetAsync("/settings/line", token))
             {
                 english.EnsureSuccessStatusCode();
-                var document = await new HtmlParser().ParseDocumentAsync(await english.Content.ReadAsStringAsync(token), token);
+                AngleSharp.Html.Dom.IHtmlDocument? document = await new HtmlParser().ParseDocumentAsync(await english.Content.ReadAsStringAsync(token), token);
                 Assert.Contains("LINE notifications", document.Body!.TextContent);
                 Assert.Contains("Ops", document.Body.TextContent);
                 string[] deliveries = document.QuerySelectorAll(".line-recent li").Select(row => row.TextContent).ToArray();
@@ -114,7 +114,7 @@ public sealed class LineSettingsPageTests(TestContext context)
             }
             admin.DefaultRequestHeaders.AcceptLanguage.Clear();
             admin.DefaultRequestHeaders.AcceptLanguage.ParseAdd("zh-Hans");
-            using var simplified = await admin.GetAsync("/settings/line", token);
+            using HttpResponseMessage simplified = await admin.GetAsync("/settings/line", token);
             Assert.Contains("LINE 通知", WebUtility.HtmlDecode(await simplified.Content.ReadAsStringAsync(token)));
         }, context.CancellationToken);
 
@@ -144,10 +144,10 @@ public sealed class LineSettingsPageTests(TestContext context)
         public bool TestQueued { get; private set; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var path = request.RequestUri!.AbsolutePath;
+            string path = request.RequestUri!.AbsolutePath;
             if (request.Method == HttpMethod.Put && path == "/internal/v1/line/")
             {
-                var change = await request.Content!.ReadFromJsonAsync<LineChannelChange>(cancellationToken: token);
+                LineChannelChange? change = await request.Content!.ReadFromJsonAsync<LineChannelChange>(cancellationToken: token);
                 Assert.IsNotNull(change); Assert.AreNotEqual(Guid.Empty, change.ActorId);
                 Assert.AreEqual("private-access-token", change.AccessToken); Assert.AreEqual("private-channel-secret", change.ChannelSecret);
                 enabled = change.Enabled; aggregation = change.AggregationSeconds!.Value;
@@ -155,7 +155,7 @@ public sealed class LineSettingsPageTests(TestContext context)
             }
             if (request.Method == HttpMethod.Put && path == $"/internal/v1/line/groups/{group:D}")
             {
-                var change = await request.Content!.ReadFromJsonAsync<LineGroupChange>(cancellationToken: token);
+                LineGroupChange? change = await request.Content!.ReadFromJsonAsync<LineGroupChange>(cancellationToken: token);
                 Assert.IsNotNull(change); Assert.AreNotEqual(Guid.Empty, change.ActorId);
                 name = change.Name; approved = change.Approved; return new(HttpStatusCode.NoContent);
             }

@@ -25,8 +25,8 @@ public sealed class WorkspaceIdentityHttpTests
     public Task Workspace_UsesCurrentIdentityAndRejectsRevokedSession() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment("Development");
                 builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
@@ -40,7 +40,7 @@ public sealed class WorkspaceIdentityHttpTests
                 ["Services:Security:Url"] = "http://127.0.0.1:1"
                 }));
             });
-            using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") });
+            using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") });
             using (HttpResponseMessage anonymous = await client.GetAsync("/api/v1/workspace/identity", token))
                 Assert.AreEqual(HttpStatusCode.Unauthorized, anonymous.StatusCode);
             using (HttpResponseMessage anonymousPage = await client.GetAsync("/workspace", token))
@@ -49,42 +49,42 @@ public sealed class WorkspaceIdentityHttpTests
                 Assert.DoesNotContain("reader", await anonymousPage.Content.ReadAsStringAsync(token));
             }
             await PingTestSite.LoginAsync(client, "reader", token);
-            using (var page = await client.GetAsync("/workspace", token))
+            using (HttpResponseMessage page = await client.GetAsync("/workspace", token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, page.StatusCode);
                 Assert.IsTrue(page.Headers.CacheControl?.NoStore);
-                var html = await page.Content.ReadAsStringAsync(token);
+                string html = await page.Content.ReadAsStringAsync(token);
                 Assert.Contains("reader", html);
                 Assert.Contains("Read only", html);
                 Assert.DoesNotContain("Strong-Password-123", html);
             }
-            using (var response = await client.GetAsync("/api/v1/workspace/identity", token))
+            using (HttpResponseMessage response = await client.GetAsync("/api/v1/workspace/identity", token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
                 Assert.IsTrue(response.Headers.CacheControl?.NoStore);
-                using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(token));
+                using JsonDocument json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(token));
                 Assert.AreEqual("reader", json.RootElement.GetProperty("userName").GetString());
                 Assert.AreEqual("Read only", json.RootElement.GetProperty("roles")[0].GetString());
             }
-            using (var denied = await client.GetAsync("/api/v1/accounts", token)) Assert.AreEqual(HttpStatusCode.Forbidden, denied.StatusCode);
-            await using (var scope = identity.Services.CreateAsyncScope())
+            using (HttpResponseMessage denied = await client.GetAsync("/api/v1/accounts", token)) Assert.AreEqual(HttpStatusCode.Forbidden, denied.StatusCode);
+            await using (AsyncServiceScope scope = identity.Services.CreateAsyncScope())
             {
-                var users = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
-                var reader = await users.FindByNameAsync("reader");
+                UserManager<Account> users = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
+                Account? reader = await users.FindByNameAsync("reader");
                 Assert.IsNotNull(reader);
                 Assert.IsTrue((await users.RemoveFromRoleAsync(reader, BuiltInRoles.ReadOnly)).Succeeded);
                 Assert.IsTrue((await users.AddToRoleAsync(reader, BuiltInRoles.Administrator)).Succeeded);
                 Assert.IsTrue((await users.UpdateSecurityStampAsync(reader)).Succeeded);
             }
-            using (var stale = await client.GetAsync("/api/v1/workspace/identity", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, stale.StatusCode);
+            using (HttpResponseMessage stale = await client.GetAsync("/api/v1/workspace/identity", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, stale.StatusCode);
             using (HttpResponseMessage stalePage = await client.GetAsync("/workspace", token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, stalePage.StatusCode);
                 Assert.DoesNotContain("reader", await stalePage.Content.ReadAsStringAsync(token));
             }
             await PingTestSite.LoginAsync(client, "reader", token);
-            using var refreshed = await client.GetAsync("/api/v1/workspace/identity", token);
-            using var refreshedJson = JsonDocument.Parse(await refreshed.Content.ReadAsStringAsync(token));
+            using HttpResponseMessage refreshed = await client.GetAsync("/api/v1/workspace/identity", token);
+            using JsonDocument refreshedJson = JsonDocument.Parse(await refreshed.Content.ReadAsStringAsync(token));
             Assert.AreEqual("Administrator", refreshedJson.RootElement.GetProperty("roles")[0].GetString());
         }, TestContext.CancellationToken);
 }

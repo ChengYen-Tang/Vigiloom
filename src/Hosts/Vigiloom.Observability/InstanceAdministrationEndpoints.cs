@@ -8,7 +8,7 @@ internal static class InstanceAdministrationEndpoints
 {
     internal static void MapInstanceAdministration(this WebApplication app)
     {
-        var group = app.MapGroup("/internal/v1/instance-admin");
+        RouteGroupBuilder group = app.MapGroup("/internal/v1/instance-admin");
         group.MapGet("/policy", async (InstancePolicyAdministration policy, CancellationToken token) => Results.Ok(await policy.GetAsync(token)));
         group.MapPut("/policy", async (UpdateInstancePolicyCommand command, InstancePolicyAdministration policy, CancellationToken token) =>
         {

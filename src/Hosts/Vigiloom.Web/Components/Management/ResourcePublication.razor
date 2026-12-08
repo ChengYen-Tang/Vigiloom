@@ -79,7 +79,7 @@
         {
             PublicationTemplatePage next = await Publications.TemplatesAsync(page, token);
             templates.AddRange(next.Items);
-            if (!next.HasMore || next.Items.Count == 0) break;
+            if (next is not { HasMore: true, Items.Count: > 0 }) break;
         }
     }
 

@@ -27,27 +27,27 @@ public sealed class ScheduleRetirementTests(TestContext context)
         {
             GlobalConfiguration.Configuration.UseNoOpLogProvider();
             await HangfireSchemaInstaller.InstallAsync(database.ConnectionString, token);
-            var storage = new SqlServerStorage(database.ConnectionString, SchedulingRegistration.StorageOptions(prepareSchema: false));
-            var recurring = new RecurringJobManager(storage);
+            SqlServerStorage storage = new(database.ConnectionString, SchedulingRegistration.StorageOptions(prepareSchema: false));
+            RecurringJobManager recurring = new(storage);
             string[] oldHost = ["vigiloom-host-metric-rollup", "vigiloom-host-metric-retention", "vigiloom-agent-inbox-retention"];
             string[] oldOperations = ["vigiloom-line-delivery", "vigiloom-agent-package-refresh", "vigiloom-settings-audit-retention"];
-            foreach (var id in oldHost.Concat(oldOperations))
+            foreach (string? id in oldHost.Concat(oldOperations))
                 recurring.AddOrUpdate(id, Job.FromExpression(() => Probe()), Cron.Hourly(), new RecurringJobOptions());
 
-            using (var host = new WebApplicationFactory<HostMonitoring::Program>().WithWebHostBuilder(web => Configure(web, database.ConnectionString, "HostMonitoring")))
-            using (var client = host.CreateClient())
-            using (var connection = host.Services.GetRequiredService<JobStorage>().GetConnection())
+            using (WebApplicationFactory<HostMonitoring::Program> host = new WebApplicationFactory<HostMonitoring::Program>().WithWebHostBuilder(web => Configure(web, database.ConnectionString, "HostMonitoring")))
+            using (HttpClient client = host.CreateClient())
+            using (IStorageConnection connection = host.Services.GetRequiredService<JobStorage>().GetConnection())
             {
-                var jobs = connection.GetRecurringJobs();
+                List<RecurringJobDto> jobs = connection.GetRecurringJobs();
                 Assert.IsFalse(jobs.Any(job => oldHost.Contains(job.Id)));
                 Assert.IsTrue(jobs.Any(job => job.Id == "vigiloom-host-service-metric-rollup" && job.Job.Queue == "host"));
             }
             GlobalConfiguration.Configuration.UseNoOpLogProvider();
-            using (var host = new WebApplicationFactory<Program>().WithWebHostBuilder(web => Configure(web, database.ConnectionString, "Operations")))
-            using (var client = host.CreateClient())
-            using (var connection = host.Services.GetRequiredService<JobStorage>().GetConnection())
+            using (WebApplicationFactory<Program> host = new WebApplicationFactory<Program>().WithWebHostBuilder(web => Configure(web, database.ConnectionString, "Operations")))
+            using (HttpClient client = host.CreateClient())
+            using (IStorageConnection connection = host.Services.GetRequiredService<JobStorage>().GetConnection())
             {
-                var jobs = connection.GetRecurringJobs();
+                List<RecurringJobDto> jobs = connection.GetRecurringJobs();
                 Assert.IsFalse(jobs.Any(job => oldOperations.Contains(job.Id)));
                 Assert.IsTrue(jobs.Any(job => job.Id == "vigiloom-operations-retention" && job.Job.Queue == "operations"));
             }
@@ -63,7 +63,7 @@ public sealed class ScheduleRetirementTests(TestContext context)
         web.ConfigureTestServices(services =>
         {
             HostWorkers.RemoveTemporal(services);
-            foreach (var descriptor in services.Where(item => item.ServiceType == typeof(IHostedService) &&
+            foreach (ServiceDescriptor? descriptor in services.Where(item => item.ServiceType == typeof(IHostedService) &&
                 (item.ImplementationType?.Name is "WorkDispatcher" or "LineAggregationWorker" ||
                  item.ImplementationFactory?.Method.Name.Contains("AddHangfireServerInner", StringComparison.Ordinal) == true)).ToArray())
                 services.Remove(descriptor);

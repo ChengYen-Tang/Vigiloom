@@ -49,17 +49,17 @@ public sealed class IntelligencePublication(IDbContextFactory<SecurityAnalysisDb
         try { version = Convert.FromBase64String(expectedVersion); }
         catch (FormatException) { return IntelligencePublicationResult.Conflict; }
         if (version.Length is not (0 or 8)) return IntelligencePublicationResult.Conflict;
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        var source = await db.IntelligenceSources
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        IntelligenceSource? source = await db.IntelligenceSources
             .FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
             .SingleOrDefaultAsync(token);
         if (source is null) return IntelligencePublicationResult.NotFound;
-        var now = clock.GetUtcNow().ToUniversalTime();
+        DateTimeOffset now = clock.GetUtcNow().ToUniversalTime();
         if (!source.Enabled || source.Key is not ("cisa-kev" or "github-reviewed" or "sigmahq-rules" or "signature-base" or "ubuntu-osv" or "debian-security" or "msrc-cvrf" or "first-epss") && BaselineDefinitions.Find(source.Key) is null && !BaselineEligibility.IsCustomKey(source.Key, source.Id)) return IntelligencePublicationResult.Unavailable;
         if (requireLatest && source.LastObservedRevisionId != revisionId)
             return IntelligencePublicationResult.Conflict;
-        var active = await db.IntelligenceActivations.SingleOrDefaultAsync(x => x.SourceId == sourceId, token);
+        IntelligenceActivation? active = await db.IntelligenceActivations.SingleOrDefaultAsync(x => x.SourceId == sourceId, token);
         if (active?.RevisionId != expectedActiveRevisionId || (active is null ? version.Length != 0 : !active.Version.AsSpan().SequenceEqual(version)))
             return IntelligencePublicationResult.Conflict;
         var candidate = await db.IntelligenceRevisions
@@ -67,7 +67,7 @@ public sealed class IntelligencePublication(IDbContextFactory<SecurityAnalysisDb
             .Select(x => new { x.Id, x.RecordCount, x.Revoked, x.Normalized, x.ContentPurgedAt, x.SchemaVersion, x.MappingVersion, x.LicenseEvidence, x.Digest, x.ReleasedAt }).SingleOrDefaultAsync(token);
         if (candidate is null) return IntelligencePublicationResult.NotFound;
         if (candidate.Revoked || !candidate.Normalized || candidate.ContentPurgedAt is not null) return IntelligencePublicationResult.Unavailable;
-        var offline = source.Key == "cisa-kev" && candidate.MappingVersion == KevUpdate.OfflineMappingVersion;
+        bool offline = source.Key == "cisa-kev" && candidate.MappingVersion == KevUpdate.OfflineMappingVersion;
         if (BaselineEligibility.IsCustomKey(source.Key, source.Id) && actorId is null) return IntelligencePublicationResult.Unavailable;
         if (source.Key == "cisa-kev")
         {
@@ -112,9 +112,9 @@ public sealed class IntelligencePublication(IDbContextFactory<SecurityAnalysisDb
             return IntelligencePublicationResult.Unchanged;
         }
         int? previousCount = null;
-        var previousMsrcUnknown = false;
-        var previousIocUnknown = false;
-        var iocCategoryReduction = false;
+        bool previousMsrcUnknown = false;
+        bool previousIocUnknown = false;
+        bool iocCategoryReduction = false;
         if (active is not null && msrcCount is not null)
         {
             previousCount = await MsrcRevisionEligibility.AssociationCountAsync(db, sourceId, active.RevisionId, token);
@@ -124,7 +124,7 @@ public sealed class IntelligencePublication(IDbContextFactory<SecurityAnalysisDb
             previousCount = await db.SigmaManifests.Where(x => x.RevisionId == active.RevisionId).Select(x => (int?)x.IncludedCount).SingleOrDefaultAsync(token);
         else if (active is not null && iocAssessment is not null)
         {
-            var previousIoc = await IocSourceEligibility.AssessAsync(db, sourceId, active.RevisionId, token);
+            IocAssessment? previousIoc = await IocSourceEligibility.AssessAsync(db, sourceId, active.RevisionId, token);
             previousCount = previousIoc?.ValidCount;
             previousIocUnknown = previousIoc is null;
             if (previousIoc is not null)
@@ -134,10 +134,10 @@ public sealed class IntelligencePublication(IDbContextFactory<SecurityAnalysisDb
         else if (active is not null)
             previousCount = await db.IntelligenceRevisions.Where(x => x.SourceId == sourceId && x.Id == active.RevisionId)
                 .Select(x => (int?)x.RecordCount).SingleAsync(token);
-        var candidateCount = msrcCount ?? sigmaCount ?? iocAssessment?.ValidCount ?? candidate.RecordCount;
-        var largeReduction = previousMsrcUnknown || previousIocUnknown || iocCategoryReduction || candidateCount == 0 || previousCount is > 0 && (long)candidateCount * 10 < (long)previousCount * 9;
+        int candidateCount = msrcCount ?? sigmaCount ?? iocAssessment?.ValidCount ?? candidate.RecordCount;
+        bool largeReduction = previousMsrcUnknown || previousIocUnknown || iocCategoryReduction || candidateCount == 0 || previousCount is > 0 && (long)candidateCount * 10 < (long)previousCount * 9;
         if (largeReduction && !confirmLargeReduction) return IntelligencePublicationResult.ConfirmationRequired;
-        var previous = active?.RevisionId;
+        Guid? previous = active?.RevisionId;
         if (active is null)
         {
             active = new IntelligenceActivation { SourceId = sourceId };

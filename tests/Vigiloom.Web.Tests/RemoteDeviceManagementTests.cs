@@ -45,30 +45,30 @@ public sealed class RemoteDeviceManagementTests
     [TestMethod]
     public async Task WebUsesIndependentResourceServiceForDeviceChanges()
     {
-        var temporal = Environment.GetEnvironmentVariable("VIGILOOM_TEST_TEMPORAL");
+        string? temporal = Environment.GetEnvironmentVariable("VIGILOOM_TEST_TEMPORAL");
         if (string.IsNullOrWhiteSpace(temporal)) Assert.Inconclusive("Set VIGILOOM_TEST_TEMPORAL for the Temporal integration test.");
-        var suffix = Guid.CreateVersion7().ToString("N");
-        var networkQueue = "vigiloom-test-network-" + suffix;
-        var agentQueue = "vigiloom-test-agent-" + suffix;
-        var auditQueue = "vigiloom-test-audit-" + suffix;
-        var observabilityQueue = "vigiloom-test-observation-" + suffix;
+        string suffix = Guid.CreateVersion7().ToString("N");
+        string networkQueue = "vigiloom-test-network-" + suffix;
+        string agentQueue = "vigiloom-test-agent-" + suffix;
+        string auditQueue = "vigiloom-test-audit-" + suffix;
+        string observabilityQueue = "vigiloom-test-observation-" + suffix;
         {
             await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (webDb, outerToken) =>
             await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (resourceDb, token) =>
             {
-                using var identity = await IdentityTestService.StartAsync(webDb.ConnectionString, token);
-                var options = new DbContextOptionsBuilder<ResourcesDbContext>().UseSqlServer(resourceDb.ConnectionString,
+                using IdentityTestService identity = await IdentityTestService.StartAsync(webDb.ConnectionString, token);
+                DbContextOptions<ResourcesDbContext> options = new DbContextOptionsBuilder<ResourcesDbContext>().UseSqlServer(resourceDb.ConnectionString,
                     sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "resources")).Options;
-                await using (var db = new ResourcesDbContext(options)) await db.Database.MigrateAsync(token);
-                var schedulingOptions = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(resourceDb.ConnectionString,
+                await using (ResourcesDbContext db = new(options)) await db.Database.MigrateAsync(token);
+                DbContextOptions<SchedulingDbContext> schedulingOptions = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(resourceDb.ConnectionString,
                     sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
-                await using (var db = new SchedulingDbContext(schedulingOptions)) await db.Database.MigrateAsync(token);
-                var existingSourceId = Guid.CreateVersion7();
-                var candidate = new ApplicationCandidate(existingSourceId, "orders", "production", "Orders", "", DateTimeOffset.UtcNow);
-                var application = new ApplicationService(candidate, DateTimeOffset.UtcNow);
-                await using (var db = new ResourcesDbContext(options)) { db.ApplicationServices.Add(application); await db.SaveChangesAsync(token); }
+                await using (SchedulingDbContext db = new(schedulingOptions)) await db.Database.MigrateAsync(token);
+                Guid existingSourceId = Guid.CreateVersion7();
+                ApplicationCandidate candidate = new(existingSourceId, "orders", "production", "Orders", "", DateTimeOffset.UtcNow);
+                ApplicationService application = new(candidate, DateTimeOffset.UtcNow);
+                await using (ResourcesDbContext db = new(options)) { db.ApplicationServices.Add(application); await db.SaveChangesAsync(token); }
                 ClaimsPrincipal circuitPrincipal = new(new ClaimsIdentity());
-                using var resources = new WebApplicationFactory<ResourcesHost::Program>().WithWebHostBuilder(builder =>
+                using WebApplicationFactory<ResourcesHost::Program> resources = new WebApplicationFactory<ResourcesHost::Program>().WithWebHostBuilder(builder =>
                 {
                     builder.UseEnvironment("Development");
                     builder.UseSetting("ConnectionStrings:Resources", resourceDb.ConnectionString);
@@ -83,7 +83,7 @@ public sealed class RemoteDeviceManagementTests
                         services.AddSingleton<IApplicationSourceVerifier>(new ActiveSources());
                     });
                 });
-                using var webHost = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+                using WebApplicationFactory<Program> webHost = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
                 {
                     builder.UseSetting("Services:Resources:Url", "http://resources");
                     builder.UseSetting("Services:Identity:Url", identity.Address);
@@ -114,60 +114,60 @@ public sealed class RemoteDeviceManagementTests
                 });
                 try
                 {
-                await using var scope = webHost.Services.CreateAsyncScope();
-                await using var identityScope = identity.Services.CreateAsyncScope();
-                var users = identityScope.ServiceProvider.GetRequiredService<UserManager<Account>>();
-                var signIn = identityScope.ServiceProvider.GetRequiredService<SignInManager<Account>>();
-                var administratorAccount = (await users.FindByNameAsync("admin"))!;
+                await using AsyncServiceScope scope = webHost.Services.CreateAsyncScope();
+                await using AsyncServiceScope identityScope = identity.Services.CreateAsyncScope();
+                UserManager<Account>? users = identityScope.ServiceProvider.GetRequiredService<UserManager<Account>>();
+                SignInManager<Account> signIn = identityScope.ServiceProvider.GetRequiredService<SignInManager<Account>>();
+                Account administratorAccount = (await users.FindByNameAsync("admin"))!;
                 circuitPrincipal = await signIn.CreateUserPrincipalAsync(administratorAccount);
                 ((ClaimsIdentity)circuitPrincipal.Identity!).AddClaim(new Claim(SessionLifetime.ExpirationClaim,
                     DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture)));
-                var devices = scope.ServiceProvider.GetRequiredService<IDeviceManagement>();
+                IDeviceManagement? devices = scope.ServiceProvider.GetRequiredService<IDeviceManagement>();
                 Assert.IsInstanceOfType<RemoteDeviceManagement>(devices);
-                var result = await devices.CreateAsync(new DeviceInput("Remote", "remote.example", [], true), Guid.CreateVersion7(), token);
+                DeviceResult? result = await devices.CreateAsync(new DeviceInput("Remote", "remote.example", [], true), Guid.CreateVersion7(), token);
                 Assert.AreEqual(DeviceResultStatus.Success, result.Status);
-                var id = result.Device!.Id;
+                Guid id = result.Device!.Id;
                 Assert.AreEqual("Remote", (await devices.GetAsync(id, token))?.Name);
                 Assert.HasCount(1, await devices.FindAddressMatchesAsync(new[] { "remote.example" }, null, token));
-                var updated = await devices.UpdateAsync(id, new DeviceInput("Renamed", "changed.example", [], true, Version: result.Device.Version), Guid.CreateVersion7(), token);
+                DeviceResult updated = await devices.UpdateAsync(id, new DeviceInput("Renamed", "changed.example", [], true, Version: result.Device.Version), Guid.CreateVersion7(), token);
                 Assert.AreEqual(DeviceResultStatus.Success, updated.Status);
                 Assert.AreEqual("changed.example", (await devices.GetAsync(id, token))?.Address);
-                var groups = scope.ServiceProvider.GetRequiredService<IGroupManagement>();
+                IGroupManagement? groups = scope.ServiceProvider.GetRequiredService<IGroupManagement>();
                 Assert.IsInstanceOfType<RemoteGroupManagement>(groups);
-                var group = await groups.CreateAsync(new GroupInput("Remote group", null), Guid.CreateVersion7(), token);
+                GroupResult? group = await groups.CreateAsync(new GroupInput("Remote group", null), Guid.CreateVersion7(), token);
                 Assert.AreEqual(GroupResultStatus.Success, group.Status);
-                var membership = await groups.ChangeMembersAsync(group.Group!.Id,
+                GroupResult membership = await groups.ChangeMembersAsync(group.Group!.Id,
                     new GroupMembershipChange(group.Group.Version, [id], []), Guid.CreateVersion7(), token);
                 Assert.AreEqual(GroupResultStatus.Success, membership.Status);
                 Assert.HasCount(1, (await groups.ListForDeviceAsync(id, 1, token)).Items);
                 Assert.HasCount(1, (await groups.ListDevicesAsync(group.Group.Id, false, true, null, 1, token)).Items);
-                await using (var db = new ResourcesDbContext(options))
+                await using (ResourcesDbContext db = new(options))
                 {
                     (await db.Groups.SingleAsync(x => x.Id == group.Group.Id, token)).SetPublication(true, PublicationPolicy.BaselineVersion, DateTimeOffset.UtcNow);
                     await db.SaveChangesAsync(token);
                 }
-                using var anonymous = PingTestSite.Client(webHost);
-                using var administrator = PingTestSite.Client(webHost);
-                using var reader = PingTestSite.Client(webHost);
+                using HttpClient anonymous = PingTestSite.Client(webHost);
+                using HttpClient administrator = PingTestSite.Client(webHost);
+                using HttpClient reader = PingTestSite.Client(webHost);
                 await PingTestSite.LoginAsync(administrator, "admin", token);
                 await PingTestSite.LoginAsync(reader, "reader", token);
-                using (var denied = await reader.GetAsync($"/api/v1/admin/publications/devices/{id:D}", token)) Assert.AreEqual(HttpStatusCode.Forbidden, denied.StatusCode);
-                using (var denied = await anonymous.GetAsync($"/api/v1/admin/publications/devices/{id:D}", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
-                var csrf = (await administrator.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/v1/session/antiforgery", token)).GetProperty("requestToken").GetString();
+                using (HttpResponseMessage denied = await reader.GetAsync($"/api/v1/admin/publications/devices/{id:D}", token)) Assert.AreEqual(HttpStatusCode.Forbidden, denied.StatusCode);
+                using (HttpResponseMessage denied = await anonymous.GetAsync($"/api/v1/admin/publications/devices/{id:D}", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
+                string? csrf = (await administrator.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/v1/session/antiforgery", token)).GetProperty("requestToken").GetString();
                 PublicationTemplateItem template;
-                using (var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/admin/publications/templates")
+                using (HttpRequestMessage request = new(HttpMethod.Post, "/api/v1/admin/publications/templates")
                     { Content = JsonContent.Create(new CreatePublicationTemplate("Public router template", true, false)) })
                 {
                     request.Headers.Add("RequestVerificationToken", csrf);
-                    using var response = await administrator.SendAsync(request, token);
+                    using HttpResponseMessage response = await administrator.SendAsync(request, token);
                     Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
                     template = (await response.Content.ReadFromJsonAsync<PublicationTemplateItem>(cancellationToken: token))!;
                 }
-                using (var request = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/admin/publications/templates/{template.Id:D}/default")
+                using (HttpRequestMessage request = new(HttpMethod.Put, $"/api/v1/admin/publications/templates/{template.Id:D}/default")
                     { Content = JsonContent.Create(new SetDefaultPublicationTemplate(template.Version)) })
                 {
                     request.Headers.Add("RequestVerificationToken", csrf);
-                    using var response = await administrator.SendAsync(request, token);
+                    using HttpResponseMessage response = await administrator.SendAsync(request, token);
                     Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
                     template = (await response.Content.ReadFromJsonAsync<PublicationTemplateItem>(cancellationToken: token))!;
                     Assert.IsTrue(template.IsDefault);
@@ -176,58 +176,58 @@ public sealed class RemoteDeviceManagementTests
                 Assert.IsFalse(responseBody.TryGetProperty("displayName", out _));
                 PublicationSettings? settings = await administrator.GetFromJsonAsync<PublicationSettings>($"/api/v1/admin/publications/devices/{id:D}", token);
                 Assert.IsNotNull(settings);
-                using (var request = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/admin/publications/devices/{id:D}")
+                using (HttpRequestMessage request = new(HttpMethod.Put, $"/api/v1/admin/publications/devices/{id:D}")
                     { Content = JsonContent.Create(new PublicationChange(true, PublicationPolicy.TemplateVersion, settings.Version, template.Id, template.Version)) })
                 {
                     request.Headers.Add("RequestVerificationToken", csrf);
-                    using var response = await administrator.SendAsync(request, token);
+                    using HttpResponseMessage response = await administrator.SendAsync(request, token);
                     Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
                 }
                 settings = await administrator.GetFromJsonAsync<PublicationSettings>($"/api/v1/admin/publications/devices/{id:D}", token);
-                var serverClient = scope.ServiceProvider.GetRequiredService<IPublicationClient>();
+                IPublicationClient serverClient = scope.ServiceProvider.GetRequiredService<IPublicationClient>();
                 Assert.AreEqual(template.Id, (await serverClient.DefaultTemplateAsync(token))?.Id);
                 Assert.AreEqual(settings!.Version, (await serverClient.GetAsync("devices", id, token))?.Version);
-                var serverSave = await serverClient.SaveAsync("devices", id,
+                PublicationSaveResult serverSave = await serverClient.SaveAsync("devices", id,
                     new PublicationChange(true, PublicationPolicy.TemplateVersion, settings.Version, template.Id, template.Version), token);
                 Assert.AreEqual(PublicationSaveStatus.Updated, serverSave.Status);
                 Assert.AreEqual(settings.Version, serverSave.Settings?.Version);
                 settings = serverSave.Settings;
-                using (var request = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/admin/publications/devices/{id:D}")
+                using (HttpRequestMessage request = new(HttpMethod.Put, $"/api/v1/admin/publications/devices/{id:D}")
                     { Content = JsonContent.Create(new PublicationChange(false, null, settings!.Version)) })
                 {
                     request.Headers.Add("RequestVerificationToken", csrf);
-                    using var response = await administrator.SendAsync(request, token);
+                    using HttpResponseMessage response = await administrator.SendAsync(request, token);
                     Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
                 }
-                var services = scope.ServiceProvider.GetRequiredService<IServiceMembership>();
+                IServiceMembership services = scope.ServiceProvider.GetRequiredService<IServiceMembership>();
                 Assert.IsInstanceOfType<RemoteServiceMembership>(services);
-                var serviceMembership = await services.ChangeAsync(group.Group.Id,
+                GroupResult serviceMembership = await services.ChangeAsync(group.Group.Id,
                     new GroupMembershipChange((await groups.GetAsync(group.Group.Id, token))!.Version, [application.Id], []), Guid.CreateVersion7(), token);
                 Assert.AreEqual(GroupResultStatus.Success, serviceMembership.Status);
                 Assert.HasCount(1, (await services.ListAsync(group.Group.Id, false, true, null, 1, token)).Items);
                 Assert.HasCount(1, (await services.ListGroupsAsync(application.Id, 1, token)).Items);
-                var applications = scope.ServiceProvider.GetRequiredService<IApplicationManagement>();
+                IApplicationManagement applications = scope.ServiceProvider.GetRequiredService<IApplicationManagement>();
                 Assert.IsInstanceOfType<RemoteApplicationManagement>(applications);
-                var listed = (await applications.ListServicesAsync(1, token)).Single(s => s.Id == application.Id);
+                Contracts.Services.ManagedServiceSummary listed = (await applications.ListServicesAsync(1, token)).Single(s => s.Id == application.Id);
                 Assert.AreEqual("Orders", listed.Name);
                 Assert.AreEqual(ApplicationStateChangeStatus.Updated, await applications.SetArchivedAsync(application.Id, listed.Version, true, Guid.CreateVersion7(), token));
-                var archivedApplication = await applications.GetServiceAsync(application.Id, token);
+                Contracts.Services.ManagedServiceSummary? archivedApplication = await applications.GetServiceAsync(application.Id, token);
                 Assert.IsNotNull(archivedApplication?.ArchivedAt);
                 Assert.AreEqual(ApplicationStateChangeStatus.Updated, await applications.SetArchivedAsync(application.Id, archivedApplication!.Version, false, Guid.CreateVersion7(), token));
-                var restoredApplication = await applications.GetServiceAsync(application.Id, token);
+                Contracts.Services.ManagedServiceSummary? restoredApplication = await applications.GetServiceAsync(application.Id, token);
                 Assert.AreEqual(ApplicationStateChangeStatus.Updated, await applications.SetStoppedAsync(application.Id, restoredApplication!.Version, false, Guid.CreateVersion7(), token));
-                var runningApplication = await applications.GetServiceAsync(application.Id, token);
-                using (var resourceClient = resources.CreateClient())
-                using (var response = await resourceClient.PostAsJsonAsync($"/internal/v1/application-services/{application.Id:D}/state",
+                Contracts.Services.ManagedServiceSummary? runningApplication = await applications.GetServiceAsync(application.Id, token);
+                using (HttpClient resourceClient = resources.CreateClient())
+                using (HttpResponseMessage response = await resourceClient.PostAsJsonAsync($"/internal/v1/application-services/{application.Id:D}/state",
                     new ApplicationStateChange(runningApplication!.Version, "stop", Guid.CreateVersion7()), token))
                 {
                     response.EnsureSuccessStatusCode();
                     Assert.AreEqual(ApplicationStateChangeStatus.Updated, await response.Content.ReadFromJsonAsync<ApplicationStateChangeStatus>(cancellationToken: token));
                 }
-                var archived = await devices.SetArchivedAsync(id, true, (await devices.GetAsync(id, token))!.Version, Guid.CreateVersion7(), token);
+                DeviceResult archived = await devices.SetArchivedAsync(id, true, (await devices.GetAsync(id, token))!.Version, Guid.CreateVersion7(), token);
                 Assert.AreEqual(DeviceResultStatus.Success, archived.Status);
                 Assert.IsTrue((await devices.GetAsync(id, token))!.Archived);
-                await using (var db = new ResourcesDbContext(options)) Assert.IsTrue(await db.Devices.AnyAsync(x => x.Id == id, token));
+                await using (ResourcesDbContext db = new(options)) Assert.IsTrue(await db.Devices.AnyAsync(x => x.Id == id, token));
                 }
                 finally
                 {
@@ -247,19 +247,19 @@ public sealed class RemoteDeviceManagementTests
 
     private static async Task CleanupWorkAsync(string connectionString, string address)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var ids = new List<Guid>();
-        await using (var connection = new SqlConnection(connectionString))
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(30));
+        List<Guid> ids = new();
+        await using (SqlConnection connection = new(connectionString))
         {
             await connection.OpenAsync(timeout.Token);
-            await using var command = connection.CreateCommand();
+            await using SqlCommand command = connection.CreateCommand();
             command.CommandText = "SELECT MessageId FROM scheduling.Outbox WHERE MessageType = @type";
             command.Parameters.AddWithValue("@type", "temporal.service-work");
-            await using var reader = await command.ExecuteReaderAsync(timeout.Token);
+            await using SqlDataReader reader = await command.ExecuteReaderAsync(timeout.Token);
             while (await reader.ReadAsync(timeout.Token)) ids.Add(reader.GetGuid(0));
         }
-        var client = await TemporalClient.ConnectAsync(new TemporalClientConnectOptions(address));
-        foreach (var id in ids)
+        TemporalClient client = await TemporalClient.ConnectAsync(new TemporalClientConnectOptions(address));
+        foreach (Guid id in ids)
         {
             try
             {

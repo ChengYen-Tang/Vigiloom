@@ -10,13 +10,13 @@ public sealed class InventoryManifestTests
     [TestMethod]
     public void Matches_RejectsChangedOwnerAndManifestWithoutDependingOnBatchIdentity()
     {
-        var now = DateTimeOffset.UtcNow;
-        var owner = new InventoryOwner(Guid.CreateVersion7(), Guid.CreateVersion7(), 3);
-        var measured = InventoryDigest.MeasureChunk([]);
-        var chunk = new InventoryChunk(4, Guid.CreateVersion7(), now, Guid.CreateVersion7(), 2,
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        InventoryOwner owner = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 3);
+        (int Bytes, byte[] Digest) measured = InventoryDigest.MeasureChunk([]);
+        InventoryChunk chunk = new(4, Guid.CreateVersion7(), now, Guid.CreateVersion7(), 2,
             InventorySource.LinuxGroups, now, InventoryOutcome.Complete, 0, 1, 0,
             measured.Bytes, InventoryDigest.Combine([measured.Digest]), []);
-        var snapshot = new InventorySnapshot(owner, chunk, now);
+        InventorySnapshot snapshot = new(owner, chunk, now);
 
         Assert.IsTrue(InventoryManifest.Matches(snapshot, owner, chunk with { BatchId = Guid.CreateVersion7() }));
         Assert.IsFalse(InventoryManifest.Matches(snapshot, owner with { DeviceGeneration = 4 }, chunk));

@@ -23,12 +23,12 @@ public sealed class HealthRunner(IDbContextFactory<ServiceObservabilityDbContext
         HealthNetworkSnapshot? network;
         network = await RefreshPolicyAsync(token);
         if (network is null) return;
-        var leases = await store.ClaimAsync(Concurrency, token);
+        IReadOnlyList<HealthLease> leases = await store.ClaimAsync(Concurrency, token);
         await Parallel.ForEachAsync(leases, new ParallelOptions { MaxDegreeOfParallelism = Concurrency, CancellationToken = token },
             async (lease, cancellationToken) =>
             {
-                var work = await store.LoadAsync(lease, cancellationToken);
-                if (work is null || !Uri.TryCreate(work.Endpoint, UriKind.Absolute, out var endpoint))
+                HealthWork? work = await store.LoadAsync(lease, cancellationToken);
+                if (work is null || !Uri.TryCreate(work.Endpoint, UriKind.Absolute, out Uri? endpoint))
                 {
                     await store.DeferAsync(lease, 60, cancellationToken);
                     return;
@@ -38,16 +38,16 @@ public sealed class HealthRunner(IDbContextFactory<ServiceObservabilityDbContext
                     await store.DeferAsync(lease, 1, cancellationToken);
                     return;
                 }
-                var databaseStart = await store.NowAsync(cancellationToken);
-                var monotonicStart = clock.GetTimestamp();
-                var result = await transport.ReadAsync(network.TransportGeneration, endpoint, TimeSpan.FromSeconds(work.TimeoutSeconds), cancellationToken);
-                var observedAt = databaseStart + clock.GetElapsedTime(monotonicStart);
+                DateTimeOffset databaseStart = await store.NowAsync(cancellationToken);
+                long monotonicStart = clock.GetTimestamp();
+                VersionedHealthProbeResult result = await transport.ReadAsync(network.TransportGeneration, endpoint, TimeSpan.FromSeconds(work.TimeoutSeconds), cancellationToken);
+                DateTimeOffset observedAt = databaseStart + clock.GetElapsedTime(monotonicStart);
                 if (result.Result.Failure == HealthProbeFailure.PolicyChanged)
                 {
                     await store.DeferAsync(lease, 1, cancellationToken);
                     return;
                 }
-                var kind = result.Result switch
+                HealthObservationKind kind = result.Result switch
                 {
                     { Health: ReportedHealth.Healthy } => HealthObservationKind.Healthy,
                     { Health: ReportedHealth.Degraded } => HealthObservationKind.Degraded,

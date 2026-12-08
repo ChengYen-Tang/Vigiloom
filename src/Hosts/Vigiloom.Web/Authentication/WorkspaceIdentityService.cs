@@ -7,7 +7,7 @@ internal sealed class WorkspaceIdentityService(IServiceScopeFactory scopes)
 {
     public async Task<WorkspaceIdentity?> GetAsync(ClaimsPrincipal principal, CancellationToken token = default)
     {
-        await using var scope = scopes.CreateAsyncScope();
+        await using AsyncServiceScope scope = scopes.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<RemoteWorkspaceIdentity>().GetAsync(principal, token);
     }
 }

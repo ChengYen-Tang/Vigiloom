@@ -13,11 +13,11 @@ internal sealed class SigmaPattern
         ArgumentNullException.ThrowIfNull(value);
         if (modifier is not (null or "contains" or "startswith" or "endswith"))
             throw new ArgumentException("Unsupported Sigma string modifier.", nameof(modifier));
-        var pattern = new StringBuilder(@"\A");
+        StringBuilder pattern = new(@"\A");
         if (modifier is "contains" or "endswith") pattern.Append(".*");
-        for (var i = 0; i < value.Length; i++)
+        for (int i = 0; i < value.Length; i++)
         {
-            var current = value[i];
+            char current = value[i];
             if (current == '\\' && i + 1 < value.Length && value[i + 1] is '*' or '?' or '\\')
                 pattern.Append(Regex.Escape(value[++i].ToString()));
             else if (current == '*') pattern.Append(".*");

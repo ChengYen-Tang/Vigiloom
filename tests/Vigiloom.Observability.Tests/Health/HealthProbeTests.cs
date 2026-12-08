@@ -11,11 +11,11 @@ public sealed class HealthProbeTests
     [TestMethod]
     public async Task ReadAsync_Unhealthy503_ReturnsApplicationState()
     {
-        using var client = Client(() => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+        using HttpClient client = Client(() => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
         {
             Content = new StringContent("Unhealthy", Encoding.UTF8, "text/plain")
         });
-        var result = await new HealthProbe(client).ReadAsync(new Uri("https://example.test/health"), TimeSpan.FromSeconds(5), CancellationToken.None);
+        HealthProbeResult result = await new HealthProbe(client).ReadAsync(new Uri("https://example.test/health"), TimeSpan.FromSeconds(5), CancellationToken.None);
         Assert.AreEqual(ReportedHealth.Unhealthy, result.Health);
         Assert.AreEqual(HealthProbeFailure.None, result.Failure);
     }
@@ -25,11 +25,11 @@ public sealed class HealthProbeTests
     [DataRow("text/plain", "{\"status\":\"Healthy\"}")]
     public async Task ReadAsync_InvalidResponse_DoesNotBecomeHealthy(string mediaType, string body)
     {
-        using var client = Client(() => new HttpResponseMessage(HttpStatusCode.OK)
+        using HttpClient client = Client(() => new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent(body, Encoding.UTF8, mediaType)
         });
-        var result = await new HealthProbe(client).ReadAsync(new Uri("https://example.test/health"), TimeSpan.FromSeconds(5), CancellationToken.None);
+        HealthProbeResult result = await new HealthProbe(client).ReadAsync(new Uri("https://example.test/health"), TimeSpan.FromSeconds(5), CancellationToken.None);
         Assert.IsNull(result.Health);
         Assert.AreEqual(HealthProbeFailure.InvalidResponse, result.Failure);
     }
@@ -37,13 +37,13 @@ public sealed class HealthProbeTests
     [TestMethod]
     public async Task ReadAsync_UnknownLengthOversizedBody_IsRejected()
     {
-        using var client = Client(() =>
+        using HttpClient client = Client(() =>
         {
-            var content = new StreamContent(new NonSeekableStream(new byte[1025]));
+            StreamContent? content = new(new NonSeekableStream(new byte[1025]));
             content.Headers.ContentType = new MediaTypeHeaderValue("text/plain");
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
         });
-        var result = await new HealthProbe(client).ReadAsync(new Uri("https://example.test/health"), TimeSpan.FromSeconds(5), CancellationToken.None);
+        HealthProbeResult result = await new HealthProbe(client).ReadAsync(new Uri("https://example.test/health"), TimeSpan.FromSeconds(5), CancellationToken.None);
         Assert.AreEqual(HealthProbeFailure.InvalidResponse, result.Failure);
         Assert.IsNull(result.Health);
     }
@@ -51,14 +51,14 @@ public sealed class HealthProbeTests
     [TestMethod]
     public async Task ReadAsync_InvalidUtf8_IsRejectedAndDisposesBody()
     {
-        var stream = new TrackedStream([0xff]);
-        using var client = Client(() =>
+        TrackedStream stream = new([0xff]);
+        using HttpClient client = Client(() =>
         {
-            var content = new StreamContent(stream);
+            StreamContent? content = new(stream);
             content.Headers.ContentType = new MediaTypeHeaderValue("text/plain");
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
         });
-        var result = await new HealthProbe(client).ReadAsync(new Uri("https://example.test/health"), TimeSpan.FromSeconds(5), CancellationToken.None);
+        HealthProbeResult result = await new HealthProbe(client).ReadAsync(new Uri("https://example.test/health"), TimeSpan.FromSeconds(5), CancellationToken.None);
         Assert.AreEqual(HealthProbeFailure.InvalidResponse, result.Failure);
         Assert.IsTrue(stream.Disposed);
     }
@@ -66,14 +66,14 @@ public sealed class HealthProbeTests
     [TestMethod]
     public async Task ReadAsync_StreamFails_ClassifiesTransportAndDisposesBody()
     {
-        var stream = new FailingStream();
-        using var client = Client(() =>
+        FailingStream stream = new();
+        using HttpClient client = Client(() =>
         {
-            var content = new StreamContent(stream);
+            StreamContent? content = new(stream);
             content.Headers.ContentType = new MediaTypeHeaderValue("text/plain");
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
         });
-        var result = await new HealthProbe(client).ReadAsync(new Uri("https://example.test/health"), TimeSpan.FromSeconds(5), CancellationToken.None);
+        HealthProbeResult result = await new HealthProbe(client).ReadAsync(new Uri("https://example.test/health"), TimeSpan.FromSeconds(5), CancellationToken.None);
         Assert.AreEqual(HealthProbeFailure.Transport, result.Failure);
         Assert.IsTrue(stream.Disposed);
     }
@@ -81,11 +81,11 @@ public sealed class HealthProbeTests
     [TestMethod]
     public async Task ReadAsync_NonUtf8Charset_IsInvalid()
     {
-        using var client = Client(() => new HttpResponseMessage(HttpStatusCode.OK)
+        using HttpClient client = Client(() => new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent("Healthy", Encoding.Unicode, "text/plain")
         });
-        var result = await new HealthProbe(client).ReadAsync(new Uri("https://example.test/health"), TimeSpan.FromSeconds(5), CancellationToken.None);
+        HealthProbeResult result = await new HealthProbe(client).ReadAsync(new Uri("https://example.test/health"), TimeSpan.FromSeconds(5), CancellationToken.None);
         Assert.AreEqual(HealthProbeFailure.InvalidResponse, result.Failure);
     }
 
@@ -94,8 +94,8 @@ public sealed class HealthProbeTests
     [DataRow(true)]
     public async Task ReadAsync_DeadlineDuringHeadersOrBody_ReturnsTimeout(bool duringBody)
     {
-        using var client = new HttpClient(new BlockingHandler(duringBody));
-        var result = await new HealthProbe(client).ReadAsync(new Uri("https://example.test/health"), TimeSpan.FromMilliseconds(100), CancellationToken.None);
+        using HttpClient client = new(new BlockingHandler(duringBody));
+        HealthProbeResult result = await new HealthProbe(client).ReadAsync(new Uri("https://example.test/health"), TimeSpan.FromMilliseconds(100), CancellationToken.None);
         Assert.AreEqual(HealthProbeFailure.Timeout, result.Failure);
     }
 
@@ -104,8 +104,8 @@ public sealed class HealthProbeTests
     [DataRow(true)]
     public async Task ReadAsync_CallerCancellationDuringHeadersOrBody_Propagates(bool duringBody)
     {
-        using var client = new HttpClient(new BlockingHandler(duringBody));
-        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+        using HttpClient client = new(new BlockingHandler(duringBody));
+        using CancellationTokenSource cancellation = new(TimeSpan.FromMilliseconds(100));
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             await new HealthProbe(client).ReadAsync(new Uri("https://example.test/health"), TimeSpan.FromSeconds(5), cancellation.Token));
     }
@@ -144,7 +144,7 @@ public sealed class HealthProbeTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (!duringBody) await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
-            var content = new StreamContent(new BlockingStream());
+            StreamContent? content = new(new BlockingStream());
             content.Headers.ContentType = new MediaTypeHeaderValue("text/plain");
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
         }

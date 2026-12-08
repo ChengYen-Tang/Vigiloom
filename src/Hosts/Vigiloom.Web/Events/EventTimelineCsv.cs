@@ -10,7 +10,7 @@ internal static class EventTimelineCsv
     public static byte[] Encode(IReadOnlyList<EventTimelineEntry> entries, string header = Header)
     {
         StringBuilder csv = new StringBuilder(header).Append("\r\n");
-        foreach (var entry in entries)
+        foreach (EventTimelineEntry? entry in entries)
         {
             csv.Append(Cell(entry.Time.ToUniversalTime().ToString("O"))).Append(',').Append(Cell(entry.Source)).Append(',')
                 .Append(Cell(entry.Summary)).Append(',').Append(Cell(entry.Evidence)).Append(',').Append(Cell(entry.ResourceKind)).Append(',')
@@ -21,7 +21,7 @@ internal static class EventTimelineCsv
 
     private static string Cell(string value)
     {
-        var trimmed = value.AsSpan().TrimStart();
+        ReadOnlySpan<char> trimmed = value.AsSpan().TrimStart();
         if (value.Length > 0 && (value[0] is '\t' or '\r' or '\n' || trimmed.Length > 0 && (trimmed[0] is '=' or '+' or '-' or '@'))) value = "'" + value;
         return '"' + value.Replace("\"", "\"\"") + '"';
     }

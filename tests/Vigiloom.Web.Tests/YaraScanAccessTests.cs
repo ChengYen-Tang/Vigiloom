@@ -11,12 +11,12 @@ public sealed class YaraScanAccessTests
     [TestMethod]
     public async Task RemoteBadRequestPreservesInputErrorForAllOperations()
     {
-        using var http = new HttpClient(new BadRequestHandler()) { BaseAddress = new Uri("http://security/") };
-        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Services:Security:Url"] = "http://security" }).Build();
-        using var services = new ServiceCollection().BuildServiceProvider();
-        var scans = new YaraScanAccess(services, new Clients(http));
-        var device = Guid.CreateVersion7();
-        var scan = Guid.CreateVersion7();
+        using HttpClient http = new(new BadRequestHandler()) { BaseAddress = new Uri("http://security/") };
+        IConfigurationRoot config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Services:Security:Url"] = "http://security" }).Build();
+        using ServiceProvider services = new ServiceCollection().BuildServiceProvider();
+        YaraScanAccess scans = new(services, new Clients(http));
+        Guid device = Guid.CreateVersion7();
+        Guid scan = Guid.CreateVersion7();
         await Assert.ThrowsAsync<ArgumentException>(() => scans.ListAsync(device, CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentException>(() => scans.GetAsync(device, scan, CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentException>(() => scans.CancelAsync(device, scan, CancellationToken.None));

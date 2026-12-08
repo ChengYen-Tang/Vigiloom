@@ -15,27 +15,27 @@ internal static class DeltaHistogramWindow
     {
         ArgumentNullException.ThrowIfNull(points);
         if (end <= start || points.Count > GaugeWindow.MaximumPoints) throw new ArgumentOutOfRangeException(nameof(points));
-        var ordered = points.ToArray();
+        HistogramDataPoint[] ordered = points.ToArray();
         if (ordered.Any(point => point is null || point.TimeUnixNano <= start || point.TimeUnixNano > end))
             throw new ArgumentException("Every delta endpoint must lie in the window (start, end].", nameof(points));
         Array.Sort(ordered, static (left, right) => left.TimeUnixNano.CompareTo(right.TimeUnixNano));
         HistogramDataPoint? result = null;
-        var coverage = new DeltaCoverage(start, end);
-        var missing = 0;
-        var invalid = 0;
-        var incompatible = false;
-        var overflow = false;
-        var capacity = false;
-        var unsupported = false;
-        var remainingBytes = KnownProtobufFields.MaximumWindowBytes;
-        var exemplars = false;
-        var sumBoundsUnverified = false;
-        var bucketWork = 0;
+        DeltaCoverage coverage = new(start, end);
+        int missing = 0;
+        int invalid = 0;
+        bool incompatible = false;
+        bool overflow = false;
+        bool capacity = false;
+        bool unsupported = false;
+        long remainingBytes = KnownProtobufFields.MaximumWindowBytes;
+        bool exemplars = false;
+        bool sumBoundsUnverified = false;
+        int bucketWork = 0;
         double sum = 0;
         double correction = 0;
-        foreach (var point in ordered)
+        foreach (HistogramDataPoint? point in ordered)
         {
-            var fields = KnownProtobufFields.Inspect(point, ref remainingBytes);
+            KnownProtobufFields.Check fields = KnownProtobufFields.Inspect(point, ref remainingBytes);
             if (fields == KnownProtobufFields.Check.Capacity) { capacity = true; break; }
             if (fields == KnownProtobufFields.Check.Unsupported) { unsupported = true; continue; }
             if (point.BucketCounts.Count > MaximumBucketWork - bucketWork) { capacity = true; break; }
@@ -43,7 +43,7 @@ internal static class DeltaHistogramWindow
             if ((point.Flags & ~1u) != 0) { invalid++; continue; }
             if ((point.Flags & 1u) != 0 || point.StartTimeUnixNano == 0) { missing++; continue; }
             if (point.StartTimeUnixNano >= point.TimeUnixNano) { invalid++; continue; }
-            if (!HistogramValidation.Valid(point, out var unverified)) { invalid++; continue; }
+            if (!HistogramValidation.Valid(point, out bool unverified)) { invalid++; continue; }
             sumBoundsUnverified |= unverified;
             if (!coverage.Observe(point.StartTimeUnixNano, point.TimeUnixNano)) continue;
             exemplars |= point.Exemplars.Count > 0;
@@ -59,7 +59,7 @@ internal static class DeltaHistogramWindow
             try
             {
                 result.Count = checked(result.Count + point.Count);
-                for (var i = 0; i < result.BucketCounts.Count; i++)
+                for (int i = 0; i < result.BucketCounts.Count; i++)
                     result.BucketCounts[i] = checked(result.BucketCounts[i] + point.BucketCounts[i]);
             }
             catch (OverflowException) { overflow = true; }
@@ -77,7 +77,7 @@ internal static class DeltaHistogramWindow
             result.TimeUnixNano = point.TimeUnixNano;
         }
         coverage.Complete();
-        var complete = ordered.Length > 0 && missing == 0 && invalid == 0 && !coverage.Gap && !coverage.Overlap && !coverage.CrossesBoundary && !incompatible && !overflow && !capacity && !unsupported;
+        bool complete = ordered.Length > 0 && missing == 0 && invalid == 0 && !coverage.Gap && !coverage.Overlap && !coverage.CrossesBoundary && !incompatible && !overflow && !capacity && !unsupported;
         if (complete) { result!.StartTimeUnixNano = start; result.TimeUnixNano = end; }
         return new(complete ? result : null, missing, invalid, coverage.Gap, coverage.Overlap, coverage.CrossesBoundary, incompatible, overflow, capacity, exemplars, sumBoundsUnverified, unsupported);
     }

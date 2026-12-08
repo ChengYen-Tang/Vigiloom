@@ -8,7 +8,7 @@ internal static class AgentEndpoints
 {
     public static void MapAgentEndpoints(this WebApplication app)
     {
-        var admin = app.MapGroup("/api/v1/agent-management").RequireAuthorization(AccessPolicies.Administrator).RequireRateLimiting("api-client");
+        RouteGroupBuilder admin = app.MapGroup("/api/v1/agent-management").RequireAuthorization(AccessPolicies.Administrator).RequireRateLimiting("api-client");
         admin.MapGet("/devices/{deviceId:guid}", async (Guid deviceId, IAgentRegistration agents, CancellationToken token) =>
             await agents.GetDeviceAgentsAsync(deviceId, token) is { } result ? Results.Ok(result) : Results.NotFound())
             .Produces<DeviceAgents>().ProducesProblem(401).ProducesProblem(403).ProducesProblem(404)
@@ -16,7 +16,7 @@ internal static class AgentEndpoints
         admin.MapPost("/devices/{deviceId:guid}/enrollments", async (Guid deviceId, HttpContext context, IAgentRegistration agents, CancellationToken token) =>
             await ApiMutation.ExecuteAsync(context, async actor =>
             {
-                var result = await agents.IssueAsync(deviceId, actor, token);
+                EnrollmentIssue? result = await agents.IssueAsync(deviceId, actor, token);
                 return result.Status switch
                 {
                     AgentIdentityStatus.Success => Results.Ok(new EnrollmentSecretResponse(result.Secret!, result.ExpiresAt!.Value)),
@@ -37,24 +37,24 @@ internal static class AgentEndpoints
             .Produces(204).ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404)
             .WithSummary("Revoke an Agent enrollment secret");
 
-        var machine = app.MapGroup("/api/v1/agent").RequireRateLimiting("api-client");
+        RouteGroupBuilder machine = app.MapGroup("/api/v1/agent").RequireRateLimiting("api-client");
         machine.MapPost("/enroll", async (EnrollmentRequest input, HttpContext context, IMachineAgentIdentity agents, CancellationToken token) =>
         {
-            var result = await agents.RedeemAsync(input.EnrollmentSecret, input.MachineVerifier, token);
+            EnrollmentResult? result = await agents.RedeemAsync(input.EnrollmentSecret, input.MachineVerifier, token);
             return result.Status == AgentIdentityStatus.Success ? Results.Ok(new EnrollmentResponse(result.AgentId!.Value)) : Results.Unauthorized();
         }).AllowAnonymous().WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2048))
             .Produces<EnrollmentResponse>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(413).ProducesProblem(429)
             .WithSummary("Enroll an Agent using a device-bound enrollment secret");
         machine.MapPost("/recover", async (EnrollmentRecoveryRequest input, HttpContext context, IMachineAgentIdentity agents, CancellationToken token) =>
         {
-            var result = await agents.RecoverAsync(input.EnrollmentSecret, Bearer(context), token);
+            EnrollmentResult? result = await agents.RecoverAsync(input.EnrollmentSecret, Bearer(context), token);
             return result.Status == AgentIdentityStatus.Success ? Results.Ok(new EnrollmentResponse(result.AgentId!.Value)) : Results.Unauthorized();
         }).AllowAnonymous().WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2048))
             .Produces<EnrollmentResponse>().ProducesProblem(401).ProducesProblem(413).ProducesProblem(429)
             .WithSummary("Recover an existing Agent ID using enrollment and machine secret proof");
         machine.MapPost("/rotation/start", async (RotationRequest input, HttpContext context, IMachineAgentIdentity agents, CancellationToken token) =>
         {
-            var result = await agents.BeginRotationAsync(Bearer(context), input.MachineVerifier, token);
+            AgentIdentityStatus result = await agents.BeginRotationAsync(Bearer(context), input.MachineVerifier, token);
             return result switch { AgentIdentityStatus.Success => Results.NoContent(), AgentIdentityStatus.Conflict => Results.Conflict(), _ => Results.Unauthorized() };
         }).AllowAnonymous().WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(1024))
             .Produces(204).ProducesProblem(401).ProducesProblem(409).ProducesProblem(413).ProducesProblem(429)
@@ -67,7 +67,7 @@ internal static class AgentEndpoints
 
     internal static string? Bearer(HttpContext context)
     {
-        var header = context.Request.Headers.Authorization.ToString();
+        string header = context.Request.Headers.Authorization.ToString();
         return header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? header[7..] : null;
     }
 }

@@ -26,7 +26,7 @@ public sealed class WebHostTests(TestContext testContext)
     [TestMethod]
     public async Task PublicStaticAssets_DoNotRevalidateAnAuthenticatedCookie()
     {
-        using var factory = CreateFactory("Development").WithWebHostBuilder(builder =>
+        using WebApplicationFactory<Program> factory = CreateFactory("Development").WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
             builder.ConfigureTestServices(services =>
@@ -36,18 +36,18 @@ public sealed class WebHostTests(TestContext testContext)
                     options.Events.OnValidatePrincipal = context => context.HttpContext.RequestServices.GetRequiredService<CountingValidator>().ValidateAsync(context));
             });
         });
-        using var client = CreateClient(factory);
-        var options = factory.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(IdentityConstants.ApplicationScheme);
-        var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "test-user"), new Claim(ClaimTypes.Name, "test-user")], IdentityConstants.ApplicationScheme);
-        var ticket = new AuthenticationTicket(new ClaimsPrincipal(identity), new AuthenticationProperties
+        using HttpClient client = CreateClient(factory);
+        CookieAuthenticationOptions? options = factory.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(IdentityConstants.ApplicationScheme);
+        ClaimsIdentity identity = new([new Claim(ClaimTypes.NameIdentifier, "test-user"), new Claim(ClaimTypes.Name, "test-user")], IdentityConstants.ApplicationScheme);
+        AuthenticationTicket ticket = new(new ClaimsPrincipal(identity), new AuthenticationProperties
         {
             IssuedUtc = DateTimeOffset.UtcNow, ExpiresUtc = DateTimeOffset.UtcNow.AddMinutes(10)
         }, IdentityConstants.ApplicationScheme);
         client.DefaultRequestHeaders.Add("Cookie", $"{options.Cookie.Name}={options.TicketDataFormat!.Protect(ticket)}");
-        var counter = factory.Services.GetRequiredService<CountingValidator>();
-        using (var asset = await client.GetAsync("/_framework/blazor.web.js", testContext.CancellationToken)) Assert.AreEqual(HttpStatusCode.OK, asset.StatusCode);
+        CountingValidator counter = factory.Services.GetRequiredService<CountingValidator>();
+        using (HttpResponseMessage asset = await client.GetAsync("/_framework/blazor.web.js", testContext.CancellationToken)) Assert.AreEqual(HttpStatusCode.OK, asset.StatusCode);
         Assert.AreEqual(0, counter.Count);
-        using (var page = await client.GetAsync("/", testContext.CancellationToken)) Assert.AreEqual(HttpStatusCode.OK, page.StatusCode);
+        using (HttpResponseMessage page = await client.GetAsync("/", testContext.CancellationToken)) Assert.AreEqual(HttpStatusCode.OK, page.StatusCode);
         Assert.IsGreaterThan(0, counter.Count);
     }
 
@@ -57,16 +57,16 @@ public sealed class WebHostTests(TestContext testContext)
     [DataRow("/_content/Vizor.ECharts/js/vizor-echarts-bundle-min.js")]
     public async Task SharedComponentAssets_AreAvailable(string path)
     {
-        using var factory = CreateFactory("Development");
-        using var client = CreateClient(factory);
-        using var response = await client.GetAsync(path, testContext.CancellationToken);
+        using WebApplicationFactory<Program> factory = CreateFactory("Development");
+        using HttpClient client = CreateClient(factory);
+        using HttpResponseMessage response = await client.GetAsync(path, testContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
     }
 
     [TestMethod]
     public async Task ApiRateLimit_ReturnsProblemDetailsAndRetryAfter()
     {
-        using var factory = CreateFactory("Development").WithWebHostBuilder(builder =>
+        using WebApplicationFactory<Program> factory = CreateFactory("Development").WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
@@ -74,17 +74,17 @@ public sealed class WebHostTests(TestContext testContext)
                 ["Vigiloom:Authentication:ApiRequestsPerMinute"] = "2"
             }));
         });
-        using var client = CreateClient(factory);
-        for (var request = 0; request < 2; request++)
+        using HttpClient client = CreateClient(factory);
+        for (int request = 0; request < 2; request++)
         {
-            using var response = await client.GetAsync("/api/v1/access", testContext.CancellationToken);
+            using HttpResponseMessage response = await client.GetAsync("/api/v1/access", testContext.CancellationToken);
             Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
         }
-        using var rejected = await client.GetAsync("/api/v1/access", testContext.CancellationToken);
+        using HttpResponseMessage rejected = await client.GetAsync("/api/v1/access", testContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.TooManyRequests, rejected.StatusCode);
         Assert.AreEqual("application/problem+json", rejected.Content.Headers.ContentType?.MediaType);
         Assert.AreEqual(TimeSpan.FromSeconds(60), rejected.Headers.RetryAfter?.Delta);
-        using var body = JsonDocument.Parse(await rejected.Content.ReadAsStringAsync(testContext.CancellationToken));
+        using JsonDocument body = JsonDocument.Parse(await rejected.Content.ReadAsStringAsync(testContext.CancellationToken));
         Assert.AreEqual("too_many_requests", body.RootElement.GetProperty("code").GetString());
     }
 
@@ -94,13 +94,13 @@ public sealed class WebHostTests(TestContext testContext)
         using WebApplicationFactory<Program> original = CreateFactory("Development");
         using WebApplicationFactory<Program> factory = original.WithWebHostBuilder(
             builder => builder.UseSetting("Vigiloom:Authentication:RequestsPerMinute", "2"));
-        using var client = CreateClient(factory);
+        using HttpClient client = CreateClient(factory);
         for (int request = 0; request < 2; request++)
         {
-            using var allowed = await client.GetAsync("/account/login", testContext.CancellationToken);
+            using HttpResponseMessage allowed = await client.GetAsync("/account/login", testContext.CancellationToken);
             Assert.AreEqual(HttpStatusCode.OK, allowed.StatusCode);
         }
-        using var rejected = await client.GetAsync("/account/login", testContext.CancellationToken);
+        using HttpResponseMessage rejected = await client.GetAsync("/account/login", testContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.TooManyRequests, rejected.StatusCode);
     }
 
@@ -134,10 +134,10 @@ public sealed class WebHostTests(TestContext testContext)
     [DataRow("Production")]
     public async Task Liveness_WithoutConfiguredDatabase_ReturnsHealthy(string environment)
     {
-        using var factory = CreateFactory(environment);
-        using var client = CreateClient(factory);
+        using WebApplicationFactory<Program> factory = CreateFactory(environment);
+        using HttpClient client = CreateClient(factory);
 
-        using var response = await client.GetAsync("/health/live", testContext.CancellationToken);
+        using HttpResponseMessage response = await client.GetAsync("/health/live", testContext.CancellationToken);
 
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
         Assert.AreEqual("Healthy", await response.Content.ReadAsStringAsync(testContext.CancellationToken));
@@ -146,146 +146,146 @@ public sealed class WebHostTests(TestContext testContext)
     [TestMethod]
     public async Task DatabaseHealth_WithoutConfiguredDatabase_IsUnhealthy()
     {
-        using var factory = CreateFactory("Development");
-        using var client = CreateClient(factory);
-        var checks = factory.Services.GetRequiredService<HealthCheckService>();
+        using WebApplicationFactory<Program> factory = CreateFactory("Development");
+        using HttpClient client = CreateClient(factory);
+        HealthCheckService checks = factory.Services.GetRequiredService<HealthCheckService>();
 
-        var report = await checks.CheckHealthAsync(check => check.Tags.Contains("platform"), testContext.CancellationToken);
+        HealthReport report = await checks.CheckHealthAsync(check => check.Tags.Contains("platform"), testContext.CancellationToken);
 
         Assert.AreEqual(HealthStatus.Unhealthy, report.Status);
         Assert.AreEqual(HealthStatus.Unhealthy, report.Entries["scheduling-database"].Status);
-        using var live = await client.GetAsync("/health/live", testContext.CancellationToken);
+        using HttpResponseMessage live = await client.GetAsync("/health/live", testContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.OK, live.StatusCode);
     }
 
     [TestMethod]
     public async Task OpenApi_InDevelopment_ReturnsDocument()
     {
-        using var factory = CreateFactory("Development");
-        using var client = CreateClient(factory);
+        using WebApplicationFactory<Program> factory = CreateFactory("Development");
+        using HttpClient client = CreateClient(factory);
 
-        using var response = await client.GetAsync("/openapi/v1.json", testContext.CancellationToken);
-        using var document = JsonDocument.Parse(
+        using HttpResponseMessage response = await client.GetAsync("/openapi/v1.json", testContext.CancellationToken);
+        using JsonDocument document = JsonDocument.Parse(
             await response.Content.ReadAsStringAsync(testContext.CancellationToken));
 
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
         Assert.IsNotNull(document.RootElement.GetProperty("openapi").GetString());
         Assert.AreEqual(JsonValueKind.Object, document.RootElement.GetProperty("paths").ValueKind);
-        var schemes = document.RootElement.GetProperty("components").GetProperty("securitySchemes");
+        JsonElement schemes = document.RootElement.GetProperty("components").GetProperty("securitySchemes");
         Assert.AreEqual("bearer", schemes.GetProperty("ApiBearer").GetProperty("scheme").GetString());
         Assert.AreEqual("cookie", schemes.GetProperty("BrowserSession").GetProperty("in").GetString());
-        var paths = document.RootElement.GetProperty("paths");
+        JsonElement paths = document.RootElement.GetProperty("paths");
         Assert.IsTrue(paths.GetProperty("/api/v1/operations/audit/line").GetProperty("get").GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
-        var publicSecurity = paths.GetProperty("/api/v1/public/devices").GetProperty("get").GetProperty("security");
+        JsonElement publicSecurity = paths.GetProperty("/api/v1/public/devices").GetProperty("get").GetProperty("security");
         Assert.AreEqual(0, publicSecurity.GetArrayLength());
-        var publicationPath = paths.GetProperty("/api/v1/admin/publications/{kind}/{id}");
-        var publicationRead = publicationPath.GetProperty("get").GetProperty("security")[0];
+        JsonElement publicationPath = paths.GetProperty("/api/v1/admin/publications/{kind}/{id}");
+        JsonElement publicationRead = publicationPath.GetProperty("get").GetProperty("security")[0];
         Assert.IsTrue(publicationRead.TryGetProperty("BrowserSession", out _));
         Assert.IsFalse(publicationRead.TryGetProperty("ApiBearer", out _));
-        var publicationWrite = publicationPath.GetProperty("put").GetProperty("security")[0];
+        JsonElement publicationWrite = publicationPath.GetProperty("put").GetProperty("security")[0];
         Assert.IsTrue(publicationWrite.TryGetProperty("BrowserSession", out _));
         Assert.IsTrue(publicationWrite.TryGetProperty("Antiforgery", out _));
         Assert.IsTrue(paths.GetProperty("/api/v1/operations/audit/publications").GetProperty("get").GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
-        var accessSecurity = paths.GetProperty("/api/v1/access").GetProperty("get").GetProperty("security")[0];
+        JsonElement accessSecurity = paths.GetProperty("/api/v1/access").GetProperty("get").GetProperty("security")[0];
         Assert.IsTrue(accessSecurity.TryGetProperty("ApiBearer", out _));
-        var audit = paths.GetProperty("/api/v1/operations/audit").GetProperty("get");
-        var auditSecurity = audit.GetProperty("security");
+        JsonElement audit = paths.GetProperty("/api/v1/operations/audit").GetProperty("get");
+        JsonElement auditSecurity = audit.GetProperty("security");
         Assert.AreEqual(1, auditSecurity.GetArrayLength());
         Assert.IsTrue(auditSecurity[0].TryGetProperty("BrowserSession", out _));
         Assert.IsFalse(auditSecurity[0].TryGetProperty("ApiBearer", out _));
         Assert.IsFalse(auditSecurity[0].TryGetProperty("AgentBearer", out _));
         Assert.Contains("Administrator", audit.GetProperty("description").GetString()!);
-        var replayAudit = paths.GetProperty("/api/v1/operations/audit/agent-replay").GetProperty("get");
+        JsonElement replayAudit = paths.GetProperty("/api/v1/operations/audit/agent-replay").GetProperty("get");
         Assert.IsTrue(replayAudit.GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
         Assert.Contains("Administrator", replayAudit.GetProperty("description").GetString()!);
-        var inboxAudit = paths.GetProperty("/api/v1/operations/audit/agent-inbox").GetProperty("get");
+        JsonElement inboxAudit = paths.GetProperty("/api/v1/operations/audit/agent-inbox").GetProperty("get");
         Assert.IsTrue(inboxAudit.GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
         Assert.Contains("Administrator", inboxAudit.GetProperty("description").GetString()!);
         Assert.IsTrue(paths.GetProperty("/api/v1/operations/audit/host-metric-retention").GetProperty("get").GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
-        var telemetryRetention = paths.GetProperty("/api/v1/settings/telemetry/retention");
+        JsonElement telemetryRetention = paths.GetProperty("/api/v1/settings/telemetry/retention");
         Assert.IsTrue(telemetryRetention.GetProperty("get").GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
         Assert.IsTrue(telemetryRetention.GetProperty("put").GetProperty("security")[0].TryGetProperty("Antiforgery", out _));
         Assert.IsTrue(paths.GetProperty("/api/v1/operations/audit/telemetry-retention").GetProperty("get").GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
-        var serviceAudit = paths.GetProperty("/api/v1/operations/audit/service-approvals").GetProperty("get");
+        JsonElement serviceAudit = paths.GetProperty("/api/v1/operations/audit/service-approvals").GetProperty("get");
         Assert.IsTrue(serviceAudit.GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
         Assert.Contains("Administrator", serviceAudit.GetProperty("description").GetString()!);
-        var intelligencePolicy = paths.GetProperty("/api/v1/admin/intelligence/sources/{sourceId}/policy").GetProperty("put");
+        JsonElement intelligencePolicy = paths.GetProperty("/api/v1/admin/intelligence/sources/{sourceId}/policy").GetProperty("put");
         Assert.IsTrue(intelligencePolicy.GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
         Assert.IsTrue(intelligencePolicy.GetProperty("security")[0].TryGetProperty("Antiforgery", out _));
         Assert.IsFalse(intelligencePolicy.GetProperty("security")[0].TryGetProperty("ApiBearer", out _));
-        var advisoryProgress = paths.GetProperty("/api/v1/admin/intelligence/sources/{sourceId}/advisory-progress").GetProperty("get");
+        JsonElement advisoryProgress = paths.GetProperty("/api/v1/admin/intelligence/sources/{sourceId}/advisory-progress").GetProperty("get");
         Assert.IsTrue(advisoryProgress.GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
-        var advisoryRecovery = paths.GetProperty("/api/v1/admin/intelligence/sources/{sourceId}/advisory-recovery").GetProperty("post");
+        JsonElement advisoryRecovery = paths.GetProperty("/api/v1/admin/intelligence/sources/{sourceId}/advisory-recovery").GetProperty("post");
         Assert.IsTrue(advisoryRecovery.GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
         Assert.IsTrue(advisoryRecovery.GetProperty("security")[0].TryGetProperty("Antiforgery", out _));
         Assert.IsFalse(advisoryRecovery.GetProperty("security")[0].TryGetProperty("ApiBearer", out _));
-        var advisoryCredential = paths.GetProperty("/api/v1/admin/intelligence/sources/{sourceId}/advisory-credential").GetProperty("put");
+        JsonElement advisoryCredential = paths.GetProperty("/api/v1/admin/intelligence/sources/{sourceId}/advisory-credential").GetProperty("put");
         Assert.IsTrue(advisoryCredential.GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
         Assert.IsTrue(advisoryCredential.GetProperty("security")[0].TryGetProperty("Antiforgery", out _));
         Assert.IsFalse(advisoryCredential.GetProperty("security")[0].TryGetProperty("ApiBearer", out _));
-        var intelligenceAudit = paths.GetProperty("/api/v1/operations/audit/intelligence").GetProperty("get");
+        JsonElement intelligenceAudit = paths.GetProperty("/api/v1/operations/audit/intelligence").GetProperty("get");
         Assert.IsTrue(intelligenceAudit.GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
         Assert.Contains("Administrator", intelligenceAudit.GetProperty("description").GetString()!);
         Assert.IsFalse(paths.TryGetProperty("/api/v1/service-discovery/candidates", out _));
-        var template = paths.GetProperty("/api/v1/service-reception/collector-template").GetProperty("get");
+        JsonElement template = paths.GetProperty("/api/v1/service-reception/collector-template").GetProperty("get");
         Assert.IsTrue(template.GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
         Assert.Contains("Administrator", template.GetProperty("description").GetString()!);
         Assert.IsTrue(template.GetProperty("responses").GetProperty("200").GetProperty("content").TryGetProperty("application/yaml", out _));
         Assert.IsTrue(template.GetProperty("responses").TryGetProperty("401", out _));
         Assert.IsTrue(template.GetProperty("responses").TryGetProperty("403", out _));
         Assert.IsTrue(template.GetProperty("responses").TryGetProperty("429", out _));
-        var applicationTemplate = paths.GetProperty("/api/v1/service-reception/application-template").GetProperty("get");
+        JsonElement applicationTemplate = paths.GetProperty("/api/v1/service-reception/application-template").GetProperty("get");
         Assert.IsTrue(applicationTemplate.GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
         Assert.Contains("Administrator", applicationTemplate.GetProperty("description").GetString()!);
         Assert.IsTrue(applicationTemplate.GetProperty("responses").GetProperty("200").GetProperty("content").TryGetProperty("text/plain", out _));
         Assert.IsTrue(applicationTemplate.GetProperty("responses").TryGetProperty("401", out _));
         Assert.IsTrue(applicationTemplate.GetProperty("responses").TryGetProperty("403", out _));
         Assert.IsTrue(applicationTemplate.GetProperty("responses").TryGetProperty("429", out _));
-        var collectorObservation = paths.GetProperty("/api/v1/service-reception/collector-observations/{serviceId}").GetProperty("get");
+        JsonElement collectorObservation = paths.GetProperty("/api/v1/service-reception/collector-observations/{serviceId}").GetProperty("get");
         Assert.IsTrue(collectorObservation.GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
         Assert.Contains("Administrator", collectorObservation.GetProperty("description").GetString()!);
-        var registerApplication = paths.GetProperty("/api/v1/service-discovery/services").GetProperty("post");
+        JsonElement registerApplication = paths.GetProperty("/api/v1/service-discovery/services").GetProperty("post");
         Assert.IsTrue(registerApplication.GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
         Assert.IsTrue(registerApplication.GetProperty("security")[0].TryGetProperty("Antiforgery", out _));
         Assert.Contains("Administrator", registerApplication.GetProperty("description").GetString()!);
         Assert.IsTrue(registerApplication.GetProperty("responses").TryGetProperty("429", out _));
         Assert.IsTrue(registerApplication.GetProperty("responses").GetProperty("200").GetProperty("content").TryGetProperty("application/json", out _));
-        var instancePolicy = paths.GetProperty("/api/v1/service-instances/policy");
-        var instancePolicyWrite = instancePolicy.GetProperty("put");
+        JsonElement instancePolicy = paths.GetProperty("/api/v1/service-instances/policy");
+        JsonElement instancePolicyWrite = instancePolicy.GetProperty("put");
         Assert.IsTrue(instancePolicyWrite.GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
         Assert.IsTrue(instancePolicyWrite.GetProperty("security")[0].TryGetProperty("Antiforgery", out _));
         Assert.IsTrue(instancePolicyWrite.GetProperty("responses").TryGetProperty("429", out _));
         Assert.Contains("Administrator", instancePolicyWrite.GetProperty("description").GetString()!);
-        var instanceAudit = paths.GetProperty("/api/v1/operations/audit/service-instances").GetProperty("get");
+        JsonElement instanceAudit = paths.GetProperty("/api/v1/operations/audit/service-instances").GetProperty("get");
         Assert.IsTrue(instanceAudit.GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
         Assert.Contains("Administrator", instanceAudit.GetProperty("description").GetString()!);
-        var serviceAction = paths.GetProperty("/api/v1/service-discovery/services/{serviceId}/{action}").GetProperty("post");
+        JsonElement serviceAction = paths.GetProperty("/api/v1/service-discovery/services/{serviceId}/{action}").GetProperty("post");
         Assert.IsTrue(serviceAction.GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
         Assert.IsTrue(serviceAction.GetProperty("security")[0].TryGetProperty("Antiforgery", out _));
         Assert.IsTrue(serviceAction.GetProperty("responses").TryGetProperty("429", out _));
-        var feed = paths.GetProperty("/api/v1/operations/audit-feed/{source}").GetProperty("get");
-        var feedSecurity = feed.GetProperty("security");
+        JsonElement feed = paths.GetProperty("/api/v1/operations/audit-feed/{source}").GetProperty("get");
+        JsonElement feedSecurity = feed.GetProperty("security");
         Assert.AreEqual(1, feedSecurity.GetArrayLength());
         Assert.IsTrue(feedSecurity[0].TryGetProperty("BrowserSession", out _));
         Assert.Contains("Administrator", feed.GetProperty("description").GetString()!);
-        var platform = paths.GetProperty("/api/v1/operations/platform-status").GetProperty("get");
-        var platformSecurity = platform.GetProperty("security");
+        JsonElement platform = paths.GetProperty("/api/v1/operations/platform-status").GetProperty("get");
+        JsonElement platformSecurity = platform.GetProperty("security");
         Assert.AreEqual(1, platformSecurity.GetArrayLength());
         Assert.IsTrue(platformSecurity[0].TryGetProperty("BrowserSession", out _));
         Assert.IsFalse(platformSecurity[0].TryGetProperty("ApiBearer", out _));
         Assert.IsFalse(platformSecurity[0].TryGetProperty("AgentBearer", out _));
         Assert.Contains("Administrator", platform.GetProperty("description").GetString()!);
-        var createSecurity = paths.GetProperty("/api/v1/accounts").GetProperty("post").GetProperty("security")[0];
+        JsonElement createSecurity = paths.GetProperty("/api/v1/accounts").GetProperty("post").GetProperty("security")[0];
         Assert.IsTrue(createSecurity.TryGetProperty("BrowserSession", out _));
         Assert.IsTrue(createSecurity.TryGetProperty("Antiforgery", out _));
-        var createResponses = paths.GetProperty("/api/v1/accounts").GetProperty("post").GetProperty("responses");
+        JsonElement createResponses = paths.GetProperty("/api/v1/accounts").GetProperty("post").GetProperty("responses");
         Assert.Contains("AccountCreatedResponse", createResponses.GetProperty("201").GetProperty("content")
             .GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString() ?? "");
-        foreach (var code in new[] { "400", "401", "403", "409", "429" })
+        foreach (string? code in new[] { "400", "401", "403", "409", "429" })
             Assert.IsTrue(createResponses.GetProperty(code).GetProperty("content").TryGetProperty("application/problem+json", out _));
-        var renameResponses = paths.GetProperty("/api/v1/accounts/{id}/name").GetProperty("put").GetProperty("responses");
+        JsonElement renameResponses = paths.GetProperty("/api/v1/accounts/{id}/name").GetProperty("put").GetProperty("responses");
         Assert.IsTrue(renameResponses.TryGetProperty("204", out _));
-        var accessResponses = paths.GetProperty("/api/v1/access").GetProperty("get").GetProperty("responses");
+        JsonElement accessResponses = paths.GetProperty("/api/v1/access").GetProperty("get").GetProperty("responses");
         Assert.IsTrue(accessResponses.TryGetProperty("401", out _));
         Assert.IsTrue(accessResponses.TryGetProperty("429", out _));
     }
@@ -293,10 +293,10 @@ public sealed class WebHostTests(TestContext testContext)
     [TestMethod]
     public async Task OpenApi_InProduction_IsNotExposed()
     {
-        using var factory = CreateFactory("Production");
-        using var client = CreateClient(factory);
+        using WebApplicationFactory<Program> factory = CreateFactory("Production");
+        using HttpClient client = CreateClient(factory);
 
-        using var response = await client.GetAsync("/openapi/v1.json", testContext.CancellationToken);
+        using HttpResponseMessage response = await client.GetAsync("/openapi/v1.json", testContext.CancellationToken);
 
         Assert.AreEqual(HttpStatusCode.NotFound, response.StatusCode);
     }
@@ -306,11 +306,11 @@ public sealed class WebHostTests(TestContext testContext)
     [DataRow("Production")]
     public async Task MissingApi_ReturnsProblemDetails_InsteadOfHtml(string environment)
     {
-        using var factory = CreateFactory(environment);
-        using var client = CreateClient(factory);
+        using WebApplicationFactory<Program> factory = CreateFactory(environment);
+        using HttpClient client = CreateClient(factory);
 
-        using var response = await client.GetAsync("/api/v1/not-implemented", testContext.CancellationToken);
-        using var document = JsonDocument.Parse(
+        using HttpResponseMessage response = await client.GetAsync("/api/v1/not-implemented", testContext.CancellationToken);
+        using JsonDocument document = JsonDocument.Parse(
             await response.Content.ReadAsStringAsync(testContext.CancellationToken));
 
         Assert.AreEqual(HttpStatusCode.NotFound, response.StatusCode);

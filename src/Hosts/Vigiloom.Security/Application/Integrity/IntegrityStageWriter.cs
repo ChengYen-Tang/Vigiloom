@@ -23,22 +23,22 @@ public sealed class IntegrityStageWriter(IDetectionTimelineWriter? timeline = nu
         if (databaseNow == default || databaseNow.Offset != TimeSpan.Zero) throw new ArgumentException("Database time must be UTC.", nameof(databaseNow));
         if (!await AgentSnapshotLock.TryAcquireAsync(connection, transaction, "Integrity", owner.AgentId, 5000, token))
             return IntegrityStageResult.CapacityExceeded;
-        var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+        DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
             .UseSqlServer(connection, sql => sql.UseCompatibilityLevel(SqlServerRegistration.CompatibilityLevel)
                 .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-        await using var db = new SecurityAnalysisDbContext(options);
+        await using SecurityAnalysisDbContext db = new(options);
         await db.Database.UseTransactionAsync(transaction, token);
-        var setting = await db.IntegrityScopes.FromSqlInterpolated($"SELECT * FROM [security].[IntegrityScopes] WITH (HOLDLOCK) WHERE [Id] = {chunk.ScopeId} AND [DeviceId] = {owner.DeviceId} AND [RetiredAt] IS NULL")
+        IntegrityScopeSetting? setting = await db.IntegrityScopes.FromSqlInterpolated($"SELECT * FROM [security].[IntegrityScopes] WITH (HOLDLOCK) WHERE [Id] = {chunk.ScopeId} AND [DeviceId] = {owner.DeviceId} AND [RetiredAt] IS NULL")
             .AsNoTracking().SingleOrDefaultAsync(token);
         if (setting is null || setting.Revision != chunk.ScopeRevision) return IntegrityStageResult.Conflict;
-        var policy = IntegrityConfiguration.View(setting).Scope;
+        IntegrityScope? policy = IntegrityConfiguration.View(setting).Scope;
         if (!policy.Enabled || chunk.TotalItems > policy.MaximumEntries || chunk.Items.Any(x => policy.Kind switch
             {
                 IntegrityScopeKind.Directory => x.Kind is not (IntegrityItemKind.File or IntegrityItemKind.Directory),
                 IntegrityScopeKind.Registry => x.Kind is not (IntegrityItemKind.RegistryKey or IntegrityItemKind.RegistryValue),
                 _ => true
             })) return IntegrityStageResult.Conflict;
-        var state = await db.IntegrityScopeStates.SingleOrDefaultAsync(x => x.AgentId == owner.AgentId && x.ScopeId == chunk.ScopeId, token);
+        IntegrityScopeState? state = await db.IntegrityScopeStates.SingleOrDefaultAsync(x => x.AgentId == owner.AgentId && x.ScopeId == chunk.ScopeId, token);
         if (state is not null && (state.DeviceId != owner.DeviceId || state.DeviceGeneration != owner.DeviceGeneration)) return IntegrityStageResult.Conflict;
         if (state is not null && chunk.Generation <= state.ClosedGeneration) return IntegrityStageResult.Expired;
         if (await db.IntegrityScopeStates.AnyAsync(x => x.AgentId == owner.AgentId && x.ScopeId != chunk.ScopeId && x.ActiveGeneration != null, token))
@@ -46,10 +46,10 @@ public sealed class IntegrityStageWriter(IDetectionTimelineWriter? timeline = nu
         if (state?.ActiveGeneration is long active && chunk.Generation < active) return IntegrityStageResult.Expired;
         if (state?.ActiveGeneration is long previous && chunk.Generation > previous)
         {
-            var stale = await db.IntegrityScans.SingleAsync(x => x.AgentId == owner.AgentId && x.ScopeId == chunk.ScopeId && x.Generation == previous, token);
+            IntegrityScan stale = await db.IntegrityScans.SingleAsync(x => x.AgentId == owner.AgentId && x.ScopeId == chunk.ScopeId && x.Generation == previous, token);
             await CloseAsync(db, state, stale, IntegrityScanStatus.Expired, databaseNow, token);
         }
-        var scan = state?.ActiveGeneration is null ? null : await db.IntegrityScans.SingleAsync(x =>
+        IntegrityScan? scan = state?.ActiveGeneration is null ? null : await db.IntegrityScans.SingleAsync(x =>
             x.AgentId == owner.AgentId && x.ScopeId == chunk.ScopeId && x.Generation == chunk.Generation, token);
         if (scan is null)
         {
@@ -59,7 +59,7 @@ public sealed class IntegrityStageWriter(IDetectionTimelineWriter? timeline = nu
                     DeviceGeneration = owner.DeviceGeneration, ScopeId = chunk.ScopeId };
                 db.IntegrityScopeStates.Add(state);
             }
-            var currentBytes = await (from source in db.IntegrityScopeStates
+            long currentBytes = await (from source in db.IntegrityScopeStates
                 join current in db.IntegrityScans on
                     new { source.AgentId, source.ScopeId, Generation = source.CurrentGeneration } equals
                     new { current.AgentId, current.ScopeId, Generation = (long?)current.Generation }
@@ -76,11 +76,11 @@ public sealed class IntegrityStageWriter(IDetectionTimelineWriter? timeline = nu
         }
         else if (!IntegrityManifest.Matches(scan, owner, chunk)) return IntegrityStageResult.Conflict;
 
-        var payload = IntegrityChunkCodec.Serialize(chunk);
-        var existing = await db.IntegrityChunks.SingleOrDefaultAsync(x => x.AgentId == owner.AgentId && x.ScopeId == chunk.ScopeId &&
+        byte[] payload = IntegrityChunkCodec.Serialize(chunk);
+        IntegrityChunkData? existing = await db.IntegrityChunks.SingleOrDefaultAsync(x => x.AgentId == owner.AgentId && x.ScopeId == chunk.ScopeId &&
             x.Generation == chunk.Generation && x.ChunkIndex == chunk.ChunkIndex, token);
         if (existing is not null) return existing.Payload.AsSpan().SequenceEqual(payload) ? IntegrityStageResult.Accepted : IntegrityStageResult.Conflict;
-        var measured = IntegrityDigest.MeasureChunk(chunk.Items);
+        (int Bytes, byte[] Digest) measured = IntegrityDigest.MeasureChunk(chunk.Items);
         if (scan.ReceivedChunks >= scan.ChunkCount || chunk.Items.Count > scan.TotalItems - scan.ReceivedItems ||
             measured.Bytes > scan.TotalBytes - scan.ReceivedBytes) return IntegrityStageResult.Conflict;
         db.IntegrityChunks.Add(new IntegrityChunkData { AgentId = owner.AgentId, ScopeId = chunk.ScopeId,
@@ -111,22 +111,22 @@ public sealed class IntegrityStageWriter(IDetectionTimelineWriter? timeline = nu
     private async Task PublishAsync(SecurityAnalysisDbContext db, IntegrityScopeState state, IntegrityScan scan,
         IntegrityOwner owner, IntegrityScope policy, DateTimeOffset now, CancellationToken token)
     {
-        var comparer = policy.Kind == IntegrityScopeKind.Registry ? IntegrityChanges.RegistryKeys : StringComparer.Ordinal;
-        var incoming = await ReadVerifiedAsync(db, scan, owner, comparer, token);
-        var status = incoming is null ? IntegrityScanStatus.Rejected :
+        StringComparer comparer = policy.Kind == IntegrityScopeKind.Registry ? IntegrityChanges.RegistryKeys : StringComparer.Ordinal;
+        IntegrityChunk[]? incoming = await ReadVerifiedAsync(db, scan, owner, comparer, token);
+        IntegrityScanStatus status = incoming is null ? IntegrityScanStatus.Rejected :
             scan.Outcome == IntegrityScanOutcome.Complete ? IntegrityScanStatus.Complete : IntegrityScanStatus.Partial;
         if (status == IntegrityScanStatus.Complete)
         {
             if (state.CurrentGeneration is long previous)
             {
-                var old = await db.IntegrityScans.SingleAsync(x => x.AgentId == owner.AgentId && x.ScopeId == scan.ScopeId && x.Generation == previous, token);
+                IntegrityScan old = await db.IntegrityScans.SingleAsync(x => x.AgentId == owner.AgentId && x.ScopeId == scan.ScopeId && x.Generation == previous, token);
                 if (old.Status != IntegrityScanStatus.Complete) throw new InvalidOperationException("Current integrity baseline is incomplete.");
-                var prior = await ReadVerifiedAsync(db, old, owner, comparer, token) ?? throw new InvalidOperationException("Current integrity baseline failed verification.");
-                var comparison = IntegrityChanges.Compare(new(scan.ScopeId, old.ScopeRevision, true, prior.SelectMany(x => x.Items).ToArray()),
+                IntegrityChunk[] prior = await ReadVerifiedAsync(db, old, owner, comparer, token) ?? throw new InvalidOperationException("Current integrity baseline failed verification.");
+                IntegrityComparison comparison = IntegrityChanges.Compare(new(scan.ScopeId, old.ScopeRevision, true, prior.SelectMany(x => x.Items).ToArray()),
                     new(scan.ScopeId, scan.ScopeRevision, true, incoming!.SelectMany(x => x.Items).ToArray()),
                     comparer);
-                var pending = new List<IntegrityChangeRecord>(128);
-                foreach (var change in comparison.Changes)
+                List<IntegrityChangeRecord> pending = new(128);
+                foreach (IntegrityChange? change in comparison.Changes)
                 {
                     pending.Add(new IntegrityChangeRecord { AgentId = owner.AgentId, DeviceId = owner.DeviceId, ScopeId = scan.ScopeId,
                         ScopeRevision = scan.ScopeRevision, Generation = scan.Generation, ObservedAt = scan.ObservedAt, RecordedAt = now,
@@ -147,7 +147,7 @@ public sealed class IntegrityStageWriter(IDetectionTimelineWriter? timeline = nu
                         await timeline.WriteAsync(db, pending.Select(record => new EventTimelineEntry("integrity", record.ObservedAt, record.DeviceId, "device",
                             $"完整性變更：{record.Key}", $"範圍 {record.ScopeId:D}；版本 {record.ScopeRevision}；類型 {record.Kind}；Agent {record.AgentId:D}{(record.CoverageGap ? "；採集有缺口" : "")}",
                             $"/devices/{record.DeviceId:D}")).ToArray(), token);
-                    foreach (var entry in pending) db.Entry(entry).State = EntityState.Detached;
+                    foreach (IntegrityChangeRecord? entry in pending) db.Entry(entry).State = EntityState.Detached;
                     pending.Clear();
                 }
             }
@@ -160,12 +160,12 @@ public sealed class IntegrityStageWriter(IDetectionTimelineWriter? timeline = nu
 
     private static async Task<IntegrityChunk[]?> ReadVerifiedAsync(SecurityAnalysisDbContext db, IntegrityScan scan, IntegrityOwner owner, StringComparer comparer, CancellationToken token)
     {
-        var chunks = new List<IntegrityChunk>(scan.ChunkCount);
-        var payloads = db.IntegrityChunks.AsNoTracking().Where(x => x.AgentId == scan.AgentId && x.ScopeId == scan.ScopeId && x.Generation == scan.Generation)
+        List<IntegrityChunk> chunks = new(scan.ChunkCount);
+        IAsyncEnumerable<byte[]> payloads = db.IntegrityChunks.AsNoTracking().Where(x => x.AgentId == scan.AgentId && x.ScopeId == scan.ScopeId && x.Generation == scan.Generation)
             .OrderBy(x => x.ChunkIndex).Select(x => x.Payload).AsAsyncEnumerable();
-        await foreach (var payload in payloads.WithCancellation(token))
+        await foreach (byte[]? payload in payloads.WithCancellation(token))
         {
-            if (!IntegrityChunkCodec.TryRead(payload, out var chunk)) return null;
+            if (!IntegrityChunkCodec.TryRead(payload, out IntegrityChunk? chunk)) return null;
             chunks.Add(chunk!);
         }
         return IntegrityManifest.Verify(scan, chunks, owner, comparer) ? chunks.ToArray() : null;
@@ -176,7 +176,7 @@ public sealed class IntegrityStageWriter(IDetectionTimelineWriter? timeline = nu
     {
         if (state.LastAttemptGeneration is long previous && previous != state.CurrentGeneration && previous != scan.Generation)
         {
-            var old = await db.IntegrityScans.SingleOrDefaultAsync(x => x.AgentId == state.AgentId && x.ScopeId == state.ScopeId && x.Generation == previous, token);
+            IntegrityScan? old = await db.IntegrityScans.SingleOrDefaultAsync(x => x.AgentId == state.AgentId && x.ScopeId == state.ScopeId && x.Generation == previous, token);
             if (old is not null) { await DeleteChunksAsync(db, old, token); db.IntegrityScans.Remove(old); }
         }
         if (status == IntegrityScanStatus.Expired) await DeleteChunksAsync(db, scan, token);

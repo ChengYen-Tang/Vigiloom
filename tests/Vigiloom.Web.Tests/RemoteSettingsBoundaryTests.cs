@@ -11,15 +11,15 @@ public sealed class RemoteSettingsBoundaryTests(TestContext context)
     [TestMethod]
     public async Task SecuritySettingsAndBaselineDoNotRequireLocalDatabase()
     {
-        var services = new ServiceCollection();
+        ServiceCollection services = new();
         services.AddHttpClient("security", client => client.BaseAddress = new Uri("http://security/"))
             .ConfigurePrimaryHttpMessageHandler(() => new NotFoundHandler());
         services.AddScoped<IntegritySettingsAccess>();
         services.AddScoped<InventorySettingsAccess>();
         services.AddScoped<BaselineAccess>();
-        using var provider = services.BuildServiceProvider();
-        using var scope = provider.CreateScope();
-        var id = Guid.CreateVersion7();
+        using ServiceProvider provider = services.BuildServiceProvider();
+        using IServiceScope scope = provider.CreateScope();
+        Guid id = Guid.CreateVersion7();
         Assert.IsNull(await scope.ServiceProvider.GetRequiredService<IntegritySettingsAccess>().ListAsync(id, context.CancellationToken));
         Assert.IsNull(await scope.ServiceProvider.GetRequiredService<InventorySettingsAccess>().GetAsync(id, context.CancellationToken));
         Assert.IsNull(await scope.ServiceProvider.GetRequiredService<BaselineAccess>().GetAsync(id, context.CancellationToken));

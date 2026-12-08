@@ -20,7 +20,7 @@ internal sealed class RemoteServiceMembership(HttpClient client) : IServiceMembe
 
     public async Task<GroupResult> ChangeAsync(Guid id, GroupMembershipChange change, Guid actor, CancellationToken token)
     {
-        using var response = await client.PutAsJsonAsync($"{Root}/{id:D}/services", new GroupMembersRequest(change, actor), token);
+        using HttpResponseMessage response = await client.PutAsJsonAsync($"{Root}/{id:D}/services", new GroupMembersRequest(change, actor), token);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<GroupResult>(cancellationToken: token)
             ?? throw new InvalidOperationException("Resource service returned an empty response.");

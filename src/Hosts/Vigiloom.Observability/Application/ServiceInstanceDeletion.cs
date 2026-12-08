@@ -14,24 +14,24 @@ internal static class ServiceInstanceDeletion
     internal static async Task<(InstanceChangeStatus Status, Guid[] HealthTargetIds)> ApplyAsync(ServiceObservabilityDbContext db,
         Guid serviceId, Guid instanceId, string version, Guid actor, IOperationAuditWriter<OperationAudit> audit, CancellationToken token)
     {
-        var transaction = db.Database.CurrentTransaction?.GetDbTransaction()
+        System.Data.Common.DbTransaction? transaction = db.Database.CurrentTransaction?.GetDbTransaction()
             ?? throw new InvalidOperationException("Instance deletion requires an active transaction.");
         if (serviceId.Version != 7 || instanceId.Version != 7 || actor == Guid.Empty)
             throw new ArgumentException("A service, instance and administrator are required.");
-        var expected = new byte[8];
-        if (version is null || !Convert.TryFromBase64String(version, expected, out var written) || written != expected.Length)
+        byte[]? expected = new byte[8];
+        if (version is null || !Convert.TryFromBase64String(version, expected, out int written) || written != expected.Length)
             return (InstanceChangeStatus.Conflict, []);
         if (await HealthTargetAdministration.LockServiceAsync(db, serviceId, null, false, token) != HealthTargetStatus.Saved)
             return (InstanceChangeStatus.NotFound, []);
-        var connection = db.Database.GetDbConnection();
+        System.Data.Common.DbConnection? connection = db.Database.GetDbConnection();
         if (!await ServiceInstanceResolver.LockServiceAsync(connection, transaction, serviceId, token))
             return (InstanceChangeStatus.Busy, []);
-        var instance = db.Instances.Where(x => x.ServiceId == serviceId && x.Id == instanceId);
-        var current = await instance.Select(x => x.Version).SingleOrDefaultAsync(token);
+        IQueryable<Domain.ServiceInstance> instance = db.Instances.Where(x => x.ServiceId == serviceId && x.Id == instanceId);
+        byte[]? current = await instance.Select(x => x.Version).SingleOrDefaultAsync(token);
         if (current is null) return (InstanceChangeStatus.NotFound, []);
         if (!current.AsSpan().SequenceEqual(expected)) return (InstanceChangeStatus.Conflict, []);
 
-        var targets = db.HealthTargets.Where(x => x.ServiceId == serviceId && x.InstanceId == instanceId);
+        IQueryable<Domain.Health.HealthTarget> targets = db.HealthTargets.Where(x => x.ServiceId == serviceId && x.InstanceId == instanceId);
         Guid[] targetIds = await targets.Select(x => x.Id).ToArrayAsync(token);
         await db.HealthObservations.Where(x => targetIds.Contains(x.TargetId)).ExecuteDeleteAsync(token);
         await db.HealthStateIntervals.Where(x => targetIds.Contains(x.TargetId)).ExecuteDeleteAsync(token);
@@ -42,7 +42,7 @@ internal static class ServiceInstanceDeletion
         await db.StabilityMetricCursors.Where(x => x.ServiceId == serviceId && x.InstanceId == instanceId).ExecuteDeleteAsync(token);
         await RemoveTelemetryAsync(db, serviceId, instanceId, token);
         await instance.ExecuteDeleteAsync(token);
-        var at = await DiscoveryTransaction.NowAsync(db, token);
+        DateTimeOffset at = await DiscoveryTransaction.NowAsync(db, token);
         await audit.AppendAsync(connection, transaction,
             new OperationAudit(actor, instanceId, at, new ServiceInstanceChanged(ServiceInstanceAction.Deleted, serviceId)), token);
         return (InstanceChangeStatus.Updated, targetIds);

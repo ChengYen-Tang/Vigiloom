@@ -43,14 +43,14 @@ public sealed class HostDetailsSnapshotBrowserTests
     [TestMethod]
     public Task ReaderCanInspectMetricsAndPageHostLogs() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
     {
-        using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-        var deviceId = Guid.CreateVersion7(); var data = new SnapshotClient();
-        using var factory = CreateSnapshotFactory(identity.Address, data, deviceId);
+        using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+        Guid deviceId = Guid.CreateVersion7(); SnapshotClient data = new();
+        using WebApplicationFactory<Program> factory = CreateSnapshotFactory(identity.Address, data, deviceId);
         factory.UseKestrel(0); factory.StartServer();
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
-        await using var browserContext = await browser.NewContextAsync();
-        var page = await browserContext.NewPageAsync();
+        using IPlaywright playwright = await Playwright.CreateAsync();
+        await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
+        await using IBrowserContext browserContext = await browser.NewContextAsync();
+        IPage page = await browserContext.NewPageAsync();
         await page.GotoAsync(factory.ClientOptions.BaseAddress.ToString().TrimEnd('/') + $"/devices/{deviceId:D}");
         await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");

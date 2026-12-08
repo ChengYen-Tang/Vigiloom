@@ -27,7 +27,7 @@ public sealed record InventorySettingsSnapshot([property: JsonRequired] int Sche
     {
         ArgumentNullException.ThrowIfNull(settings);
         if (!settings.IsValid()) throw new ArgumentException("Invalid inventory settings.", nameof(settings));
-        var schema = settings.CollectCommandLine ? ProcessSchema : CurrentSchema;
+        int schema = settings.CollectCommandLine ? ProcessSchema : CurrentSchema;
         return new(schema, RevisionFor(settings, schema), settings);
     }
 

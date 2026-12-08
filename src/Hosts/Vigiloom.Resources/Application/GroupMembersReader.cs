@@ -8,7 +8,7 @@ public sealed class GroupMembersReader(IDbContextFactory<ResourcesDbContext> con
 {
     public async Task<GroupMembers?> GetAsync(Guid groupId, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         if (!await db.Groups.AsNoTracking().AnyAsync(group => group.Id == groupId, token)) return null;
         return await ReadMembersAsync(db, groupId, token);
     }

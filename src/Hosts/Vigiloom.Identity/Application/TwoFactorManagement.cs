@@ -10,12 +10,12 @@ public sealed class TwoFactorManagement(IdentityAccessDbContext db, UserManager<
 {
     public async Task<TwoFactorResult> BeginAsync(ClaimsPrincipal principal, string password, CancellationToken token = default)
     {
-        await using var transaction = await AccountMutationLock.AcquireAsync(db, token);
-        var account = await CurrentAccount.FindValidAsync(db, users, principal, options)
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await AccountMutationLock.AcquireAsync(db, token);
+        Account? account = await CurrentAccount.FindValidAsync(db, users, principal, options)
             ?? throw new UnauthorizedAccessException("The account session is no longer valid.");
         if (await users.GetTwoFactorEnabledAsync(account)) return new(TwoFactorStatus.AlreadyEnabled, null, []);
         if (!await users.CheckPasswordAsync(account, password)) return new(TwoFactorStatus.InvalidCredentials, null, []);
-        var key = await users.GetAuthenticatorKeyAsync(account);
+        string? key = await users.GetAuthenticatorKeyAsync(account);
         if (key is null)
         {
             EnsureSuccess(await users.ResetAuthenticatorKeyAsync(account));
@@ -29,14 +29,14 @@ public sealed class TwoFactorManagement(IdentityAccessDbContext db, UserManager<
 
     public async Task<TwoFactorResult> EnableAsync(ClaimsPrincipal principal, string code, CancellationToken token = default)
     {
-        await using var transaction = await AccountMutationLock.AcquireAsync(db, token);
-        var account = await CurrentAccount.FindValidAsync(db, users, principal, options)
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await AccountMutationLock.AcquireAsync(db, token);
+        Account? account = await CurrentAccount.FindValidAsync(db, users, principal, options)
             ?? throw new UnauthorizedAccessException("The account session is no longer valid.");
         if (await users.GetTwoFactorEnabledAsync(account)) return new(TwoFactorStatus.AlreadyEnabled, null, []);
         if (!await users.VerifyTwoFactorTokenAsync(account, TokenOptions.DefaultAuthenticatorProvider, code))
             return new(TwoFactorStatus.InvalidCredentials, null, []);
         EnsureSuccess(await users.SetTwoFactorEnabledAsync(account, true));
-        var codes = (await users.GenerateNewTwoFactorRecoveryCodesAsync(account, 10))?.ToArray()
+        string[] codes = (await users.GenerateNewTwoFactorRecoveryCodesAsync(account, 10))?.ToArray()
             ?? throw new InvalidOperationException("Recovery code storage is unavailable.");
         EnsureSuccess(await users.UpdateSecurityStampAsync(account));
         db.AccountAuditEvents.Add(new AccountAuditEvent(account.Id, account.Id, "TwoFactorEnabled", DateTimeOffset.UtcNow));
@@ -47,12 +47,12 @@ public sealed class TwoFactorManagement(IdentityAccessDbContext db, UserManager<
 
     public async Task<TwoFactorResult> DisableAsync(ClaimsPrincipal principal, string password, string code, CancellationToken token = default)
     {
-        await using var transaction = await AccountMutationLock.AcquireAsync(db, token);
-        var account = await CurrentAccount.FindValidAsync(db, users, principal, options)
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await AccountMutationLock.AcquireAsync(db, token);
+        Account? account = await CurrentAccount.FindValidAsync(db, users, principal, options)
             ?? throw new UnauthorizedAccessException("The account session is no longer valid.");
         if (!await users.GetTwoFactorEnabledAsync(account)) return new(TwoFactorStatus.NotEnabled, null, []);
         if (!await users.CheckPasswordAsync(account, password)) return new(TwoFactorStatus.InvalidCredentials, null, []);
-        var valid = await users.VerifyTwoFactorTokenAsync(account, TokenOptions.DefaultAuthenticatorProvider, code);
+        bool valid = await users.VerifyTwoFactorTokenAsync(account, TokenOptions.DefaultAuthenticatorProvider, code);
         if (!valid) valid = (await users.RedeemTwoFactorRecoveryCodeAsync(account, code)).Succeeded;
         if (!valid) return new(TwoFactorStatus.InvalidCredentials, null, []);
         EnsureSuccess(await users.SetTwoFactorEnabledAsync(account, false));

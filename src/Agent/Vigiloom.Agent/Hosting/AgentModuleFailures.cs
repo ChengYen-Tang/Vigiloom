@@ -6,7 +6,7 @@ namespace Vigiloom.Agent.Hosting;
 /// <summary>Keeps only each module's latest error, scoped to the Agent identity.</summary>
 internal sealed class AgentModuleFailures(TimeProvider clock)
 {
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private readonly Dictionary<AgentModule, (AgentSettingsOwner Owner, DateTimeOffset At)> failures = [];
 
     public void Record(AgentSettingsOwner? owner, AgentModule module)

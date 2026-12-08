@@ -26,24 +26,25 @@ internal sealed class MsrcSnapshotStage(IDbContextFactory<SecurityAnalysisDbCont
     {
         if (sourceId == Guid.Empty || expectedVersion is not { Length: 8 } || string.IsNullOrWhiteSpace(licenseEvidence) || licenseEvidence.Length > 1024)
             throw new ArgumentException("A source, version and licensing basis are required.");
-        await using var lease = await IntelligenceRefreshLease.TryAcquireAsync(contexts, sourceId, token);
+        await using IntelligenceRefreshLease? lease = await IntelligenceRefreshLease.TryAcquireAsync(contexts, sourceId, token);
         if (lease is null) return new(MsrcStageStatus.Conflict);
-        var catalog = await client.GetCatalogAsync(4 * 1024 * 1024, MaximumDocuments, token);
-        var ordered = catalog.OrderBy(x => x.Id, StringComparer.Ordinal).ToArray();
-        var manifest = JsonSerializer.SerializeToUtf8Bytes(ordered);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var source = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Id == sourceId && x.Key == SourceKey, token);
+        IReadOnlyList<MsrcCatalogEntry> catalog = await client.GetCatalogAsync(4 * 1024 * 1024, MaximumDocuments, token);
+        MsrcCatalogEntry[]? ordered = catalog.OrderBy(x => x.Id, StringComparer.Ordinal).ToArray();
+        byte[] manifest = JsonSerializer.SerializeToUtf8Bytes(ordered);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        IntelligenceSource? source = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Id == sourceId && x.Key == SourceKey, token);
         if (source is null || !source.Enabled) return new(MsrcStageStatus.Unavailable);
         if (!source.Version.AsSpan().SequenceEqual(expectedVersion)) return new(MsrcStageStatus.Conflict);
-        var revision = new IntelligenceRevision { SourceId = sourceId, UpstreamVersion = "staging", RetrievedAt = clock.GetUtcNow().ToUniversalTime(),
+        IntelligenceRevision revision = new()
+        { SourceId = sourceId, UpstreamVersion = "staging", RetrievedAt = clock.GetUtcNow().ToUniversalTime(),
             Digest = RandomNumberGenerator.GetBytes(32), Artifact = manifest, SchemaVersion = Schema, MappingVersion = Mapping,
             LicenseEvidence = licenseEvidence, RecordCount = ordered.Length, Normalized = false };
-        await using (var begin = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token))
+        await using (Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction begin = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token))
         {
-            var locked = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}").SingleOrDefaultAsync(token);
+            IntelligenceSource? locked = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}").SingleOrDefaultAsync(token);
             if (locked is null || !locked.Enabled || locked.Key != SourceKey) return new(MsrcStageStatus.Unavailable);
             if (!locked.Version.AsSpan().SequenceEqual(expectedVersion) || !await lease.VerifyHeldAsync(token)) return new(MsrcStageStatus.Conflict);
-            var abandoned = db.IntelligenceRevisions.Where(x => x.SourceId == sourceId && x.MappingVersion == Mapping && x.UpstreamVersion == "staging" && !x.Normalized && !x.Revoked &&
+            IQueryable<IntelligenceRevision> abandoned = db.IntelligenceRevisions.Where(x => x.SourceId == sourceId && x.MappingVersion == Mapping && x.UpstreamVersion == "staging" && !x.Normalized && !x.Revoked &&
                 !db.IntelligenceActivations.Any(a => a.RevisionId == x.Id) && !db.IntelligenceCaches.Any(c => c.RevisionId == x.Id) &&
                 !db.IntelligenceActivationEvents.Any(e => e.RevisionId == x.Id || e.PreviousRevisionId == x.Id) &&
                 !db.OfflineImports.Any(o => o.RevisionId == x.Id) && !db.AdvisoryImports.Any(i => i.BaseRevisionId == x.Id || i.ResultRevisionId == x.Id));
@@ -56,32 +57,32 @@ internal sealed class MsrcSnapshotStage(IDbContextFactory<SecurityAnalysisDbCont
         }
         db.ChangeTracker.Clear();
         long totalBytes = manifest.Length;
-        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using IncrementalHash digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         digest.AppendData(manifest);
-        foreach (var entry in ordered)
+        foreach (MsrcCatalogEntry? entry in ordered)
         {
             token.ThrowIfCancellationRequested();
             if (!await lease.VerifyHeldAsync(token)) return new(MsrcStageStatus.Conflict);
-            var (artifact, document) = await client.FetchAsync(entry.Id, Math.Min(source.MaximumBytes, MaximumDocumentBytes), source.MaximumRecords, token);
+            (byte[] artifact, MsrcDocument document) = await client.FetchAsync(entry.Id, Math.Min(source.MaximumBytes, MaximumDocumentBytes), source.MaximumRecords, token);
             if (document.ModifiedAt != entry.ModifiedAt)
             {
                 // Observed upstream: catalog 1753 and document 0001 for an unspecified date.
                 // Two equal responses do not establish freshness or vulnerability coverage.
                 if (entry.ModifiedAt != new DateTimeOffset(1753, 1, 1, 0, 0, 0, TimeSpan.Zero) || document.ModifiedAt != DateTimeOffset.MinValue)
                     throw new InvalidDataException($"MSRC document {entry.Id} does not match the catalog version.");
-                var (confirmation, _) = await client.FetchAsync(entry.Id, Math.Min(source.MaximumBytes, MaximumDocumentBytes), source.MaximumRecords, token);
+                (byte[] confirmation, MsrcDocument _) = await client.FetchAsync(entry.Id, Math.Min(source.MaximumBytes, MaximumDocumentBytes), source.MaximumRecords, token);
                 if (!SHA256.HashData(artifact).AsSpan().SequenceEqual(SHA256.HashData(confirmation)))
                     throw new InvalidDataException($"MSRC document {entry.Id} changed while being retrieved.");
             }
             totalBytes += artifact.Length;
             if (totalBytes > source.MaximumBytes) throw new InvalidDataException("MSRC snapshot exceeds its total size limit.");
-            var hash = SHA256.HashData(artifact);
+            byte[]? hash = SHA256.HashData(artifact);
             digest.AppendData(hash);
-            await using (var write = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token))
+            await using (Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction write = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token))
             {
                 if (!await lease.VerifyHeldAsync(token)) return new(MsrcStageStatus.Conflict);
-                var indexedCves = document.Advisories.Select(x => x.Cve).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
-                var retained = await db.MsrcArtifacts.SingleOrDefaultAsync(x => x.Digest == hash, token);
+                string[]? indexedCves = document.Advisories.Select(x => x.Cve).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+                MsrcArtifact? retained = await db.MsrcArtifacts.SingleOrDefaultAsync(x => x.Digest == hash, token);
                 if (retained is not null && !SHA256.HashData(retained.Content).AsSpan().SequenceEqual(hash))
                     throw new InvalidDataException("Retained MSRC document does not match its digest.");
                 if (retained is null)
@@ -98,13 +99,13 @@ internal sealed class MsrcSnapshotStage(IDbContextFactory<SecurityAnalysisDbCont
                 }
                 else
                 {
-                    var existingCves = await db.MsrcCveIndexes.AsNoTracking().Where(x => x.Digest == hash).Select(x => x.Cve).ToArrayAsync(token);
+                    string[]? existingCves = await db.MsrcCveIndexes.AsNoTracking().Where(x => x.Digest == hash).Select(x => x.Cve).ToArrayAsync(token);
                     if (retained.IndexedCveCount != indexedCves.Length ||
                         !existingCves.Order(StringComparer.Ordinal).SequenceEqual(indexedCves, StringComparer.Ordinal))
                         throw new InvalidDataException("MSRC candidate index does not match its retained document.");
                 }
-                var productDiscovery = MsrcProductDiscovery.Discover(document);
-                var productRows = productDiscovery.Candidates.Select(x => new MsrcProductIndex
+                MsrcProductDiscoveryResult? productDiscovery = MsrcProductDiscovery.Discover(document);
+                MsrcProductIndex[] productRows = productDiscovery.Candidates.Select(x => new MsrcProductIndex
                 {
                     Digest = hash,
                     ProductHash = SHA256.HashData(Encoding.UTF8.GetBytes(x.ProductName)),
@@ -133,11 +134,11 @@ internal sealed class MsrcSnapshotStage(IDbContextFactory<SecurityAnalysisDbCont
             }
             db.ChangeTracker.Clear();
         }
-        var after = (await client.GetCatalogAsync(4 * 1024 * 1024, MaximumDocuments, token)).OrderBy(x => x.Id, StringComparer.Ordinal).ToArray();
+        MsrcCatalogEntry[]? after = (await client.GetCatalogAsync(4 * 1024 * 1024, MaximumDocuments, token)).OrderBy(x => x.Id, StringComparer.Ordinal).ToArray();
         if (!ordered.SequenceEqual(after)) return new(MsrcStageStatus.Conflict);
-        var finalDigest = digest.GetHashAndReset();
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        var current = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}").SingleOrDefaultAsync(token);
+        byte[] finalDigest = digest.GetHashAndReset();
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        IntelligenceSource? current = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}").SingleOrDefaultAsync(token);
         if (current is null || !current.Enabled || current.Key != SourceKey) return new(MsrcStageStatus.Unavailable);
         if (!current.Version.AsSpan().SequenceEqual(expectedVersion) || !await lease.VerifyHeldAsync(token)) return new(MsrcStageStatus.Conflict);
         if (await db.MsrcDocuments.CountAsync(x => x.RevisionId == revision.Id, token) != ordered.Length) throw new InvalidDataException("MSRC snapshot is incomplete.");
@@ -149,7 +150,7 @@ internal sealed class MsrcSnapshotStage(IDbContextFactory<SecurityAnalysisDbCont
             await transaction.CommitAsync(token);
             return new(MsrcStageStatus.Unavailable);
         }
-        var existing = await db.IntelligenceRevisions.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId && x.Digest == finalDigest && x.MappingVersion == Mapping && x.UpstreamVersion != "staging", token);
+        IntelligenceRevision? existing = await db.IntelligenceRevisions.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId && x.Digest == finalDigest && x.MappingVersion == Mapping && x.UpstreamVersion != "staging", token);
         if (existing is not null)
         {
             if (existing.ContentPurgedAt is not null)

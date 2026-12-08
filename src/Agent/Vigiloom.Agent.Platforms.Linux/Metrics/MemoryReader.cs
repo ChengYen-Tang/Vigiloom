@@ -17,18 +17,18 @@ public static class MemoryReader
     {
         ArgumentNullException.ThrowIfNull(text);
         ulong? total = null, available = null, swapTotal = null, swapFree = null;
-        foreach (var line in text.AsSpan().EnumerateLines())
+        foreach (ReadOnlySpan<char> line in text.AsSpan().EnumerateLines())
         {
-            var separator = line.IndexOf(':');
+            int separator = line.IndexOf(':');
             if (separator < 0) continue;
-            var key = line[..separator];
+            ReadOnlySpan<char> key = line[..separator];
             if (!key.SequenceEqual("MemTotal") && !key.SequenceEqual("MemAvailable") &&
                 !key.SequenceEqual("SwapTotal") && !key.SequenceEqual("SwapFree")) continue;
-            var value = line[(separator + 1)..].Trim();
+            ReadOnlySpan<char> value = line[(separator + 1)..].Trim();
             if (!value.EndsWith(" kB", StringComparison.Ordinal) ||
-                !ulong.TryParse(value[..^3].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var kib) ||
+                !ulong.TryParse(value[..^3].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out ulong kib) ||
                 kib > ulong.MaxValue / 1024) return null;
-            var bytes = kib * 1024;
+            ulong bytes = kib * 1024;
             if (key.SequenceEqual("MemTotal")) { if (total.HasValue) return null; total = bytes; }
             else if (key.SequenceEqual("MemAvailable")) { if (available.HasValue) return null; available = bytes; }
             else if (key.SequenceEqual("SwapTotal")) { if (swapTotal.HasValue) return null; swapTotal = bytes; }

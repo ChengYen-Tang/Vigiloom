@@ -13,7 +13,7 @@ public sealed class MsrcRefreshJob(MsrcRefresh refresh, ILogger<MsrcRefreshJob> 
     [AutomaticRetry(Attempts = 0)]
     public async Task RunAsync(CancellationToken token)
     {
-        var result = await refresh.RunDueAsync(token);
+        MsrcRefreshResult result = await refresh.RunDueAsync(token);
         if (result == MsrcRefreshResult.Failed) throw new InvalidOperationException("MSRC refresh failed; see source status.");
         if (result == MsrcRefreshResult.Conflict) logger.LogWarning("MSRC refresh ended with {Result}", result);
     }

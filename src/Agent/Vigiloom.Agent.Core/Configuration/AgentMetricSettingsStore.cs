@@ -10,7 +10,7 @@ public sealed class AgentMetricSettingsStore(IdentityVault vault, Uri server, Gu
 
     public async Task<AgentSavedMetricSettings?> ReadAsync(CancellationToken token)
     {
-        await using var session = await vault.AcquireForTransportAsync(token);
+        await using IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
         return await ReadLockedAsync(session, agentId, expected.AbsoluteUri, token);
     }
 
@@ -19,20 +19,20 @@ public sealed class AgentMetricSettingsStore(IdentityVault vault, Uri server, Gu
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         if (!snapshot.IsValid()) throw new InvalidDataException("The metric settings are invalid or unsupported.");
-        await using var session = await vault.AcquireForTransportAsync(token);
-        var previous = await ReadLockedAsync(session, agentId, expected.AbsoluteUri, token);
+        await using IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
+        AgentSavedMetricSettings? previous = await ReadLockedAsync(session, agentId, expected.AbsoluteUri, token);
         if (previous?.SaveToken != expectedSaveToken) throw new AgentSettingsConflictException();
-        var saved = new AgentSavedMetricSettings(snapshot, savedAt.ToUniversalTime(), Guid.CreateVersion7(), agentId, expected.AbsoluteUri);
+        AgentSavedMetricSettings saved = new(snapshot, savedAt.ToUniversalTime(), Guid.CreateVersion7(), agentId, expected.AbsoluteUri);
         await session.WriteMetricSettingsAsync(saved, token);
         return saved;
     }
 
     private static async Task<AgentSavedMetricSettings?> ReadLockedAsync(IdentityVault.Session session, Guid agentId, string server, CancellationToken token)
     {
-        var identity = await session.ReadAsync(token);
+        IdentityState? identity = await session.ReadAsync(token);
         if (agentId.Version != 7 || identity?.AgentId != agentId || !string.Equals(identity.Server, server, StringComparison.Ordinal))
             throw new InvalidOperationException("The registered Agent identity or server does not match the metric settings owner.");
-        var saved = await session.ReadMetricSettingsAsync(token);
+        AgentSavedMetricSettings? saved = await session.ReadMetricSettingsAsync(token);
         if (saved is not null && (saved.AgentId != agentId || !string.Equals(saved.Server, server, StringComparison.Ordinal) ||
             saved.SaveToken.Version != 7 || saved.Snapshot is null || !saved.Snapshot.IsValid()))
             throw new InvalidDataException("The saved Agent metric settings are invalid or unsupported.");

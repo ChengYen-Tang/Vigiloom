@@ -26,8 +26,8 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
     [TestMethod]
     public Task ReaderCanOpenRelatedLogsAndTracesForAService() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
     {
-        using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-        var id = Guid.CreateVersion7(); var data = new Details(id);
+        using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+        Guid id = Guid.CreateVersion7(); Details data = new(id);
         using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseUrls("http://127.0.0.1:0");
@@ -41,10 +41,10 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
             });
         });
         web.UseKestrel(0); web.StartServer();
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
-        await using var browserContext = await browser.NewContextAsync();
-        var page = await browserContext.NewPageAsync();
+        using IPlaywright playwright = await Playwright.CreateAsync();
+        await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
+        await using IBrowserContext browserContext = await browser.NewContextAsync();
+        IPage page = await browserContext.NewPageAsync();
         await page.GotoAsync(web.ClientOptions.BaseAddress.ToString().TrimEnd('/') + $"/services/{id:D}");
         await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
@@ -61,7 +61,7 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var now = DateTimeOffset.UtcNow;
+            DateTimeOffset now = DateTimeOffset.UtcNow;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new ServiceDetailsDto(id, "Orders", "orders", "test", "prod", now, false, false, null, null, null, now)) });
         }
     }
@@ -79,7 +79,7 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         public DateTimeOffset LastTraceTo { get; private set; }
         public DateTimeOffset LastLogFrom { get; private set; }
         public DateTimeOffset LastLogTo { get; private set; }
-        public Task<ServiceDetailsDto?> GetServiceAsync(Guid id, CancellationToken token) { var now = DateTimeOffset.UtcNow; return Task.FromResult<ServiceDetailsDto?>(new(service, "Orders", "orders", "test", "prod", now, false, false, null, null, null, now)); }
+        public Task<ServiceDetailsDto?> GetServiceAsync(Guid id, CancellationToken token) { DateTimeOffset now = DateTimeOffset.UtcNow; return Task.FromResult<ServiceDetailsDto?>(new(service, "Orders", "orders", "test", "prod", now, false, false, null, null, null, now)); }
         public Task<ServiceInstancePage?> GetInstancesAsync(Guid id, int page, CancellationToken token) => Task.FromResult<ServiceInstancePage?>(new([], false));
         public Task<DeploymentLinkPage?> GetDeploymentsAsync(Guid id, int page, CancellationToken token) => Task.FromResult<DeploymentLinkPage?>(new([], false));
         public Task<ServiceHealthStatus?> GetHealthAsync(Guid id, CancellationToken token) => Task.FromResult<ServiceHealthStatus?>(new(ServiceHealthState.Unknown, 0, 0));
@@ -100,7 +100,7 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         public Task<ServiceEvidencePage<ServiceTraceEvidence>> GetTracesAsync(Guid id, DateTimeOffset from, DateTimeOffset to, int page, CancellationToken token)
         {
             LastTracePage = page; LastTraceFrom = from; LastTraceTo = to;
-            var now = DateTimeOffset.UtcNow;
+            DateTimeOffset now = DateTimeOffset.UtcNow;
             return Task.FromResult(new ServiceEvidencePage<ServiceTraceEvidence>([new(now, now, now, null, "order request", "ok", TraceId, "0202020202020202", null)], page == 1, false));
         }
     }

@@ -23,7 +23,7 @@ internal sealed class RemoteDeviceManagement(HttpClient client) : IDeviceManagem
 
     public async Task<DeviceDetails?> GetAsync(Guid id, CancellationToken token)
     {
-        using var response = await client.GetAsync($"{Root}/{id:D}", token);
+        using HttpResponseMessage response = await client.GetAsync($"{Root}/{id:D}", token);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         return await ReadAsync<DeviceDetails>(response, token);
     }
@@ -33,7 +33,7 @@ internal sealed class RemoteDeviceManagement(HttpClient client) : IDeviceManagem
 
     public async Task<IReadOnlyList<DeviceDetails>> FindAddressMatchesAsync(IEnumerable<string> addresses, Guid? excludeId, CancellationToken token)
     {
-        using var response = await client.PostAsJsonAsync($"{Root}/address-matches", new AddressMatchesRequest(addresses.ToArray(), excludeId), token);
+        using HttpResponseMessage response = await client.PostAsJsonAsync($"{Root}/address-matches", new AddressMatchesRequest(addresses.ToArray(), excludeId), token);
         return await ReadAsync<DeviceDetails[]>(response, token);
     }
 
@@ -48,8 +48,8 @@ internal sealed class RemoteDeviceManagement(HttpClient client) : IDeviceManagem
 
     private async Task<DeviceResult> SendAsync<T>(HttpMethod method, string uri, T value, CancellationToken token)
     {
-        using var request = new HttpRequestMessage(method, uri) { Content = JsonContent.Create(value) };
-        using var response = await client.SendAsync(request, token);
+        using HttpRequestMessage request = new(method, uri) { Content = JsonContent.Create(value) };
+        using HttpResponseMessage response = await client.SendAsync(request, token);
         return await ReadAsync<DeviceResult>(response, token);
     }
 

@@ -11,10 +11,10 @@ internal sealed class BaselineRemoteSources(IHttpClientFactory clients) : IAgent
 {
     public async Task<AgentBaselineSyncObservation?> GetAsync(Guid deviceId, CancellationToken cancellationToken)
     {
-        using var response = await clients.CreateClient("host").GetAsync($"internal/v1/devices/{deviceId:D}/agent-security-observation", cancellationToken);
+        using HttpResponseMessage response = await clients.CreateClient("host").GetAsync($"internal/v1/devices/{deviceId:D}/agent-security-observation", cancellationToken);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
-        var observation = await response.Content.ReadFromJsonAsync<SecurityObservation>(cancellationToken: cancellationToken)
+        SecurityObservation observation = await response.Content.ReadFromJsonAsync<SecurityObservation>(cancellationToken: cancellationToken)
             ?? throw new InvalidOperationException("Host returned an empty security observation.");
         if (observation.Device is not { Eligible: true } || observation.Agent is not { } agent) return null;
         BaselineSettingsReport? report = null;

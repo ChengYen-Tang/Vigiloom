@@ -12,12 +12,12 @@ public static class VolumeReader
     public static VolumeSample ReadWindows()
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
-        var drives = DriveInfo.GetDrives();
+        DriveInfo[] drives = DriveInfo.GetDrives();
         Array.Sort(drives, static (a, b) => StringComparer.Ordinal.Compare(a.Name, b.Name));
-        var values = new List<VolumeCapacity>(Math.Min(drives.Length, MaximumVolumes));
-        var unavailable = 0;
-        var eligible = 0;
-        foreach (var drive in drives)
+        List<VolumeCapacity> values = new(Math.Min(drives.Length, MaximumVolumes));
+        int unavailable = 0;
+        int eligible = 0;
+        foreach (DriveInfo? drive in drives)
         {
             try
             {
@@ -25,8 +25,8 @@ public static class VolumeReader
                 eligible++;
                 if (eligible > MaximumVolumes) continue;
                 if (!drive.IsReady) { unavailable++; continue; }
-                var total = drive.TotalSize;
-                var available = drive.AvailableFreeSpace;
+                long total = drive.TotalSize;
+                long available = drive.AvailableFreeSpace;
                 if (total <= 0 || available < 0 || available > total || string.IsNullOrWhiteSpace(drive.Name) ||
                     drive.Name.Length > 256 || drive.Name.Any(char.IsControl))
                 {

@@ -15,7 +15,7 @@ public sealed class TimelineLogCleanup(IDbContextFactory<OperationsDbContext> co
     private async Task<int> RunServiceBatchAsync(string source, int retentionDays, CancellationToken token)
     {
         if (retentionDays is < 1 or > 3650) throw new ArgumentOutOfRangeException(nameof(retentionDays));
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using OperationsDbContext db = await contexts.CreateDbContextAsync(token);
         return await db.Database.ExecuteSqlInterpolatedAsync($"DELETE TOP (500) FROM [operations].[TimelineRecords] WHERE [Source] = {source} AND [Time] < DATEADD(day, {-retentionDays}, TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'))", token);
     }
     public async Task<long> RunAsync(CancellationToken token)
@@ -25,7 +25,7 @@ public sealed class TimelineLogCleanup(IDbContextFactory<OperationsDbContext> co
         int removed;
         do
         {
-            await using var db = await contexts.CreateDbContextAsync(token);
+            await using OperationsDbContext db = await contexts.CreateDbContextAsync(token);
             removed = await db.Database.ExecuteSqlRawAsync("""
                 DELETE TOP (500) timeline
                 FROM operations.TimelineRecords AS timeline

@@ -19,11 +19,11 @@ internal sealed class KevUpdate(IDbContextFactory<SecurityAnalysisDbContext> con
     internal const string OfflineLicenseEvidence = "Administrator-provided KEV-format snapshot; upstream provenance and license are not verified.";
     internal async Task<KevUpdateResult> RunAsync(Guid sourceId, CancellationToken token, bool onlyWhenDue = false)
     {
-        await using var lease = await IntelligenceRefreshLease.TryAcquireAsync(contexts, sourceId, token);
+        await using IntelligenceRefreshLease? lease = await IntelligenceRefreshLease.TryAcquireAsync(contexts, sourceId, token);
         if (lease is null) return KevUpdateResult.Busy;
         IntelligenceSource? source;
         IntelligenceCache? cached;
-        await using (var read = await contexts.CreateDbContextAsync(token))
+        await using (SecurityAnalysisDbContext read = await contexts.CreateDbContextAsync(token))
         {
             source = await read.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Id == sourceId, token);
             if (source is null || !source.Enabled || source.Key != "cisa-kev") return KevUpdateResult.Unavailable;
@@ -35,13 +35,13 @@ internal sealed class KevUpdate(IDbContextFactory<SecurityAnalysisDbContext> con
                                 !read.IntelligenceRevisions.Any(x => x.SourceId == revision.SourceId && x.Digest == revision.Digest && x.Revoked)
                             select cache).SingleOrDefaultAsync(token);
         }
-        var etag = cached?.ETag;
-        var modified = cached?.LastModified;
+        string? etag = cached?.ETag;
+        DateTimeOffset? modified = cached?.LastModified;
         KevDownload download;
         KevCatalogMetadata? metadata = null;
         try
         {
-            using var client = (clients ?? throw new InvalidOperationException("HTTP client factory is required for online updates.")).CreateClient(IntelligenceHttp.KevClientName);
+            using HttpClient client = (clients ?? throw new InvalidOperationException("HTTP client factory is required for online updates.")).CreateClient(IntelligenceHttp.KevClientName);
             download = await new KevCatalogClient(client).FetchAsync(etag, modified, source.MaximumBytes, token);
             if (download.ETag is { Length: > 512 }) throw new InvalidDataException("KEV response ETag is too long.");
             if (download.Content is not null)
@@ -49,7 +49,7 @@ internal sealed class KevUpdate(IDbContextFactory<SecurityAnalysisDbContext> con
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or OperationCanceledException && !token.IsCancellationRequested)
         {
-            var reason = ex switch
+            string reason = ex switch
             {
                 InvalidDataException => "KEV content or response failed validation.",
                 OperationCanceledException => "KEV retrieval timed out.",
@@ -65,15 +65,15 @@ internal sealed class KevUpdate(IDbContextFactory<SecurityAnalysisDbContext> con
     private async Task<KevUpdateResult> PersistAsync(IntelligenceSource source, KevDownload download, KevCatalogMetadata? metadata,
         IntelligenceCache? cached, Guid? offlineActor, IOperationAuditWriter<OperationAudit>? audit, CancellationToken token)
     {
-        var sourceId = source.Id;
-        var mappingVersion = offlineActor is null ? MappingVersion : OfflineMappingVersion;
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        var current = await db.IntelligenceSources
+        Guid sourceId = source.Id;
+        string mappingVersion = offlineActor is null ? MappingVersion : OfflineMappingVersion;
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        IntelligenceSource? current = await db.IntelligenceSources
             .FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
             .SingleOrDefaultAsync(token);
         if (current is null || !current.Enabled || !current.Version.AsSpan().SequenceEqual(source.Version)) return KevUpdateResult.Conflict;
-        var currentCache = await db.IntelligenceCaches.SingleOrDefaultAsync(x => x.SourceId == sourceId, token);
+        IntelligenceCache? currentCache = await db.IntelligenceCaches.SingleOrDefaultAsync(x => x.SourceId == sourceId, token);
         if (download.Content is null && (cached is null || currentCache is null || currentCache.RevisionId != cached.RevisionId ||
             currentCache.ETag != cached.ETag || currentCache.LastModified != cached.LastModified ||
             !await db.IntelligenceRevisions.AnyAsync(x => x.SourceId == sourceId && x.Id == cached.RevisionId && !x.Revoked && x.Normalized && x.MappingVersion == MappingVersion &&
@@ -82,7 +82,7 @@ internal sealed class KevUpdate(IDbContextFactory<SecurityAnalysisDbContext> con
         var existing = download.Digest is null ? null : await db.IntelligenceRevisions.AsNoTracking()
             .Where(x => x.SourceId == sourceId && x.Digest == download.Digest && x.MappingVersion == mappingVersion)
             .Select(x => new { x.Id, x.Revoked, x.Normalized, x.ContentPurgedAt }).SingleOrDefaultAsync(token);
-        var contentRevoked = download.Digest is not null && await db.IntelligenceRevisions.AsNoTracking()
+        bool contentRevoked = download.Digest is not null && await db.IntelligenceRevisions.AsNoTracking()
             .AnyAsync(x => x.SourceId == sourceId && x.Digest == download.Digest && x.Revoked, token);
         if (contentRevoked || existing is { Normalized: false, ContentPurgedAt: null })
         {
@@ -95,11 +95,11 @@ internal sealed class KevUpdate(IDbContextFactory<SecurityAnalysisDbContext> con
             return KevUpdateResult.Failed;
         }
         Guid? existingId = existing?.Id;
-        var revisionExists = existingId is not null;
+        bool revisionExists = existingId is not null;
         if (existing is { ContentPurgedAt: not null })
         {
             if (download.Content is null || metadata is null || await db.KevRecords.AnyAsync(x => x.RevisionId == existing.Id, token)) return KevUpdateResult.Conflict;
-            var restored = await db.IntelligenceRevisions.SingleAsync(x => x.Id == existing.Id, token);
+            IntelligenceRevision? restored = await db.IntelligenceRevisions.SingleAsync(x => x.Id == existing.Id, token);
             restored.Artifact = download.Content;
             restored.RetrievedAt = clock.GetUtcNow();
             restored.RecordCount = metadata.RecordCount;
@@ -109,7 +109,7 @@ internal sealed class KevUpdate(IDbContextFactory<SecurityAnalysisDbContext> con
         }
         if (download.Content is not null && metadata is not null && existingId is null)
         {
-            var revision = new IntelligenceRevision
+            IntelligenceRevision revision = new()
             {
                 SourceId = sourceId, UpstreamVersion = metadata.Version, ReleasedAt = metadata.ReleasedAt,
                 RetrievedAt = clock.GetUtcNow(), Digest = download.Digest!, Artifact = download.Content,
@@ -148,9 +148,9 @@ internal sealed class KevUpdate(IDbContextFactory<SecurityAnalysisDbContext> con
             if (download.Content is not null && !revisionExists)
             {
                 db.ChangeTracker.Clear();
-                var pending = 0;
-                var written = 0;
-                foreach (var record in KevNormalizer.Read(download.Content, existingId!.Value))
+                int pending = 0;
+                int written = 0;
+                foreach (KevRecord? record in KevNormalizer.Read(download.Content, existingId!.Value))
                 {
                     db.KevRecords.Add(record);
                     written++;
@@ -164,7 +164,7 @@ internal sealed class KevUpdate(IDbContextFactory<SecurityAnalysisDbContext> con
             }
             if (offlineActor is { } actor)
             {
-                var importedAt = clock.GetUtcNow();
+                DateTimeOffset importedAt = clock.GetUtcNow();
                 db.OfflineImports.Add(new OfflineImport { SourceId = sourceId, RevisionId = existingId!.Value, ActorId = actor, ImportedAt = importedAt });
                 await db.SaveChangesAsync(token);
                 await audit!.AppendAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(),
@@ -180,8 +180,8 @@ internal sealed class KevUpdate(IDbContextFactory<SecurityAnalysisDbContext> con
     internal async Task<KevUpdateResult> ImportAsync(Guid sourceId, byte[] content, Guid actor,
         IOperationAuditWriter<OperationAudit> audit, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var source = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Id == sourceId, token);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        IntelligenceSource? source = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Id == sourceId, token);
         if (source is null || !source.Enabled || source.Key != "cisa-kev") return KevUpdateResult.Unavailable;
         KevCatalogMetadata metadata;
         try { metadata = KevCatalogValidator.Validate(content, source.MaximumBytes, source.MaximumRecords); }
@@ -191,8 +191,8 @@ internal sealed class KevUpdate(IDbContextFactory<SecurityAnalysisDbContext> con
 
     private async Task RecordFailureAsync(IntelligenceSource source, string reason, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var current = await db.IntelligenceSources.SingleOrDefaultAsync(x => x.Id == source.Id, token);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        IntelligenceSource? current = await db.IntelligenceSources.SingleOrDefaultAsync(x => x.Id == source.Id, token);
         if (current is null || !current.Version.AsSpan().SequenceEqual(source.Version)) return;
         current.LastCheckedAt = clock.GetUtcNow();
         current.LastError = reason;

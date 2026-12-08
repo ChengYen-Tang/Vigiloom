@@ -16,9 +16,9 @@ internal sealed class IntelligenceSettingsAccess(IHttpClientFactory clients)
 
     private async Task<TResult> SendAsync<TResult>(HttpMethod method, Guid sourceId, string action, object input, Guid actor, CancellationToken token)
     {
-        using var request = new HttpRequestMessage(method, $"internal/v1/intelligence/sources/{sourceId:D}/{action}")
+        using HttpRequestMessage request = new(method, $"internal/v1/intelligence/sources/{sourceId:D}/{action}")
         { Content = JsonContent.Create(new { Input = input, ActorId = actor }) };
-        using var response = await clients.CreateClient("security").SendAsync(request, token);
+        using HttpResponseMessage response = await clients.CreateClient("security").SendAsync(request, token);
         if (response.StatusCode == HttpStatusCode.BadRequest) throw new ArgumentException("Invalid intelligence settings.");
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<TResult>(cancellationToken: token))!;

@@ -12,10 +12,10 @@ internal static class AgentQueueCapacityWriter
     internal static async Task<AgentQueueCapacityView?> UpdateAsync(DbContext db, Guid? deviceId, AgentQueueCapacityUpdate update,
         Guid actorId, DateTimeOffset now, byte[] version, CancellationToken token)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
         if (deviceId is Guid device && await HostDeviceDeletion.IsDeletedAsync(db, device, token)) return null;
-        var rows = await db.Set<AgentQueueCapacitySetting>().FromSqlInterpolated($"SELECT * FROM [agent].[QueueCapacitySettings] WITH (UPDLOCK, HOLDLOCK) WHERE [DeviceId] IS NULL OR [DeviceId] = {deviceId}").ToListAsync(token);
-        var setting = rows.SingleOrDefault(x => x.DeviceId == deviceId);
+        List<AgentQueueCapacitySetting> rows = await db.Set<AgentQueueCapacitySetting>().FromSqlInterpolated($"SELECT * FROM [agent].[QueueCapacitySettings] WITH (UPDLOCK, HOLDLOCK) WHERE [DeviceId] IS NULL OR [DeviceId] = {deviceId}").ToListAsync(token);
+        AgentQueueCapacitySetting? setting = rows.SingleOrDefault(x => x.DeviceId == deviceId);
         if (setting is null)
         {
             if (version.Length != 0) return null;
@@ -33,7 +33,7 @@ internal static class AgentQueueCapacityWriter
         setting.UpdatedAt = now;
         setting.UpdatedBy = actorId;
         db.Entry(setting).Property(x => x.UpdatedAt).IsModified = true;
-        var view = AgentQueueCapacityConfiguration.ToView(deviceId, rows);
+        AgentQueueCapacityView view = AgentQueueCapacityConfiguration.ToView(deviceId, rows);
         try
         {
             await db.SaveChangesAsync(token);

@@ -16,7 +16,7 @@ internal static class SelfOtlpEndpoints
 
     internal static void MapSelfOtlpEndpoints(this WebApplication app)
     {
-        var group = app.MapGroup(Prefix).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(OtlpBodyReader.MaximumBytes));
+        RouteGroupBuilder group = app.MapGroup(Prefix).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(OtlpBodyReader.MaximumBytes));
         group.MapPost("/v1/logs", async (HttpContext context, SelfSourceProvider source, SelfCandidateObserver candidates,
             IDbContextFactory<ServiceObservabilityDbContext> db, IApplicationLogDelivery logs, CancellationToken token) =>
             await OtlpHttpReceiver.ReceiveAsync(context, ExportLogsServiceRequest.Parser, (new TelemetryExports(db, candidates, logs) { Diagnostics = context.RequestServices.GetService<DiagnosticBuffer>() }).LogsAsync,

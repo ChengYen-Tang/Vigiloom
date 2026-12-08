@@ -17,29 +17,30 @@ public sealed class ResourcesDataMigrationTests
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (source, outerToken) =>
         await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (target, token) =>
         {
-            var sourceOptions = Options(source.ConnectionString);
-            var targetOptions = Options(target.ConnectionString);
-            await using (var db = new ResourcesDbContext(sourceOptions)) await db.Database.MigrateAsync(token);
-            await using (var db = new ResourcesDbContext(targetOptions)) await db.Database.MigrateAsync(token);
-            var sourceLinksOptions = new DbContextOptionsBuilder<ResourceDeploymentLinksDbContext>().UseSqlServer(source.ConnectionString,
+            DbContextOptions<ResourcesDbContext> sourceOptions = Options(source.ConnectionString);
+            DbContextOptions<ResourcesDbContext> targetOptions = Options(target.ConnectionString);
+            await using (ResourcesDbContext db = new(sourceOptions)) await db.Database.MigrateAsync(token);
+            await using (ResourcesDbContext db = new(targetOptions)) await db.Database.MigrateAsync(token);
+            DbContextOptions<ResourceDeploymentLinksDbContext> sourceLinksOptions = new DbContextOptionsBuilder<ResourceDeploymentLinksDbContext>().UseSqlServer(source.ConnectionString,
                 sql => sql.MigrationsHistoryTable(ResourceDeploymentLinksDbContext.MigrationHistory, "resources")).Options;
-            var newLinksOptions = new DbContextOptionsBuilder<ResourceDeploymentLinksDbContext>().UseSqlServer(target.ConnectionString,
+            DbContextOptions<ResourceDeploymentLinksDbContext> newLinksOptions = new DbContextOptionsBuilder<ResourceDeploymentLinksDbContext>().UseSqlServer(target.ConnectionString,
                 sql => sql.MigrationsHistoryTable(ResourceDeploymentLinksDbContext.MigrationHistory, "resources")).Options;
-            await using (var db = new ResourceDeploymentLinksDbContext(sourceLinksOptions)) await db.Database.MigrateAsync(token);
-            await using (var db = new ResourceDeploymentLinksDbContext(newLinksOptions)) await db.Database.MigrateAsync(token);
-            var now = DateTimeOffset.UtcNow;
-            var package = new AgentPackage { Id = Guid.CreateVersion7(), Version = "1.2.3", RuntimeIdentifier = "win-x64",
+            await using (ResourceDeploymentLinksDbContext db = new(sourceLinksOptions)) await db.Database.MigrateAsync(token);
+            await using (ResourceDeploymentLinksDbContext db = new(newLinksOptions)) await db.Database.MigrateAsync(token);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            AgentPackage package = new()
+            { Id = Guid.CreateVersion7(), Version = "1.2.3", RuntimeIdentifier = "win-x64",
                 Sha256 = new string('a', 64), ManifestSha256 = new string('b', 64), Size = 1024 };
-            var template = new PublicTemplate("Default", true, true, now);
+            PublicTemplate template = new("Default", true, true, now);
             template.SetDefault(true, now);
-            var sourceId = Guid.CreateVersion7();
-            var candidate = new ApplicationCandidate(sourceId, "new-api", "Production", "New API", "", now);
-            var approved = new ApplicationService(sourceId, "order-api", "Production", "Orders", "", now);
-            var device = new Device("Server", "server.example", true, DateTimeOffset.UtcNow);
+            Guid sourceId = Guid.CreateVersion7();
+            ApplicationCandidate candidate = new(sourceId, "new-api", "Production", "New API", "", now);
+            ApplicationService approved = new(sourceId, "order-api", "Production", "Orders", "", now);
+            Device device = new("Server", "server.example", true, DateTimeOffset.UtcNow);
             device.SetTemplatePublication(template.Id, false, now);
-            var group = new Group("Servers", DateTimeOffset.UtcNow);
-            var serviceId = Guid.CreateVersion7();
-            await using (var db = new ResourcesDbContext(sourceOptions))
+            Group group = new("Servers", DateTimeOffset.UtcNow);
+            Guid serviceId = Guid.CreateVersion7();
+            await using (ResourcesDbContext db = new(sourceOptions))
             {
                 db.PublicTemplates.Add(template);
                 db.Devices.Add(device);
@@ -49,17 +50,18 @@ public sealed class ResourcesDataMigrationTests
                 db.DeviceTargets.Add(new DeviceTarget(device.Id, "extra.example"));
                 await db.SaveChangesAsync(token);
             }
-            var instanceId = Guid.CreateVersion7();
-            var link = new DeploymentLink(device.Id, instanceId, Guid.CreateVersion7(), "Verified", now);
-            var ended = new DeploymentLink(device.Id, instanceId, Guid.CreateVersion7(), "Previous", now.AddMinutes(-1));
+            Guid instanceId = Guid.CreateVersion7();
+            DeploymentLink link = new(device.Id, instanceId, Guid.CreateVersion7(), "Verified", now);
+            DeploymentLink ended = new(device.Id, instanceId, Guid.CreateVersion7(), "Previous", now.AddMinutes(-1));
             ended.End(now.AddSeconds(-30));
-            await using (var db = new ResourceDeploymentLinksDbContext(sourceLinksOptions))
+            await using (ResourceDeploymentLinksDbContext db = new(sourceLinksOptions))
             { db.Links.AddRange(link, ended); await db.SaveChangesAsync(token); }
-            var agent = new RegisteredAgent { Id = Guid.CreateVersion7(), DeviceId = device.Id, DeviceGeneration = 0, Verifier = new byte[32], CreatedAt = now };
-            var enrollment = new AgentEnrollment { Id = Guid.CreateVersion7(), DeviceId = device.Id, DeviceGeneration = 0,
+            RegisteredAgent agent = new() { Id = Guid.CreateVersion7(), DeviceId = device.Id, DeviceGeneration = 0, Verifier = new byte[32], CreatedAt = now };
+            AgentEnrollment enrollment = new()
+            { Id = Guid.CreateVersion7(), DeviceId = device.Id, DeviceGeneration = 0,
                 Verifier = new byte[32], CreatedAt = now, ExpiresAt = now.AddMinutes(15), AgentId = agent.Id };
-            var updateId = Guid.CreateVersion7();
-            await using (var db = new ResourcesDbContext(sourceOptions))
+            Guid updateId = Guid.CreateVersion7();
+            await using (ResourcesDbContext db = new(sourceOptions))
             {
                 db.ApplicationCandidates.Add(candidate); db.ApplicationServices.Add(approved);
                 db.AgentPackages.Add(package); db.Agents.Add(agent); db.AgentEnrollments.Add(enrollment);
@@ -83,12 +85,12 @@ public sealed class ResourcesDataMigrationTests
                     """, token);
             }
             await ResourcesDataMigration.CopyAsync(source.ConnectionString, target.ConnectionString, token);
-            await using (var db = new ResourceDeploymentLinksDbContext(newLinksOptions))
+            await using (ResourceDeploymentLinksDbContext db = new(newLinksOptions))
             {
                 Assert.IsTrue(await db.Links.AnyAsync(x => x.Id == link.Id && x.DeviceId == device.Id && x.ServiceInstanceId == instanceId && x.EndedAt == null, token));
                 Assert.IsTrue(await db.Links.AnyAsync(x => x.Id == ended.Id && x.EndedAt != null, token));
             }
-            await using (var db = new ResourcesDbContext(targetOptions))
+            await using (ResourcesDbContext db = new(targetOptions))
             {
                 Assert.IsTrue(await db.Devices.AnyAsync(x => x.Id == device.Id && x.Address == "server.example", token));
                 Assert.IsTrue(await db.DeviceTargets.AnyAsync(x => x.DeviceId == device.Id && x.Address == "extra.example", token));

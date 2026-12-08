@@ -9,34 +9,34 @@ public sealed class HostLogRetention(IDbContextFactory<CentralLogsDbContext> con
 {
     public async Task<long> CountAsync(DateTimeOffset cutoff, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using CentralLogsDbContext db = await contexts.CreateDbContextAsync(token);
         await ReconcileCompletedAsync(db, cutoff, token);
         return await Eligible(db, cutoff).LongCountAsync(token);
     }
 
     public async Task<int> DeleteAsync(DateTimeOffset cutoff, int batchSize, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using CentralLogsDbContext db = await contexts.CreateDbContextAsync(token);
         await ReconcileCompletedAsync(db, cutoff, token);
-        var rows = Eligible(db, cutoff).OrderBy(log => log.ReceivedAt).ThenBy(log => log.RowId).Select(log => log.RowId).Take(batchSize);
+        IQueryable<long> rows = Eligible(db, cutoff).OrderBy(log => log.ReceivedAt).ThenBy(log => log.RowId).Select(log => log.RowId).Take(batchSize);
         return await db.HostLogs.Where(log => rows.Contains(log.RowId)).ExecuteDeleteAsync(token);
     }
 
     private async Task ReconcileCompletedAsync(CentralLogsDbContext db, DateTimeOffset cutoff, CancellationToken token)
     {
-        var offset = 0;
+        int offset = 0;
         while (true)
         {
-            var deliveries = await (from reference in db.HostLogSecurityReferences
+            Guid[] deliveries = await (from reference in db.HostLogSecurityReferences
                 join log in db.HostLogs on new { reference.AgentId, reference.MessageId } equals new { log.AgentId, log.MessageId }
                 where log.ReceivedAt < cutoff
                 select reference.DeliveryId).Distinct().OrderBy(id => id).Skip(offset).Take(500).ToArrayAsync(token);
             if (deliveries.Length == 0) return;
-            using var response = await clients.CreateClient("security-log-retention").PostAsJsonAsync("internal/v1/host-log-work/completed", deliveries, token);
+            using HttpResponseMessage response = await clients.CreateClient("security-log-retention").PostAsJsonAsync("internal/v1/host-log-work/completed", deliveries, token);
             response.EnsureSuccessStatusCode();
-            var completed = await response.Content.ReadFromJsonAsync<Guid[]>(cancellationToken: token)
+            Guid[] completed = await response.Content.ReadFromJsonAsync<Guid[]>(cancellationToken: token)
                 ?? throw new InvalidOperationException("Security returned an empty host log work result.");
-            var valid = completed.Intersect(deliveries).ToArray();
+            Guid[] valid = completed.Intersect(deliveries).ToArray();
             if (valid.Length > 0)
                 await db.HostLogSecurityReferences.Where(reference => valid.Contains(reference.DeliveryId)).ExecuteDeleteAsync(token);
             offset += deliveries.Length - valid.Length;

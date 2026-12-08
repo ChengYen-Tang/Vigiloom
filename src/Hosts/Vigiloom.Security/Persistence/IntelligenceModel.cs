@@ -7,7 +7,7 @@ internal static class IntelligenceModel
 {
     internal static void Configure(ModelBuilder model)
     {
-        var source = model.Entity<IntelligenceSource>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<IntelligenceSource> source = model.Entity<IntelligenceSource>();
         source.ToTable("IntelligenceSources", t =>
         {
             t.HasCheckConstraint("CK_IntelligenceSources_Id", "[Id] <> '00000000-0000-0000-0000-000000000000'");
@@ -27,7 +27,7 @@ internal static class IntelligenceModel
         source.Property(x => x.ProtectedCredential).HasMaxLength(8192);
         source.Property(x => x.Version).IsRowVersion();
 
-        var revision = model.Entity<IntelligenceRevision>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<IntelligenceRevision> revision = model.Entity<IntelligenceRevision>();
         revision.ToTable("IntelligenceRevisions", t =>
         {
             t.HasCheckConstraint("CK_IntelligenceRevisions_Id", "[Id] <> '00000000-0000-0000-0000-000000000000'");
@@ -46,7 +46,7 @@ internal static class IntelligenceModel
         revision.Property(x => x.Artifact).IsRequired();
         revision.HasIndex(x => new { x.SourceId, x.Digest, x.MappingVersion }).IsUnique();
         revision.HasOne<IntelligenceSource>().WithMany().HasForeignKey(x => x.SourceId).OnDelete(DeleteBehavior.NoAction);
-        var activation = model.Entity<IntelligenceActivation>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<IntelligenceActivation> activation = model.Entity<IntelligenceActivation>();
         activation.ToTable("IntelligenceActivations");
         activation.HasKey(x => x.SourceId).IsClustered();
         activation.Property(x => x.SourceId).ValueGeneratedNever();
@@ -56,7 +56,7 @@ internal static class IntelligenceModel
         activation.HasOne<IntelligenceRevision>().WithMany().HasForeignKey(x => new { x.SourceId, x.RevisionId })
             .HasPrincipalKey(x => new { x.SourceId, x.Id }).OnDelete(DeleteBehavior.NoAction);
 
-        var cache = model.Entity<IntelligenceCache>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<IntelligenceCache> cache = model.Entity<IntelligenceCache>();
         cache.ToTable("IntelligenceCaches");
         cache.HasKey(x => x.SourceId).IsClustered();
         cache.Property(x => x.SourceId).ValueGeneratedNever();
@@ -66,7 +66,7 @@ internal static class IntelligenceModel
         cache.HasOne<IntelligenceRevision>().WithMany().HasForeignKey(x => new { x.SourceId, x.RevisionId })
             .HasPrincipalKey(x => new { x.SourceId, x.Id }).OnDelete(DeleteBehavior.NoAction);
 
-        var history = model.Entity<IntelligenceActivationEvent>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<IntelligenceActivationEvent> history = model.Entity<IntelligenceActivationEvent>();
         history.ToTable("IntelligenceActivationEvents", t => t.HasCheckConstraint("CK_IntelligenceActivationEvents_Actor", "([Scheduled] = 1 AND [ActorId] IS NULL) OR ([Scheduled] = 0 AND [ActorId] IS NOT NULL AND [ActorId] <> '00000000-0000-0000-0000-000000000000')"));
         history.HasKey(x => x.RowId).IsClustered();
         history.Property(x => x.RowId).UseIdentityColumn();
@@ -76,7 +76,7 @@ internal static class IntelligenceModel
         history.HasOne<IntelligenceRevision>().WithMany().HasForeignKey(x => new { x.SourceId, x.PreviousRevisionId })
             .HasPrincipalKey(x => new { x.SourceId, x.Id }).OnDelete(DeleteBehavior.NoAction);
 
-        var kev = model.Entity<KevRecord>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<KevRecord> kev = model.Entity<KevRecord>();
         kev.ToTable("KevRecords");
         kev.HasKey(x => x.RowId).IsClustered();
         kev.Property(x => x.RowId).UseIdentityColumn();
@@ -89,7 +89,7 @@ internal static class IntelligenceModel
         kev.HasIndex(x => new { x.RevisionId, x.CveId }).IsUnique();
         kev.HasOne<IntelligenceRevision>().WithMany().HasForeignKey(x => x.RevisionId).OnDelete(DeleteBehavior.NoAction);
 
-        var debian = model.Entity<DebianAdvisory>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<DebianAdvisory> debian = model.Entity<DebianAdvisory>();
         debian.ToTable("DebianAdvisories", t =>
         {
             t.HasCheckConstraint("CK_DebianAdvisories_State", "[State] BETWEEN 0 AND 3");
@@ -104,7 +104,7 @@ internal static class IntelligenceModel
         debian.HasIndex(x => new { x.RevisionId, x.Release, x.SourcePackage, x.AdvisoryId }).IsUnique();
         debian.HasOne<IntelligenceRevision>().WithMany().HasForeignKey(x => x.RevisionId).OnDelete(DeleteBehavior.NoAction);
 
-        var ubuntuDocument = model.Entity<UbuntuDocument>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<UbuntuDocument> ubuntuDocument = model.Entity<UbuntuDocument>();
         ubuntuDocument.ToTable("UbuntuDocuments", t => t.HasCheckConstraint("CK_UbuntuDocuments_Length", "[OriginalLength] BETWEEN 1 AND 8388608 AND DATALENGTH([Compressed]) > 0"));
         ubuntuDocument.HasKey(x => x.RowId).IsClustered();
         ubuntuDocument.Property(x => x.RowId).UseIdentityColumn();
@@ -115,7 +115,7 @@ internal static class IntelligenceModel
         ubuntuDocument.HasAlternateKey(x => new { x.Digest, x.MappingVersion }).IsClustered(false);
         ubuntuDocument.HasAlternateKey(x => new { x.Digest, x.MappingVersion, x.AdvisoryId }).IsClustered(false);
 
-        var ubuntuScope = model.Entity<UbuntuScope>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<UbuntuScope> ubuntuScope = model.Entity<UbuntuScope>();
         ubuntuScope.ToTable("UbuntuScopes");
         ubuntuScope.HasKey(x => x.RowId).IsClustered();
         ubuntuScope.Property(x => x.RowId).UseIdentityColumn();
@@ -127,7 +127,7 @@ internal static class IntelligenceModel
         ubuntuScope.HasOne<UbuntuDocument>().WithMany().HasForeignKey(x => new { x.Digest, x.MappingVersion })
             .HasPrincipalKey(x => new { x.Digest, x.MappingVersion }).OnDelete(DeleteBehavior.NoAction);
 
-        var ubuntuRevision = model.Entity<UbuntuRevisionDocument>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<UbuntuRevisionDocument> ubuntuRevision = model.Entity<UbuntuRevisionDocument>();
         ubuntuRevision.ToTable("UbuntuRevisionDocuments");
         ubuntuRevision.HasKey(x => new { x.RevisionId, x.AdvisoryId }).IsClustered();
         ubuntuRevision.Property(x => x.AdvisoryId).HasMaxLength(128).IsUnicode(false).UseCollation("Latin1_General_100_BIN2").IsRequired();
@@ -139,7 +139,7 @@ internal static class IntelligenceModel
         ubuntuRevision.HasOne<UbuntuDocument>().WithMany().HasForeignKey(x => new { x.Digest, x.MappingVersion, x.AdvisoryId })
             .HasPrincipalKey(x => new { x.Digest, x.MappingVersion, x.AdvisoryId }).OnDelete(DeleteBehavior.NoAction);
 
-        var import = model.Entity<AdvisoryImport>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<AdvisoryImport> import = model.Entity<AdvisoryImport>();
         import.ToTable("AdvisoryImports", t =>
         {
             t.HasCheckConstraint("CK_AdvisoryImports_Values", "[Id] <> '00000000-0000-0000-0000-000000000000' AND [WindowStart] <= [WindowEnd] AND [Phase] BETWEEN 1 AND 5 AND [PageCount] BETWEEN 0 AND 100000 AND [RecordCount] BETWEEN 0 AND 100000 AND [TotalBytes] BETWEEN 0 AND 1073741824");
@@ -169,7 +169,7 @@ internal static class IntelligenceModel
         import.HasOne<IntelligenceRevision>().WithMany().HasForeignKey(x => new { x.SourceId, x.ResultRevisionId })
             .HasPrincipalKey(x => new { x.SourceId, x.Id }).OnDelete(DeleteBehavior.NoAction);
 
-        var page = model.Entity<AdvisoryImportPage>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<AdvisoryImportPage> page = model.Entity<AdvisoryImportPage>();
         page.ToTable("AdvisoryImportPages", t => t.HasCheckConstraint("CK_AdvisoryImportPages_Values", "[Number] > 0 AND [Phase] BETWEEN 1 AND 2 AND DATALENGTH([Payload]) BETWEEN 1 AND 2097152"));
         page.HasKey(x => x.RowId).IsClustered();
         page.Property(x => x.RowId).UseIdentityColumn();
@@ -181,7 +181,7 @@ internal static class IntelligenceModel
         page.HasIndex(x => new { x.ImportId, x.Reconciliation, x.Phase, x.NextCursor });
         page.HasOne<AdvisoryImport>().WithMany().HasForeignKey(x => x.ImportId).OnDelete(DeleteBehavior.NoAction);
 
-        var entry = model.Entity<AdvisoryImportEntry>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<AdvisoryImportEntry> entry = model.Entity<AdvisoryImportEntry>();
         entry.ToTable("AdvisoryImportEntries", t => t.HasCheckConstraint("CK_AdvisoryImportEntries_Ordinal", "[Ordinal] BETWEEN 0 AND 99"));
         entry.HasKey(x => x.RowId).IsClustered();
         entry.Property(x => x.RowId).UseIdentityColumn();
@@ -192,7 +192,7 @@ internal static class IntelligenceModel
         entry.HasOne<AdvisoryImportPage>().WithMany().HasForeignKey(x => new { x.ImportId, x.PageRowId })
             .HasPrincipalKey(x => new { x.ImportId, x.RowId }).OnDelete(DeleteBehavior.NoAction);
 
-        var advisoryRevision = model.Entity<AdvisoryRevisionEntry>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<AdvisoryRevisionEntry> advisoryRevision = model.Entity<AdvisoryRevisionEntry>();
         advisoryRevision.ToTable("AdvisoryRevisionEntries");
         advisoryRevision.HasKey(x => x.RowId).IsClustered();
         advisoryRevision.Property(x => x.RowId).UseIdentityColumn();
@@ -202,7 +202,7 @@ internal static class IntelligenceModel
         advisoryRevision.HasOne<AdvisoryImportEntry>().WithMany().HasForeignKey(x => new { x.EntryRowId, x.AdvisoryId })
             .HasPrincipalKey(x => new { x.RowId, x.AdvisoryId }).OnDelete(DeleteBehavior.NoAction);
 
-        var sigma = model.Entity<SigmaRule>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<SigmaRule> sigma = model.Entity<SigmaRule>();
         sigma.ToTable("SigmaRules", t => t.HasCheckConstraint("CK_SigmaRules_Content", "DATALENGTH([Content]) BETWEEN 1 AND 1048576"));
         sigma.HasKey(x => x.RowId).IsClustered();
         sigma.Property(x => x.RowId).UseIdentityColumn();
@@ -222,7 +222,7 @@ internal static class IntelligenceModel
         sigma.HasIndex(x => new { x.RevisionId, x.RuleId }).IsUnique().HasFilter("[RuleId] IS NOT NULL");
         sigma.HasOne<IntelligenceRevision>().WithMany().HasForeignKey(x => x.RevisionId).OnDelete(DeleteBehavior.NoAction);
 
-        var sigmaManifest = model.Entity<SigmaManifest>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<SigmaManifest> sigmaManifest = model.Entity<SigmaManifest>();
         sigmaManifest.ToTable("SigmaManifests", t => t.HasCheckConstraint("CK_SigmaManifests_Count", "[IncludedCount] >= 0 AND [ExcludedCount] >= 0"));
         sigmaManifest.HasKey(x => x.RowId).IsClustered();
         sigmaManifest.Property(x => x.RowId).UseIdentityColumn();
@@ -231,7 +231,7 @@ internal static class IntelligenceModel
         sigmaManifest.HasIndex(x => x.RevisionId).IsUnique();
         sigmaManifest.HasOne<IntelligenceRevision>().WithMany().HasForeignKey(x => x.RevisionId).OnDelete(DeleteBehavior.NoAction);
 
-        var signature = model.Entity<SignatureFile>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<SignatureFile> signature = model.Entity<SignatureFile>();
         signature.ToTable("SignatureFiles", t =>
         {
             t.HasCheckConstraint("CK_SignatureFiles_Content",
@@ -246,7 +246,7 @@ internal static class IntelligenceModel
         signature.HasIndex(x => new { x.RevisionId, x.Path }).IsUnique();
         signature.HasOne<IntelligenceRevision>().WithMany().HasForeignKey(x => x.RevisionId).OnDelete(DeleteBehavior.NoAction);
 
-        var ioc = model.Entity<IocEntry>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<IocEntry> ioc = model.Entity<IocEntry>();
         ioc.ToTable("IocEntries", t => t.HasCheckConstraint("CK_IocEntries_Line", "[LineNumber] > 0"));
         ioc.HasKey(x => x.RowId).IsClustered();
         ioc.Property(x => x.RowId).UseIdentityColumn();
@@ -256,7 +256,7 @@ internal static class IntelligenceModel
         ioc.HasIndex(x => new { x.SignatureFileRowId, x.LineNumber }).IsUnique();
         ioc.HasOne<SignatureFile>().WithMany().HasForeignKey(x => x.SignatureFileRowId).OnDelete(DeleteBehavior.NoAction);
 
-        var msrc = model.Entity<MsrcDocument>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<MsrcDocument> msrc = model.Entity<MsrcDocument>();
         msrc.ToTable("MsrcDocuments");
         msrc.HasKey(x => x.RowId).IsClustered();
         msrc.Property(x => x.RowId).UseIdentityColumn();
@@ -264,7 +264,7 @@ internal static class IntelligenceModel
         msrc.Property(x => x.Digest).HasColumnType("binary(32)").IsRequired();
         msrc.HasIndex(x => new { x.RevisionId, x.DocumentId }).IsUnique();
         msrc.HasOne<IntelligenceRevision>().WithMany().HasForeignKey(x => x.RevisionId).OnDelete(DeleteBehavior.NoAction);
-        var msrcArtifact = model.Entity<MsrcArtifact>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<MsrcArtifact> msrcArtifact = model.Entity<MsrcArtifact>();
         msrcArtifact.ToTable("MsrcArtifacts", t => t.HasCheckConstraint("CK_MsrcArtifacts_Content", "DATALENGTH([Content]) BETWEEN 1 AND 67108864"));
         msrcArtifact.HasKey(x => x.RowId).IsClustered();
         msrcArtifact.Property(x => x.RowId).UseIdentityColumn();
@@ -274,7 +274,7 @@ internal static class IntelligenceModel
         msrcArtifact.Property(x => x.IndexedProductCount).HasDefaultValue(-1).ValueGeneratedNever();
         msrcArtifact.HasAlternateKey(x => x.Digest).IsClustered(false);
         msrc.HasOne<MsrcArtifact>().WithMany().HasForeignKey(x => x.Digest).HasPrincipalKey(x => x.Digest).OnDelete(DeleteBehavior.NoAction);
-        var msrcCve = model.Entity<MsrcCveIndex>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<MsrcCveIndex> msrcCve = model.Entity<MsrcCveIndex>();
         msrcCve.ToTable("MsrcCveIndexes");
         msrcCve.HasKey(x => x.RowId).IsClustered();
         msrcCve.Property(x => x.RowId).UseIdentityColumn();
@@ -284,7 +284,7 @@ internal static class IntelligenceModel
         msrcCve.HasIndex(x => new { x.Cve, x.Digest });
         msrcCve.HasOne<MsrcArtifact>().WithMany().HasForeignKey(x => x.Digest).HasPrincipalKey(x => x.Digest).OnDelete(DeleteBehavior.Cascade);
 
-        var msrcProduct = model.Entity<MsrcProductIndex>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<MsrcProductIndex> msrcProduct = model.Entity<MsrcProductIndex>();
         msrcProduct.ToTable("MsrcProductIndexes");
         msrcProduct.HasKey(x => x.RowId).IsClustered();
         msrcProduct.Property(x => x.RowId).UseIdentityColumn();
@@ -296,7 +296,7 @@ internal static class IntelligenceModel
         msrcProduct.HasIndex(x => new { x.ProductHash, x.Digest, x.Cve });
         msrcProduct.HasOne<MsrcArtifact>().WithMany().HasForeignKey(x => x.Digest).HasPrincipalKey(x => x.Digest).OnDelete(DeleteBehavior.Cascade);
 
-        var epss = model.Entity<EpssScoreRecord>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<EpssScoreRecord> epss = model.Entity<EpssScoreRecord>();
         epss.ToTable("EpssScores", t => t.HasCheckConstraint("CK_EpssScores_Ranges", "[Probability] BETWEEN 0 AND 1 AND [Percentile] BETWEEN 0 AND 1"));
         epss.HasKey(x => x.RowId).IsClustered();
         epss.Property(x => x.RowId).UseIdentityColumn();
@@ -307,7 +307,7 @@ internal static class IntelligenceModel
         epss.HasIndex(x => new { x.RevisionId, x.Probability, x.Cve }).IsDescending(false, true, false);
         epss.HasOne<IntelligenceRevision>().WithMany().HasForeignKey(x => x.RevisionId).OnDelete(DeleteBehavior.NoAction);
 
-        var offline = model.Entity<OfflineImport>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<OfflineImport> offline = model.Entity<OfflineImport>();
         offline.ToTable("OfflineImports", t => t.HasCheckConstraint("CK_OfflineImports_Actor", "[ActorId] <> '00000000-0000-0000-0000-000000000000'"));
         offline.HasKey(x => x.RowId).IsClustered();
         offline.Property(x => x.RowId).UseIdentityColumn();

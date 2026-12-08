@@ -21,10 +21,10 @@ public sealed class IntegrityScopeFormTests(TestContext context)
     public Task AdministratorCanCreateScopeAndReaderCannotManageIt() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            var device = Guid.CreateVersion7();
-            var security = new ScopeHandler(device);
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            Guid device = Guid.CreateVersion7();
+            ScopeHandler security = new(device);
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
                 builder.UseSetting("Services:Network:Url", "http://127.0.0.1:1");
@@ -34,12 +34,12 @@ public sealed class IntegrityScopeFormTests(TestContext context)
                 builder.UseSetting("Hangfire:Enabled", "false");
                 builder.ConfigureTestServices(services => services.AddHttpClient("security").ConfigurePrimaryHttpMessageHandler(() => security));
             });
-            using var admin = PingTestSite.Client(web);
-            using var reader = PingTestSite.Client(web);
+            using HttpClient admin = PingTestSite.Client(web);
+            using HttpClient reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token);
             await PingTestSite.LoginAsync(reader, "reader", token);
-            var path = $"/devices/{device:D}/integrity-scopes";
-            using (var denied = await reader.GetAsync(path, token))
+            string path = $"/devices/{device:D}/integrity-scopes";
+            using (HttpResponseMessage denied = await reader.GetAsync(path, token))
             {
                 Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
                 Assert.Contains("/account/access-denied", denied.Headers.Location?.OriginalString ?? "");
@@ -47,9 +47,9 @@ public sealed class IntegrityScopeFormTests(TestContext context)
             string addPath = path + "?add=true";
             using HttpResponseMessage page = await admin.GetAsync(addPath, token);
             page.EnsureSuccessStatusCode();
-            var document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
+            AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
             AngleSharp.Dom.IElement form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "integrity-scope");
-            var fields = form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
+            Dictionary<string, string>? fields = form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
             fields["Input.Kind"] = "Directory";
             fields["Input.Root"] = "C:\\monitored";
             fields["Input.Registry"] = "Registry64";
@@ -66,15 +66,15 @@ public sealed class IntegrityScopeFormTests(TestContext context)
             using HttpResponseMessage saved = await admin.PostAsync(addPath, new FormUrlEncodedContent(fields), token);
             Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
             Assert.IsTrue(security.Created);
-            var editPath = $"{path}/{security.ScopeId:D}";
-            using var editPage = await admin.GetAsync(editPath, token);
+            string editPath = $"{path}/{security.ScopeId:D}";
+            using HttpResponseMessage editPage = await admin.GetAsync(editPath, token);
             editPage.EnsureSuccessStatusCode();
-            var editDocument = await new HtmlParser().ParseDocumentAsync(await editPage.Content.ReadAsStringAsync(token), token);
+            AngleSharp.Html.Dom.IHtmlDocument editDocument = await new HtmlParser().ParseDocumentAsync(await editPage.Content.ReadAsStringAsync(token), token);
             AngleSharp.Dom.IElement editForm = editDocument.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "integrity-scope");
-            var edit = editForm.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
-            foreach (var (key, value) in fields.Where(item => item.Key.StartsWith("Input.", StringComparison.Ordinal) && item.Key != "Input.Version")) edit[key] = value;
+            Dictionary<string, string>? edit = editForm.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
+            foreach ((string key, string value) in fields.Where(item => item.Key.StartsWith("Input.", StringComparison.Ordinal) && item.Key != "Input.Version")) edit[key] = value;
             edit["Input.Root"] = "C:\\updated";
-            using var updated = await admin.PostAsync(editPath, new FormUrlEncodedContent(edit), token);
+            using HttpResponseMessage updated = await admin.PostAsync(editPath, new FormUrlEncodedContent(edit), token);
             Assert.AreEqual(HttpStatusCode.Redirect, updated.StatusCode);
             Assert.IsTrue(security.Updated);
         }, context.CancellationToken);
@@ -93,8 +93,8 @@ public sealed class IntegrityScopeFormTests(TestContext context)
                     ["ignored.txt"], 3600, 100, 1024, 10240, 4), "version")] : [];
                 return new(HttpStatusCode.OK) { Content = JsonContent.Create(items) };
             }
-            var body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken: token);
-            var policy = body.GetProperty("policy");
+            JsonElement body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken: token);
+            JsonElement policy = body.GetProperty("policy");
             Assert.AreEqual("ignored.txt", policy.GetProperty("exclusions")[0].GetString());
             if (request.Method == HttpMethod.Put)
             {

@@ -10,21 +10,21 @@ public sealed class SchedulingOverview(SchedulingReadStorage storage, IDbContext
 {
     public async Task<WorkOverview> GetAsync(CancellationToken cancellationToken = default)
     {
-        var monitor = storage.Storage.GetMonitoringApi();
+        Hangfire.Storage.IMonitoringApi monitor = storage.Storage.GetMonitoringApi();
         cancellationToken.ThrowIfCancellationRequested();
-        var stats = monitor.GetStatistics();
-        var recent = new List<WorkEntry>();
+        Hangfire.Storage.Monitoring.StatisticsDto stats = monitor.GetStatistics();
+        List<WorkEntry> recent = new();
         cancellationToken.ThrowIfCancellationRequested();
-        foreach (var entry in monitor.SucceededJobs(0, 10))
+        foreach (KeyValuePair<string, Hangfire.Storage.Monitoring.SucceededJobDto> entry in monitor.SucceededJobs(0, 10))
             recent.Add(new WorkEntry(JobName(entry.Value.Job?.Type), "已完成", AsUtc(entry.Value.SucceededAt), null));
         cancellationToken.ThrowIfCancellationRequested();
-        foreach (var entry in monitor.FailedJobs(0, 10))
+        foreach (KeyValuePair<string, Hangfire.Storage.Monitoring.FailedJobDto> entry in monitor.FailedJobs(0, 10))
             recent.Add(new WorkEntry(JobName(entry.Value.Job?.Type), "失敗", AsUtc(entry.Value.FailedAt), JobFailure(entry.Value.ExceptionType), entry.Key));
 
-        await using var db = await contexts.CreateDbContextAsync(cancellationToken);
+        await using SchedulingDbContext db = await contexts.CreateDbContextAsync(cancellationToken);
         db.Database.SetCommandTimeout(TimeSpan.FromSeconds(5));
-        var pendingMessages = await db.Outbox.AsNoTracking().CountAsync(record => record.State == 0 || record.State == 1, cancellationToken);
-        var failedMessages = await db.Outbox.AsNoTracking().CountAsync(record => record.State == 3, cancellationToken);
+        int pendingMessages = await db.Outbox.AsNoTracking().CountAsync(record => record.State == 0 || record.State == 1, cancellationToken);
+        int failedMessages = await db.Outbox.AsNoTracking().CountAsync(record => record.State == 3, cancellationToken);
         var failures = await db.Outbox.AsNoTracking().Where(record => record.LastFailureCode != null && record.State != 2)
             .OrderByDescending(record => record.LastAttemptAt).Take(10)
             .Select(record => new { record.MessageId, record.State, record.LastAttemptAt, record.LastFailureCode, record.Attempts })

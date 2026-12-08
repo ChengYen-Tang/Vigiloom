@@ -23,7 +23,7 @@ public sealed class ResourcesDbContext(DbContextOptions<ResourcesDbContext> opti
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("resources");
-        var template = modelBuilder.Entity<PublicTemplate>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<PublicTemplate> template = modelBuilder.Entity<PublicTemplate>();
         template.ToTable("PublicTemplates", table =>
         {
             table.HasCheckConstraint("CK_PublicTemplates_DefaultActive", "[IsDefault] = 0 OR [IsRetired] = 0");
@@ -37,7 +37,7 @@ public sealed class ResourcesDbContext(DbContextOptions<ResourcesDbContext> opti
         template.HasIndex(x => x.Name).IsUnique().HasFilter("[IsRetired] = 0");
         template.HasIndex(x => x.IsDefault).IsUnique().HasFilter("[IsDefault] = 1");
         template.Property(x => x.Version).IsRowVersion();
-        var package = modelBuilder.Entity<AgentPackage>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<AgentPackage> package = modelBuilder.Entity<AgentPackage>();
         package.ToTable("AgentPackages", table =>
         {
             table.HasCheckConstraint("CK_AgentPackages_Id_NotEmpty", "[Id] <> '00000000-0000-0000-0000-000000000000'");
@@ -53,7 +53,7 @@ public sealed class ResourcesDbContext(DbContextOptions<ResourcesDbContext> opti
         package.Property(x => x.ManifestSha256).HasMaxLength(64).IsUnicode(false).IsRequired();
         package.HasIndex(x => new { x.Version, x.RuntimeIdentifier }).IsUnique();
 
-        var agent = modelBuilder.Entity<RegisteredAgent>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<RegisteredAgent> agent = modelBuilder.Entity<RegisteredAgent>();
         agent.ToTable("Agents", table => table.HasCheckConstraint("CK_ResourceAgents_Id_NotEmpty", "[Id] <> '00000000-0000-0000-0000-000000000000'"));
         agent.HasKey(x => x.Id).IsClustered(false);
         agent.Property(x => x.Id).ValueGeneratedNever();
@@ -64,7 +64,7 @@ public sealed class ResourcesDbContext(DbContextOptions<ResourcesDbContext> opti
         agent.Property(x => x.PendingVerifier).HasColumnType("binary(32)");
         agent.HasOne<Device>().WithMany().HasForeignKey(x => x.DeviceId).OnDelete(DeleteBehavior.NoAction);
 
-        var enrollment = modelBuilder.Entity<AgentEnrollment>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<AgentEnrollment> enrollment = modelBuilder.Entity<AgentEnrollment>();
         enrollment.ToTable("AgentEnrollments", table => table.HasCheckConstraint("CK_ResourceEnrollments_Id_NotEmpty", "[Id] <> '00000000-0000-0000-0000-000000000000'"));
         enrollment.HasKey(x => x.Id).IsClustered(false);
         enrollment.Property(x => x.Id).ValueGeneratedNever();
@@ -75,7 +75,7 @@ public sealed class ResourcesDbContext(DbContextOptions<ResourcesDbContext> opti
         enrollment.HasOne<RegisteredAgent>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.NoAction);
         enrollment.HasOne<Device>().WithMany().HasForeignKey(x => x.DeviceId).OnDelete(DeleteBehavior.NoAction);
 
-        var assignment = modelBuilder.Entity<AgentVersionAssignment>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<AgentVersionAssignment> assignment = modelBuilder.Entity<AgentVersionAssignment>();
         assignment.ToTable("AgentVersionAssignments", table => table.HasCheckConstraint("CK_ResourceVersionAssignments_Target",
             "([PackageId] IS NULL AND [UpdateId] IS NULL) OR ([PackageId] IS NOT NULL AND [UpdateId] IS NOT NULL AND [UpdateId] <> '00000000-0000-0000-0000-000000000000')"));
         assignment.HasKey(x => x.AgentId).IsClustered();
@@ -83,7 +83,7 @@ public sealed class ResourcesDbContext(DbContextOptions<ResourcesDbContext> opti
         assignment.HasOne<RegisteredAgent>().WithOne().HasForeignKey<AgentVersionAssignment>(x => x.AgentId).OnDelete(DeleteBehavior.NoAction);
         assignment.HasOne<AgentPackage>().WithMany().HasForeignKey(x => x.PackageId).OnDelete(DeleteBehavior.NoAction);
 
-        var updateTarget = modelBuilder.Entity<AgentUpdateTarget>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<AgentUpdateTarget> updateTarget = modelBuilder.Entity<AgentUpdateTarget>();
         updateTarget.ToTable("AgentUpdateTargets", table => table.HasCheckConstraint("CK_ResourceUpdateTargets_Id_NotEmpty", "[Id] <> '00000000-0000-0000-0000-000000000000'"));
         updateTarget.HasKey(x => x.Id).IsClustered(false);
         updateTarget.Property(x => x.Id).ValueGeneratedNever();
@@ -95,7 +95,7 @@ public sealed class ResourcesDbContext(DbContextOptions<ResourcesDbContext> opti
         updateTarget.Property(x => x.ManifestSha256).HasMaxLength(64).IsUnicode(false).IsRequired();
         updateTarget.HasOne<RegisteredAgent>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.NoAction);
         updateTarget.HasOne<AgentPackage>().WithMany().HasForeignKey(x => x.PackageId).OnDelete(DeleteBehavior.NoAction);
-        var candidate = modelBuilder.Entity<ApplicationCandidate>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<ApplicationCandidate> candidate = modelBuilder.Entity<ApplicationCandidate>();
         candidate.ToTable("ApplicationCandidates");
         candidate.HasKey(x => x.Id).IsClustered(false);
         candidate.Property(x => x.Id).ValueGeneratedNever();
@@ -109,7 +109,7 @@ public sealed class ResourcesDbContext(DbContextOptions<ResourcesDbContext> opti
         candidate.HasIndex(x => new { x.SourceId, x.ServiceNamespaceBytes, x.ServiceKey, x.Environment }).IsUnique();
         candidate.HasIndex(x => x.LastSeen);
 
-        var service = modelBuilder.Entity<ApplicationService>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<ApplicationService> service = modelBuilder.Entity<ApplicationService>();
         service.ToTable("ApplicationServices", table =>
         {
             table.HasCheckConstraint("CK_ApplicationServices_PublicPeriod", "([IsPublic] = 0 AND [PublicSince] IS NULL) OR ([IsPublic] = 1 AND [PublicSince] IS NOT NULL)");
@@ -129,7 +129,7 @@ public sealed class ResourcesDbContext(DbContextOptions<ResourcesDbContext> opti
         service.HasIndex(x => new { x.SourceId, x.ServiceNamespaceBytes, x.ServiceKey, x.Environment }).IsUnique();
         service.HasIndex(x => x.CandidateId).IsUnique().HasFilter("[CandidateId] IS NOT NULL");
         service.HasIndex(x => new { x.IsPublic, x.DisplayName, x.RowId });
-        var device = modelBuilder.Entity<Device>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<Device> device = modelBuilder.Entity<Device>();
         device.ToTable("Devices", table =>
         {
             table.HasCheckConstraint("CK_Devices_Id_NotEmpty", "[Id] <> '00000000-0000-0000-0000-000000000000'");
@@ -148,13 +148,13 @@ public sealed class ResourcesDbContext(DbContextOptions<ResourcesDbContext> opti
         device.Property(x => x.IsEnabled).HasDefaultValue(true);
         device.Property(x => x.Version).IsRowVersion();
 
-        var target = modelBuilder.Entity<DeviceTarget>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<DeviceTarget> target = modelBuilder.Entity<DeviceTarget>();
         target.ToTable("DeviceTargets");
         target.Property(x => x.Address).HasMaxLength(253).IsRequired();
         target.HasKey(x => new { x.DeviceId, x.Address }).IsClustered();
         target.HasOne<Device>().WithMany().HasForeignKey(x => x.DeviceId).OnDelete(DeleteBehavior.NoAction);
 
-        var audit = modelBuilder.Entity<DeviceAudit>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<DeviceAudit> audit = modelBuilder.Entity<DeviceAudit>();
         audit.ToTable("DeviceAudits");
         audit.HasKey(x => x.RowId).IsClustered();
         audit.Property(x => x.RowId).UseIdentityColumn();
@@ -163,7 +163,7 @@ public sealed class ResourcesDbContext(DbContextOptions<ResourcesDbContext> opti
         audit.HasIndex(x => new { x.OccurredAt, x.RowId });
         // The audit retains its subject ID after the device is permanently removed.
 
-        var group = modelBuilder.Entity<Group>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<Group> group = modelBuilder.Entity<Group>();
         group.ToTable("Groups", table => table.HasCheckConstraint("CK_Groups_Id_NotEmpty", "[Id] <> '00000000-0000-0000-0000-000000000000'"));
         group.HasKey(x => x.Id).IsClustered(false);
         group.Property(x => x.Id).ValueGeneratedNever();
@@ -176,14 +176,14 @@ public sealed class ResourcesDbContext(DbContextOptions<ResourcesDbContext> opti
         group.HasIndex(x => new { x.IsPublic, x.Name, x.RowId });
         group.Property(x => x.Version).IsRowVersion();
 
-        var membership = modelBuilder.Entity<DeviceGroup>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<DeviceGroup> membership = modelBuilder.Entity<DeviceGroup>();
         membership.ToTable("DeviceGroups");
         membership.HasKey(x => new { x.GroupId, x.DeviceId }).IsClustered();
         membership.HasIndex(x => new { x.DeviceId, x.GroupId });
         membership.HasOne<Group>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.NoAction);
         membership.HasOne<Device>().WithMany().HasForeignKey(x => x.DeviceId).OnDelete(DeleteBehavior.NoAction);
 
-        var serviceMembership = modelBuilder.Entity<ServiceGroup>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<ServiceGroup> serviceMembership = modelBuilder.Entity<ServiceGroup>();
         serviceMembership.ToTable("ServiceGroups");
         serviceMembership.HasKey(x => new { x.GroupId, x.ServiceId }).IsClustered();
         serviceMembership.HasIndex(x => new { x.ServiceId, x.GroupId });

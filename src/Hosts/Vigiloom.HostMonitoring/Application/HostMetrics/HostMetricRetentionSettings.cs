@@ -20,7 +20,7 @@ public class HostMetricRetentionSettingsBase<TContext>(IDbContextFactory<TContex
     public async Task<HostMetricRetentionSnapshot> GetAsync(CancellationToken token)
     {
         await EnsureAsync(contexts, token);
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using TContext db = await contexts.CreateDbContextAsync(token);
         return Snapshot(await db.Set<HostMetricRetentionSetting>().AsNoTracking().SingleAsync(x => x.Slot == 1, token));
     }
 
@@ -29,15 +29,15 @@ public class HostMetricRetentionSettingsBase<TContext>(IDbContextFactory<TContex
         ArgumentNullException.ThrowIfNull(input);
         if (!HostMetricRetentionLimits.IsValid(input.RawDays, input.RollupDays) || actor == Guid.Empty) throw new ArgumentException("Invalid host metric retention settings.");
         await EnsureAsync(contexts, token);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var tx = await db.Database.BeginTransactionAsync(token);
-        var policy = await LockAsync(db, token);
+        await using TContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
+        HostMetricRetentionSetting? policy = await LockAsync(db, token);
         if (!string.Equals(input.Version, Convert.ToBase64String(policy.Version), StringComparison.Ordinal)) return null;
-        var now = await NowAsync(db, token);
-        var samples = await HostMetricRetentionEligibility.Samples(db, now.AddDays(-input.RawDays)).LongCountAsync(token);
-        var rollups = await HostMetricRetentionEligibility.Rollups(db, now.AddDays(-input.RollupDays)).LongCountAsync(token);
+        DateTimeOffset now = await NowAsync(db, token);
+        long samples = await HostMetricRetentionEligibility.Samples(db, now.AddDays(-input.RawDays)).LongCountAsync(token);
+        long rollups = await HostMetricRetentionEligibility.Rollups(db, now.AddDays(-input.RollupDays)).LongCountAsync(token);
         await tx.CommitAsync(token);
-        var proof = protector.Protect(JsonSerializer.Serialize(new PreviewProof(actor, input.RawDays, input.RollupDays, input.Version, now)));
+        string proof = protector.Protect(JsonSerializer.Serialize(new PreviewProof(actor, input.RawDays, input.RollupDays, input.Version, now)));
         return new(input.RawDays, input.RollupDays, now, samples, rollups, input.Version, proof);
     }
 
@@ -46,16 +46,16 @@ public class HostMetricRetentionSettingsBase<TContext>(IDbContextFactory<TContex
         ArgumentNullException.ThrowIfNull(input);
         if (!HostMetricRetentionLimits.IsValid(input.RawDays, input.RollupDays) || actor == Guid.Empty) throw new ArgumentException("Invalid host metric retention settings.");
         await EnsureAsync(contexts, token);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var tx = await db.Database.BeginTransactionAsync(token);
-        var policy = await LockAsync(db, token);
-        var version = Convert.ToBase64String(policy.Version);
+        await using TContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
+        HostMetricRetentionSetting? policy = await LockAsync(db, token);
+        string? version = Convert.ToBase64String(policy.Version);
         if (!string.Equals(input.Version, version, StringComparison.Ordinal)) return null;
-        var now = await NowAsync(db, token);
+        DateTimeOffset now = await NowAsync(db, token);
         if ((input.RawDays < policy.RawDays || input.RollupDays < policy.RollupDays) && !ValidProof(input, actor, now))
             throw new ArgumentException("A current preview is required when shortening retention.");
-        var previousRaw = policy.RawDays;
-        var previousRollup = policy.RollupDays;
+        int previousRaw = policy.RawDays;
+        int previousRollup = policy.RollupDays;
         policy.RawDays = input.RawDays; policy.RollupDays = input.RollupDays;
         db.Entry(policy).Property(x => x.RawDays).IsModified = true;
         await db.SaveChangesAsync(token);
@@ -68,7 +68,7 @@ public class HostMetricRetentionSettingsBase<TContext>(IDbContextFactory<TContex
 
     internal static async Task EnsureAsync(IDbContextFactory<TContext> contexts, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using TContext db = await contexts.CreateDbContextAsync(token);
         await EnsureAsync(db, token);
     }
 
@@ -85,7 +85,7 @@ public class HostMetricRetentionSettingsBase<TContext>(IDbContextFactory<TContex
         if (input.ConfirmationToken is not { Length: > 0 and <= 4096 }) return false;
         try
         {
-            var proof = JsonSerializer.Deserialize<PreviewProof>(protector.Unprotect(input.ConfirmationToken));
+            PreviewProof? proof = JsonSerializer.Deserialize<PreviewProof>(protector.Unprotect(input.ConfirmationToken));
             return proof is not null && proof.Actor == actor && proof.RawDays == input.RawDays && proof.RollupDays == input.RollupDays &&
                 string.Equals(proof.Version, input.Version, StringComparison.Ordinal) && proof.At.Offset == TimeSpan.Zero &&
                 proof.At <= now && now - proof.At <= TimeSpan.FromMinutes(5);

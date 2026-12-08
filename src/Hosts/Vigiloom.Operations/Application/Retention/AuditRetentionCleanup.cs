@@ -16,24 +16,24 @@ public sealed class AuditRetentionCleanup(IDbContextFactory<OperationsDbContext>
         long total = 0;
         while (true)
         {
-            await using var db = await contexts.CreateDbContextAsync(token);
-            await using var tx = await db.Database.BeginTransactionAsync(token);
-            var policy = await AuditRetentionSettings.LockAsync(db, token);
-            var cutoff = (await AuditRetentionSettings.NowAsync(db, token)).AddDays(-policy.Days);
-            var alertsRemoved = await AlertRetention.DeleteBatchAsync(db, cutoff, BatchSize, token);
-            var jobsRemoved = await BackgroundHistoryRetention.DeleteBatchAsync(db, cutoff, BatchSize, token);
-            var coveredDatabases = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { await BackgroundHistoryRetention.DatabaseAsync(db, token) };
-            foreach (var source in backgroundSources ?? [])
+            await using OperationsDbContext db = await contexts.CreateDbContextAsync(token);
+            await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
+            Domain.AuditRetentionSetting? policy = await AuditRetentionSettings.LockAsync(db, token);
+            DateTimeOffset cutoff = (await AuditRetentionSettings.NowAsync(db, token)).AddDays(-policy.Days);
+            int alertsRemoved = await AlertRetention.DeleteBatchAsync(db, cutoff, BatchSize, token);
+            int jobsRemoved = await BackgroundHistoryRetention.DeleteBatchAsync(db, cutoff, BatchSize, token);
+            HashSet<string> coveredDatabases = new(StringComparer.OrdinalIgnoreCase) { await BackgroundHistoryRetention.DatabaseAsync(db, token) };
+            foreach (IBackgroundHistorySource? source in backgroundSources ?? [])
             {
-                var result = await source.DeleteBatchAsync(cutoff, BatchSize, coveredDatabases, token);
+                BackgroundHistoryResult result = await source.DeleteBatchAsync(cutoff, BatchSize, coveredDatabases, token);
                 coveredDatabases.Add(result.Database);
                 jobsRemoved = checked(jobsRemoved + (int)result.Count);
             }
-            var ids = db.AuditEvents.Where(x => x.OccurredAt < cutoff).OrderBy(x => x.OccurredAt).ThenBy(x => x.RowId)
+            IQueryable<long> ids = db.AuditEvents.Where(x => x.OccurredAt < cutoff).OrderBy(x => x.OccurredAt).ThenBy(x => x.RowId)
                 .Select(x => x.RowId).Take(BatchSize);
-            var removed = await db.AuditEvents.Where(x => ids.Contains(x.RowId)).ExecuteDeleteAsync(token);
-            var sourceRemoved = 0;
-            foreach (var source in sources)
+            int removed = await db.AuditEvents.Where(x => ids.Contains(x.RowId)).ExecuteDeleteAsync(token);
+            int sourceRemoved = 0;
+            foreach (IAuditRetentionSource? source in sources)
                 sourceRemoved += await source.DeleteBatchAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), cutoff, BatchSize, token);
             await tx.CommitAsync(token);
             total += removed + alertsRemoved + jobsRemoved + sourceRemoved;

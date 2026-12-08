@@ -10,11 +10,11 @@ public static class CustomBaselineCheck
     public static bool IsValid(BaselineCheck? check)
     {
         if (check is null || string.IsNullOrEmpty(check.Id) || !check.Id.StartsWith(Prefix, StringComparison.Ordinal) ||
-            !Guid.TryParseExact(check.Id.AsSpan(Prefix.Length), "D", out var id) || id.Version != 7 ||
+            !Guid.TryParseExact(check.Id.AsSpan(Prefix.Length), "D", out Guid id) || id.Version != 7 ||
             string.IsNullOrWhiteSpace(check.Title) || check.Title.Length > 256 || check.Title.Any(char.IsControl) ||
             check.Versions is not { Length: > 0 and <= 3 } || check.Versions.Distinct(StringComparer.Ordinal).Count() != check.Versions.Length ||
             check.SourceUrl is null || check.SourceUrl.Length > 2048 || check.SourceUrl.Length > 0 &&
-                (!Uri.TryCreate(check.SourceUrl, UriKind.Absolute, out var source) || source.Scheme is not ("http" or "https")) ||
+                (!Uri.TryCreate(check.SourceUrl, UriKind.Absolute, out Uri? source) || source.Scheme is not ("http" or "https")) ||
             string.IsNullOrWhiteSpace(check.License) || check.License.Length > 256 || check.License.Any(char.IsControl) ||
             check.Guidance is { } guidance && (guidance.Length > 1024 || guidance.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t'))) ||
             string.IsNullOrWhiteSpace(check.Target) || check.Target.Length > 1024 || check.Target.Any(char.IsControl)) return false;

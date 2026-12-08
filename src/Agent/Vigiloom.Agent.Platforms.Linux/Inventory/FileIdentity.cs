@@ -16,16 +16,16 @@ internal static partial class FileIdentity
     internal static bool TryRead(SafeFileHandle handle, string path, out Stamp stamp)
     {
         stamp = default;
-        var addRef = false;
+        bool addRef = false;
         try
         {
             handle.DangerousAddRef(ref addRef);
-            var fd = checked((int)handle.DangerousGetHandle());
-            if (Statx(fd, "", AtEmptyPath, BasicStats, out var open) != 0 ||
-                Statx(AtCurrentDirectory, path, 0, BasicStats, out var current) != 0 ||
+            int fd = checked((int)handle.DangerousGetHandle());
+            if (Statx(fd, "", AtEmptyPath, BasicStats, out StatxBuffer open) != 0 ||
+                Statx(AtCurrentDirectory, path, 0, BasicStats, out StatxBuffer current) != 0 ||
                 (open.Mask & Required) != Required || (current.Mask & Required) != Required) return false;
-            var a = ToStamp(open);
-            var b = ToStamp(current);
+            Stamp a = ToStamp(open);
+            Stamp b = ToStamp(current);
             if (a != b) return false;
             stamp = a;
             return true;

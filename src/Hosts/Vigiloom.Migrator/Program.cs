@@ -20,24 +20,24 @@ static async Task RunAsync(string[] args)
 {
     if (args is ["fresh-install"])
     {
-        foreach (var initialService in new[] { "identity", "resources", "network", "host-observations", "observability", "operations", "security", "scheduling" })
+        foreach (string? initialService in new[] { "identity", "resources", "network", "host-observations", "observability", "operations", "security", "scheduling" })
             await RunAsync([$"initialize-{initialService}"]);
         return;
     }
-    if (args is ["recover-admin", var account])
+    if (args is ["recover-admin", string account])
     {
         await Vigiloom.Migrator.Recovery.LocalRecoveryCommand.RunAsync(account);
         return;
     }
 if (args.Length is < 1 or > 2) throw new ArgumentException("Specify initialize-<service>, migrate-<service>, or initialize-scheduling. Use --dedicated only when migrating a dedicated Security database.");
-var command = args[0];
-var dedicated = args.Length == 2 && args[1] == "--dedicated";
+string command = args[0];
+bool dedicated = args.Length == 2 && args[1] == "--dedicated";
 if (args.Length == 2 && (!dedicated || command != "migrate-security")) throw new ArgumentException("--dedicated is only valid for migrate-security.");
-var copy = command.StartsWith("migrate-", StringComparison.Ordinal);
-var initialize = command.StartsWith("initialize-", StringComparison.Ordinal);
+bool copy = command.StartsWith("migrate-", StringComparison.Ordinal);
+bool initialize = command.StartsWith("initialize-", StringComparison.Ordinal);
 if (!copy && !initialize) throw new ArgumentException("Unknown database command.");
-var service = command[(command.IndexOf('-') + 1)..];
-var targetVariable = service switch
+string service = command[(command.IndexOf('-') + 1)..];
+string targetVariable = service switch
 {
     "identity" => "VIGILOOM_IDENTITY_SQL_CONNECTION",
     "resources" => "VIGILOOM_RESOURCES_SQL_CONNECTION",
@@ -49,16 +49,16 @@ var targetVariable = service switch
     "scheduling" when !copy => "VIGILOOM_SCHEDULING_SQL_CONNECTION",
     _ => throw new ArgumentException("Unknown database service.")
 };
-var target = Environment.GetEnvironmentVariable(targetVariable) ?? throw new InvalidOperationException($"Set {targetVariable} to an existing database.");
-var source = copy ? Environment.GetEnvironmentVariable("VIGILOOM_MIGRATION_SQL_CONNECTION")
+string target = Environment.GetEnvironmentVariable(targetVariable) ?? throw new InvalidOperationException($"Set {targetVariable} to an existing database.");
+string? source = copy ? Environment.GetEnvironmentVariable("VIGILOOM_MIGRATION_SQL_CONNECTION")
     ?? throw new InvalidOperationException("Set VIGILOOM_MIGRATION_SQL_CONNECTION to the source database.") : null;
 SqlTableDataMigration.ValidateTarget(target);
 if (source is not null) SqlTableDataMigration.ValidateConnections(source, target);
-await using (var connection = new SqlConnection(target))
+await using (SqlConnection connection = new(target))
 {
     await connection.OpenAsync();
-    await using var compatibility = new SqlCommand("SELECT compatibility_level FROM sys.databases WHERE name = DB_NAME()", connection);
-    var level = Convert.ToInt32(await compatibility.ExecuteScalarAsync());
+    await using SqlCommand compatibility = new("SELECT compatibility_level FROM sys.databases WHERE name = DB_NAME()", connection);
+    int level = Convert.ToInt32(await compatibility.ExecuteScalarAsync());
     if (level < SqlServerRegistration.CompatibilityLevel)
         throw new InvalidOperationException($"Database compatibility level {level} is below the required {SqlServerRegistration.CompatibilityLevel}.");
 }
@@ -67,8 +67,8 @@ if (service != "identity") await MigrateAsync<SchedulingDbContext>(target, "sche
 switch (service)
 {
     case "identity":
-        var identity = Factory<IdentityAccessDbContext>(target, "identity");
-        await using (var db = await identity.CreateDbContextAsync()) await db.Database.MigrateAsync();
+        PooledDbContextFactory<IdentityAccessDbContext>? identity = Factory<IdentityAccessDbContext>(target, "identity");
+        await using (IdentityAccessDbContext db = await identity.CreateDbContextAsync()) await db.Database.MigrateAsync();
         if (source is not null) await IdentityDataMigration.CopyAsync(source, target);
         await RoleInitializer.InitializeAsync(identity, CancellationToken.None);
         break;
@@ -82,8 +82,8 @@ switch (service)
         if (source is not null) await NetworkDataMigration.CopyAsync(source, target);
         break;
     case "host-observations":
-        var host = Factory<HostMonitoringDbContext>(target, "agent", HostMonitoringDbContext.MigrationHistory);
-        await using (var db = await host.CreateDbContextAsync())
+        PooledDbContextFactory<HostMonitoringDbContext>? host = Factory<HostMonitoringDbContext>(target, "agent", HostMonitoringDbContext.MigrationHistory);
+        await using (HostMonitoringDbContext db = await host.CreateDbContextAsync())
         {
             db.Database.SetCommandTimeout(TimeSpan.FromMinutes(10));
             await db.Database.MigrateAsync();
@@ -107,7 +107,7 @@ switch (service)
         if (source is not null) await SecurityDataMigration.CopyAsync(source, target, dedicated);
         break;
     case "scheduling":
-        var storage = new SqlServerStorage(target, SchedulingRegistration.StorageOptions(prepareSchema: true));
+        SqlServerStorage? storage = new(target, SchedulingRegistration.StorageOptions(prepareSchema: true));
         using (storage.GetConnection()) { }
         break;
 }
@@ -117,13 +117,13 @@ Console.WriteLine(source is null ? $"{service} schema initialized." : $"{service
 
 static PooledDbContextFactory<T> Factory<T>(string connection, string schema, string history = "__EFMigrationsHistory") where T : DbContext
 {
-    var options = new DbContextOptionsBuilder<T>().UseSqlServer(connection,
+    DbContextOptions<T> options = new DbContextOptionsBuilder<T>().UseSqlServer(connection,
         sql => sql.UseCompatibilityLevel(SqlServerRegistration.CompatibilityLevel).MigrationsHistoryTable(history, schema)).Options;
     return new PooledDbContextFactory<T>(options);
 }
 static async Task MigrateAsync<T>(string connection, string schema, string history = "__EFMigrationsHistory") where T : DbContext
 {
-    await using var db = await Factory<T>(connection, schema, history).CreateDbContextAsync();
+    await using T db = await Factory<T>(connection, schema, history).CreateDbContextAsync();
     if (typeof(T) == typeof(ServiceObservabilityDbContext) || typeof(T) == typeof(OperationsDbContext))
         db.Database.SetCommandTimeout(TimeSpan.FromMinutes(10));
     await db.Database.MigrateAsync();

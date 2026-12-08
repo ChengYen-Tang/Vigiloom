@@ -35,18 +35,18 @@ public sealed class MicrosoftCatalogCache : IDisposable
     internal async Task<CatalogBatchResult> GetBatchAsync(string product, IReadOnlyCollection<string> kbs, CancellationToken token, CatalogRunBudget? budget = null)
     {
         if (MicrosoftCatalogRelations.Scope(product) is null) return new([], false);
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(batchTimeout);
-        var result = new List<WindowsCatalogEvidence>();
-        var complete = true;
-        var fetched = 0;
-        var relationCount = 0;
-        foreach (var kb in kbs.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+        List<WindowsCatalogEvidence> result = new();
+        bool complete = true;
+        int fetched = 0;
+        int relationCount = 0;
+        foreach (string? kb in kbs.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
         {
             token.ThrowIfCancellationRequested();
             try
             {
-                var (entry, requested) = await GetAsync(product, kb, fetched < MaximumRequestsPerBatch, deadline.Token, token, budget);
+                (Entry? entry, bool requested) = await GetAsync(product, kb, fetched < MaximumRequestsPerBatch, deadline.Token, token, budget);
                 if (requested) fetched++;
                 if (entry?.Result is not { Status: CatalogRelationStatus.Ready, UpdateId: { } updateId, SupersededKbs: { } relations })
                 { complete = false; continue; }
@@ -63,20 +63,20 @@ public sealed class MicrosoftCatalogCache : IDisposable
     {
         // Server and Core use the same update Catalog product for each supported release.
         const string core = " (Server Core installation)";
-        var scope = product.EndsWith(core, StringComparison.Ordinal) ? product[..^core.Length] : product;
-        var key = (scope, kb);
+        string scope = product.EndsWith(core, StringComparison.Ordinal) ? product[..^core.Length] : product;
+        (string scope, string kb) key = (scope, kb);
         if (Fresh(key, clock.GetUtcNow()) is { } hit) return (hit, false);
         if (!allowRequest) return (null, false);
         await gate.WaitAsync(token);
         try
         {
-            var now = clock.GetUtcNow();
+            DateTimeOffset now = clock.GetUtcNow();
             if (Fresh(key, now) is { } cached) return (cached, false);
             if (now < retryAfter || budget?.Exhausted == true) return (null, false);
             CatalogRelationResult value;
-            using var requestDeadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            using CancellationTokenSource requestDeadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             if (budget is not null) requestDeadline.CancelAfter(budget.RemainingTime);
-            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            long started = System.Diagnostics.Stopwatch.GetTimestamp();
             try { value = await fetch(scope, kb, requestDeadline.Token); }
             catch (OperationCanceledException) when (!callerToken.IsCancellationRequested && requestDeadline.IsCancellationRequested)
             {
@@ -89,7 +89,7 @@ public sealed class MicrosoftCatalogCache : IDisposable
             }
             finally { budget?.Record(System.Diagnostics.Stopwatch.GetElapsedTime(started)); }
             now = clock.GetUtcNow();
-            var entry = new Entry(value, now, now.Add(value.Status == CatalogRelationStatus.Ready ? TimeSpan.FromHours(23) : TimeSpan.FromHours(2)));
+            Entry entry = new(value, now, now.Add(value.Status == CatalogRelationStatus.Ready ? TimeSpan.FromHours(23) : TimeSpan.FromHours(2)));
             Store(key, entry);
             return (entry, true);
         }
@@ -97,7 +97,7 @@ public sealed class MicrosoftCatalogCache : IDisposable
     }
 
     private Entry? Fresh((string Product, string Kb) key, DateTimeOffset now) =>
-        entries.TryGetValue(key, out var value) && value.ExpiresAt > now && value.ObservedAt <= now ? value : null;
+        entries.TryGetValue(key, out Entry? value) && value.ExpiresAt > now && value.ObservedAt <= now ? value : null;
 
     private void Store((string Product, string Kb) key, Entry entry)
     {

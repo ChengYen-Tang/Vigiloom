@@ -24,7 +24,7 @@ internal sealed class BrowserServiceDetailsClient(HttpClient client) : IServiceD
 
     private async Task<T?> ReadAsync<T>(string path, CancellationToken token)
     {
-        using var response = await client.GetAsync(path, token);
+        using HttpResponseMessage response = await client.GetAsync(path, token);
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) throw new UnauthorizedAccessException();
         if (response.StatusCode == HttpStatusCode.NotFound) return default;
         response.EnsureSuccessStatusCode();

@@ -15,12 +15,12 @@ internal sealed class ServiceHealthAlertSink
     public async Task RecordAsync(HealthTransition transition, IReadOnlyList<ResourceGroupSnapshot> memberships, DbConnection connection, DbTransaction transaction, CancellationToken token)
     {
         if (transition.State == ServiceHealthState.Unknown && !transition.InstanceRetired) return;
-        var options = new DbContextOptionsBuilder<OperationsDbContext>()
+        DbContextOptions<OperationsDbContext> options = new DbContextOptionsBuilder<OperationsDbContext>()
             .UseSqlServer(connection, sql => sql.UseCompatibilityLevel(SqlServerRegistration.CompatibilityLevel)
                 .MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
-        await using var db = new OperationsDbContext(options);
+        await using OperationsDbContext db = new(options);
         await db.Database.UseTransactionAsync(transaction, token);
-        var alert = await db.ServiceHealthAlerts.SingleOrDefaultAsync(x => x.TargetId == transition.TargetId && x.RecoveredAt == null, token);
+        ServiceHealthAlert? alert = await db.ServiceHealthAlerts.SingleOrDefaultAsync(x => x.TargetId == transition.TargetId && x.RecoveredAt == null, token);
         if (transition.InstanceRetired)
         {
             if (alert is null) return;
@@ -46,8 +46,8 @@ internal sealed class ServiceHealthAlertSink
             if (alert.State == (int)transition.State) return;
             alert.State = (int)transition.State;
         }
-        var groupText = memberships.Count == 0 ? "None" : string.Join(", ", memberships.Select(x => x.Name));
-        var title = transition.State switch
+        string groupText = memberships.Count == 0 ? "None" : string.Join(", ", memberships.Select(x => x.Name));
+        string title = transition.State switch
         {
             ServiceHealthState.Healthy => "Service health recovered",
             ServiceHealthState.Degraded => "Service health degraded",

@@ -13,7 +13,7 @@ public sealed class SpeedSettingsTests
     [DataRow(61, false)]
     public void Valid_EnforcesTimeoutBounds(int timeoutSeconds, bool expected)
     {
-        var input = new SpeedSettingsInput(true, 6, 2048, timeoutSeconds, null);
+        SpeedSettingsInput input = new(true, 6, 2048, timeoutSeconds, null);
         Assert.AreEqual(expected, SpeedSettings.Valid(input));
     }
 }

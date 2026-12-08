@@ -15,7 +15,7 @@ public sealed class UpdateRequestProcessor(CentralAssignmentClient central, Cent
 {
     public async Task<UpdateRequestResult> ProcessAsync(UpdateHandoff request, CancellationToken token)
     {
-        var assignment = await central.GetAsync(server, deviceId, request, token);
+        CurrentAssignment assignment = await central.GetAsync(server, deviceId, request, token);
         if (assignment.Status is CurrentAssignmentStatus.Available or CurrentAssignmentStatus.Changed && retainCredential is not null)
             await retainCredential(request.Credential, token);
         if (assignment.Status is CurrentAssignmentStatus.Available or CurrentAssignmentStatus.Changed && delivery is not null)
@@ -24,24 +24,24 @@ public sealed class UpdateRequestProcessor(CentralAssignmentClient central, Cent
             return new(assignment.Status);
 
         await journal.PruneAcknowledgedAsync(assignment.Target.UpdateId, token);
-        var existing = await journal.ReadAsync(token);
+        UpdateState? existing = await journal.ReadAsync(token);
         if (existing?.Id == request.UpdateId && existing.Phase is UpdatePhase.Succeeded or UpdatePhase.RollbackFailed or UpdatePhase.Failed or UpdatePhase.RolledBack)
             return new(CurrentAssignmentStatus.Available, existing);
         if (existing is not null && existing.Phase is not (UpdatePhase.Succeeded or UpdatePhase.RolledBack or UpdatePhase.Failed))
             throw new InvalidOperationException("The previous update must be recovered first.");
 
-        var target = assignment.Target;
-        var provenance = new UpdateProvenance(Guid.ParseExact(request.Credential.AsSpan(4, 36), "D"), target.PackageId, target.ManifestSha256, target.PackageVersion);
+        AgentVersionTarget target = assignment.Target;
+        UpdateProvenance provenance = new(Guid.ParseExact(request.Credential.AsSpan(4, 36), "D"), target.PackageId, target.ManifestSha256, target.PackageVersion);
         try
         {
             if (target.RuntimeIdentifier != runtimeIdentifier)
                 throw new InvalidDataException("The assigned package targets a different platform.");
-            var previous = await runtime.GetSelectedDirectoryAsync(token);
-            var currentVersion = ReadCurrentVersion(previous, existing);
-            await using var package = await packages.AcquireAsync(target.ManifestSha256, target.PackageVersion, runtimeIdentifier,
+            string previous = await runtime.GetSelectedDirectoryAsync(token);
+            string? currentVersion = ReadCurrentVersion(previous, existing);
+            await using AcquiredPackage package = await packages.AcquireAsync(target.ManifestSha256, target.PackageVersion, runtimeIdentifier,
                 request.Credential, token);
-            using var stopProgress = CancellationTokenSource.CreateLinkedTokenSource(token);
-            var progress = delivery is null ? Task.CompletedTask : ReportProgressAsync(request.Credential, stopProgress.Token);
+            using CancellationTokenSource stopProgress = CancellationTokenSource.CreateLinkedTokenSource(token);
+            Task progress = delivery is null ? Task.CompletedTask : ReportProgressAsync(request.Credential, stopProgress.Token);
             UpdateState result;
             try
             {
@@ -59,7 +59,7 @@ public sealed class UpdateRequestProcessor(CentralAssignmentClient central, Cent
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception)
         {
-            var state = await journal.ReadAsync(token);
+            UpdateState? state = await journal.ReadAsync(token);
             if (state?.Id != target.UpdateId)
                 await journal.RecordPreparationFailureAsync(target.UpdateId, provenance, (clock ?? TimeProvider.System).GetUtcNow(), token);
             throw;
@@ -72,8 +72,8 @@ public sealed class UpdateRequestProcessor(CentralAssignmentClient central, Cent
         catch (Exception error) when (existing?.Phase == UpdatePhase.Failed &&
             error is IOException or UnauthorizedAccessException or InvalidDataException or BadImageFormatException)
         {
-            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-            var selected = Path.GetFullPath(selectedDirectory);
+            StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            string selected = Path.GetFullPath(selectedDirectory);
             if (string.Equals(Path.GetFullPath(existing.TargetDirectory), selected, comparison))
                 return existing.Provenance?.PackageVersion;
             if (string.Equals(Path.GetFullPath(existing.PreviousDirectory), selected, comparison))
@@ -84,7 +84,7 @@ public sealed class UpdateRequestProcessor(CentralAssignmentClient central, Cent
 
     private async Task ReportProgressAsync(string credential, CancellationToken token)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+        using PeriodicTimer timer = new(TimeSpan.FromSeconds(2));
         try
         {
             while (await timer.WaitForNextTickAsync(token))

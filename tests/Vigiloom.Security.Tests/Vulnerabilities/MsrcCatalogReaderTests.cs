@@ -14,7 +14,7 @@ public sealed class MsrcCatalogReaderTests
     [TestMethod]
     public void Read_PreservesActualNonstandardDocumentIdentifiers()
     {
-        var entries = MsrcCatalogReader.Read(Encoding.UTF8.GetBytes(Catalog), 10000, 10);
+        IReadOnlyList<MsrcCatalogEntry> entries = MsrcCatalogReader.Read(Encoding.UTF8.GetBytes(Catalog), 10000, 10);
         Assert.AreEqual("2017-May-B", entries[0].Id);
         Assert.AreEqual("2018-FEB", entries[1].Id);
         Assert.IsFalse(MsrcCatalogReader.ValidId("2025-Nov/../../evil"));

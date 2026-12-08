@@ -21,11 +21,11 @@ public sealed class InitialAdministrator(
     public async Task<InitialAdministratorResult> CreateAsync(
         string? setupToken, string userName, string password, CancellationToken cancellationToken = default)
     {
-        var expected = configuration["Vigiloom:SetupToken"];
+        string? expected = configuration["Vigiloom:SetupToken"];
         if (expected is null || expected.Length < 32 || setupToken is null || !Matches(expected, setupToken))
             return new(InitialAdministratorStatus.InvalidSetupToken, []);
 
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await db.Database.ExecuteSqlRawAsync("""
             DECLARE @result int;
             EXEC @result = sys.sp_getapplock @Resource = 'Vigiloom.Identity.InitialAdministrator',
@@ -35,12 +35,12 @@ public sealed class InitialAdministrator(
         if (!await IsSetupRequiredAsync(cancellationToken))
             return new(InitialAdministratorStatus.AlreadyInitialized, []);
 
-        var account = new Account { UserName = userName };
-        var created = await users.CreateAsync(account, password);
+        Account account = new() { UserName = userName };
+        IdentityResult? created = await users.CreateAsync(account, password);
         if (!created.Succeeded)
             return new(InitialAdministratorStatus.ValidationFailed, created.Errors.Select(error => error.Description).ToArray(),
                 created.Errors.Select(error => error.Code).ToArray());
-        var assigned = await users.AddToRoleAsync(account, BuiltInRoles.Administrator);
+        IdentityResult? assigned = await users.AddToRoleAsync(account, BuiltInRoles.Administrator);
         if (!assigned.Succeeded)
             throw new InvalidOperationException("Failed to assign the built-in Administrator role. Verify that migrations and role initialization ran.");
         db.AccountAuditEvents.Add(new AccountAuditEvent(null, account.Id, "InitialAdministratorCreated", DateTimeOffset.UtcNow));
@@ -51,8 +51,8 @@ public sealed class InitialAdministrator(
 
     private static bool Matches(string expected, string supplied)
     {
-        var expectedHash = SHA256.HashData(Encoding.UTF8.GetBytes(expected));
-        var suppliedHash = SHA256.HashData(Encoding.UTF8.GetBytes(supplied));
+        byte[] expectedHash = SHA256.HashData(Encoding.UTF8.GetBytes(expected));
+        byte[] suppliedHash = SHA256.HashData(Encoding.UTF8.GetBytes(supplied));
         return CryptographicOperations.FixedTimeEquals(expectedHash, suppliedHash);
     }
 }

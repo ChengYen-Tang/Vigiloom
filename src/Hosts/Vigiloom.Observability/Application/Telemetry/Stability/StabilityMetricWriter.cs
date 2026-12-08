@@ -118,7 +118,7 @@ internal static class StabilityMetricWriter
             if (at > cursor.LastAt)
             {
                 cursor.LastAt = at;
-                if (intervals is not null) intervals.LatestPoint = (HistogramDataPoint)value.Message;
+                intervals?.LatestPoint = (HistogramDataPoint)value.Message;
             }
             if (intervals is not null) deltaCursors[cursor] = intervals;
             else if (payload is not null) cursor.Point = payload;

@@ -28,12 +28,12 @@ public static partial class JournalSource
         if (cursor is not null && (cursor.Length is 0 or > MaximumCursorCharacters || cursor.Contains('\0')))
             throw new ArgumentException("Invalid journal cursor.", nameof(cursor));
         token.ThrowIfCancellationRequested();
-        Check(Native.Open(out var journal, 1)); // SD_JOURNAL_LOCAL_ONLY
+        Check(Native.Open(out nint journal, 1)); // SD_JOURNAL_LOCAL_ONLY
         try
         {
             Check(Native.SetDataThreshold(journal, MaximumFieldBytes + 1));
             Check(cursor is null ? Native.SeekHead(journal) : Native.SeekCursor(journal, cursor));
-            var moved = Check(Native.Next(journal));
+            int moved = Check(Native.Next(journal));
             if (cursor is not null)
             {
                 if (moved == 0 || Check(Native.TestCursor(journal, cursor)) == 0)
@@ -42,42 +42,42 @@ public static partial class JournalSource
                 moved = Check(Native.Next(journal));
             }
             if (moved == 0) return new(JournalReadStatus.End);
-            Check(Native.GetCursor(journal, out var pointer));
+            Check(Native.GetCursor(journal, out nint pointer));
             string next;
             try
             {
                 if (pointer == 0) throw new InvalidDataException("Journal cursor is missing.");
-                var bytes = (byte*)pointer;
-                var length = 0;
+                byte* bytes = (byte*)pointer;
+                int length = 0;
                 while (length <= MaximumCursorCharacters && bytes[length] != 0) length++;
                 if (length is 0 or > MaximumCursorCharacters) throw new InvalidDataException("Journal cursor exceeds the supported size.");
                 next = System.Text.Encoding.UTF8.GetString(new ReadOnlySpan<byte>(bytes, length));
             }
             finally { NativeMemory.Free((void*)pointer); }
             if (next.Length is 0 or > MaximumCursorCharacters) throw new InvalidDataException("Journal cursor exceeds the supported size.");
-            Check(Native.GetRealtimeUsec(journal, out var usec));
-            var occurredAt = DateTimeOffset.UnixEpoch.AddTicks(checked((long)usec * 10));
-            var fields = new List<JournalField>();
-            var total = 0;
+            Check(Native.GetRealtimeUsec(journal, out ulong usec));
+            DateTimeOffset occurredAt = DateTimeOffset.UnixEpoch.AddTicks(checked((long)usec * 10));
+            List<JournalField> fields = new();
+            int total = 0;
             while (true)
             {
                 token.ThrowIfCancellationRequested();
-                var result = Native.EnumerateData(journal, out var data, out var length);
+                int result = Native.EnumerateData(journal, out nint data, out nuint length);
                 // Linux E2BIG / ENOBUFS: the field or compressed entry cannot be read at this size.
                 if (result is -7 or -105) return new(JournalReadStatus.Oversized, NextCursor: next);
                 Check(result);
                 if (result == 0) break;
                 if (length > MaximumFieldBytes || fields.Count == MaximumFields || length > (nuint)(MaximumEntryBytes - total))
                     return new(JournalReadStatus.Oversized, NextCursor: next);
-                var size = checked((int)length);
+                int size = checked((int)length);
                 total += size;
-                var bytes = new ReadOnlySpan<byte>((void*)data, size);
+                ReadOnlySpan<byte> bytes = new((void*)data, size);
                 fields.Add(JournalFieldEncoding.Encode(bytes));
             }
-            var content = JsonSerializer.Serialize(fields);
+            string content = JsonSerializer.Serialize(fields);
             if (content.Length > AgentLogBatchCodec.MaximumContentCharacters)
                 return new(JournalReadStatus.Oversized, NextCursor: next);
-            var metadata = JournalMetadata.FromFields(fields);
+            JournalMetadata metadata = JournalMetadata.FromFields(fields);
             return new(JournalReadStatus.Record, new(occurredAt, content, metadata.Provider, metadata.Level, metadata.User, metadata.Process), next);
         }
         finally { Native.Close(journal); }
@@ -116,13 +116,13 @@ internal sealed record JournalMetadata(string? Provider, string? Level, string? 
     internal static JournalMetadata FromFields(IReadOnlyList<JournalField> fields)
     {
         string? provider = null, level = null, user = null, process = null;
-        foreach (var field in fields)
+        foreach (JournalField? field in fields)
         {
             if (field.Encoding != "utf8") continue;
-            var delimiter = field.Value.IndexOf('=');
+            int delimiter = field.Value.IndexOf('=');
             if (delimiter <= 0 || delimiter == field.Value.Length - 1) continue;
-            var name = field.Value.AsSpan(0, delimiter);
-            var value = field.Value.AsSpan(delimiter + 1);
+            ReadOnlySpan<char> name = field.Value.AsSpan(0, delimiter);
+            ReadOnlySpan<char> value = field.Value.AsSpan(delimiter + 1);
             if (value.Length > 256 || ContainsControl(value) || value.IsWhiteSpace()) continue;
             if (provider is null && name.SequenceEqual("SYSLOG_IDENTIFIER")) provider = value.ToString();
             else if (level is null && name.SequenceEqual("PRIORITY") && value.Length == 1 && value[0] is >= '0' and <= '7') level = value.ToString();
@@ -134,13 +134,13 @@ internal sealed record JournalMetadata(string? Provider, string? Level, string? 
 
     private static bool IsNumber(ReadOnlySpan<char> value)
     {
-        foreach (var c in value) if (!char.IsAsciiDigit(c)) return false;
+        foreach (char c in value) if (!char.IsAsciiDigit(c)) return false;
         return value.Length > 0;
     }
 
     private static bool ContainsControl(ReadOnlySpan<char> value)
     {
-        foreach (var c in value) if (char.IsControl(c)) return true;
+        foreach (char c in value) if (char.IsControl(c)) return true;
         return false;
     }
 }

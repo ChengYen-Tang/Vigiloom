@@ -15,7 +15,7 @@ internal sealed class AgentIntegritySettingsRuntime
 
     public AgentSavedIntegritySettings? SavedForOwner(AgentSettingsOwner owner)
     {
-        var current = Volatile.Read(ref state);
+        State current = Volatile.Read(ref state);
         return current.Owner == owner && current.Failure != AgentConfigurationFailure.Unauthorized ? current.Saved : null;
     }
 
@@ -23,18 +23,18 @@ internal sealed class AgentIntegritySettingsRuntime
     {
         while (true)
         {
-            var current = Volatile.Read(ref state);
+            State current = Volatile.Read(ref state);
             if (current.Owner != owner || current.Failure == AgentConfigurationFailure.Unauthorized) return null;
-            var saved = current.Saved;
+            AgentSavedIntegritySettings? saved = current.Saved;
             if (saved is null || current.Applied?.Revision == saved.Snapshot.Revision) return saved;
-            var next = current with { Applied = saved.Snapshot, AppliedAt = now.ToUniversalTime() };
+            State next = current with { Applied = saved.Snapshot, AppliedAt = now.ToUniversalTime() };
             if (ReferenceEquals(Interlocked.CompareExchange(ref state, next, current), current)) return saved;
         }
     }
 
     public (AgentSettingsOwner Owner, IntegritySettingsReport Report)? Report(AgentSettingsOwner? owner)
     {
-        var current = Volatile.Read(ref state);
+        State current = Volatile.Read(ref state);
         return owner is not null && current.Owner == owner
             ? (owner, new(current.Applied?.Revision, current.Applied?.Generation, current.AppliedAt, current.Failure)) : null;
     }
@@ -43,7 +43,7 @@ internal sealed class AgentIntegritySettingsRuntime
     {
         while (true)
         {
-            var current = Volatile.Read(ref state);
+            State current = Volatile.Read(ref state);
             if (current.Owner == owner) return;
             if (ReferenceEquals(Interlocked.CompareExchange(ref state, new(owner, null, null, null, null), current), current)) return;
         }
@@ -51,7 +51,7 @@ internal sealed class AgentIntegritySettingsRuntime
 
     public bool NeedsRestore(AgentSettingsOwner owner)
     {
-        var current = Volatile.Read(ref state);
+        State current = Volatile.Read(ref state);
         return current.Owner == owner && current.Saved is null;
     }
 
@@ -60,7 +60,7 @@ internal sealed class AgentIntegritySettingsRuntime
     {
         while (true)
         {
-            var current = Volatile.Read(ref state);
+            State current = Volatile.Read(ref state);
             if (owner is null || current.Owner != owner || current.Saved is not null || saved.AgentId != owner.AgentId ||
                 !string.Equals(saved.Server, owner.Server, StringComparison.Ordinal)) return;
             if (ReferenceEquals(Interlocked.CompareExchange(ref state, current with { Saved = saved }, current), current)) return;
@@ -71,7 +71,7 @@ internal sealed class AgentIntegritySettingsRuntime
     {
         while (true)
         {
-            var current = Volatile.Read(ref state);
+            State current = Volatile.Read(ref state);
             if (current.Owner != owner || (saved is not null && (owner is null || saved.AgentId != owner.AgentId ||
                 !string.Equals(saved.Server, owner.Server, StringComparison.Ordinal)))) return;
             if (ReferenceEquals(Interlocked.CompareExchange(ref state, current with { Saved = saved, Failure = null }, current), current)) return;
@@ -82,9 +82,9 @@ internal sealed class AgentIntegritySettingsRuntime
     {
         while (true)
         {
-            var current = Volatile.Read(ref state);
+            State current = Volatile.Read(ref state);
             if (current.Owner != owner) return;
-            var effective = current.Failure == AgentConfigurationFailure.Unauthorized ? current.Failure : failure;
+            AgentConfigurationFailure? effective = current.Failure == AgentConfigurationFailure.Unauthorized ? current.Failure : failure;
             if (ReferenceEquals(Interlocked.CompareExchange(ref state, current with { Failure = effective }, current), current)) return;
         }
     }

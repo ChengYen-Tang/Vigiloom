@@ -11,18 +11,18 @@ public sealed class ApplicationCatalog(IDbContextFactory<ResourcesDbContext> con
     public async Task<IReadOnlyList<ManagedServiceSummary>> ListAsync(int page, CancellationToken token)
     {
         if (page is < 1 or > 1000) throw new ArgumentOutOfRangeException(nameof(page));
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var rows = await db.ApplicationServices.AsNoTracking().OrderBy(s => s.RowId).Skip((page - 1) * 50).Take(50).ToArrayAsync(token);
-        var sourceIds = rows.Select(s => s.SourceId).Distinct().ToArray();
-        var statuses = await Task.WhenAll(sourceIds.Select(id => sources.GetAsync(id, token)));
-        var names = sourceIds.Zip(statuses).ToDictionary(x => x.First, x => x.Second.Name);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        ApplicationService[] rows = await db.ApplicationServices.AsNoTracking().OrderBy(s => s.RowId).Skip((page - 1) * 50).Take(50).ToArrayAsync(token);
+        Guid[] sourceIds = rows.Select(s => s.SourceId).Distinct().ToArray();
+        Contracts.Resources.ApplicationSourceStatus[] statuses = await Task.WhenAll(sourceIds.Select(id => sources.GetAsync(id, token)));
+        Dictionary<Guid, string?> names = sourceIds.Zip(statuses).ToDictionary(x => x.First, x => x.Second.Name);
         return rows.Select(s => Map(s, names.GetValueOrDefault(s.SourceId))).ToArray();
     }
 
     public async Task<ManagedServiceSummary?> GetAsync(Guid id, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var service = await db.ApplicationServices.AsNoTracking().SingleOrDefaultAsync(s => s.Id == id, token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        ApplicationService? service = await db.ApplicationServices.AsNoTracking().SingleOrDefaultAsync(s => s.Id == id, token);
         return service is null ? null : Map(service, (await sources.GetAsync(service.SourceId, token)).Name);
     }
 

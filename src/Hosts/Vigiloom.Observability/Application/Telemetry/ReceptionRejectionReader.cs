@@ -9,8 +9,8 @@ public sealed class ReceptionRejectionReader(IDbContextFactory<ServiceObservabil
 {
     public async Task<IReadOnlyList<ReceptionRejectionCount>> ListAsync(CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var rows = await db.ReceptionRejections.AsNoTracking().OrderBy(x => x.Kind)
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        ReceptionRejectionCount[] rows = await db.ReceptionRejections.AsNoTracking().OrderBy(x => x.Kind)
             .Select(x => new ReceptionRejectionCount(x.Kind, x.ObservedCount, x.FirstRecordedAt, x.LastRecordedAt,
                 x.ExampleIngress, x.ExampleSourceId, db.Sources.Where(source => source.Id == x.ExampleSourceId).Select(source => source.Name).SingleOrDefault())).ToArrayAsync(token);
         if (rows.Length != 3 || rows[0].Kind != 1 || rows[1].Kind != 2 || rows[2].Kind != 3)

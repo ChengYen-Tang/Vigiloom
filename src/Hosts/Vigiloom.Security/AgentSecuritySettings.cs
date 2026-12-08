@@ -15,9 +15,9 @@ internal sealed class AgentSecuritySettings(IDbContextFactory<SecurityAnalysisDb
 {
     public async Task<IReadOnlyList<InventorySourceStatus>> InventoryStatusAsync(RegisteredAgentIdentity identity, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
-        var status = await new InventoryStatusReader().ReadAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(),
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        IReadOnlyList<InventorySourceStatus> status = await new InventoryStatusReader().ReadAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(),
             new(identity.AgentId, identity.DeviceId, identity.DeviceGeneration), token);
         await transaction.CommitAsync(token);
         return status;
@@ -25,9 +25,9 @@ internal sealed class AgentSecuritySettings(IDbContextFactory<SecurityAnalysisDb
 
     public async Task<IntegrityScopeStatus> IntegrityStatusAsync(RegisteredAgentIdentity identity, Guid scopeId, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
-        var status = await new IntegrityStatusReader().ReadAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(),
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        IntegrityScopeStatus status = await new IntegrityStatusReader().ReadAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(),
             new(identity.AgentId, identity.DeviceId, identity.DeviceGeneration), scopeId, token);
         await transaction.CommitAsync(token);
         return status;
@@ -35,11 +35,11 @@ internal sealed class AgentSecuritySettings(IDbContextFactory<SecurityAnalysisDb
 
     public async Task<BaselineSettingsSnapshot> BaselineAsync(Guid deviceId, CancellationToken token)
     {
-        var inventory = await InventoryAsync(deviceId, token);
-        var checks = new List<BaselineSelection>();
-        foreach (var key in await sources.GetKeysAsync(token))
+        InventorySettingsSnapshot inventory = await InventoryAsync(deviceId, token);
+        List<BaselineSelection> checks = new();
+        foreach (string? key in await sources.GetKeysAsync(token))
         {
-            var selected = await sources.GetActiveAsync(key, token);
+            BaselineSourceSnapshot selected = await sources.GetActiveAsync(key, token);
             if (selected is { Availability: BaselineSourceAvailability.Ready, SourceId: not null,
                     RevisionId: not null, ActivationVersion: not null, Check: not null })
                 checks.Add(new(selected.SourceId.Value, selected.RevisionId.Value, selected.ActivationVersion, selected.Check));
@@ -49,18 +49,18 @@ internal sealed class AgentSecuritySettings(IDbContextFactory<SecurityAnalysisDb
 
     public async Task<InventorySettingsSnapshot> InventoryAsync(Guid deviceId, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
-        var snapshot = await new InventorySettingsReader().ReadAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(), deviceId, token);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        InventorySettingsSnapshot snapshot = await new InventorySettingsReader().ReadAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(), deviceId, token);
         await transaction.CommitAsync(token);
         return snapshot;
     }
 
     public async Task<IntegritySettingsSnapshot> IntegrityAsync(Guid deviceId, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
-        var snapshot = await new IntegritySettingsReader().ReadAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(), deviceId, token);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        IntegritySettingsSnapshot snapshot = await new IntegritySettingsReader().ReadAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(), deviceId, token);
         await transaction.CommitAsync(token);
         return snapshot;
     }

@@ -9,11 +9,11 @@ internal sealed class HostAgentVersion(HttpClient client, IConfiguration configu
 {
     public async Task<AgentVersionObservation?> GetAsync(Guid agentId, CancellationToken token)
     {
-        var baseUrl = configuration["Services:Host:Url"];
+        string? baseUrl = configuration["Services:Host:Url"];
         if (string.IsNullOrWhiteSpace(baseUrl)) return null;
         try
         {
-            using var response = await client.GetAsync(new Uri(new Uri(baseUrl.TrimEnd('/') + "/"), $"internal/v1/agents/{agentId:D}/update-status"), token);
+            using HttpResponseMessage response = await client.GetAsync(new Uri(new Uri(baseUrl.TrimEnd('/') + "/"), $"internal/v1/agents/{agentId:D}/update-status"), token);
             if (response.StatusCode == HttpStatusCode.NotFound) return null;
             response.EnsureSuccessStatusCode();
             return await response.Content.ReadFromJsonAsync<AgentVersionObservation>(cancellationToken: token);

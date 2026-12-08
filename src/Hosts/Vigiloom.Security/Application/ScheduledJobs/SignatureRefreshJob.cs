@@ -13,7 +13,7 @@ public sealed class SignatureRefreshJob(SignatureRefresh refresh, ILogger<Signat
     [AutomaticRetry(Attempts = 0)]
     public async Task RunAsync(CancellationToken token)
     {
-        var result = await refresh.RunDueAsync(token);
+        SignatureRefreshResult result = await refresh.RunDueAsync(token);
         if (result == SignatureRefreshResult.Failed) throw new InvalidOperationException("Signature-Base source refresh failed; see source status.");
         if (result == SignatureRefreshResult.Conflict) logger.LogWarning("Signature-Base source refresh ended with {Result}", result);
     }

@@ -14,10 +14,10 @@ public sealed class ApplicationDiscovery(IDbContextFactory<ResourcesDbContext> c
 {
     public async Task<ApplicationObservationStatus> ObserveAsync(ApplicationObservation observation, CancellationToken token)
     {
-        var proposed = new ApplicationCandidate(observation.SourceId, observation.ServiceKey, observation.Environment,
+        ApplicationCandidate proposed = new(observation.SourceId, observation.ServiceKey, observation.Environment,
             observation.DisplayName, observation.ServiceNamespace, DateTimeOffset.UnixEpoch);
-        var namespaceBytes = Encoding.Unicode.GetBytes(proposed.ServiceNamespace);
-        await using var db = await contexts.CreateDbContextAsync(token);
+        byte[] namespaceBytes = Encoding.Unicode.GetBytes(proposed.ServiceNamespace);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         return await db.ApplicationServices.AsNoTracking().AnyAsync(s => s.SourceId == proposed.SourceId &&
             s.ServiceNamespaceBytes == namespaceBytes && s.ServiceKey == proposed.ServiceKey && s.Environment == proposed.Environment, token)
             ? ApplicationObservationStatus.AlreadyApproved : ApplicationObservationStatus.Recorded;
@@ -28,7 +28,7 @@ public sealed class ApplicationDiscovery(IDbContextFactory<ResourcesDbContext> c
 
     internal static async Task LockAsync(ResourcesDbContext db, IDbContextTransaction transaction, CancellationToken token)
     {
-        await using var command = db.Database.GetDbConnection().CreateCommand();
+        await using System.Data.Common.DbCommand command = db.Database.GetDbConnection().CreateCommand();
         command.Transaction = transaction.GetDbTransaction();
         command.CommandText = "DECLARE @r int; EXEC @r = sys.sp_getapplock @Resource = N'Vigiloom.ResourceCandidates', @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 5000; SELECT @r";
         if (Convert.ToInt32(await command.ExecuteScalarAsync(token)) < 0) throw new ApplicationDiscoveryBusyException();

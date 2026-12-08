@@ -21,19 +21,19 @@ public sealed class ServiceCollectionAdministration(IDbContextFactory<ServiceObs
         try { expected = Convert.FromBase64String(version ?? ""); }
         catch (FormatException) { return ServiceCollectionStatus.Conflict; }
         if (expected.Length != 8) return ServiceCollectionStatus.Conflict;
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var tx = await db.Database.BeginTransactionAsync(token);
-        var sourceId = await db.Services.AsNoTracking().Where(x => x.Id == serviceId).Select(x => (Guid?)x.SourceId).SingleOrDefaultAsync(token);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
+        Guid? sourceId = await db.Services.AsNoTracking().Where(x => x.Id == serviceId).Select(x => (Guid?)x.SourceId).SingleOrDefaultAsync(token);
         if (sourceId is null) return ServiceCollectionStatus.NotFound;
         // Reception and source revocation lock source before service; hold both until commit.
-        var source = await db.Sources.FromSqlInterpolated($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId.Value}")
+        Domain.ServiceSource? source = await db.Sources.FromSqlInterpolated($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId.Value}")
             .SingleOrDefaultAsync(token);
-        var service = await db.Services.FromSqlInterpolated($"SELECT * FROM [service].[Services] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {serviceId}")
+        Domain.MonitoredService? service = await db.Services.FromSqlInterpolated($"SELECT * FROM [service].[Services] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {serviceId}")
             .SingleOrDefaultAsync(token);
         if (service is null || source is null) return ServiceCollectionStatus.NotFound;
         if (service.ArchivedAt is not null || !service.Version.AsSpan().SequenceEqual(expected) || (service.RevokedAt is not null) == stopped) return ServiceCollectionStatus.Conflict;
         if (!stopped && source.RevokedAt is not null) return ServiceCollectionStatus.SourceUnavailable;
-        var now = await DiscoveryTransaction.NowAsync(db, token);
+        DateTimeOffset now = await DiscoveryTransaction.NowAsync(db, token);
         await HealthInvalidation.ServiceAsync(db, serviceId, now, token, transitions);
         if (stopped) service.Revoke(now); else service.Resume(now);
         await db.SaveChangesAsync(token);
@@ -51,13 +51,13 @@ public sealed class ServiceCollectionAdministration(IDbContextFactory<ServiceObs
         try { expected = Convert.FromBase64String(version ?? ""); }
         catch (FormatException) { return ServiceCollectionStatus.Conflict; }
         if (expected.Length != 8) return ServiceCollectionStatus.Conflict;
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var tx = await db.Database.BeginTransactionAsync(token);
-        var service = await HealthPublicationCoordinator.LockServiceAsync(db, serviceId, token);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
+        Domain.MonitoredService? service = await HealthPublicationCoordinator.LockServiceAsync(db, serviceId, token);
         if (service is null) return ServiceCollectionStatus.NotFound;
         if (!service.Version.AsSpan().SequenceEqual(expected) || (service.ArchivedAt is not null) == archived)
             return ServiceCollectionStatus.Conflict;
-        var now = await DiscoveryTransaction.NowAsync(db, token);
+        DateTimeOffset now = await DiscoveryTransaction.NowAsync(db, token);
         await HealthInvalidation.ServiceAsync(db, serviceId, now, token, transitions);
         if (archived) service.Archive(now); else service.Restore(now);
         await db.SaveChangesAsync(token);

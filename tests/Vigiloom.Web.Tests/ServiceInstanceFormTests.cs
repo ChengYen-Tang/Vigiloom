@@ -21,10 +21,10 @@ public sealed class ServiceInstanceFormTests(TestContext context)
     public Task AdministratorCanSetPolicyAndRetireInstanceThroughApi() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            var service = Guid.CreateVersion7(); var instance = Guid.CreateVersion7();
-            var observation = new InstanceHandler(service, instance);
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            Guid service = Guid.CreateVersion7(); Guid instance = Guid.CreateVersion7();
+            InstanceHandler observation = new(service, instance);
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
                 builder.UseSetting("Services:Resources:Url", "http://resources");
@@ -35,8 +35,8 @@ public sealed class ServiceInstanceFormTests(TestContext context)
                     services.AddHttpClient<InstanceManagement>().ConfigurePrimaryHttpMessageHandler(() => observation);
                 });
             });
-            using var admin = PingTestSite.Client(web);
-            using var reader = PingTestSite.Client(web);
+            using HttpClient admin = PingTestSite.Client(web);
+            using HttpClient reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token);
             await PingTestSite.LoginAsync(reader, "reader", token);
             const string policyPath = "/api/v1/service-instances/policy";
@@ -74,7 +74,7 @@ public sealed class ServiceInstanceFormTests(TestContext context)
         public bool Retired { get; private set; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var path = request.RequestUri!.AbsolutePath;
+            string path = request.RequestUri!.AbsolutePath;
             if (request.Method == HttpMethod.Get && path.EndsWith("/policy", StringComparison.Ordinal))
             {
                 Assert.AreEqual("/internal/v1/instance-admin/policy", path);
@@ -85,11 +85,11 @@ public sealed class ServiceInstanceFormTests(TestContext context)
                 Assert.AreEqual($"/internal/v1/instance-admin/services/{service:D}", path);
                 return Json(new[] { new ServiceInstanceSummary(instance, service, "node-1", DateTimeOffset.UtcNow, Retired ? DateTimeOffset.UtcNow : null, "instance-version", ServiceHealthState.Unhealthy) });
             }
-            var body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken: token);
+            JsonElement body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken: token);
             if (request.Method == HttpMethod.Put)
             {
                 Assert.AreEqual("/internal/v1/instance-admin/policy", path);
-                var input = body.GetProperty("input");
+                JsonElement input = body.GetProperty("input");
                 Assert.AreEqual("policy-version", input.GetProperty("version").GetString());
                 Policy = new(input.GetProperty("perService").GetInt32(), input.GetProperty("total").GetInt32(), "policy-version-2");
                 return Json(Policy);

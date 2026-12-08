@@ -21,21 +21,21 @@ public static partial class PublicationPolicy
         if (IPAddress.TryParse(name, out _)) return false;
         foreach (Match match in IntegerAddressCandidates().Matches(name))
             if (IPAddress.TryParse(match.ValueSpan, out _)) return false;
-        var checks = 0;
+        int checks = 0;
         foreach (Match match in AddressCharacters().Matches(name))
         {
-            var candidate = match.ValueSpan;
+            ReadOnlySpan<char> candidate = match.ValueSpan;
             if (candidate.Length >= 7 && IPAddress.TryParse(candidate, out _)) return false;
             if (!candidate.Contains(':') && !candidate.Contains('.')) continue;
             // A name can contain an address without separators (for example, "router10.0.0.1").
             // Names are bounded, so looking at candidate substrings cannot grow with request size.
-            for (var start = 0; start < candidate.Length; start++)
-                for (var length = 2; length <= candidate.Length - start; length++)
+            for (int start = 0; start < candidate.Length; start++)
+                for (int length = 2; length <= candidate.Length - start; length++)
                 {
                     // An anonymous page may validate many saved names. Bound substring work and
                     // fail closed instead of accepting an address after abandoning the scan.
                     if (++checks > MaximumAddressChecks) return false;
-                    var segment = candidate.Slice(start, length);
+                    ReadOnlySpan<char> segment = candidate.Slice(start, length);
                     if (!segment.Contains(':') && !segment.Contains('.')) continue;
                     if (IPAddress.TryParse(segment, out _)) return false;
                 }

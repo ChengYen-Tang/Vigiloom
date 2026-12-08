@@ -17,9 +17,9 @@ internal sealed class AgentSettingsWorker(AgentSettingsClient client, AgentQueue
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            var directory = configuration["Vigiloom:Agent:StateDirectory"];
-            var server = configuration["Vigiloom:Agent:Server"];
-            if (string.IsNullOrWhiteSpace(directory) || !Uri.TryCreate(server, UriKind.Absolute, out var uri))
+            string? directory = configuration["Vigiloom:Agent:StateDirectory"];
+            string? server = configuration["Vigiloom:Agent:Server"];
+            if (string.IsNullOrWhiteSpace(directory) || !Uri.TryCreate(server, UriKind.Absolute, out Uri? uri))
             {
                 runtime.Bind(null);
                 capacity.Bind(null);
@@ -33,8 +33,8 @@ internal sealed class AgentSettingsWorker(AgentSettingsClient client, AgentQueue
             }
             try
             {
-                var vault = new IdentityVault(directory);
-                await using var ownership = vault.AcquireSettingsOwnership();
+                IdentityVault vault = new(directory);
+                await using IAsyncDisposable ownership = vault.AcquireSettingsOwnership();
                 AgentSettingsOwner? owner = null;
                 if (!IsCurrent(directory, server)) continue;
                 runtime.Bind(null);
@@ -47,7 +47,7 @@ internal sealed class AgentSettingsWorker(AgentSettingsClient client, AgentQueue
                 do
                 {
                     if (!IsCurrent(directory, server)) break;
-                    var retryLocalRead = false;
+                    bool retryLocalRead = false;
                     try
                     {
                         owner = await AgentSettingsClient.GetOwnerAsync(vault, uri, stoppingToken);
@@ -80,11 +80,11 @@ internal sealed class AgentSettingsWorker(AgentSettingsClient client, AgentQueue
                                 async () => (await baselineClient.LoadSavedAsync(vault, uri, stoppingToken)).Settings,
                                 saved => baseline.RestoreIfEmpty(owner, saved), () => { retryLocalRead = true; baseline.MarkFailure(owner, AgentConfigurationFailure.LocalStorage); }, directory, server, stoppingToken);
                         }
-                        var result = await client.SyncAsync(vault, uri, stoppingToken);
+                        AgentSettingsSyncResult result = await client.SyncAsync(vault, uri, stoppingToken);
                         if (!IsCurrent(directory, server)) break;
                         if (result.Settings is not null) runtime.Publish(owner, result.Settings);
                         if (result.Status is AgentSettingsSyncStatus.NotRegistered or AgentSettingsSyncStatus.ServerMismatch) runtime.Bind(null);
-                        var failure = result.Status switch
+                        AgentConfigurationFailure? failure = result.Status switch
                         {
                             AgentSettingsSyncStatus.Unavailable => AgentConfigurationFailure.Unavailable,
                             AgentSettingsSyncStatus.Invalid => AgentConfigurationFailure.Invalid,
@@ -105,7 +105,7 @@ internal sealed class AgentSettingsWorker(AgentSettingsClient client, AgentQueue
                     try
                     {
                         if (!IsCurrent(directory, server)) break;
-                        var capacityResult = await capacityClient.SyncAsync(vault, uri, stoppingToken);
+                        AgentQueueCapacitySyncResult capacityResult = await capacityClient.SyncAsync(vault, uri, stoppingToken);
                         if (!IsCurrent(directory, server)) break;
                         if (capacityResult.Status is AgentSettingsSyncStatus.NotRegistered or AgentSettingsSyncStatus.ServerMismatch) capacity.Bind(null);
                         else capacity.SetFailure(owner, capacityResult.Status switch
@@ -126,13 +126,13 @@ internal sealed class AgentSettingsWorker(AgentSettingsClient client, AgentQueue
                     try
                     {
                         if (!IsCurrent(directory, server)) break;
-                        var metricResult = await metricClient.SyncAsync(vault, uri, stoppingToken);
+                        AgentMetricSettingsSyncResult metricResult = await metricClient.SyncAsync(vault, uri, stoppingToken);
                         if (!IsCurrent(directory, server)) break;
                         if (metricResult.Status is AgentSettingsSyncStatus.NotRegistered or AgentSettingsSyncStatus.ServerMismatch) metrics.Bind(null);
                         else if (metricResult.Settings is not null) metrics.Publish(owner, metricResult.Settings);
                         else
                         {
-                            var failure = metricResult.Status switch
+                            AgentConfigurationFailure? failure = metricResult.Status switch
                             {
                                 AgentSettingsSyncStatus.Unavailable => AgentConfigurationFailure.Unavailable,
                                 AgentSettingsSyncStatus.Invalid => AgentConfigurationFailure.Invalid,
@@ -152,13 +152,13 @@ internal sealed class AgentSettingsWorker(AgentSettingsClient client, AgentQueue
                     try
                     {
                         if (!IsCurrent(directory, server)) break;
-                        var result = await inventoryClient.SyncAsync(vault, uri, stoppingToken);
+                        AgentInventorySettingsSyncResult result = await inventoryClient.SyncAsync(vault, uri, stoppingToken);
                         if (!IsCurrent(directory, server)) break;
                         if (result.Status is AgentSettingsSyncStatus.NotRegistered or AgentSettingsSyncStatus.ServerMismatch) inventory.Bind(null);
                         else if (result.Settings is not null) inventory.Publish(owner, result.Settings);
                         else
                         {
-                            var failure = result.Status switch
+                            AgentConfigurationFailure? failure = result.Status switch
                             {
                                 AgentSettingsSyncStatus.Unavailable => AgentConfigurationFailure.Unavailable,
                                 AgentSettingsSyncStatus.Invalid => AgentConfigurationFailure.Invalid,
@@ -178,13 +178,13 @@ internal sealed class AgentSettingsWorker(AgentSettingsClient client, AgentQueue
                     try
                     {
                         if (!IsCurrent(directory, server)) break;
-                        var logResult = await logClient.SyncAsync(vault, uri, stoppingToken);
+                        AgentLogSettingsSyncResult logResult = await logClient.SyncAsync(vault, uri, stoppingToken);
                         if (!IsCurrent(directory, server)) break;
                         if (logResult.Status is AgentSettingsSyncStatus.NotRegistered or AgentSettingsSyncStatus.ServerMismatch) logs.Bind(null);
                         else if (logResult.Settings is not null) logs.Publish(owner, logResult.Settings);
                         else
                         {
-                            var failure = logResult.Status switch
+                            AgentConfigurationFailure? failure = logResult.Status switch
                             {
                                 AgentSettingsSyncStatus.Unavailable => AgentConfigurationFailure.Unavailable,
                                 AgentSettingsSyncStatus.Invalid => AgentConfigurationFailure.Invalid,
@@ -204,13 +204,13 @@ internal sealed class AgentSettingsWorker(AgentSettingsClient client, AgentQueue
                     try
                     {
                         if (!IsCurrent(directory, server)) break;
-                        var result = await integrityClient.SyncAsync(vault, uri, stoppingToken);
+                        AgentIntegritySettingsSyncResult result = await integrityClient.SyncAsync(vault, uri, stoppingToken);
                         if (!IsCurrent(directory, server)) break;
                         if (result.Status is AgentSettingsSyncStatus.NotRegistered or AgentSettingsSyncStatus.ServerMismatch) integrity.Bind(null);
                         else if (result.Settings is not null) integrity.Publish(owner, result.Settings);
                         else
                         {
-                            var failure = result.Status switch
+                            AgentConfigurationFailure? failure = result.Status switch
                             {
                                 AgentSettingsSyncStatus.Unavailable => AgentConfigurationFailure.Unavailable,
                                 AgentSettingsSyncStatus.Invalid => AgentConfigurationFailure.Invalid,
@@ -230,7 +230,7 @@ internal sealed class AgentSettingsWorker(AgentSettingsClient client, AgentQueue
                     try
                     {
                         if (!IsCurrent(directory, server)) break;
-                        var result = await baselineClient.SyncAsync(vault, uri, stoppingToken);
+                        AgentBaselineSettingsSyncResult result = await baselineClient.SyncAsync(vault, uri, stoppingToken);
                         if (!IsCurrent(directory, server)) break;
                         if (result.Status is AgentSettingsSyncStatus.NotRegistered or AgentSettingsSyncStatus.ServerMismatch) baseline.Bind(null);
                         else if (result.Status == AgentSettingsSyncStatus.Unsupported) baseline.MarkUnsupported(owner);
@@ -238,7 +238,7 @@ internal sealed class AgentSettingsWorker(AgentSettingsClient client, AgentQueue
                         else if (result.Settings is not null) baseline.Publish(owner, result.Settings, clock.GetUtcNow());
                         else
                         {
-                            var failure = result.Status switch
+                            AgentConfigurationFailure? failure = result.Status switch
                             {
                                 AgentSettingsSyncStatus.Unavailable => AgentConfigurationFailure.Unavailable,
                                 AgentSettingsSyncStatus.Invalid => AgentConfigurationFailure.Invalid,
@@ -255,7 +255,7 @@ internal sealed class AgentSettingsWorker(AgentSettingsClient client, AgentQueue
                         baseline.MarkFailure(owner, AgentConfigurationFailure.LocalStorage);
                         logger.LogWarning("Agent baseline settings synchronization failed: {ErrorType}.", ex.GetType().Name);
                     }
-                    var seconds = retryLocalRead ? 30 : runtime.Current.SettingsPollSeconds * (0.8 + Random.Shared.NextDouble() * 0.4);
+                    double seconds = retryLocalRead ? 30 : runtime.Current.SettingsPollSeconds * (0.8 + Random.Shared.NextDouble() * 0.4);
                     if (!await DelayAsync(TimeSpan.FromSeconds(seconds), stoppingToken)) return;
                 } while (IsCurrent(directory, server));
             }
@@ -273,7 +273,7 @@ internal sealed class AgentSettingsWorker(AgentSettingsClient client, AgentQueue
     {
         try
         {
-            var saved = await load();
+            T? saved = await load();
             if (!IsCurrent(directory, server)) return;
             if (saved is not null) publish(saved);
         }

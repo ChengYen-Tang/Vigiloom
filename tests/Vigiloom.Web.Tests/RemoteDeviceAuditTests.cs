@@ -25,40 +25,40 @@ public sealed class RemoteDeviceAuditTests(TestContext context)
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (legacy, outerToken) =>
         await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (resources, token) =>
         {
-            var options = new DbContextOptionsBuilder<ResourcesDbContext>().UseSqlServer(resources.ConnectionString,
+            DbContextOptions<ResourcesDbContext> options = new DbContextOptionsBuilder<ResourcesDbContext>().UseSqlServer(resources.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "resources")).Options;
-            var now = DateTimeOffset.UtcNow;
-            var actor = Guid.CreateVersion7();
-            var device = new Device("Test", "127.0.0.1", false, now);
-            await using (var db = new ResourcesDbContext(options))
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            Guid actor = Guid.CreateVersion7();
+            Device device = new("Test", "127.0.0.1", false, now);
+            await using (ResourcesDbContext db = new(options))
             {
                 await db.Database.MigrateAsync(token);
                 db.Devices.Add(device);
                 db.DeviceAudits.Add(new DeviceAudit(device.Id, actor, "created", now));
                 await db.SaveChangesAsync(token);
             }
-            using var resourceHost = new WebApplicationFactory<ResourcesHost::Program>().WithWebHostBuilder(web =>
+            using WebApplicationFactory<ResourcesHost::Program> resourceHost = new WebApplicationFactory<ResourcesHost::Program>().WithWebHostBuilder(web =>
             {
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 { ["ConnectionStrings:Resources"] = resources.ConnectionString }));
                 web.ConfigureTestServices(services =>
                 {
-                    foreach (var item in services.Where(x => x.ImplementationType?.Name == "WorkDispatcher").ToArray()) services.Remove(item);
+                    foreach (ServiceDescriptor? item in services.Where(x => x.ImplementationType?.Name == "WorkDispatcher").ToArray()) services.Remove(item);
                 });
             });
-            using var resourceClient = resourceHost.CreateClient();
-            using var webHost = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
+            using HttpClient resourceClient = resourceHost.CreateClient();
+            using WebApplicationFactory<Program> webHost = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
             {
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 { ["ConnectionStrings:Vigiloom"] = legacy.ConnectionString, ["Services:Resources:Url"] = "http://resources", ["Services:Observability:Url"] = "http://observability", ["Services:Identity:Url"] = "http://127.0.0.1:1", ["Services:HostMonitoring:Url"] = "http://127.0.0.1:1", ["Services:Operations:Url"] = "http://127.0.0.1:1" }));
                 web.ConfigureTestServices(services => services.AddHttpClient(nameof(RemoteDeviceAuditFeed))
                     .ConfigurePrimaryHttpMessageHandler(() => resourceHost.Server.CreateHandler()));
             });
-            await using var scope = webHost.Services.CreateAsyncScope();
-            var feed = scope.ServiceProvider.GetRequiredService<AuditFeedReader>();
-            var page = await feed.QueryAsync(new ClaimsPrincipal(), AuditFeedSource.Devices,
+            await using AsyncServiceScope scope = webHost.Services.CreateAsyncScope();
+            AuditFeedReader feed = scope.ServiceProvider.GetRequiredService<AuditFeedReader>();
+            AuditFeedPage page = await feed.QueryAsync(new ClaimsPrincipal(), AuditFeedSource.Devices,
                 new(now.AddMinutes(-1), now.AddMinutes(1)), token);
-            var entry = Assert.ContainsSingle(page.Items);
+            AuditFeedEntry entry = Assert.ContainsSingle(page.Items);
             Assert.AreEqual(device.Id, entry.SubjectId);
             Assert.AreEqual(actor, entry.ActorId);
             Assert.AreEqual(AuditFeedAction.DeviceCreated, entry.Action);

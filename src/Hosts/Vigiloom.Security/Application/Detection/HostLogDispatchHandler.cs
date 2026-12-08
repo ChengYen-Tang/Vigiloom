@@ -22,54 +22,54 @@ internal sealed class HostLogDispatchHandler(IDbContextFactory<SecurityAnalysisD
 
     public async Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken cancellationToken)
     {
-        var dispatch = JsonSerializer.Deserialize<HostLogDispatch>(message.Payload);
+        HostLogDispatch? dispatch = JsonSerializer.Deserialize<HostLogDispatch>(message.Payload);
         if (dispatch is null || dispatch.AgentId.Version != 7 || dispatch.DeviceId.Version != 7 || dispatch.DeviceGeneration < 0 ||
             dispatch.MessageIds is not { Count: > 0 and <= AgentLogBatchCodec.MaximumItems } ||
             dispatch.MessageIds.Any(x => x.Version != 7) || dispatch.MessageIds.Distinct().Count() != dispatch.MessageIds.Count)
             throw new InvalidDataException("Invalid host log dispatch.");
         if (await DeviceHistoryDeletion.IsDeletedAsync(connection, transaction, dispatch.DeviceId, cancellationToken)) return;
 
-        var selection = await enabledRules.LoadAsync(cancellationToken);
+        SigmaEnabledRuleSet? selection = await enabledRules.LoadAsync(cancellationToken);
         if (selection.Rules.Snapshot.Availability != SigmaAvailability.Ready)
         {
-            await using var lookup = await contexts.CreateDbContextAsync(cancellationToken);
+            await using SecurityAnalysisDbContext lookup = await contexts.CreateDbContextAsync(cancellationToken);
             if (await lookup.SigmaRuleActivations.AsNoTracking().AnyAsync(x => x.Enabled, cancellationToken))
                 throw new InvalidOperationException("The active rule source is unavailable.");
             return;
         }
-        var events = await logs.ReadAsync(dispatch.AgentId, dispatch.MessageIds, cancellationToken);
-        var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+        IReadOnlyList<HostLogEntry> events = await logs.ReadAsync(dispatch.AgentId, dispatch.MessageIds, cancellationToken);
+        DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
             .UseSqlServer(connection, sql => sql.UseCompatibilityLevel(SqlServerRegistration.CompatibilityLevel)
                 .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-        await using var db = new SecurityAnalysisDbContext(options);
+        await using SecurityAnalysisDbContext db = new(options);
         await db.Database.UseTransactionAsync(transaction, cancellationToken);
         if (!await SigmaEnabledRules.StillCurrentAsync(db, catalog, selection, cancellationToken))
             throw new InvalidOperationException("The rule selection changed during evaluation.");
 
-        var eventIds = dispatch.MessageIds.ToArray();
-        var testIds = selection.Versions.Select(x => x.TestId).ToArray();
-        var existing = (await db.SigmaDetectionResults.AsNoTracking()
+        Guid[] eventIds = dispatch.MessageIds.ToArray();
+        Guid[] testIds = selection.Versions.Select(x => x.TestId).ToArray();
+        HashSet<(Guid MessageId, Guid TestId, string Version)>? existing = (await db.SigmaDetectionResults.AsNoTracking()
             .Where(x => x.AgentId == dispatch.AgentId && eventIds.Contains(x.MessageId) && testIds.Contains(x.TestId))
             .Select(x => new { x.MessageId, x.TestId, x.ActivationVersion }).ToArrayAsync(cancellationToken))
             .Select(x => (x.MessageId, x.TestId, Version: Convert.ToBase64String(x.ActivationVersion))).ToHashSet();
-        var existingGaps = (await db.SigmaEventGaps.AsNoTracking()
+        HashSet<(Guid MessageId, int Kind)>? existingGaps = (await db.SigmaEventGaps.AsNoTracking()
             .Where(x => x.AgentId == dispatch.AgentId && eventIds.Contains(x.MessageId))
             .Select(x => new { x.MessageId, x.Kind }).ToArrayAsync(cancellationToken))
             .Select(x => (x.MessageId, x.Kind)).ToHashSet();
-        var versions = selection.Versions.ToDictionary(x => x.Path, x => (Rule: x, Encoded: Convert.ToBase64String(x.Version)), StringComparer.Ordinal);
-        var exceptions = selection.Versions.ToDictionary(x => x.Path, x => x.Exceptions, StringComparer.Ordinal);
-        var present = events.Select(x => x.MessageId).ToHashSet();
-        var now = clock.GetUtcNow().ToUniversalTime();
-        var pending = 0;
-        var pendingNotifications = new List<NotificationRequest>();
-        var pendingTimeline = new List<EventTimelineEntry>();
-        foreach (var missing in eventIds.Where(x => !present.Contains(x) && !existingGaps.Contains((x, 1))))
+        Dictionary<string, (SigmaEnabledRuleVersion Rule, string Encoded)> versions = selection.Versions.ToDictionary(x => x.Path, x => (Rule: x, Encoded: Convert.ToBase64String(x.Version)), StringComparer.Ordinal);
+        Dictionary<string, IReadOnlyList<SigmaRuleException>> exceptions = selection.Versions.ToDictionary(x => x.Path, x => x.Exceptions, StringComparer.Ordinal);
+        HashSet<Guid>? present = events.Select(x => x.MessageId).ToHashSet();
+        DateTimeOffset now = clock.GetUtcNow().ToUniversalTime();
+        int pending = 0;
+        List<NotificationRequest> pendingNotifications = new();
+        List<EventTimelineEntry> pendingTimeline = new();
+        foreach (Guid missing in eventIds.Where(x => !present.Contains(x) && !existingGaps.Contains((x, 1))))
         {
             db.SigmaEventGaps.Add(new SigmaEventGap { AgentId = dispatch.AgentId, DeviceId = dispatch.DeviceId,
                 DeviceGeneration = dispatch.DeviceGeneration, MessageId = missing, Kind = 1, RecordedAt = now });
             await FlushIfFullAsync();
         }
-        foreach (var log in events)
+        foreach (HostLogEntry? log in events)
         {
             if (selection.UnavailablePaths.Count != 0 && existingGaps.Add((log.MessageId, 2)))
             {
@@ -77,12 +77,12 @@ internal sealed class HostLogDispatchHandler(IDbContextFactory<SecurityAnalysisD
                     DeviceGeneration = dispatch.DeviceGeneration, MessageId = log.MessageId, Kind = 2, RecordedAt = now });
                 await FlushIfFullAsync();
             }
-            var evaluation = SigmaEvaluator.Evaluate(selection.Rules, log, cancellationToken, exceptions);
-            foreach (var rule in evaluation.Rules)
+            SigmaEventEvaluation evaluation = SigmaEvaluator.Evaluate(selection.Rules, log, cancellationToken, exceptions);
+            foreach (SigmaRuleObservation? rule in evaluation.Rules)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (rule.Result == SigmaMatch.No) continue;
-                var (version, encoded) = versions[rule.Source.Path];
+                (SigmaEnabledRuleVersion version, string encoded) = versions[rule.Source.Path];
                 if (!existing.Add((log.MessageId, version.TestId, encoded))) continue;
                 db.SigmaDetectionResults.Add(new SigmaDetectionResult { AgentId = dispatch.AgentId, DeviceId = dispatch.DeviceId,
                     DeviceGeneration = dispatch.DeviceGeneration, MessageId = log.MessageId, ActivationId = version.Id,
@@ -99,7 +99,7 @@ internal sealed class HostLogDispatchHandler(IDbContextFactory<SecurityAnalysisD
             }
         }
         await FlushAsync();
-        foreach (var rule in selection.Rules.Correlations)
+        foreach (SigmaCorrelationEntry? rule in selection.Rules.Correlations)
             await new CorrelationDispatch(logs, notifications, timeline).HandleAsync(db, rule, versions[rule.Source.Path].Rule,
                 selection.Rules.Snapshot.RevisionId, dispatch, events, now, cancellationToken);
 

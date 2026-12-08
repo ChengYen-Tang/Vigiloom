@@ -11,14 +11,14 @@ public sealed class HostHeartbeat(IDbContextFactory<HostMonitoringDbContext> con
     public async Task<AgentIdentityStatus> RecordAsync(RegisteredAgentIdentity identity, AgentHeartbeatReport? report, CancellationToken token)
     {
         if (report is not null && !report.IsValid()) throw new ArgumentException("Invalid Agent heartbeat report.", nameof(report));
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         await AgentDeviceLock.AcquireReceiptAsync(db, identity.AgentId, token);
-        var agent = await GetOrCreateAsync(db, identity, token);
+        HostAgentStatus? agent = await GetOrCreateAsync(db, identity, token);
         if (agent is null) return AgentIdentityStatus.Invalid;
-        var now = clock.GetUtcNow();
+        DateTimeOffset now = clock.GetUtcNow();
         agent.RecordHeartbeat(now);
-        var staleSession = report is not null && agent.QueueReportEpoch != report.Epoch;
+        bool staleSession = report is not null && agent.QueueReportEpoch != report.Epoch;
         if (report is not null && !staleSession && agent.RecordQueueStatus(report.Sequence, report.Queue, report.Quarantine, now))
         {
             agent.RecordMetricLossStatus(report.MetricLoss, report.Sequence, now);
@@ -37,8 +37,8 @@ public sealed class HostHeartbeat(IDbContextFactory<HostMonitoringDbContext> con
 
     public async Task<AgentQueueSession?> GetSessionAsync(RegisteredAgentIdentity identity, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var agent = await db.AgentStatuses.AsNoTracking().SingleOrDefaultAsync(x => x.Id == identity.AgentId, token);
+        await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
+        HostAgentStatus? agent = await db.AgentStatuses.AsNoTracking().SingleOrDefaultAsync(x => x.Id == identity.AgentId, token);
         return agent is not null && (agent.DeviceId != identity.DeviceId || agent.DeviceGeneration != identity.DeviceGeneration)
             ? null : new AgentQueueSession(agent?.QueueReportEpoch);
     }
@@ -46,10 +46,10 @@ public sealed class HostHeartbeat(IDbContextFactory<HostMonitoringDbContext> con
     public async Task<AgentIdentityStatus> BeginSessionAsync(RegisteredAgentIdentity identity, AgentQueueSessionRequest request, CancellationToken token)
     {
         if (request.Epoch.Version != 7 || request.ExpectedEpoch == request.Epoch) return AgentIdentityStatus.Invalid;
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         await AgentDeviceLock.AcquireReceiptAsync(db, identity.AgentId, token);
-        var agent = await GetOrCreateAsync(db, identity, token);
+        HostAgentStatus? agent = await GetOrCreateAsync(db, identity, token);
         if (agent is null) return AgentIdentityStatus.Invalid;
         if (agent.QueueReportEpoch == request.Epoch) return AgentIdentityStatus.Success;
         if (agent.QueueReportEpoch != request.ExpectedEpoch) return AgentIdentityStatus.Conflict;

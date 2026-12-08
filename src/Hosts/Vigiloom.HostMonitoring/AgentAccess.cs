@@ -10,7 +10,7 @@ internal sealed class AgentAccess(RequestDelegate next, IHttpClientFactory clien
 {
     public async Task InvokeAsync(HttpContext context)
     {
-        var header = context.Request.Headers.Authorization.ToString();
+        string? header = context.Request.Headers.Authorization.ToString();
         if (!header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
         {
             context.Response.StatusCode = StatusCodes.Status401Unauthorized;
@@ -19,7 +19,7 @@ internal sealed class AgentAccess(RequestDelegate next, IHttpClientFactory clien
         RegisteredAgentIdentity? identity;
         try
         {
-            using var response = await clients.CreateClient("resources").PostAsJsonAsync("internal/v1/agents/authenticate",
+            using HttpResponseMessage response = await clients.CreateClient("resources").PostAsJsonAsync("internal/v1/agents/authenticate",
                 new AgentCredentialCommand(header[7..]), context.RequestAborted);
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             {

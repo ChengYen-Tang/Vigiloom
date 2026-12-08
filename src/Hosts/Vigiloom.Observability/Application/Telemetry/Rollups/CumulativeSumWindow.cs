@@ -15,32 +15,32 @@ internal static class CumulativeSumWindow
     {
         ArgumentNullException.ThrowIfNull(points);
         if (end <= start || points.Count > GaugeWindow.MaximumPoints) throw new ArgumentOutOfRangeException(nameof(points));
-        var ordered = points.ToArray();
+        NumberDataPoint[] ordered = points.ToArray();
         if (ordered.Any(point => point is null || point.TimeUnixNano < start || point.TimeUnixNano >= end))
             throw new ArgumentException("Every point must belong to the requested window.", nameof(points));
         Array.Sort(ordered, static (left, right) => left.TimeUnixNano.CompareTo(right.TimeUnixNano));
-        var epochs = new Dictionary<ulong, State>();
-        var closed = new HashSet<ulong>();
+        Dictionary<ulong, State>? epochs = new();
+        HashSet<ulong> closed = new();
         ulong? active = null;
-        var missing = 0;
-        var invalid = 0;
-        var unknownStart = false;
-        var ambiguous = false;
-        var overlap = false;
-        var decreased = false;
-        var unknownOrder = false;
-        var unsupported = false;
-        var capacity = false;
-        var remainingBytes = KnownProtobufFields.MaximumWindowBytes;
-        for (var i = 0; i < ordered.Length; i++)
+        int missing = 0;
+        int invalid = 0;
+        bool unknownStart = false;
+        bool ambiguous = false;
+        bool overlap = false;
+        bool decreased = false;
+        bool unknownOrder = false;
+        bool unsupported = false;
+        bool capacity = false;
+        long remainingBytes = KnownProtobufFields.MaximumWindowBytes;
+        for (int i = 0; i < ordered.Length; i++)
         {
-            var point = ordered[i];
-            var fields = KnownProtobufFields.Inspect(point, ref remainingBytes);
+            NumberDataPoint? point = ordered[i];
+            KnownProtobufFields.Check fields = KnownProtobufFields.Inspect(point, ref remainingBytes);
             if (fields == KnownProtobufFields.Check.Capacity) { capacity = true; break; }
             if (fields == KnownProtobufFields.Check.Unsupported) { unsupported = true; continue; }
-            var timestamp = point.TimeUnixNano;
+            ulong timestamp = point.TimeUnixNano;
             if (i > 0 && ordered[i - 1].TimeUnixNano == timestamp) ambiguous = true;
-            if (!epochs.TryGetValue(point.StartTimeUnixNano, out var state))
+            if (!epochs.TryGetValue(point.StartTimeUnixNano, out State? state))
             {
                 state = new State(timestamp);
                 epochs.Add(point.StartTimeUnixNano, state);
@@ -56,11 +56,11 @@ internal static class CumulativeSumWindow
                 active = point.StartTimeUnixNano;
             }
             state.Inputs++;
-            var tied = state.LastObserved == timestamp && state.Inputs > 1;
+            bool tied = state.LastObserved == timestamp && state.Inputs > 1;
             state.LastObserved = timestamp;
             if (point.StartTimeUnixNano == 0 || point.StartTimeUnixNano == timestamp) unknownStart = true;
-            var isInvalid = (point.Flags & ~1u) != 0 || point.StartTimeUnixNano > timestamp;
-            var isMissing = !isInvalid && ((point.Flags & 1u) != 0 || point.ValueCase == NumberDataPoint.ValueOneofCase.None);
+            bool isInvalid = (point.Flags & ~1u) != 0 || point.StartTimeUnixNano > timestamp;
+            bool isMissing = !isInvalid && ((point.Flags & 1u) != 0 || point.ValueCase == NumberDataPoint.ValueOneofCase.None);
             if (!isInvalid && !isMissing && point.ValueCase == NumberDataPoint.ValueOneofCase.AsDouble && !double.IsFinite(point.AsDouble))
                 isInvalid = true;
             if (!isInvalid && !isMissing && monotonic &&

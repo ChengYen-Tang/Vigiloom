@@ -14,34 +14,34 @@ internal static class CorrelationEvaluation
         IReadOnlyList<SigmaRuleException>? exceptions = null)
     {
         if (maximumEvents < 1) throw new ArgumentOutOfRangeException(nameof(maximumEvents));
-        var unique = new Dictionary<(Guid Agent, Guid Message), HostLogEntry>();
-        foreach (var item in events)
+        Dictionary<(Guid Agent, Guid Message), HostLogEntry> unique = new();
+        foreach (HostLogEntry? item in events)
         {
             token.ThrowIfCancellationRequested();
             unique.TryAdd((item.AgentId, item.MessageId), item);
             if (unique.Count > maximumEvents) return new([], true);
         }
 
-        var preliminary = new Dictionary<(Guid Agent, Guid Message), SigmaMatch>(unique.Count);
-        var candidates = new List<CountEvent>(unique.Count);
-        var groups = new Dictionary<(Guid Agent, Guid Message), IReadOnlyList<string>>();
-        var uncertain = new Dictionary<IReadOnlyList<string>, List<DateTimeOffset>>(EventCount.GroupComparer.Instance);
-        var groupUnknownTime = new HashSet<IReadOnlyList<string>>(EventCount.GroupComparer.Instance);
-        var globalUncertain = new List<DateTimeOffset>();
-        var globalUnknownTime = false;
-        foreach (var (id, log) in unique)
+        Dictionary<(Guid Agent, Guid Message), SigmaMatch>? preliminary = new(unique.Count);
+        List<CountEvent> candidates = new(unique.Count);
+        Dictionary<(Guid Agent, Guid Message), IReadOnlyList<string>> groups = new();
+        Dictionary<IReadOnlyList<string>, List<DateTimeOffset>>? uncertain = new(EventCount.GroupComparer.Instance);
+        HashSet<IReadOnlyList<string>> groupUnknownTime = new(EventCount.GroupComparer.Instance);
+        List<DateTimeOffset> globalUncertain = new();
+        bool globalUnknownTime = false;
+        foreach (((Guid Agent, Guid Message) id, HostLogEntry log) in unique)
         {
             token.ThrowIfCancellationRequested();
-            var decoded = HostEventDecoder.Decode(log);
-            var match = SigmaExceptions.Apply(plan.BaseRule.Rule.Match(decoded), decoded, exceptions);
+            HostEvent? decoded = HostEventDecoder.Decode(log);
+            SigmaMatch match = SigmaExceptions.Apply(plan.BaseRule.Rule.Match(decoded), decoded, exceptions);
             IReadOnlyList<string>? group = null;
             if (match != SigmaMatch.No)
             {
-                var values = new string[plan.Rule.GroupBy.Count];
-                var complete = true;
-                for (var i = 0; i < values.Length; i++)
+                string[]? values = new string[plan.Rule.GroupBy.Count];
+                bool complete = true;
+                for (int i = 0; i < values.Length; i++)
                 {
-                    if (!decoded.Fields.TryGetValue(plan.Rule.GroupBy[i], out var field) || field.Count != 1)
+                    if (!decoded.Fields.TryGetValue(plan.Rule.GroupBy[i], out List<string>? field) || field.Count != 1)
                     {
                         complete = false;
                         break;
@@ -60,27 +60,27 @@ internal static class CorrelationEvaluation
             if (match == SigmaMatch.Unknown) AddUncertainty(log.OccurredAt, group);
         }
 
-        var counts = EventCount.Evaluate(candidates, plan.Rule.Window, plan.Rule.MinimumCount,
+        CountResult counts = EventCount.Evaluate(candidates, plan.Rule.Window, plan.Rule.MinimumCount,
             maximumLateness, maximumFutureSkew, maximumEvents, token);
-        foreach (var item in counts.Unassessed)
+        foreach (CountEvent? item in counts.Unassessed)
         {
             preliminary[(item.AgentId, item.MessageId)] = SigmaMatch.Unknown;
             AddUncertainty(item.OccurredAt, item.GroupValues);
         }
         globalUncertain.Sort();
-        foreach (var times in uncertain.Values) times.Sort();
-        var matches = counts.Matches.ToDictionary(x => (x.AgentId, x.MessageId));
-        var observations = unique.Select(pair =>
+        foreach (List<DateTimeOffset>? times in uncertain.Values) times.Sort();
+        Dictionary<(Guid AgentId, Guid MessageId), CountMatch> matches = counts.Matches.ToDictionary(x => (x.AgentId, x.MessageId));
+        CorrelationObservation[] observations = unique.Select(pair =>
         {
-            var (id, log) = pair;
-            var initial = preliminary[id];
+            ((Guid Agent, Guid Message) id, HostLogEntry log) = pair;
+            SigmaMatch initial = preliminary[id];
             if (initial != SigmaMatch.Yes) return new CorrelationObservation(log, initial, null);
-            if (matches.TryGetValue(id, out var match)) return new CorrelationObservation(log, SigmaMatch.Yes, match, true);
-            var time = log.OccurredAt!.Value.ToUniversalTime();
-            var start = time.UtcTicks < plan.Rule.Window.Ticks ? DateTimeOffset.MinValue : time - plan.Rule.Window;
-            var group = groups[id];
-            var unknown = globalUnknownTime || groupUnknownTime.Contains(group) || InWindow(globalUncertain, start, time) ||
-                uncertain.TryGetValue(group, out var times) && InWindow(times, start, time);
+            if (matches.TryGetValue(id, out CountMatch? match)) return new CorrelationObservation(log, SigmaMatch.Yes, match, true);
+            DateTimeOffset time = log.OccurredAt!.Value.ToUniversalTime();
+            DateTimeOffset start = time.UtcTicks < plan.Rule.Window.Ticks ? DateTimeOffset.MinValue : time - plan.Rule.Window;
+            IReadOnlyList<string> group = groups[id];
+            bool unknown = globalUnknownTime || groupUnknownTime.Contains(group) || InWindow(globalUncertain, start, time) ||
+                uncertain.TryGetValue(group, out List<DateTimeOffset>? times) && InWindow(times, start, time);
             return new CorrelationObservation(log, unknown ? SigmaMatch.Unknown : SigmaMatch.No, null, true);
         }).ToArray();
         return new(observations, false);
@@ -94,7 +94,7 @@ internal static class CorrelationEvaluation
             }
             else if (occurredAt is { } time)
             {
-                if (!uncertain.TryGetValue(group, out var times)) uncertain.Add(group, times = []);
+                if (!uncertain.TryGetValue(group, out List<DateTimeOffset>? times)) uncertain.Add(group, times = []);
                 times.Add(time);
             }
             else groupUnknownTime.Add(group);
@@ -108,8 +108,8 @@ internal static class CorrelationEvaluation
         return result with { Observations = result.Observations.Select(item =>
         {
             if (!item.IsCandidate || item.Result != SigmaMatch.No || item.Event.OccurredAt is not { } occurred) return item;
-            var time = occurred.ToUniversalTime();
-            var start = time.UtcTicks < window.Ticks ? DateTimeOffset.MinValue : time - window;
+            DateTimeOffset time = occurred.ToUniversalTime();
+            DateTimeOffset start = time.UtcTicks < window.Ticks ? DateTimeOffset.MinValue : time - window;
             return start < completeSince || incompleteUntil is { } until && time <= until
                 ? item with { Result = SigmaMatch.Unknown } : item;
         }).ToArray() };
@@ -117,17 +117,17 @@ internal static class CorrelationEvaluation
 
     private static bool InWindow(List<DateTimeOffset> times, DateTimeOffset start, DateTimeOffset end)
     {
-        var index = LowerBound(times, start);
+        int index = LowerBound(times, start);
         return index < times.Count && times[index] <= end;
     }
 
     private static int LowerBound(List<DateTimeOffset> values, DateTimeOffset target)
     {
-        var low = 0;
-        var high = values.Count;
+        int low = 0;
+        int high = values.Count;
         while (low < high)
         {
-            var middle = low + (high - low) / 2;
+            int middle = low + (high - low) / 2;
             if (values[middle] < target) low = middle + 1;
             else high = middle;
         }

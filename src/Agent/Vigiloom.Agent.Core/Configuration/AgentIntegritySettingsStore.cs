@@ -10,7 +10,7 @@ public sealed class AgentIntegritySettingsStore(IdentityVault vault, Uri server,
 
     public async Task<AgentSavedIntegritySettings?> ReadAsync(CancellationToken token)
     {
-        await using var session = await vault.AcquireForTransportAsync(token);
+        await using IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
         return await ReadLockedAsync(session, token);
     }
 
@@ -19,12 +19,12 @@ public sealed class AgentIntegritySettingsStore(IdentityVault vault, Uri server,
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         if (!snapshot.IsValid()) throw new InvalidDataException("The integrity settings are invalid or unsupported.");
-        await using var session = await vault.AcquireForTransportAsync(token);
-        var previous = await ReadLockedAsync(session, token);
+        await using IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
+        AgentSavedIntegritySettings? previous = await ReadLockedAsync(session, token);
         if (previous?.SaveToken != expectedSaveToken) throw new AgentSettingsConflictException();
         if (previous is not null && !snapshot.CanFollow(previous.Snapshot))
             throw new InvalidDataException("The integrity scope revision changed inconsistently.");
-        var saved = new AgentSavedIntegritySettings(snapshot, savedAt.ToUniversalTime(), Guid.CreateVersion7(), agentId, expected.AbsoluteUri);
+        AgentSavedIntegritySettings saved = new(snapshot, savedAt.ToUniversalTime(), Guid.CreateVersion7(), agentId, expected.AbsoluteUri);
         await session.WriteIntegritySettingsAsync(saved, token);
         return saved;
     }
@@ -32,18 +32,18 @@ public sealed class AgentIntegritySettingsStore(IdentityVault vault, Uri server,
     /// <summary>Rechecks owner and token after an HTTP response without changing an unchanged policy.</summary>
     public async Task<AgentSavedIntegritySettings> ConfirmAsync(Guid expectedSaveToken, CancellationToken token)
     {
-        await using var session = await vault.AcquireForTransportAsync(token);
-        var current = await ReadLockedAsync(session, token);
+        await using IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
+        AgentSavedIntegritySettings? current = await ReadLockedAsync(session, token);
         if (current is null || current.SaveToken != expectedSaveToken) throw new AgentSettingsConflictException();
         return current;
     }
 
     private async Task<AgentSavedIntegritySettings?> ReadLockedAsync(IdentityVault.Session session, CancellationToken token)
     {
-        var identity = await session.ReadAsync(token);
+        IdentityState? identity = await session.ReadAsync(token);
         if (agentId.Version != 7 || identity?.AgentId != agentId || !string.Equals(identity.Server, expected.AbsoluteUri, StringComparison.Ordinal))
             throw new InvalidOperationException("The registered Agent identity or server does not match the integrity settings owner.");
-        var saved = await session.ReadIntegritySettingsAsync(token);
+        AgentSavedIntegritySettings? saved = await session.ReadIntegritySettingsAsync(token);
         if (saved is not null && (saved.AgentId != agentId || !string.Equals(saved.Server, expected.AbsoluteUri, StringComparison.Ordinal))) return null;
         if (saved is not null && (saved.SaveToken.Version != 7 || saved.Snapshot is null || !saved.Snapshot.IsValid()))
             throw new InvalidDataException("The saved integrity settings are invalid or unsupported.");

@@ -12,7 +12,7 @@ public sealed class UbuntuOsvMatchTests
     [TestMethod]
     public void Evaluate_StopsWhenCancelledDuringVersionComparison()
     {
-        using var cancellation = new CancellationTokenSource();
+        using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
         Assert.Throws<OperationCanceledException>(() => UbuntuOsvMatch.EvaluateCancellable(Inventory,
             Advisory with { Versions = [Inventory.SourceVersion] }, cancellation.Token));
@@ -34,9 +34,9 @@ public sealed class UbuntuOsvMatchTests
     [TestMethod]
     public void Evaluate_MergesRangesAndDoesNotInventSafetyFromUnknownOrConflictingVersions()
     {
-        var fixedInventory = Inventory with { SourceVersion = "8.3.6-0ubuntu0.24.04.2" };
-        var open = new UbuntuOsvRangeEvidence("ECOSYSTEM", [new(OsvEventKind.Introduced, "0")]);
-        var unsupported = new UbuntuOsvRangeEvidence("GIT", []);
+        UbuntuOsvEvidence fixedInventory = Inventory with { SourceVersion = "8.3.6-0ubuntu0.24.04.2" };
+        UbuntuOsvRangeEvidence open = new("ECOSYSTEM", [new(OsvEventKind.Introduced, "0")]);
+        UbuntuOsvRangeEvidence unsupported = new("GIT", []);
         Assert.AreEqual(MatchState.Unknown, UbuntuOsvMatch.Evaluate(fixedInventory, Advisory with { Ranges = [Fixed, open] }).State);
         Assert.AreEqual(MatchState.Unknown, UbuntuOsvMatch.Evaluate(fixedInventory, Advisory with { Ranges = [Fixed, unsupported] }).State);
         Assert.AreEqual(MatchState.Unknown, UbuntuOsvMatch.Evaluate(fixedInventory, Advisory with { Versions = [fixedInventory.SourceVersion] }).State);

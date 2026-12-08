@@ -14,13 +14,13 @@ public static class DevicePublicationPeriod
     {
         try
         {
-            await using var db = await contexts.CreateDbContextAsync(token);
-            await using var tx = await db.Database.BeginTransactionAsync(token);
+            await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+            await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
             if (!await PublicationMutationLock.TryAcquireAsync(db, token)) return null;
-            var row = await db.Devices.SingleOrDefaultAsync(x => x.Id == id, token);
+            Device? row = await db.Devices.SingleOrDefaultAsync(x => x.Id == id, token);
             if (row is null || row.IsArchived || !row.IsPublic || row.PublicSince != Device.PendingPublicSince ||
                 !row.Version.AsSpan().SequenceEqual(publishedVersion)) return null;
-            var afterCommit = await db.Database.SqlQueryRaw<DateTimeOffset>(
+            DateTimeOffset afterCommit = await db.Database.SqlQueryRaw<DateTimeOffset>(
                 "SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
             row.ConfirmPublicSince(afterCommit);
             await db.SaveChangesAsync(token);

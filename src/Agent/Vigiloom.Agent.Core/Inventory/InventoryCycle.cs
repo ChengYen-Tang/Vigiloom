@@ -18,16 +18,16 @@ public sealed class InventoryCycle(InventoryStatusClient statusClient, TimeProvi
     {
         ArgumentNullException.ThrowIfNull(collect);
         if (!Enum.IsDefined(source)) throw new ArgumentOutOfRangeException(nameof(source));
-        var status = await statusClient.ReadAsync(vault, server, token);
+        InventoryStatusResult? status = await statusClient.ReadAsync(vault, server, token);
         if (status.Kind != InventoryStatusResultKind.Success || status.Owner is null || status.Sources is null)
             return new(status.Kind == InventoryStatusResultKind.OwnerChanged ? InventoryCycleKind.OwnerChanged : InventoryCycleKind.Unavailable, source);
         if (expectedOwner is not null && status.Owner != expectedOwner) return new(InventoryCycleKind.OwnerChanged, source);
-        var owner = status.Owner;
-        var queue = new DurableBatchQueue(vault, owner.AgentId);
-        var pending = await queue.ReadOutstandingInventoryAsync(owner, token);
+        AgentSettingsOwner owner = status.Owner;
+        DurableBatchQueue queue = new(vault, owner.AgentId);
+        InventoryOutstanding? pending = await queue.ReadOutstandingInventoryAsync(owner, token);
         if (pending is not null)
         {
-            var reconciliation = await queue.ReconcileInventoryAsync(owner, pending, status, token);
+            InventoryReconcileResult reconciliation = await queue.ReconcileInventoryAsync(owner, pending, status, token);
             return new(reconciliation switch
             {
                 InventoryReconcileResult.Pending => InventoryCycleKind.Waiting,
@@ -43,9 +43,9 @@ public sealed class InventoryCycle(InventoryStatusClient statusClient, TimeProvi
             return new(InventoryCycleKind.ServerUnsupported, source);
         if (source == InventorySource.WindowsUpdate && !status.SupportsWindowsUpdate)
             return new(InventoryCycleKind.ServerUnsupported, source);
-        var read = await collect(source, token);
+        InventoryReadResult<InventoryEntry>? read = await collect(source, token);
         if (!Enum.IsDefined(read.Status)) throw new InvalidDataException("Invalid inventory collection status.");
-        var afterRead = await statusClient.ReadAsync(vault, server, token);
+        InventoryStatusResult? afterRead = await statusClient.ReadAsync(vault, server, token);
         if (afterRead.Kind != InventoryStatusResultKind.Success || afterRead.Owner != owner || afterRead.Sources is null)
             return new(afterRead.Kind == InventoryStatusResultKind.OwnerChanged || afterRead.Owner is not null && afterRead.Owner != owner
                 ? InventoryCycleKind.OwnerChanged : InventoryCycleKind.Unavailable, source);
@@ -66,11 +66,11 @@ public sealed class InventoryCycle(InventoryStatusClient statusClient, TimeProvi
         if (source == InventorySource.HostSystem && !afterRead.SupportsWindowsRelease &&
             read.Items.Any(x => x.WindowsEdition is not null || x.WindowsRelease is not null || x.WindowsBuild is not null || x.WindowsRevision is not null))
             read = read with { Items = read.Items.Select(x => x with { WindowsEdition = null, WindowsRelease = null, WindowsBuild = null, WindowsRevision = null, WindowsInstallationType = null }).ToArray() };
-        var highWater = afterRead.Sources.SingleOrDefault(x => x.Source == source)?.HighWaterGeneration ?? 0;
-        var generation = await queue.ReserveInventoryGenerationAsync(owner, source, highWater, token);
-        var now = clock.GetUtcNow();
-        var snapshotId = Guid.CreateVersion7();
-        var fallback = false;
+        long highWater = afterRead.Sources.SingleOrDefault(x => x.Source == source)?.HighWaterGeneration ?? 0;
+        long generation = await queue.ReserveInventoryGenerationAsync(owner, source, highWater, token);
+        DateTimeOffset now = clock.GetUtcNow();
+        Guid snapshotId = Guid.CreateVersion7();
+        bool fallback = false;
         async Task<EnqueueResult> BuildAndEnqueueAsync(CancellationToken cancellationToken)
         {
             IReadOnlyList<QueuedBatch> batches;
@@ -81,7 +81,7 @@ public sealed class InventoryCycle(InventoryStatusClient statusClient, TimeProvi
                 batches = InventoryChunkBuilder.Build(snapshotId, generation, source, now, now, InventoryOutcome.Error, []);
                 fallback = true;
             }
-            var result = await queue.EnqueueInventoryForOwnerAsync(batches, owner, source, generation, snapshotId, cancellationToken);
+            EnqueueResult result = await queue.EnqueueInventoryForOwnerAsync(batches, owner, source, generation, snapshotId, cancellationToken);
             if (result == EnqueueResult.ExceedsCapacity && !fallback)
             {
                 // A snapshot larger than the configured queue can never fit by waiting for a drain.
@@ -92,7 +92,7 @@ public sealed class InventoryCycle(InventoryStatusClient statusClient, TimeProvi
             }
             return result;
         }
-        var queued = enqueueUnderBudget is null ? await BuildAndEnqueueAsync(token) : await enqueueUnderBudget(BuildAndEnqueueAsync, token);
+        EnqueueResult queued = enqueueUnderBudget is null ? await BuildAndEnqueueAsync(token) : await enqueueUnderBudget(BuildAndEnqueueAsync, token);
         return new(queued switch
         {
             EnqueueResult.Queued or EnqueueResult.AlreadyQueued => fallback ? InventoryCycleKind.QueuedFailure : InventoryCycleKind.Queued,

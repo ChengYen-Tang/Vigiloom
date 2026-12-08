@@ -32,19 +32,19 @@ public static class ServiceInstanceResolver
             catch (EncoderFallbackException ex) { throw new ArgumentException("Instance ID must be valid Unicode.", nameof(externalId), ex); }
         }
 
-        var service = await ServiceReceptionAuthorization.LockAsync(connection, transaction, authenticatedSourceId, serviceKey, environment, token, serviceNamespace);
+        ServiceReceptionBinding? service = await ServiceReceptionAuthorization.LockAsync(connection, transaction, authenticatedSourceId, serviceKey, environment, token, serviceNamespace);
         if (service is null) return new(InstanceResolutionStatus.Unauthorized, null, null);
         if (key is null) return new(InstanceResolutionStatus.Unidentified, service, null);
 
         // Keep the effective policy stable until commit, including when the default has not yet
         // been saved. The policy is central database state, never supplied by telemetry callers.
-        var serviceLimit = 1_000;
-        var totalLimit = 100_000;
-        await using (var policy = connection.CreateCommand())
+        int serviceLimit = 1_000;
+        int totalLimit = 100_000;
+        await using (DbCommand policy = connection.CreateCommand())
         {
             policy.Transaction = transaction;
             policy.CommandText = "SELECT [PerService], [Total] FROM [service].[InstancePolicies] WITH (HOLDLOCK) WHERE [Name] = N'central'";
-            await using var reader = await policy.ExecuteReaderAsync(token);
+            await using DbDataReader reader = await policy.ExecuteReaderAsync(token);
             if (await reader.ReadAsync(token)) { serviceLimit = reader.GetInt32(0); totalLimit = reader.GetInt32(1); }
         }
 
@@ -53,21 +53,21 @@ public static class ServiceInstanceResolver
         if (!await LockServiceAsync(connection, transaction, service.ServiceId, token))
             return new(InstanceResolutionStatus.Busy, service, null);
 
-        await using (var find = connection.CreateCommand())
+        await using (DbCommand find = connection.CreateCommand())
         {
             find.Transaction = transaction;
             find.CommandText = "SELECT TOP (1) [Id], [RetiredAt] FROM [service].[Instances] WHERE [ServiceId] = @service AND [SourceScopeId] = @source AND [ExternalInstanceIdBytes] = @key ORDER BY CASE WHEN [RetiredAt] IS NULL THEN 0 ELSE 1 END";
             Add(find, "@service", DbType.Guid, service.ServiceId);
             Add(find, "@source", DbType.Guid, authenticatedSourceId);
             Add(find, "@key", DbType.Binary, key, 512);
-            await using var reader = await find.ExecuteReaderAsync(token);
+            await using DbDataReader reader = await find.ExecuteReaderAsync(token);
             if (await reader.ReadAsync(token))
                 return reader.IsDBNull(1) ? new(InstanceResolutionStatus.Resolved, service, reader.GetGuid(0)) : new(InstanceResolutionStatus.Retired, service, null);
         }
 
         if (!await LockAsync(connection, transaction, "Vigiloom.ServiceInstances.Admission", token))
             return new(InstanceResolutionStatus.Busy, service, null);
-        await using var insert = connection.CreateCommand();
+        await using DbCommand insert = connection.CreateCommand();
         insert.Transaction = transaction;
         insert.CommandText = """
             IF (SELECT COUNT_BIG(*) FROM [service].[Instances] WHERE [ServiceId] = @service) >= @serviceLimit
@@ -80,20 +80,20 @@ public static class ServiceInstanceResolver
                 SELECT @id;
             END
             """;
-        var id = Guid.CreateVersion7();
+        Guid id = Guid.CreateVersion7();
         Add(insert, "@id", DbType.Guid, id);
         Add(insert, "@service", DbType.Guid, service.ServiceId);
         Add(insert, "@source", DbType.Guid, authenticatedSourceId);
         Add(insert, "@external", DbType.String, externalId!, 256);
         Add(insert, "@serviceLimit", DbType.Int32, serviceLimit);
         Add(insert, "@totalLimit", DbType.Int32, totalLimit);
-        var inserted = await insert.ExecuteScalarAsync(token);
+        object? inserted = await insert.ExecuteScalarAsync(token);
         return inserted is Guid created ? new(InstanceResolutionStatus.Resolved, service, created) : new(InstanceResolutionStatus.CapacityReached, service, null);
     }
 
     private static async Task<bool> LockAsync(DbConnection connection, DbTransaction transaction, string resource, CancellationToken token)
     {
-        await using var command = connection.CreateCommand();
+        await using DbCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "DECLARE @r int; EXEC @r = sys.sp_getapplock @Resource = @resource, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 5000; SELECT @r";
         Add(command, "@resource", DbType.String, resource, 255);
@@ -105,7 +105,7 @@ public static class ServiceInstanceResolver
 
     private static void Add(DbCommand command, string name, DbType type, object value, int size = 0)
     {
-        var parameter = command.CreateParameter();
+        DbParameter? parameter = command.CreateParameter();
         parameter.ParameterName = name;
         parameter.DbType = type;
         parameter.Value = value;

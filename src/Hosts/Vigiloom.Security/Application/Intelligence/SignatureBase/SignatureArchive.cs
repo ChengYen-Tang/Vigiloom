@@ -21,16 +21,16 @@ internal static class SignatureArchive
     internal static async Task<int> ReadAsync(Stream archive, string commit, int maximumFiles,
         Func<string, SignatureFileKind, byte[], byte[], CancellationToken, Task> accept, CancellationToken token)
     {
-        var count = 0;
-        var hasLicense = false;
-        var hasReadme = false;
-        var hasIoc = false;
-        var hasYara = false;
+        int count = 0;
+        bool hasLicense = false;
+        bool hasReadme = false;
+        bool hasIoc = false;
+        bool hasYara = false;
         await RepositoryArchive.ReadAsync(archive, "signature-base", commit, async (path, entry, cancellation) =>
         {
             if (entry.EntryType == TarEntryType.Directory) return;
-            var fileName = path[(path.LastIndexOf('/') + 1)..];
-            var evidence = path is "LICENSE" or "README.md" ||
+            string fileName = path[(path.LastIndexOf('/') + 1)..];
+            bool evidence = path is "LICENSE" or "README.md" ||
                 ((path.StartsWith("iocs/", StringComparison.Ordinal) || path.StartsWith("yara/", StringComparison.Ordinal)) &&
                  (fileName.Equals("LICENSE", StringComparison.OrdinalIgnoreCase) || fileName.StartsWith("LICENSE.", StringComparison.OrdinalIgnoreCase) ||
                   fileName.Equals("COPYING", StringComparison.OrdinalIgnoreCase) || fileName.StartsWith("COPYING.", StringComparison.OrdinalIgnoreCase) ||
@@ -45,9 +45,9 @@ internal static class SignatureArchive
             if (entry.Length > maximumBytes) throw new RepositoryFileSizeException();
             if (++count > maximumFiles || entry.Length < 1 || entry.DataStream is null)
                 throw new InvalidDataException("Signature-Base files exceed the configured limits.");
-            var content = new byte[checked((int)entry.Length)];
+            byte[] content = new byte[checked((int)entry.Length)];
             await entry.DataStream.ReadExactlyAsync(content, cancellation);
-            var digest = SHA256.HashData(content);
+            byte[] digest = SHA256.HashData(content);
             if (path == "LICENSE")
             {
                 hasLicense = Convert.ToHexStringLower(digest) == LicenseHash;

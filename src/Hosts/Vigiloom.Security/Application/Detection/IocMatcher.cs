@@ -16,11 +16,11 @@ internal sealed class IocMatcher
 
     private void Add(string path, byte[] content)
     {
-        foreach (var line in IocParser.Parse(path, content))
+        foreach (IocLine? line in IocParser.Parse(path, content))
         {
             if (line.Value is null || line.Kind == "unsupported") continue;
-            var key = (line.Kind, line.Value.ToLowerInvariant());
-            if (!indicators.TryGetValue(key, out var matches)) indicators.Add(key, matches = []);
+            (string Kind, string) key = (line.Kind, line.Value.ToLowerInvariant());
+            if (!indicators.TryGetValue(key, out List<IocLine>? matches)) indicators.Add(key, matches = []);
             matches.Add(line);
         }
     }
@@ -28,28 +28,28 @@ internal sealed class IocMatcher
     internal IEnumerable<IocMatch> Match(HostEvent hostEvent)
     {
         if (hostEvent.Status != HostEventStatus.Ready) yield break;
-        foreach (var (field, values) in hostEvent.Fields)
+        foreach ((string field, List<string> values) in hostEvent.Fields)
         {
-            foreach (var value in values)
+            foreach (string? value in values)
             {
                 if (field is "DestinationIp" or "SourceIp")
                 {
-                    if (IPAddress.TryParse(value, out var ip) && !value.Contains('%'))
-                        foreach (var match in Find("ip", ip.ToString(), field)) yield return match;
+                    if (IPAddress.TryParse(value, out IPAddress? ip) && !value.Contains('%'))
+                        foreach (IocMatch? match in Find("ip", ip.ToString(), field)) yield return match;
                 }
                 else if (field is "DestinationHostname" or "SourceHostname" or "QueryName")
                 {
-                    foreach (var match in Find("domain", value, field)) yield return match;
+                    foreach (IocMatch? match in Find("domain", value, field)) yield return match;
                 }
                 else if (field == "Hashes")
                 {
-                    foreach (var item in value.Split(','))
+                    foreach (string? item in value.Split(','))
                     {
-                        var separator = item.IndexOf('=');
+                        int separator = item.IndexOf('=');
                         if (separator < 1) continue;
-                        var kind = item[..separator].Trim().ToLowerInvariant();
+                        string kind = item[..separator].Trim().ToLowerInvariant();
                         if (kind is not ("md5" or "sha1" or "sha256")) continue;
-                        foreach (var match in Find(kind, item[(separator + 1)..].Trim(), field)) yield return match;
+                        foreach (IocMatch? match in Find(kind, item[(separator + 1)..].Trim(), field)) yield return match;
                     }
                 }
             }
@@ -58,8 +58,8 @@ internal sealed class IocMatcher
 
     private IEnumerable<IocMatch> Find(string kind, string value, string field)
     {
-        if (!indicators.TryGetValue((kind, value.ToLowerInvariant()), out var lines)) yield break;
-        foreach (var line in lines) yield return new(kind, line.Value!, field, line.Number);
+        if (!indicators.TryGetValue((kind, value.ToLowerInvariant()), out List<IocLine>? lines)) yield break;
+        foreach (IocLine? line in lines) yield return new(kind, line.Value!, field, line.Number);
     }
 }
 

@@ -22,9 +22,9 @@ public sealed class LogQuotaFormTests(TestContext context)
     public Task AdministratorCanSaveAndStaleVersionConflicts() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            var operations = new QuotaHandler();
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            QuotaHandler operations = new();
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
                 builder.UseSetting("Services:Operations:Url", "http://operations");
@@ -32,21 +32,21 @@ public sealed class LogQuotaFormTests(TestContext context)
                 builder.UseSetting("Hangfire:Enabled", "false");
                 builder.ConfigureTestServices(services => services.AddHttpClient<LogQuotaReader>().ConfigurePrimaryHttpMessageHandler(() => operations));
             });
-            using var admin = PingTestSite.Client(web);
-            using var reader = PingTestSite.Client(web);
+            using HttpClient admin = PingTestSite.Client(web);
+            using HttpClient reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token);
             await PingTestSite.LoginAsync(reader, "reader", token);
             const string path = "/settings/log-quota";
-            using (var denied = await reader.GetAsync(path, token))
+            using (HttpResponseMessage denied = await reader.GetAsync(path, token))
             {
                 Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
                 Assert.Contains("/account/access-denied", denied.Headers.Location?.OriginalString ?? "");
             }
-            using var page = await admin.GetAsync(path, token);
+            using HttpResponseMessage page = await admin.GetAsync(path, token);
             page.EnsureSuccessStatusCode();
-            var document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
+            AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
             AngleSharp.Dom.IElement form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "observability-quota");
-            var fields = form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
+            Dictionary<string, string>? fields = form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
             fields["Input.SourceRate"] = "20"; fields["Input.SourceBurst"] = "100";
             fields["Input.GlobalRate"] = "200"; fields["Input.GlobalBurst"] = "1000";
             using (HttpResponseMessage saved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
@@ -56,7 +56,7 @@ public sealed class LogQuotaFormTests(TestContext context)
                 Assert.Contains("設定已儲存", WebUtility.HtmlDecode(await confirmation.Content.ReadAsStringAsync(token)));
                 Assert.AreEqual(20, operations.Current.SourceRate);
             }
-            using (var stale = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
+            using (HttpResponseMessage stale = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, stale.StatusCode);
                 Assert.Contains("無法儲存配額", WebUtility.HtmlDecode(await stale.Content.ReadAsStringAsync(token)));
@@ -72,8 +72,8 @@ public sealed class LogQuotaFormTests(TestContext context)
             Assert.AreEqual("/internal/v1/log-quota", request.RequestUri!.AbsolutePath);
             if (request.Method == HttpMethod.Get) return new(HttpStatusCode.OK) { Content = JsonContent.Create(Current) };
             Assert.AreEqual(HttpMethod.Put, request.Method);
-            var body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken: token);
-            var input = body.GetProperty("settings");
+            JsonElement body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken: token);
+            JsonElement input = body.GetProperty("settings");
             if (input.GetProperty("version").GetString() != Current.Version) return new(HttpStatusCode.Conflict);
             Current = new(input.GetProperty("sourceRate").GetInt32(), input.GetProperty("sourceBurst").GetInt32(),
                 input.GetProperty("globalRate").GetInt32(), input.GetProperty("globalBurst").GetInt32(), "version-2");

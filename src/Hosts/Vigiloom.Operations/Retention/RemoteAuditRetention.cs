@@ -15,7 +15,7 @@ public abstract class RemoteAuditRetention(HttpClient client, string path) : IAu
 
     protected async Task<T> SendAsync<T>(string action, AuditRetentionRequest request, CancellationToken token)
     {
-        using var response = await client.PostAsJsonAsync(path + action, request, token);
+        using HttpResponseMessage response = await client.PostAsJsonAsync(path + action, request, token);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken: token)
             ?? throw new InvalidOperationException("The service returned an empty audit retention response.");

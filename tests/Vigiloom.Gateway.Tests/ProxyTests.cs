@@ -27,9 +27,9 @@ public sealed class ProxyTests
     [TestMethod]
     public async Task ReadinessIsServedByGatewayInsteadOfProxy()
     {
-        using var factory = new WebApplicationFactory<Program>();
-        using var client = factory.CreateClient();
-        using var response = await client.GetAsync("/health/ready", TestContext.CancellationToken);
+        using WebApplicationFactory<Program> factory = new();
+        using HttpClient client = factory.CreateClient();
+        using HttpResponseMessage response = await client.GetAsync("/health/ready", TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
         Assert.AreEqual("Healthy", await response.Content.ReadAsStringAsync(TestContext.CancellationToken));
         Assert.AreEqual("text/plain", response.Content.Headers.ContentType?.MediaType);
@@ -38,28 +38,28 @@ public sealed class ProxyTests
     [TestMethod]
     public async Task RoutesAgentSecurityEndpointsToHostMonitoring()
     {
-        await using var host = await StartUpstreamAsync("host-monitoring", TestContext.CancellationToken);
-        await using var legacy = await StartUpstreamAsync("existing-agent", TestContext.CancellationToken);
-        var identityBuilder = WebApplication.CreateBuilder();
+        await using WebApplication host = await StartUpstreamAsync("host-monitoring", TestContext.CancellationToken);
+        await using WebApplication legacy = await StartUpstreamAsync("existing-agent", TestContext.CancellationToken);
+        WebApplicationBuilder identityBuilder = WebApplication.CreateBuilder();
         identityBuilder.WebHost.UseUrls("http://127.0.0.1:0");
-        await using var identity = identityBuilder.Build();
+        await using WebApplication identity = identityBuilder.Build();
         identity.MapGet("/api/v1/agent/identity", () => Results.Json(new { AgentId = Guid.CreateVersion7(), DeviceId = Guid.CreateVersion7() }));
         await identity.StartAsync(TestContext.CancellationToken);
         static string Address(WebApplication app) => app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(web => web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
+        using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(web => web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["ReverseProxy:Clusters:host-monitoring:Destinations:host-monitoring:Address"] = Address(host),
             ["ReverseProxy:Clusters:agent:Destinations:agent:Address"] = Address(legacy),
             ["Vigiloom:Gateway:AgentIdentityAddress"] = Address(identity)
         })));
-        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
-        using (var denied = await client.GetAsync("/api/v1/agent/inventory/status", TestContext.CancellationToken))
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        using (HttpResponseMessage denied = await client.GetAsync("/api/v1/agent/inventory/status", TestContext.CancellationToken))
             Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "valid-agent");
-        foreach (var path in new[] { "/api/v1/agent/inventory-settings", "/api/v1/agent/inventory/status?contract=5", "/api/v1/agent/integrity-settings",
+        foreach (string? path in new[] { "/api/v1/agent/inventory-settings", "/api/v1/agent/inventory/status?contract=5", "/api/v1/agent/integrity-settings",
                      $"/api/v1/agent/integrity-status/{Guid.CreateVersion7():D}", "/api/v1/agent/baseline-settings", "/api/v1/agent/yara-scans/next" })
             Assert.AreEqual("host-monitoring", await client.GetStringAsync(path, TestContext.CancellationToken));
-        using (var batches = await client.PostAsync("/api/v1/agent/batches", null, TestContext.CancellationToken))
+        using (HttpResponseMessage batches = await client.PostAsync("/api/v1/agent/batches", null, TestContext.CancellationToken))
             Assert.AreEqual("host-monitoring", await batches.Content.ReadAsStringAsync(TestContext.CancellationToken));
         Assert.AreEqual("host-monitoring", await client.GetStringAsync("/api/v1/agent/version-assignment", TestContext.CancellationToken));
         Assert.AreEqual("host-monitoring", await client.GetStringAsync("/api/v1/agent/update/targets/manifest.json", TestContext.CancellationToken));
@@ -68,21 +68,21 @@ public sealed class ProxyTests
     [TestMethod]
     public async Task RoutesAgentMetricSettingsToHostAfterAuthentication()
     {
-        await using var host = await StartUpstreamAsync("host-monitoring", TestContext.CancellationToken);
-        var identityBuilder = WebApplication.CreateBuilder();
+        await using WebApplication host = await StartUpstreamAsync("host-monitoring", TestContext.CancellationToken);
+        WebApplicationBuilder identityBuilder = WebApplication.CreateBuilder();
         identityBuilder.WebHost.UseUrls("http://127.0.0.1:0");
-        await using var identity = identityBuilder.Build();
+        await using WebApplication identity = identityBuilder.Build();
         identity.MapGet("/api/v1/agent/identity", () => Results.Json(new { AgentId = Guid.CreateVersion7(), DeviceId = Guid.CreateVersion7() }));
         await identity.StartAsync(TestContext.CancellationToken);
         static string Address(WebApplication app) => app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(web => web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
+        using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(web => web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["ReverseProxy:Clusters:host-monitoring:Destinations:host-monitoring:Address"] = Address(host),
             ["ReverseProxy:Routes:agent-batches:ClusterId"] = "host-monitoring",
             ["Vigiloom:Gateway:AgentIdentityAddress"] = Address(identity)
         })));
-        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
-        using (var denied = await client.GetAsync("/api/v1/agent/metric-settings", TestContext.CancellationToken))
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        using (HttpResponseMessage denied = await client.GetAsync("/api/v1/agent/metric-settings", TestContext.CancellationToken))
             Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "valid-agent");
         Assert.AreEqual("host-monitoring", await client.GetStringAsync("/api/v1/agent/metric-settings", TestContext.CancellationToken));
@@ -90,9 +90,9 @@ public sealed class ProxyTests
         Assert.AreEqual("host-monitoring", await client.GetStringAsync("/api/v1/agent/settings", TestContext.CancellationToken));
         Assert.AreEqual("host-monitoring", await client.GetStringAsync("/api/v1/agent/queue-capacity", TestContext.CancellationToken));
         Assert.AreEqual("host-monitoring", await client.GetStringAsync("/api/v1/agent/queue-session", TestContext.CancellationToken));
-        foreach (var path in new[] { "/api/v1/agent/queue-session", "/api/v1/agent/heartbeat", "/api/v1/agent/update-results", "/api/v1/agent/batches" })
+        foreach (string? path in new[] { "/api/v1/agent/queue-session", "/api/v1/agent/heartbeat", "/api/v1/agent/update-results", "/api/v1/agent/batches" })
         {
-            using var response = await client.PostAsync(path, null, TestContext.CancellationToken);
+            using HttpResponseMessage response = await client.PostAsync(path, null, TestContext.CancellationToken);
             Assert.AreEqual("host-monitoring", await response.Content.ReadAsStringAsync(TestContext.CancellationToken));
         }
     }
@@ -100,13 +100,13 @@ public sealed class ProxyTests
     [TestMethod]
     public async Task HostAgentTransportKeepsPerAgentRateLimit()
     {
-        await using var host = await StartUpstreamAsync("host-monitoring", TestContext.CancellationToken);
-        var identityBuilder = WebApplication.CreateBuilder();
+        await using WebApplication host = await StartUpstreamAsync("host-monitoring", TestContext.CancellationToken);
+        WebApplicationBuilder identityBuilder = WebApplication.CreateBuilder();
         identityBuilder.WebHost.UseUrls("http://127.0.0.1:0");
-        await using var identity = identityBuilder.Build();
-        var agentId = Guid.CreateVersion7();
-        var secondAgentId = Guid.CreateVersion7();
-        var deviceId = Guid.CreateVersion7();
+        await using WebApplication identity = identityBuilder.Build();
+        Guid agentId = Guid.CreateVersion7();
+        Guid secondAgentId = Guid.CreateVersion7();
+        Guid deviceId = Guid.CreateVersion7();
         identity.MapGet("/api/v1/agent/identity", (HttpContext context) => context.Request.Headers.Authorization.ToString() switch
         {
             "Bearer valid-agent" => Results.Json(new { AgentId = agentId, DeviceId = deviceId }),
@@ -115,37 +115,37 @@ public sealed class ProxyTests
         });
         await identity.StartAsync(TestContext.CancellationToken);
         static string Address(WebApplication app) => app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(web => web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
+        using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(web => web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["ReverseProxy:Clusters:host-monitoring:Destinations:host-monitoring:Address"] = Address(host),
             ["Vigiloom:Gateway:AgentIdentityAddress"] = Address(identity),
             ["Vigiloom:Agent:Transport:RequestsPerMinute"] = "1"
         })));
-        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "invalid-agent");
-        using (var invalid = await client.PostAsync("/api/v1/agent/heartbeat", null, TestContext.CancellationToken)) Assert.AreEqual(HttpStatusCode.Unauthorized, invalid.StatusCode);
+        using (HttpResponseMessage invalid = await client.PostAsync("/api/v1/agent/heartbeat", null, TestContext.CancellationToken)) Assert.AreEqual(HttpStatusCode.Unauthorized, invalid.StatusCode);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "valid-agent");
-        using (var first = await client.PostAsync("/api/v1/agent/heartbeat", null, TestContext.CancellationToken)) Assert.AreEqual(HttpStatusCode.OK, first.StatusCode);
-        using var limited = await client.GetAsync("/api/v1/agent/inventory/status", TestContext.CancellationToken);
+        using (HttpResponseMessage first = await client.PostAsync("/api/v1/agent/heartbeat", null, TestContext.CancellationToken)) Assert.AreEqual(HttpStatusCode.OK, first.StatusCode);
+        using HttpResponseMessage limited = await client.GetAsync("/api/v1/agent/inventory/status", TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.TooManyRequests, limited.StatusCode);
         Assert.AreEqual("60", limited.Headers.RetryAfter!.ToString());
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "other-agent");
-        using var other = await client.PostAsync("/api/v1/agent/heartbeat", null, TestContext.CancellationToken);
+        using HttpResponseMessage other = await client.PostAsync("/api/v1/agent/heartbeat", null, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.OK, other.StatusCode);
     }
     [TestMethod]
     public async Task AgentTransportLimitsConcurrencyBeforeAuthenticationAndReleasesPermit()
     {
-        var token = TestContext.CancellationToken;
-        await using var host = await StartUpstreamAsync("host-monitoring", token);
-        var builder = WebApplication.CreateBuilder();
+        CancellationToken token = TestContext.CancellationToken;
+        await using WebApplication host = await StartUpstreamAsync("host-monitoring", token);
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
-        await using var identity = builder.Build();
-        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var calls = 0;
-        var agentId = Guid.CreateVersion7();
-        var deviceId = Guid.CreateVersion7();
+        await using WebApplication identity = builder.Build();
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        Guid agentId = Guid.CreateVersion7();
+        Guid deviceId = Guid.CreateVersion7();
         identity.MapGet("/api/v1/agent/identity", async () =>
         {
             if (Interlocked.Increment(ref calls) == 1)
@@ -157,21 +157,21 @@ public sealed class ProxyTests
         });
         await identity.StartAsync(token);
         static string Address(WebApplication app) => app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(web => web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
+        using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(web => web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["ReverseProxy:Clusters:host-monitoring:Destinations:host-monitoring:Address"] = Address(host),
             ["Vigiloom:Gateway:AgentIdentityAddress"] = Address(identity),
             ["Vigiloom:Agent:Transport:MaxConcurrentRequests"] = "1",
             ["Vigiloom:Agent:Transport:MaxQueuedRequests"] = "0"
         })));
-        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "valid-agent");
-        var first = client.PostAsync("/api/v1/agent/heartbeat", null, token);
+        Task<HttpResponseMessage> first = client.PostAsync("/api/v1/agent/heartbeat", null, token);
         HttpStatusCode? firstStatus = null;
         try
         {
             await entered.Task.WaitAsync(token);
-            using var denied = await client.PostAsync("/api/v1/agent/heartbeat", null, token);
+            using HttpResponseMessage denied = await client.PostAsync("/api/v1/agent/heartbeat", null, token);
             Assert.AreEqual(HttpStatusCode.TooManyRequests, denied.StatusCode);
             Assert.IsNotNull(denied.Headers.RetryAfter);
             Assert.AreEqual(1, Volatile.Read(ref calls));
@@ -179,45 +179,45 @@ public sealed class ProxyTests
         finally
         {
             release.TrySetResult();
-            using var completed = await first;
+            using HttpResponseMessage completed = await first;
             firstStatus = completed.StatusCode;
         }
         Assert.AreEqual(HttpStatusCode.OK, firstStatus);
-        using var next = await client.PostAsync("/api/v1/agent/heartbeat", null, token);
+        using HttpResponseMessage next = await client.PostAsync("/api/v1/agent/heartbeat", null, token);
         Assert.AreEqual(HttpStatusCode.OK, next.StatusCode);
     }
     [TestMethod]
     public async Task RoutesAgentChannelOverHttpAndHttps()
     {
-        await using var host = await StartUpstreamAsync("host-monitoring", TestContext.CancellationToken);
-        var address = host.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
+        await using WebApplication host = await StartUpstreamAsync("host-monitoring", TestContext.CancellationToken);
+        string address = host.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+        using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
             web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ReverseProxy:Clusters:host-monitoring:Destinations:host-monitoring:Address"] = address
             })));
-        using var https = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        using HttpClient https = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
         Assert.AreEqual("host-monitoring", await https.GetStringAsync("/api/v1/agent/channel", TestContext.CancellationToken));
-        using var http = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("http://localhost") });
+        using HttpClient http = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("http://localhost") });
         Assert.AreEqual("host-monitoring", await http.GetStringAsync("/api/v1/agent/channel", TestContext.CancellationToken));
     }
     [TestMethod]
     public async Task RoutesNetworkReadsWithoutExposingInternalOrAdministrativeEndpoints()
     {
-        await using var web = await StartUpstreamAsync("web", TestContext.CancellationToken);
-        await using var network = await StartUpstreamAsync("network", TestContext.CancellationToken);
-        await using var resources = await StartUpstreamAsync("resources", TestContext.CancellationToken);
-        await using var hostMonitoring = await StartUpstreamAsync("host-monitoring", TestContext.CancellationToken);
-        await using var operations = await StartUpstreamAsync("operations", TestContext.CancellationToken);
-        await using var observability = await StartUpstreamAsync("observability", TestContext.CancellationToken);
-        await using var security = await StartUpstreamAsync("security", TestContext.CancellationToken);
-        var builder = WebApplication.CreateBuilder();
+        await using WebApplication web = await StartUpstreamAsync("web", TestContext.CancellationToken);
+        await using WebApplication network = await StartUpstreamAsync("network", TestContext.CancellationToken);
+        await using WebApplication resources = await StartUpstreamAsync("resources", TestContext.CancellationToken);
+        await using WebApplication hostMonitoring = await StartUpstreamAsync("host-monitoring", TestContext.CancellationToken);
+        await using WebApplication operations = await StartUpstreamAsync("operations", TestContext.CancellationToken);
+        await using WebApplication observability = await StartUpstreamAsync("observability", TestContext.CancellationToken);
+        await using WebApplication security = await StartUpstreamAsync("security", TestContext.CancellationToken);
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
-        await using var identity = builder.Build();
+        await using WebApplication identity = builder.Build();
         identity.MapPost("/internal/identity/api-credentials/validate", () => Results.Json(new VerifiedApiCredentialResponse(Guid.CreateVersion7(), "read", false)));
         await identity.StartAsync(TestContext.CancellationToken);
         static string Address(WebApplication app) => app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
+        using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
             host.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ReverseProxy:Clusters:web:Destinations:web:Address"] = Address(web),
@@ -229,9 +229,9 @@ public sealed class ProxyTests
                 ["ReverseProxy:Clusters:security:Destinations:security:Address"] = Address(security),
                 ["Services:Identity:Url"] = Address(identity)
             })));
-        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
-        var id = Guid.CreateVersion7();
-        var documents = await client.GetFromJsonAsync<JsonElement>("/openapi", TestContext.CancellationToken);
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        Guid id = Guid.CreateVersion7();
+        JsonElement documents = await client.GetFromJsonAsync<JsonElement>("/openapi", TestContext.CancellationToken);
         Assert.IsTrue(documents.EnumerateArray().Any(item => item.GetProperty("document").GetString() == "/openapi/security.json"));
         Assert.IsTrue(documents.EnumerateArray().Any(item => item.GetProperty("document").GetString() == "/openapi/resources.json"));
         Assert.AreEqual("resources-doc", await client.GetStringAsync("/openapi/resources.json", TestContext.CancellationToken));
@@ -241,7 +241,7 @@ public sealed class ProxyTests
         Assert.AreEqual("observability-doc", await client.GetStringAsync("/openapi/observability.json", TestContext.CancellationToken));
         Assert.AreEqual("security-doc", await client.GetStringAsync("/openapi/security.json", TestContext.CancellationToken));
         Assert.AreEqual("network", await client.GetStringAsync($"/api/v1/public/devices/{id:D}/ping", TestContext.CancellationToken));
-        using (var response = await client.GetAsync($"/api/v1/devices/{id:D}/ping", TestContext.CancellationToken))
+        using (HttpResponseMessage response = await client.GetAsync($"/api/v1/devices/{id:D}/ping", TestContext.CancellationToken))
             Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "vlg_read");
         Assert.AreEqual("network", await client.GetStringAsync($"/api/v1/devices/{id:D}/ping", TestContext.CancellationToken));
@@ -266,71 +266,71 @@ public sealed class ProxyTests
         Assert.AreEqual("security", await client.GetStringAsync($"/api/v1/devices/{id:D}/sigma-gaps", TestContext.CancellationToken));
         Assert.AreEqual("security", await client.GetStringAsync($"/api/v1/devices/{id:D}/ioc-detections", TestContext.CancellationToken));
         Assert.AreEqual("security", await client.GetStringAsync($"/api/v1/devices/{id:D}/yara-scans", TestContext.CancellationToken));
-        using (var response = await client.PostAsync($"/api/v1/devices/{id:D}/yara-scans", null, TestContext.CancellationToken))
+        using (HttpResponseMessage response = await client.PostAsync($"/api/v1/devices/{id:D}/yara-scans", null, TestContext.CancellationToken))
             Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.AreEqual("host-monitoring", await client.GetStringAsync($"/api/v1/devices/{id:D}/agent-settings", TestContext.CancellationToken));
         Assert.AreEqual("host-monitoring", await client.GetStringAsync($"/api/v1/devices/{id:D}/agent-queue-capacity", TestContext.CancellationToken));
         Assert.AreEqual("host-monitoring", await client.GetStringAsync($"/api/v1/devices/{id:D}/host-metric-threshold", TestContext.CancellationToken));
-        using (var response = await client.PutAsync($"/api/v1/devices/{id:D}/host-metric-threshold", null, TestContext.CancellationToken))
+        using (HttpResponseMessage response = await client.PutAsync($"/api/v1/devices/{id:D}/host-metric-threshold", null, TestContext.CancellationToken))
             Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
-        using (var response = await client.GetAsync("/api/v1/agent-management/settings/platform", TestContext.CancellationToken))
+        using (HttpResponseMessage response = await client.GetAsync("/api/v1/agent-management/settings/platform", TestContext.CancellationToken))
             Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
-        using (var response = await client.GetAsync("/api/v1/agent-management/inventory-settings/platform", TestContext.CancellationToken))
+        using (HttpResponseMessage response = await client.GetAsync("/api/v1/agent-management/inventory-settings/platform", TestContext.CancellationToken))
             Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
-        using (var response = await client.GetAsync("/api/v1/admin/intelligence/sources", TestContext.CancellationToken))
+        using (HttpResponseMessage response = await client.GetAsync("/api/v1/admin/intelligence/sources", TestContext.CancellationToken))
             Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
-        using (var response = await client.GetAsync("/api/v1/admin/sigma/rules", TestContext.CancellationToken))
+        using (HttpResponseMessage response = await client.GetAsync("/api/v1/admin/sigma/rules", TestContext.CancellationToken))
             Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
-        using (var response = await client.GetAsync($"/api/v1/agent-management/devices/{id:D}/integrity-scopes", TestContext.CancellationToken))
+        using (HttpResponseMessage response = await client.GetAsync($"/api/v1/agent-management/devices/{id:D}/integrity-scopes", TestContext.CancellationToken))
             Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
-        using (var response = await client.GetAsync("/api/v1/agent-management/queue-capacity/platform", TestContext.CancellationToken))
+        using (HttpResponseMessage response = await client.GetAsync("/api/v1/agent-management/queue-capacity/platform", TestContext.CancellationToken))
             Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
-        using (var response = await client.GetAsync("/api/v1/agent-management/metric-settings/platform", TestContext.CancellationToken))
+        using (HttpResponseMessage response = await client.GetAsync("/api/v1/agent-management/metric-settings/platform", TestContext.CancellationToken))
             Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
-        using (var response = await client.GetAsync("/api/v1/settings/ping", TestContext.CancellationToken))
+        using (HttpResponseMessage response = await client.GetAsync("/api/v1/settings/ping", TestContext.CancellationToken))
             Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
-        using (var response = await client.PostAsync($"/api/v1/speed-tests/{id:D}/cancel", null, TestContext.CancellationToken))
+        using (HttpResponseMessage response = await client.PostAsync($"/api/v1/speed-tests/{id:D}/cancel", null, TestContext.CancellationToken))
             Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
-        using (var response = await client.GetAsync("/internal/v1/ping-targets", TestContext.CancellationToken))
+        using (HttpResponseMessage response = await client.GetAsync("/internal/v1/ping-targets", TestContext.CancellationToken))
             Assert.AreEqual(HttpStatusCode.NotFound, response.StatusCode);
     }
     [TestMethod]
     public async Task ForwardsPublicPathsAndRejectsInternalPaths()
     {
-        var builder = WebApplication.CreateBuilder();
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
-        await using var upstream = builder.Build();
+        await using WebApplication upstream = builder.Build();
         upstream.MapGet("/{**path}", (HttpContext context) => Results.Text(context.Request.Path + context.Request.QueryString));
         await upstream.StartAsync(TestContext.CancellationToken);
-        var address = upstream.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
+        string address = upstream.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+        using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
             web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ReverseProxy:Clusters:web:Destinations:web:Address"] = address
             })));
-        using var client = factory.CreateClient();
+        using HttpClient client = factory.CreateClient();
         Assert.AreEqual("/api/v1/public/devices?limit=5", await client.GetStringAsync("/api/v1/public/devices?limit=5", TestContext.CancellationToken));
-        using var forbidden = await client.GetAsync("/internal/identity/sessions/validate", TestContext.CancellationToken);
+        using HttpResponseMessage forbidden = await client.GetAsync("/internal/identity/sessions/validate", TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.NotFound, forbidden.StatusCode);
     }
 
     [TestMethod]
     public async Task ResolvesConfiguredServiceToMultipleEndpoints()
     {
-        await using var first = await StartUpstreamAsync("first", TestContext.CancellationToken);
-        await using var second = await StartUpstreamAsync("second", TestContext.CancellationToken);
+        await using WebApplication first = await StartUpstreamAsync("first", TestContext.CancellationToken);
+        await using WebApplication second = await StartUpstreamAsync("second", TestContext.CancellationToken);
         static string HostPort(WebApplication app) => new Uri(app.Services.GetRequiredService<IServer>()
             .Features.Get<IServerAddressesFeature>()!.Addresses.Single()).Authority;
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
+        using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
             web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ReverseProxy:Clusters:web:Destinations:web:Address"] = "http://test-service/",
                 ["Services:test-service:http:0"] = HostPort(first),
                 ["Services:test-service:http:1"] = HostPort(second)
             })));
-        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
-        var seen = new HashSet<string>();
-        for (var attempt = 0; attempt < 40 && seen.Count < 2; attempt++)
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
+        HashSet<string> seen = new();
+        for (int attempt = 0; attempt < 40 && seen.Count < 2; attempt++)
             seen.Add(await client.GetStringAsync("/status", TestContext.CancellationToken));
         CollectionAssert.AreEquivalent(new[] { "first", "second" }, seen.ToArray());
     }
@@ -338,33 +338,33 @@ public sealed class ProxyTests
     [TestMethod]
     public async Task KeepsWebSessionOnTheSameDiscoveredEndpoint()
     {
-        await using var first = await StartUpstreamAsync("first", TestContext.CancellationToken);
-        await using var second = await StartUpstreamAsync("second", TestContext.CancellationToken);
+        await using WebApplication first = await StartUpstreamAsync("first", TestContext.CancellationToken);
+        await using WebApplication second = await StartUpstreamAsync("second", TestContext.CancellationToken);
         static string HostPort(WebApplication app) => new Uri(app.Services.GetRequiredService<IServer>()
             .Features.Get<IServerAddressesFeature>()!.Addresses.Single()).Authority;
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
+        using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
             web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ReverseProxy:Clusters:web:Destinations:web:Address"] = "http://test-service/",
                 ["Services:test-service:http:0"] = HostPort(first),
                 ["Services:test-service:http:1"] = HostPort(second)
             })));
-        using var client = factory.CreateClient();
-        var selected = await client.GetStringAsync("/status", TestContext.CancellationToken);
-        for (var attempt = 0; attempt < 20; attempt++)
+        using HttpClient client = factory.CreateClient();
+        string selected = await client.GetStringAsync("/status", TestContext.CancellationToken);
+        for (int attempt = 0; attempt < 20; attempt++)
             Assert.AreEqual(selected, await client.GetStringAsync("/_blazor/negotiate", TestContext.CancellationToken));
     }
 
     [TestMethod]
     public async Task RoutesAgentAndOtlpToTheirConfiguredServices()
     {
-        await using var web = await StartUpstreamAsync("web", TestContext.CancellationToken);
-        await using var agent = await StartUpstreamAsync("agent", TestContext.CancellationToken);
-        await using var resources = await StartUpstreamAsync("resources", TestContext.CancellationToken);
-        await using var otlp = await StartUpstreamAsync("otlp", TestContext.CancellationToken);
+        await using WebApplication web = await StartUpstreamAsync("web", TestContext.CancellationToken);
+        await using WebApplication agent = await StartUpstreamAsync("agent", TestContext.CancellationToken);
+        await using WebApplication resources = await StartUpstreamAsync("resources", TestContext.CancellationToken);
+        await using WebApplication otlp = await StartUpstreamAsync("otlp", TestContext.CancellationToken);
         static string Address(WebApplication app) => app.Services.GetRequiredService<IServer>()
             .Features.Get<IServerAddressesFeature>()!.Addresses.Single();
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
+        using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
             host.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ReverseProxy:Clusters:web:Destinations:web:Address"] = Address(web),
@@ -373,15 +373,15 @@ public sealed class ProxyTests
                 ["ReverseProxy:Clusters:observability:Destinations:observability:Address"] = Address(otlp),
                 ["Vigiloom:Gateway:SourceIdentityAddress"] = Address(otlp)
             })));
-        using var client = factory.CreateClient();
+        using HttpClient client = factory.CreateClient();
         Assert.AreEqual("web", await client.GetStringAsync("/status", TestContext.CancellationToken));
-        using var agentDenied = await client.GetAsync("/api/v1/agent/identity", TestContext.CancellationToken);
+        using HttpResponseMessage agentDenied = await client.GetAsync("/api/v1/agent/identity", TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.Unauthorized, agentDenied.StatusCode);
-        using var enrollment = await client.PostAsync("/api/v1/agent/enroll", null, TestContext.CancellationToken);
+        using HttpResponseMessage enrollment = await client.PostAsync("/api/v1/agent/enroll", null, TestContext.CancellationToken);
         Assert.AreEqual("resources", await enrollment.Content.ReadAsStringAsync(TestContext.CancellationToken));
-        using var otlpDenied = await client.GetAsync("/api/v1/otlp/v1/metrics", TestContext.CancellationToken);
+        using HttpResponseMessage otlpDenied = await client.GetAsync("/api/v1/otlp/v1/metrics", TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.Unauthorized, otlpDenied.StatusCode);
-        using var denied = await client.GetAsync("/api/v1/agent-management/devices", TestContext.CancellationToken);
+        using HttpResponseMessage denied = await client.GetAsync("/api/v1/agent-management/devices", TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
     }
 
@@ -390,10 +390,10 @@ public sealed class ProxyTests
     [DataRow("/api/v1/groups")]
     public async Task ResourceRoutesEnforceApiCredentialPermissions(string path)
     {
-        await using var web = await StartUpstreamAsync("web", TestContext.CancellationToken);
-        var builder = WebApplication.CreateBuilder();
+        await using WebApplication web = await StartUpstreamAsync("web", TestContext.CancellationToken);
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
-        await using var identity = builder.Build();
+        await using WebApplication identity = builder.Build();
         identity.MapPost("/internal/identity/api-credentials/validate", (VerifyApiCredentialRequest request) =>
             request.Value switch
             {
@@ -404,35 +404,35 @@ public sealed class ProxyTests
         await identity.StartAsync(TestContext.CancellationToken);
         static string Address(WebApplication app) => app.Services.GetRequiredService<IServer>()
             .Features.Get<IServerAddressesFeature>()!.Addresses.Single();
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
+        using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
             host.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ReverseProxy:Clusters:web:Destinations:web:Address"] = Address(web),
                 ["ReverseProxy:Clusters:resources:Destinations:resources:Address"] = Address(web),
                 ["Services:Identity:Url"] = Address(identity)
             })));
-        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
-        using var anonymous = await client.GetAsync(path, TestContext.CancellationToken);
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        using HttpResponseMessage anonymous = await client.GetAsync(path, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.Unauthorized, anonymous.StatusCode);
-        using var anonymousApi = await client.GetAsync("/api/v1/events", TestContext.CancellationToken);
+        using HttpResponseMessage anonymousApi = await client.GetAsync("/api/v1/events", TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.Unauthorized, anonymousApi.StatusCode);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "vlg_read");
-        using var read = await client.GetAsync(path, TestContext.CancellationToken);
+        using HttpResponseMessage read = await client.GetAsync(path, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.OK, read.StatusCode);
-        using var generalRead = await client.GetAsync("/api/v1/events", TestContext.CancellationToken);
+        using HttpResponseMessage generalRead = await client.GetAsync("/api/v1/events", TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.OK, generalRead.StatusCode);
-        using var denied = await client.PostAsync(path, null, TestContext.CancellationToken);
+        using HttpResponseMessage denied = await client.PostAsync(path, null, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.Forbidden, denied.StatusCode);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "vlg_write");
-        using var write = await client.PostAsync(path, null, TestContext.CancellationToken);
+        using HttpResponseMessage write = await client.PostAsync(path, null, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.OK, write.StatusCode);
-        foreach (var adminPath in new[] { "/api/v1/accounts", "/api/v1/agent-management/devices", "/api/v1/settings/ping" })
+        foreach (string? adminPath in new[] { "/api/v1/accounts", "/api/v1/agent-management/devices", "/api/v1/settings/ping" })
         {
-            using var adminDenied = await client.GetAsync(adminPath, TestContext.CancellationToken);
+            using HttpResponseMessage adminDenied = await client.GetAsync(adminPath, TestContext.CancellationToken);
             Assert.AreEqual(HttpStatusCode.Unauthorized, adminDenied.StatusCode);
         }
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "vlg_revoked");
-        using var revoked = await client.GetAsync(path, TestContext.CancellationToken);
+        using HttpResponseMessage revoked = await client.GetAsync(path, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.Unauthorized, revoked.StatusCode);
     }
 
@@ -441,14 +441,14 @@ public sealed class ProxyTests
     [DataRow("/api/v1/groups")]
     public async Task ResourceRoutesEnforceCookieRolesAndRevocation(string path)
     {
-        await using var web = await StartUpstreamAsync("web", TestContext.CancellationToken);
-        await using var operations = await StartUpstreamAsync("operations", TestContext.CancellationToken);
-        var builder = WebApplication.CreateBuilder();
+        await using WebApplication web = await StartUpstreamAsync("web", TestContext.CancellationToken);
+        await using WebApplication operations = await StartUpstreamAsync("operations", TestContext.CancellationToken);
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
-        await using var identity = builder.Build();
-        var account = Guid.CreateVersion7();
-        var role = "Read only";
-        var revoked = false;
+        await using WebApplication identity = builder.Build();
+        Guid account = Guid.CreateVersion7();
+        string? role = "Read only";
+        bool revoked = false;
         identity.MapPost("/internal/identity/cookies/validate", () => revoked ? Results.Unauthorized() : Results.Json(new ValidatedCookieResponse([
             new(ClaimTypes.NameIdentifier, account.ToString("D"), ClaimValueTypes.String, "LOCAL AUTHORITY", "LOCAL AUTHORITY"),
             new(ClaimTypes.Role, role, ClaimValueTypes.String, "LOCAL AUTHORITY", "LOCAL AUTHORITY")
@@ -456,7 +456,7 @@ public sealed class ProxyTests
         await identity.StartAsync(TestContext.CancellationToken);
         static string Address(WebApplication app) => app.Services.GetRequiredService<IServer>()
             .Features.Get<IServerAddressesFeature>()!.Addresses.Single();
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
+        using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
             host.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ReverseProxy:Clusters:web:Destinations:web:Address"] = Address(web),
@@ -466,27 +466,27 @@ public sealed class ProxyTests
                 ["ReverseProxy:Clusters:operations:Destinations:operations:Address"] = Address(operations),
                 ["Services:Identity:Url"] = Address(identity)
             })));
-        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = false });
-        var options = factory.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(IdentityConstants.ApplicationScheme);
-        var claims = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, account.ToString("D")), new Claim("AspNet.Identity.SecurityStamp", "stamp")], IdentityConstants.ApplicationScheme);
-        var properties = new AuthenticationProperties { IssuedUtc = DateTimeOffset.UtcNow.AddHours(-7), ExpiresUtc = DateTimeOffset.UtcNow.AddHours(1) };
-        var cookie = options.TicketDataFormat.Protect(new AuthenticationTicket(new ClaimsPrincipal(claims), properties, IdentityConstants.ApplicationScheme));
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = false });
+        CookieAuthenticationOptions options = factory.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(IdentityConstants.ApplicationScheme);
+        ClaimsIdentity claims = new([new Claim(ClaimTypes.NameIdentifier, account.ToString("D")), new Claim("AspNet.Identity.SecurityStamp", "stamp")], IdentityConstants.ApplicationScheme);
+        AuthenticationProperties properties = new() { IssuedUtc = DateTimeOffset.UtcNow.AddHours(-7), ExpiresUtc = DateTimeOffset.UtcNow.AddHours(1) };
+        string cookie = options.TicketDataFormat.Protect(new AuthenticationTicket(new ClaimsPrincipal(claims), properties, IdentityConstants.ApplicationScheme));
         client.DefaultRequestHeaders.Add("Cookie", $"{options.Cookie.Name}={cookie}");
-        using var read = await client.GetAsync(path, TestContext.CancellationToken);
+        using HttpResponseMessage read = await client.GetAsync(path, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.OK, read.StatusCode);
-        using var ownPassword = await client.PutAsync("/api/v1/session/password", null, TestContext.CancellationToken);
+        using HttpResponseMessage ownPassword = await client.PutAsync("/api/v1/session/password", null, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.OK, ownPassword.StatusCode);
-        Assert.IsFalse(read.Headers.TryGetValues("Set-Cookie", out var setCookies) &&
+        Assert.IsFalse(read.Headers.TryGetValues("Set-Cookie", out IEnumerable<string>? setCookies) &&
             setCookies.Any(value => value.StartsWith(options.Cookie.Name + "=", StringComparison.Ordinal)),
             "Gateway must not renew the Web session cookie.");
-        foreach (var adminPath in new[] { "/api/v1/accounts", "/api/v1/agent-management/devices", "/api/v1/settings/ping" })
+        foreach (string? adminPath in new[] { "/api/v1/accounts", "/api/v1/agent-management/devices", "/api/v1/settings/ping" })
         {
-            using var adminDenied = await client.GetAsync(adminPath, TestContext.CancellationToken);
+            using HttpResponseMessage adminDenied = await client.GetAsync(adminPath, TestContext.CancellationToken);
             Assert.AreEqual(HttpStatusCode.Forbidden, adminDenied.StatusCode);
         }
-        using var denied = await client.PostAsync(path, null, TestContext.CancellationToken);
+        using HttpResponseMessage denied = await client.PostAsync(path, null, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.Forbidden, denied.StatusCode);
-        using (var deniedLine = await client.GetAsync("/api/v1/admin/line", TestContext.CancellationToken))
+        using (HttpResponseMessage deniedLine = await client.GetAsync("/api/v1/admin/line", TestContext.CancellationToken))
             Assert.AreEqual(HttpStatusCode.Forbidden, deniedLine.StatusCode);
         role = "Administrator";
         Assert.AreEqual("operations", await client.GetStringAsync("/api/v1/admin/line", TestContext.CancellationToken));
@@ -494,39 +494,39 @@ public sealed class ProxyTests
         Assert.AreEqual("web", await client.GetStringAsync("/api/v1/agent-management/replay-policy", TestContext.CancellationToken));
         Assert.AreEqual("web", await client.GetStringAsync("/api/v1/settings/agent-inbox", TestContext.CancellationToken));
         Assert.AreEqual("web", await client.GetStringAsync($"/api/v1/agent-management/devices/{Guid.CreateVersion7():D}/log-sources", TestContext.CancellationToken));
-        foreach (var adminPath in new[] { "/api/v1/accounts", "/api/v1/agent-management/devices", "/api/v1/settings/ping" })
+        foreach (string? adminPath in new[] { "/api/v1/accounts", "/api/v1/agent-management/devices", "/api/v1/settings/ping" })
         {
-            using var adminRead = await client.GetAsync(adminPath, TestContext.CancellationToken);
+            using HttpResponseMessage adminRead = await client.GetAsync(adminPath, TestContext.CancellationToken);
             Assert.AreEqual(HttpStatusCode.OK, adminRead.StatusCode);
         }
-        using var write = await client.PostAsync(path, null, TestContext.CancellationToken);
+        using HttpResponseMessage write = await client.PostAsync(path, null, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.OK, write.StatusCode);
         revoked = true;
-        using var rejected = await client.GetAsync(path, TestContext.CancellationToken);
+        using HttpResponseMessage rejected = await client.GetAsync(path, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.Unauthorized, rejected.StatusCode);
     }
 
     [TestMethod]
     public async Task PublicRoutesDoNotValidateSessionAtGateway()
     {
-        await using var web = await StartUpstreamAsync("web", TestContext.CancellationToken);
-        await using var operations = await StartUpstreamAsync("operations", TestContext.CancellationToken);
-        var address = web.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
+        await using WebApplication web = await StartUpstreamAsync("web", TestContext.CancellationToken);
+        await using WebApplication operations = await StartUpstreamAsync("operations", TestContext.CancellationToken);
+        string address = web.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+        using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
             host.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ReverseProxy:Clusters:web:Destinations:web:Address"] = address,
                 ["ReverseProxy:Clusters:operations:Destinations:operations:Address"] = operations.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single(),
                 ["Services:Identity:Url"] = "http://127.0.0.1:1"
             })));
-        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = false });
-        var options = factory.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(IdentityConstants.ApplicationScheme);
-        var claims = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, Guid.CreateVersion7().ToString("D")), new Claim("AspNet.Identity.SecurityStamp", "stamp")], IdentityConstants.ApplicationScheme);
-        var cookie = options.TicketDataFormat.Protect(new AuthenticationTicket(new ClaimsPrincipal(claims), IdentityConstants.ApplicationScheme));
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = false });
+        CookieAuthenticationOptions options = factory.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(IdentityConstants.ApplicationScheme);
+        ClaimsIdentity claims = new([new Claim(ClaimTypes.NameIdentifier, Guid.CreateVersion7().ToString("D")), new Claim("AspNet.Identity.SecurityStamp", "stamp")], IdentityConstants.ApplicationScheme);
+        string cookie = options.TicketDataFormat.Protect(new AuthenticationTicket(new ClaimsPrincipal(claims), IdentityConstants.ApplicationScheme));
         client.DefaultRequestHeaders.Add("Cookie", $"{options.Cookie.Name}={cookie}");
         Assert.AreEqual("web", await client.GetStringAsync("/status", TestContext.CancellationToken));
         Assert.AreEqual("web", await client.GetStringAsync("/api/v1/public/status", TestContext.CancellationToken));
-        using var webhook = await client.PostAsync("/api/v1/line/webhook", null, TestContext.CancellationToken);
+        using HttpResponseMessage webhook = await client.PostAsync("/api/v1/line/webhook", null, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.OK, webhook.StatusCode);
         Assert.AreEqual("operations", await webhook.Content.ReadAsStringAsync(TestContext.CancellationToken));
     }
@@ -534,10 +534,10 @@ public sealed class ProxyTests
     [TestMethod]
     public async Task AgentRequestsRequireValidatedCredentialExceptEnrollmentAndRecovery()
     {
-        var builder = WebApplication.CreateBuilder();
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
-        await using var agent = builder.Build();
-        var sawSecureForward = false;
+        await using WebApplication agent = builder.Build();
+        bool sawSecureForward = false;
         agent.MapGet("/api/v1/agent/identity", (HttpContext context) =>
         {
             sawSecureForward = context.Request.Headers["X-Forwarded-Proto"] == "https";
@@ -557,8 +557,8 @@ public sealed class ProxyTests
         agent.MapPost("/api/v1/agent/rotation/finish", (HttpContext context) =>
             context.Request.Headers.Authorization == "Bearer pending-agent" ? Results.NoContent() : Results.Unauthorized());
         await agent.StartAsync(TestContext.CancellationToken);
-        var address = agent.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
+        string address = agent.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+        using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
             host.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ReverseProxy:Clusters:agent:Destinations:agent:Address"] = address,
@@ -566,40 +566,40 @@ public sealed class ProxyTests
                 ["ReverseProxy:Clusters:host-monitoring:Destinations:host-monitoring:Address"] = address,
                 ["Vigiloom:Gateway:AgentIdentityAddress"] = address
             })));
-        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
-        using var missing = await client.PostAsync("/api/v1/agent/heartbeat", null, TestContext.CancellationToken);
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        using HttpResponseMessage missing = await client.PostAsync("/api/v1/agent/heartbeat", null, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.Unauthorized, missing.StatusCode);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "invalid-agent");
-        using var invalid = await client.PostAsync("/api/v1/agent/heartbeat", null, TestContext.CancellationToken);
+        using HttpResponseMessage invalid = await client.PostAsync("/api/v1/agent/heartbeat", null, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.Unauthorized, invalid.StatusCode);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "limited-agent");
-        using var limited = await client.PostAsync("/api/v1/agent/heartbeat", null, TestContext.CancellationToken);
+        using HttpResponseMessage limited = await client.PostAsync("/api/v1/agent/heartbeat", null, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.TooManyRequests, limited.StatusCode);
         Assert.AreEqual("25", limited.Headers.RetryAfter?.ToString());
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "valid-agent");
-        using var valid = await client.PostAsync("/api/v1/agent/heartbeat", null, TestContext.CancellationToken);
+        using HttpResponseMessage valid = await client.PostAsync("/api/v1/agent/heartbeat", null, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.NoContent, valid.StatusCode);
         Assert.IsTrue(sawSecureForward);
         client.DefaultRequestHeaders.Authorization = null;
-        using var enrollment = await client.PostAsync("/api/v1/agent/enroll", null, TestContext.CancellationToken);
-        using var recovery = await client.PostAsync("/api/v1/agent/recover", null, TestContext.CancellationToken);
+        using HttpResponseMessage enrollment = await client.PostAsync("/api/v1/agent/enroll", null, TestContext.CancellationToken);
+        using HttpResponseMessage recovery = await client.PostAsync("/api/v1/agent/recover", null, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.OK, enrollment.StatusCode);
         Assert.AreEqual(HttpStatusCode.OK, recovery.StatusCode);
-        using var rotationStart = await client.PostAsync("/api/v1/agent/rotation/start", null, TestContext.CancellationToken);
+        using HttpResponseMessage rotationStart = await client.PostAsync("/api/v1/agent/rotation/start", null, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.NoContent, rotationStart.StatusCode);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "pending-agent");
-        using var rotationFinish = await client.PostAsync("/api/v1/agent/rotation/finish", null, TestContext.CancellationToken);
+        using HttpResponseMessage rotationFinish = await client.PostAsync("/api/v1/agent/rotation/finish", null, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.NoContent, rotationFinish.StatusCode);
     }
 
     [TestMethod]
     public async Task OtlpAndDiscoveryRequireSourceCredentialAndForwardPayload()
     {
-        var builder = WebApplication.CreateBuilder();
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
-        await using var observability = builder.Build();
-        var sourceId = Guid.CreateVersion7();
-        var received = Array.Empty<byte>();
+        await using WebApplication observability = builder.Build();
+        Guid sourceId = Guid.CreateVersion7();
+        byte[]? received = [];
         string? identityAddress = null;
         string? upstreamAddress = null;
         observability.MapGet("/internal/telemetry/source/identity", (HttpContext context) =>
@@ -611,37 +611,37 @@ public sealed class ProxyTests
         observability.MapPost("/api/v1/otlp/v1/metrics", async (HttpContext context) =>
         {
             upstreamAddress = context.Request.Headers["X-Forwarded-For"].ToString();
-            using var buffer = new MemoryStream();
+            using MemoryStream buffer = new();
             await context.Request.Body.CopyToAsync(buffer, context.RequestAborted);
             received = buffer.ToArray();
             return Results.Bytes([9, 8], "application/x-protobuf");
         });
         observability.MapPost("/api/v1/service-discovery/observations", () => Results.NoContent());
         await observability.StartAsync(TestContext.CancellationToken);
-        var address = observability.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
+        string address = observability.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+        using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
             host.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ReverseProxy:Clusters:observability:Destinations:observability:Address"] = address,
                 ["Vigiloom:Gateway:SourceIdentityAddress"] = address
             })));
-        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
-        using var missing = await client.PostAsync("/api/v1/otlp/v1/metrics", null, TestContext.CancellationToken);
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        using HttpResponseMessage missing = await client.PostAsync("/api/v1/otlp/v1/metrics", null, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.Unauthorized, missing.StatusCode);
         Assert.AreEqual("application/x-protobuf", missing.Content.Headers.ContentType?.MediaType);
-        var failure = Google.Rpc.Status.Parser.ParseFrom(await missing.Content.ReadAsByteArrayAsync(TestContext.CancellationToken));
+        Google.Rpc.Status failure = Google.Rpc.Status.Parser.ParseFrom(await missing.Content.ReadAsByteArrayAsync(TestContext.CancellationToken));
         Assert.IsFalse(string.IsNullOrEmpty(failure.Message));
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "invalid-source");
-        using var invalid = await client.PostAsync("/api/v1/service-discovery/observations", null, TestContext.CancellationToken);
+        using HttpResponseMessage invalid = await client.PostAsync("/api/v1/service-discovery/observations", null, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.Unauthorized, invalid.StatusCode);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "valid-source");
-        using var content = new ByteArrayContent([1, 2, 3]);
+        using ByteArrayContent content = new([1, 2, 3]);
         content.Headers.ContentType = new MediaTypeHeaderValue("application/x-protobuf");
-        using var result = await client.PostAsync("/api/v1/otlp/v1/metrics", content, TestContext.CancellationToken);
+        using HttpResponseMessage result = await client.PostAsync("/api/v1/otlp/v1/metrics", content, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.OK, result.StatusCode);
         CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, received);
         CollectionAssert.AreEqual(new byte[] { 9, 8 }, await result.Content.ReadAsByteArrayAsync(TestContext.CancellationToken));
-        var forwarded = await factory.Server.SendAsync(context =>
+        HttpContext forwarded = await factory.Server.SendAsync(context =>
         {
             context.Connection.RemoteIpAddress = IPAddress.Parse("192.0.2.42");
             context.Request.Scheme = "https";
@@ -653,27 +653,27 @@ public sealed class ProxyTests
         Assert.AreEqual(StatusCodes.Status200OK, forwarded.Response.StatusCode);
         Assert.AreEqual("192.0.2.42", identityAddress);
         Assert.AreEqual("192.0.2.42", upstreamAddress);
-        using var discovery = await client.PostAsync("/api/v1/service-discovery/observations", null, TestContext.CancellationToken);
+        using HttpResponseMessage discovery = await client.PostAsync("/api/v1/service-discovery/observations", null, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.NoContent, discovery.StatusCode);
-        using var internalEndpoint = await client.GetAsync("/internal/telemetry/source/identity", TestContext.CancellationToken);
+        using HttpResponseMessage internalEndpoint = await client.GetAsync("/internal/telemetry/source/identity", TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.NotFound, internalEndpoint.StatusCode);
-        using var insecure = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("http://localhost"), AllowAutoRedirect = false });
+        using HttpClient insecure = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("http://localhost"), AllowAutoRedirect = false });
         insecure.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "valid-source");
-        using var insecureResult = await insecure.PostAsync("/api/v1/otlp/v1/metrics", null, TestContext.CancellationToken);
+        using HttpResponseMessage insecureResult = await insecure.PostAsync("/api/v1/otlp/v1/metrics", null, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.OK, insecureResult.StatusCode);
     }
 
     [TestMethod]
     public async Task OtlpIdentityOutageReturnsProtobufUnavailable()
     {
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
+        using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
             host.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Vigiloom:Gateway:SourceIdentityAddress"] = "http://127.0.0.1:1"
             })));
-        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "valid-source");
-        using var response = await client.PostAsync("/api/v1/otlp/v1/metrics", null, TestContext.CancellationToken);
+        using HttpResponseMessage response = await client.PostAsync("/api/v1/otlp/v1/metrics", null, TestContext.CancellationToken);
         Assert.AreEqual(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         Assert.AreEqual("application/x-protobuf", response.Content.Headers.ContentType?.MediaType);
         Assert.IsFalse(string.IsNullOrEmpty(Google.Rpc.Status.Parser.ParseFrom(await response.Content.ReadAsByteArrayAsync(TestContext.CancellationToken)).Message));
@@ -682,10 +682,10 @@ public sealed class ProxyTests
     [TestMethod]
     public async Task PublicStatusStreamForwardsEventsWithoutBuffering()
     {
-        var builder = WebApplication.CreateBuilder();
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
-        await using var web = builder.Build();
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using WebApplication web = builder.Build();
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         web.MapGet("/api/v1/public/devices/{id}/events", async (HttpContext context) =>
         {
             context.Response.ContentType = "text/event-stream";
@@ -696,22 +696,22 @@ public sealed class ProxyTests
             await context.Response.Body.FlushAsync(context.RequestAborted);
         });
         await web.StartAsync(TestContext.CancellationToken);
-        var address = web.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
+        string address = web.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+        using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
             host.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ReverseProxy:Clusters:web:Destinations:web:Address"] = address
             })));
-        using var client = factory.CreateClient();
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+        using HttpClient client = factory.CreateClient();
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(20));
         try
         {
-            using var response = await client.GetAsync($"/api/v1/public/devices/{Guid.CreateVersion7():D}/events", HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            using HttpResponseMessage response = await client.GetAsync($"/api/v1/public/devices/{Guid.CreateVersion7():D}/events", HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
             Assert.AreEqual("text/event-stream", response.Content.Headers.ContentType?.MediaType);
-            await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
-            using var reader = new StreamReader(stream);
+            await using Stream stream = await response.Content.ReadAsStreamAsync(timeout.Token);
+            using StreamReader reader = new(stream);
             Assert.AreEqual("data: first", await reader.ReadLineAsync(timeout.Token));
             Assert.AreEqual("", await reader.ReadLineAsync(timeout.Token));
             release.TrySetResult();
@@ -722,9 +722,9 @@ public sealed class ProxyTests
 
     private static async Task<WebApplication> StartUpstreamAsync(string name, CancellationToken token)
     {
-        var builder = WebApplication.CreateBuilder();
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
-        var app = builder.Build();
+        WebApplication app = builder.Build();
         app.MapGet("/internal/telemetry/source/identity", () => Results.Unauthorized());
         app.MapGet("/openapi/v1.json", () => name + "-doc");
         app.MapMethods("/{**path}", ["GET", "POST", "PUT", "PATCH", "DELETE"], () => name);

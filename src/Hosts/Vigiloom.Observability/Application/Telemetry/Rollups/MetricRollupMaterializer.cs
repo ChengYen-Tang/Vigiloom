@@ -19,30 +19,30 @@ public sealed class MetricRollupMaterializer(IDbContextFactory<ServiceObservabil
     {
         if (serviceId.Version != 7 || windowStart.Offset != TimeSpan.Zero || windowStart < DateTimeOffset.UnixEpoch)
             throw new ArgumentException("A service and aligned UTC window start are required.");
-        var ticks = (ulong)(windowStart - DateTimeOffset.UnixEpoch).Ticks;
-        if (ticks > ulong.MaxValue / 100 || !MetricWindow.TryForSample(ticks * 100, out var window) ||
+        ulong ticks = (ulong)(windowStart - DateTimeOffset.UnixEpoch).Ticks;
+        if (ticks > ulong.MaxValue / 100 || !MetricWindow.TryForSample(ticks * 100, out MetricWindow window) ||
             window.Start != ticks * 100)
             throw new ArgumentException("A service and aligned UTC window start are required.");
 
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var tx = await db.Database.BeginTransactionAsync(token);
-        var sourceId = await db.Services.AsNoTracking().Where(x => x.Id == serviceId).Select(x => (Guid?)x.SourceId).SingleOrDefaultAsync(token);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
+        Guid? sourceId = await db.Services.AsNoTracking().Where(x => x.Id == serviceId).Select(x => (Guid?)x.SourceId).SingleOrDefaultAsync(token);
         if (sourceId is null) return MetricRollupStatus.ServiceNotFound;
         if (!await ServiceInstanceResolver.LockServiceAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), serviceId, token))
             return MetricRollupStatus.Busy;
-        var retainedAfter = await db.Services.AsNoTracking().Where(x => x.Id == serviceId).Select(x => x.MetricRetainedAfter).SingleAsync(token);
+        DateTimeOffset? retainedAfter = await db.Services.AsNoTracking().Where(x => x.Id == serviceId).Select(x => x.MetricRetainedAfter).SingleAsync(token);
         if (retainedAfter is { } boundary && windowStart < boundary) return MetricRollupStatus.RawPruned;
-        var now = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
+        DateTimeOffset now = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
         if (windowStart.AddMinutes(5) > now) return MetricRollupStatus.WindowOpen;
 
-        var state = await db.MetricRollupWindows.SingleOrDefaultAsync(x => x.ServiceId == serviceId && x.WindowStart == windowStart, token);
+        MetricRollupWindow? state = await db.MetricRollupWindows.SingleOrDefaultAsync(x => x.ServiceId == serviceId && x.WindowStart == windowStart, token);
         if (state?.ProjectionVersion > ProjectionVersion) return MetricRollupStatus.VersionUnsupported;
         if (state?.ProjectedRevision == state?.InputRevision && state?.ProjectionVersion == ProjectionVersion)
             return state!.IsComplete ? MetricRollupStatus.Current : MetricRollupStatus.Incomplete;
         if (state?.RawPruned == true) return MetricRollupStatus.RawPruned;
-        var input = await MetricWindowInputs.ReadAsync(db, serviceId, window, token);
+        MetricWindowInputs.Result input = await MetricWindowInputs.ReadAsync(db, serviceId, window, token);
         if (input.CapacityExceeded) return MetricRollupStatus.CapacityExceeded;
-        var grouped = MetricWindowGrouping.Group(sourceId.Value, serviceId, window, input.Points);
+        MetricWindowGrouping.Result? grouped = MetricWindowGrouping.Group(sourceId.Value, serviceId, window, input.Points);
         if (grouped.Series.Count == 0 && !grouped.RequiresRaw) return MetricRollupStatus.NoData;
 
         if (state is null)
@@ -53,20 +53,20 @@ public sealed class MetricRollupMaterializer(IDbContextFactory<ServiceObservabil
             await db.SaveChangesAsync(token);
         }
         await db.MetricRollupSeries.Where(x => x.WindowRowId == state.RowId).ExecuteDeleteAsync(token);
-        var complete = !grouped.RequiresRaw;
-        var collisions = new Dictionary<ByteString, int>();
-        foreach (var series in grouped.Series)
+        bool complete = !grouped.RequiresRaw;
+        Dictionary<ByteString, int>? collisions = new();
+        foreach (MetricWindowGrouping.Series? series in grouped.Series)
         {
-            var result = MetricRollupEncoding.Encode(series, window);
+            MetricRollupSeries? result = MetricRollupEncoding.Encode(series, window);
             if (result is null) { complete = false; continue; }
             if (result.ResultPayload is { } payload)
             {
-                var stored = MetricRollupStorage.Encode(payload);
+                (byte[] Payload, int Version, int? OriginalLength) stored = MetricRollupStorage.Encode(payload);
                 result.ResultPayload = stored.Payload;
                 result.ResultVersion = stored.Version;
                 result.UncompressedPayloadBytes = stored.OriginalLength;
             }
-            if (!collisions.TryGetValue(series.Identity.Fingerprint, out var ordinal)) ordinal = 0;
+            if (!collisions.TryGetValue(series.Identity.Fingerprint, out int ordinal)) ordinal = 0;
             collisions[series.Identity.Fingerprint] = checked(ordinal + 1);
             result.CollisionOrdinal = ordinal;
             result.WindowRowId = state.RowId;

@@ -40,8 +40,8 @@ internal static class IntelligenceContentRetention
 
     public static async Task<long> CountAsync(SecurityAnalysisDbContext db, DateTimeOffset cutoff, CancellationToken token)
     {
-        var protectedPrevious = await ProtectedPreviousAsync(db, token);
-        var revisions = Candidates(db, cutoff, protectedPrevious);
+        Guid[] protectedPrevious = await ProtectedPreviousAsync(db, token);
+        IQueryable<IntelligenceRevision> revisions = Candidates(db, cutoff, protectedPrevious);
         return await revisions.LongCountAsync(x => x.ContentPurgedAt == null, token) +
             await db.SigmaRules.LongCountAsync(x => revisions.Any(r => r.Id == x.RevisionId), token) +
             await db.KevRecords.LongCountAsync(x => revisions.Any(r => r.Id == x.RevisionId), token) +
@@ -53,14 +53,14 @@ internal static class IntelligenceContentRetention
 
     public static async Task<int> DeleteBatchAsync(SecurityAnalysisDbContext db, DateTimeOffset cutoff, int batchSize, CancellationToken token)
     {
-        var protectedPrevious = await ProtectedPreviousAsync(db, token);
+        Guid[]? protectedPrevious = await ProtectedPreviousAsync(db, token);
         var candidate = await Candidates(db, cutoff, protectedPrevious).OrderBy(x => x.RetrievedAt).ThenBy(x => x.RowId)
             .Select(x => new { x.Id, x.SourceId }).FirstOrDefaultAsync(token);
         if (candidate is null) return 0;
-        var source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {candidate.SourceId}")
+        IntelligenceSource source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {candidate.SourceId}")
             .AsNoTracking().SingleAsync(token);
         protectedPrevious = await ProtectedPreviousAsync(db, token, candidate.SourceId);
-        var revision = await Candidates(db, cutoff, protectedPrevious).SingleOrDefaultAsync(x => x.Id == candidate.Id, token);
+        IntelligenceRevision? revision = await Candidates(db, cutoff, protectedPrevious).SingleOrDefaultAsync(x => x.Id == candidate.Id, token);
         if (revision is null) return 0;
         if (source.Key is "ubuntu-osv" or "msrc-cvrf")
         {
@@ -69,7 +69,7 @@ internal static class IntelligenceContentRetention
             await db.SaveChangesAsync(token);
             return 1;
         }
-        var removed = 0;
+        int removed = 0;
         if (revision.ContentPurgedAt is null)
         {
             revision.ContentPurgedAt = DateTimeOffset.UtcNow;
@@ -80,34 +80,34 @@ internal static class IntelligenceContentRetention
         }
         if (removed < batchSize)
         {
-            var ids = db.IocEntries.Where(x => db.SignatureFiles.Any(f => f.RowId == x.SignatureFileRowId && f.RevisionId == revision.Id))
+            IQueryable<long> ids = db.IocEntries.Where(x => db.SignatureFiles.Any(f => f.RowId == x.SignatureFileRowId && f.RevisionId == revision.Id))
                 .OrderBy(x => x.RowId).Select(x => x.RowId).Take(batchSize - removed);
             removed += await db.IocEntries.Where(x => ids.Contains(x.RowId)).ExecuteDeleteAsync(token);
         }
         if (removed < batchSize)
         {
-            var ids = db.SignatureFiles.Where(x => x.RevisionId == revision.Id && !db.IocEntries.Any(i => i.SignatureFileRowId == x.RowId))
+            IQueryable<long> ids = db.SignatureFiles.Where(x => x.RevisionId == revision.Id && !db.IocEntries.Any(i => i.SignatureFileRowId == x.RowId))
                 .OrderBy(x => x.RowId).Select(x => x.RowId).Take(batchSize - removed);
             removed += await db.SignatureFiles.Where(x => ids.Contains(x.RowId)).ExecuteDeleteAsync(token);
         }
         if (removed < batchSize)
         {
-            var ids = db.SigmaRules.Where(x => x.RevisionId == revision.Id).OrderBy(x => x.RowId).Select(x => x.RowId).Take(batchSize - removed);
+            IQueryable<long> ids = db.SigmaRules.Where(x => x.RevisionId == revision.Id).OrderBy(x => x.RowId).Select(x => x.RowId).Take(batchSize - removed);
             removed += await db.SigmaRules.Where(x => ids.Contains(x.RowId)).ExecuteDeleteAsync(token);
         }
         if (removed < batchSize)
         {
-            var ids = db.KevRecords.Where(x => x.RevisionId == revision.Id).OrderBy(x => x.RowId).Select(x => x.RowId).Take(batchSize - removed);
+            IQueryable<long> ids = db.KevRecords.Where(x => x.RevisionId == revision.Id).OrderBy(x => x.RowId).Select(x => x.RowId).Take(batchSize - removed);
             removed += await db.KevRecords.Where(x => ids.Contains(x.RowId)).ExecuteDeleteAsync(token);
         }
         if (removed < batchSize)
         {
-            var ids = db.EpssScores.Where(x => x.RevisionId == revision.Id).OrderBy(x => x.RowId).Select(x => x.RowId).Take(batchSize - removed);
+            IQueryable<long> ids = db.EpssScores.Where(x => x.RevisionId == revision.Id).OrderBy(x => x.RowId).Select(x => x.RowId).Take(batchSize - removed);
             removed += await db.EpssScores.Where(x => ids.Contains(x.RowId)).ExecuteDeleteAsync(token);
         }
         if (removed < batchSize)
         {
-            var ids = db.DebianAdvisories.Where(x => x.RevisionId == revision.Id).OrderBy(x => x.RowId).Select(x => x.RowId).Take(batchSize - removed);
+            IQueryable<long> ids = db.DebianAdvisories.Where(x => x.RevisionId == revision.Id).OrderBy(x => x.RowId).Select(x => x.RowId).Take(batchSize - removed);
             removed += await db.DebianAdvisories.Where(x => ids.Contains(x.RowId)).ExecuteDeleteAsync(token);
         }
         return removed;
@@ -119,17 +119,17 @@ internal static class IntelligenceContentRetention
             join active in db.IntelligenceActivations.AsNoTracking() on source.Id equals active.SourceId
             where (sourceId == null || source.Id == sourceId) && (source.Key == "sigmahq-rules" || source.Key == "signature-base" || source.Key == "cisa-kev" || source.Key == "first-epss" || source.Key == "debian-security" || source.Key == "ubuntu-osv" || source.Key == "msrc-cvrf" || source.Key == "github-reviewed")
             select new { Source = source, active.RevisionId }).ToArrayAsync(token);
-        var result = new List<Guid>(sources.Length);
+        List<Guid> result = new(sources.Length);
         foreach (var source in sources)
         {
-            var versions = await (from activation in db.IntelligenceActivationEvents.AsNoTracking()
+            Guid[] versions = await (from activation in db.IntelligenceActivationEvents.AsNoTracking()
                 join revision in db.IntelligenceRevisions.AsNoTracking() on activation.RevisionId equals revision.Id
                 where activation.SourceId == source.Source.Id && revision.Id != source.RevisionId && !revision.Revoked && revision.Normalized && revision.ContentPurgedAt == null
                 orderby activation.OccurredAt descending, activation.RowId descending
                 select revision.Id).ToArrayAsync(token);
-            foreach (var revisionId in versions.Distinct())
+            foreach (Guid revisionId in versions.Distinct())
             {
-                var usable = source.Source.Key switch
+                bool usable = source.Source.Key switch
                 {
                     "sigmahq-rules" => await SigmaRevisionEligibility.IncludedCountAsync(db, source.Source.Id, revisionId, token) is not null,
                     "signature-base" => await IocSourceEligibility.IsEligibleAsync(db, source.Source.Id, revisionId, token),
@@ -150,8 +150,8 @@ internal static class IntelligenceContentRetention
 
     private static async Task<bool> KevUsableAsync(SecurityAnalysisDbContext db, IntelligenceSource source, Guid revisionId, CancellationToken token)
     {
-        var revision = await db.IntelligenceRevisions.AsNoTracking().SingleAsync(x => x.Id == revisionId, token);
-        var offline = revision.MappingVersion == KevUpdate.OfflineMappingVersion;
+        IntelligenceRevision? revision = await db.IntelligenceRevisions.AsNoTracking().SingleAsync(x => x.Id == revisionId, token);
+        bool offline = revision.MappingVersion == KevUpdate.OfflineMappingVersion;
         return revision.SchemaVersion == KevCatalogValidator.SchemaRevision &&
             (offline ? revision.LicenseEvidence == KevUpdate.OfflineLicenseEvidence : revision.MappingVersion == KevUpdate.MappingVersion && revision.LicenseEvidence == KevUpdate.LicenseEvidence) &&
             !await db.IntelligenceRevisions.AnyAsync(x => x.SourceId == source.Id && x.Digest == revision.Digest && x.Revoked, token);
@@ -183,7 +183,7 @@ internal static class IntelligenceContentRetention
         // A completed stage commits its complete index before setting Normalized; cleanup clears it first.
         var revision = await db.IntelligenceRevisions.AsNoTracking().Where(x => x.Id == revisionId)
             .Select(x => new { x.SchemaVersion, x.MappingVersion, x.LicenseEvidence, x.RecordCount, x.Digest }).SingleAsync(token);
-        var ubuntu = source.Key == "ubuntu-osv";
+        bool ubuntu = source.Key == "ubuntu-osv";
         return revision.SchemaVersion == (ubuntu ? UbuntuRevisionStage.SchemaVersion : MsrcSnapshotStage.Schema) &&
             revision.MappingVersion == (ubuntu ? UbuntuRevisionStage.MappingVersion : MsrcSnapshotStage.Mapping) &&
             revision.LicenseEvidence == (ubuntu ? UbuntuRevisionStage.LicenseEvidence : MsrcRefresh.LicenseEvidence) && revision.RecordCount > 0 &&

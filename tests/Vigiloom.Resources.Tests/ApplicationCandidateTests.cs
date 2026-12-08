@@ -9,8 +9,8 @@ public sealed class ApplicationCandidateTests
     [TestMethod]
     public void Observe_ContinuousAndExpiredReportsUseTheCorrectWindow()
     {
-        var first = new DateTimeOffset(2026, 11, 4, 0, 0, 0, TimeSpan.Zero);
-        var candidate = new ApplicationCandidate(Guid.CreateVersion7(), "orders", "production", "Orders", "", first);
+        DateTimeOffset first = new(2026, 11, 4, 0, 0, 0, TimeSpan.Zero);
+        ApplicationCandidate candidate = new(Guid.CreateVersion7(), "orders", "production", "Orders", "", first);
         candidate.Observe("Orders API", first.AddMinutes(3));
         Assert.AreEqual(first, candidate.FirstSeen);
         Assert.AreEqual(first.AddMinutes(3), candidate.LastSeen);
@@ -24,10 +24,10 @@ public sealed class ApplicationCandidateTests
     [TestMethod]
     public void Approve_DefaultsToPrivateAndPreservesTrustedIdentity()
     {
-        var now = DateTimeOffset.UtcNow;
-        var source = Guid.CreateVersion7();
-        var candidate = new ApplicationCandidate(source, "orders", "production", "Orders", "", now);
-        var service = new ApplicationService(candidate, now);
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        Guid source = Guid.CreateVersion7();
+        ApplicationCandidate candidate = new(source, "orders", "production", "Orders", "", now);
+        ApplicationService service = new(candidate, now);
         Assert.AreEqual(7, service.Id.Version);
         Assert.AreEqual(source, service.SourceId);
         Assert.AreEqual("orders", service.ServiceKey);
@@ -39,9 +39,9 @@ public sealed class ApplicationCandidateTests
     [TestMethod]
     public void PublicationPeriod_OnlyRestartsAfterPrivacyIsRevoked()
     {
-        var now = new DateTimeOffset(2026, 11, 14, 0, 0, 0, TimeSpan.Zero);
-        var candidate = new ApplicationCandidate(Guid.CreateVersion7(), "orders", "production", "Orders", "", now);
-        var service = new ApplicationService(candidate, now);
+        DateTimeOffset now = new(2026, 11, 14, 0, 0, 0, TimeSpan.Zero);
+        ApplicationCandidate candidate = new(Guid.CreateVersion7(), "orders", "production", "Orders", "", now);
+        ApplicationService service = new(candidate, now);
         Assert.IsNull(service.PublicSince);
 
         service.SetPublication(true, PublicationPolicy.BaselineVersion, now.AddMinutes(1));

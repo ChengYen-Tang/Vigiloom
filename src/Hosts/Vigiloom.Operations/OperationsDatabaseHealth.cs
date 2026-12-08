@@ -8,7 +8,7 @@ internal sealed class OperationsDatabaseHealth(IDbContextFactory<OperationsDbCon
 {
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
     {
-        await using var db = await contexts.CreateDbContextAsync(cancellationToken);
+        await using OperationsDbContext db = await contexts.CreateDbContextAsync(cancellationToken);
         return await db.Database.CanConnectAsync(cancellationToken)
             ? HealthCheckResult.Healthy() : HealthCheckResult.Unhealthy();
     }

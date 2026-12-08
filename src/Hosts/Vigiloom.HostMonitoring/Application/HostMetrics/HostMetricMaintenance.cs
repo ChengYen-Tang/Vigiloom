@@ -13,10 +13,10 @@ public sealed class HostMetricMaintenance(IDbContextFactory<HostMonitoringDbCont
     [AutomaticRetry(Attempts = 3)]
     public async Task RollupAsync(CancellationToken token)
     {
-        var elapsed = Stopwatch.StartNew();
+        Stopwatch elapsed = Stopwatch.StartNew();
         while (elapsed.Elapsed < TimeSpan.FromSeconds(45))
         {
-            await using var db = await contexts.CreateDbContextAsync(token);
+            await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
             if (await HostMetricRollupCore.RunBatchAsync(db, token) < 100) break;
         }
     }
@@ -24,12 +24,12 @@ public sealed class HostMetricMaintenance(IDbContextFactory<HostMonitoringDbCont
     [AutomaticRetry(Attempts = 3)]
     public async Task RetainAsync(CancellationToken token)
     {
-        await using (var db = await contexts.CreateDbContextAsync(token)) await HostMetricRetentionSettingsBase<HostMonitoringDbContext>.EnsureAsync(db, token);
+        await using (HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token)) await HostMetricRetentionSettingsBase<HostMonitoringDbContext>.EnsureAsync(db, token);
         long samples = 0, rollups = 0;
         while (true)
         {
-            await using var db = await contexts.CreateDbContextAsync(token);
-            var removed = await HostMetricRetentionCore.RunBatchAsync(db, token);
+            await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
+            (int Samples, int Rollups) removed = await HostMetricRetentionCore.RunBatchAsync(db, token);
             samples += removed.Samples;
             rollups += removed.Rollups;
             if (removed.Samples < HostMetricRetentionCore.BatchSize && removed.Rollups < HostMetricRetentionCore.BatchSize) break;

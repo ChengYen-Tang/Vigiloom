@@ -13,7 +13,7 @@ namespace Vigiloom.Agent.Core.Transport;
 /// <summary>Sends an already persisted batch; only a confirmed central commit removes it locally.</summary>
 public sealed class AgentBatchClient(HttpClient http, TimeProvider clock)
 {
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private AgentSettingsOwner? deferredOwner;
     private long? deferredSince;
     private AgentSettingsOwner? deferredYaraOwner;
@@ -24,32 +24,32 @@ public sealed class AgentBatchClient(HttpClient http, TimeProvider clock)
 
     public async Task<BatchSendOutcome> SendNextAsync(IdentityVault vault, Uri server, CancellationToken token)
     {
-        var expected = IdentityClient.NormalizeServer(server);
-        var (identity, mismatch) = await IdentityClient.ReadRegisteredAsync(vault, expected, token);
+        Uri expected = IdentityClient.NormalizeServer(server);
+        (IdentityState? identity, bool mismatch) = await IdentityClient.ReadRegisteredAsync(vault, expected, token);
         if (identity is null) return new(mismatch ? BatchSendResult.ServerMismatch : BatchSendResult.NotRegistered);
-        var id = identity.AgentId!.Value;
-        var queue = new DurableBatchQueue(vault, id);
-        var owner = new AgentSettingsOwner(id, expected.AbsoluteUri, vault.StateDirectory);
+        Guid id = identity.AgentId!.Value;
+        DurableBatchQueue queue = new(vault, id);
+        AgentSettingsOwner owner = new(id, expected.AbsoluteUri, vault.StateDirectory);
         if (restoredOwner != owner)
         {
             await queue.RestoreBaselineAfterUpgradeAsync(token);
             restoredOwner = owner;
         }
-        var skipBaseline = ShouldDeferBaseline(owner);
-        var skipYara = ShouldDeferYara(owner);
-        var skipYaraStart = ShouldDeferYaraStart(owner);
-        var pending = await queue.PeekAsync(token, skipBaseline ? BaselineBatchCodec.SchemaVersion : null,
+        bool skipBaseline = ShouldDeferBaseline(owner);
+        bool skipYara = ShouldDeferYara(owner);
+        bool skipYaraStart = ShouldDeferYaraStart(owner);
+        QueuedBatch? pending = await queue.PeekAsync(token, skipBaseline ? BaselineBatchCodec.SchemaVersion : null,
             skipYara ? Vigiloom.Contracts.Agent.Security.YaraResultBatchCodec.SchemaVersion : null,
             skipYaraStart ? Vigiloom.Contracts.Agent.Security.YaraStartBatchCodec.SchemaVersion : null);
         if (pending is null) return new(skipBaseline || skipYara || skipYaraStart ? BatchSendResult.Deferred : BatchSendResult.NoPendingBatch);
-        if (!MatchesQueueEntry(pending, out var schemaVersion))
+        if (!MatchesQueueEntry(pending, out int schemaVersion))
         {
             await queue.QuarantineAsync(pending.BatchId, QueueRejection.InvalidLocalBatch, token);
             return new(BatchSendResult.InvalidLocalBatch);
         }
-        var credential = $"vla_{id:D}.{identity.MachineSecret}";
-        using var compressed = await CompressIfUsefulAsync(pending.Payload, token);
-        using var first = await SendAsync(expected, credential, pending.Payload, compressed, token);
+        string credential = $"vla_{id:D}.{identity.MachineSecret}";
+        using MemoryStream? compressed = await CompressIfUsefulAsync(pending.Payload, token);
+        using HttpResponseMessage first = await SendAsync(expected, credential, pending.Payload, compressed, token);
         // Older platforms explicitly reject Content-Encoding. Retry the same stored bytes
         // uncompressed instead of treating their 415 as a permanent batch rejection.
         HttpResponseMessage? fallbackResponse = null;
@@ -58,8 +58,8 @@ public sealed class AgentBatchClient(HttpClient http, TimeProvider clock)
             token.ThrowIfCancellationRequested();
             fallbackResponse = await SendAsync(expected, credential, pending.Payload, null, token);
         }
-        using var fallback = fallbackResponse;
-        var response = fallback ?? first;
+        using HttpResponseMessage? fallback = fallbackResponse;
+        HttpResponseMessage? response = fallback ?? first;
         if (response.StatusCode == HttpStatusCode.NoContent)
         {
             await queue.AcknowledgeAsync(pending.BatchId, token);
@@ -67,13 +67,13 @@ public sealed class AgentBatchClient(HttpClient http, TimeProvider clock)
         }
         // Older servers can reject a newer valid schema with 400. Preserve its bytes
         // until the server explicitly advertises that schema.
-        var unknownSchema = schemaVersion > 1 && response.StatusCode == HttpStatusCode.BadRequest && !SupportsSchema(response, schemaVersion);
+        bool unknownSchema = schemaVersion > 1 && response.StatusCode == HttpStatusCode.BadRequest && !SupportsSchema(response, schemaVersion);
         if (unknownSchema && schemaVersion == BaselineBatchCodec.SchemaVersion) DeferBaseline(owner);
         if (unknownSchema && schemaVersion == Vigiloom.Contracts.Agent.Security.YaraResultBatchCodec.SchemaVersion)
             lock (gate) { deferredYaraOwner = owner; deferredYaraSince = clock.GetTimestamp(); }
         if (unknownSchema && schemaVersion == Vigiloom.Contracts.Agent.Security.YaraStartBatchCodec.SchemaVersion)
             lock (gate) { deferredYaraStartOwner = owner; deferredYaraStartSince = clock.GetTimestamp(); }
-        var status = response.StatusCode switch
+        BatchSendResult status = response.StatusCode switch
         {
             HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => BatchSendResult.Unauthorized,
             HttpStatusCode.BadRequest when unknownSchema => BatchSendResult.Retry,
@@ -82,7 +82,7 @@ public sealed class AgentBatchClient(HttpClient http, TimeProvider clock)
         };
         if (status == BatchSendResult.Rejected)
         {
-            var reason = response.StatusCode switch
+            QueueRejection reason = response.StatusCode switch
             {
                 HttpStatusCode.BadRequest => QueueRejection.BadRequest,
                 HttpStatusCode.Conflict => QueueRejection.Conflict,
@@ -93,8 +93,8 @@ public sealed class AgentBatchClient(HttpClient http, TimeProvider clock)
             };
             await queue.QuarantineAsync(pending.BatchId, reason, token);
         }
-        var retry = response.Headers.RetryAfter;
-        var delay = retry?.Delta ?? (retry?.Date is { } date ? date - clock.GetUtcNow() : (TimeSpan?)null);
+        RetryConditionHeaderValue? retry = response.Headers.RetryAfter;
+        TimeSpan? delay = retry?.Delta ?? (retry?.Date is { } date ? date - clock.GetUtcNow() : (TimeSpan?)null);
         if (delay < TimeSpan.Zero) delay = TimeSpan.Zero;
         return new(status, delay);
     }
@@ -133,7 +133,7 @@ public sealed class AgentBatchClient(HttpClient http, TimeProvider clock)
     }
 
     private static bool SupportsSchema(HttpResponseMessage response, int schemaVersion) =>
-        response.Headers.TryGetValues(AgentMetricBatchCodec.SupportedSchemaHeader, out var values) &&
+        response.Headers.TryGetValues(AgentMetricBatchCodec.SupportedSchemaHeader, out IEnumerable<string>? values) &&
         values.SelectMany(value => value.Split(',')).Any(value => string.Equals(value.Trim(), schemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal));
 
     private bool ShouldDeferYaraStart(AgentSettingsOwner owner)
@@ -153,43 +153,43 @@ public sealed class AgentBatchClient(HttpClient http, TimeProvider clock)
     internal static bool MatchesQueueEntry(QueuedBatch pending, out int schemaVersion)
     {
         schemaVersion = 1;
-        if (AgentBatchCodec.TryRead(pending.Payload, out var runtime))
+        if (AgentBatchCodec.TryRead(pending.Payload, out AgentBatch? runtime))
             return runtime!.BatchId == pending.BatchId && runtime.EnqueuedAt == pending.EnqueuedAt && runtime.Items.Count == pending.RecordCount;
-        if (AgentMetricBatchCodec.TryRead(pending.Payload, out var metrics))
+        if (AgentMetricBatchCodec.TryRead(pending.Payload, out AgentMetricBatch? metrics))
         {
             schemaVersion = AgentMetricBatchCodec.SchemaVersion;
             return metrics!.BatchId == pending.BatchId && metrics.EnqueuedAt == pending.EnqueuedAt && metrics.Items.Count == pending.RecordCount;
         }
-        if (AgentLogBatchCodec.TryRead(pending.Payload, out var logs))
+        if (AgentLogBatchCodec.TryRead(pending.Payload, out AgentLogBatch? logs))
         {
             schemaVersion = AgentLogBatchCodec.SchemaVersion;
             return logs!.BatchId == pending.BatchId && logs.EnqueuedAt == pending.EnqueuedAt && logs.Items.Count == pending.RecordCount;
         }
-        if (InventoryChunkCodec.TryRead(pending.Payload, out var inventory))
+        if (InventoryChunkCodec.TryRead(pending.Payload, out InventoryChunk? inventory))
         {
             schemaVersion = inventory!.SchemaVersion;
             // A completed empty source still occupies one bounded queue record.
             return inventory!.BatchId == pending.BatchId && inventory.EnqueuedAt == pending.EnqueuedAt &&
                 Math.Max(1, inventory.Items.Count) == pending.RecordCount;
         }
-        if (IntegrityChunkCodec.TryRead(pending.Payload, out var integrity))
+        if (IntegrityChunkCodec.TryRead(pending.Payload, out IntegrityChunk? integrity))
         {
             schemaVersion = integrity!.SchemaVersion;
             return integrity.BatchId == pending.BatchId && integrity.EnqueuedAt == pending.EnqueuedAt &&
                 Math.Max(1, integrity.Items.Count) == pending.RecordCount;
         }
-        if (BaselineBatchCodec.TryRead(pending.Payload, out var baseline))
+        if (BaselineBatchCodec.TryRead(pending.Payload, out BaselineBatch? baseline))
         {
             schemaVersion = BaselineBatchCodec.SchemaVersion;
             return baseline!.BatchId == pending.BatchId && baseline.EnqueuedAt == pending.EnqueuedAt &&
                 baseline.Items.Count == pending.RecordCount;
         }
-        if (Vigiloom.Contracts.Agent.Security.YaraResultBatchCodec.TryRead(pending.Payload, out var yara))
+        if (Vigiloom.Contracts.Agent.Security.YaraResultBatchCodec.TryRead(pending.Payload, out Contracts.Agent.Security.YaraResultBatch? yara))
         {
             schemaVersion = Vigiloom.Contracts.Agent.Security.YaraResultBatchCodec.SchemaVersion;
             return yara!.BatchId == pending.BatchId && yara.EnqueuedAt == pending.EnqueuedAt && pending.RecordCount == 1;
         }
-        if (Vigiloom.Contracts.Agent.Security.YaraStartBatchCodec.TryRead(pending.Payload, out var yaraStart))
+        if (Vigiloom.Contracts.Agent.Security.YaraStartBatchCodec.TryRead(pending.Payload, out Contracts.Agent.Security.YaraStartBatch? yaraStart))
         {
             schemaVersion = Vigiloom.Contracts.Agent.Security.YaraStartBatchCodec.SchemaVersion;
             return yaraStart!.BatchId == pending.BatchId && yaraStart.EnqueuedAt == pending.EnqueuedAt && pending.RecordCount == 1;
@@ -200,10 +200,10 @@ public sealed class AgentBatchClient(HttpClient http, TimeProvider clock)
     private static async Task<MemoryStream?> CompressIfUsefulAsync(byte[] payload, CancellationToken token)
     {
         if (payload.Length < 1024) return null;
-        var compressed = new MemoryStream();
+        MemoryStream compressed = new();
         try
         {
-            await using (var gzip = new GZipStream(compressed, CompressionLevel.Fastest, leaveOpen: true))
+            await using (GZipStream gzip = new(compressed, CompressionLevel.Fastest, leaveOpen: true))
                 await gzip.WriteAsync(payload, token);
             if (compressed.Length >= payload.Length) { compressed.Dispose(); return null; }
             return compressed;
@@ -213,7 +213,7 @@ public sealed class AgentBatchClient(HttpClient http, TimeProvider clock)
 
     private async Task<HttpResponseMessage> SendAsync(Uri server, string credential, byte[] payload, MemoryStream? compressed, CancellationToken token)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(server, "api/v1/agent/batches"));
+        using HttpRequestMessage request = new(HttpMethod.Post, new Uri(server, "api/v1/agent/batches"));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
         request.Content = compressed is null ? new ByteArrayContent(payload) :
             new ByteArrayContent(compressed.GetBuffer(), 0, checked((int)compressed.Length));

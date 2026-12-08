@@ -18,11 +18,11 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
         (WorkspaceSection pingSection, WorkspaceSection agentSection) = await ReadDeviceSectionsAsync(token, groupId);
         WorkspaceSection serviceSection = await ReadApplicationSectionAsync(token, groupId);
         IReadOnlyList<WorkspaceGroup> groupItems = [];
-        var groupError = false;
+        bool groupError = false;
         if (groupId.HasValue) return new(pingSection, agentSection, serviceSection, [], false, clock.GetUtcNow());
         try
         {
-            var page = await groups.ListAsync(null, 1, token);
+            GroupPage page = await groups.ListAsync(null, 1, token);
             groupItems = page.Items.Take(DisplayLimit).Select(x => new WorkspaceGroup(x.Id, x.Name, x.DeviceCount, x.ServiceCount)).ToArray();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
@@ -52,19 +52,19 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
 
     private async Task<(WorkspaceSection Ping, WorkspaceSection Agents)> ReadDevicesAsync(CancellationToken token, Guid? groupId, bool includeSelf)
     {
-        var pingItems = new List<WorkspaceItem>();
-        var agentItems = new List<WorkspaceItem>();
-        var pingCount = 0; var pingAttention = 0; var agentCount = 0; var agentAttention = 0;
+        List<WorkspaceItem> pingItems = new();
+        List<WorkspaceItem> agentItems = new();
+        int pingCount = 0; int pingAttention = 0; int agentCount = 0; int agentAttention = 0;
         int pingAffected = 0, agentAffected = 0, pingHealthy = 0, agentHealthy = 0;
-        var agentUnavailable = false;
-        for (var page = 1; ; page++)
+        bool agentUnavailable = false;
+        for (int page = 1; ; page++)
         {
             DevicePage batch = await devices.ListForOverviewAsync(page, token, groupId, excludeSelf: !includeSelf && groupId is null);
             if (batch.Items.Count == 0) break;
-            var snapshots = batch.Items.Where(x => x.Enabled).Select(x => new PingDeviceSnapshot(x.Id,
+            PingDeviceSnapshot[] snapshots = batch.Items.Where(x => x.Enabled).Select(x => new PingDeviceSnapshot(x.Id,
                 Convert.FromBase64String(x.Version), new[] { x.Address }.Concat(x.AdditionalTargets).ToArray())).ToArray();
-            var pingStates = await ping.GetStatusesAsync(snapshots, token);
-            var agentIds = batch.Items.Where(x => x.DeepMonitoring).Select(x => x.Id).ToArray();
+            IReadOnlyDictionary<Guid, DevicePingStatus> pingStates = await ping.GetStatusesAsync(snapshots, token);
+            Guid[] agentIds = batch.Items.Where(x => x.DeepMonitoring).Select(x => x.Id).ToArray();
             IReadOnlyDictionary<Guid, AgentConnectionStatus> agentStates;
             agentStates = new Dictionary<Guid, AgentConnectionStatus>();
             if (!agentUnavailable)
@@ -73,12 +73,12 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
                 catch (Exception ex) { logger.LogWarning(ex, "Unable to load Agent overview"); agentUnavailable = true; }
             }
-            foreach (var device in batch.Items)
+            foreach (DeviceDetails? device in batch.Items)
             {
                 pingCount++;
                 WorkspaceItem item;
                 if (!device.Enabled) item = new(device.Id, device.Name, device.Address, "已停用", null, 3);
-                else if (pingStates.TryGetValue(device.Id, out var reading) && reading.Targets.OrderBy(PingPriority).FirstOrDefault() is { } status)
+                else if (pingStates.TryGetValue(device.Id, out DevicePingStatus? reading) && reading.Targets.OrderBy(PingPriority).FirstOrDefault() is { } status)
                 {
                     item = new(device.Id, device.Name, status.Target, status.DisplayState, status.MeasuredAt, PingPriority(status));
                 }
@@ -87,9 +87,9 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
                 if (item.Priority == 0) pingAffected++;
                 if (item.Priority == 2) pingHealthy++;
                 Keep(pingItems, item);
-                if (!device.DeepMonitoring || !agentStates.TryGetValue(device.Id, out var agent)) continue;
+                if (!device.DeepMonitoring || !agentStates.TryGetValue(device.Id, out AgentConnectionStatus? agent)) continue;
                 agentCount++;
-                var priority = agent.State switch { AgentConnectionState.Offline => 0, AgentConnectionState.Online => 2, AgentConnectionState.Disabled => 3, _ => 1 };
+                int priority = agent.State switch { AgentConnectionState.Offline => 0, AgentConnectionState.Online => 2, AgentConnectionState.Disabled => 3, _ => 1 };
                 if (priority < 2) agentAttention++;
                 if (priority == 0) agentAffected++;
                 if (agent.State == AgentConnectionState.Online) agentHealthy++;
@@ -103,27 +103,27 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
 
     private async Task<WorkspaceSection> ReadServicesAsync(CancellationToken token, Guid? groupId, bool includeTelemetry)
     {
-        var items = new List<WorkspaceItem>();
-        var count = 0; var attention = 0;
+        List<WorkspaceItem> items = new();
+        int count = 0; int attention = 0;
         int affected = 0, healthy = 0;
-        for (var page = 1; ; page++)
+        for (int page = 1; ; page++)
         {
             Vigiloom.Contracts.Groups.GroupServicePage batch = await services.ListAsync(groupId, false,
                 groupId.HasValue ? true : null, null, page, token, excludeSelf: groupId is null);
             if (batch.Items.Count == 0) break;
-            var ids = batch.Items.Select(x => x.Id).ToArray();
-            var states = await observation.StatusesAsync(ids, token);
-            foreach (var service in batch.Items)
+            Guid[] ids = batch.Items.Select(x => x.Id).ToArray();
+            IReadOnlyDictionary<Guid, PublicHealthOverview> states = await observation.StatusesAsync(ids, token);
+            foreach (GroupService? service in batch.Items)
             {
-                var state = states.TryGetValue(service.Id, out var observed) ? observed :
+                PublicHealthOverview state = states.TryGetValue(service.Id, out PublicHealthOverview? observed) ? observed :
                     new PublicHealthOverview(new ServiceHealthStatus(ServiceHealthState.Unknown, 0, 0, ServiceHealthUnknownReason.Waiting), null, false, false);
                 count++;
-                var inactive = state.CollectionStopped || state.SourceRevoked || state.Status.UnknownReasons == ServiceHealthUnknownReason.Disabled;
-                var priority = inactive ? 3 : state.Status.State switch { ServiceHealthState.Unhealthy => 0, ServiceHealthState.Degraded => 0, ServiceHealthState.Unknown => 1, _ => 2 };
+                bool inactive = state.CollectionStopped || state.SourceRevoked || state.Status.UnknownReasons == ServiceHealthUnknownReason.Disabled;
+                int priority = inactive ? 3 : state.Status.State switch { ServiceHealthState.Unhealthy => 0, ServiceHealthState.Degraded => 0, ServiceHealthState.Unknown => 1, _ => 2 };
                 if (priority < 2) attention++;
                 if (priority == 0) affected++;
                 if (!inactive && state.Status.State == ServiceHealthState.Healthy) healthy++;
-                var name = state.CollectionStopped ? "收集已停止" : state.SourceRevoked ? "來源已撤銷" : state.Status.UnknownReasons == ServiceHealthUnknownReason.Disabled ? "健康檢查已停用" : state.Status.UnknownReasons.HasFlag(ServiceHealthUnknownReason.NotConfigured) ? "尚未設定健康檢查" : state.Status.UnknownReasons == ServiceHealthUnknownReason.Waiting ? "等待足夠的健康資料" :
+                string name = state.CollectionStopped ? "收集已停止" : state.SourceRevoked ? "來源已撤銷" : state.Status.UnknownReasons == ServiceHealthUnknownReason.Disabled ? "健康檢查已停用" : state.Status.UnknownReasons.HasFlag(ServiceHealthUnknownReason.NotConfigured) ? "尚未設定健康檢查" : state.Status.UnknownReasons == ServiceHealthUnknownReason.Waiting ? "等待足夠的健康資料" :
                     state.Status.State switch { ServiceHealthState.Healthy => "正常", ServiceHealthState.Degraded => "降級", ServiceHealthState.Unhealthy => "異常", _ => "未知或資料不足" };
                 Keep(items, new(service.Id, service.Name, service.Environment, name, state.LastEvaluatedAt, priority));
             }
@@ -134,8 +134,8 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
         {
             try
             {
-                var detail = await details.DetailAsync(item.Id, token);
-                var last = new[] { detail?.LastLogReceivedAt, detail?.LastMetricReceivedAt, detail?.LastTraceReceivedAt }.Max();
+                Contracts.Services.ServiceDetails? detail = await details.DetailAsync(item.Id, token);
+                DateTimeOffset? last = new[] { detail?.LastLogReceivedAt, detail?.LastMetricReceivedAt, detail?.LastTraceReceivedAt }.Max();
                 return item with { LastTelemetryAt = last, TelemetryUnavailable = detail is null };
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
@@ -159,7 +159,7 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
     private static void Keep(List<WorkspaceItem> items, WorkspaceItem item)
     {
         items.Add(item);
-        items.Sort((a, b) => { var p = a.Priority.CompareTo(b.Priority); if (p != 0) return p; var n = StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name); return n != 0 ? n : a.Id.CompareTo(b.Id); });
+        items.Sort((a, b) => { int p = a.Priority.CompareTo(b.Priority); if (p != 0) return p; int n = StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name); return n != 0 ? n : a.Id.CompareTo(b.Id); });
         if (items.Count > DisplayLimit) items.RemoveAt(DisplayLimit);
     }
 }

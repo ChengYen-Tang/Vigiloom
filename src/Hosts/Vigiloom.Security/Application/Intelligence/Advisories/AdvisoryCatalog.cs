@@ -15,12 +15,12 @@ public sealed class AdvisoryCatalog(IDbContextFactory<SecurityAnalysisDbContext>
 
     public async Task<AdvisorySnapshot> GetActiveAsync(CancellationToken cancellationToken)
     {
-        await using var db = await contexts.CreateDbContextAsync(cancellationToken);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
-        var source = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Key == "github-reviewed", cancellationToken);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(cancellationToken);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        IntelligenceSource? source = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Key == "github-reviewed", cancellationToken);
         if (source is null) return new(AdvisoryAvailability.Unavailable, null, null, null, null, null);
         if (!source.Enabled) return new(AdvisoryAvailability.Disabled, source.Id, null, null, null, source.LastSuccessfulCheckAt);
-        var active = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == source.Id, cancellationToken);
+        IntelligenceActivation? active = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == source.Id, cancellationToken);
         if (active is null) return new(AdvisoryAvailability.NoActiveRevision, source.Id, null, null, null, source.LastSuccessfulCheckAt);
         var revision = await db.IntelligenceRevisions.AsNoTracking().Where(x => x.SourceId == source.Id && x.Id == active.RevisionId)
             .Select(x => new { x.UpstreamVersion }).SingleOrDefaultAsync(cancellationToken);
@@ -48,15 +48,15 @@ public sealed class AdvisoryCatalog(IDbContextFactory<SecurityAnalysisDbContext>
         if (sourceId == Guid.Empty || revisionId == Guid.Empty || advisoryIds.Count > MaximumLookupIds ||
             advisoryIds.Any(id => id is null || !AdvisoryPageValidator.ValidId(id)))
             throw new ArgumentException("Use valid identities and at most 20 canonical GHSA identifiers.", nameof(advisoryIds));
-        var ids = advisoryIds.Distinct(StringComparer.Ordinal).ToArray();
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        var source = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Id == sourceId && x.Key == "github-reviewed", token);
+        string[] ids = advisoryIds.Distinct(StringComparer.Ordinal).ToArray();
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        IntelligenceSource? source = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Id == sourceId && x.Key == "github-reviewed", token);
         if (source is null) return Result(AdvisoryAvailability.Unavailable);
         if (!source.Enabled) return Result(AdvisoryAvailability.Disabled);
         if (!historical)
         {
-            var active = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId, token);
+            IntelligenceActivation? active = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId, token);
             if (active is null || active.RevisionId != revisionId || version.Length != 8 || !active.Version.AsSpan().SequenceEqual(version))
                 return Result(AdvisoryAvailability.SelectionChanged);
             if (Freshness(source) != AdvisoryAvailability.Ready) return Result(AdvisoryAvailability.Stale);
@@ -65,7 +65,7 @@ public sealed class AdvisoryCatalog(IDbContextFactory<SecurityAnalysisDbContext>
             !(historical ? await AdvisoryRevisionEligibility.IsEligibleAsync(db, sourceId, revisionId, token) :
                 await AdvisoryRevisionEligibility.IsPublishableAsync(db, sourceId, revisionId, token)))
             return Result(AdvisoryAvailability.Unavailable);
-        var entries = new List<AdvisoryEntryView>(ids.Length);
+        List<AdvisoryEntryView> entries = new(ids.Length);
         var rows = from member in db.AdvisoryRevisionEntries.AsNoTracking()
                    join entry in db.AdvisoryImportEntries.AsNoTracking() on member.EntryRowId equals entry.RowId
                    join page in db.AdvisoryImportPages.AsNoTracking() on entry.PageRowId equals page.RowId
@@ -76,9 +76,9 @@ public sealed class AdvisoryCatalog(IDbContextFactory<SecurityAnalysisDbContext>
         {
             await foreach (var row in rows.AsAsyncEnumerable().WithCancellation(token))
             {
-                var parsed = AdvisoryPageValidator.Validate(AdvisoryPageStorage.Decode(row.Payload));
+                IReadOnlyList<AdvisoryRecord> parsed = AdvisoryPageValidator.Validate(AdvisoryPageStorage.Decode(row.Payload));
                 if ((uint)row.Ordinal >= (uint)parsed.Count) return Result(AdvisoryAvailability.Unavailable);
-                var record = parsed[row.Ordinal];
+                AdvisoryRecord? record = parsed[row.Ordinal];
                 if (record.Id != row.AdvisoryId || !SHA256.HashData(Encoding.UTF8.GetBytes(record.OriginalJson)).AsSpan().SequenceEqual(row.Digest))
                     return Result(AdvisoryAvailability.Unavailable);
                 entries.Add(new(record.Id, record.CveId, record.PublishedAt, record.UpdatedAt, record.WithdrawnAt,
@@ -86,7 +86,7 @@ public sealed class AdvisoryCatalog(IDbContextFactory<SecurityAnalysisDbContext>
             }
         }
         catch (InvalidDataException) { return Result(AdvisoryAvailability.Unavailable); }
-        var availability = Freshness(source);
+        AdvisoryAvailability availability = Freshness(source);
         if (!historical && availability != AdvisoryAvailability.Ready) return Result(availability);
         return new(availability, sourceId, revisionId, historical, entries);
 
@@ -95,7 +95,7 @@ public sealed class AdvisoryCatalog(IDbContextFactory<SecurityAnalysisDbContext>
 
     private AdvisoryAvailability Freshness(IntelligenceSource source)
     {
-        var now = clock.GetUtcNow();
+        DateTimeOffset now = clock.GetUtcNow();
         return source.LastSuccessfulCheckAt is null || source.LastSuccessfulCheckAt > now ||
             source.LastSuccessfulCheckAt < now.AddSeconds(-source.StaleAfterSeconds) ? AdvisoryAvailability.Stale : AdvisoryAvailability.Ready;
     }

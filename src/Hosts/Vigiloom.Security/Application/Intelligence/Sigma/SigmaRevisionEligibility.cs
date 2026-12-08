@@ -10,7 +10,7 @@ internal static class SigmaRevisionEligibility
 {
     internal static async Task<int?> IncludedCountAsync(SecurityAnalysisDbContext db, Guid sourceId, Guid revisionId, CancellationToken token)
     {
-        var revision = await db.IntelligenceRevisions.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId && x.Id == revisionId, token);
+        IntelligenceRevision? revision = await db.IntelligenceRevisions.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId && x.Id == revisionId, token);
         if (revision is null || revision.Revoked || !revision.Normalized ||
             revision.SchemaVersion != SigmaRefresh.SchemaVersion || revision.MappingVersion != SigmaRefresh.MappingVersion ||
             revision.LicenseEvidence != SigmaRefresh.LicenseEvidence || revision.UpstreamVersion.Length != 40 ||
@@ -18,7 +18,7 @@ internal static class SigmaRevisionEligibility
             !CryptographicOperations.FixedTimeEquals(SHA256.HashData(revision.Artifact), revision.Digest) ||
             await db.IntelligenceRevisions.AnyAsync(x => x.SourceId == sourceId && x.Digest == revision.Digest && x.Revoked, token)) return null;
 
-        var stored = await db.SigmaManifests.AsNoTracking().SingleOrDefaultAsync(x => x.RevisionId == revisionId, token);
+        SigmaManifest? stored = await db.SigmaManifests.AsNoTracking().SingleOrDefaultAsync(x => x.RevisionId == revisionId, token);
         if (stored is null || stored.PolicyVersion != SigmaManifestBuilder.PolicyVersion || stored.IncludedCount <= 0 ||
             (long)stored.IncludedCount + stored.ExcludedCount != revision.RecordCount) return null;
         SigmaManifest manifest;

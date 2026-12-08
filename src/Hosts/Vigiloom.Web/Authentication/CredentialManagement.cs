@@ -32,7 +32,7 @@ internal sealed class RemoteCredentialManagement(HttpClient client)
 
     private async Task<TResponse> SendAsync<TRequest, TResponse>(string action, TRequest request, CancellationToken token)
     {
-        using var response = await client.PostAsJsonAsync("internal/identity/credentials/" + action, request, token);
+        using HttpResponseMessage response = await client.PostAsJsonAsync("internal/identity/credentials/" + action, request, token);
         if (response.StatusCode == HttpStatusCode.Forbidden) throw new UnauthorizedAccessException();
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<TResponse>(cancellationToken: token)

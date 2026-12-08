@@ -20,7 +20,7 @@ internal sealed class ServerPublicationClient(AuthenticationStateProvider authen
     public async Task<PublicationPreview?> PreviewAsync(string kind, Guid id, CancellationToken token)
     {
         await ActorAsync(token);
-        return TryKind(kind, out var type) ? await preview.ReadAsync(type, id, token) : null;
+        return TryKind(kind, out PublicationResourceKind type) ? await preview.ReadAsync(type, id, token) : null;
     }
 
     public async Task<PublicDeviceHistory?> PublishedDeviceHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token)
@@ -42,21 +42,21 @@ internal sealed class ServerPublicationClient(AuthenticationStateProvider authen
     }
 
     public async Task<TemplateOperationResult<PublicationTemplateItem>> CreateTemplateAsync(CreatePublicationTemplate input, CancellationToken token)
-    { var actor = await ActorAsync(token); return await remote.CreateAsync(input, actor, token); }
+    { Guid actor = await ActorAsync(token); return await remote.CreateAsync(input, actor, token); }
     public async Task<TemplateOperationResult<PublicationTemplateItem>> SetDefaultTemplateAsync(Guid id, SetDefaultPublicationTemplate input, CancellationToken token)
-    { var actor = await ActorAsync(token); return await remote.SetDefaultAsync(id, input, actor, token); }
+    { Guid actor = await ActorAsync(token); return await remote.SetDefaultAsync(id, input, actor, token); }
     public async Task<TemplateOperationResult<PublicationTemplateUpdatePreview>> PreviewTemplateUpdateAsync(Guid id, PublicationTemplateUpdate input, CancellationToken token)
-    { var actor = await ActorAsync(token); return await remote.PreviewUpdateAsync(id, input, actor, token); }
+    { Guid actor = await ActorAsync(token); return await remote.PreviewUpdateAsync(id, input, actor, token); }
     public async Task<TemplateOperationResult<PublicationTemplateItem>> ConfirmTemplateUpdateAsync(Guid id, ConfirmPublicationTemplateUpdate input, CancellationToken token)
-    { var actor = await ActorAsync(token); return await remote.ConfirmUpdateAsync(id, input, actor, token); }
+    { Guid actor = await ActorAsync(token); return await remote.ConfirmUpdateAsync(id, input, actor, token); }
     public async Task<TemplateOperationResult<PublicationTemplateRetirementPreview>> PreviewTemplateRetirementAsync(Guid id, PublicationTemplateRetirement input, CancellationToken token)
-    { var actor = await ActorAsync(token); return await remote.PreviewRetireAsync(id, input, actor, token); }
+    { Guid actor = await ActorAsync(token); return await remote.PreviewRetireAsync(id, input, actor, token); }
     public async Task<TemplateOperationResult<bool>> ConfirmTemplateRetirementAsync(Guid id, ConfirmPublicationTemplateRetirement input, CancellationToken token)
-    { var actor = await ActorAsync(token); return await remote.ConfirmRetireAsync(id, input, actor, token); }
+    { Guid actor = await ActorAsync(token); return await remote.ConfirmRetireAsync(id, input, actor, token); }
 
     public async Task<PublicationSaveResult> SaveAsync(string kind, Guid id, PublicationChange change, CancellationToken token)
     {
-        var actor = await ActorAsync(token);
+        Guid actor = await ActorAsync(token);
         if (!TryKind(kind, out _)) return new(PublicationSaveStatus.NotFound);
         return await remote.SaveAsync(kind, id, change, actor, token);
     }
@@ -69,9 +69,9 @@ internal sealed class ServerPublicationClient(AuthenticationStateProvider authen
 
     private async Task<Guid> ActorAsync(CancellationToken token)
     {
-        var principal = (await authentication.GetAuthenticationStateAsync()).User;
+        ClaimsPrincipal? principal = (await authentication.GetAuthenticationStateAsync()).User;
         if (!SessionLifetime.IsCurrent(principal) || (await identities.GetAsync(principal, token)) is not { } identity ||
-            !identity.Roles.Contains(WorkspaceAccess.Administrator) || !Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) || actor == Guid.Empty)
+            !identity.Roles.Contains(WorkspaceAccess.Administrator) || !Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty)
             throw new UnauthorizedAccessException();
         return actor;
     }

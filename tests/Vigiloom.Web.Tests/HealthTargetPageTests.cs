@@ -21,10 +21,10 @@ public sealed class HealthTargetPageTests(TestContext context)
     [TestMethod]
     public Task AdministratorCanConfigureNetworkAndHealthTargetThroughApi() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
     {
-        using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-        var serviceId = Guid.CreateVersion7();
-        var state = new Observation(serviceId);
-        using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+        Guid serviceId = Guid.CreateVersion7();
+        Observation state = new(serviceId);
+        using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Services:Identity:Url", identity.Address);
             builder.UseSetting("Services:Observability:Url", "http://observability");
@@ -36,9 +36,9 @@ public sealed class HealthTargetPageTests(TestContext context)
                 services.AddHttpClient<InstanceManagement>().ConfigurePrimaryHttpMessageHandler(() => state);
             });
         });
-        using var anonymous = PingTestSite.Client(web);
-        using var reader = PingTestSite.Client(web);
-        using var admin = PingTestSite.Client(web);
+        using HttpClient anonymous = PingTestSite.Client(web);
+        using HttpClient reader = PingTestSite.Client(web);
+        using HttpClient admin = PingTestSite.Client(web);
         await PingTestSite.LoginAsync(reader, "reader", token);
         await PingTestSite.LoginAsync(admin, "admin", token);
         const string networks = "/api/v1/service-health/networks";
@@ -78,13 +78,13 @@ public sealed class HealthTargetPageTests(TestContext context)
         public HealthTargetSnapshot? Target { get; private set; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var path = request.RequestUri!.AbsolutePath;
+            string path = request.RequestUri!.AbsolutePath;
             object value;
             if (path.EndsWith("/networks", StringComparison.Ordinal))
             {
                 if (request.Method == HttpMethod.Put)
                 {
-                    var command = (await request.Content!.ReadFromJsonAsync<UpdateHealthNetworkCommand>(cancellationToken: token))!;
+                    UpdateHealthNetworkCommand command = (await request.Content!.ReadFromJsonAsync<UpdateHealthNetworkCommand>(cancellationToken: token))!;
                     Assert.AreNotEqual(Guid.Empty, command.ActorId);
                     Networks = command.Input.Networks;
                 }
@@ -94,14 +94,14 @@ public sealed class HealthTargetPageTests(TestContext context)
             {
                 if (request.Method == HttpMethod.Post)
                 {
-                    var command = (await request.Content!.ReadFromJsonAsync<CreateHealthTargetCommand>(cancellationToken: token))!;
+                    CreateHealthTargetCommand command = (await request.Content!.ReadFromJsonAsync<CreateHealthTargetCommand>(cancellationToken: token))!;
                     Assert.AreEqual(serviceId, command.Input.ServiceId);
                     Assert.AreNotEqual(Guid.Empty, command.ActorId);
-                    var input = command.Input.Settings;
+                    HealthTargetInput input = command.Input.Settings;
                     Target = new(Guid.CreateVersion7(), serviceId, null, input.Endpoint, input.IntervalSeconds, input.TimeoutSeconds, input.FailureThreshold, input.RecoveryThreshold, input.Enabled, "v1");
                     value = new HealthTargetResult(HealthTargetStatus.Saved, Target);
                 }
-                else value = Target is null ? Array.Empty<HealthTargetSnapshot>() : new[] { Target };
+                else value = Target is null ? Array.Empty<HealthTargetSnapshot>() : [Target];
             }
             else if (path.EndsWith("/observations", StringComparison.Ordinal)) value = Array.Empty<HealthCheckObservation>();
             else if (path.EndsWith("/lookup", StringComparison.Ordinal) || path.Contains("/instance-admin/services/", StringComparison.Ordinal)) value = Array.Empty<ServiceInstanceSummary>();

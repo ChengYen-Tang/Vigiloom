@@ -18,7 +18,7 @@ public sealed class ApplicationEventHandler(IDbContextFactory<ServiceObservabili
 {
     public async Task<string?> ExecuteAsync(ServiceWork work, CancellationToken cancellationToken)
     {
-        var resources = clients.CreateClient("resources");
+        HttpClient resources = clients.CreateClient("resources");
         switch (work.Kind)
         {
             case nameof(ApplicationApproved):
@@ -28,7 +28,7 @@ public sealed class ApplicationEventHandler(IDbContextFactory<ServiceObservabili
                 await Handle(JsonSerializer.Deserialize<ApplicationStateChanged>(work.Payload) ?? throw new InvalidOperationException("Missing application work."), resources, projection, cancellationToken);
                 break;
             case nameof(ApplicationPublicationChanged):
-                if (!Guid.TryParse(work.DeliveryId, out var deliveryId) || deliveryId.Version != 7)
+                if (!Guid.TryParse(work.DeliveryId, out Guid deliveryId) || deliveryId.Version != 7)
                     throw new ArgumentException("A work delivery ID is required.");
                 await projection.InvalidatePublicationAsync(
                     (JsonSerializer.Deserialize<ApplicationPublicationChanged>(work.Payload) ?? throw new InvalidOperationException("Missing application work.")).ServiceId,
@@ -42,16 +42,16 @@ public sealed class ApplicationEventHandler(IDbContextFactory<ServiceObservabili
     public static async Task Handle(ApplicationApproved message, IDbContextFactory<ServiceObservabilityDbContext> contexts,
         HttpClient resources, ApplicationStateProjection projection, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var tx = await db.Database.BeginTransactionAsync(token);
-        var source = await db.Sources.FromSqlInterpolated($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {message.SourceId}")
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
+        ServiceSource? source = await db.Sources.FromSqlInterpolated($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {message.SourceId}")
             .SingleOrDefaultAsync(token);
         if (source is null) throw new InvalidOperationException("Application source is not yet available.");
-        var existing = await db.Services.FromSqlInterpolated($"SELECT * FROM [service].[Services] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {message.ServiceId}")
+        MonitoredService? existing = await db.Services.FromSqlInterpolated($"SELECT * FROM [service].[Services] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {message.ServiceId}")
             .SingleOrDefaultAsync(token);
         if (existing is null)
         {
-            var service = MonitoredService.FromResource(message.ServiceId, message.SourceId, message.ServiceKey,
+            MonitoredService service = MonitoredService.FromResource(message.ServiceId, message.SourceId, message.ServiceKey,
                 message.Environment, message.DisplayName, message.ApprovedAt, message.ServiceNamespace);
             // A delayed approval must not reopen collection before current resource state is checked.
             service.Revoke(message.ApprovedAt);
@@ -62,14 +62,12 @@ public sealed class ApplicationEventHandler(IDbContextFactory<ServiceObservabili
         await projection.ApplyAsync(message.ServiceId, (id, ct) => LoadAsync(resources, id, ct), token);
     }
 
-    public static Task Handle(ApplicationStateChanged message, HttpClient resources, ApplicationStateProjection projection, CancellationToken token)
-    {
-        return projection.ApplyAsync(message.ServiceId, (id, ct) => LoadAsync(resources, id, ct), token);
-    }
+    public static Task Handle(ApplicationStateChanged message, HttpClient resources, ApplicationStateProjection projection, CancellationToken token) =>
+        projection.ApplyAsync(message.ServiceId, (id, ct) => LoadAsync(resources, id, ct), token);
 
     private static async Task<ManagedServiceSummary?> LoadAsync(HttpClient resources, Guid id, CancellationToken token)
     {
-        using var response = await resources.GetAsync($"internal/v1/application-services/{id:D}", token);
+        using HttpResponseMessage response = await resources.GetAsync($"internal/v1/application-services/{id:D}", token);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<ManagedServiceSummary>(cancellationToken: token);

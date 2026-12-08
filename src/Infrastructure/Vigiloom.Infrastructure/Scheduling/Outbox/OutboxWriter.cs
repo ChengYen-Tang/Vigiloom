@@ -15,7 +15,7 @@ public sealed class OutboxWriter(IEnumerable<IOutboxHandler> handlers, int? maxP
     public Task WriteAsync(OutboxMessage message, DbContext db, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(db);
-        var transaction = db.Database.CurrentTransaction?.GetDbTransaction() as SqlTransaction
+        SqlTransaction transaction = db.Database.CurrentTransaction?.GetDbTransaction() as SqlTransaction
             ?? throw new InvalidOperationException("An active SQL Server transaction is required.");
         if (db.Database.GetDbConnection() is not SqlConnection connection)
             throw new InvalidOperationException("A SQL Server connection is required.");
@@ -33,11 +33,11 @@ public sealed class OutboxWriter(IEnumerable<IOutboxHandler> handlers, int? maxP
             throw new ArgumentException("The message type must have a registered handler.", nameof(message));
         if (string.IsNullOrWhiteSpace(message.Payload) || maxPayloadLength is { } limit && message.Payload.Length > limit)
             throw new ArgumentException("The JSON payload is empty or exceeds its configured limit.", nameof(message));
-        using var json = JsonDocument.Parse(message.Payload);
+        using JsonDocument json = JsonDocument.Parse(message.Payload);
         if (connection.State != ConnectionState.Open || transaction.Connection != connection)
             throw new ArgumentException("An open connection and its active business transaction are required.", nameof(transaction));
 
-        await using var command = connection.CreateCommand();
+        await using SqlCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO scheduling.Outbox

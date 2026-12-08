@@ -7,8 +7,8 @@ internal static class HealthVersionMigration
 {
     internal static async Task CopyAsync(SqlConnection source, SqlConnection target, SqlTransaction transaction, CancellationToken token)
     {
-        var rows = new List<(Guid Target, int Source, int Service, int Instance, int Check, int Network)>();
-        await using (var query = new SqlCommand("""
+        List<(Guid Target, int Source, int Service, int Instance, int Check, int Network)> rows = new();
+        await using (SqlCommand query = new("""
             SELECT s.TargetId,
               CASE WHEN s.SourceVersion IS NULL THEN 0 WHEN s.SourceVersion = src.Version THEN 1 ELSE 2 END,
               CASE WHEN s.ServiceVersion IS NULL THEN 0 WHEN s.ServiceVersion = svc.Version THEN 1 ELSE 2 END,
@@ -23,10 +23,10 @@ internal static class HealthVersionMigration
             LEFT JOIN service.Instances ins ON ins.Id = t.InstanceId
             LEFT JOIN service.HealthNetworkPolicies p ON p.Name = 'central'
             """, source))
-        await using (var reader = await query.ExecuteReaderAsync(token))
+        await using (SqlDataReader reader = await query.ExecuteReaderAsync(token))
             while (await reader.ReadAsync(token))
             {
-                var row = (Target: reader.GetGuid(0), Source: reader.GetInt32(1), Service: reader.GetInt32(2),
+                (Guid Target, int Source, int Service, int Instance, int Check, int Network) row = (Target: reader.GetGuid(0), Source: reader.GetInt32(1), Service: reader.GetInt32(2),
                     Instance: reader.GetInt32(3), Check: reader.GetInt32(4), Network: reader.GetInt32(5));
                 if (!reader.IsDBNull(6) && (row.Source != 1 || row.Service != 1 || row.Check != 1 ||
                     (reader.IsDBNull(7) ? row.Instance != 0 : row.Instance != 1)))
@@ -50,9 +50,9 @@ internal static class HealthVersionMigration
             LEFT JOIN service.HealthNetworkPolicies p ON p.Name = 'central'
             WHERE s.TargetId = @id
             """;
-        foreach (var row in rows)
+        foreach ((Guid Target, int Source, int Service, int Instance, int Check, int Network) row in rows)
         {
-            await using var command = new SqlCommand(update, target, transaction);
+            await using SqlCommand command = new(update, target, transaction);
             command.Parameters.AddWithValue("@id", row.Target);
             command.Parameters.AddWithValue("@source", row.Source);
             command.Parameters.AddWithValue("@service", row.Service);

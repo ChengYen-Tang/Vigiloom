@@ -13,10 +13,10 @@ internal static class EventCount
     {
         if (window <= TimeSpan.Zero || minimumCount < 1 || maximumLateness < TimeSpan.Zero || maximumFutureSkew < TimeSpan.Zero || maximumEvents < 1)
             throw new ArgumentException("Invalid event-count policy.");
-        var seen = new HashSet<(Guid Agent, Guid Message)>();
-        var groups = new Dictionary<IReadOnlyList<string>, List<CountEvent>>(GroupComparer.Instance);
-        var unassessed = new List<CountEvent>();
-        foreach (var item in input)
+        HashSet<(Guid Agent, Guid Message)>? seen = new();
+        Dictionary<IReadOnlyList<string>, List<CountEvent>>? groups = new(GroupComparer.Instance);
+        List<CountEvent> unassessed = new();
+        foreach (CountEvent? item in input)
         {
             token.ThrowIfCancellationRequested();
             if (!seen.Add((item.AgentId, item.MessageId))) continue;
@@ -27,29 +27,29 @@ internal static class EventCount
                 unassessed.Add(item);
                 continue;
             }
-            if (!groups.TryGetValue(item.GroupValues, out var group)) groups.Add(item.GroupValues, group = []);
+            if (!groups.TryGetValue(item.GroupValues, out List<CountEvent>? group)) groups.Add(item.GroupValues, group = []);
             group.Add(item);
         }
 
-        var matches = new List<CountMatch>();
-        foreach (var group in groups.Values)
+        List<CountMatch> matches = new();
+        foreach (List<CountEvent>? group in groups.Values)
         {
             group.Sort(static (left, right) =>
             {
-                var order = left.OccurredAt!.Value.CompareTo(right.OccurredAt!.Value);
+                int order = left.OccurredAt!.Value.CompareTo(right.OccurredAt!.Value);
                 if (order != 0) return order;
                 order = left.ReceivedAt.CompareTo(right.ReceivedAt);
                 if (order != 0) return order;
                 order = left.AgentId.CompareTo(right.AgentId);
                 return order != 0 ? order : left.MessageId.CompareTo(right.MessageId);
             });
-            var start = 0;
-            for (var end = 0; end < group.Count; end++)
+            int start = 0;
+            for (int end = 0; end < group.Count; end++)
             {
                 token.ThrowIfCancellationRequested();
-                var time = group[end].OccurredAt!.Value;
+                DateTimeOffset time = group[end].OccurredAt!.Value;
                 while (start < end && time - group[start].OccurredAt!.Value > window) start++;
-                var count = end - start + 1;
+                int count = end - start + 1;
                 if (count >= minimumCount)
                     matches.Add(new(group[end].AgentId, group[end].MessageId, group[start].OccurredAt!.Value, time, count));
             }
@@ -64,14 +64,14 @@ internal static class EventCount
         {
             if (ReferenceEquals(x, y)) return true;
             if (x is null || y is null || x.Count != y.Count) return false;
-            for (var i = 0; i < x.Count; i++)
+            for (int i = 0; i < x.Count; i++)
                 if (!string.Equals(x[i], y[i], StringComparison.Ordinal)) return false;
             return true;
         }
         public int GetHashCode(IReadOnlyList<string> values)
         {
-            var hash = new HashCode();
-            foreach (var value in values) hash.Add(value, StringComparer.Ordinal);
+            HashCode hash = new();
+            foreach (string? value in values) hash.Add(value, StringComparer.Ordinal);
             return hash.ToHashCode();
         }
     }

@@ -24,26 +24,23 @@ public sealed class ReusableSqlTestDatabase : IAsyncDisposable
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            if (database is null)
-            {
-                database = await SqlTestDatabase.CreateAsync(TestDatabaseServer.FromEnvironment(), async (created, ct) =>
+            database ??= await SqlTestDatabase.CreateAsync(TestDatabaseServer.FromEnvironment(), async (created, ct) =>
                     reset = await initialize(created, ct), token);
-            }
 
             Exception? failure = null;
             try { await action(database, token); }
             catch (Exception error) { failure = error; }
             try
             {
-                using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-                await using var connection = new SqlConnection(database.ConnectionString);
+                using CancellationTokenSource cleanup = new(TimeSpan.FromSeconds(60));
+                await using SqlConnection connection = new(database.ConnectionString);
                 await connection.OpenAsync(cleanup.Token);
                 if (resetOverride is null) await reset!(connection, cleanup.Token);
                 else await resetOverride(connection);
             }
             catch (Exception cleanupFailure)
             {
-                var discarded = database;
+                SqlTestDatabase discarded = database;
                 database = null;
                 reset = null;
                 try { if (disposeOverride is null) await discarded.DisposeAsync(); else await disposeOverride(discarded); }
@@ -69,7 +66,7 @@ public sealed class ReusableSqlTestDatabase : IAsyncDisposable
             disposed = true;
             if (database is not null) { PendingCleanup.Add(database); database = null; reset = null; }
             List<Exception> failures = [];
-            foreach (var item in PendingCleanup)
+            foreach (SqlTestDatabase? item in PendingCleanup)
                 try { await item.DisposeAsync(); } catch (Exception error) { failures.Add(error); }
             if (failures.Count != 0) throw new AggregateException("Some test databases could not be cleaned up.", failures);
             PendingCleanup.Clear();

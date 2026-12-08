@@ -11,11 +11,11 @@ public sealed class HostInboxCleanup(IDbContextFactory<HostMonitoringDbContext> 
 
     public async Task<int> RunAsync(CancellationToken token)
     {
-        var total = 0;
+        int total = 0;
         long after = 0;
         while (true)
         {
-            await using var db = await contexts.CreateDbContextAsync(token);
+            await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
             var agents = await db.InboxStates.AsNoTracking().Where(x => x.RowId > after && db.ReceivedBatches.Any(r => r.AgentId == x.Id))
                 .OrderBy(x => x.RowId).Select(x => new { x.Id, x.RowId }).Take(100).ToArrayAsync(token);
             if (agents.Length == 0) return total;
@@ -34,20 +34,20 @@ public sealed class HostInboxCleanup(IDbContextFactory<HostMonitoringDbContext> 
 
     internal async Task<int> CleanAgentAsync(Guid agentId, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         await AgentDeviceLock.AcquireReceiptAsync(db, agentId, token);
-        var state = await db.InboxStates.SingleOrDefaultAsync(x => x.Id == agentId, token);
+        Domain.HostInboxState? state = await db.InboxStates.SingleOrDefaultAsync(x => x.Id == agentId, token);
         if (state is null) return 0;
-        var policy = await db.ReplayPolicies.FromSqlRaw("SELECT * FROM [agent].[ReplayPolicies] WITH (HOLDLOCK) WHERE [Scope] = 1")
+        Domain.AgentReplayPolicy? policy = await db.ReplayPolicies.FromSqlRaw("SELECT * FROM [agent].[ReplayPolicies] WITH (HOLDLOCK) WHERE [Scope] = 1")
             .AsNoTracking().SingleAsync(token);
-        var now = await db.Database.SqlQuery<DateTimeOffset>($"SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
+        DateTimeOffset now = await db.Database.SqlQuery<DateTimeOffset>($"SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
         if (policy.Phase != AgentReplayPhase.Enforced || policy.CleanupCutoverAt is not { } cutover ||
             policy.LegacyReceiptsRetainUntil is not { } legacyDeadline || policy.InboxSettingsChangedAt is not { } changed ||
             now < cutover || now < changed || state.ReplayClockFloor is { } floor && now < floor) return 0;
-        var previousWindow = await db.ReplayGenerations.AsNoTracking().Where(x => x.PolicyId == policy.Id && x.ValidThrough >= now)
+        int? previousWindow = await db.ReplayGenerations.AsNoTracking().Where(x => x.PolicyId == policy.Id && x.ValidThrough >= now)
             .MaxAsync(x => (int?)x.WindowSeconds, token);
-        var boundary = now.AddSeconds(-Math.Max(policy.ReplayWindowSeconds, previousWindow ?? 0));
+        DateTimeOffset boundary = now.AddSeconds(-Math.Max(policy.ReplayWindowSeconds, previousWindow ?? 0));
         var expired = await db.ReceivedBatches.AsNoTracking().Where(x => x.AgentId == agentId && x.EnqueuedAt < boundary &&
                 !db.HostSecurityBatches.Any(batch => batch.AgentId == x.AgentId && batch.BatchId == x.BatchId) &&
                 (x.RetainUntil == null || x.RetainUntil <= now) &&
@@ -61,11 +61,11 @@ public sealed class HostInboxCleanup(IDbContextFactory<HostMonitoringDbContext> 
             state.InboxReceiptCount = usage.Count;
             state.InboxReceiptPayloadBytes = usage.Bytes;
         }
-        var latest = await db.ReceivedBatches.AsNoTracking().Where(x => x.AgentId == agentId && !EF.Property<bool>(x, "PendingDelivery"))
+        Domain.ReceivedBatch? latest = await db.ReceivedBatches.AsNoTracking().Where(x => x.AgentId == agentId && !EF.Property<bool>(x, "PendingDelivery"))
             .OrderByDescending(x => x.ReceivedAt).ThenByDescending(x => x.RowId).FirstOrDefaultAsync(token);
         if (latest is not null) state.RecordCommittedBatch(latest);
-        var ids = expired.Select(x => x.RowId).ToArray();
-        var removed = await db.ReceivedBatches.Where(x => x.AgentId == agentId && ids.Contains(x.RowId)).ExecuteDeleteAsync(token);
+        long[] ids = expired.Select(x => x.RowId).ToArray();
+        int removed = await db.ReceivedBatches.Where(x => x.AgentId == agentId && ids.Contains(x.RowId)).ExecuteDeleteAsync(token);
         if (removed != expired.Length || state.InboxReceiptCount < removed || state.InboxReceiptPayloadBytes < expired.Sum(x => (long)x.ByteCount))
             throw new InvalidOperationException("Agent receipt usage is inconsistent.");
         state.InboxReceiptCount = checked(state.InboxReceiptCount.Value - removed);

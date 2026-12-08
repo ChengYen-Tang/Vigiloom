@@ -19,9 +19,9 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
     [TestMethod]
     public Task ReaderCanPageHistoryAndSeeBothDirectionsInOneChart() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
     {
-        using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-        var history = new History();
-        using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+        History history = new();
+        using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseUrls("http://127.0.0.1:0");
             builder.UseSetting("Services:Identity:Url", identity.Address);
@@ -31,10 +31,10 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
             builder.ConfigureTestServices(services => { services.RemoveAll<ISpeedHistoryClient>(); services.AddSingleton<ISpeedHistoryClient>(history); });
         });
         web.UseKestrel(0); web.StartServer();
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
-        await using var browserContext = await browser.NewContextAsync();
-        var page = await browserContext.NewPageAsync();
+        using IPlaywright playwright = await Playwright.CreateAsync();
+        await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
+        await using IBrowserContext browserContext = await browser.NewContextAsync();
+        IPage page = await browserContext.NewPageAsync();
         await page.GotoAsync(web.ClientOptions.BaseAddress.ToString().TrimEnd('/') + "/speed-tests");
         await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
@@ -81,7 +81,7 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
                 new(Guid.CreateVersion7(), now.AddMinutes(1), now, now, true, SpeedTestState.NoServer, "central", "speedtest.example", null, null, null, null, false),
                 new(Guid.CreateVersion7(), now.AddMinutes(2), now, now, true, SpeedTestState.Success, "central", "speedtest.example", 50, 10, 4, 1024, false),
                 new(Guid.CreateVersion7(), now.AddMinutes(3), now, now, true, SpeedTestState.Success, "central", "speedtest.example", 70, 30, 4, 1024, false)];
-            var selected = items.Where(item => string.IsNullOrWhiteSpace(query.Search) || item.Server!.Contains(query.Search, StringComparison.OrdinalIgnoreCase)).ToArray();
+            SpeedRunSummary[] selected = items.Where(item => string.IsNullOrWhiteSpace(query.Search) || item.Server!.Contains(query.Search, StringComparison.OrdinalIgnoreCase)).ToArray();
             return Task.FromResult(new SpeedHistoryPage(selected.Skip((query.Page - 1) * 2).Take(2).ToArray(), selected.Length, query.Page, 2, selected, false, now));
         }
         public Task<SpeedRunDetails?> GetAsync(Guid id, CancellationToken token) => Task.FromResult<SpeedRunDetails?>(null);

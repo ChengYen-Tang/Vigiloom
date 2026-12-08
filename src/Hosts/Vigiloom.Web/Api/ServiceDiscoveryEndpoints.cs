@@ -9,7 +9,7 @@ internal static class ServiceDiscoveryEndpoints
 {
     public static void MapServiceDiscoveryEndpoints(this WebApplication app)
     {
-        var sources = app.MapGroup("/api/v1/service-discovery/sources")
+        RouteGroupBuilder sources = app.MapGroup("/api/v1/service-discovery/sources")
             .RequireAuthorization(AccessPolicies.Administrator).RequireRateLimiting("api-client");
         sources.MapGet("/", async (HttpContext context, SourceManagement administration, CancellationToken token, int page = 1) =>
         {
@@ -21,7 +21,7 @@ internal static class ServiceDiscoveryEndpoints
             await ApiMutation.ExecuteAsync(context, async actor =>
             {
                 if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Length > 128) return Results.BadRequest();
-                var issued = await administration.IssueAsync(request.Name, actor, token);
+                SourceCredentialIssue issued = await administration.IssueAsync(request.Name, actor, token);
                 context.Response.Headers.CacheControl = "no-store";
                 return Results.Ok(new ServiceSourceCredential(issued.SourceId, issued.Secret));
             }, allowApiCredential: false))
@@ -34,7 +34,7 @@ internal static class ServiceDiscoveryEndpoints
                 return await administration.RevokeAsync(sourceId, actor, token) ? Results.NoContent() : Results.NotFound();
             }, allowApiCredential: false))
             .Produces(204).ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(429);
-        var services = app.MapGroup("/api/v1/service-discovery/services").RequireAuthorization(AccessPolicies.Administrator)
+        RouteGroupBuilder services = app.MapGroup("/api/v1/service-discovery/services").RequireAuthorization(AccessPolicies.Administrator)
             .RequireRateLimiting("api-client");
         services.MapPost("/", async (RegisterApplicationInput request, HttpContext context,
             ApplicationRegistrationClient registration, CancellationToken token) =>
@@ -44,7 +44,7 @@ internal static class ServiceDiscoveryEndpoints
                     string.IsNullOrWhiteSpace(request.Environment) || string.IsNullOrWhiteSpace(request.DisplayName)) return Results.BadRequest();
                 try
                 {
-                    var result = await registration.RegisterAsync(new(request.SourceId, request.ServiceKey, request.Environment,
+                    RegisterApplicationResult result = await registration.RegisterAsync(new(request.SourceId, request.ServiceKey, request.Environment,
                         request.DisplayName, request.ServiceNamespace ?? "", actor), token);
                     return Results.Ok(result);
                 }
@@ -58,7 +58,7 @@ internal static class ServiceDiscoveryEndpoints
             await ApiMutation.ExecuteAsync(context, async actor =>
             {
                 if (serviceId.Version != 7 || action is not ("stop" or "resume" or "archive" or "restore")) return Results.BadRequest();
-                var result = action is "archive" or "restore"
+                ApplicationStateChangeStatus result = action is "archive" or "restore"
                     ? await management.SetArchivedAsync(serviceId, request.Version, action == "archive", actor, token)
                     : await management.SetStoppedAsync(serviceId, request.Version, action == "stop", actor, token);
                 return result switch

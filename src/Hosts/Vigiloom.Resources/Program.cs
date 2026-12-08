@@ -22,7 +22,7 @@ using Vigiloom.Contracts.Services;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Resources.Application.Retention;
 
-var builder = WebApplication.CreateBuilder(args);
+WebApplicationBuilder? builder = WebApplication.CreateBuilder(args);
 builder.Services.AddOpenApi(options =>
 {
     options.ShouldInclude = description => description.RelativePath?.StartsWith("api/v1/", StringComparison.OrdinalIgnoreCase) == true;
@@ -112,10 +112,10 @@ builder.Services.AddHttpClient<GitHubAgentReleases>(client =>
 });
 builder.Services.AddSingleton<IPackageLibraryTransport>(services =>
 {
-    var directory = services.GetRequiredService<IConfiguration>()["Vigiloom:AgentPackages:CachePath"];
+    string? directory = services.GetRequiredService<IConfiguration>()["Vigiloom:AgentPackages:CachePath"];
     if (string.IsNullOrWhiteSpace(directory))
     {
-        var localData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string localData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         if (string.IsNullOrWhiteSpace(localData)) throw new InvalidOperationException("Set Vigiloom:AgentPackages:CachePath.");
         directory = Path.Combine(localData, "Vigiloom", "agent-packages");
     }
@@ -126,14 +126,14 @@ builder.Services.AddHttpClient<ObservationSourceVerifier>((services, client) =>
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<IApplicationSourceVerifier>(services => services.GetRequiredService<ObservationSourceVerifier>());
 
-var app = builder.Build();
+WebApplication? app = builder.Build();
 app.MapHealthChecks("/health/ready").AllowAnonymous();
 app.MapPost("/internal/v1/audit/retention/count", async (AuditRetentionRequest request, ResourcesAuditRetention retention, CancellationToken token) =>
     request.Cutoff.Offset != TimeSpan.Zero ? Results.BadRequest() : Results.Ok(await retention.CountAsync(request, token)));
 app.MapPost("/internal/v1/audit/retention/delete", async (AuditRetentionRequest request, ResourcesAuditRetention retention, CancellationToken token) =>
     request.Cutoff.Offset != TimeSpan.Zero || request.BatchSize is < 1 or > 500 ? Results.BadRequest() : Results.Ok(await retention.DeleteAsync(request, token)));
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
-var forwardedHeaders = TrustedProxyForwarding.Create(builder.Configuration);
+ForwardedHeadersOptions? forwardedHeaders = TrustedProxyForwarding.Create(builder.Configuration);
 if (forwardedHeaders is not null) app.UseForwardedHeaders(forwardedHeaders);
 app.UseRouting();
 app.UseRateLimiter();
@@ -142,7 +142,7 @@ app.UseAuthorization();
 app.MapWorkHistoryEndpoints();
 app.MapPost("/internal/v1/devices/audit", async (OperationAuditQuery query, DeviceAuditFeed feed, CancellationToken token) =>
     AuditFeedLimits.Valid(query) ? Results.Ok(await feed.QueryAsync(query, token)) : Results.BadRequest());
-var internalApi = app.MapGroup("/internal/v1");
+RouteGroupBuilder? internalApi = app.MapGroup("/internal/v1");
 internalApi.MapGet("/application-services/{id:guid}/deployments", async (Guid id, ResourceDeploymentLinks links, CancellationToken token, int page = 1) =>
     await links.ListAsync(id, page, token) is { } result ? Results.Ok(result) : Results.NotFound());
 internalApi.MapPost("/application-services/{id:guid}/deployments", (Guid id, CreateDeploymentLinkCommand command, ResourceDeploymentLinks links, CancellationToken token) =>

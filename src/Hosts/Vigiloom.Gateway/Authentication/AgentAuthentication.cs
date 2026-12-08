@@ -16,7 +16,7 @@ internal sealed class AgentAuthentication(IOptionsMonitor<AuthenticationSchemeOp
 
     protected override async Task<Claim[]?> ReadIdentityAsync(HttpResponseMessage response, CancellationToken token)
     {
-        var agent = await response.Content.ReadFromJsonAsync<AgentIdentityResponse>(cancellationToken: token);
+        AgentIdentityResponse? agent = await response.Content.ReadFromJsonAsync<AgentIdentityResponse>(cancellationToken: token);
         return agent is null || agent.AgentId == Guid.Empty || agent.DeviceId == Guid.Empty ? null :
         [new(ClaimTypes.NameIdentifier, agent.AgentId.ToString("D")), new("vigiloom:device-id", agent.DeviceId.ToString("D"))];
     }

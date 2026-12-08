@@ -24,9 +24,9 @@ public sealed class ServiceActivities(IServiceWorkHandler handler)
     [Activity]
     public async Task<string?> ExecuteAsync(ServiceWork work)
     {
-        var context = ActivityExecutionContext.Current;
-        using var heartbeatStop = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken);
-        var heartbeat = SendHeartbeatsAsync(context, heartbeatStop.Token);
+        ActivityExecutionContext context = ActivityExecutionContext.Current;
+        using CancellationTokenSource heartbeatStop = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken);
+        Task heartbeat = SendHeartbeatsAsync(context, heartbeatStop.Token);
         try
         {
             return await handler.ExecuteAsync(work, context.CancellationToken);
@@ -41,7 +41,7 @@ public sealed class ServiceActivities(IServiceWorkHandler handler)
 
     private static async Task SendHeartbeatsAsync(ActivityExecutionContext context, CancellationToken cancellationToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+        using PeriodicTimer timer = new(TimeSpan.FromSeconds(5));
         while (await timer.WaitForNextTickAsync(cancellationToken)) context.Heartbeat();
     }
 }

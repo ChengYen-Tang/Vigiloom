@@ -20,18 +20,19 @@ public sealed class IntegrityExpiryTests
     public Task BusyFirstPage_DoesNotStarveLaterExpiredAndRetiredScopes() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            await using var db = new SecurityAnalysisDbContext(options);
+            await using SecurityAnalysisDbContext db = new(options);
             await db.Database.MigrateAsync(token);
-            var device = Guid.CreateVersion7();
-            var actor = Guid.CreateVersion7();
-            var now = DateTimeOffset.UtcNow;
-            for (var index = 0; index < 51; index++)
+            Guid device = Guid.CreateVersion7();
+            Guid actor = Guid.CreateVersion7();
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            for (int index = 0; index < 51; index++)
             {
-                var agent = Guid.CreateVersion7();
-                var scope = new IntegrityScopeSetting { DeviceId = device, Revision = 1, UpdatedBy = actor, UpdatedAt = now,
+                Guid agent = Guid.CreateVersion7();
+                IntegrityScopeSetting scope = new()
+                { DeviceId = device, Revision = 1, UpdatedBy = actor, UpdatedAt = now,
                     RetiredAt = now, DefinitionJson = "{}" };
                 db.IntegrityScopes.Add(scope);
                 db.IntegrityScopeStates.Add(new IntegrityScopeState { AgentId = agent, DeviceId = device, DeviceGeneration = 1,
@@ -41,24 +42,24 @@ public sealed class IntegrityExpiryTests
                 db.IntegrityChunks.Add(new IntegrityChunkData { AgentId = agent, ScopeId = scope.Id, Generation = 1, ChunkIndex = 0, Payload = [1, 2] });
             }
             await db.SaveChangesAsync(token);
-            var orderedStates = await db.IntegrityScopeStates.AsNoTracking().OrderBy(x => x.RowId).Select(x => x.AgentId).ToArrayAsync(token);
-            var orderedStaging = await db.IntegrityScans.AsNoTracking().Where(x => x.Generation == 2).OrderBy(x => x.RowId).Select(x => x.AgentId).ToArrayAsync(token);
+            Guid[] orderedStates = await db.IntegrityScopeStates.AsNoTracking().OrderBy(x => x.RowId).Select(x => x.AgentId).ToArrayAsync(token);
+            Guid[] orderedStaging = await db.IntegrityScans.AsNoTracking().Where(x => x.Generation == 2).OrderBy(x => x.RowId).Select(x => x.AgentId).ToArrayAsync(token);
             CollectionAssert.AreEqual(orderedStates, orderedStaging);
-            var held = new List<(SqlConnection Connection, SqlTransaction Transaction)>();
+            List<(SqlConnection Connection, SqlTransaction Transaction)> held = new();
             try
             {
-                foreach (var agent in orderedStates.Take(50))
+                foreach (Guid agent in orderedStates.Take(50))
                 {
-                    var connection = new SqlConnection(database.ConnectionString);
+                    SqlConnection connection = new(database.ConnectionString);
                     await connection.OpenAsync(token);
-                    var transaction = (SqlTransaction)await connection.BeginTransactionAsync(token);
+                    SqlTransaction transaction = (SqlTransaction)await connection.BeginTransactionAsync(token);
                     held.Add((connection, transaction));
                     Assert.IsTrue(await AgentSnapshotLock.TryAcquireAsync(connection, transaction, "Integrity", agent, 0, token));
                 }
-                var expiry = new IntegrityExpiry(new Factory(options));
+                IntegrityExpiry expiry = new(new Factory(options));
                 Assert.AreEqual(2, await expiry.RunAsync(token));
                 db.ChangeTracker.Clear();
-                var last = await db.IntegrityScopeStates.AsNoTracking().SingleAsync(x => x.AgentId == orderedStates[50], token);
+                IntegrityScopeState last = await db.IntegrityScopeStates.AsNoTracking().SingleAsync(x => x.AgentId == orderedStates[50], token);
                 Assert.IsNull(last.ActiveGeneration);
                 Assert.IsNull(last.CurrentGeneration);
                 Assert.AreEqual(2, last.ClosedGeneration);
@@ -68,7 +69,7 @@ public sealed class IntegrityExpiryTests
             }
             finally
             {
-                foreach (var (connection, transaction) in held)
+                foreach ((SqlConnection connection, SqlTransaction transaction) in held)
                 {
                     await transaction.DisposeAsync();
                     await connection.DisposeAsync();

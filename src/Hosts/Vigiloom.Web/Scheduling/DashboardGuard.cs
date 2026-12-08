@@ -25,10 +25,10 @@ internal sealed class DashboardGuard(RequestDelegate next, ILogger<DashboardGuar
         context.Response.Headers.CacheControl = "no-store";
         if (context.User.Identity?.IsAuthenticated != true) { context.Response.StatusCode = 401; return; }
         if (!context.User.IsInRole(Vigiloom.Contracts.Workspace.WorkspaceAccess.Administrator)) { context.Response.StatusCode = 403; return; }
-        var path = context.Request.Path.Value ?? "";
+        string? path = context.Request.Path.Value ?? "";
         // Match Hangfire's own route normalization before classifying a request as read-only.
         if (path.Length > 1) path = path.TrimEnd('/');
-        var singleAction = path.StartsWith("/jobs/actions/delete/", StringComparison.OrdinalIgnoreCase) || path.StartsWith("/jobs/actions/requeue/", StringComparison.OrdinalIgnoreCase);
+        bool singleAction = path.StartsWith("/jobs/actions/delete/", StringComparison.OrdinalIgnoreCase) || path.StartsWith("/jobs/actions/requeue/", StringComparison.OrdinalIgnoreCase);
         if ((BatchActions.Contains(path) || singleAction) && !HttpMethods.IsPost(context.Request.Method))
         {
             context.Response.StatusCode = 405;
@@ -42,7 +42,7 @@ internal sealed class DashboardGuard(RequestDelegate next, ILogger<DashboardGuar
         }
         // Hangfire refreshes its read-only statistics through an antiforgery-protected POST.
         if (string.Equals(path, "/stats", StringComparison.OrdinalIgnoreCase)) { await next(context); return; }
-        if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) || actor == Guid.Empty)
+        if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty)
         {
             context.Response.StatusCode = 403;
             return;
@@ -53,12 +53,12 @@ internal sealed class DashboardGuard(RequestDelegate next, ILogger<DashboardGuar
         if (BatchActions.Contains(path) && context.Request.HasFormContentType)
         {
             action = path;
-            var form = await context.Request.ReadFormAsync(context.RequestAborted);
+            IFormCollection form = await context.Request.ReadFormAsync(context.RequestAborted);
             ids = form["jobs[]"].Select(value => value ?? "").Distinct(StringComparer.Ordinal).ToArray();
         }
         else if (singleAction)
         {
-            var lastSlash = path.LastIndexOf('/');
+            int lastSlash = path.LastIndexOf('/');
             action = path[..lastSlash];
             ids = [path[(lastSlash + 1)..]];
         }
@@ -77,7 +77,7 @@ internal sealed class DashboardGuard(RequestDelegate next, ILogger<DashboardGuar
             context.Response.StatusCode = 503;
             return;
         }
-        var result = "unknown";
+        string? result = "unknown";
         try
         {
             await next(context);
@@ -85,7 +85,7 @@ internal sealed class DashboardGuard(RequestDelegate next, ILogger<DashboardGuar
         }
         finally
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(5));
             try { await audit.CompleteAsync(auditIds, result, timeout.Token); }
             catch (Exception exception) { logger.LogError("Dashboard audit outcome could not be saved: {ExceptionType}", exception.GetType().Name); }
         }

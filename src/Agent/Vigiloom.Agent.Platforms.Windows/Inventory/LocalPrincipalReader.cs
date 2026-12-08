@@ -17,25 +17,25 @@ public static class LocalPrincipalReader
 
     private static InventoryReadResult<WindowsLocalPrincipal> Read(bool groups, CancellationToken token)
     {
-        var items = new List<WindowsLocalPrincipal>();
-        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var partial = false;
-        var memberCount = 0;
-        var limitReached = false;
+        List<WindowsLocalPrincipal> items = new();
+        HashSet<string>? keys = new(StringComparer.OrdinalIgnoreCase);
+        bool partial = false;
+        int memberCount = 0;
+        bool limitReached = false;
         try
         {
-            using var context = new PrincipalContext(ContextType.Machine);
+            using PrincipalContext context = new(ContextType.Machine);
             using Principal filter = groups ? new GroupPrincipal(context) : new UserPrincipal(context);
-            using var searcher = new PrincipalSearcher(filter);
-            using var results = searcher.FindAll();
-            foreach (var principal in results)
+            using PrincipalSearcher searcher = new(filter);
+            using PrincipalSearchResult<Principal> results = searcher.FindAll();
+            foreach (Principal? principal in results)
             {
                 using (principal)
                 {
                     token.ThrowIfCancellationRequested();
                     if (items.Count >= InventoryChunkCodec.MaximumSnapshotItems) { partial = true; break; }
-                    var sid = principal.Sid?.Value;
-                    var name = principal.SamAccountName ?? principal.Name;
+                    string? sid = principal.Sid?.Value;
+                    string? name = principal.SamAccountName ?? principal.Name;
                     if (!Valid(sid, InventoryChunkCodec.MaximumMemberLength) || !Valid(name, InventoryChunkCodec.MaximumEntryTextLength) || !keys.Add(sid!))
                     {
                         partial = true;
@@ -49,7 +49,7 @@ public static class LocalPrincipalReader
                             if (!SameGroup(context, name!, sid!)) { partial = true; members = []; }
                             else
                             {
-                                var read = LocalGroupMembers.Read(name!, InventoryChunkCodec.MaximumSnapshotMembers - memberCount, token);
+                                (IReadOnlyList<string> Members, bool Partial, bool LimitReached) read = LocalGroupMembers.Read(name!, InventoryChunkCodec.MaximumSnapshotMembers - memberCount, token);
                                 if (!SameGroup(context, name!, sid!)) { partial = true; members = []; }
                                 else
                                 {
@@ -82,7 +82,7 @@ public static class LocalPrincipalReader
 
     private static bool SameGroup(PrincipalContext context, string name, string sid)
     {
-        using var group = GroupPrincipal.FindByIdentity(context, IdentityType.SamAccountName, name);
+        using GroupPrincipal group = GroupPrincipal.FindByIdentity(context, IdentityType.SamAccountName, name);
         return string.Equals(group?.Sid?.Value, sid, StringComparison.OrdinalIgnoreCase);
     }
 }

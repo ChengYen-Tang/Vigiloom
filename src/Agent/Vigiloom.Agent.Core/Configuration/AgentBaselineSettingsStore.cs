@@ -10,7 +10,7 @@ public sealed class AgentBaselineSettingsStore(IdentityVault vault, Uri server, 
 
     public async Task<AgentSavedBaselineSettings?> ReadAsync(CancellationToken token)
     {
-        await using var session = await vault.AcquireForTransportAsync(token);
+        await using IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
         return await ReadLockedAsync(session, token);
     }
 
@@ -18,28 +18,28 @@ public sealed class AgentBaselineSettingsStore(IdentityVault vault, Uri server, 
         DateTimeOffset savedAt, CancellationToken token)
     {
         if (!snapshot.IsValid()) throw new InvalidDataException("The baseline settings are invalid or unsupported.");
-        await using var session = await vault.AcquireForTransportAsync(token);
-        var previous = await ReadLockedAsync(session, token);
+        await using IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
+        AgentSavedBaselineSettings? previous = await ReadLockedAsync(session, token);
         if (previous?.SaveToken != expectedSaveToken) throw new AgentSettingsConflictException();
-        var saved = new AgentSavedBaselineSettings(snapshot, savedAt.ToUniversalTime(), Guid.CreateVersion7(), agentId, expected.AbsoluteUri);
+        AgentSavedBaselineSettings saved = new(snapshot, savedAt.ToUniversalTime(), Guid.CreateVersion7(), agentId, expected.AbsoluteUri);
         await session.WriteBaselineSettingsAsync(saved, token);
         return saved;
     }
 
     public async Task<AgentSavedBaselineSettings> ConfirmAsync(Guid expectedSaveToken, CancellationToken token)
     {
-        await using var session = await vault.AcquireForTransportAsync(token);
-        var current = await ReadLockedAsync(session, token);
+        await using IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
+        AgentSavedBaselineSettings? current = await ReadLockedAsync(session, token);
         if (current is null || current.SaveToken != expectedSaveToken) throw new AgentSettingsConflictException();
         return current;
     }
 
     private async Task<AgentSavedBaselineSettings?> ReadLockedAsync(IdentityVault.Session session, CancellationToken token)
     {
-        var identity = await session.ReadAsync(token);
+        IdentityState? identity = await session.ReadAsync(token);
         if (agentId.Version != 7 || identity?.AgentId != agentId || !string.Equals(identity.Server, expected.AbsoluteUri, StringComparison.Ordinal))
             throw new InvalidOperationException("The registered Agent identity or server does not match the baseline settings owner.");
-        var saved = await session.ReadBaselineSettingsAsync(token);
+        AgentSavedBaselineSettings? saved = await session.ReadBaselineSettingsAsync(token);
         if (saved is not null && (saved.AgentId != agentId || !string.Equals(saved.Server, expected.AbsoluteUri, StringComparison.Ordinal))) return null;
         if (saved is not null && (saved.SaveToken.Version != 7 || saved.Snapshot is null || !saved.Snapshot.IsValid()))
             throw new InvalidDataException("The saved baseline settings are invalid or unsupported.");

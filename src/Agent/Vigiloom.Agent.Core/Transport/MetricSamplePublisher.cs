@@ -14,13 +14,13 @@ public sealed class MetricSamplePublisher(DurableBatchQueue queue, AgentSettings
     /// <summary>Whether a pending batch might already have committed despite an interrupted enqueue.</summary>
     public bool PendingOutcomeUnknown => outcomeUnknown;
     public int KnownUnqueuedBatches => PendingBatches - (outcomeUnknown && HasPending ? 1 : 0);
-    public long KnownUnqueuedRecords => PendingRecords - (outcomeUnknown && pending is not null && pending.TryPeek(out var first) ? first.RecordCount : 0);
+    public long KnownUnqueuedRecords => PendingRecords - (outcomeUnknown && pending is not null && pending.TryPeek(out QueuedBatch? first) ? first.RecordCount : 0);
 
     /// <summary>Prepare only when the previous sample has been durably queued.</summary>
     public void Prepare(IReadOnlyList<AgentMetricPoint> points, DateTimeOffset enqueuedAt)
     {
         if (pending is not null) throw new InvalidOperationException("A metric sample is already pending.");
-        var result = MetricBatchBuilder.Create(points, enqueuedAt);
+        IReadOnlyList<QueuedBatch> result = MetricBatchBuilder.Create(points, enqueuedAt);
         if (result.Count == 0) throw new ArgumentException("A sample must contain at least one point.", nameof(points));
         pending = new Queue<QueuedBatch>(result);
     }
@@ -28,14 +28,14 @@ public sealed class MetricSamplePublisher(DurableBatchQueue queue, AgentSettings
     /// <summary>Persist batches in order, retaining unchanged bytes and IDs for the first batch that cannot be queued.</summary>
     public async Task<EnqueueResult> FlushAsync(CancellationToken token)
     {
-        var sample = pending ?? throw new InvalidOperationException("No metric sample is pending.");
-        while (sample.TryPeek(out var batch))
+        Queue<QueuedBatch> sample = pending ?? throw new InvalidOperationException("No metric sample is pending.");
+        while (sample.TryPeek(out QueuedBatch? batch))
         {
-            var previouslyUnknown = outcomeUnknown;
+            bool previouslyUnknown = outcomeUnknown;
             // An exception can occur after commit, so retain uncertainty until
             // this particular batch is confirmed queued or already queued.
             outcomeUnknown = true;
-            var result = await queue.EnqueueManyForOwnerAsync([batch], owner, token);
+            EnqueueResult result = await queue.EnqueueManyForOwnerAsync([batch], owner, token);
             if (result is not (EnqueueResult.Queued or EnqueueResult.AlreadyQueued))
             {
                 outcomeUnknown = previouslyUnknown;

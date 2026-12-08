@@ -13,26 +13,26 @@ public sealed class ApplicationStateProjection(IDbContextFactory<ServiceObservab
 {
     public async Task InvalidatePublicationAsync(Guid id, CancellationToken token, Guid? deliveryId = null, byte[]? payloadHash = null)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var tx = await db.Database.BeginTransactionAsync(token);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
         if (deliveryId is { } delivery)
         {
             if (delivery.Version != 7 || payloadHash?.Length != 32) throw new ArgumentException("A work ID and payload hash are required.");
-            var inserted = await db.Database.ExecuteSqlInterpolatedAsync($"""
+            int inserted = await db.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT INTO scheduling.WorkReceipts (MessageId, PayloadHash, Result, CompletedAt)
                 SELECT {delivery}, {payloadHash}, NULL, SYSDATETIMEOFFSET()
                 WHERE NOT EXISTS (SELECT 1 FROM scheduling.WorkReceipts WITH (UPDLOCK, HOLDLOCK) WHERE MessageId = {delivery})
                 """, token);
             if (inserted == 0)
             {
-                await using var command = db.Database.GetDbConnection().CreateCommand();
+                await using System.Data.Common.DbCommand command = db.Database.GetDbConnection().CreateCommand();
                 command.Transaction = tx.GetDbTransaction();
                 command.CommandText = "SELECT PayloadHash FROM scheduling.WorkReceipts WHERE MessageId = @id";
-                var parameter = command.CreateParameter();
+                System.Data.Common.DbParameter? parameter = command.CreateParameter();
                 parameter.ParameterName = "@id";
                 parameter.Value = delivery;
                 command.Parameters.Add(parameter);
-                var savedHash = await command.ExecuteScalarAsync(token) as byte[];
+                byte[]? savedHash = await command.ExecuteScalarAsync(token) as byte[];
                 if (savedHash is null || !CryptographicOperations.FixedTimeEquals(savedHash, payloadHash))
                     throw new InvalidOperationException("The delivery ID is already associated with different work.");
                 return;
@@ -46,17 +46,17 @@ public sealed class ApplicationStateProjection(IDbContextFactory<ServiceObservab
 
     public async Task ApplyAsync(Guid id, Func<Guid, CancellationToken, Task<ManagedServiceSummary?>> loadCurrent, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var tx = await db.Database.BeginTransactionAsync(token);
-        var service = await HealthPublicationCoordinator.LockServiceAsync(db, id, token);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
+        Domain.MonitoredService? service = await HealthPublicationCoordinator.LockServiceAsync(db, id, token);
         if (service is null) return;
         // Read the authoritative state after taking the local lock so an older request cannot
         // restore a snapshot after a newer request has already applied a stop or archive.
-        var current = await loadCurrent(id, token) ?? throw new InvalidOperationException("Application not found in the resource service.");
-        var archived = current.ArchivedAt is not null;
-        var stopped = current.StoppedAt is not null;
+        ManagedServiceSummary current = await loadCurrent(id, token) ?? throw new InvalidOperationException("Application not found in the resource service.");
+        bool archived = current.ArchivedAt is not null;
+        bool stopped = current.StoppedAt is not null;
         if ((service.ArchivedAt is not null) == archived && (service.RevokedAt is not null) == stopped) return;
-        var now = await DiscoveryTransaction.NowAsync(db, token);
+        DateTimeOffset now = await DiscoveryTransaction.NowAsync(db, token);
         await HealthPublicationCoordinator.InvalidateAsync(db, service.Id, now, token, transitions);
         if (archived)
         {

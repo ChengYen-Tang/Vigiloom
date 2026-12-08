@@ -20,13 +20,13 @@ internal static class IdentitySessionEndpoints
             context.Response.Headers.CacheControl = "no-store";
             if (request.AccountId == Guid.Empty || string.IsNullOrEmpty(request.SecurityStamp))
                 return Results.Unauthorized();
-            var claims = new ClaimsIdentity([
+            ClaimsIdentity claims = new([
                 new Claim(options.Value.ClaimsIdentity.UserIdClaimType, request.AccountId.ToString("D")),
                 new Claim(options.Value.ClaimsIdentity.SecurityStampClaimType, request.SecurityStamp)
             ]);
-            var account = await CurrentAccount.FindValidAsync(db, users, new ClaimsPrincipal(claims), options, request.AllowLockedOut);
+            Account? account = await CurrentAccount.FindValidAsync(db, users, new ClaimsPrincipal(claims), options, request.AllowLockedOut);
             if (account is null) return Results.Unauthorized();
-            var roles = await users.GetRolesAsync(account);
+            IList<string> roles = await users.GetRolesAsync(account);
             return Results.Ok(new ValidatedSessionResponse(account.Id, account.UserName ?? "", roles.ToArray()));
         });
         app.MapPost("/internal/identity/cookies/validate", async (
@@ -36,13 +36,13 @@ internal static class IdentitySessionEndpoints
             context.Response.Headers.CacheControl = "no-store";
             if (request.AccountId == Guid.Empty || string.IsNullOrEmpty(request.SecurityStamp))
                 return Results.Unauthorized();
-            var identity = new ClaimsIdentity([
+            ClaimsIdentity identity = new([
                 new Claim(options.Value.ClaimsIdentity.UserIdClaimType, request.AccountId.ToString("D")),
                 new Claim(options.Value.ClaimsIdentity.SecurityStampClaimType, request.SecurityStamp)
             ]);
-            var account = await CurrentAccount.FindValidAsync(db, users, new ClaimsPrincipal(identity), options, allowLockedOut: true);
+            Account? account = await CurrentAccount.FindValidAsync(db, users, new ClaimsPrincipal(identity), options, allowLockedOut: true);
             if (account is null) return Results.Unauthorized();
-            var principal = await factory.CreateAsync(account);
+            ClaimsPrincipal principal = await factory.CreateAsync(account);
             return Results.Ok(new ValidatedCookieResponse(principal.Claims.Select(claim =>
                 new IdentityClaim(claim.Type, claim.Value, claim.ValueType, claim.Issuer, claim.OriginalIssuer)).ToArray()));
         });
@@ -53,11 +53,11 @@ internal static class IdentitySessionEndpoints
             context.Response.Headers.CacheControl = "no-store";
             if (request.AccountId == Guid.Empty || string.IsNullOrEmpty(request.SecurityStamp))
                 return Results.Unauthorized();
-            var identity = new ClaimsIdentity([
+            ClaimsIdentity identity = new([
                 new Claim(options.Value.ClaimsIdentity.UserIdClaimType, request.AccountId.ToString("D")),
                 new Claim(options.Value.ClaimsIdentity.SecurityStampClaimType, request.SecurityStamp)
             ]);
-            var account = await CurrentAccount.FindValidAsync(db, users, new ClaimsPrincipal(identity), options);
+            Account? account = await CurrentAccount.FindValidAsync(db, users, new ClaimsPrincipal(identity), options);
             return account is not null && await users.GetTwoFactorEnabledAsync(account)
                 ? Results.NoContent() : Results.Unauthorized();
         });
@@ -66,7 +66,7 @@ internal static class IdentitySessionEndpoints
         {
             context.Response.Headers.CacheControl = "no-store";
             if (request.AccountId == Guid.Empty || string.IsNullOrEmpty(request.SecurityStamp)) return Results.NoContent();
-            var identity = new ClaimsIdentity([
+            ClaimsIdentity identity = new([
                 new Claim(options.Value.ClaimsIdentity.UserIdClaimType, request.AccountId.ToString("D")),
                 new Claim(options.Value.ClaimsIdentity.SecurityStampClaimType, request.SecurityStamp)
             ]);
@@ -77,22 +77,22 @@ internal static class IdentitySessionEndpoints
             UserManager<Account> users, SignInManager<Account> signIn, IUserClaimsPrincipalFactory<Account> factory, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            await using var transaction = await AccountMutationLock.AcquireAsync(db, token);
-            var account = await users.FindByNameAsync(request.UserName);
+            await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await AccountMutationLock.AcquireAsync(db, token);
+            Account? account = await users.FindByNameAsync(request.UserName);
             if (account is null)
             {
                 await transaction.CommitAsync(token);
                 return Results.Unauthorized();
             }
-            var result = await signIn.CheckPasswordSignInAsync(account, request.Password, lockoutOnFailure: true);
+            SignInResult? result = await signIn.CheckPasswordSignInAsync(account, request.Password, lockoutOnFailure: true);
             if (!result.Succeeded)
             {
                 await transaction.CommitAsync(token);
                 return Results.Unauthorized();
             }
-            var stamp = await users.GetSecurityStampAsync(account);
-            var twoFactor = await signIn.IsTwoFactorEnabledAsync(account);
-            var claims = twoFactor ? [] : (await factory.CreateAsync(account)).Claims.Select(claim =>
+            string stamp = await users.GetSecurityStampAsync(account);
+            bool twoFactor = await signIn.IsTwoFactorEnabledAsync(account);
+            IdentityClaim[] claims = twoFactor ? [] : (await factory.CreateAsync(account)).Claims.Select(claim =>
                 new IdentityClaim(claim.Type, claim.Value, claim.ValueType, claim.Issuer, claim.OriginalIssuer)).ToArray();
             await transaction.CommitAsync(token);
             return Results.Ok(new PasswordLoginResponse(account.Id, stamp, twoFactor, claims));
@@ -104,15 +104,15 @@ internal static class IdentitySessionEndpoints
         {
             context.Response.Headers.CacheControl = "no-store";
             if (request.AccountId == Guid.Empty || string.IsNullOrEmpty(request.SecurityStamp)) return Results.Unauthorized();
-            await using var transaction = await AccountMutationLock.AcquireAsync(db, token);
-            var identity = new ClaimsIdentity([
+            await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await AccountMutationLock.AcquireAsync(db, token);
+            ClaimsIdentity identity = new([
                 new Claim(options.Value.ClaimsIdentity.UserIdClaimType, request.AccountId.ToString("D")),
                 new Claim(options.Value.ClaimsIdentity.SecurityStampClaimType, request.SecurityStamp)
             ]);
-            var account = await CurrentAccount.FindValidAsync(db, users, new ClaimsPrincipal(identity), options);
+            Account? account = await CurrentAccount.FindValidAsync(db, users, new ClaimsPrincipal(identity), options);
             if (account is null || !await users.GetTwoFactorEnabledAsync(account)) return Results.Unauthorized();
             if (!request.Recovery && !await signIn.CanSignInAsync(account)) return Results.Conflict();
-            var valid = request.Recovery
+            bool valid = request.Recovery
                 ? (await users.RedeemTwoFactorRecoveryCodeAsync(account, request.Code)).Succeeded
                 : await users.VerifyTwoFactorTokenAsync(account, options.Value.Tokens.AuthenticatorTokenProvider, request.Code);
             if (!valid)
@@ -126,7 +126,7 @@ internal static class IdentitySessionEndpoints
                 await transaction.CommitAsync(token);
                 return Results.Conflict();
             }
-            var claims = (await factory.CreateAsync(account)).Claims.Select(claim =>
+            IdentityClaim[] claims = (await factory.CreateAsync(account)).Claims.Select(claim =>
                 new IdentityClaim(claim.Type, claim.Value, claim.ValueType, claim.Issuer, claim.OriginalIssuer)).ToArray();
             await transaction.CommitAsync(token);
             return Results.Ok(new ValidatedCookieResponse(claims));

@@ -23,30 +23,30 @@ public sealed class BaselineSourceTests(TestContext context)
     public Task ReviewedSource_IsStagedPublishedAndRemainsAvailableAfterFailedRefresh(string key, string file, string expectedId, string expectedValue) =>
         ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
-            var contexts = new Factory(options);
-            var definition = BaselineDefinitions.Find(key)!;
-            await using var fixture = typeof(BaselineSourceTests).Assembly.GetManifestResourceStream(
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
+            Factory contexts = new(options);
+            BaselineDefinition definition = BaselineDefinitions.Find(key)!;
+            await using Stream? fixture = typeof(BaselineSourceTests).Assembly.GetManifestResourceStream(
                 "Vigiloom.Security.Tests.Intelligence.Fixtures.Baseline." + file);
             Assert.IsNotNull(fixture);
-            using var buffer = new MemoryStream();
+            using MemoryStream buffer = new();
             if (file.EndsWith(".gz", StringComparison.Ordinal))
             {
-                await using var decompressed = new GZipStream(fixture, CompressionMode.Decompress);
+                await using GZipStream decompressed = new(fixture, CompressionMode.Decompress);
                 await decompressed.CopyToAsync(buffer, token);
             }
             else await fixture.CopyToAsync(buffer, token);
-            var client = new ClientFactory(buffer.ToArray());
-            var refresh = new BaselineRefresh(contexts, client, TimeProvider.System);
+            ClientFactory? client = new(buffer.ToArray());
+            BaselineRefresh refresh = new(contexts, client, TimeProvider.System);
             Assert.AreEqual(BaselineRefreshResult.Staged, await refresh.RunDueAsync(definition.Key, token));
-            var source = new BaselineSource(contexts, TimeProvider.System);
+            BaselineSource source = new(contexts, TimeProvider.System);
             Assert.AreEqual(BaselineSourceAvailability.NoActiveRevision, (await source.GetActiveAsync(definition.Key, token)).Availability);
-            await using var db = contexts.CreateDbContext();
-            var row = await db.IntelligenceSources.SingleAsync(token);
-            var revision = await db.IntelligenceRevisions.SingleAsync(token);
-            var publication = new IntelligencePublication(contexts, new NoopAudit(), TimeProvider.System);
+            await using SecurityAnalysisDbContext db = contexts.CreateDbContext();
+            Domain.Intelligence.IntelligenceSource? row = await db.IntelligenceSources.SingleAsync(token);
+            Domain.Intelligence.IntelligenceRevision revision = await db.IntelligenceRevisions.SingleAsync(token);
+            IntelligencePublication publication = new(contexts, new NoopAudit(), TimeProvider.System);
             Assert.AreEqual(IntelligencePublicationResult.Published, await publication.ActivateAsync(row.Id, revision.Id, null, "", false, Guid.CreateVersion7(), token));
-            var selected = await source.GetActiveAsync(definition.Key, token);
+            BaselineSourceSnapshot? selected = await source.GetActiveAsync(definition.Key, token);
             Assert.AreEqual(BaselineSourceAvailability.Ready, selected.Availability);
             Assert.AreEqual(revision.Id, selected.RevisionId);
             Assert.AreEqual(expectedId, selected.Check!.Id);
@@ -58,7 +58,7 @@ public sealed class BaselineSourceTests(TestContext context)
             Assert.AreEqual(BaselineRefreshResult.Failed, await refresh.RunDueAsync(definition.Key, token));
             Assert.AreEqual(BaselineSourceAvailability.Ready, (await source.GetActiveAsync(definition.Key, token)).Availability);
             Assert.AreEqual(1, await db.IntelligenceRevisions.CountAsync(token));
-            var view = (await new IntelligenceStatus(contexts, TimeProvider.System).GetSourcesAsync(1, token)).Items.Single();
+            IntelligenceSourceView? view = (await new IntelligenceStatus(contexts, TimeProvider.System).GetSourcesAsync(1, token)).Items.Single();
             Assert.IsNotNull(view.LastError);
             Assert.AreEqual("security-configuration-assessment", view.Description!.Category);
         }, context.CancellationToken);
@@ -67,22 +67,21 @@ public sealed class BaselineSourceTests(TestContext context)
     public Task ModifiedArtifact_CannotBePublished() =>
         ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
-            var contexts = new Factory(options);
-            var definition = BaselineDefinitions.Find("powerstig-network-selection")!;
-            var source = new Vigiloom.Security.Domain.Intelligence.IntelligenceSource
-                { Key = definition.Key, Enabled = true, LastSuccessfulCheckAt = DateTimeOffset.UtcNow };
-            var revision = new Vigiloom.Security.Domain.Intelligence.IntelligenceRevision
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
+            Factory contexts = new(options);
+            BaselineDefinition definition = BaselineDefinitions.Find("powerstig-network-selection")!;
+            Domain.Intelligence.IntelligenceSource source = new() { Key = definition.Key, Enabled = true, LastSuccessfulCheckAt = DateTimeOffset.UtcNow };
+            Domain.Intelligence.IntelligenceRevision revision = new()
             {
                 SourceId = source.Id, UpstreamVersion = definition.Commit, RetrievedAt = DateTimeOffset.UtcNow,
                 Artifact = [1], Digest = System.Security.Cryptography.SHA256.HashData([1]), SchemaVersion = BaselineDefinitions.Schema,
                 MappingVersion = BaselineDefinitions.Mapping, LicenseEvidence = definition.LicenseEvidence, RecordCount = 1, Normalized = true
             };
-            await using var db = contexts.CreateDbContext();
+            await using SecurityAnalysisDbContext db = contexts.CreateDbContext();
             db.IntelligenceSources.Add(source);
             db.IntelligenceRevisions.Add(revision);
             await db.SaveChangesAsync(token);
-            var publication = new IntelligencePublication(contexts, new NoopAudit(), TimeProvider.System);
+            IntelligencePublication publication = new(contexts, new NoopAudit(), TimeProvider.System);
             Assert.AreEqual(IntelligencePublicationResult.Unavailable, await publication.ActivateAsync(source.Id, revision.Id, null, "", false, Guid.CreateVersion7(), token));
         }, context.CancellationToken);
 

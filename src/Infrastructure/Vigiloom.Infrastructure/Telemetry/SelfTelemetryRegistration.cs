@@ -27,13 +27,13 @@ public static class SelfTelemetryRegistration
     public static void AddVigiloomSelfTelemetry(this IHostApplicationBuilder builder, string serviceName)
     {
         if (!builder.Configuration.GetValue("Vigiloom:SelfTelemetry:Enabled", true)) return;
-        var address = builder.Configuration["Vigiloom:SelfTelemetry:Url"];
+        string? address = builder.Configuration["Vigiloom:SelfTelemetry:Url"];
         if (string.IsNullOrWhiteSpace(address)) address = builder.Configuration["Services:Observability:Url"];
         if (string.IsNullOrWhiteSpace(address)) address = builder.Environment.IsDevelopment() ? "http://localhost:5057" : "http://vigiloom-observability";
-        var endpoint = new Uri(address.TrimEnd('/') + "/internal/v1/self-otlp/");
-        var configuredInstance = builder.Configuration["Vigiloom:SelfTelemetry:InstanceId"]?.Trim();
-        var inContainer = bool.TryParse(builder.Configuration["DOTNET_RUNNING_IN_CONTAINER"], out var container) && container;
-        var instance = !string.IsNullOrEmpty(configuredInstance)
+        Uri endpoint = new(address.TrimEnd('/') + "/internal/v1/self-otlp/");
+        string? configuredInstance = builder.Configuration["Vigiloom:SelfTelemetry:InstanceId"]?.Trim();
+        bool inContainer = bool.TryParse(builder.Configuration["DOTNET_RUNNING_IN_CONTAINER"], out bool container) && container;
+        string instance = !string.IsNullOrEmpty(configuredInstance)
             ? configuredInstance.Replace("{MachineName}", Environment.MachineName, StringComparison.Ordinal)
             : inContainer ? Environment.MachineName : $"{Environment.MachineName}-{Guid.CreateVersion7():N}";
         if (instance.Length > 256) throw new ArgumentException("The self telemetry instance ID must not exceed 256 characters.");
@@ -42,7 +42,7 @@ public static class SelfTelemetryRegistration
         builder.Services.AddServiceDiscovery();
         builder.Services.AddHttpClient("Vigiloom.SelfHealth").AddServiceDiscovery();
         builder.Services.AddHostedService<SelfHealthReporter>();
-        var detailedMetrics = builder.Configuration.GetValue("Vigiloom:SelfTelemetry:DetailedMetrics", false);
+        bool detailedMetrics = builder.Configuration.GetValue("Vigiloom:SelfTelemetry:DetailedMetrics", false);
         builder.Logging.AddFilter<OpenTelemetryLoggerProvider>("Microsoft", LogLevel.None);
         builder.Logging.AddFilter<OpenTelemetryLoggerProvider>("System", LogLevel.None);
         builder.Logging.AddFilter<OpenTelemetryLoggerProvider>("OpenTelemetry", LogLevel.None);

@@ -19,7 +19,7 @@ internal sealed class RemoteHostLogs(HttpClient client, IDeviceManagement device
             ["cursor"] = cursor, ["sourceId"] = sourceId?.ToString("D"), ["kind"] = filter?.SourceKind?.ToString(),
             ["level"] = filter?.Level, ["search"] = filter?.Search
         });
-        using var response = await client.GetAsync(path, token);
+        using HttpResponseMessage response = await client.GetAsync(path, token);
         if (response.StatusCode == HttpStatusCode.BadRequest) throw new ArgumentException("Invalid host log query.");
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<HostLogPage>(cancellationToken: token)

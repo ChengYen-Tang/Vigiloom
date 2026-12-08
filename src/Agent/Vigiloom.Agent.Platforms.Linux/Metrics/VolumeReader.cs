@@ -14,27 +14,27 @@ public static class VolumeReader
     [SupportedOSPlatform("linux")]
     public static async Task<VolumeSample> ReadAsync(CancellationToken token)
     {
-        using var reader = new StreamReader("/proc/self/mountinfo");
-        var lines = new List<string>();
-        var limited = false;
+        using StreamReader reader = new("/proc/self/mountinfo");
+        List<string> lines = new();
+        bool limited = false;
         while (await reader.ReadLineAsync(token) is { } line)
         {
             if (lines.Count == MaximumMountLines) { limited = true; break; }
             lines.Add(line);
         }
-        var candidates = ParseMounts(lines);
+        MountCandidates candidates = ParseMounts(lines);
         // Incomplete or malformed metadata might omit a covering remote mount.
         if (limited || candidates.Malformed) return new([], candidates.InvalidMounts, limited || candidates.Truncated);
-        var volumes = new List<VolumeCapacity>(candidates.Mounts.Count);
-        var unavailable = candidates.InvalidMounts;
-        foreach (var mount in candidates.Mounts)
+        List<VolumeCapacity> volumes = new(candidates.Mounts.Count);
+        int unavailable = candidates.InvalidMounts;
+        foreach (string? mount in candidates.Mounts)
         {
             token.ThrowIfCancellationRequested();
             try
             {
-                var drive = new DriveInfo(mount);
-                var total = drive.TotalSize;
-                var available = drive.AvailableFreeSpace;
+                DriveInfo drive = new(mount);
+                long total = drive.TotalSize;
+                long available = drive.AvailableFreeSpace;
                 if (total <= 0 || available < 0 || available > total) { unavailable++; continue; }
                 volumes.Add(new(mount, total, available));
             }
@@ -49,26 +49,26 @@ public static class VolumeReader
     /// <summary>Parses mount metadata only; remote and unrecognized types are not probed.</summary>
     public static MountCandidates ParseMounts(IEnumerable<string> lines)
     {
-        var mounts = new List<string>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        var unknownOrRemote = new HashSet<string>(StringComparer.Ordinal);
-        var local = new List<string>();
-        var invalid = 0;
-        var malformed = false;
-        var truncated = false;
-        foreach (var line in lines)
+        List<string> mounts = new();
+        HashSet<string>? seen = new(StringComparer.Ordinal);
+        HashSet<string> unknownOrRemote = new(StringComparer.Ordinal);
+        List<string> local = new();
+        int invalid = 0;
+        bool malformed = false;
+        bool truncated = false;
+        foreach (string? line in lines)
         {
-            var separator = line.IndexOf(" - ", StringComparison.Ordinal);
+            int separator = line.IndexOf(" - ", StringComparison.Ordinal);
             if (separator < 0) { invalid++; malformed = true; continue; }
-            var right = line.AsSpan(separator + 3);
-            var end = right.IndexOf(' ');
+            ReadOnlySpan<char> right = line.AsSpan(separator + 3);
+            int end = right.IndexOf(' ');
             if (end < 0) { invalid++; malformed = true; continue; }
-            var fields = line.AsSpan(0, separator).ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (fields.Length < 6 || !TryDecodeMount(fields[4], out var mount)) { invalid++; malformed = true; continue; }
+            string[]? fields = line.AsSpan(0, separator).ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (fields.Length < 6 || !TryDecodeMount(fields[4], out string? mount)) { invalid++; malformed = true; continue; }
             if (LocalTypes.Contains(right[..end].ToString())) local.Add(mount);
             else unknownOrRemote.Add(mount);
         }
-        foreach (var mount in local)
+        foreach (string? mount in local)
         {
             // An unknown or remote mount can hide an older local mount at the same
             // path or below it. Do not probe paths whose visible backing is unclear.
@@ -82,26 +82,26 @@ public static class VolumeReader
 
     private static bool IsCovered(string mount, HashSet<string> unknownOrRemote)
     {
-        var current = mount;
+        string? current = mount;
         while (true)
         {
             if (unknownOrRemote.Contains(current)) return true;
             if (current == "/") return false;
-            var slash = current.LastIndexOf('/');
+            int slash = current.LastIndexOf('/');
             current = slash <= 0 ? "/" : current[..slash];
         }
     }
 
     private static bool TryDecodeMount(string encoded, out string mount)
     {
-        var builder = new StringBuilder(encoded.Length);
-        for (var i = 0; i < encoded.Length; i++)
+        StringBuilder builder = new(encoded.Length);
+        for (int i = 0; i < encoded.Length; i++)
         {
-            var c = encoded[i];
+            char c = encoded[i];
             if (c == '\\')
             {
                 if (i + 3 >= encoded.Length) { mount = ""; return false; }
-                var escape = encoded.AsSpan(i + 1, 3);
+                ReadOnlySpan<char> escape = encoded.AsSpan(i + 1, 3);
                 if (escape.SequenceEqual("040")) c = ' ';
                 else if (escape.SequenceEqual("134")) c = '\\';
                 else { mount = ""; return false; }

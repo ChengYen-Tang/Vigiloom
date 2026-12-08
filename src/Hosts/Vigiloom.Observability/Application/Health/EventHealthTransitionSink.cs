@@ -19,11 +19,11 @@ public sealed class EventHealthTransitionSink(HttpClient resources, OutboxWriter
     {
         if (connection is not SqlConnection sql || transaction is not SqlTransaction sqlTransaction)
             throw new InvalidOperationException("A SQL Server transaction is required.");
-        var groups = await resources.GetFromJsonAsync<ResourceGroupSnapshot[]>(
+        ResourceGroupSnapshot[] groups = await resources.GetFromJsonAsync<ResourceGroupSnapshot[]>(
             $"internal/v1/application-services/{transition.ServiceId:D}/groups", token)
             ?? throw new InvalidOperationException("The service group response was empty.");
-        var delivery = new HealthTransitionDelivery(transition, transition.PreviousTransitionGeneration, groups);
-        var work = new ServiceWork(HealthTransitionDelivery.Kind, JsonSerializer.Serialize(delivery));
+        HealthTransitionDelivery delivery = new(transition, transition.PreviousTransitionGeneration, groups);
+        ServiceWork work = new(HealthTransitionDelivery.Kind, JsonSerializer.Serialize(delivery));
         await outbox.WriteAsync(EventOutbox.Wrap(Guid.CreateVersion7(), work.Kind, work.Payload), sql, sqlTransaction, token);
     }
 }

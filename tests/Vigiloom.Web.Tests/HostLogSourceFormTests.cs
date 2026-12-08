@@ -24,10 +24,10 @@ public sealed class HostLogSourceFormTests(TestContext context)
     public Task AdministratorCanCreateLogSource() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            var id = Guid.CreateVersion7();
-            var host = new HostHandler(id);
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            Guid id = Guid.CreateVersion7();
+            HostHandler host = new(id);
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
                 builder.UseSetting("Services:Network:Url", "http://127.0.0.1:1");
@@ -41,12 +41,12 @@ public sealed class HostLogSourceFormTests(TestContext context)
                     services.AddHttpClient<RemoteHostLogSettings>().ConfigurePrimaryHttpMessageHandler(() => host);
                 });
             });
-            using var admin = PingTestSite.Client(web);
-            using var reader = PingTestSite.Client(web);
+            using HttpClient admin = PingTestSite.Client(web);
+            using HttpClient reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token);
             await PingTestSite.LoginAsync(reader, "reader", token);
-            var path = $"/devices/{id:D}/log-sources";
-            using (var denied = await reader.GetAsync(path, token))
+            string path = $"/devices/{id:D}/log-sources";
+            using (HttpResponseMessage denied = await reader.GetAsync(path, token))
             {
                 Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
                 Assert.Contains("/account/access-denied", denied.Headers.Location?.OriginalString ?? "");
@@ -54,9 +54,9 @@ public sealed class HostLogSourceFormTests(TestContext context)
             string addPath = path + "?add=true";
             using HttpResponseMessage response = await admin.GetAsync(addPath, token);
             response.EnsureSuccessStatusCode();
-            var document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
+            AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
             AngleSharp.Dom.IElement form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "host-log-source");
-            var fields = form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
+            Dictionary<string, string>? fields = form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
             fields["Input.Name"] = "Application log";
             fields["Input.Kind"] = "TextFile";
             fields["Input.Target"] = "/var/log/application.log";
@@ -65,16 +65,16 @@ public sealed class HostLogSourceFormTests(TestContext context)
             using HttpResponseMessage created = await admin.PostAsync(addPath, new FormUrlEncodedContent(fields), token);
             Assert.AreEqual(HttpStatusCode.Redirect, created.StatusCode);
             Assert.IsTrue(host.Created);
-            var editPath = $"{path}/{host.SourceId:D}";
-            using var editPage = await admin.GetAsync(editPath, token);
+            string editPath = $"{path}/{host.SourceId:D}";
+            using HttpResponseMessage editPage = await admin.GetAsync(editPath, token);
             editPage.EnsureSuccessStatusCode();
-            var editDocument = await new HtmlParser().ParseDocumentAsync(await editPage.Content.ReadAsStringAsync(token), token);
+            AngleSharp.Html.Dom.IHtmlDocument editDocument = await new HtmlParser().ParseDocumentAsync(await editPage.Content.ReadAsStringAsync(token), token);
             AngleSharp.Dom.IElement editForm = editDocument.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "host-log-source");
-            var editFields = editForm.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
+            Dictionary<string, string>? editFields = editForm.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
             editFields["Input.Name"] = "Updated log";
             editFields["Input.TextMode"] = "SingleLine";
             editFields["Input.Enabled"] = "true";
-            using var updated = await admin.PostAsync(editPath, new FormUrlEncodedContent(editFields), token);
+            using HttpResponseMessage updated = await admin.PostAsync(editPath, new FormUrlEncodedContent(editFields), token);
             Assert.AreEqual(HttpStatusCode.Redirect, updated.StatusCode,
                 (await new HtmlParser().ParseDocumentAsync(await updated.Content.ReadAsStringAsync(token), token))
                     .QuerySelector("[aria-labelledby=log-source]")?.TextContent);
@@ -101,8 +101,8 @@ public sealed class HostLogSourceFormTests(TestContext context)
                 return new(HttpStatusCode.OK) { Content = JsonContent.Create(items) };
             }
             Assert.AreEqual(HttpMethod.Post, request.Method);
-            var body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken: token);
-            var input = body.GetProperty("input");
+            JsonElement body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken: token);
+            JsonElement input = body.GetProperty("input");
             if (request.RequestUri!.AbsolutePath.EndsWith("/update", StringComparison.Ordinal))
             {
                 Assert.AreEqual($"/internal/v1/devices/{device:D}/log-sources/{SourceId:D}/update", request.RequestUri.AbsolutePath);

@@ -12,7 +12,7 @@ internal static class AgentPackageUiEndpoints
         app.MapGet("/settings/agent-tools/grant-sysmon-read", (HttpContext context) =>
         {
             context.Response.Headers.CacheControl = "private, no-store";
-            var script = typeof(AgentPackageUiEndpoints).Assembly.GetManifestResourceStream("Vigiloom.Agent.GrantSysmonRead.ps1")
+            Stream script = typeof(AgentPackageUiEndpoints).Assembly.GetManifestResourceStream("Vigiloom.Agent.GrantSysmonRead.ps1")
                 ?? throw new InvalidOperationException("Sysmon permission script is missing.");
             return Results.File(script, "application/octet-stream", "grant-sysmon-read.ps1");
         }).RequireAuthorization(AccessPolicies.Administrator).RequireRateLimiting("api-client");

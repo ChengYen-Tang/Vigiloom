@@ -10,12 +10,12 @@ internal static class AgentDeviceLock
 {
     private static async Task<bool> TryAcquireAsync(DbContext db, string resource, CancellationToken token)
     {
-        await using var command = db.Database.GetDbConnection().CreateCommand();
+        await using System.Data.Common.DbCommand command = db.Database.GetDbConnection().CreateCommand();
         command.Transaction = db.Database.CurrentTransaction!.GetDbTransaction();
         command.CommandText = "DECLARE @r int; EXEC @r = sp_getapplock @Resource = @name, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 5000; SELECT @r;";
-        var parameter = command.CreateParameter(); parameter.ParameterName = "@name"; parameter.DbType = DbType.String;
+        System.Data.Common.DbParameter? parameter = command.CreateParameter(); parameter.ParameterName = "@name"; parameter.DbType = DbType.String;
         parameter.Value = resource; command.Parameters.Add(parameter);
-        var result = Convert.ToInt32(await command.ExecuteScalarAsync(token));
+        int result = Convert.ToInt32(await command.ExecuteScalarAsync(token));
         if (result == -1) return false;
         if (result < 0) throw new InvalidOperationException($"Agent device lock failed with status {result}.");
         return true;

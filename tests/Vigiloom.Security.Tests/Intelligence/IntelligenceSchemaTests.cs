@@ -18,23 +18,23 @@ public sealed class IntelligenceSchemaTests(TestContext context)
     public Task SourcePolicyMigration_UpgradesExistingSourcesAndProtectsSettings() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            await using var db = new SecurityAnalysisDbContext(options);
-            var target = db.Database.GetMigrations().Single(x => x.EndsWith("_IntelligenceActivationHistory", StringComparison.Ordinal));
-            var migrator = db.GetService<IMigrator>();
+            await using SecurityAnalysisDbContext db = new(options);
+            string target = db.Database.GetMigrations().Single(x => x.EndsWith("_IntelligenceActivationHistory", StringComparison.Ordinal));
+            IMigrator migrator = db.GetService<IMigrator>();
             await migrator.MigrateAsync(target, token);
-            var id = Guid.CreateVersion7();
-            var key = "cisa-kev";
+            Guid id = Guid.CreateVersion7();
+            string key = "cisa-kev";
             await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO [security].[IntelligenceSources] ([Id], [Key], [Enabled]) VALUES ({id}, {key}, {true})", token);
             await migrator.MigrateAsync(null, token);
-            var source = await db.IntelligenceSources.SingleAsync(token);
+            IntelligenceSource source = await db.IntelligenceSources.SingleAsync(token);
             Assert.AreEqual(86_400, source.UpdateIntervalSeconds);
             Assert.AreEqual(259_200, source.StaleAfterSeconds);
             Assert.AreEqual(16 * 1024 * 1024, source.MaximumBytes);
             Assert.AreEqual(50_000, source.MaximumRecords);
-            var error = await Assert.ThrowsAsync<SqlException>(() => migrator.MigrateAsync(target, token));
+            SqlException error = await Assert.ThrowsAsync<SqlException>(() => migrator.MigrateAsync(target, token));
             Assert.AreEqual(51000, error.Number);
         }, context.CancellationToken);
 
@@ -42,21 +42,21 @@ public sealed class IntelligenceSchemaTests(TestContext context)
     public Task Migration_EmptyDowngradeWorks_AndRetainedSourcesPreventDowngrade() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            await using var db = new SecurityAnalysisDbContext(options);
+            await using SecurityAnalysisDbContext db = new(options);
             await db.Database.MigrateAsync(token);
-            var migrations = db.Database.GetMigrations().ToArray();
-            var index = Array.FindIndex(migrations, x => x.EndsWith("_IntelligenceSources", StringComparison.Ordinal));
+            string[] migrations = db.Database.GetMigrations().ToArray();
+            int index = Array.FindIndex(migrations, x => x.EndsWith("_IntelligenceSources", StringComparison.Ordinal));
             Assert.IsGreaterThan(0, index);
-            var target = migrations[index - 1];
-            var migrator = db.GetService<IMigrator>();
+            string target = migrations[index - 1];
+            IMigrator migrator = db.GetService<IMigrator>();
             await migrator.MigrateAsync(target, token);
             await migrator.MigrateAsync(null, token);
             db.IntelligenceSources.Add(new IntelligenceSource { Key = "retained" });
             await db.SaveChangesAsync(token);
-            var error = await Assert.ThrowsAsync<SqlException>(() => migrator.MigrateAsync(target, token));
+            SqlException error = await Assert.ThrowsAsync<SqlException>(() => migrator.MigrateAsync(target, token));
             Assert.AreEqual(51000, error.Number);
             Assert.AreEqual(1, await db.IntelligenceSources.CountAsync(token));
         }, context.CancellationToken);
@@ -66,15 +66,15 @@ public sealed class IntelligenceSchemaTests(TestContext context)
     {
         await ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            await using var db = new SecurityAnalysisDbContext(options);
-            var first = new IntelligenceSource { Key = "first" };
-            var second = new IntelligenceSource { Key = "second" };
+            await using SecurityAnalysisDbContext db = new(options);
+            IntelligenceSource first = new() { Key = "first" };
+            IntelligenceSource second = new() { Key = "second" };
             db.IntelligenceSources.AddRange(first, second);
             await db.SaveChangesAsync(token);
-            var revision = new IntelligenceRevision
+            IntelligenceRevision revision = new()
             {
                 SourceId = first.Id, UpstreamVersion = "v1", ReleasedAt = DateTimeOffset.UtcNow,
                 RetrievedAt = DateTimeOffset.UtcNow, Digest = new byte[32], Artifact = [1],
@@ -83,7 +83,7 @@ public sealed class IntelligenceSchemaTests(TestContext context)
             db.IntelligenceRevisions.Add(revision);
             await db.SaveChangesAsync(token);
             db.IntelligenceActivations.Add(new IntelligenceActivation { SourceId = second.Id, RevisionId = revision.Id, ActivatedAt = DateTimeOffset.UtcNow });
-            var error = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync(token));
+            DbUpdateException error = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync(token));
             Assert.IsInstanceOfType<SqlException>(error.InnerException);
             Assert.AreEqual(547, ((SqlException)error.InnerException).Number);
             db.ChangeTracker.Clear();
@@ -92,8 +92,8 @@ public sealed class IntelligenceSchemaTests(TestContext context)
         }, context.CancellationToken);
         await ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
-            await using var db = new SecurityAnalysisDbContext(options);
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
+            await using SecurityAnalysisDbContext db = new(options);
             Assert.AreEqual(0, await db.IntelligenceSources.CountAsync(token));
             Assert.AreEqual(0, await db.IntelligenceRevisions.CountAsync(token));
             Assert.AreEqual(0, await db.IntelligenceActivations.CountAsync(token));

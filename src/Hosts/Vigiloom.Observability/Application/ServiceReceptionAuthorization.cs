@@ -34,11 +34,11 @@ public static class ServiceReceptionAuthorization
         if (authenticatedSourceId.Version != 7) return null;
         serviceKey = ServiceCandidate.ValidText(serviceKey, 128, nameof(serviceKey));
         environment = ServiceCandidate.ValidText(environment, 64, nameof(environment));
-        var namespaceBytes = Encoding.Unicode.GetBytes(ServiceCandidate.ValidNamespace(serviceNamespace));
+        byte[] namespaceBytes = Encoding.Unicode.GetBytes(ServiceCandidate.ValidNamespace(serviceNamespace));
 
         // Lock the source first, matching discovery/approval/revocation order. HOLDLOCK retains
         // the lock until this same transaction commits or rolls back, including under RCSI.
-        await using (var source = connection.CreateCommand())
+        await using (DbCommand source = connection.CreateCommand())
         {
             source.Transaction = transaction;
             source.CommandText = "SELECT [Id] FROM [service].[Sources] WITH (HOLDLOCK) WHERE [Id] = @source AND [RevokedAt] IS NULL" + (version is null ? "" : " AND [Version] = @version");
@@ -46,20 +46,20 @@ public static class ServiceReceptionAuthorization
             if (version is not null) Add(source, "@version", DbType.Binary, version, 8);
             if (await source.ExecuteScalarAsync(token) is null) return null;
         }
-        await using var service = connection.CreateCommand();
+        await using DbCommand service = connection.CreateCommand();
         service.Transaction = transaction;
         service.CommandText = "SELECT [Id], [ApprovedAt] FROM [service].[Services] WITH (HOLDLOCK) WHERE [SourceId] = @source AND [ServiceNamespaceBytes] = @namespace AND [ServiceKey] = @key AND [Environment] = @environment AND [RevokedAt] IS NULL AND [ArchivedAt] IS NULL";
         Add(service, "@source", DbType.Guid, authenticatedSourceId);
         Add(service, "@namespace", DbType.Binary, namespaceBytes, 256);
         Add(service, "@key", DbType.String, serviceKey, 128);
         Add(service, "@environment", DbType.String, environment, 64);
-        await using var reader = await service.ExecuteReaderAsync(token);
+        await using DbDataReader reader = await service.ExecuteReaderAsync(token);
         return await reader.ReadAsync(token) ? new ServiceReceptionBinding(reader.GetGuid(0), reader.GetFieldValue<DateTimeOffset>(1)) : null;
     }
 
     private static void Add(DbCommand command, string name, DbType type, object value, int size = 0)
     {
-        var parameter = command.CreateParameter();
+        DbParameter? parameter = command.CreateParameter();
         parameter.ParameterName = name;
         parameter.DbType = type;
         parameter.Value = value;

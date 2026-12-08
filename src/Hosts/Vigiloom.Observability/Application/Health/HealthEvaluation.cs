@@ -27,24 +27,24 @@ internal static class HealthEvaluation
             throw new ArgumentException("Invalid health evaluation input.");
         if (previous.LastObservationAt is { } last && at <= last) return new(previous, null, false, true);
 
-        var expiry = Expire(previous, at, intervalSeconds, timeoutSeconds);
-        var state = expiry.State;
+        HealthExpiryResult expiry = Expire(previous, at, intervalSeconds, timeoutSeconds);
+        HealthEvaluationState state = expiry.State;
 
-        var before = state.State;
+        EvaluatedHealth before = state.State;
         if (outcome == HealthObservationKind.Degraded)
         {
             state = state with { State = EvaluatedHealth.Degraded, EvidenceAt = at, Streak = HealthStreak.None, StreakCount = 0, StreakAt = null };
         }
         else
         {
-            var streak = outcome switch
+            HealthStreak streak = outcome switch
             {
                 HealthObservationKind.Healthy => HealthStreak.Success,
                 HealthObservationKind.Unhealthy => HealthStreak.ApplicationFailure,
                 _ => HealthStreak.ObservationFailure
             };
-            var threshold = streak == HealthStreak.Success ? recoveryThreshold : failureThreshold;
-            var count = state.Streak == streak ? Math.Min(state.StreakCount + 1, threshold) : 1;
+            int threshold = streak == HealthStreak.Success ? recoveryThreshold : failureThreshold;
+            int count = state.Streak == streak ? Math.Min(state.StreakCount + 1, threshold) : 1;
             state = state with { Streak = streak, StreakCount = count, StreakAt = at };
             if (streak == HealthStreak.Success && (state.State == EvaluatedHealth.Healthy || count >= threshold))
                 state = state with { State = EvaluatedHealth.Healthy, EvidenceAt = at };
@@ -62,8 +62,8 @@ internal static class HealthEvaluation
         if (at.Offset != TimeSpan.Zero || intervalSeconds is < 5 or > 3600 || timeoutSeconds is < 1 or > 60 || timeoutSeconds > intervalSeconds)
             throw new ArgumentException("Invalid health expiry input.");
         if (previous.LastObservationAt is { } last && at < last) return new(previous, null);
-        var freshness = TimeSpan.FromSeconds(2 * intervalSeconds + timeoutSeconds);
-        var state = previous;
+        TimeSpan freshness = TimeSpan.FromSeconds(2 * intervalSeconds + timeoutSeconds);
+        HealthEvaluationState state = previous;
         DateTimeOffset? expiredAt = null;
         if (state.State != EvaluatedHealth.Unknown && state.EvidenceAt is { } evidence && evidence + freshness <= at)
         {

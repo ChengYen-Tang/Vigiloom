@@ -13,12 +13,12 @@ public sealed class RemoteOwnerTests
     [TestMethod]
     public async Task OwnerVerificationReflectsRevocationAndGeneration()
     {
-        var device = Guid.CreateVersion7();
-        var agent = Guid.CreateVersion7();
-        var handler = new OwnershipHandler(new(new(device, 3, true), new(agent, 3, DateTimeOffset.UtcNow, null)));
-        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://resources/") };
-        var sources = new ResourceDevices(client);
-        var expected = new InventoryOwner(agent, device, 3);
+        Guid device = Guid.CreateVersion7();
+        Guid agent = Guid.CreateVersion7();
+        OwnershipHandler? handler = new(new(new(device, 3, true), new(agent, 3, DateTimeOffset.UtcNow, null)));
+        using HttpClient client = new(handler) { BaseAddress = new Uri("http://resources/") };
+        ResourceDevices sources = new(client);
+        InventoryOwner expected = new(agent, device, 3);
         Assert.AreEqual(expected, await sources.ResolveAsync(device, CancellationToken.None));
         Assert.IsTrue(await sources.IsCurrentAsync(expected, CancellationToken.None));
         handler.Current = handler.Current with { Device = handler.Current.Device with { Generation = 4 } };

@@ -22,10 +22,10 @@ public sealed class CollectorSourceFormTests(TestContext context)
     public Task AdministratorManagesMappingsAndStaleVersionsAreRejected() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            var collector = Guid.CreateVersion7(); var source = Guid.CreateVersion7();
-            var mappings = new CollectorHandler(collector, source);
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            Guid collector = Guid.CreateVersion7(); Guid source = Guid.CreateVersion7();
+            CollectorHandler mappings = new(collector, source);
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
                 builder.UseSetting("Services:Observability:Url", "http://observability");
@@ -36,8 +36,8 @@ public sealed class CollectorSourceFormTests(TestContext context)
                     services.AddHttpClient<SourceManagement>().ConfigurePrimaryHttpMessageHandler(() => new SourceHandler(source));
                 });
             });
-            using var admin = PingTestSite.Client(web);
-            using var reader = PingTestSite.Client(web);
+            using HttpClient admin = PingTestSite.Client(web);
+            using HttpClient reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token);
             await PingTestSite.LoginAsync(reader, "reader", token);
             string path = $"/settings/collector?collectorId={collector:D}";
@@ -62,8 +62,8 @@ public sealed class CollectorSourceFormTests(TestContext context)
     private static async Task<Dictionary<string, string>> HiddenFields(HttpResponseMessage response, string name, CancellationToken token)
     {
         response.EnsureSuccessStatusCode();
-        var document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
-        var form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == name);
+        AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
+        AngleSharp.Dom.IElement form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == name);
         return form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
     }
     private sealed class SourceHandler(Guid source) : HttpMessageHandler
@@ -77,7 +77,7 @@ public sealed class CollectorSourceFormTests(TestContext context)
         public bool Added { get; private set; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var root = $"/internal/v1/collectors/{collector:D}";
+            string root = $"/internal/v1/collectors/{collector:D}";
             if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == "/internal/v1/collectors")
                 return Json(new[] { new CollectorSummary(collector, "Collector", Guid.CreateVersion7(), Guid.CreateVersion7(), null, null, version.ToString(System.Globalization.CultureInfo.InvariantCulture)) });
             if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == root)
@@ -86,7 +86,7 @@ public sealed class CollectorSourceFormTests(TestContext context)
             if (request.Method == HttpMethod.Get)
                 return Json(Added ? new[] { new CollectorRouteSummary(source, "Billing", null, "otlp_http/source-b") } : []);
             Assert.AreEqual(HttpMethod.Post, request.Method);
-            var body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken: token);
+            JsonElement body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken: token);
             Assert.AreEqual(source, body.GetProperty("sourceId").GetGuid());
             if (body.GetProperty("version").GetString() != version.ToString(System.Globalization.CultureInfo.InvariantCulture)) return Json(CollectorChangeStatus.Conflict);
             Added = body.GetProperty("add").GetBoolean();

@@ -17,7 +17,7 @@ internal static class EventTimelineEndpoints
             if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return Results.Forbid();
             try
             {
-                EventTimelineQuery query = new EventTimelineQuery(from, until, groupId, source, page ?? 1);
+                EventTimelineQuery query = new(from, until, groupId, source, page ?? 1);
                 EventTimelinePage result = await reader.GetAsync(query, token);
                 await audit.RecordAsync(actor, query, result.Items.Count, false, token);
                 return Results.Ok(result);

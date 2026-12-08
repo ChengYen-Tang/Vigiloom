@@ -20,9 +20,9 @@ public sealed class NotificationPageTests(TestContext context)
     [TestMethod]
     public Task ReaderCanPageNotificationsWithoutRenderingHtml() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
     {
-        using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-        var data = new Notifications();
-        using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+        Notifications data = new();
+        using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Services:Identity:Url", identity.Address);
             builder.UseSetting("Hangfire:Enabled", "false");
@@ -32,9 +32,9 @@ public sealed class NotificationPageTests(TestContext context)
                 services.AddSingleton<INotificationReader>(data);
             });
         });
-        using var anonymous = PingTestSite.Client(web);
-        using (var denied = await anonymous.GetAsync("/notifications", token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
-        using var reader = PingTestSite.Client(web);
+        using HttpClient anonymous = PingTestSite.Client(web);
+        using (HttpResponseMessage denied = await anonymous.GetAsync("/notifications", token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
+        using HttpClient reader = PingTestSite.Client(web);
         await PingTestSite.LoginAsync(reader, "reader", token);
         using HttpResponseMessage response = await reader.GetAsync("/notifications?deliveryPage=2", token);
         response.EnsureSuccessStatusCode();

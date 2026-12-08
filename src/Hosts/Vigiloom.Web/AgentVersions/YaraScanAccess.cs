@@ -10,10 +10,10 @@ internal sealed class YaraScanAccess(IServiceProvider services, IHttpClientFacto
 {
     public async Task<YaraScanJob?> CreateAsync(Guid deviceId, YaraScanRequest request, Guid actor, CancellationToken token)
     {
-        var owner = await services.GetRequiredService<IAgentOwnerResolver>().ResolveAsync(deviceId, token);
+        InventoryOwner? owner = await services.GetRequiredService<IAgentOwnerResolver>().ResolveAsync(deviceId, token);
         if (owner is null) return null;
-        var command = new YaraCreateCommand(new RegisteredAgentIdentity(owner.AgentId, owner.DeviceId, owner.DeviceGeneration), request, actor);
-        using var response = await clients.CreateClient("security").PostAsJsonAsync("internal/v1/yara-scans/create", command, token);
+        YaraCreateCommand command = new(new RegisteredAgentIdentity(owner.AgentId, owner.DeviceId, owner.DeviceGeneration), request, actor);
+        using HttpResponseMessage response = await clients.CreateClient("security").PostAsJsonAsync("internal/v1/yara-scans/create", command, token);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         EnsureValid(response);
         return await response.Content.ReadFromJsonAsync<YaraScanJob>(cancellationToken: token)
@@ -22,7 +22,7 @@ internal sealed class YaraScanAccess(IServiceProvider services, IHttpClientFacto
 
     public async Task<IReadOnlyList<YaraScanJob>> ListAsync(Guid deviceId, CancellationToken token)
     {
-        using var response = await clients.CreateClient("security").GetAsync($"internal/v1/yara-scans/devices/{deviceId:D}", token);
+        using HttpResponseMessage response = await clients.CreateClient("security").GetAsync($"internal/v1/yara-scans/devices/{deviceId:D}", token);
         EnsureValid(response);
         return await response.Content.ReadFromJsonAsync<YaraScanJob[]>(cancellationToken: token)
             ?? throw new InvalidOperationException("Security service returned an empty list.");
@@ -30,7 +30,7 @@ internal sealed class YaraScanAccess(IServiceProvider services, IHttpClientFacto
 
     public async Task<YaraScanJob?> GetAsync(Guid deviceId, Guid scanId, CancellationToken token)
     {
-        using var response = await clients.CreateClient("security").GetAsync($"internal/v1/yara-scans/devices/{deviceId:D}/{scanId:D}", token);
+        using HttpResponseMessage response = await clients.CreateClient("security").GetAsync($"internal/v1/yara-scans/devices/{deviceId:D}/{scanId:D}", token);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         EnsureValid(response);
         return await response.Content.ReadFromJsonAsync<YaraScanJob>(cancellationToken: token);
@@ -38,7 +38,7 @@ internal sealed class YaraScanAccess(IServiceProvider services, IHttpClientFacto
 
     public async Task<bool> CancelAsync(Guid deviceId, Guid scanId, CancellationToken token)
     {
-        using var response = await clients.CreateClient("security").PostAsync($"internal/v1/yara-scans/devices/{deviceId:D}/{scanId:D}/cancel", null, token);
+        using HttpResponseMessage response = await clients.CreateClient("security").PostAsync($"internal/v1/yara-scans/devices/{deviceId:D}/{scanId:D}/cancel", null, token);
         if (response.StatusCode == HttpStatusCode.NotFound) return false;
         EnsureValid(response);
         return true;

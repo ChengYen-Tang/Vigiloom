@@ -18,11 +18,11 @@ internal sealed class RemotePasswordLogin(HttpClient client, IOptions<IdentityOp
 {
     public async Task<SignInResult> CompleteTwoFactorAsync(HttpContext context, string code, bool recovery, bool persistent, CancellationToken token)
     {
-        var challenge = await context.AuthenticateAsync(IdentityConstants.TwoFactorUserIdScheme);
-        var id = challenge.Principal?.FindFirstValue(ClaimTypes.Name);
-        var stamp = challenge.Principal?.FindFirstValue(AccountCookies.TwoFactorStampClaim);
-        if (!Guid.TryParse(id, out var accountId) || string.IsNullOrEmpty(stamp)) return SignInResult.Failed;
-        using var response = await client.PostAsJsonAsync("internal/identity/two-factor/complete",
+        AuthenticateResult challenge = await context.AuthenticateAsync(IdentityConstants.TwoFactorUserIdScheme);
+        string? id = challenge.Principal?.FindFirstValue(ClaimTypes.Name);
+        string? stamp = challenge.Principal?.FindFirstValue(AccountCookies.TwoFactorStampClaim);
+        if (!Guid.TryParse(id, out Guid accountId) || string.IsNullOrEmpty(stamp)) return SignInResult.Failed;
+        using HttpResponseMessage response = await client.PostAsJsonAsync("internal/identity/two-factor/complete",
             new CompleteTwoFactorRequest(accountId, stamp, code, recovery), token);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
         {
@@ -31,11 +31,11 @@ internal sealed class RemotePasswordLogin(HttpClient client, IOptions<IdentityOp
         }
         if (response.StatusCode == HttpStatusCode.Conflict) return SignInResult.Failed;
         response.EnsureSuccessStatusCode();
-        var result = await response.Content.ReadFromJsonAsync<ValidatedCookieResponse>(cancellationToken: token)
+        ValidatedCookieResponse result = await response.Content.ReadFromJsonAsync<ValidatedCookieResponse>(cancellationToken: token)
             ?? throw new InvalidOperationException("Identity service returned an empty two-factor response.");
-        var claims = result.Claims.Select(claim => new Claim(claim.Type, claim.Value, claim.ValueType, claim.Issuer, claim.OriginalIssuer)).ToList();
+        List<Claim> claims = result.Claims.Select(claim => new Claim(claim.Type, claim.Value, claim.ValueType, claim.Issuer, claim.OriginalIssuer)).ToList();
         claims.Add(new Claim("amr", "mfa"));
-        var identity = new ClaimsIdentity(claims, IdentityConstants.ApplicationScheme,
+        ClaimsIdentity identity = new(claims, IdentityConstants.ApplicationScheme,
             options.Value.ClaimsIdentity.UserNameClaimType, options.Value.ClaimsIdentity.RoleClaimType);
         await context.SignOutAsync(IdentityConstants.ExternalScheme);
         await context.SignOutAsync(IdentityConstants.TwoFactorUserIdScheme);
@@ -45,22 +45,22 @@ internal sealed class RemotePasswordLogin(HttpClient client, IOptions<IdentityOp
 
     public async Task<SignInResult> PasswordAsync(HttpContext context, string userName, string password, bool remember, CancellationToken token)
     {
-        using var response = await client.PostAsJsonAsync("internal/identity/password-login", new PasswordLoginRequest(userName, password), token);
+        using HttpResponseMessage response = await client.PostAsJsonAsync("internal/identity/password-login", new PasswordLoginRequest(userName, password), token);
         if (response.StatusCode == HttpStatusCode.Unauthorized) return SignInResult.Failed;
         response.EnsureSuccessStatusCode();
-        var login = await response.Content.ReadFromJsonAsync<PasswordLoginResponse>(cancellationToken: token)
+        PasswordLoginResponse login = await response.Content.ReadFromJsonAsync<PasswordLoginResponse>(cancellationToken: token)
             ?? throw new InvalidOperationException("Identity service returned an empty login response.");
         if (login.RequiresTwoFactor)
         {
-            var challenge = new ClaimsIdentity(IdentityConstants.TwoFactorUserIdScheme);
+            ClaimsIdentity challenge = new(IdentityConstants.TwoFactorUserIdScheme);
             challenge.AddClaim(new Claim(ClaimTypes.Name, login.AccountId.ToString("D")));
             challenge.AddClaim(new Claim(AccountCookies.TwoFactorStampClaim, login.SecurityStamp));
             await context.SignInAsync(IdentityConstants.TwoFactorUserIdScheme, new ClaimsPrincipal(challenge));
             return SignInResult.TwoFactorRequired;
         }
-        var claims = login.Claims.Select(claim => new Claim(claim.Type, claim.Value, claim.ValueType, claim.Issuer, claim.OriginalIssuer)).ToList();
+        List<Claim> claims = login.Claims.Select(claim => new Claim(claim.Type, claim.Value, claim.ValueType, claim.Issuer, claim.OriginalIssuer)).ToList();
         claims.Add(new Claim("amr", "pwd"));
-        var identity = new ClaimsIdentity(claims, IdentityConstants.ApplicationScheme,
+        ClaimsIdentity identity = new(claims, IdentityConstants.ApplicationScheme,
             options.Value.ClaimsIdentity.UserNameClaimType, options.Value.ClaimsIdentity.RoleClaimType);
         await context.SignInAsync(IdentityConstants.ApplicationScheme, new ClaimsPrincipal(identity), new AuthenticationProperties { IsPersistent = remember });
         return SignInResult.Success;

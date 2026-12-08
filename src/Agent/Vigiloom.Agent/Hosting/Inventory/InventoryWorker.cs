@@ -19,25 +19,25 @@ internal sealed class InventoryWorker(InventoryStatusClient statusClient, AgentM
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var schedule = new InventoryScanScheduler(clock, Sources(), OperatingSystem.IsWindows() || OperatingSystem.IsLinux()
+        InventoryScanScheduler schedule = new(clock, Sources(), OperatingSystem.IsWindows() || OperatingSystem.IsLinux()
             ? [InventorySource.HostProcesses, InventorySource.HostServices, InventorySource.HostListeners] : []);
         AgentSettingsOwner? active = null;
         IAsyncDisposable? ownership = null;
-        using var resources = resourceMonitor ?? new MetricResourceMonitor();
-        var collector = new InventoryCollector(clock);
-        var cycle = new InventoryCycle(statusClient, clock);
+        using IMetricResourceMonitor resources = resourceMonitor ?? new MetricResourceMonitor();
+        InventoryCollector collector = new(clock);
+        InventoryCycle cycle = new(statusClient, clock);
         try
         {
             while (!stoppingToken.IsCancellationRequested)
             {
                 try
                 {
-                    var directory = configuration["Vigiloom:Agent:StateDirectory"];
-                    var server = configuration["Vigiloom:Agent:Server"];
-                    if (!string.IsNullOrWhiteSpace(directory) && Uri.TryCreate(server, UriKind.Absolute, out var uri))
+                    string? directory = configuration["Vigiloom:Agent:StateDirectory"];
+                    string? server = configuration["Vigiloom:Agent:Server"];
+                    if (!string.IsNullOrWhiteSpace(directory) && Uri.TryCreate(server, UriKind.Absolute, out Uri? uri))
                     {
-                        var vault = new IdentityVault(directory);
-                        var owner = await AgentSettingsClient.GetOwnerAsync(vault, uri, stoppingToken);
+                        IdentityVault vault = new(directory);
+                        AgentSettingsOwner? owner = await AgentSettingsClient.GetOwnerAsync(vault, uri, stoppingToken);
                         if (owner != active)
                         {
                             if (ownership is not null) await ownership.DisposeAsync();
@@ -47,13 +47,13 @@ internal sealed class InventoryWorker(InventoryStatusClient statusClient, AgentM
                             active = owner;
                             schedule.Reset();
                         }
-                        var inventoryPolicy = owner is null ? null : inventorySettings.ApplyForOwner(owner, clock.GetUtcNow());
-                        var metricPolicy = owner is null ? null : settings.ForOwner(owner);
-                        var source = inventoryPolicy is not null && metricPolicy is not null
+                        InventorySettings? inventoryPolicy = owner is null ? null : inventorySettings.ApplyForOwner(owner, clock.GetUtcNow());
+                        AgentMetricSettings? metricPolicy = owner is null ? null : settings.ForOwner(owner);
+                        InventorySource? source = inventoryPolicy is not null && metricPolicy is not null
                             ? schedule.Next(inventoryPolicy.ScanIntervalSeconds, metricPolicy.ProcessIntervalSeconds) : null;
                         if (owner is not null && inventoryPolicy is not null && source is { } selectedSource)
                         {
-                            var result = await cycle.RunAsync(vault, uri, selectedSource, CollectAsync, stoppingToken, owner, ContinueUnderBudget);
+                            InventoryCycleResult result = await cycle.RunAsync(vault, uri, selectedSource, CollectAsync, stoppingToken, owner, ContinueUnderBudget);
                             if (result.Kind == InventoryCycleKind.QueuedFailure)
                             { failures?.Record(owner, AgentModule.Inventory); logger.LogWarning("Agent inventory source {Source} exceeded a collection or queue limit; a failed read was queued.", result.Source); }
                             if (result.Kind is InventoryCycleKind.Complete or InventoryCycleKind.Rejected or InventoryCycleKind.TooLarge or InventoryCycleKind.ServerUnsupported)
@@ -68,7 +68,7 @@ internal sealed class InventoryWorker(InventoryStatusClient statusClient, AgentM
 
                             async Task<InventoryReadResult<InventoryEntry>> CollectAsync(InventorySource source, CancellationToken token)
                             {
-                                var result = await WithBudget(inner =>
+                                InventoryReadResult<InventoryEntry> result = await WithBudget(inner =>
                                     CollectWithCurrentPolicy(inventorySettings, owner, clock, source,
                                         (selected, enabled, ct) => collectOverride is null ? collector.ReadAsync(selected, ct, enabled) : collectOverride(selected, ct), inner), token, true);
                                 if (result.Status is InventoryReadStatus.Error or InventoryReadStatus.PermissionDenied)
@@ -82,8 +82,8 @@ internal sealed class InventoryWorker(InventoryStatusClient statusClient, AgentM
 
                             async Task<T> WithBudget<T>(Func<CancellationToken, Task<T>> action, CancellationToken token, bool checkThreshold)
                             {
-                                await using var lease = await budget.AcquireAsync(token);
-                                var policy = settings.ForOwner(owner);
+                                await using IAsyncDisposable lease = await budget.AcquireAsync(token);
+                                AgentMetricSettings? policy = settings.ForOwner(owner);
                                 if (policy is null || configuration["Vigiloom:Agent:StateDirectory"] != directory ||
                                     configuration["Vigiloom:Agent:Server"] != server) throw new InventoryDeferredException();
                                 budget.Cpu.SetAllowance(TimeSpan.FromMilliseconds(policy.CpuMillisecondsPerMinute));
@@ -91,8 +91,8 @@ internal sealed class InventoryWorker(InventoryStatusClient statusClient, AgentM
                                 if (checkThreshold && (budget.Cpu.Delay() > TimeSpan.Zero || budget.Io.Delay() > TimeSpan.Zero ||
                                     SamplingMemoryBudget.IsExceeded(resources.ReadWorkingSetBytes(), (long)policy.WorkingSetLimitMiB * 1024 * 1024)))
                                     throw new InventoryDeferredException();
-                                var cpu = resources.ReadCpuTime();
-                                var io = await resources.ReadIoAsync(token);
+                                TimeSpan cpu = resources.ReadCpuTime();
+                                Core.Metrics.ProcessIoSnapshot io = await resources.ReadIoAsync(token);
                                 try { return await action(token); }
                                 finally
                                 {
@@ -141,7 +141,7 @@ internal sealed class InventoryWorker(InventoryStatusClient statusClient, AgentM
         AgentSettingsOwner owner, TimeProvider clock, InventorySource source,
         Func<InventorySource, bool, CancellationToken, Task<InventoryReadResult<InventoryEntry>>> collect, CancellationToken token)
     {
-        var latest = settings.ApplyForOwner(owner, clock.GetUtcNow()) ?? throw new InventoryDeferredException();
+        InventorySettings latest = settings.ApplyForOwner(owner, clock.GetUtcNow()) ?? throw new InventoryDeferredException();
         return collect(source, latest.CollectCommandLine, token);
     }
 

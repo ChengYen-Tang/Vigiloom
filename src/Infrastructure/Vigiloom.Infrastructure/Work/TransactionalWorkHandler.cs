@@ -12,18 +12,18 @@ public sealed class TransactionalWorkHandler(
 {
     public async Task<string?> ExecuteAsync(ServiceWork work, CancellationToken cancellationToken)
     {
-        if (!Guid.TryParse(work.DeliveryId, out var id) || id.Version != 7)
+        if (!Guid.TryParse(work.DeliveryId, out Guid id) || id.Version != 7)
             throw new ArgumentException("A UUID v7 delivery ID is required.", nameof(work));
-        var hash = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { work.Kind, work.Payload }));
-        await using var connection = new SqlConnection(connectionString);
+        byte[]? hash = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { work.Kind, work.Payload }));
+        await using SqlConnection connection = new(connectionString);
         await connection.OpenAsync(cancellationToken);
-        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(cancellationToken);
-        await using (var lookup = connection.CreateCommand())
+        await using SqlTransaction transaction = (SqlTransaction)await connection.BeginTransactionAsync(cancellationToken);
+        await using (SqlCommand lookup = connection.CreateCommand())
         {
             lookup.Transaction = transaction;
             lookup.CommandText = "SELECT PayloadHash, Result FROM scheduling.WorkReceipts WITH (UPDLOCK, HOLDLOCK) WHERE MessageId = @id";
             lookup.Parameters.Add("@id", SqlDbType.UniqueIdentifier).Value = id;
-            await using var reader = await lookup.ExecuteReaderAsync(cancellationToken);
+            await using SqlDataReader reader = await lookup.ExecuteReaderAsync(cancellationToken);
             if (await reader.ReadAsync(cancellationToken))
             {
                 if (!CryptographicOperations.FixedTimeEquals((byte[])reader[0], hash))
@@ -32,8 +32,8 @@ public sealed class TransactionalWorkHandler(
             }
         }
 
-        var result = await execute(work, connection, transaction, cancellationToken);
-        await using (var insert = connection.CreateCommand())
+        string? result = await execute(work, connection, transaction, cancellationToken);
+        await using (SqlCommand insert = connection.CreateCommand())
         {
             insert.Transaction = transaction;
             insert.CommandText = "INSERT INTO scheduling.WorkReceipts (MessageId, PayloadHash, Result, CompletedAt) VALUES (@id, @hash, @result, SYSDATETIMEOFFSET())";

@@ -16,8 +16,8 @@ public sealed class SelfTelemetryIdentityTests
     [TestMethod]
     public async Task ReporterSendsItsOwnReadinessAndInstanceIdentity()
     {
-        var received = new TaskCompletionSource<SelfHealthReport>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var builder = Host.CreateApplicationBuilder();
+        TaskCompletionSource<SelfHealthReport> received = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        HostApplicationBuilder builder = Host.CreateApplicationBuilder();
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Vigiloom:SelfTelemetry:Enabled"] = "true",
@@ -27,11 +27,11 @@ public sealed class SelfTelemetryIdentityTests
         builder.AddVigiloomSelfTelemetry("Vigiloom.Network");
         builder.Services.AddHealthChecks().AddCheck("test", () => HealthCheckResult.Unhealthy());
         builder.Services.AddHttpClient("Vigiloom.SelfHealth").ConfigurePrimaryHttpMessageHandler(() => new ReportHandler(received));
-        using var host = builder.Build();
+        using IHost host = builder.Build();
         await host.StartAsync(TestContext.CancellationToken);
         try
         {
-            var report = await received.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.CancellationToken);
+            SelfHealthReport report = await received.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.CancellationToken);
             Assert.AreEqual("Vigiloom.Network", report.ServiceName);
             Assert.AreEqual("network-slot-1", report.InstanceId);
             Assert.AreEqual(HealthCheckObservationKind.Unhealthy, report.State);
@@ -42,8 +42,8 @@ public sealed class SelfTelemetryIdentityTests
     [TestMethod]
     public void ConfiguredIdentityIsStableAcrossRestarts()
     {
-        var first = CreateIdentity("network-slot-1", false);
-        var second = CreateIdentity("network-slot-1", false);
+        SelfTelemetryIdentity first = CreateIdentity("network-slot-1", false);
+        SelfTelemetryIdentity second = CreateIdentity("network-slot-1", false);
         Assert.AreEqual(first.InstanceId, second.InstanceId);
         Assert.AreEqual("network-slot-1", first.InstanceId);
     }
@@ -51,7 +51,7 @@ public sealed class SelfTelemetryIdentityTests
     [TestMethod]
     public void SharedIisSiteConfigurationExpandsTheNodeAndDistinguishesSites()
     {
-        var site = CreateIdentity("orders/{MachineName}", false);
+        SelfTelemetryIdentity site = CreateIdentity("orders/{MachineName}", false);
         Assert.AreEqual($"orders/{Environment.MachineName}", site.InstanceId);
         Assert.AreEqual(site.InstanceId, CreateIdentity("orders/{MachineName}", false).InstanceId);
         Assert.AreNotEqual(site.InstanceId, CreateIdentity("internal/{MachineName}", false).InstanceId);
@@ -66,7 +66,7 @@ public sealed class SelfTelemetryIdentityTests
 
     private static SelfTelemetryIdentity CreateIdentity(string? instance, bool container)
     {
-        var builder = Host.CreateApplicationBuilder();
+        HostApplicationBuilder builder = Host.CreateApplicationBuilder();
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Vigiloom:SelfTelemetry:InstanceId"] = instance,
@@ -74,7 +74,7 @@ public sealed class SelfTelemetryIdentityTests
             ["DOTNET_RUNNING_IN_CONTAINER"] = container.ToString()
         });
         builder.AddVigiloomSelfTelemetry("Vigiloom.Network");
-        using var services = builder.Services.BuildServiceProvider();
+        using ServiceProvider services = builder.Services.BuildServiceProvider();
         return services.GetRequiredService<SelfTelemetryIdentity>();
     }
 
@@ -82,7 +82,7 @@ public sealed class SelfTelemetryIdentityTests
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var report = await request.Content!.ReadFromJsonAsync<SelfHealthReport>(cancellationToken: token);
+            SelfHealthReport? report = await request.Content!.ReadFromJsonAsync<SelfHealthReport>(cancellationToken: token);
             received.TrySetResult(report!);
             return new(HttpStatusCode.NoContent);
         }

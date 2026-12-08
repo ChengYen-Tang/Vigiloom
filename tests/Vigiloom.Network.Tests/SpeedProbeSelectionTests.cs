@@ -17,10 +17,10 @@ public sealed class SpeedProbeSelectionTests
     [TestMethod]
     public async Task RequestedServer_SearchesEntireDirectory()
     {
-        var requested = Server(17204);
-        var candidates = Enumerable.Range(1, 25).Select(Server).Cast<IServer>().Append(requested).ToArray();
+        OoklaServer requested = Server(17204);
+        IServer[] candidates = Enumerable.Range(1, 25).Select(Server).Cast<IServer>().Append(requested).ToArray();
         IServer[]? considered = null;
-        var service = new SpeedTestMock
+        SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult(candidates),
             GetFastestServerByLatencyAsyncFunc = (servers, _, _) => { considered = servers; return Task.FromResult(new LatencyTestResult { Server = servers[0], LatencyMilliseconds = 1 }); },
@@ -28,7 +28,7 @@ public sealed class SpeedProbeSelectionTests
             GetDownloadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Sample(2_000_000, 2000, 2)),
             GetUploadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Sample(1_000_000, 2000, 3))
         };
-        var result = await SpeedProbeTestFactory.Create(service, 2000).MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 100, 60), 17204, CancellationToken.None);
+        SpeedMeasurement result = await SpeedProbeTestFactory.Create(service, 2000).MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 100, 60), 17204, CancellationToken.None);
         Assert.AreEqual(SpeedTestState.Success, result.State);
         Assert.IsNotNull(considered);
         Assert.HasCount(1, considered);
@@ -39,12 +39,12 @@ public sealed class SpeedProbeSelectionTests
     [TestMethod]
     public async Task RequestedServer_NotFoundDoesNotSelectAnother()
     {
-        var service = new SpeedTestMock
+        SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult<IServer[]>([Server(1)]),
             GetFastestServerByLatencyAsyncFunc = (_, _, _) => throw new AssertFailedException("Unexpected server selection")
         };
-        var result = await SpeedProbeTestFactory.Create(service, 2000).MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 100, 60), 17204, CancellationToken.None);
+        SpeedMeasurement result = await SpeedProbeTestFactory.Create(service, 2000).MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 100, 60), 17204, CancellationToken.None);
         Assert.AreEqual(SpeedTestState.NoServer, result.State);
         Assert.AreEqual("server_not_found", result.DiagnosticCode);
         Assert.IsNull(result.Server);
@@ -53,8 +53,8 @@ public sealed class SpeedProbeSelectionTests
     [TestMethod]
     public async Task FailedBatch_MakesResultPartial()
     {
-        var server = Server(1);
-        var service = new SpeedTestMock
+        OoklaServer server = Server(1);
+        SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult<IServer[]>([server]),
             GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 1 }),
@@ -62,15 +62,15 @@ public sealed class SpeedProbeSelectionTests
             GetDownloadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Sample(0, 100, 0, 4)),
             GetUploadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Sample(1_000_000, 2000))
         };
-        var result = await SpeedProbeTestFactory.Create(service, 2000).MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 100, 60), null, CancellationToken.None);
+        SpeedMeasurement result = await SpeedProbeTestFactory.Create(service, 2000).MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 100, 60), null, CancellationToken.None);
         Assert.AreEqual(SpeedTestState.Partial, result.State);
     }
 
     [TestMethod]
     public async Task CompletedBatchWithFailedRequests_IsNotReportedAsCleanCompletion()
     {
-        var server = Server(1);
-        var service = new SpeedTestMock
+        OoklaServer server = Server(1);
+        SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult<IServer[]>([server]),
             GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 1 }),
@@ -78,7 +78,7 @@ public sealed class SpeedProbeSelectionTests
             GetDownloadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Sample(1_000_000, 2000, 1, 2)),
             GetUploadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Sample(1_000_000, 2000))
         };
-        var result = await SpeedProbeTestFactory.Create(service, 2000).MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 100, 60), null, CancellationToken.None);
+        SpeedMeasurement result = await SpeedProbeTestFactory.Create(service, 2000).MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 100, 60), null, CancellationToken.None);
         Assert.AreEqual(SpeedTestState.Partial, result.State);
     }
 

@@ -14,7 +14,7 @@ public sealed class AgentAssignments(IDbContextFactory<ResourcesDbContext> conte
 {
     public async Task<AgentVersionAssignmentView?> GetAsync(Guid agentId, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         if (!await EligibleAgents(db).AnyAsync(a => a.Id == agentId, token)) return null;
         var row = await (from assignment in db.AgentVersionAssignments.AsNoTracking()
             join package in db.AgentPackages.AsNoTracking() on assignment.PackageId equals package.Id into packages
@@ -43,7 +43,7 @@ public sealed class AgentAssignments(IDbContextFactory<ResourcesDbContext> conte
 
     public async Task<AgentVersionTarget?> GetTargetAsync(Guid agentId, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         var row = await (from agent in EligibleAgents(db)
             join assignment in db.AgentVersionAssignments.AsNoTracking() on agent.Id equals assignment.AgentId
             join package in db.AgentPackages.AsNoTracking() on assignment.PackageId equals package.Id
@@ -56,7 +56,7 @@ public sealed class AgentAssignments(IDbContextFactory<ResourcesDbContext> conte
 
     public async Task<RecordedAgentUpdateTarget?> GetRecordedTargetAsync(Guid agentId, Guid updateId, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         return await (from agent in EligibleAgents(db)
             join target in db.AgentUpdateTargets.AsNoTracking() on agent.Id equals target.AgentId
             where agent.Id == agentId && target.Id == updateId
@@ -71,23 +71,23 @@ public sealed class AgentAssignments(IDbContextFactory<ResourcesDbContext> conte
         try { expected = Convert.FromBase64String(request.Revision); }
         catch (Exception error) when (error is FormatException or ArgumentNullException) { return VersionAssignmentResult.Conflict; }
         if (expected.Length is not (0 or 8)) return VersionAssignmentResult.Conflict;
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
-        var agent = await db.Agents.AsNoTracking().SingleOrDefaultAsync(a => a.Id == agentId && a.RevokedAt == null, token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        RegisteredAgent? agent = await db.Agents.AsNoTracking().SingleOrDefaultAsync(a => a.Id == agentId && a.RevokedAt == null, token);
         if (agent is null) return VersionAssignmentResult.NotFound;
-        var device = await db.Devices.FromSqlInterpolated($"SELECT * FROM [resources].[Devices] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {agent.DeviceId}")
+        Device? device = await db.Devices.FromSqlInterpolated($"SELECT * FROM [resources].[Devices] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {agent.DeviceId}")
             .SingleOrDefaultAsync(token);
-        var currentAgent = await db.Agents.FromSqlInterpolated($"SELECT * FROM [resources].[Agents] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {agentId}")
+        RegisteredAgent? currentAgent = await db.Agents.FromSqlInterpolated($"SELECT * FROM [resources].[Agents] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {agentId}")
             .AsNoTracking().SingleOrDefaultAsync(token);
         if (device is null || device.IsArchived || !device.IsEnabled || !device.DeepMonitoring || currentAgent is null ||
             currentAgent.RevokedAt is not null || currentAgent.DeviceId != device.Id || device.AgentAuthorizationGeneration != currentAgent.DeviceGeneration)
             return VersionAssignmentResult.Conflict;
-        var assignment = await db.AgentVersionAssignments.SingleOrDefaultAsync(a => a.AgentId == agentId, token);
+        AgentVersionAssignment? assignment = await db.AgentVersionAssignments.SingleOrDefaultAsync(a => a.AgentId == agentId, token);
         if (assignment is null ? expected.Length != 0 : !expected.AsSpan().SequenceEqual(assignment.Version)) return VersionAssignmentResult.Conflict;
-        var previousPackageId = assignment?.PackageId;
+        Guid? previousPackageId = assignment?.PackageId;
         if (request.PackageId is { } packageId)
         {
-            var package = await db.AgentPackages.FromSqlInterpolated($"SELECT * FROM [resources].[AgentPackages] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {packageId}")
+            AgentPackage? package = await db.AgentPackages.FromSqlInterpolated($"SELECT * FROM [resources].[AgentPackages] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {packageId}")
                 .SingleOrDefaultAsync(token);
             if (package is null || !files.IsCached(package.Sha256, package.ManifestSha256)) return VersionAssignmentResult.Conflict;
             if (assignment is null) db.AgentVersionAssignments.Add(assignment = new AgentVersionAssignment { AgentId = agentId });

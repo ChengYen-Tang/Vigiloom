@@ -10,7 +10,7 @@ internal static class HttpHistogramRange
     {
         total = default;
         if (samples.Count == 0) return false;
-        var ordered = samples.OrderBy(x => x.End).ThenBy(x => x.Start).ToArray();
+        Sample[] ordered = samples.OrderBy(x => x.End).ThenBy(x => x.Start).ToArray();
         ulong count = 0;
         double sum = 0;
         ulong? from = null;
@@ -18,7 +18,7 @@ internal static class HttpHistogramRange
         Sample? previous = null;
         try
         {
-            foreach (var current in ordered)
+            foreach (Sample current in ordered)
             {
                 if (current.Start == 0 || current.Start >= current.End || !double.IsFinite(current.Sum) || current.Sum < 0)
                     return false;

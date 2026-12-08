@@ -13,7 +13,7 @@ internal static class CorrelationPlanner
         if (rules.Snapshot.Availability != SigmaAvailability.Ready || rules.Snapshot.RevisionId is null)
             return new(null, "The rule source is unavailable.");
 
-        var compiled = CorrelationCompiler.Compile(content, maximumWindow);
+        CorrelationCompileResult compiled = CorrelationCompiler.Compile(content, maximumWindow);
         if (compiled.Rule is not { } correlation) return new(null, compiled.Error);
 
         return Resolve(correlation, rules);
@@ -23,7 +23,7 @@ internal static class CorrelationPlanner
     {
         if (rules.Snapshot.Availability != SigmaAvailability.Ready || rules.Snapshot.RevisionId is null)
             return new(null, "The rule source is unavailable.");
-        var reference = CorrelationReference.Resolve(correlation.Reference, rules.References);
+        CorrelationReferenceResult reference = CorrelationReference.Resolve(correlation.Reference, rules.References);
         return reference.Status switch
         {
             CorrelationReferenceStatus.Ready when reference.Rule is { } baseRule => new(new(correlation, baseRule), null),

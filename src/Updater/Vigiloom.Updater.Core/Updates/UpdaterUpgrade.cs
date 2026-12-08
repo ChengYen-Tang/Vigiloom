@@ -8,21 +8,21 @@ public static class UpdaterUpgrade
     public static string? Select(string preparedDirectory, string runtimeIdentifier, string updaterVersion,
         string? currentAgentVersion, string targetAgentVersion)
     {
-        var directory = Path.Combine(preparedDirectory, "updater");
+        string? directory = Path.Combine(preparedDirectory, "updater");
         if (!Directory.Exists(directory)) return null;
-        var executable = Path.Combine(directory, runtimeIdentifier.StartsWith("win-", StringComparison.Ordinal)
+        string? executable = Path.Combine(directory, runtimeIdentifier.StartsWith("win-", StringComparison.Ordinal)
             ? "Vigiloom.Updater.exe" : "Vigiloom.Updater");
         if (!File.Exists(executable)) throw new InvalidDataException("The bundled Updater executable is missing.");
-        var candidate = InstalledAgentVersion.ReadUpdater(directory);
+        string candidate = InstalledAgentVersion.ReadUpdater(directory);
         return ShouldUpgrade(currentAgentVersion, targetAgentVersion, updaterVersion, candidate) ? directory : null;
     }
 
     internal static bool ShouldUpgrade(string? currentAgentVersion, string targetAgentVersion, string updaterVersion, string candidateVersion)
     {
-        return NuGetVersion.TryParse(currentAgentVersion, out var currentAgent) &&
-            NuGetVersion.TryParse(targetAgentVersion, out var targetAgent) &&
-            NuGetVersion.TryParse(updaterVersion, out var currentUpdater) &&
-            NuGetVersion.TryParse(candidateVersion, out var candidateUpdater) &&
+        return NuGetVersion.TryParse(currentAgentVersion, out NuGetVersion? currentAgent) &&
+            NuGetVersion.TryParse(targetAgentVersion, out NuGetVersion? targetAgent) &&
+            NuGetVersion.TryParse(updaterVersion, out NuGetVersion? currentUpdater) &&
+            NuGetVersion.TryParse(candidateVersion, out NuGetVersion? candidateUpdater) &&
             targetAgent > currentAgent && candidateUpdater > currentUpdater;
     }
 }

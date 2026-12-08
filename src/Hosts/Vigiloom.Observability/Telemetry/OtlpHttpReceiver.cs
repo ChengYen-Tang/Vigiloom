@@ -23,13 +23,13 @@ internal static class OtlpHttpReceiver
         where TRequest : class, IMessage<TRequest>
         where TResponse : IMessage
     {
-        var source = internalSource ?? ServiceSourceCredentialHandler.FromPrincipal(context.User);
+        AuthenticatedSource? source = internalSource ?? ServiceSourceCredentialHandler.FromPrincipal(context.User);
         if (source is null)
             return OtlpResponse.Failure(StatusCodes.Status401Unauthorized, "A valid service source credential is required.");
-        if (!MediaTypeHeaderValue.TryParse(context.Request.ContentType, out var contentType) ||
+        if (!MediaTypeHeaderValue.TryParse(context.Request.ContentType, out MediaTypeHeaderValue? contentType) ||
             !string.Equals(contentType.MediaType.Value, OtlpResponse.ContentType, StringComparison.OrdinalIgnoreCase))
             return OtlpResponse.Failure(StatusCodes.Status415UnsupportedMediaType, "Expected application/x-protobuf.");
-        var body = await OtlpBodyReader.ReadAsync(context.Request, parser, token);
+        OtlpBody<TRequest> body = await OtlpBodyReader.ReadAsync(context.Request, parser, token);
         if (body.Status != OtlpBodyStatus.Success || body.Message is null)
             return body.Status switch
             {
@@ -39,7 +39,7 @@ internal static class OtlpHttpReceiver
             };
         try
         {
-            var result = await export(source, body.Message, token);
+            ExportResult result = await export(source, body.Message, token);
             if (result.Status == ExportStatus.Unauthorized) diagnostics?.Record(ReceptionRejectionKind.SourceUnavailable, ReceptionIngress.Otlp, source.SourceId);
             if (result.ServiceNotAuthorized) diagnostics?.Record(ReceptionRejectionKind.ServiceNotAuthorized, ReceptionIngress.Otlp, source.SourceId);
             return OtlpResponse.FromResult(context, result, response);

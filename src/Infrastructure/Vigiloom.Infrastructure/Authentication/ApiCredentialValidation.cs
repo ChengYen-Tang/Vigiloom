@@ -16,7 +16,7 @@ public sealed class RemoteApiCredentialValidation(HttpClient client) : IApiCrede
 {
     public async Task<VerifiedApiCredentialResponse?> VerifyAsync(string value, CancellationToken token)
     {
-        using var response = await client.PostAsJsonAsync("internal/identity/api-credentials/validate",
+        using HttpResponseMessage response = await client.PostAsJsonAsync("internal/identity/api-credentials/validate",
             new VerifyApiCredentialRequest("vlg_" + value), token);
         if (response.StatusCode == HttpStatusCode.Unauthorized) return null;
         response.EnsureSuccessStatusCode();

@@ -27,13 +27,13 @@ public sealed class RemoteLineIntegrationTests(TestContext context)
     public Task OperationsReceivesSignedWebhookAndStoresSettings() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var operations = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
+            DbContextOptions<OperationsDbContext> operations = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
-            var scheduling = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(database.ConnectionString,
+            DbContextOptions<SchedulingDbContext> scheduling = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
-            await using (var db = new OperationsDbContext(operations)) await db.Database.MigrateAsync(token);
-            await using (var db = new SchedulingDbContext(scheduling)) await db.Database.MigrateAsync(token);
-            using var host = new WebApplicationFactory<OperationsHost::Program>().WithWebHostBuilder(builder =>
+            await using (OperationsDbContext db = new(operations)) await db.Database.MigrateAsync(token);
+            await using (SchedulingDbContext db = new(scheduling)) await db.Database.MigrateAsync(token);
+            using WebApplicationFactory<OperationsHost::Program> host = new WebApplicationFactory<OperationsHost::Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Hangfire:Enabled", "false");
                 builder.UseSetting("Temporal:EnableOperationsWorker", "false");
@@ -43,19 +43,19 @@ public sealed class RemoteLineIntegrationTests(TestContext context)
                 {
                     services.RemoveAll<IDataProtectionProvider>();
                     services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
-                    foreach (var item in services.Where(item => item.ImplementationType?.Name is "WorkDispatcher" or "LineAggregationWorker").ToArray()) services.Remove(item);
+                    foreach (ServiceDescriptor? item in services.Where(item => item.ImplementationType?.Name is "WorkDispatcher" or "LineAggregationWorker").ToArray()) services.Remove(item);
                 });
             });
-            using var client = host.CreateClient();
-            var remote = new RemoteLine(client);
+            using HttpClient client = host.CreateClient();
+            RemoteLine remote = new(client);
             Assert.IsTrue(await remote.SaveAsync(new Vigiloom.Web.Operations.LineChannelUpdate(true, "token", "secret", 25), Guid.CreateVersion7(), token));
-            var payload = Encoding.UTF8.GetBytes("{\"destination\":\"Utest\",\"events\":[{\"type\":\"join\",\"source\":{\"type\":\"group\",\"groupId\":\"Cnew\"}}]}");
-            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/line/webhook");
+            byte[] payload = Encoding.UTF8.GetBytes("{\"destination\":\"Utest\",\"events\":[{\"type\":\"join\",\"source\":{\"type\":\"group\",\"groupId\":\"Cnew\"}}]}");
+            using HttpRequestMessage request = new(HttpMethod.Post, "/api/v1/line/webhook");
             request.Content = new ByteArrayContent(payload);
             request.Headers.Add("x-line-signature", Convert.ToBase64String(HMACSHA256.HashData(Encoding.UTF8.GetBytes("secret"), payload)));
-            using var response = await client.SendAsync(request, token);
+            using HttpResponseMessage response = await client.SendAsync(request, token);
             Assert.AreEqual(System.Net.HttpStatusCode.OK, response.StatusCode);
-            var settings = await remote.GetAsync(token);
+            Operations.LineChannelView settings = await remote.GetAsync(token);
             Assert.AreEqual(25, settings.AggregationSeconds);
             Assert.AreEqual("Cnew", Assert.ContainsSingle(settings.Groups).ExternalId);
             Assert.IsFalse(settings.Groups[0].Approved);

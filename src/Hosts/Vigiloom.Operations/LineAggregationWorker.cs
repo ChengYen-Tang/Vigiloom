@@ -10,7 +10,7 @@ internal sealed class LineAggregationWorker(IServiceScopeFactory scopes, ILogger
         {
             try
             {
-                await using var scope = scopes.CreateAsyncScope();
+                await using AsyncServiceScope scope = scopes.CreateAsyncScope();
                 await scope.ServiceProvider.GetRequiredService<LineDeliveryQueue>().EnqueueNewAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }

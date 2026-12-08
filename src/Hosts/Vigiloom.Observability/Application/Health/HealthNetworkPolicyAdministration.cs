@@ -15,16 +15,16 @@ public sealed class HealthNetworkPolicyAdministration(IDbContextFactory<ServiceO
 {
     public async Task<HealthNetworkPolicySnapshot> GetAsync(CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var policy = await db.HealthNetworkPolicies.AsNoTracking().SingleOrDefaultAsync(x => x.Name == "central", token);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        HealthNetworkPolicy? policy = await db.HealthNetworkPolicies.AsNoTracking().SingleOrDefaultAsync(x => x.Name == "central", token);
         return policy is null ? new([], 0, "") : Map(policy);
     }
 
     public async Task<IReadOnlyList<HealthNetworkRevisionSnapshot>> ListRevisionsAsync(int page, CancellationToken token)
     {
         if (page is < 1 or > 1000) throw new ArgumentOutOfRangeException(nameof(page));
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var rows = await db.HealthNetworkRevisions.AsNoTracking().OrderByDescending(x => x.Generation)
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        HealthNetworkRevision[] rows = await db.HealthNetworkRevisions.AsNoTracking().OrderByDescending(x => x.Generation)
             .Skip((page - 1) * 50).Take(50).ToArrayAsync(token);
         return rows.Select(x => new HealthNetworkRevisionSnapshot(x.Generation, x.OccurredAt, x.ActorId,
             HealthNetworkPolicy.ParseNetworks(x.NetworksJson))).ToArray();
@@ -38,12 +38,12 @@ public sealed class HealthNetworkPolicyAdministration(IDbContextFactory<ServiceO
         catch (FormatException) { return null; }
         if (version.Length is not (0 or 8)) return null;
 
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
-        var policy = await db.HealthNetworkPolicies.FromSqlRaw("SELECT * FROM [service].[HealthNetworkPolicies] WITH (XLOCK, HOLDLOCK) WHERE [Name] = 'central'").SingleOrDefaultAsync(token);
-        var previousGeneration = policy?.Generation ?? 0;
-        var previousVersion = policy is null ? "" : Convert.ToBase64String(policy.Version);
-        var now = await DiscoveryTransaction.NowAsync(db, token);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        HealthNetworkPolicy? policy = await db.HealthNetworkPolicies.FromSqlRaw("SELECT * FROM [service].[HealthNetworkPolicies] WITH (XLOCK, HOLDLOCK) WHERE [Name] = 'central'").SingleOrDefaultAsync(token);
+        long previousGeneration = policy?.Generation ?? 0;
+        string previousVersion = policy is null ? "" : Convert.ToBase64String(policy.Version);
+        DateTimeOffset now = await DiscoveryTransaction.NowAsync(db, token);
         if (policy is null)
         {
             if (version.Length != 0) return null;

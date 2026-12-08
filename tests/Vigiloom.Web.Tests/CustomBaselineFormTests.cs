@@ -24,10 +24,10 @@ public sealed class CustomBaselineFormTests(TestContext context)
     public Task AdministratorCanRecordBaselineExceptionAndReaderCannot() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            var source = Guid.CreateVersion7(); var revision = Guid.CreateVersion7(); var device = Guid.CreateVersion7();
-            var security = new Security(source, revision, device);
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            Guid source = Guid.CreateVersion7(); Guid revision = Guid.CreateVersion7(); Guid device = Guid.CreateVersion7();
+            Security security = new(source, revision, device);
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address); builder.UseSetting("Services:Security:Url", "http://security");
                 builder.UseSetting("Hangfire:Enabled", "false");
@@ -41,7 +41,7 @@ public sealed class CustomBaselineFormTests(TestContext context)
                     services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => new DeviceHandler(device));
                 });
             });
-            using var admin = PingTestSite.Client(web); using var reader = PingTestSite.Client(web);
+            using HttpClient admin = PingTestSite.Client(web); using HttpClient reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token); await PingTestSite.LoginAsync(reader, "reader", token);
             string path = $"/devices/{device:D}?tab=security&baselineException=true";
             using (HttpResponseMessage denied = await reader.GetAsync(path, token))
@@ -63,8 +63,8 @@ public sealed class CustomBaselineFormTests(TestContext context)
     private static async Task<Dictionary<string, string>> Fields(HttpResponseMessage response, string name, CancellationToken token)
     {
         response.EnsureSuccessStatusCode();
-        var document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
-        var form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == name);
+        AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
+        AngleSharp.Dom.IElement form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == name);
         return form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
     }
     private sealed class DeviceHandler(Guid id) : HttpMessageHandler
@@ -83,7 +83,7 @@ public sealed class CustomBaselineFormTests(TestContext context)
             "/etc/ssh/sshd_config", "0600", "", "管理員自訂");
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var path = request.RequestUri!.AbsolutePath;
+            string path = request.RequestUri!.AbsolutePath;
             if (request.Method == HttpMethod.Post && path == $"/internal/v1/devices/{device:D}/baseline-exceptions")
             {
                 JsonElement body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken: token);

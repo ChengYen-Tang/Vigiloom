@@ -17,8 +17,8 @@ internal static class LinuxAssessmentFence
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(owners);
         ArgumentNullException.ThrowIfNull(clock);
-        var now = clock.GetUtcNow();
-        var transaction = db.Database.CurrentTransaction ?? throw new InvalidOperationException("Assessment publication requires a transaction.");
+        DateTimeOffset now = clock.GetUtcNow();
+        IDbContextTransaction transaction = db.Database.CurrentTransaction ?? throw new InvalidOperationException("Assessment publication requires a transaction.");
         if (transaction.GetDbTransaction().IsolationLevel != IsolationLevel.Serializable)
             throw new InvalidOperationException("Assessment publication requires serializable isolation.");
         if (assessment.Status != LinuxEvaluationStatus.Ready || assessment.SourceId is not { } sourceId ||
@@ -28,7 +28,7 @@ internal static class LinuxAssessmentFence
             assessment.Findings is null || string.IsNullOrWhiteSpace(assessment.Ecosystem) ||
             maximumAge <= TimeSpan.Zero || maximumAge > TimeSpan.FromDays(30)) return false;
         if (await DeviceHistoryDeletion.IsDeletedAsync(db, owner.DeviceId, token)) return false;
-        var source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
+        Domain.Intelligence.IntelligenceSource? source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
             .SingleOrDefaultAsync(token);
         if (source is null || source.Key != (assessment.IsDebian ? DebianRevisionStage.SourceKey : UbuntuRevisionStage.SourceKey) || !source.Enabled || source.LastObservedRevisionId != revisionId ||
             !source.Version.AsSpan().SequenceEqual(assessment.SourceVersion) || source.LastSuccessfulCheckAt is not { } checkedAt ||
@@ -36,12 +36,12 @@ internal static class LinuxAssessmentFence
         var revision = await db.IntelligenceRevisions.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceRevisions] WITH (UPDLOCK, HOLDLOCK) WHERE [SourceId] = {sourceId} AND [Id] = {revisionId}")
             .Select(x => new { x.Id, x.Revoked, x.Normalized }).SingleOrDefaultAsync(token);
         if (revision is null || revision.Revoked || !revision.Normalized) return false;
-        var active = await db.IntelligenceActivations.SingleOrDefaultAsync(x => x.SourceId == sourceId, token);
+        Domain.Intelligence.IntelligenceActivation? active = await db.IntelligenceActivations.SingleOrDefaultAsync(x => x.SourceId == sourceId, token);
         if (active is null || active.RevisionId != revisionId || !active.Version.AsSpan().SequenceEqual(assessment.ActivationVersion) ||
             !(assessment.IsDebian ? await DebianRevisionEligibility.IsEligibleAsync(db, sourceId, revisionId, token) :
                 await UbuntuRevisionEligibility.IsPublishableAsync(db, sourceId, revisionId, now, token))) return false;
-        var connection = db.Database.GetDbConnection();
-        var sqlTransaction = transaction.GetDbTransaction();
+        System.Data.Common.DbConnection? connection = db.Database.GetDbConnection();
+        System.Data.Common.DbTransaction? sqlTransaction = transaction.GetDbTransaction();
         if (!await owners.IsCurrentAsync(owner, token) ||
             !await InventoryAgentLock.TryAcquireAsync(connection, sqlTransaction, owner.AgentId, 5000, token)) return false;
         now = clock.GetUtcNow();

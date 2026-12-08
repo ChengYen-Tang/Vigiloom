@@ -16,12 +16,12 @@ internal static class YaraEndpoints
         app.MapGet(root, async (Guid deviceId, YaraScans scans, IHttpClientFactory clients, TimeProvider clock, HttpContext context, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "private, no-store";
-            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) || actor == Guid.Empty) return Results.Forbid();
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return Results.Forbid();
             try
             {
-                var jobs = await scans.ListAsync(deviceId, token);
-                var entry = new OperationAudit(actor, deviceId, clock.GetUtcNow().ToUniversalTime(), new EventEvidenceAccessed("yara-list", deviceId, deviceId));
-                using var response = await clients.CreateClient("operations").PostAsJsonAsync("internal/v1/audit/event-access", entry, token);
+                IReadOnlyList<YaraScanJob> jobs = await scans.ListAsync(deviceId, token);
+                OperationAudit entry = new(actor, deviceId, clock.GetUtcNow().ToUniversalTime(), new EventEvidenceAccessed("yara-list", deviceId, deviceId));
+                using HttpResponseMessage response = await clients.CreateClient("operations").PostAsJsonAsync("internal/v1/audit/event-access", entry, token);
                 response.EnsureSuccessStatusCode();
                 return Results.Ok(jobs);
             }
@@ -34,9 +34,9 @@ internal static class YaraEndpoints
             {
                 return await ApiMutation.ExecuteAsync(context, async actor =>
                 {
-                    var owner = await resources.ResolveAsync(deviceId, token);
+                    Contracts.Agent.Inventory.InventoryOwner? owner = await resources.ResolveAsync(deviceId, token);
                     if (owner is null) return Results.NotFound();
-                    var identity = new RegisteredAgentIdentity(owner.AgentId, owner.DeviceId, owner.DeviceGeneration);
+                    RegisteredAgentIdentity identity = new(owner.AgentId, owner.DeviceId, owner.DeviceGeneration);
                     YaraScanJob? job = await scans.CreateAsync(identity, input, actor, token);
                     return job is null ? Results.NotFound() : Results.Ok(job);
                 }, allowApiCredential: false);

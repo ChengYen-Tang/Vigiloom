@@ -21,7 +21,7 @@ internal static class LogIngestion
             scope.CalculateSize() > MaximumGroupBytes ||
             resource.Resource.CalculateSize() > MaximumContextBytes || (scope.Scope?.CalculateSize() ?? 0) > MaximumContextBytes)
             return false;
-        foreach (var log in scope.LogRecords)
+        foreach (LogRecord? log in scope.LogRecords)
             if (log.CalculateSize() > MaximumRecordBytes || !ValidId(log.TraceId, 16) || !ValidId(log.SpanId, 8) ||
                 !TryEventTime(EffectiveTime(log), out _)) return false;
         return true;
@@ -62,9 +62,9 @@ internal static class LogIngestion
 
     internal static LogIngestionStatus CheckTimes(ScopeLogs scope, DateTimeOffset approvedAt, DateTimeOffset received)
     {
-        if (received < approvedAt || scope.LogRecords.Any(log => EffectiveTime(log) != 0 && TryEventTime(EffectiveTime(log), out var eventTime) && eventTime < approvedAt))
+        if (received < approvedAt || scope.LogRecords.Any(log => EffectiveTime(log) != 0 && TryEventTime(EffectiveTime(log), out DateTimeOffset eventTime) && eventTime < approvedAt))
             return LogIngestionStatus.BeforeApproval;
-        if (scope.LogRecords.Any(log => EffectiveTime(log) != 0 && TryEventTime(EffectiveTime(log), out var eventTime) && eventTime - received > TimeSpan.FromMinutes(5)))
+        if (scope.LogRecords.Any(log => EffectiveTime(log) != 0 && TryEventTime(EffectiveTime(log), out DateTimeOffset eventTime) && eventTime - received > TimeSpan.FromMinutes(5)))
             return LogIngestionStatus.FutureTimestamp;
         return LogIngestionStatus.Accepted;
     }
@@ -75,7 +75,7 @@ internal static class LogIngestion
 
     private static bool TryEventTime(ulong unixNanoseconds, out DateTimeOffset timestamp)
     {
-        var ticks = unixNanoseconds / 100;
+        ulong ticks = unixNanoseconds / 100;
         if (ticks > (ulong)(DateTimeOffset.MaxValue.Ticks - DateTimeOffset.UnixEpoch.Ticks)) { timestamp = default; return false; }
         timestamp = DateTimeOffset.UnixEpoch.AddTicks((long)ticks);
         return true;

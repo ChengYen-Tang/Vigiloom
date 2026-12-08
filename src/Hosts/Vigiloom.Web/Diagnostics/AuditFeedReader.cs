@@ -42,7 +42,7 @@ internal sealed class AuditFeedReader(IdentityAuditReader identity, RemoteDevice
 
     private async Task<AuditFeedPage> SecurityInventoryAsync(OperationAuditQuery query, CancellationToken token)
     {
-        using var response = await clients.CreateClient("security").PostAsJsonAsync("internal/v1/inventory-settings/audit", query, token);
+        using HttpResponseMessage response = await clients.CreateClient("security").PostAsJsonAsync("internal/v1/inventory-settings/audit", query, token);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<AuditFeedPage>(cancellationToken: token)
             ?? throw new InvalidOperationException("Security returned an empty audit page.");

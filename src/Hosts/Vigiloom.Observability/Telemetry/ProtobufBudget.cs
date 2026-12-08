@@ -10,19 +10,19 @@ internal static class ProtobufBudget
 
     internal static bool Allows(ReadOnlySpan<byte> data, MessageDescriptor descriptor)
     {
-        var remaining = MaximumFields;
+        int remaining = MaximumFields;
         return Scan(data, descriptor, 0, ref remaining);
     }
 
     private static bool Scan(ReadOnlySpan<byte> data, MessageDescriptor descriptor, int depth, ref int remaining)
     {
         if (depth > MaximumDepth) return false;
-        var offset = 0;
+        int offset = 0;
         while (offset < data.Length)
         {
-            if (--remaining < 0 || !Varint(data, ref offset, out var tag) || tag > uint.MaxValue || (tag >> 3) == 0) return false;
-            var number = (int)(tag >> 3);
-            var field = descriptor.FindFieldByNumber(number);
+            if (--remaining < 0 || !Varint(data, ref offset, out ulong tag) || tag > uint.MaxValue || (tag >> 3) == 0) return false;
+            int number = (int)(tag >> 3);
+            FieldDescriptor? field = descriptor.FindFieldByNumber(number);
             switch (tag & 7)
             {
                 case 0:
@@ -32,8 +32,8 @@ internal static class ProtobufBudget
                     if (!Advance(data, ref offset, 8)) return false;
                     break;
                 case 2:
-                    if (!Varint(data, ref offset, out var size) || size > (ulong)(data.Length - offset)) return false;
-                    var slice = data.Slice(offset, (int)size);
+                    if (!Varint(data, ref offset, out ulong size) || size > (ulong)(data.Length - offset)) return false;
+                    ReadOnlySpan<byte> slice = data.Slice(offset, (int)size);
                     offset += (int)size;
                     if (field?.FieldType == FieldType.Message)
                     {
@@ -57,7 +57,7 @@ internal static class ProtobufBudget
 
     private static bool Packed(ReadOnlySpan<byte> data, FieldType type, ref int remaining)
     {
-        var offset = 0;
+        int offset = 0;
         while (offset < data.Length)
         {
             if (--remaining < 0) return false;
@@ -82,10 +82,10 @@ internal static class ProtobufBudget
     private static bool Varint(ReadOnlySpan<byte> data, ref int offset, out ulong value)
     {
         value = 0;
-        for (var shift = 0; shift < 70; shift += 7)
+        for (int shift = 0; shift < 70; shift += 7)
         {
             if (offset == data.Length) return false;
-            var next = data[offset++];
+            byte next = data[offset++];
             if (shift == 63 && next > 1) return false;
             value |= (ulong)(next & 0x7f) << shift;
             if ((next & 0x80) == 0) return true;

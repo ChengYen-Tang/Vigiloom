@@ -12,7 +12,7 @@ internal static class InternalSpeedAdministration
         app.MapPost("/internal/v1/speed/settings", async (SpeedSettingsCommand command, SpeedSettings settings, CancellationToken token) =>
         {
             if (command.Input is null || !SpeedSettings.Valid(command.Input) || command.Actor == Guid.Empty) return Results.BadRequest();
-            var result = await settings.UpdateAsync(command.Input, command.Actor, token);
+            SpeedSettingsSnapshot? result = await settings.UpdateAsync(command.Input, command.Actor, token);
             return result is null ? Results.Conflict() : Results.Ok(result);
         });
         app.MapGet("/internal/v1/speed/retention", async (SpeedRetentionSettings settings, CancellationToken token) =>
@@ -20,7 +20,7 @@ internal static class InternalSpeedAdministration
         app.MapPost("/internal/v1/speed/retention/preview", async (SpeedRetentionPreviewCommand command, SpeedRetentionSettings settings, CancellationToken token) =>
         {
             if (!SpeedRetentionLimits.IsValid(command.Days) || command.Actor == Guid.Empty) return Results.BadRequest();
-            var result = await settings.PreviewAsync(command.Days, command.Version, command.Actor, token);
+            SpeedRetentionPreview? result = await settings.PreviewAsync(command.Days, command.Version, command.Actor, token);
             return result is null ? Results.Conflict() : Results.Ok(result);
         });
         app.MapPost("/internal/v1/speed/retention", async (SpeedRetentionCommand command, SpeedRetentionSettings settings, CancellationToken token) =>
@@ -28,7 +28,7 @@ internal static class InternalSpeedAdministration
             if (command.Input is null || !SpeedRetentionLimits.IsValid(command.Input.Days) || command.Actor == Guid.Empty) return Results.BadRequest();
             try
             {
-                var result = await settings.UpdateAsync(command.Input, command.Actor, token);
+                SpeedRetentionSnapshot? result = await settings.UpdateAsync(command.Input, command.Actor, token);
                 return result is null ? Results.Conflict() : Results.Ok(result);
             }
             catch (ArgumentException) { return Results.BadRequest(); }

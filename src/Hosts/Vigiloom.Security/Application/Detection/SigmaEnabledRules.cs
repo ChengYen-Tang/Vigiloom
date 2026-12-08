@@ -16,35 +16,35 @@ internal sealed class SigmaEnabledRules(IDbContextFactory<SecurityAnalysisDbCont
 {
     internal async Task<SigmaEnabledRuleSet> LoadAsync(CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
         var enabled = await (from activation in db.SigmaRuleActivations.AsNoTracking()
             join test in db.SigmaRuleTests.AsNoTracking() on activation.TestId equals test.Id
             where activation.Enabled
             select new { activation.Id, activation.SourceId, activation.TestId, activation.Version, ActivationPath = activation.Path, TestSourceId = test.SourceId, test.RevisionId, test.ActivationVersion,
                 TestPath = test.Path, test.Digest, test.MatcherVersion, test.Passed, test.SamplesJson }).ToArrayAsync(token);
-        var rules = await loader.LoadSelectedAsync(enabled.Select(x => x.ActivationPath).ToArray(), token);
+        SigmaRuleSet rules = await loader.LoadSelectedAsync(enabled.Select(x => x.ActivationPath).ToArray(), token);
         if (rules.Snapshot.Availability != SigmaAvailability.Ready || rules.Snapshot.SourceId is not { } sourceId)
             return new(new SigmaRuleSet(rules.Snapshot, [], rules.Rejected) { References = rules.References }, [], []);
-        var byPath = rules.Rules.ToDictionary(x => x.Source.Path, StringComparer.Ordinal);
-        var correlationsByPath = rules.Correlations.ToDictionary(x => x.Source.Path, StringComparer.Ordinal);
-        var selected = new List<SigmaCompiledEntry>(enabled.Length);
-        var selectedCorrelations = new List<SigmaCorrelationEntry>();
-        var versions = new List<SigmaEnabledRuleVersion>(enabled.Length);
-        var unavailable = new List<string>();
+        Dictionary<string, SigmaCompiledEntry> byPath = rules.Rules.ToDictionary(x => x.Source.Path, StringComparer.Ordinal);
+        Dictionary<string, SigmaCorrelationEntry> correlationsByPath = rules.Correlations.ToDictionary(x => x.Source.Path, StringComparer.Ordinal);
+        List<SigmaCompiledEntry> selected = new(enabled.Length);
+        List<SigmaCorrelationEntry> selectedCorrelations = new();
+        List<SigmaEnabledRuleVersion> versions = new(enabled.Length);
+        List<string> unavailable = new();
         foreach (var entry in enabled)
         {
             if (entry.SourceId != sourceId) continue;
             if (entry.TestSourceId != sourceId || !string.Equals(entry.ActivationPath, entry.TestPath, StringComparison.Ordinal) ||
                 !entry.Passed || entry.RevisionId != rules.Snapshot.RevisionId ||
                 entry.ActivationVersion != rules.Snapshot.ActivationVersion || entry.MatcherVersion != SigmaTesting.MatcherVersion ||
-                !SigmaExceptions.TryRead(entry.SamplesJson, out var exceptions))
+                !SigmaExceptions.TryRead(entry.SamplesJson, out IReadOnlyList<SigmaRuleException>? exceptions))
             {
                 unavailable.Add(entry.ActivationPath);
                 continue;
             }
-            if (byPath.TryGetValue(entry.ActivationPath, out var rule) && string.Equals(entry.Digest, rule.Source.Sha256, StringComparison.Ordinal))
+            if (byPath.TryGetValue(entry.ActivationPath, out SigmaCompiledEntry? rule) && string.Equals(entry.Digest, rule.Source.Sha256, StringComparison.Ordinal))
                 selected.Add(rule);
-            else if (correlationsByPath.TryGetValue(entry.ActivationPath, out var correlation) &&
+            else if (correlationsByPath.TryGetValue(entry.ActivationPath, out SigmaCorrelationEntry? correlation) &&
                 string.Equals(entry.Digest, correlation.Source.Sha256, StringComparison.Ordinal) &&
                 CorrelationTestEvidence.Matches(entry.SamplesJson, correlation))
                 selectedCorrelations.Add(correlation);
@@ -65,10 +65,10 @@ internal sealed class SigmaEnabledRules(IDbContextFactory<SecurityAnalysisDbCont
     {
         if (db.Database.CurrentTransaction is null || selection.Rules.Snapshot.SourceId is not { } sourceId)
             throw new InvalidOperationException("A transaction and selected source are required.");
-        var source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
+        Domain.Intelligence.IntelligenceSource? source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
             .AsNoTracking().SingleOrDefaultAsync(token);
         if (source is null || await catalog.CheckSelectionAsync(db, selection.Rules.Snapshot, token) != SigmaAvailability.Ready) return false;
-        var ids = selection.Versions.Select(x => x.Id).ToArray();
+        Guid[] ids = selection.Versions.Select(x => x.Id).ToArray();
         var current = await db.SigmaRuleActivations.AsNoTracking().Where(x => ids.Contains(x.Id))
             .Select(x => new { x.Id, x.TestId, x.Path, x.Enabled, x.Version }).ToDictionaryAsync(x => x.Id, token);
         return selection.Versions.All(expected => current.TryGetValue(expected.Id, out var actual) && actual.Enabled &&

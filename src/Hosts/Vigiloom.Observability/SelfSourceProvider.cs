@@ -10,9 +10,9 @@ internal sealed class SelfSourceProvider(IDbContextFactory<ServiceObservabilityD
 {
     public async Task<AuthenticatedSource> GetAsync(CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
-        var source = await db.Sources.FromSqlRaw("SELECT * FROM service.Sources WITH (UPDLOCK, HOLDLOCK) WHERE IsSelf = 1")
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        ServiceSource? source = await db.Sources.FromSqlRaw("SELECT * FROM service.Sources WITH (UPDLOCK, HOLDLOCK) WHERE IsSelf = 1")
             .SingleOrDefaultAsync(token);
         if (source is null)
         {

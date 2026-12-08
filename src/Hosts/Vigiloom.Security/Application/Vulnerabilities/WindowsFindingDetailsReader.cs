@@ -10,7 +10,7 @@ internal static class WindowsFindingDetailsReader
         if (json is null || json.Length > 8192) return null;
         try
         {
-            var result = JsonSerializer.Deserialize<WindowsFindingDetails>(json);
+            WindowsFindingDetails? result = JsonSerializer.Deserialize<WindowsFindingDetails>(json);
             return result?.ObservedKbs is { Count: <= 500 } ids && ids.All(ValidKb) &&
                 (result.SupersedingKbs is null || result.SupersedingKbs.Count <= 500 && result.SupersedingKbs.All(ValidKb))
                 && (result.CatalogReferences is null || result.CatalogReferences.Count <= 40 && result.CatalogReferences.All(x =>

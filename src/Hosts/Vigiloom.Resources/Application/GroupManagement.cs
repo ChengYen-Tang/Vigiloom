@@ -22,24 +22,24 @@ public sealed class GroupManagement(IDbContextFactory<ResourcesDbContext> contex
     {
         page = Math.Clamp(page, 1, int.MaxValue / PageSize);
         search = search?.Trim();
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var query = db.Groups.AsNoTracking();
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        IQueryable<Group>? query = db.Groups.AsNoTracking();
         if (!string.IsNullOrEmpty(search)) query = query.Where(x => x.Name.Contains(search) || (x.Description != null && x.Description.Contains(search)));
-        var total = await query.CountAsync(token);
-        var rows = await Project(db, query.OrderBy(x => x.Name).ThenBy(x => x.RowId).Skip((page - 1) * PageSize).Take(PageSize)).ToArrayAsync(token);
+        int total = await query.CountAsync(token);
+        GroupRow[] rows = await Project(db, query.OrderBy(x => x.Name).ThenBy(x => x.RowId).Skip((page - 1) * PageSize).Take(PageSize)).ToArrayAsync(token);
         return new(rows.Select(Map).ToArray(), page, PageSize, total);
     }
 
     public async Task<GroupDetails?> GetAsync(Guid id, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var row = await Project(db, db.Groups.AsNoTracking().Where(x => x.Id == id)).SingleOrDefaultAsync(token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        GroupRow? row = await Project(db, db.Groups.AsNoTracking().Where(x => x.Id == id)).SingleOrDefaultAsync(token);
         return row is null ? null : Map(row);
     }
 
     public async Task<DeviceGroupOption[]> GetDeviceGroupOptionsAsync(Guid? deviceId, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         return await db.Groups.OrderBy(group => group.Name).ThenBy(group => group.Id)
             .Select(group => new DeviceGroupOption(group.Id, group.Name,
                 deviceId.HasValue && db.DeviceGroups.Any(link => link.DeviceId == deviceId && link.GroupId == group.Id)))
@@ -49,11 +49,11 @@ public sealed class GroupManagement(IDbContextFactory<ResourcesDbContext> contex
     public async Task<DeviceGroupPage> ListForDeviceAsync(Guid deviceId, int page, CancellationToken token)
     {
         page = Math.Clamp(page, 1, int.MaxValue / PageSize);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var query = db.Groups.AsNoTracking().Where(g => db.DeviceGroups.Any(m => m.DeviceId == deviceId && m.GroupId == g.Id));
-        var total = await query.CountAsync(token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        IQueryable<Group> query = db.Groups.AsNoTracking().Where(g => db.DeviceGroups.Any(m => m.DeviceId == deviceId && m.GroupId == g.Id));
+        int total = await query.CountAsync(token);
         page = Math.Min(page, total == 0 ? 1 : (total - 1) / PageSize + 1);
-        var items = await query.OrderBy(g => g.Name).ThenBy(g => g.RowId).Skip((page - 1) * PageSize).Take(PageSize)
+        DeviceGroupSummary[] items = await query.OrderBy(g => g.Name).ThenBy(g => g.RowId).Skip((page - 1) * PageSize).Take(PageSize)
             .Select(g => new DeviceGroupSummary(g.Id, g.Name)).ToArrayAsync(token);
         return new(items, page, PageSize, total);
     }
@@ -63,14 +63,14 @@ public sealed class GroupManagement(IDbContextFactory<ResourcesDbContext> contex
     {
         page = Math.Clamp(page, 1, int.MaxValue / PageSize);
         search = search?.Trim();
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var devices = db.Devices.AsNoTracking().Where(x => !x.IsArchived);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        IQueryable<Device>? devices = db.Devices.AsNoTracking().Where(x => !x.IsArchived);
         if (!string.IsNullOrEmpty(search)) devices = devices.Where(x => x.Name.Contains(search) || x.Address.Contains(search));
         if (ungrouped) devices = devices.Where(x => !db.DeviceGroups.Any(m => m.DeviceId == x.Id));
         if (groupId is not null && member is true) devices = devices.Where(x => db.DeviceGroups.Any(m => m.GroupId == groupId && m.DeviceId == x.Id));
         if (groupId is not null && member is false) devices = devices.Where(x => !db.DeviceGroups.Any(m => m.GroupId == groupId && m.DeviceId == x.Id));
-        var total = await devices.CountAsync(token);
-        var items = await devices.OrderBy(x => x.Name).ThenBy(x => x.RowId).Skip((page - 1) * PageSize).Take(PageSize)
+        int total = await devices.CountAsync(token);
+        GroupDevice[] items = await devices.OrderBy(x => x.Name).ThenBy(x => x.RowId).Skip((page - 1) * PageSize).Take(PageSize)
             .Select(x => new GroupDevice(x.Id, x.Name, x.Address, x.DeepMonitoring, x.IsEnabled,
                 groupId != null && db.DeviceGroups.Any(m => m.GroupId == groupId && m.DeviceId == x.Id))).ToArrayAsync(token);
         return new(items, page, PageSize, total);
@@ -79,13 +79,13 @@ public sealed class GroupManagement(IDbContextFactory<ResourcesDbContext> contex
     public async Task<GroupResult> CreateAsync(GroupInput input, Guid actor, CancellationToken token)
     {
         ArgumentOutOfRangeException.ThrowIfEqual(actor, Guid.Empty);
-        var (name, description, errors) = Validate(input, requireVersion: false);
+        (string name, string? description, Dictionary<string, string[]> errors) = Validate(input, requireVersion: false);
         if (string.Equals(name, SelfServiceRegistration.GroupName, StringComparison.OrdinalIgnoreCase)) return ReservedName();
         if (errors.Count != 0) return new(GroupResultStatus.Invalid, Errors: errors);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
-        var now = clock.GetUtcNow().ToUniversalTime();
-        var group = new Group(name, description, now);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        DateTimeOffset now = clock.GetUtcNow().ToUniversalTime();
+        Group group = new(name, description, now);
         db.Groups.Add(group);
         try { await db.SaveChangesAsync(token); }
         catch (DbUpdateException ex) when (IsDuplicate(ex)) { return DuplicateName(); }
@@ -98,8 +98,8 @@ public sealed class GroupManagement(IDbContextFactory<ResourcesDbContext> contex
         ArgumentOutOfRangeException.ThrowIfEqual(actor, Guid.Empty);
         (string name, string? description, Dictionary<string, string[]> errors) = Validate(input, requireVersion: true);
         if (errors.Count != 0) return new(GroupResultStatus.Invalid, Errors: errors);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         var row = await db.Groups.Where(g => g.Id == id)
             .Select(g => new { Group = g, IsSelf = g.Name == SelfServiceRegistration.GroupName }).SingleOrDefaultAsync(token);
         if (row is null) return new(GroupResultStatus.NotFound);
@@ -129,28 +129,28 @@ public sealed class GroupManagement(IDbContextFactory<ResourcesDbContext> contex
     public async Task<GroupResult> ChangeMembersAsync(Guid id, GroupMembershipChange change, Guid actor, CancellationToken token)
     {
         ArgumentOutOfRangeException.ThrowIfEqual(actor, Guid.Empty);
-        if (!TryVersion(change.Version, out var version)) return Invalid("version", "請重新整理後再試。");
-        var add = change.Add ?? [];
-        var remove = change.Remove ?? [];
+        if (!TryVersion(change.Version, out byte[]? version)) return Invalid("version", "請重新整理後再試。");
+        Guid[] add = change.Add ?? [];
+        Guid[] remove = change.Remove ?? [];
         if (add.Length + remove.Length > MaxBatchSize || add.Any(x => x == Guid.Empty) || remove.Any(x => x == Guid.Empty) || add.Intersect(remove).Any())
             return Invalid("members", $"每次最多處理 {MaxBatchSize} 筆，且同一設備不能同時加入及移出。");
-        var addIds = add.Distinct().ToArray();
-        var removeIds = remove.Distinct().ToArray();
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, token);
+        Guid[] addIds = add.Distinct().ToArray();
+        Guid[] removeIds = remove.Distinct().ToArray();
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, token);
         // Lock the group for membership/deletion and retain device locks until commit, without
         // serializable gap locks on unrelated groups' membership ranges.
-        var group = await db.Groups.FromSqlInterpolated($"SELECT * FROM [resources].[Groups] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}").SingleOrDefaultAsync(token);
+        Group? group = await db.Groups.FromSqlInterpolated($"SELECT * FROM [resources].[Groups] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}").SingleOrDefaultAsync(token);
         if (group is null) return new(GroupResultStatus.NotFound);
         if (!group.Version.AsSpan().SequenceEqual(version)) return new(GroupResultStatus.Conflict);
-        var found = await db.Devices.FromSqlRaw("SELECT * FROM [resources].[Devices] WITH (HOLDLOCK)")
+        Guid[] found = await db.Devices.FromSqlRaw("SELECT * FROM [resources].[Devices] WITH (HOLDLOCK)")
             .Where(x => addIds.Contains(x.Id) && !x.IsArchived).Select(x => x.Id).ToArrayAsync(token);
         if (found.Length != addIds.Length) return Invalid("members", "設備不存在或已封存，請重新整理後再試。");
-        var relevant = await db.DeviceGroups.Where(x => x.GroupId == id && (addIds.Contains(x.DeviceId) || removeIds.Contains(x.DeviceId))).ToListAsync(token);
-        var present = relevant.Select(x => x.DeviceId).ToHashSet();
+        List<DeviceGroup> relevant = await db.DeviceGroups.Where(x => x.GroupId == id && (addIds.Contains(x.DeviceId) || removeIds.Contains(x.DeviceId))).ToListAsync(token);
+        HashSet<Guid>? present = relevant.Select(x => x.DeviceId).ToHashSet();
         db.DeviceGroups.AddRange(addIds.Where(x => !present.Contains(x)).Select(x => new DeviceGroup(id, x)));
         db.DeviceGroups.RemoveRange(relevant.Where(x => removeIds.Contains(x.DeviceId)));
-        var now = clock.GetUtcNow().ToUniversalTime();
+        DateTimeOffset now = clock.GetUtcNow().ToUniversalTime();
         group.Touch(now);
         db.Entry(group).Property(x => x.UpdatedAt).IsModified = true;
         await db.SaveChangesAsync(token);
@@ -162,10 +162,10 @@ public sealed class GroupManagement(IDbContextFactory<ResourcesDbContext> contex
     public async Task<GroupResult> DeleteAsync(Guid id, string? expectedVersion, Guid actor, CancellationToken token)
     {
         ArgumentOutOfRangeException.ThrowIfEqual(actor, Guid.Empty);
-        if (!TryVersion(expectedVersion, out var version)) return Invalid("version", "請重新整理後再試。");
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        var group = await db.Groups.FromSqlInterpolated($"SELECT * FROM [resources].[Groups] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}").SingleOrDefaultAsync(token);
+        if (!TryVersion(expectedVersion, out byte[]? version)) return Invalid("version", "請重新整理後再試。");
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        Group? group = await db.Groups.FromSqlInterpolated($"SELECT * FROM [resources].[Groups] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}").SingleOrDefaultAsync(token);
         if (group is null) return new(GroupResultStatus.NotFound);
         if (!group.Version.AsSpan().SequenceEqual(version)) return new(GroupResultStatus.Conflict);
         if (await db.Groups.AnyAsync(g => g.Id == id && g.Name == SelfServiceRegistration.GroupName, token))
@@ -203,10 +203,10 @@ public sealed class GroupManagement(IDbContextFactory<ResourcesDbContext> contex
 
     private static (string Name, string? Description, Dictionary<string, string[]> Errors) Validate(GroupInput input, bool requireVersion)
     {
-        var name = input.Name?.Trim() ?? "";
-        var description = input.Description?.Trim();
+        string name = input.Name?.Trim() ?? "";
+        string? description = input.Description?.Trim();
         if (description?.Length == 0) description = null;
-        var errors = new Dictionary<string, string[]>();
+        Dictionary<string, string[]>? errors = new();
         if (name.Length is 0 or > 256) errors["name"] = ["請輸入 1 至 256 個字元的群組名稱。"];
         if (description?.Length > 1024) errors["description"] = ["說明最多 1024 個字元。"];
         if (requireVersion && !TryVersion(input.Version, out _)) errors["version"] = ["請重新整理後再試。"];

@@ -28,7 +28,7 @@ public sealed class TelemetryRetentionSettings(IDbContextFactory<ServiceObservab
     public async Task<TelemetryRetentionSnapshot> GetAsync(CancellationToken token)
     {
         await EnsureAsync(contexts, token);
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         return Snapshot(await db.TelemetryRetentionSettings.AsNoTracking().SingleAsync(x => x.Slot == 1, token));
     }
 
@@ -37,32 +37,32 @@ public sealed class TelemetryRetentionSettings(IDbContextFactory<ServiceObservab
         ArgumentNullException.ThrowIfNull(input);
         if (!TelemetryRetentionLimits.IsValid(input.LogDays, input.TraceDays) || actor == Guid.Empty) throw new ArgumentException("Invalid telemetry retention settings.");
         await EnsureAsync(contexts, token);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var tx = await db.Database.BeginTransactionAsync(token);
-        var policy = await LockAsync(db, token);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
+        TelemetryRetentionSetting? policy = await LockAsync(db, token);
         if (!string.Equals(input.Version, Convert.ToBase64String(policy.Version), StringComparison.Ordinal)) return null;
-        var rawDays = input.MetricRawDays ?? policy.MetricRawDays;
-        var rollupDays = input.MetricRollupDays ?? policy.MetricRollupDays;
-        var healthDays = input.HealthDays ?? policy.HealthDays;
+        int rawDays = input.MetricRawDays ?? policy.MetricRawDays;
+        int rollupDays = input.MetricRollupDays ?? policy.MetricRollupDays;
+        int healthDays = input.HealthDays ?? policy.HealthDays;
         if (!TelemetryRetentionLimits.IsValidMetrics(rawDays, rollupDays) || !TelemetryRetentionLimits.IsValidHealth(healthDays)) throw new ArgumentException("Invalid retention settings.");
-        var now = await NowAsync(db, token);
-        var cutoff = now.AddDays(-input.LogDays);
-        var logs = await applicationLogs.CountBeforeAsync(cutoff, token);
-        var hostLogCount = hostLogs is null ? 0 : await hostLogs.CountAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), now, input.LogDays, token);
-        var detectionCount = securityDetections is null ? 0 : await securityDetections.CountAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), now, input.LogDays, token);
-        var spans = await db.TraceSpans.LongCountAsync(x => x.StartedAt < now.AddDays(-input.TraceDays), token);
-        var points = await db.MetricPoints.LongCountAsync(x => x.OccurredAt < now.AddDays(-rawDays), token);
-        var windows = await db.MetricRollupWindows.LongCountAsync(x => x.WindowStart < now.AddDays(-rollupDays), token);
+        DateTimeOffset now = await NowAsync(db, token);
+        DateTimeOffset cutoff = now.AddDays(-input.LogDays);
+        long logs = await applicationLogs.CountBeforeAsync(cutoff, token);
+        long hostLogCount = hostLogs is null ? 0 : await hostLogs.CountAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), now, input.LogDays, token);
+        long detectionCount = securityDetections is null ? 0 : await securityDetections.CountAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), now, input.LogDays, token);
+        long spans = await db.TraceSpans.LongCountAsync(x => x.StartedAt < now.AddDays(-input.TraceDays), token);
+        long points = await db.MetricPoints.LongCountAsync(x => x.OccurredAt < now.AddDays(-rawDays), token);
+        long windows = await db.MetricRollupWindows.LongCountAsync(x => x.WindowStart < now.AddDays(-rollupDays), token);
         logs += await db.IncidentEvidence.LongCountAsync(x => x.Signal == (byte)DiagnosticSignal.Log && x.Minute < cutoff, token);
         spans += await db.IncidentEvidence.LongCountAsync(x => x.Signal == (byte)DiagnosticSignal.Trace && x.Minute < now.AddDays(-input.TraceDays), token);
         windows += await db.StabilityMetrics.LongCountAsync(x => x.Daily ? x.Start.AddDays(1) <= now.AddDays(-rollupDays)
             : x.Start.AddMinutes(1) <= now.AddDays(-rollupDays), token);
-        var healthCutoff = now.AddDays(-healthDays);
-        var intervals = await db.HealthStateIntervals.LongCountAsync(x => x.EndedAt != null && x.EndedAt < healthCutoff, token);
-        var observations = await db.HealthObservations.LongCountAsync(x => x.ObservedAt < healthCutoff &&
+        DateTimeOffset healthCutoff = now.AddDays(-healthDays);
+        long intervals = await db.HealthStateIntervals.LongCountAsync(x => x.EndedAt != null && x.EndedAt < healthCutoff, token);
+        long observations = await db.HealthObservations.LongCountAsync(x => x.ObservedAt < healthCutoff &&
             !db.HealthSchedules.Any(schedule => schedule.TargetId == x.TargetId && schedule.LastEvaluatedAt == x.ObservedAt), token);
         await tx.CommitAsync(token);
-        var proof = protector.Protect(JsonSerializer.Serialize(new PreviewProof(actor, input.LogDays, input.TraceDays, rawDays, rollupDays, healthDays, input.Version, now)));
+        string proof = protector.Protect(JsonSerializer.Serialize(new PreviewProof(actor, input.LogDays, input.TraceDays, rawDays, rollupDays, healthDays, input.Version, now)));
         return new(input.LogDays, input.TraceDays, now, logs, spans, input.Version, proof, rawDays, rollupDays, points, windows, healthDays, observations, intervals, hostLogCount, detectionCount);
     }
 
@@ -71,24 +71,24 @@ public sealed class TelemetryRetentionSettings(IDbContextFactory<ServiceObservab
         ArgumentNullException.ThrowIfNull(input);
         if (!TelemetryRetentionLimits.IsValid(input.LogDays, input.TraceDays) || actor == Guid.Empty) throw new ArgumentException("Invalid telemetry retention settings.");
         await EnsureAsync(contexts, token);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var tx = await db.Database.BeginTransactionAsync(token);
-        var policy = await LockAsync(db, token);
-        var version = Convert.ToBase64String(policy.Version);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
+        TelemetryRetentionSetting? policy = await LockAsync(db, token);
+        string? version = Convert.ToBase64String(policy.Version);
         if (!string.Equals(input.Version, version, StringComparison.Ordinal)) return null;
-        var rawDays = input.MetricRawDays ?? policy.MetricRawDays;
-        var rollupDays = input.MetricRollupDays ?? policy.MetricRollupDays;
-        var healthDays = input.HealthDays ?? policy.HealthDays;
+        int rawDays = input.MetricRawDays ?? policy.MetricRawDays;
+        int rollupDays = input.MetricRollupDays ?? policy.MetricRollupDays;
+        int healthDays = input.HealthDays ?? policy.HealthDays;
         if (!TelemetryRetentionLimits.IsValidMetrics(rawDays, rollupDays) || !TelemetryRetentionLimits.IsValidHealth(healthDays)) throw new ArgumentException("Invalid retention settings.");
-        var now = await NowAsync(db, token);
+        DateTimeOffset now = await NowAsync(db, token);
         if ((input.LogDays < policy.LogDays || input.TraceDays < policy.TraceDays || rawDays < policy.MetricRawDays || rollupDays < policy.MetricRollupDays || healthDays < policy.HealthDays) &&
             !ValidProof(input, rawDays, rollupDays, healthDays, actor, now))
             throw new ArgumentException("A current preview is required when shortening retention.");
-        var previousLogs = policy.LogDays;
-        var previousTraces = policy.TraceDays;
-        var previousRaw = policy.MetricRawDays;
-        var previousRollup = policy.MetricRollupDays;
-        var previousHealth = policy.HealthDays;
+        int previousLogs = policy.LogDays;
+        int previousTraces = policy.TraceDays;
+        int previousRaw = policy.MetricRawDays;
+        int previousRollup = policy.MetricRollupDays;
+        int previousHealth = policy.HealthDays;
         policy.LogDays = input.LogDays; policy.TraceDays = input.TraceDays;
         policy.MetricRawDays = rawDays; policy.MetricRollupDays = rollupDays;
         policy.HealthDays = healthDays;
@@ -103,7 +103,7 @@ public sealed class TelemetryRetentionSettings(IDbContextFactory<ServiceObservab
 
     internal static async Task EnsureAsync(IDbContextFactory<ServiceObservabilityDbContext> contexts, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         if (await db.TelemetryRetentionSettings.AnyAsync(x => x.Slot == 1, token)) return;
         db.TelemetryRetentionSettings.Add(new TelemetryRetentionSetting());
         try { await db.SaveChangesAsync(token); }
@@ -115,7 +115,7 @@ public sealed class TelemetryRetentionSettings(IDbContextFactory<ServiceObservab
         if (input.ConfirmationToken is not { Length: > 0 and <= 4096 }) return false;
         try
         {
-            var proof = JsonSerializer.Deserialize<PreviewProof>(protector.Unprotect(input.ConfirmationToken));
+            PreviewProof? proof = JsonSerializer.Deserialize<PreviewProof>(protector.Unprotect(input.ConfirmationToken));
             return proof is not null && proof.Actor == actor && proof.LogDays == input.LogDays && proof.TraceDays == input.TraceDays &&
                 proof.MetricRawDays == rawDays && proof.MetricRollupDays == rollupDays &&
                 proof.HealthDays == healthDays &&

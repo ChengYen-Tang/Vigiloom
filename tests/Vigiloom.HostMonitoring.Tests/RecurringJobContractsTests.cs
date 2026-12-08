@@ -16,10 +16,10 @@ public sealed class RecurringJobContractsTests(TestContext context)
     [TestMethod]
     public void HangfireReadsFiltersFromSharedContracts()
     {
-        var speed = Job.FromExpression<INetworkAutomaticSpeedJob>(work => work.RunAsync(CancellationToken.None), "network");
-        var retention = Job.FromExpression<INetworkPingRetentionJob>(work => work.RunAsync(CancellationToken.None), "network");
-        var speedFilters = JobFilterProviders.Providers.GetFilters(speed).Select(filter => filter.Instance).ToArray();
-        var retentionFilters = JobFilterProviders.Providers.GetFilters(retention).Select(filter => filter.Instance).ToArray();
+        Job speed = Job.FromExpression<INetworkAutomaticSpeedJob>(work => work.RunAsync(CancellationToken.None), "network");
+        Job retention = Job.FromExpression<INetworkPingRetentionJob>(work => work.RunAsync(CancellationToken.None), "network");
+        object[] speedFilters = JobFilterProviders.Providers.GetFilters(speed).Select(filter => filter.Instance).ToArray();
+        object[] retentionFilters = JobFilterProviders.Providers.GetFilters(retention).Select(filter => filter.Instance).ToArray();
         Assert.IsTrue(speedFilters.OfType<AutomaticRetryAttribute>().Any(filter => filter.Attempts == 0));
         Assert.IsTrue(retentionFilters.OfType<AutomaticRetryAttribute>().Any(filter => filter.Attempts == 3));
         Assert.IsTrue(retentionFilters.OfType<DisableConcurrentExecutionAttribute>().Any());
@@ -30,32 +30,32 @@ public sealed class RecurringJobContractsTests(TestContext context)
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             Assert.IsFalse(AppDomain.CurrentDomain.GetAssemblies().Any(assembly => assembly.GetName().Name == "Vigiloom.Network"));
-            var services = new ServiceCollection();
+            ServiceCollection services = new();
             services.AddLogging();
-            var job = new TestPingJob();
+            TestPingJob job = new();
             services.AddSingleton<INetworkPingRollupJob>(job);
             services.AddHangfire((_, settings) => settings.SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
                 .UseSimpleAssemblyNameTypeSerializer().UseRecommendedSerializerSettings()
                 .UseSqlServerStorage(database.ConnectionString, new SqlServerStorageOptions
                 { PrepareSchemaIfNecessary = true, QueuePollInterval = TimeSpan.FromSeconds(1) }));
-            using var provider = services.BuildServiceProvider();
-            var storage = provider.GetRequiredService<JobStorage>();
-            var manager = provider.GetRequiredService<IRecurringJobManager>();
-            var invocation = Job.FromExpression<INetworkPingRollupJob>(work => work.RunAsync(CancellationToken.None), "network");
+            using ServiceProvider provider = services.BuildServiceProvider();
+            JobStorage storage = provider.GetRequiredService<JobStorage>();
+            IRecurringJobManager manager = provider.GetRequiredService<IRecurringJobManager>();
+            Job invocation = Job.FromExpression<INetworkPingRollupJob>(work => work.RunAsync(CancellationToken.None), "network");
             manager.AddOrUpdate("test-network-ping", invocation, Cron.Minutely(), new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
-            await using (var sql = new SqlConnection(database.ConnectionString))
+            await using (SqlConnection sql = new(database.ConnectionString))
             {
                 await sql.OpenAsync(token);
-                await using var command = sql.CreateCommand();
+                await using SqlCommand command = sql.CreateCommand();
                 command.CommandText = "UPDATE [hangfire].[Set] SET [Score] = 0 WHERE [Key] = 'recurring-jobs' AND [Value] = 'test-network-ping'; UPDATE [hangfire].[Hash] SET [Value] = @past WHERE [Key] = 'recurring-job:test-network-ping' AND [Field] = 'NextExecution'; UPDATE [hangfire].[Hash] SET [Value] = @past WHERE [Key] = 'recurring-job:test-network-ping' AND [Field] = 'LastExecution'; IF @@ROWCOUNT = 0 INSERT INTO [hangfire].[Hash] ([Key], [Field], [Value]) VALUES ('recurring-job:test-network-ping', 'LastExecution', @past)";
                 command.Parameters.AddWithValue("@past", DateTime.UtcNow.AddMinutes(-2).ToString("O"));
                 await command.ExecuteNonQueryAsync(token);
             }
-            using var scheduler = new BackgroundJobServer(new BackgroundJobServerOptions
+            using BackgroundJobServer scheduler = new(new BackgroundJobServerOptions
             {
                 Queues = ["scheduler"], WorkerCount = 1, Activator = provider.GetRequiredService<JobActivator>()
             }, storage);
-            using var worker = new BackgroundJobServer(new BackgroundJobServerOptions
+            using BackgroundJobServer worker = new(new BackgroundJobServerOptions
             {
                 Queues = ["network"], WorkerCount = 1, IsLightweightServer = true,
                 Activator = provider.GetRequiredService<JobActivator>()

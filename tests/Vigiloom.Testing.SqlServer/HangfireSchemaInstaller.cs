@@ -8,11 +8,11 @@ public static class HangfireSchemaInstaller
     public static Task InstallAsync(string connectionString, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
-        var storage = new SqlServerStorage(connectionString, new SqlServerStorageOptions
+        SqlServerStorage storage = new(connectionString, new SqlServerStorageOptions
         {
             PrepareSchemaIfNecessary = true
         });
-        using var connection = storage.GetConnection();
+        using Hangfire.Storage.IStorageConnection connection = storage.GetConnection();
         return Task.CompletedTask;
     }
 }

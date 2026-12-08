@@ -13,14 +13,14 @@ public sealed class ContinuousSpeedUploadTests
     [Timeout(10000, CooperativeCancellation = true)]
     public async Task CompletedLaneStartsAnotherRequestWhileOtherLanesAreStillBusy()
     {
-        var handler = new OverlapHandler();
-        using var client = new HttpClient(handler);
-        var budget = new SpeedTrafficBudget(20 * 1024 * 1024, () => { }, TestContext.CancellationToken);
-        var server = new OoklaServer { Id = 1, Url = "http://speedtest.example.com:8080/speedtest/upload.php" };
-        var pending = ContinuousSpeedUpload.RunAsync(client, server, budget, 10, 1000, 5, 4,
+        OverlapHandler handler = new();
+        using HttpClient client = new(handler);
+        SpeedTrafficBudget budget = new(20 * 1024 * 1024, () => { }, TestContext.CancellationToken);
+        OoklaServer server = new() { Id = 1, Url = "http://speedtest.example.com:8080/speedtest/upload.php" };
+        Task<(long Bytes, long Milliseconds, int Failures, bool TimedOut)> pending = ContinuousSpeedUpload.RunAsync(client, server, budget, 10, 1000, 5, 4,
             _ => { }, TestContext.CancellationToken);
         await handler.NextRequestStarted.Task.WaitAsync(TimeSpan.FromSeconds(3), TestContext.CancellationToken);
-        var result = await pending;
+        (long Bytes, long Milliseconds, int Failures, bool TimedOut) result = await pending;
         Assert.AreEqual(1, handler.Probes);
         Assert.IsGreaterThanOrEqualTo(5, handler.Requests);
         Assert.AreEqual(0, result.Failures);
@@ -40,7 +40,7 @@ public sealed class ContinuousSpeedUploadTests
                 Interlocked.Increment(ref probes);
             else
             {
-                var number = Interlocked.Increment(ref requests);
+                int number = Interlocked.Increment(ref requests);
                 if (number == 4) firstFour.TrySetResult();
                 if (number <= 4) await firstFour.Task.WaitAsync(token);
                 if (number == 5) NextRequestStarted.TrySetResult();

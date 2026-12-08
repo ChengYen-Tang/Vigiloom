@@ -11,7 +11,7 @@ public static partial class ProcessIoReader
 {
     public static ProcessIoSnapshot Read()
     {
-        if (GetProcessIoCounters(GetCurrentProcess(), out var counters) == 0)
+        if (GetProcessIoCounters(GetCurrentProcess(), out IoCounters counters) == 0)
             throw new Win32Exception(Marshal.GetLastPInvokeError());
         return new(counters.ReadBytes, counters.WriteBytes);
     }

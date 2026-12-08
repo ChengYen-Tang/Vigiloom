@@ -7,10 +7,10 @@ internal static class HealthReadEndpoints
 {
     internal static void MapHealthReads(this WebApplication app)
     {
-        var internalApi = app.MapGroup("/internal/v1/health/{id:guid}");
+        RouteGroupBuilder internalApi = app.MapGroup("/internal/v1/health/{id:guid}");
         internalApi.MapGet("/status", StatusAsync);
         internalApi.MapGet("/history", HistoryAsync);
-        var external = app.MapGroup("/api/v1/service-health/{id:guid}").RequireAuthorization("MonitoringApiRead")
+        RouteGroupBuilder external = app.MapGroup("/api/v1/service-health/{id:guid}").RequireAuthorization("MonitoringApiRead")
             .RequireRateLimiting("api-client");
         external.MapGet("/status", StatusAsync).Produces<ServiceHealthStatus>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(429).WithSummary("Get current aggregate application health");
         external.MapGet("/history", HistoryAsync).Produces<ServiceHealthHistory>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(422).ProducesProblem(429).ProducesProblem(503).WithSummary("Get duration-based application health history");

@@ -18,43 +18,43 @@ internal sealed class WindowsAssessmentCurrent(IDbContextFactory<SecurityAnalysi
     private const int PageSize = 50;
     internal async Task<CurrentVulnerabilityPage?> GetAsync(InventoryOwner owner, int page, string? search, int? state, string? rankingVersion, CancellationToken token, KevSnapshot? kev = null, bool includeRisk = true)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
         var sourceIds = await db.IntelligenceSources.AsNoTracking()
             .Where(x => x.Key == MsrcSnapshotStage.SourceKey || includeRisk && (x.Key == EpssSnapshotStage.SourceKey || x.Key == "cisa-kev"))
             .OrderBy(x => x.Id).Select(x => new { x.Id, x.Key }).ToArrayAsync(token);
-        var sourceId = sourceIds.Where(x => x.Key == MsrcSnapshotStage.SourceKey).Select(x => (Guid?)x.Id).SingleOrDefault();
+        Guid? sourceId = sourceIds.Where(x => x.Key == MsrcSnapshotStage.SourceKey).Select(x => (Guid?)x.Id).SingleOrDefault();
         if (sourceId is null) return null;
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        var sources = new Dictionary<Guid, IntelligenceSource>();
-        foreach (var id in sourceIds.Select(x => x.Id))
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        Dictionary<Guid, IntelligenceSource> sources = new();
+        foreach (Guid id in sourceIds.Select(x => x.Id))
         {
-            var locked = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}")
+            IntelligenceSource? locked = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}")
                 .AsNoTracking().SingleOrDefaultAsync(token);
             if (locked is not null) sources.Add(id, locked);
         }
-        sources.TryGetValue(sourceId.Value, out var source);
-        var risk = await RiskSnapshot.LoadAsync(db, sources, includeRisk ? kev : null, clock.GetUtcNow(), token);
-        var active = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId, token);
-        var coverage = await db.VulnerabilityCoverage.AsNoTracking().SingleOrDefaultAsync(x => x.DeviceId == owner.DeviceId && x.SourceId == sourceId, token);
+        sources.TryGetValue(sourceId.Value, out IntelligenceSource? source);
+        RiskSnapshot? risk = await RiskSnapshot.LoadAsync(db, sources, includeRisk ? kev : null, clock.GetUtcNow(), token);
+        IntelligenceActivation? active = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId, token);
+        Domain.Vulnerabilities.VulnerabilityCoverage? coverage = await db.VulnerabilityCoverage.AsNoTracking().SingleOrDefaultAsync(x => x.DeviceId == owner.DeviceId && x.SourceId == sourceId, token);
         if (source is null || coverage is null) return null;
-        var run = await db.VulnerabilityRuns.AsNoTracking().SingleOrDefaultAsync(x => x.RunId == coverage.RunId && x.DeviceId == owner.DeviceId && x.SourceId == sourceId, token);
+        Domain.Vulnerabilities.VulnerabilityRun? run = await db.VulnerabilityRuns.AsNoTracking().SingleOrDefaultAsync(x => x.RunId == coverage.RunId && x.DeviceId == owner.DeviceId && x.SourceId == sourceId, token);
         if (run is null) return null;
-        var sourceEvidence = active is null ? null : new MsrcCandidateResult(MsrcCandidateStatus.Ready, [], source.Id, active.RevisionId, source.Version, active.Version);
-        var lookup = new MsrcCandidateLookup(contexts, clock);
-        var current = sourceEvidence is not null && active!.RevisionId == coverage.RevisionId && coverage.AgentId == owner.AgentId &&
+        MsrcCandidateResult? sourceEvidence = active is null ? null : new MsrcCandidateResult(MsrcCandidateStatus.Ready, [], source.Id, active.RevisionId, source.Version, active.Version);
+        MsrcCandidateLookup lookup = new(contexts, clock);
+        bool current = sourceEvidence is not null && active!.RevisionId == coverage.RevisionId && coverage.AgentId == owner.AgentId &&
             coverage.DeviceGeneration == owner.DeviceGeneration && coverage.MatcherVersion == WindowsAssessmentWriter.MatcherVersion &&
             await MsrcRevisionEligibility.HasProductIndexAsync(db, coverage.RevisionId, token) && await lookup.IsCurrentAsync(db, sourceEvidence, token);
         if (!await InventoryAgentLock.TryAcquireAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(), owner.AgentId, 5000, token)) current = false;
-        var now = clock.GetUtcNow();
-        var host = await WindowsHostInventory.LoadAsync(db, owner, now, TimeSpan.FromDays(14), token);
-        var quick = await WindowsPatchInventory.LoadAsync(db, owner, InventorySource.WindowsQuickFix, now, TimeSpan.FromDays(14), token);
-        var updates = await WindowsPatchInventory.LoadAsync(db, owner, InventorySource.WindowsUpdate, now, TimeSpan.FromDays(14), token);
-        var inputs = await db.VulnerabilityInventoryEvidence.AsNoTracking().Where(x => x.RunId == run.RunId).ToDictionaryAsync(x => x.Source, token);
+        DateTimeOffset now = clock.GetUtcNow();
+        WindowsHostEvidence? host = await WindowsHostInventory.LoadAsync(db, owner, now, TimeSpan.FromDays(14), token);
+        WindowsPatchEvidence? quick = await WindowsPatchInventory.LoadAsync(db, owner, InventorySource.WindowsQuickFix, now, TimeSpan.FromDays(14), token);
+        WindowsPatchEvidence? updates = await WindowsPatchInventory.LoadAsync(db, owner, InventorySource.WindowsUpdate, now, TimeSpan.FromDays(14), token);
+        Dictionary<InventorySource, Domain.Vulnerabilities.VulnerabilityInventoryEvidence> inputs = await db.VulnerabilityInventoryEvidence.AsNoTracking().Where(x => x.RunId == run.RunId).ToDictionaryAsync(x => x.Source, token);
         current &= host?.SnapshotId == coverage.HostSnapshotId &&
-            inputs.TryGetValue(InventorySource.WindowsQuickFix, out var quickInput) && quickInput.SnapshotId == quick?.SnapshotId &&
-            inputs.TryGetValue(InventorySource.WindowsUpdate, out var updateInput) && updateInput.SnapshotId == updates?.SnapshotId;
-        var kevRevision = risk.KevRevision;
-        var epssRevision = risk.EpssRevision;
+            inputs.TryGetValue(InventorySource.WindowsQuickFix, out Domain.Vulnerabilities.VulnerabilityInventoryEvidence? quickInput) && quickInput.SnapshotId == quick?.SnapshotId &&
+            inputs.TryGetValue(InventorySource.WindowsUpdate, out Domain.Vulnerabilities.VulnerabilityInventoryEvidence? updateInput) && updateInput.SnapshotId == updates?.SnapshotId;
+        Guid? kevRevision = risk.KevRevision;
+        Guid? epssRevision = risk.EpssRevision;
         var query = from finding in db.VulnerabilityFindings.AsNoTracking()
             join evaluation in db.VulnerabilityEvaluations.AsNoTracking() on new { FindingId = finding.Id, RunId = finding.LastRunId }
                 equals new { evaluation.FindingId, evaluation.RunId }
@@ -74,7 +74,7 @@ internal sealed class WindowsAssessmentCurrent(IDbContextFactory<SecurityAnalysi
             .Select(x => new { x.finding.Id, x.finding.PackageKey, x.finding.AdvisoryId, x.finding.CurrentState, x.finding.LastEvaluatedAt,
                 x.evaluation.Origin, x.evaluation.Reason, x.evaluation.BinaryVersion, x.evaluation.WindowsEvidence, x.Kev, x.Probability })
             .Skip((page - 1) * PageSize).Take(PageSize + 1).ToArrayAsync(token);
-        var items = rows.Take(PageSize).Select(x => new CurrentVulnerability(x.Id, x.PackageKey, x.AdvisoryId, x.CurrentState,
+        CurrentVulnerability[] items = rows.Take(PageSize).Select(x => new CurrentVulnerability(x.Id, x.PackageKey, x.AdvisoryId, x.CurrentState,
             x.Origin, x.Reason, x.LastEvaluatedAt, x.BinaryVersion, KnownExploited: kevRevision is null ? null : x.Kev,
             EpssProbability: x.Probability, WindowsDetails: WindowsFindingDetailsReader.Read(x.WindowsEvidence))).ToArray();
         current &= sourceEvidence is not null && await lookup.IsCurrentAsync(db, sourceEvidence, token);
@@ -82,7 +82,7 @@ internal sealed class WindowsAssessmentCurrent(IDbContextFactory<SecurityAnalysi
         current &= host is not null && host.ObservedAt <= now.AddMinutes(5) && host.ObservedAt >= now.AddDays(-14) &&
             (quick is null || quick.ObservedAt <= now.AddMinutes(5) && quick.ObservedAt >= now.AddDays(-14)) &&
             (updates is null || updates.ObservedAt <= now.AddMinutes(5) && updates.ObservedAt >= now.AddDays(-14));
-        var version = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { owner.AgentId, owner.DeviceId, owner.DeviceGeneration,
+        string? version = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { owner.AgentId, owner.DeviceId, owner.DeviceGeneration,
             coverage.RunId, source.Version, ActiveVersion = active?.Version, search, state, current, includeRisk,
             risk.KevRevision, KevVersion = risk.KevSource?.Version, KevActivation = risk.Kev?.ActivationVersion,
             risk.EpssRevision, EpssVersion = risk.EpssSource?.Version, risk.EpssActivation })));

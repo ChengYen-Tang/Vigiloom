@@ -11,11 +11,12 @@ public sealed class KnownProtobufFieldsTests
     [TestMethod]
     public void KnownPointsAndPackedHistogramBucketsAreAccepted()
     {
-        var point = new NumberDataPoint { TimeUnixNano = 100, AsInt = 4,
+        NumberDataPoint point = new()
+        { TimeUnixNano = 100, AsInt = 4,
             Attributes = { new KeyValue { Key = "service", Value = new AnyValue { StringValue = "one" } } } };
-        var budget = KnownProtobufFields.MaximumWindowBytes;
+        long budget = KnownProtobufFields.MaximumWindowBytes;
         Assert.AreEqual(KnownProtobufFields.Check.Known, KnownProtobufFields.Inspect(point, ref budget));
-        var histogram = new HistogramDataPoint { TimeUnixNano = 100, Count = 3, BucketCounts = { 1, 2 }, ExplicitBounds = { 5 } };
+        HistogramDataPoint histogram = new() { TimeUnixNano = 100, Count = 3, BucketCounts = { 1, 2 }, ExplicitBounds = { 5 } };
         Assert.AreEqual(KnownProtobufFields.Check.Known, KnownProtobufFields.Inspect(histogram, ref budget));
     }
 
@@ -23,25 +24,25 @@ public sealed class KnownProtobufFieldsTests
     public void UnknownTopLevelAndNestedFieldsAreNotSilentlyDropped()
     {
         byte[] extension = [0xa0, 0x06, 0x01];
-        var point = NumberDataPoint.Parser.ParseFrom(new NumberDataPoint { TimeUnixNano = 100, AsInt = 4 }.ToByteArray().Concat(extension).ToArray());
-        var budget = KnownProtobufFields.MaximumWindowBytes;
+        NumberDataPoint point = NumberDataPoint.Parser.ParseFrom(new NumberDataPoint { TimeUnixNano = 100, AsInt = 4 }.ToByteArray().Concat(extension).ToArray());
+        long budget = KnownProtobufFields.MaximumWindowBytes;
         Assert.AreEqual(KnownProtobufFields.Check.Unsupported, KnownProtobufFields.Inspect(point, ref budget));
-        var attribute = KeyValue.Parser.ParseFrom(new KeyValue { Key = "x", Value = new AnyValue { StringValue = "y" } }
+        KeyValue attribute = KeyValue.Parser.ParseFrom(new KeyValue { Key = "x", Value = new AnyValue { StringValue = "y" } }
             .ToByteArray().Concat(extension).ToArray());
-        var nested = new NumberDataPoint { TimeUnixNano = 100, AsInt = 4, Attributes = { attribute } };
+        NumberDataPoint nested = new() { TimeUnixNano = 100, AsInt = 4, Attributes = { attribute } };
         Assert.AreEqual(KnownProtobufFields.Check.Unsupported, KnownProtobufFields.Inspect(nested, ref budget));
     }
 
     [TestMethod]
     public void CapacityLimitDoesNotExamineOrAcceptOversizedData()
     {
-        var budget = 1L;
-        var point = new NumberDataPoint { TimeUnixNano = 100, AsInt = 4 };
+        long budget = 1L;
+        NumberDataPoint point = new() { TimeUnixNano = 100, AsInt = 4 };
         Assert.AreEqual(KnownProtobufFields.Check.Capacity, KnownProtobufFields.Inspect(point, ref budget));
         Assert.AreEqual(1L, budget);
-        var value = new AnyValue { StringValue = "leaf" };
-        for (var i = 0; i < 40; i++) value = new AnyValue { ArrayValue = new ArrayValue { Values = { value } } };
-        var deep = new NumberDataPoint { TimeUnixNano = 100, AsInt = 4, Attributes = { new KeyValue { Key = "deep", Value = value } } };
+        AnyValue? value = new() { StringValue = "leaf" };
+        for (int i = 0; i < 40; i++) value = new AnyValue { ArrayValue = new ArrayValue { Values = { value } } };
+        NumberDataPoint deep = new() { TimeUnixNano = 100, AsInt = 4, Attributes = { new KeyValue { Key = "deep", Value = value } } };
         budget = KnownProtobufFields.MaximumWindowBytes;
         Assert.AreEqual(KnownProtobufFields.Check.Capacity, KnownProtobufFields.Inspect(deep, ref budget));
     }
@@ -61,7 +62,7 @@ public sealed class KnownProtobufFieldsTests
     [TestMethod]
     public void PackedValuesConsumeTheFieldBudget()
     {
-        var wire = new byte[100_004];
+        byte[]? wire = new byte[100_004];
         wire[0] = 0x12; wire[1] = 0xa0; wire[2] = 0x8d; wire[3] = 0x06;
         Array.Fill(wire, (byte)1, 4, 100_000);
         Assert.AreEqual(KnownProtobufFields.Check.Capacity, KnownProtobufFields.InspectBytes(wire, ExponentialHistogramDataPoint.Types.Buckets.Descriptor));

@@ -22,20 +22,20 @@ internal static class MetricWindowInputs
             window.End <= window.Start || window.End - window.Start != MetricWindow.WidthNanoseconds ||
             maxPoints is < 1 or > MaximumPoints || maxBytes is < 1 or > MaximumBytes)
             throw new ArgumentException("A service, aligned five-minute window and bounded limits are required.");
-        var from = DateTimeOffset.UnixEpoch.AddTicks(checked((long)(window.Start / 100)));
-        var through = DateTimeOffset.UnixEpoch.AddTicks(checked((long)(window.End / 100)));
-        var points = new List<MetricPoint>(Math.Min(maxPoints, 256));
+        DateTimeOffset from = DateTimeOffset.UnixEpoch.AddTicks(checked((long)(window.Start / 100)));
+        DateTimeOffset through = DateTimeOffset.UnixEpoch.AddTicks(checked((long)(window.End / 100)));
+        List<MetricPoint> points = new(Math.Min(maxPoints, 256));
         long bytes = 0;
-        var candidates = db.MetricPoints.AsNoTrackingWithIdentityResolution().Include(point => point.Context)
+        IQueryable<MetricPoint>? candidates = db.MetricPoints.AsNoTrackingWithIdentityResolution().Include(point => point.Context)
             .Where(point => point.ServiceId == serviceId && point.OccurredAt >= from && point.OccurredAt <= through);
         // Old contexts may predate the name index and must still be inspected.
         if (metricName is not null)
             candidates = candidates.Where(point => point.Context.MetricNameBytes == metricName || point.Context.MetricNameBytes == null);
-        var query = candidates.OrderBy(point => point.OccurredAt).ThenBy(point => point.RowId).Take(maxPoints + 1);
-        await foreach (var point in query.AsAsyncEnumerable().WithCancellation(token))
+        IQueryable<MetricPoint> query = candidates.OrderBy(point => point.OccurredAt).ThenBy(point => point.RowId).Take(maxPoints + 1);
+        await foreach (MetricPoint? point in query.AsAsyncEnumerable().WithCancellation(token))
         {
             // Charge repeated context to each point; this is conservative when EF shares an instance.
-            var size = (long)point.PointPayload.Length + point.Context.ResourcePayload.Length +
+            long size = (long)point.PointPayload.Length + point.Context.ResourcePayload.Length +
                 point.Context.ScopePayload.Length + point.Context.MetricPayload.Length +
                 2L * (point.Context.ResourceSchemaUrl.Length + point.Context.ScopeSchemaUrl.Length);
             if (points.Count == maxPoints || size > maxBytes - bytes) return new([], true);

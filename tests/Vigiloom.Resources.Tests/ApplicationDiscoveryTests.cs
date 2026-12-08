@@ -19,15 +19,15 @@ public sealed class ApplicationDiscoveryTests
     public Task NamespacesRemainDistinctWhenServiceIsApproved() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<ResourcesDbContext>().UseSqlServer(database.ConnectionString,
+            DbContextOptions<ResourcesDbContext> options = new DbContextOptionsBuilder<ResourcesDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "resources")).Options;
-            await using (var db = new ResourcesDbContext(options)) await db.Database.MigrateAsync(token);
-            var factory = new PooledDbContextFactory<ResourcesDbContext>(options);
-            var discovery = new ApplicationDiscovery(factory);
-            var observation = new ApplicationObservation(Guid.CreateVersion7(), "api", "prod", "API", "A");
+            await using (ResourcesDbContext db = new(options)) await db.Database.MigrateAsync(token);
+            PooledDbContextFactory<ResourcesDbContext> factory = new(options);
+            ApplicationDiscovery discovery = new(factory);
+            ApplicationObservation observation = new(Guid.CreateVersion7(), "api", "prod", "API", "A");
             Assert.AreEqual(ApplicationObservationStatus.Recorded, await discovery.ObserveAsync(observation, token));
             Assert.AreEqual(ApplicationObservationStatus.Recorded, await discovery.ObserveAsync(observation with { ServiceNamespace = "B" }, token));
-            await using (var db = new ResourcesDbContext(options))
+            await using (ResourcesDbContext db = new(options))
             {
                 db.ApplicationServices.Add(new ApplicationService(observation.SourceId, observation.ServiceKey, observation.Environment,
                     observation.DisplayName, observation.ServiceNamespace, DateTimeOffset.UtcNow));
@@ -35,21 +35,21 @@ public sealed class ApplicationDiscoveryTests
             }
             Assert.AreEqual(ApplicationObservationStatus.AlreadyApproved, await discovery.ObserveAsync(observation, token));
             Assert.AreEqual(ApplicationObservationStatus.Recorded, await discovery.ObserveAsync(observation with { ServiceNamespace = "B" }, token));
-            await using (var db = new ResourcesDbContext(options)) Assert.IsFalse(await db.ApplicationCandidates.AnyAsync(token));
+            await using (ResourcesDbContext db = new(options)) Assert.IsFalse(await db.ApplicationCandidates.AnyAsync(token));
         }, TestContext.CancellationToken);
 
     [TestMethod]
     public Task UnregisteredTelemetryDoesNotCreateCandidates() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<ResourcesDbContext>().UseSqlServer(database.ConnectionString,
+            DbContextOptions<ResourcesDbContext> options = new DbContextOptionsBuilder<ResourcesDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "resources")).Options;
-            await using (var db = new ResourcesDbContext(options)) await db.Database.MigrateAsync(token);
-            var discovery = new ApplicationDiscovery(new PooledDbContextFactory<ResourcesDbContext>(options));
-            var observation = new ApplicationObservation(Guid.CreateVersion7(), "orders", "production", "Orders", "company");
+            await using (ResourcesDbContext db = new(options)) await db.Database.MigrateAsync(token);
+            ApplicationDiscovery discovery = new(new PooledDbContextFactory<ResourcesDbContext>(options));
+            ApplicationObservation observation = new(Guid.CreateVersion7(), "orders", "production", "Orders", "company");
             Assert.AreEqual(ApplicationObservationStatus.Recorded, await discovery.ObserveAsync(observation, token));
-            await using (var db = new ResourcesDbContext(options)) Assert.IsFalse(await db.ApplicationCandidates.AnyAsync(token));
-            await using (var db = new ResourcesDbContext(options))
+            await using (ResourcesDbContext db = new(options)) Assert.IsFalse(await db.ApplicationCandidates.AnyAsync(token));
+            await using (ResourcesDbContext db = new(options))
             {
                 db.ApplicationServices.Add(new ApplicationService(observation.SourceId, observation.ServiceKey, observation.Environment,
                     observation.DisplayName, observation.ServiceNamespace, DateTimeOffset.UtcNow));

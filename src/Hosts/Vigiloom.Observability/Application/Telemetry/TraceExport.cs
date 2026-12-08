@@ -24,22 +24,22 @@ internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContex
             request.ResourceSpans.Sum(x => (long)x.ScopeSpans.Count) > MaximumGroups ||
             request.ResourceSpans.Sum(x => x.ScopeSpans.Sum(y => (long)y.Spans.Count)) > MaximumSpans) return new(ExportStatus.Invalid, 0);
         long rejected = 0;
-        var groups = new List<Group>();
-        foreach (var resource in request.ResourceSpans)
+        List<Group> groups = new();
+        foreach (ResourceSpans? resource in request.ResourceSpans)
         {
-            if (!ResourceIdentity.TryRead(resource.Resource, out var identity) || identity is null)
+            if (!ResourceIdentity.TryRead(resource.Resource, out ResourceIdentity? identity) || identity is null)
             { rejected += resource.ScopeSpans.Sum(x => (long)x.Spans.Count); continue; }
-            foreach (var scope in resource.ScopeSpans)
+            foreach (ScopeSpans? scope in resource.ScopeSpans)
             {
                 if (scope.Spans.Count == 0) continue;
                 if (!TraceIngestion.ValidGroup(resource, scope)) rejected += scope.Spans.Count;
                 else groups.Add(new(resource, scope, identity));
             }
         }
-        var keys = BatchAuthorization.Order(groups.Select(x => x.Identity));
-        foreach (var key in keys)
+        ServiceKey[] keys = BatchAuthorization.Order(groups.Select(x => x.Identity));
+        foreach (ServiceKey? key in keys)
         {
-            var observation = version is null
+            CandidateObservation observation = version is null
                 ? await candidates.ObserveAsync(authenticatedSourceId, key.Name, key.Environment, key.Name, token, key.Namespace)
                 : await candidates.ObserveAsync(new AuthenticatedSource(authenticatedSourceId, version), key.Name, key.Environment, key.Name, token, key.Namespace);
             if (observation is CandidateObservation.Busy or CandidateObservation.CapacityReached)
@@ -47,30 +47,30 @@ internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContex
             if (observation is CandidateObservation.SourceUnavailable) return new(ExportStatus.Unauthorized, 0);
         }
         if (groups.Count == 0) return new(rejected == 0 ? ExportStatus.Complete : ExportStatus.Partial, rejected);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var tx = await db.Database.BeginTransactionAsync(token);
-        var connection = db.Database.GetDbConnection();
-        var transaction = tx.GetDbTransaction();
-        var authorization = await BatchAuthorization.LockAsync(db, tx, authenticatedSourceId, keys, token, version);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
+        System.Data.Common.DbConnection connection = db.Database.GetDbConnection();
+        System.Data.Common.DbTransaction transaction = tx.GetDbTransaction();
+        BatchAuthorizationResult authorization = await BatchAuthorization.LockAsync(db, tx, authenticatedSourceId, keys, token, version);
         if (authorization.SourceUnavailable) return new(ExportStatus.Unauthorized, 0);
-        var bindings = authorization.Bindings;
+        Dictionary<ServiceKey, ServiceReceptionBinding?>? bindings = authorization.Bindings;
         if (bindings is null) return new(ExportStatus.Retry, 0);
-        var received = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
-        var quota = new List<TraceSource>();
-        var serviceNotAuthorized = false;
+        DateTimeOffset received = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
+        List<TraceSource> quota = new();
+        bool serviceNotAuthorized = false;
         List<(Group Group, InstanceResolution Instance)> accepted = [];
         List<(Guid ServiceId, DiagnosticBatch Batch)> buffered = [];
         StabilityOptions? policy = diagnostics is null ? null :
             await StabilityPolicy.CurrentAsync(db, diagnostics.Options, token);
         foreach (Group group in groups)
         {
-            var key = ServiceKey.From(group.Identity);
-            var binding = bindings[key];
+            ServiceKey key = ServiceKey.From(group.Identity);
+            ServiceReceptionBinding? binding = bindings[key];
             if (binding is null)
             { rejected += group.Scope.Spans.Count; serviceNotAuthorized = true; continue; }
             if (TraceIngestion.CheckTimes(group.Scope, binding.ApprovedAt, received) != TraceIngestionStatus.Accepted)
             { rejected += group.Scope.Spans.Count; continue; }
-            var instance = await ServiceInstanceResolver.ResolveAsync(connection, transaction, authenticatedSourceId,
+            InstanceResolution instance = await ServiceInstanceResolver.ResolveAsync(connection, transaction, authenticatedSourceId,
                 key.Name, key.Environment, group.Identity.InstanceId, token, key.Namespace);
             if (instance.Status is InstanceResolutionStatus.Busy or InstanceResolutionStatus.CapacityReached) return new(ExportStatus.Retry, 0);
             if (instance.Status is not (InstanceResolutionStatus.Resolved or InstanceResolutionStatus.Unidentified))

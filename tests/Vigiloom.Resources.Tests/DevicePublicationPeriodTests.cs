@@ -9,13 +9,13 @@ public sealed class DevicePublicationPeriodTests
     [TestMethod]
     public void PublicationPeriod_TracksRevocationAndExplicitRestart()
     {
-        var start = DateTimeOffset.UtcNow;
-        var device = new Device("Router", "router.example", false, start);
+        DateTimeOffset start = DateTimeOffset.UtcNow;
+        Device device = new("Router", "router.example", false, start);
         device.SetPublication(true, PublicationPolicy.BaselineVersion, start);
         Assert.AreEqual(Device.PendingPublicSince, device.PublicSince);
         device.ConfirmPublicSince(start);
         Assert.AreEqual(start, device.PublicSince);
-        var template = Guid.CreateVersion7();
+        Guid template = Guid.CreateVersion7();
         device.SetTemplatePublication(template, false, start.AddMinutes(1));
         Assert.AreEqual(start, device.PublicSince);
         Assert.AreEqual(template, device.PublicTemplateId);

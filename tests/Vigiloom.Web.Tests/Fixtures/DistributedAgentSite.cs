@@ -41,20 +41,20 @@ internal sealed class DistributedAgentSite : IDisposable
     public static async Task<DistributedAgentSite> StartAsync(string resourcesConnection, string hostConnection, string operationsConnection, X509Certificate2 certificate,
         AgentTransportGate gate, IPackageLibraryTransport packages, GitHubAgentReleases releases, CancellationToken token)
     {
-        var site = new DistributedAgentSite();
+        DistributedAgentSite? site = new();
         try
         {
             await MigrateAsync(new ResourcesDbContext(new DbContextOptionsBuilder<ResourcesDbContext>()
                 .UseSqlServer(resourcesConnection, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "resources")).Options), token);
-            foreach (var connection in new[] { resourcesConnection, hostConnection, operationsConnection }.Distinct(StringComparer.Ordinal))
+            foreach (string? connection in new[] { resourcesConnection, hostConnection, operationsConnection }.Distinct(StringComparer.Ordinal))
                 await MigrateAsync(new SchedulingDbContext(new DbContextOptionsBuilder<SchedulingDbContext>()
                     .UseSqlServer(connection, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options), token);
-            await using (var db = new HostMonitoringDbContext(new DbContextOptionsBuilder<HostMonitoringDbContext>()
+            await using (HostMonitoringDbContext db = new(new DbContextOptionsBuilder<HostMonitoringDbContext>()
                 .UseSqlServer(hostConnection, sql => sql.MigrationsHistoryTable(HostMonitoringDbContext.MigrationHistory, "agent")).Options))
             {
                 await db.Database.MigrateAsync(token);
-                var now = await db.Database.SqlQuery<DateTimeOffset>($"SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
-                var policy = new AgentReplayPolicy();
+                DateTimeOffset now = await db.Database.SqlQuery<DateTimeOffset>($"SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
+                AgentReplayPolicy policy = new();
                 policy.InitializeFresh(now);
                 policy.BeginCleanupCutover(now);
                 db.ReplayPolicies.Add(policy);
@@ -85,7 +85,7 @@ internal sealed class DistributedAgentSite : IDisposable
             });
             site.owned.Add(site.Resources);
             site.Resources.UseKestrel(0);
-            var resources = site.Resources.CreateClient(); site.owned.Add(resources);
+            HttpClient? resources = site.Resources.CreateClient(); site.owned.Add(resources);
 
             site.Operations = new WebApplicationFactory<OperationsHost::Program>().WithWebHostBuilder(web =>
             {
@@ -98,7 +98,7 @@ internal sealed class DistributedAgentSite : IDisposable
             });
             site.owned.Add(site.Operations);
             site.Operations.UseKestrel(0);
-            var operations = site.Operations.CreateClient(); site.owned.Add(operations);
+            HttpClient? operations = site.Operations.CreateClient(); site.owned.Add(operations);
 
             site.Host = new WebApplicationFactory<HostMonitoring::Program>().WithWebHostBuilder(web =>
             {
@@ -112,7 +112,7 @@ internal sealed class DistributedAgentSite : IDisposable
             });
             site.owned.Add(site.Host);
             site.Host.UseKestrel(0);
-            var host = site.Host.CreateClient(); site.owned.Add(host);
+            HttpClient? host = site.Host.CreateClient(); site.owned.Add(host);
             site.Resources.Services.GetRequiredService<IConfiguration>()["Services:Host:Url"] = host.BaseAddress!.ToString();
 
             site.Gateway = new WebApplicationFactory<GatewayHost::Program>().WithWebHostBuilder(web =>
@@ -137,9 +137,9 @@ internal sealed class DistributedAgentSite : IDisposable
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            var login = await request.Content!.ReadFromJsonAsync<PasswordLoginRequest>(cancellationToken: cancellationToken);
+            PasswordLoginRequest? login = await request.Content!.ReadFromJsonAsync<PasswordLoginRequest>(cancellationToken: cancellationToken);
             if (login is not { Password: "test-password" } || login.UserName is not ("test-admin" or "test-reader")) return new HttpResponseMessage(HttpStatusCode.Unauthorized);
-            var claims = new[] { new IdentityClaim(ClaimTypes.Role, login.UserName == "test-admin" ? "Administrator" : "ReadOnly", ClaimValueTypes.String, "LOCAL", "LOCAL") };
+            IdentityClaim[] claims = [new IdentityClaim(ClaimTypes.Role, login.UserName == "test-admin" ? "Administrator" : "ReadOnly", ClaimValueTypes.String, "LOCAL", "LOCAL")];
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new PasswordLoginResponse(Guid.CreateVersion7(), "test", false, claims)) };
         }
     }
@@ -151,7 +151,7 @@ internal sealed class DistributedAgentSite : IDisposable
 
     private static void RemoveWorkers(IServiceCollection services)
     {
-        foreach (var descriptor in services.Where(item => item.ServiceType == typeof(IHostedService) &&
+        foreach (ServiceDescriptor? descriptor in services.Where(item => item.ServiceType == typeof(IHostedService) &&
             (item.ImplementationType?.Name is "WorkDispatcher" or "LineAggregationWorker" ||
              item.ImplementationFactory?.Method.Name.Contains("AddHostedTemporalWorker", StringComparison.Ordinal) == true)).ToArray())
             services.Remove(descriptor);
@@ -159,6 +159,6 @@ internal sealed class DistributedAgentSite : IDisposable
 
     public void Dispose()
     {
-        for (var index = owned.Count - 1; index >= 0; index--) owned[index].Dispose();
+        for (int index = owned.Count - 1; index >= 0; index--) owned[index].Dispose();
     }
 }

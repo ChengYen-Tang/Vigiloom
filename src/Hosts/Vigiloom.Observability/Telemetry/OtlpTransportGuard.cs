@@ -10,14 +10,14 @@ internal sealed class OtlpTransportGuard(RequestDelegate next, OtlpConcurrency c
 
     internal static async Task ProcessAsync(HttpContext context, RequestDelegate next, OtlpConcurrency concurrency, TimeSpan timeout)
     {
-        var original = context.RequestAborted;
+        CancellationToken original = context.RequestAborted;
         if (!await concurrency.Gate.WaitAsync(0, original))
         {
             context.Response.Headers.RetryAfter = "1";
             await OtlpResponse.Failure(StatusCodes.Status503ServiceUnavailable, "Receiver capacity is busy; retry later.").ExecuteAsync(context);
             return;
         }
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(original);
+        using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(original);
         deadline.CancelAfter(timeout);
         context.RequestAborted = deadline.Token;
         try

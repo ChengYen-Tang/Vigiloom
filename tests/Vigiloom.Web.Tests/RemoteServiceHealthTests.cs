@@ -12,11 +12,11 @@ public sealed class RemoteServiceHealthTests(TestContext context)
     [TestMethod]
     public async Task ReadsStatusAndHistoryFromObservationService()
     {
-        var id = Guid.CreateVersion7();
-        var start = DateTimeOffset.UtcNow.AddHours(-1);
-        var end = DateTimeOffset.UtcNow;
-        using var client = new HttpClient(new Handler(id, start, end)) { BaseAddress = new Uri("http://observability/") };
-        var query = new ServiceQueries(client);
+        Guid id = Guid.CreateVersion7();
+        DateTimeOffset start = DateTimeOffset.UtcNow.AddHours(-1);
+        DateTimeOffset end = DateTimeOffset.UtcNow;
+        using HttpClient client = new(new Handler(id, start, end)) { BaseAddress = new Uri("http://observability/") };
+        ServiceQueries? query = new(client);
         Assert.AreEqual(id, (await query.DetailAsync(id, context.CancellationToken))!.Id);
         Assert.IsEmpty((await query.InstancesAsync(id, 2, context.CancellationToken))!.Items);
         Assert.AreEqual(ServiceHealthState.Healthy, (await query.StatusAsync(id, context.CancellationToken))!.State);
@@ -49,7 +49,7 @@ public sealed class RemoteServiceHealthTests(TestContext context)
             {
                 if (request.RequestUri.Query.Length > 0)
                 {
-                    var query = QueryHelpers.ParseQuery(request.RequestUri.Query);
+                    Dictionary<string, Microsoft.Extensions.Primitives.StringValues> query = QueryHelpers.ParseQuery(request.RequestUri.Query);
                     Assert.AreEqual(start, DateTimeOffset.Parse(query["from"].ToString()));
                     Assert.AreEqual(end, DateTimeOffset.Parse(query["to"].ToString()));
                 }
@@ -57,7 +57,7 @@ public sealed class RemoteServiceHealthTests(TestContext context)
             }
             else if (request.RequestUri.AbsolutePath == $"/internal/v1/services/{id:D}/logs" || request.RequestUri.AbsolutePath == $"/internal/v1/services/{id:D}/traces")
             {
-                var query = QueryHelpers.ParseQuery(request.RequestUri.Query);
+                Dictionary<string, Microsoft.Extensions.Primitives.StringValues> query = QueryHelpers.ParseQuery(request.RequestUri.Query);
                 Assert.AreEqual(start, DateTimeOffset.Parse(query["from"].ToString()));
                 Assert.AreEqual(end, DateTimeOffset.Parse(query["to"].ToString()));
                 Assert.AreEqual("2", query["page"].ToString());
@@ -73,7 +73,7 @@ public sealed class RemoteServiceHealthTests(TestContext context)
             else
             {
                 Assert.AreEqual($"/internal/v1/health/{id:D}/history", request.RequestUri.AbsolutePath);
-                var query = QueryHelpers.ParseQuery(request.RequestUri.Query);
+                Dictionary<string, Microsoft.Extensions.Primitives.StringValues> query = QueryHelpers.ParseQuery(request.RequestUri.Query);
                 Assert.AreEqual(start, DateTimeOffset.Parse(query["from"].ToString()));
                 Assert.AreEqual(end, DateTimeOffset.Parse(query["to"].ToString()));
                 result = new ServiceHealthHistory([], 1, 1);

@@ -16,22 +16,22 @@ internal sealed class UbuntuPackageEvaluation(IDbContextFactory<SecurityAnalysis
 
     internal async Task<LinuxPackageAssessment> EvaluateAsync(InventoryOwner owner, TimeSpan inventoryMaximumAge, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var now = clock.GetUtcNow();
-        var inventory = await LinuxInventory.LoadAsync(db, owner, now, inventoryMaximumAge, token);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        DateTimeOffset now = clock.GetUtcNow();
+        LinuxInventoryEvidence? inventory = await LinuxInventory.LoadAsync(db, owner, now, inventoryMaximumAge, token);
         if (inventory.Status != LinuxInventoryStatus.Ready) return new(LinuxEvaluationStatus.InventoryUnavailable, inventory.Status);
-        var source = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Key == UbuntuRevisionStage.SourceKey, token);
+        Domain.Intelligence.IntelligenceSource? source = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Key == UbuntuRevisionStage.SourceKey, token);
         if (source is null || !Fresh(source, now)) return new(LinuxEvaluationStatus.SourceUnavailable);
-        var active = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == source.Id, token);
+        Domain.Intelligence.IntelligenceActivation? active = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == source.Id, token);
         if (active is null || source.LastObservedRevisionId != active.RevisionId || !await UbuntuRevisionEligibility.IsPublishableAsync(db, source.Id, active.RevisionId, now, token))
             return new(LinuxEvaluationStatus.SourceUnavailable);
 
-        var findings = new List<LinuxPackageFinding>();
+        List<LinuxPackageFinding> findings = new();
         long comparisonWork = 0;
-        foreach (var group in inventory.Packages!.GroupBy(x => x.SourcePackageName, StringComparer.Ordinal))
+        foreach (IGrouping<string?, InventoryEntry>? group in inventory.Packages!.GroupBy(x => x.SourcePackageName, StringComparer.Ordinal))
         {
-            var valid = new List<InventoryEntry>();
-            foreach (var package in group)
+            List<InventoryEntry> valid = new();
+            foreach (InventoryEntry? package in group)
             {
                 token.ThrowIfCancellationRequested();
                 if (string.IsNullOrWhiteSpace(package.SourcePackageName) || package.SourcePackageName.Length > 256 ||
@@ -41,28 +41,28 @@ internal sealed class UbuntuPackageEvaluation(IDbContextFactory<SecurityAnalysis
                 else valid.Add(package);
             }
             if (valid.Count == 0) continue;
-            var versions = valid.GroupBy(x => x.SourcePackageVersion!, StringComparer.Ordinal).ToArray();
+            IGrouping<string, InventoryEntry>[] versions = valid.GroupBy(x => x.SourcePackageVersion!, StringComparer.Ordinal).ToArray();
             string? cursor = null;
-            var finished = false;
-            var foundCandidates = false;
-            for (var pageNumber = 0; pageNumber < MaximumPagesPerSource; pageNumber++)
+            bool finished = false;
+            bool foundCandidates = false;
+            for (int pageNumber = 0; pageNumber < MaximumPagesPerSource; pageNumber++)
             {
-                var page = await UbuntuCandidates.LoadAsync(db, source.Id, active.RevisionId, inventory.Ecosystem!, group.Key!, PageSize, cursor, token);
-                foreach (var record in page.Records)
+                UbuntuCandidatePage page = await UbuntuCandidates.LoadAsync(db, source.Id, active.RevisionId, inventory.Ecosystem!, group.Key!, PageSize, cursor, token);
+                foreach (UbuntuOsvRecord? record in page.Records)
                 {
                     token.ThrowIfCancellationRequested();
                     foundCandidates = true;
                     if ((long)findings.Count + valid.Count > MaximumFindings) return new(LinuxEvaluationStatus.Incomplete);
-                    var perPackageWork = record.Packages.Sum(x => (long)x.Versions.Count + x.Ranges.Sum(r => (long)r.Events.Count) + 1);
+                    long perPackageWork = record.Packages.Sum(x => (long)x.Versions.Count + x.Ranges.Sum(r => (long)r.Events.Count) + 1);
                     if (perPackageWork > (MaximumComparisonWork - comparisonWork) / versions.Length) return new(LinuxEvaluationStatus.Incomplete);
                     comparisonWork += perPackageWork * versions.Length;
-                    foreach (var version in versions)
+                    foreach (IGrouping<string, InventoryEntry>? version in versions)
                     {
                         token.ThrowIfCancellationRequested();
-                        var evidence = new UbuntuOsvEvidence(inventory.Ecosystem!, group.Key!, version.Key,
+                        UbuntuOsvEvidence evidence = new(inventory.Ecosystem!, group.Key!, version.Key,
                             PackageOrigin.AssumedDistribution, true);
-                        var states = record.Packages.Select(x => UbuntuOsvMatch.EvaluateCancellable(evidence, x with { CompleteAndCurrent = true }, token).State).ToArray();
-                        var state = Aggregate(states);
+                        MatchState[] states = record.Packages.Select(x => UbuntuOsvMatch.EvaluateCancellable(evidence, x with { CompleteAndCurrent = true }, token).State).ToArray();
+                        MatchState state = Aggregate(states);
                         UbuntuFixResult? fix = null;
                         if (state == MatchState.Affected)
                         {
@@ -70,7 +70,7 @@ internal sealed class UbuntuPackageEvaluation(IDbContextFactory<SecurityAnalysis
                                 MaximumComparisonWork - comparisonWork);
                             comparisonWork += fix.Work;
                         }
-                        foreach (var package in version)
+                        foreach (InventoryEntry? package in version)
                         {
                             token.ThrowIfCancellationRequested();
                             findings.Add(new(package.Key, record.Id, state, PackageOrigin.AssumedDistribution,
@@ -85,13 +85,13 @@ internal sealed class UbuntuPackageEvaluation(IDbContextFactory<SecurityAnalysis
             }
             if (!finished) return new(LinuxEvaluationStatus.Incomplete);
             if (!foundCandidates)
-                foreach (var package in valid) findings.Add(new(package.Key, null, MatchState.Unknown, PackageOrigin.AssumedDistribution,
+                foreach (InventoryEntry? package in valid) findings.Add(new(package.Key, null, MatchState.Unknown, PackageOrigin.AssumedDistribution,
                     LinuxFindingReason.NoAdvisoryEvidence, package.SourcePackageName, package.SourcePackageVersion, package.Version, package.Architecture));
             if (findings.Count > MaximumFindings) return new(LinuxEvaluationStatus.Incomplete);
         }
         now = clock.GetUtcNow();
-        var currentSource = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Id == source.Id, token);
-        var currentActive = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == source.Id, token);
+        Domain.Intelligence.IntelligenceSource? currentSource = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Id == source.Id, token);
+        Domain.Intelligence.IntelligenceActivation? currentActive = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == source.Id, token);
         if (currentSource is null || !Fresh(currentSource, now) || !currentSource.Version.AsSpan().SequenceEqual(source.Version) ||
             currentActive is null || currentActive.RevisionId != active.RevisionId || currentSource.LastObservedRevisionId != active.RevisionId || !currentActive.Version.AsSpan().SequenceEqual(active.Version) ||
             !await UbuntuRevisionEligibility.IsPublishableAsync(db, source.Id, active.RevisionId, now, token) ||

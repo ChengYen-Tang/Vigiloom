@@ -29,7 +29,7 @@ public sealed class HealthAggregationTests
     [DataRow(3)]
     public void Combine_UniformKnownOutcomes_PreservesState(int value)
     {
-        var state = (EvaluatedHealth)value;
+        EvaluatedHealth state = (EvaluatedHealth)value;
         Assert.AreEqual(new HealthAggregate(state, 2, 0), HealthAggregation.Combine([state, state]));
     }
 }

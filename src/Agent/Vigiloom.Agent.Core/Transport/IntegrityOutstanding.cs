@@ -13,7 +13,7 @@ public sealed partial class DurableBatchQueue
 {
     private static void EnsureIntegrityOutstandingTable(SqliteConnection connection, SqliteTransaction transaction)
     {
-        using var command = connection.CreateCommand();
+        using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
             CREATE TABLE IF NOT EXISTS integrity_outstanding (
@@ -39,13 +39,13 @@ public sealed partial class DurableBatchQueue
         await gate.WaitAsync(token);
         try
         {
-            await using var session = await vault.AcquireForTransportAsync(token);
+            await using Identity.IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
             if (!await IsOwnerAsync(session, owner, token)) throw new InvalidOperationException("Agent identity changed.");
-            using var connection = Open(session.DirectoryPath);
-            using var transaction = connection.BeginTransaction();
+            using SqliteConnection connection = Open(session.DirectoryPath);
+            using SqliteTransaction transaction = connection.BeginTransaction();
             EnsureInventoryOutstandingTable(connection, transaction);
             EnsureIntegrityOutstandingTable(connection, transaction);
-            using var command = connection.CreateCommand();
+            using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
                 INSERT INTO integrity_generations(scope_id, generation) VALUES ($scope, $floor + 1)
@@ -71,12 +71,12 @@ public sealed partial class DurableBatchQueue
         await gate.WaitAsync(token);
         try
         {
-            await using var session = await vault.AcquireForTransportAsync(token);
+            await using Identity.IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
             if (!await IsOwnerAsync(session, owner, token)) throw new InvalidOperationException("Agent identity changed.");
-            using var connection = Open(session.DirectoryPath);
-            using var transaction = connection.BeginTransaction();
+            using SqliteConnection connection = Open(session.DirectoryPath);
+            using SqliteTransaction transaction = connection.BeginTransaction();
             EnsureIntegrityOutstandingTable(connection, transaction);
-            using var command = connection.CreateCommand();
+            using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
                 INSERT INTO integrity_gap_state(scope_id, scope_revision, generation) VALUES ($scope, $revision, 1)
@@ -102,17 +102,17 @@ public sealed partial class DurableBatchQueue
         await gate.WaitAsync(token);
         try
         {
-            await using var session = await vault.AcquireForTransportAsync(token);
+            await using Identity.IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
             if (!await IsOwnerAsync(session, owner, token)) throw new InvalidOperationException("Agent identity changed.");
-            using var connection = Open(session.DirectoryPath);
-            using var transaction = connection.BeginTransaction();
+            using SqliteConnection connection = Open(session.DirectoryPath);
+            using SqliteTransaction transaction = connection.BeginTransaction();
             EnsureIntegrityOutstandingTable(connection, transaction);
-            using var command = connection.CreateCommand();
+            using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = "SELECT generation FROM integrity_gap_state WHERE scope_id = $scope AND scope_revision = $revision";
             command.Parameters.AddWithValue("$scope", scopeId.ToString("D"));
             command.Parameters.AddWithValue("$revision", scopeRevision);
-            var result = command.ExecuteScalar() as long?;
+            long? result = command.ExecuteScalar() as long?;
             transaction.Commit();
             return result;
         }
@@ -125,20 +125,20 @@ public sealed partial class DurableBatchQueue
         await gate.WaitAsync(token);
         try
         {
-            await using var session = await vault.AcquireForTransportAsync(token);
+            await using Identity.IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
             if (!await IsOwnerAsync(session, owner, token)) throw new InvalidOperationException("Agent identity changed.");
-            using var connection = Open(session.DirectoryPath);
-            using var transaction = connection.BeginTransaction();
+            using SqliteConnection connection = Open(session.DirectoryPath);
+            using SqliteTransaction transaction = connection.BeginTransaction();
             EnsureIntegrityOutstandingTable(connection, transaction);
-            using var command = connection.CreateCommand();
+            using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = "SELECT scope_id, scope_revision, generation, snapshot_id FROM integrity_outstanding WHERE singleton = 1";
-            using var row = command.ExecuteReader();
+            using SqliteDataReader row = command.ExecuteReader();
             IntegrityOutstanding? result = null;
             if (row.Read())
             {
-                if (!Guid.TryParse(row.GetString(0), out var scope) || scope.Version != 7 || row.GetInt64(1) < 1 || row.GetInt64(2) < 1 ||
-                    !Guid.TryParse(row.GetString(3), out var snapshot) || snapshot.Version != 7)
+                if (!Guid.TryParse(row.GetString(0), out Guid scope) || scope.Version != 7 || row.GetInt64(1) < 1 || row.GetInt64(2) < 1 ||
+                    !Guid.TryParse(row.GetString(3), out Guid snapshot) || snapshot.Version != 7)
                     throw new InvalidDataException("Outstanding integrity metadata is invalid.");
                 result = new(scope, row.GetInt64(1), row.GetInt64(2), snapshot);
             }
@@ -158,35 +158,35 @@ public sealed partial class DurableBatchQueue
         ArgumentNullException.ThrowIfNull(observed);
         if (observed.Kind != IntegrityStatusResultKind.Success || observed.Owner != owner || observed.Status?.ScopeId != expected.ScopeId)
             throw new ArgumentException("An authenticated status for the same owner and scope is required.", nameof(observed));
-        var status = observed.Status;
-        var policyObsolete = !status.ScopePresent || status.Enabled != true || status.CurrentRevision != expected.ScopeRevision;
-        var exact = status.LastAttemptGeneration == expected.Generation;
-        var terminal = exact && status.LastStatus is not null;
+        IntegrityScopeStatus? status = observed.Status;
+        bool policyObsolete = !status.ScopePresent || status.Enabled != true || status.CurrentRevision != expected.ScopeRevision;
+        bool exact = status.LastAttemptGeneration == expected.Generation;
+        bool terminal = exact && status.LastStatus is not null;
         if (!terminal && !policyObsolete && status.HighWaterGeneration <= expected.Generation) return IntegrityReconcileResult.Pending;
-        var sameSnapshot = terminal && status.LastSnapshotId == expected.SnapshotId;
-        var success = sameSnapshot && status.LastStatus is IntegrityCompletion.Complete or IntegrityCompletion.Partial;
-        var reason = terminal && (!sameSnapshot || status.LastStatus == IntegrityCompletion.Rejected) ? QueueRejection.Conflict : QueueRejection.Expired;
+        bool sameSnapshot = terminal && status.LastSnapshotId == expected.SnapshotId;
+        bool success = sameSnapshot && status.LastStatus is IntegrityCompletion.Complete or IntegrityCompletion.Partial;
+        QueueRejection reason = terminal && (!sameSnapshot || status.LastStatus == IntegrityCompletion.Rejected) ? QueueRejection.Conflict : QueueRejection.Expired;
         await gate.WaitAsync(token);
         try
         {
-            await using var session = await vault.AcquireForTransportAsync(token);
+            await using Identity.IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
             if (!await IsOwnerAsync(session, owner, token)) return IntegrityReconcileResult.OwnerChanged;
-            using var connection = Open(session.DirectoryPath);
-            using var transaction = connection.BeginTransaction();
+            using SqliteConnection connection = Open(session.DirectoryPath);
+            using SqliteTransaction transaction = connection.BeginTransaction();
             EnsureIntegrityOutstandingTable(connection, transaction);
             long? queuedGap;
-            using (var check = connection.CreateCommand())
+            using (SqliteCommand check = connection.CreateCommand())
             {
                 check.Transaction = transaction;
                 check.CommandText = "SELECT scope_id, scope_revision, generation, snapshot_id, gap_generation FROM integrity_outstanding WHERE singleton = 1";
-                using var row = check.ExecuteReader();
+                using SqliteDataReader row = check.ExecuteReader();
                 if (!row.Read() || !string.Equals(row.GetString(0), expected.ScopeId.ToString("D"), StringComparison.Ordinal) ||
                     row.GetInt64(1) != expected.ScopeRevision || row.GetInt64(2) != expected.Generation ||
                     !string.Equals(row.GetString(3), expected.SnapshotId.ToString("D"), StringComparison.Ordinal))
                     return IntegrityReconcileResult.OutstandingChanged;
                 queuedGap = row.IsDBNull(4) ? null : row.GetInt64(4);
             }
-            using (var command = connection.CreateCommand())
+            using (SqliteCommand command = connection.CreateCommand())
             {
                 command.Transaction = transaction;
                 command.CommandText = success ? """

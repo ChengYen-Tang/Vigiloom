@@ -32,7 +32,7 @@ public sealed class ChartHarness : ComponentBase
         builder.OpenComponent<TimeSeriesChart>(1);
         builder.AddAttribute(2, nameof(TimeSeriesChart.Title), "延遲");
         builder.AddAttribute(3, nameof(TimeSeriesChart.Unit), "ms");
-        var start = new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
+        DateTimeOffset start = new(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
         builder.AddAttribute(4, nameof(TimeSeriesChart.Points), new[]
         {
             new TimeSeriesPoint(start, 10), new TimeSeriesPoint(start.AddMinutes(1), null), new TimeSeriesPoint(start.AddHours(12), 20)

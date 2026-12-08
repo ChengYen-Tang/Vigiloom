@@ -18,15 +18,15 @@ public sealed class OutboxDispatcher(string connectionString, IEnumerable<IOutbo
     [Queue("web")]
     public async Task DispatchAsync(CancellationToken cancellationToken = default)
     {
-        var started = Stopwatch.GetTimestamp();
+        long started = Stopwatch.GetTimestamp();
         while (Stopwatch.GetElapsedTime(started) < DispatchBudget)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var leaseId = Guid.CreateVersion7();
-            var claim = await ClaimAsync(leaseId, cancellationToken);
+            Guid leaseId = Guid.CreateVersion7();
+            (OutboxMessage Message, int PreviousAttempts)? claim = await ClaimAsync(leaseId, cancellationToken);
             if (claim is null) return;
-            var message = claim.Value.Message;
-            if (!handlersByType.TryGetValue(message.MessageType, out var handler))
+            OutboxMessage? message = claim.Value.Message;
+            if (!handlersByType.TryGetValue(message.MessageType, out IOutboxHandler? handler))
             {
                 await FailAsync(message.MessageId, leaseId, "unknown_type", terminal: true, keepRetrying: false, cancellationToken);
                 continue;
@@ -36,7 +36,7 @@ public sealed class OutboxDispatcher(string connectionString, IEnumerable<IOutbo
                 await FailAsync(message.MessageId, leaseId, "attempts_exhausted", terminal: true, keepRetrying: false, cancellationToken);
                 continue;
             }
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(handlerTimeout ?? TimeSpan.FromSeconds(90));
             try
             {
@@ -58,9 +58,9 @@ public sealed class OutboxDispatcher(string connectionString, IEnumerable<IOutbo
 
     private async Task<(OutboxMessage Message, int PreviousAttempts)?> ClaimAsync(Guid leaseId, CancellationToken token)
     {
-        await using var connection = new SqlConnection(connectionString);
+        await using SqlConnection connection = new(connectionString);
         await connection.OpenAsync(token);
-        await using var command = connection.CreateCommand();
+        await using SqlCommand command = connection.CreateCommand();
         command.CommandText = """
             ;WITH candidate AS
             (
@@ -83,7 +83,7 @@ public sealed class OutboxDispatcher(string connectionString, IEnumerable<IOutbo
         command.Parameters.Add("@max", SqlDbType.Int).Value = MaxAttempts;
         command.Parameters.Add("@keepRetryingTypes", SqlDbType.NVarChar, -1).Value =
             JsonSerializer.Serialize(handlersByType.Values.Where(handler => handler.KeepRetrying).Select(handler => handler.MessageType));
-        await using var reader = await command.ExecuteReaderAsync(token);
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(token);
         return await reader.ReadAsync(token)
             ? (new OutboxMessage(reader.GetGuid(0), reader.GetString(1), reader.GetString(2)), reader.GetInt32(3))
             : null;
@@ -91,10 +91,10 @@ public sealed class OutboxDispatcher(string connectionString, IEnumerable<IOutbo
 
     private async Task ProcessAsync(OutboxMessage message, Guid leaseId, IOutboxHandler handler, CancellationToken token)
     {
-        await using var connection = new SqlConnection(connectionString);
+        await using SqlConnection connection = new(connectionString);
         await connection.OpenAsync(token);
-        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(token);
-        await using (var claim = connection.CreateCommand())
+        await using SqlTransaction transaction = (SqlTransaction)await connection.BeginTransactionAsync(token);
+        await using (SqlCommand claim = connection.CreateCommand())
         {
             claim.Transaction = transaction;
             claim.CommandText = """
@@ -107,7 +107,7 @@ public sealed class OutboxDispatcher(string connectionString, IEnumerable<IOutbo
             if (await claim.ExecuteScalarAsync(token) is null) return;
         }
         await handler.HandleAsync(message, connection, transaction, token);
-        await using (var complete = connection.CreateCommand())
+        await using (SqlCommand complete = connection.CreateCommand())
         {
             complete.Transaction = transaction;
             complete.CommandText = """
@@ -127,9 +127,9 @@ public sealed class OutboxDispatcher(string connectionString, IEnumerable<IOutbo
 
     private async Task FailAsync(Guid messageId, Guid leaseId, string code, bool terminal, bool keepRetrying, CancellationToken token)
     {
-        await using var connection = new SqlConnection(connectionString);
+        await using SqlConnection connection = new(connectionString);
         await connection.OpenAsync(token);
-        await using var command = connection.CreateCommand();
+        await using SqlCommand command = connection.CreateCommand();
         command.CommandText = """
             UPDATE scheduling.Outbox
             SET State = CASE WHEN @terminal = 1 OR (Attempts >= @max AND @keepRetrying = 0) THEN 3 ELSE 0 END,

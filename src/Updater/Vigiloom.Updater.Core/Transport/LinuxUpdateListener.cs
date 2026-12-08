@@ -33,16 +33,16 @@ public sealed partial class LinuxUpdateListener : ILocalUpdateListener
         if (GetEffectiveUserId() != 0 || RuntimeInformation.ProcessArchitecture != Architecture.X64)
             throw new UnauthorizedAccessException("The Linux Updater requires root on a supported architecture.");
         if (!Path.IsPathFullyQualified(directory)) throw new ArgumentException("An absolute IPC directory is required.", nameof(directory));
-        var full = Path.GetFullPath(directory);
+        string full = Path.GetFullPath(directory);
         ValidateDirectory(full, agentGroupId);
-        var socketPath = Path.Combine(full, "updater.sock");
-        var ownership = new FileStream(Path.Combine(full, "updater.lock"), new FileStreamOptions
+        string socketPath = Path.Combine(full, "updater.sock");
+        FileStream ownership = new(Path.Combine(full, "updater.lock"), new FileStreamOptions
         {
             Mode = FileMode.OpenOrCreate, Access = FileAccess.ReadWrite, Share = FileShare.None,
             UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
         });
         Socket? socket = null;
-        var bound = false;
+        bool bound = false;
         try
         {
             File.Delete(socketPath); // The exclusive owner removes only its own protected stale endpoint.
@@ -50,7 +50,7 @@ public sealed partial class LinuxUpdateListener : ILocalUpdateListener
             socket.Bind(new UnixDomainSocketEndPoint(socketPath));
             bound = true;
             File.SetUnixFileMode(socketPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.GroupWrite);
-            var endpoint = Stat(socketPath);
+            Statx endpoint = Stat(socketPath);
             if ((endpoint.Mode & 0xf000) != 0xc000 || endpoint.Owner != 0 || endpoint.Group != agentGroupId)
                 throw new UnauthorizedAccessException("The updater socket ownership is invalid.");
             socket.Listen(4);
@@ -81,11 +81,11 @@ public sealed partial class LinuxUpdateListener : ILocalUpdateListener
                     try
                     {
                         if (LinuxPeerCredentials.Read(peer).UserId != agentUid) continue;
-                        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+                        using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
                         deadline.CancelAfter(TimeSpan.FromSeconds(15));
-                        await using var stream = new NetworkStream(peer, ownsSocket: false);
-                        var request = await BoundedJsonFrame.ReadAsync<UpdateHandoff>(stream, deadline.Token);
-                        var status = !request.IsValid() ? UpdateHandoffStatus.Rejected : request.StageCredential
+                        await using NetworkStream stream = new(peer, ownsSocket: false);
+                        UpdateHandoff? request = await BoundedJsonFrame.ReadAsync<UpdateHandoff>(stream, deadline.Token);
+                        UpdateHandoffStatus status = !request.IsValid() ? UpdateHandoffStatus.Rejected : request.StageCredential
                             ? stageCredential is not null && await stageCredential(request, deadline.Token) ? UpdateHandoffStatus.CredentialStaged : UpdateHandoffStatus.Rejected
                             : requests.Writer.TryWrite(request) ? UpdateHandoffStatus.Accepted : UpdateHandoffStatus.Busy;
                         await BoundedJsonFrame.WriteAsync(stream, new UpdateHandoffResponse { Status = status }, deadline.Token);
@@ -110,15 +110,15 @@ public sealed partial class LinuxUpdateListener : ILocalUpdateListener
 
     private static void ValidateDirectory(string path, uint group)
     {
-        var root = Path.GetPathRoot(path)!;
-        var current = root;
-        var parts = path[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
-        var rootStat = Stat(root);
+        string root = Path.GetPathRoot(path)!;
+        string? current = root;
+        string[] parts = path[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
+        Statx rootStat = Stat(root);
         Check(rootStat);
-        for (var i = 0; i < parts.Length; i++)
+        for (int i = 0; i < parts.Length; i++)
         {
             current = Path.Combine(current, parts[i]);
-            var stat = Stat(current);
+            Statx stat = Stat(current);
             Check(stat);
             if (i == parts.Length - 1 && (stat.Group != group || (stat.Mode & 0x400) == 0))
                 throw new UnauthorizedAccessException("The updater IPC directory must have the Agent group and setgid bit.");
@@ -135,7 +135,7 @@ public sealed partial class LinuxUpdateListener : ILocalUpdateListener
     private static Statx Stat(string path)
     {
         const uint fields = 0x1b; // STATX_TYPE | STATX_MODE | STATX_UID | STATX_GID
-        if (StatxCall(332, -100, path, 0x100, fields, out var result) != 0 || (result.Mask & fields) != fields)
+        if (StatxCall(332, -100, path, 0x100, fields, out Statx result) != 0 || (result.Mask & fields) != fields)
             throw new IOException("Could not verify local IPC path ownership.");
         return result;
     }

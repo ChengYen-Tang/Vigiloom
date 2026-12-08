@@ -28,7 +28,7 @@ public static class AgentLogBatchCodec
     public static byte[] Serialize(AgentLogBatch batch)
     {
         if (!IsValid(batch)) throw new ArgumentException("Invalid Agent log batch.", nameof(batch));
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(batch, Options);
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(batch, Options);
         return bytes.Length <= AgentBatchCodec.MaximumBytes ? bytes : throw new ArgumentException("Agent log batch is too large.", nameof(batch));
     }
 
@@ -38,7 +38,7 @@ public static class AgentLogBatchCodec
         if (bytes.Length is < 1 or > AgentBatchCodec.MaximumBytes) return false;
         try
         {
-            var decoded = JsonSerializer.Deserialize<AgentLogBatch>(bytes, Options);
+            AgentLogBatch? decoded = JsonSerializer.Deserialize<AgentLogBatch>(bytes, Options);
             if (!IsValid(decoded)) return false;
             batch = decoded;
             return true;
@@ -52,8 +52,8 @@ public static class AgentLogBatchCodec
             batch.SourceId.Version != 7 || batch.EnqueuedAt == default || batch.EnqueuedAt.Offset != TimeSpan.Zero ||
             !Enum.IsDefined(batch.SourceKind) || !ValidName(batch.SourceName, 512) || batch.ParserVersion < 1 ||
             batch.Items is not { Count: > 0 and <= MaximumItems }) return false;
-        var ids = new HashSet<Guid>();
-        foreach (var item in batch.Items)
+        HashSet<Guid>? ids = new();
+        foreach (AgentLogRecord? item in batch.Items)
         {
             if (item is null || item.MessageId.Version != 7 || !ids.Add(item.MessageId) ||
                 (item.OccurredAt is { } occurredAt && (occurredAt == default || occurredAt.Offset != TimeSpan.Zero)) ||

@@ -22,39 +22,39 @@ internal static class MetricWindowGrouping
         ArgumentNullException.ThrowIfNull(candidates);
         // Fingerprints bound adversarial dictionary collisions; identity equality still uses
         // the complete encoding, so a real SHA-256 collision cannot merge two streams.
-        var groups = new Dictionary<ByteString, List<Series>>();
-        var contexts = new Dictionary<MetricContext, ParsedContext>();
-        var requiresRaw = false;
-        foreach (var row in candidates)
+        Dictionary<ByteString, List<Series>>? groups = new();
+        Dictionary<MetricContext, ParsedContext>? contexts = new();
+        bool requiresRaw = false;
+        foreach (MetricPoint? row in candidates)
         {
             if (row.ServiceId != serviceId || row.Context.ServiceId != serviceId) { requiresRaw = true; continue; }
             try
             {
-                if (!contexts.TryGetValue(row.Context, out var context))
+                if (!contexts.TryGetValue(row.Context, out ParsedContext? context))
                     contexts.Add(row.Context, context = new ParsedContext(Metric.Parser.ParseFrom(row.Context.MetricPayload)));
-                var metric = context.Metadata;
-                if (!TryParse(row.Kind, metric, row.PointPayload, out var point, out var attributes, out var timestamp, out var delta))
+                Metric? metric = context.Metadata;
+                if (!TryParse(row.Kind, metric, row.PointPayload, out IMessage? point, out RepeatedField<KeyValue>? attributes, out ulong timestamp, out bool delta))
                 { requiresRaw = true; continue; }
-                if (!(delta ? MetricWindow.TryForDeltaEnd(timestamp, out var actual) : MetricWindow.TryForSample(timestamp, out actual)))
+                if (!(delta ? MetricWindow.TryForDeltaEnd(timestamp, out MetricWindow actual) : MetricWindow.TryForSample(timestamp, out actual)))
                 { requiresRaw = true; continue; }
                 if (actual != window) continue;
                 if (context.Resource is null)
                 {
-                    var parsedResource = Resource.Parser.ParseFrom(row.Context.ResourcePayload);
-                    var parsedScope = row.Context.ScopePayload.Length == 0 ? null : InstrumentationScope.Parser.ParseFrom(row.Context.ScopePayload);
+                    Resource parsedResource = Resource.Parser.ParseFrom(row.Context.ResourcePayload);
+                    InstrumentationScope? parsedScope = row.Context.ScopePayload.Length == 0 ? null : InstrumentationScope.Parser.ParseFrom(row.Context.ScopePayload);
                     context.Resource = parsedResource;
                     context.Scope = parsedScope;
                 }
-                var resource = context.Resource;
-                var scope = context.Scope;
+                Resource? resource = context.Resource;
+                InstrumentationScope? scope = context.Scope;
                 if (!MetricSeriesIdentity.TryCreate(sourceId, serviceId, row.InstanceId, resource, scope,
-                        row.Context.ResourceSchemaUrl, row.Context.ScopeSchemaUrl, metric, attributes, out var identity) || identity is null)
+                        row.Context.ResourceSchemaUrl, row.Context.ScopeSchemaUrl, metric, attributes, out MetricSeriesIdentity? identity) || identity is null)
                 { requiresRaw = true; continue; }
-                var bytes = (long)row.PointPayload.Length + row.Context.ResourcePayload.Length + row.Context.ScopePayload.Length +
+                long bytes = (long)row.PointPayload.Length + row.Context.ResourcePayload.Length + row.Context.ScopePayload.Length +
                     row.Context.MetricPayload.Length + 2L * (row.Context.ResourceSchemaUrl.Length + row.Context.ScopeSchemaUrl.Length);
-                if (!groups.TryGetValue(identity.Fingerprint, out var matches))
+                if (!groups.TryGetValue(identity.Fingerprint, out List<Series>? matches))
                     groups.Add(identity.Fingerprint, matches = []);
-                var existing = matches.Find(candidate => candidate.Identity.SameSeries(identity));
+                Series? existing = matches.Find(candidate => candidate.Identity.SameSeries(identity));
                 if (existing is not null)
                 {
                     existing.Points.Add(point);
@@ -83,22 +83,22 @@ internal static class MetricWindowGrouping
         {
             case 1 when metadata.DataCase == Metric.DataOneofCase.Gauge:
             case 2 when metadata.DataCase == Metric.DataOneofCase.Sum:
-                var number = NumberDataPoint.Parser.ParseFrom(payload);
+                NumberDataPoint? number = NumberDataPoint.Parser.ParseFrom(payload);
                 point = number; attributes = number.Attributes; timestamp = number.TimeUnixNano;
                 delta = kind == 2 && metadata.Sum.AggregationTemporality == AggregationTemporality.Delta;
                 return true;
             case 3 when metadata.DataCase == Metric.DataOneofCase.Histogram:
-                var histogram = HistogramDataPoint.Parser.ParseFrom(payload);
+                HistogramDataPoint? histogram = HistogramDataPoint.Parser.ParseFrom(payload);
                 point = histogram; attributes = histogram.Attributes; timestamp = histogram.TimeUnixNano;
                 delta = metadata.Histogram.AggregationTemporality == AggregationTemporality.Delta;
                 return true;
             case 4 when metadata.DataCase == Metric.DataOneofCase.ExponentialHistogram:
-                var exponential = ExponentialHistogramDataPoint.Parser.ParseFrom(payload);
+                ExponentialHistogramDataPoint? exponential = ExponentialHistogramDataPoint.Parser.ParseFrom(payload);
                 point = exponential; attributes = exponential.Attributes; timestamp = exponential.TimeUnixNano;
                 delta = metadata.ExponentialHistogram.AggregationTemporality == AggregationTemporality.Delta;
                 return true;
             case 5 when metadata.DataCase == Metric.DataOneofCase.Summary:
-                var summary = SummaryDataPoint.Parser.ParseFrom(payload);
+                SummaryDataPoint? summary = SummaryDataPoint.Parser.ParseFrom(payload);
                 point = summary; attributes = summary.Attributes; timestamp = summary.TimeUnixNano;
                 return true;
             default:

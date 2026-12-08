@@ -15,35 +15,35 @@ internal sealed class InventoryCollector(TimeProvider clock)
         token.ThrowIfCancellationRequested();
         if (source == InventorySource.HostProcesses)
         {
-            var processes = Vigiloom.Agent.Core.Processes.ProcessReader.Read(token, collectCommandLine);
+            InventoryReadResult<Core.Processes.ProcessObservation> processes = Vigiloom.Agent.Core.Processes.ProcessReader.Read(token, collectCommandLine);
             if (processes.Status is not (InventoryReadStatus.Complete or InventoryReadStatus.Partial))
                 return new(processes.Status, []);
-            var partial = processes.Status == InventoryReadStatus.Partial;
-            var reasons = processes.PartialReason ?? 0;
-            var parents = new Dictionary<int, Vigiloom.Agent.Platforms.Windows.Processes.ProcessParent>();
+            bool partial = processes.Status == InventoryReadStatus.Partial;
+            InventoryPartialReason reasons = processes.PartialReason ?? 0;
+            Dictionary<int, Platforms.Windows.Processes.ProcessParent>? parents = new();
             if (OperatingSystem.IsWindows())
             {
-                var sourceParents = Vigiloom.Agent.Platforms.Windows.Processes.ParentProcessReader.Read(token);
+                InventoryReadResult<Platforms.Windows.Processes.ProcessParent> sourceParents = Vigiloom.Agent.Platforms.Windows.Processes.ParentProcessReader.Read(token);
                 if (sourceParents.Status != InventoryReadStatus.Complete)
                 {
                     partial = true;
                     reasons |= sourceParents.Status == InventoryReadStatus.PermissionDenied ? InventoryPartialReason.AccessDenied : InventoryPartialReason.Other;
                 }
-                foreach (var parent in sourceParents.Items)
+                foreach (Platforms.Windows.Processes.ProcessParent? parent in sourceParents.Items)
                     if (!parents.TryAdd(parent.ProcessId, parent)) partial = true;
             }
-            var entries = new List<InventoryEntry>(processes.Items.Count);
-            foreach (var process in processes.Items)
+            List<InventoryEntry> entries = new(processes.Items.Count);
+            foreach (Core.Processes.ProcessObservation? process in processes.Items)
             {
                 token.ThrowIfCancellationRequested();
-                var account = process.RunAs;
-                var parentId = process.ParentProcessId;
-                var path = process.ExecutablePath;
+                string? account = process.RunAs;
+                int? parentId = process.ParentProcessId;
+                string? path = process.ExecutablePath;
                 if (OperatingSystem.IsWindows())
                 {
                     try
                     {
-                        var details = Vigiloom.Agent.Platforms.Windows.Processes.ProcessIdentityReader.Read(process, collectCommandLine);
+                        Platforms.Windows.Processes.ProcessIdentityReader.Details details = Vigiloom.Agent.Platforms.Windows.Processes.ProcessIdentityReader.Read(process, collectCommandLine);
                         account = details.Account;
                         path = details.ExecutablePath;
                         reasons |= details.PartialReason ?? 0;
@@ -55,7 +55,7 @@ internal sealed class InventoryCollector(TimeProvider clock)
                     }
                     if (account is null) partial = true;
                     if (collectCommandLine && path is null) partial = true;
-                    if (parents.TryGetValue(process.ProcessId, out var parent) && parent.CreationMicroseconds == process.StartedAt.UtcTicks / 10)
+                    if (parents.TryGetValue(process.ProcessId, out Platforms.Windows.Processes.ProcessParent? parent) && parent.CreationMicroseconds == process.StartedAt.UtcTicks / 10)
                         parentId = parent.ParentProcessId;
                     else partial = true;
                 }
@@ -85,7 +85,7 @@ internal sealed class InventoryCollector(TimeProvider clock)
             else return new(InventoryReadStatus.Unsupported, []);
             if (listeners.Status is InventoryReadStatus.Unsupported or InventoryReadStatus.Error)
             {
-                var originalStatus = listeners.Status;
+                InventoryReadStatus originalStatus = listeners.Status;
                 listeners = Vigiloom.Agent.Core.Processes.BasicListenerReader.Read(token);
                 if (listeners.Status == InventoryReadStatus.Partial)
                     listeners = listeners with { PartialReason = InventoryPartialReason.OwnerUnavailable |
@@ -111,16 +111,16 @@ internal sealed class InventoryCollector(TimeProvider clock)
         }
         if (source == InventorySource.HostSystem)
         {
-            var host = HostSystemReader.Read(clock);
+            HostSystemSnapshot host = HostSystemReader.Read(clock);
             string? distribution = null, distributionVersion = null;
             Windows.WindowsRelease? windowsRelease = null;
             DateTimeOffset? boot = null;
             ulong? memory = null;
-            var complete = true;
-            var family = OperatingSystem.IsWindows() ? "Windows" : OperatingSystem.IsLinux() ? "Linux" : "Other";
+            bool complete = true;
+            string family = OperatingSystem.IsWindows() ? "Windows" : OperatingSystem.IsLinux() ? "Linux" : "Other";
             if (OperatingSystem.IsLinux())
             {
-                var details = await Linux.SystemDetailsReader.ReadAsync(token);
+                Linux.LinuxSystemDetails details = await Linux.SystemDetailsReader.ReadAsync(token);
                 (distribution, distributionVersion, boot, complete) = (details.DistributionId, details.DistributionVersion, details.BootedAt, details.Complete);
                 try { memory = (await Vigiloom.Agent.Platforms.Linux.Metrics.MemoryReader.ReadAsync(token))?.TotalBytes; }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
@@ -128,14 +128,14 @@ internal sealed class InventoryCollector(TimeProvider clock)
             else if (OperatingSystem.IsWindows())
             {
                 boot = Windows.BootTimeReader.Read(token);
-                var release = Windows.WindowsReleaseReader.Read(token);
+                InventoryReadResult<Windows.WindowsRelease> release = Windows.WindowsReleaseReader.Read(token);
                 if (release.Status == InventoryReadStatus.Complete) windowsRelease = release.Items.Single();
                 complete = boot is not null;
                 try { memory = Vigiloom.Agent.Platforms.Windows.Metrics.MemoryReader.Read().TotalBytes; }
                 catch (Win32Exception) { }
             }
             else complete = false;
-            var agentVersion = AgentRuntimeInfo.Version;
+            string? agentVersion = AgentRuntimeInfo.Version;
             complete &= agentVersion is not null && memory is > 0;
             return new(complete ? InventoryReadStatus.Complete : InventoryReadStatus.Partial,
                 [new("host", host.HostName, host.KernelOrPlatformVersion, host.OsArchitecture,
@@ -165,7 +165,7 @@ internal sealed class InventoryCollector(TimeProvider clock)
                 case InventorySource.WindowsSoftware64 when Environment.Is64BitOperatingSystem:
                     return Software(Windows.UninstallRegistryReader.Read(RegistryView.Registry64, token));
                 case InventorySource.WindowsQuickFix:
-                    var patches = Windows.QuickFixReader.Read(token);
+                    InventoryReadResult<InstalledPatch>? patches = Windows.QuickFixReader.Read(token);
                     return new(patches.Status, patches.Items.Select(x => new InventoryEntry(x.SourceKey, x.Description ?? x.SourceKey, InstalledOn: x.InstalledOn)).ToArray());
                 case InventorySource.WindowsUpdate:
                     return WindowsUpdates(await Windows.WindowsUpdateReader.ReadAsync(token));
@@ -185,11 +185,11 @@ internal sealed class InventoryCollector(TimeProvider clock)
 
     internal static InventoryReadResult<InventoryEntry> WindowsUpdates(InventoryReadResult<Windows.WindowsUpdateObservation> source)
     {
-        var keys = new HashSet<string>(StringComparer.Ordinal);
-        var entries = new List<InventoryEntry>(source.Items.Count);
-        foreach (var update in source.Items)
+        HashSet<string>? keys = new(StringComparer.Ordinal);
+        List<InventoryEntry> entries = new(source.Items.Count);
+        foreach (Windows.WindowsUpdateObservation? update in source.Items)
         {
-            var key = $"{update.UpdateId:D}:{update.Revision}";
+            string? key = $"{update.UpdateId:D}:{update.Revision}";
             if (!keys.Add(key) || update.Cves.Any(x => x.Length > InventoryChunkCodec.MaximumMemberLength) ||
                 update.KnowledgeBaseIds.Any(x => x.Length > InventoryChunkCodec.MaximumMemberLength))
                 return new(InventoryReadStatus.Partial, []);

@@ -19,21 +19,21 @@ internal static class IntelligenceTestSite
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (identityDb, outer) =>
         await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (securityDb, inner) =>
         {
-            using var identity = await IdentityTestService.StartAsync(identityDb.ConnectionString, inner);
-            using var security = new WebApplicationFactory<SecurityHost::Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(identityDb.ConnectionString, inner);
+            using WebApplicationFactory<SecurityHost::Program> security = new WebApplicationFactory<SecurityHost::Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("ConnectionStrings:Security", securityDb.ConnectionString);
                 builder.UseSetting("Temporal:Enabled", "true");
                 builder.UseSetting("Hangfire:Enabled", "false");
                 builder.ConfigureTestServices(services => services.RemoveAll<IHostedService>());
             });
-            using var securityClient = security.CreateClient();
-            await using (var db = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(inner))
+            using HttpClient securityClient = security.CreateClient();
+            await using (SecurityAnalysisDbContext db = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(inner))
                 await db.Database.MigrateAsync(inner);
-            var options = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(securityDb.ConnectionString,
+            DbContextOptions<SchedulingDbContext> options = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(securityDb.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
-            await using (var db = new SchedulingDbContext(options)) await db.Database.MigrateAsync(inner);
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            await using (SchedulingDbContext db = new(options)) await db.Database.MigrateAsync(inner);
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseUrls("http://127.0.0.1:0");
                 builder.UseSetting("Services:Identity:Url", identity.Address);

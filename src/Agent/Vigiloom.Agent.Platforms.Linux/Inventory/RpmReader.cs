@@ -12,7 +12,7 @@ public static class RpmReader
 
     internal static (PackageCommand.LineStatus Status, InstalledSoftware? Item) Parse(string line)
     {
-        var columns = line.Split('\t');
+        string[] columns = line.Split('\t');
         return columns.Length == 4 ? PackageFields.Read(columns, 0, 1, 2, 3, true) : (PackageCommand.LineStatus.Invalid, null);
     }
 }

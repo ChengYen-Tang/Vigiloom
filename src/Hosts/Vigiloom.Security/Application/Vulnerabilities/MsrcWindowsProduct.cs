@@ -9,7 +9,7 @@ internal static class MsrcWindowsProduct
     {
         if (host is null || host.OperatingSystemFamily != "Windows" || host.WindowsEdition is not ("ServerStandard" or "ServerDatacenter") ||
             !string.Equals(host.Architecture, "X64", StringComparison.OrdinalIgnoreCase)) return null;
-        var product = (host.WindowsBuild, host.WindowsRelease) switch
+        string? product = (host.WindowsBuild, host.WindowsRelease) switch
         {
             (14393, "1607") => "Windows Server 2016",
             (17763, "1809") => "Windows Server 2019",
@@ -32,7 +32,7 @@ internal static class MsrcWindowsProduct
         if (candidate.Document.DuplicateAdvisoryIds.Contains(candidate.Advisory.Cve) || candidate.Advisory.HasUnscopedStatus) return null;
         if (candidate.Advisory.ProductStatuses.Any(x => candidate.Document.AmbiguousProductIds.Contains(x.ProductId)) ||
             candidate.Advisory.Remediations.Any(x => candidate.Document.AmbiguousProductIds.Contains(x.ProductId))) return null;
-        var ids = candidate.Document.Products.Where(x => string.Equals(x.Value, productName, StringComparison.Ordinal))
+        string[] ids = candidate.Document.Products.Where(x => string.Equals(x.Value, productName, StringComparison.Ordinal))
             .Select(x => x.Key).Take(2).ToArray();
         if (ids.Length == 0) return false;
         if (ids.Length != 1 || candidate.Document.AmbiguousProductIds.Contains(ids[0])) return null;
@@ -43,14 +43,14 @@ internal static class MsrcWindowsProduct
     // MSRC JSON Type 3 corresponds to "Known Affected" in the same CVRF XML document.
     internal static bool VendorKnownAffected(MsrcCandidate candidate, string productName) =>
         HasProductReference(candidate, productName) == true && candidate.Advisory.ProductStatuses.Any(status => status.Type == 3 &&
-            candidate.Document.Products.TryGetValue(status.ProductId, out var name) && name == productName);
+            candidate.Document.Products.TryGetValue(status.ProductId, out string? name) && name == productName);
 
     internal static bool HasOtherProductStatus(MsrcCandidate candidate, string productName) =>
         HasProductReference(candidate, productName) == true && candidate.Advisory.ProductStatuses.Any(status => status.Type != 3 &&
-            candidate.Document.Products.TryGetValue(status.ProductId, out var name) && name == productName);
+            candidate.Document.Products.TryGetValue(status.ProductId, out string? name) && name == productName);
 
     internal static string[] Severities(MsrcCandidate candidate, string productName) =>
         HasProductReference(candidate, productName) != true ? [] : (candidate.Advisory.Severities ?? []).Where(x =>
-            !candidate.Document.AmbiguousProductIds.Contains(x.ProductId) && candidate.Document.Products.TryGetValue(x.ProductId, out var name) && name == productName)
+            !candidate.Document.AmbiguousProductIds.Contains(x.ProductId) && candidate.Document.Products.TryGetValue(x.ProductId, out string? name) && name == productName)
             .Select(x => x.Value).Distinct(StringComparer.Ordinal).ToArray();
 }

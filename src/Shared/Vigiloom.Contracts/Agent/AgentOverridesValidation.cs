@@ -5,7 +5,7 @@ public static class AgentOverridesValidation
     public static bool Valid(AgentSettingsOverrides? layer)
     {
         if (layer is null) return false;
-        var basis = AgentSettings.Default;
+        AgentSettings basis = AgentSettings.Default;
         return new AgentSettings(layer.HeartbeatSeconds ?? basis.HeartbeatSeconds, layer.SettingsPollSeconds ?? basis.SettingsPollSeconds,
             layer.BatchIntervalSeconds ?? basis.BatchIntervalSeconds).IsValid();
     }
@@ -13,14 +13,14 @@ public static class AgentOverridesValidation
     public static bool Valid(AgentQueueCapacityOverrides? layer)
     {
         if (layer is null) return false;
-        var basis = AgentQueueCapacity.Default;
+        AgentQueueCapacity basis = AgentQueueCapacity.Default;
         return new AgentQueueCapacity(layer.PayloadBytes ?? basis.PayloadBytes, layer.BatchCount ?? basis.BatchCount).IsValid();
     }
 
     public static bool Valid(AgentMetricSettingsOverrides? layer)
     {
         if (layer is null) return false;
-        var basis = AgentMetricSettings.Default;
+        AgentMetricSettings basis = AgentMetricSettings.Default;
         return new AgentMetricSettings(layer.HostIntervalSeconds ?? basis.HostIntervalSeconds, layer.ProcessIntervalSeconds ?? basis.ProcessIntervalSeconds,
             layer.CpuMillisecondsPerMinute ?? basis.CpuMillisecondsPerMinute, layer.WorkingSetLimitMiB ?? basis.WorkingSetLimitMiB,
             layer.ProcessCollectionBudgetMs ?? basis.ProcessCollectionBudgetMs, layer.IoLimitMiBPerMinute ?? basis.IoLimitMiBPerMinute).IsValid();

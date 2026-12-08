@@ -57,9 +57,9 @@ public sealed record AgentLogSettingsSnapshot(
     public static AgentLogSettingsSnapshot Create(IEnumerable<AgentLogSourceSetting> sources, int maxBatchRecords = AgentLogBatchCodec.MaximumItems)
     {
         ArgumentNullException.ThrowIfNull(sources);
-        var ordered = sources.Take(MaximumSources + 1).OrderBy(x => x?.SourceId).ToArray();
+        AgentLogSourceSetting[]? ordered = sources.Take(MaximumSources + 1).OrderBy(x => x?.SourceId).ToArray();
         if (!ValidSources(ordered) || maxBatchRecords is < 1 or > AgentLogBatchCodec.MaximumItems) throw new ArgumentException("Invalid Agent log sources or batch limit.", nameof(sources));
-        return new(CurrentSchema, ComputeRevision(ordered, maxBatchRecords), ImmutableArray.CreateRange(ordered), maxBatchRecords);
+        return new(CurrentSchema, ComputeRevision(ordered, maxBatchRecords), [.. ordered], maxBatchRecords);
     }
 
     public bool IsValid() => SchemaVersion == CurrentSchema && !Sources.IsDefault && ValidSources(Sources) &&
@@ -71,10 +71,10 @@ public sealed record AgentLogSettingsSnapshot(
     {
         ArgumentNullException.ThrowIfNull(previous);
         if (!IsValid() || !previous.IsValid()) return false;
-        var prior = previous.Sources.ToDictionary(source => source.SourceId);
-        foreach (var current in Sources)
+        Dictionary<Guid, AgentLogSourceSetting>? prior = previous.Sources.ToDictionary(source => source.SourceId);
+        foreach (AgentLogSourceSetting? current in Sources)
         {
-            if (!prior.TryGetValue(current.SourceId, out var old)) continue;
+            if (!prior.TryGetValue(current.SourceId, out AgentLogSourceSetting? old)) continue;
             if (old.Kind != current.Kind || !string.Equals(old.Target, current.Target, StringComparison.Ordinal)) return false;
             if (old.Generation == current.Generation && old != current) return false;
         }
@@ -84,15 +84,15 @@ public sealed record AgentLogSettingsSnapshot(
     private static bool ValidSources(IReadOnlyCollection<AgentLogSourceSetting> sources)
     {
         if (sources.Count > MaximumSources) return false;
-        var ids = new HashSet<Guid>();
-        foreach (var source in sources)
+        HashSet<Guid>? ids = new();
+        foreach (AgentLogSourceSetting? source in sources)
             if (source is null || !source.IsValid() || !ids.Add(source.SourceId)) return false;
         return true;
     }
 
     private static string ComputeRevision(IEnumerable<AgentLogSourceSetting> sources, int maxBatchRecords)
     {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(new RevisionInput(CurrentSchema, sources, maxBatchRecords));
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(new RevisionInput(CurrentSchema, sources, maxBatchRecords));
         return Convert.ToHexStringLower(SHA256.HashData(bytes));
     }
 

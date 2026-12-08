@@ -12,9 +12,9 @@ internal static class SummaryWindow
     private static (bool Valid, bool StatisticsUnverified) Validate(SummaryDataPoint point)
     {
         if (!double.IsFinite(point.Sum) || point.Count == 0 && point.Sum != 0) return (false, false);
-        var prior = -1d;
+        double prior = -1d;
         double? priorValue = null;
-        foreach (var quantile in point.QuantileValues)
+        foreach (SummaryDataPoint.Types.ValueAtQuantile? quantile in point.QuantileValues)
         {
             if (!double.IsFinite(quantile.Quantile) || quantile.Quantile < 0 || quantile.Quantile > 1 ||
                 quantile.Quantile <= prior || !double.IsFinite(quantile.Value) || quantile.Value < 0) return (false, false);

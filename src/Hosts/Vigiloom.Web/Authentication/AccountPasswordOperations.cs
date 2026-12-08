@@ -23,7 +23,7 @@ internal sealed class RemoteAccountPasswordOperations(HttpClient client, ILogger
 {
     public async Task<bool?> GetSetupRequiredAsync(CancellationToken token)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(2));
         try
         {
@@ -38,7 +38,7 @@ internal sealed class RemoteAccountPasswordOperations(HttpClient client, ILogger
 
     public async Task<TResponse> SendAsync<TRequest, TResponse>(string action, TRequest request, CancellationToken token)
     {
-        using var response = await client.PostAsJsonAsync("internal/identity/accounts/" + action, request, token);
+        using HttpResponseMessage response = await client.PostAsJsonAsync("internal/identity/accounts/" + action, request, token);
         if (response.StatusCode == HttpStatusCode.Forbidden) throw new UnauthorizedAccessException();
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<TResponse>(cancellationToken: token)

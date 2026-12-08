@@ -21,7 +21,7 @@ internal static class BaselineEndpoints
             context.Response.Headers.CacheControl = "private, no-store";
             return await ApiMutation.ExecuteAsync(context, async actor =>
             {
-                var exceptions = services.GetService<BaselineExceptions>();
+                BaselineExceptions? exceptions = services.GetService<BaselineExceptions>();
                 if (exceptions is null) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
                 return (await exceptions.RecordAsync(deviceId, input.SourceKey, input.RevisionId, input.Reason, actor, token)) switch
                 {

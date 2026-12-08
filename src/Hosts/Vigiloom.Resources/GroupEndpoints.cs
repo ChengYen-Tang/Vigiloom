@@ -9,7 +9,7 @@ internal static class GroupEndpoints
 {
     public static void MapGroupManagement(this WebApplication app)
     {
-        var groups = app.MapGroup("/api/v1/groups").RequireRateLimiting("api-client");
+        RouteGroupBuilder groups = app.MapGroup("/api/v1/groups").RequireRateLimiting("api-client");
         groups.ProducesProblem(429);
         groups.MapGet("/", async (string? search, int? page, GroupManagement service, CancellationToken token) =>
             InvalidSearch(search, page) ? Results.BadRequest() : Results.Ok(await service.ListAsync(search, page ?? 1, token)))

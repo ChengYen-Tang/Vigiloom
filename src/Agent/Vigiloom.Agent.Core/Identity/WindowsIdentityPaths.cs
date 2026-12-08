@@ -13,7 +13,7 @@ internal static partial class WindowsIdentityPaths
     {
         // FILE_READ_ATTRIBUTES; share read/write but not delete; OPEN_EXISTING;
         // FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT.
-        var handle = CreateFile(path, 0x80, 0x03, 0, 3, 0x02200000, 0);
+        SafeFileHandle? handle = CreateFile(path, 0x80, 0x03, 0, 3, 0x02200000, 0);
         if (!handle.IsInvalid) return handle;
         handle.Dispose();
         throw new IOException("Unable to protect the Agent identity directory.");

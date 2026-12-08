@@ -15,11 +15,11 @@ internal static class AgentQueueCapacityConfiguration
     private static AgentQueueCapacityOverrides Values(AgentQueueCapacitySetting? row) => new(row?.PayloadBytes, row?.BatchCount);
     internal static AgentQueueCapacityView ToView(Guid? deviceId, IReadOnlyList<AgentQueueCapacitySetting> rows)
     {
-        var platform = rows.SingleOrDefault(x => x.DeviceId is null);
-        var device = deviceId is null ? null : rows.SingleOrDefault(x => x.DeviceId == deviceId);
-        var inherited = deviceId is null ? AgentQueueCapacity.Default : Resolve(AgentQueueCapacity.Default, Values(platform));
-        var effective = device is null ? inherited : Resolve(inherited, Values(device));
-        var scope = deviceId is null ? platform : device;
+        AgentQueueCapacitySetting? platform = rows.SingleOrDefault(x => x.DeviceId is null);
+        AgentQueueCapacitySetting? device = deviceId is null ? null : rows.SingleOrDefault(x => x.DeviceId == deviceId);
+        AgentQueueCapacity inherited = deviceId is null ? AgentQueueCapacity.Default : Resolve(AgentQueueCapacity.Default, Values(platform));
+        AgentQueueCapacity? effective = device is null ? inherited : Resolve(inherited, Values(device));
+        AgentQueueCapacitySetting? scope = deviceId is null ? platform : device;
         if (deviceId is null) effective = Resolve(AgentQueueCapacity.Default, Values(platform));
         return new(deviceId, Values(scope), scope is null ? "" : Convert.ToBase64String(scope.Version),
             AgentQueueCapacitySnapshot.Create(effective), AgentQueueCapacitySnapshot.Create(inherited));

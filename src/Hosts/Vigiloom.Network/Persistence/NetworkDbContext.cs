@@ -22,7 +22,7 @@ public sealed class NetworkDbContext(DbContextOptions<NetworkDbContext> options)
             deleted.HasKey(row => row.DeviceId);
             deleted.Property(row => row.DeviceId).ValueGeneratedNever();
         });
-        var speedSettings = modelBuilder.Entity<SpeedSetting>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<SpeedSetting> speedSettings = modelBuilder.Entity<SpeedSetting>();
         speedSettings.ToTable("SpeedSettings", t =>
         {
             t.HasCheckConstraint("CK_SpeedSettings_Id", "[Id] <> '00000000-0000-0000-0000-000000000000'");
@@ -36,7 +36,7 @@ public sealed class NetworkDbContext(DbContextOptions<NetworkDbContext> options)
         speedSettings.Property(x => x.RetentionDays).HasDefaultValue(365);
         speedSettings.HasIndex(x => x.Name).IsUnique();
         speedSettings.Property(x => x.Version).IsRowVersion();
-        var run = modelBuilder.Entity<SpeedRun>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<SpeedRun> run = modelBuilder.Entity<SpeedRun>();
         run.ToTable("SpeedRuns", t => t.HasCheckConstraint("CK_SpeedRuns_Id", "[Id] <> '00000000-0000-0000-0000-000000000000'"));
         run.HasKey(x => x.Id).IsClustered(false);
         run.Property(x => x.Id).ValueGeneratedNever();
@@ -53,7 +53,7 @@ public sealed class NetworkDbContext(DbContextOptions<NetworkDbContext> options)
         run.HasIndex(x => x.Location).IsUnique().HasFilter("[State] < 2");
         run.HasIndex(x => new { x.RequestedBy, x.RequestId }).IsUnique().HasFilter(null);
         run.HasIndex(x => new { x.RequestedAt, x.RowId });
-        var sample = modelBuilder.Entity<PingSample>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<PingSample> sample = modelBuilder.Entity<PingSample>();
         sample.ToTable("PingSamples");
         sample.HasKey(x => x.RowId).IsClustered();
         sample.Property(x => x.RowId).UseIdentityColumn();
@@ -65,7 +65,7 @@ public sealed class NetworkDbContext(DbContextOptions<NetworkDbContext> options)
         sample.HasIndex(x => new { x.DeviceId, x.Target, x.Generation }).IsUnique().HasFilter("[Generation] IS NOT NULL AND [Target] IS NOT NULL");
         sample.HasIndex(x => x.RowId).HasFilter("[Aggregated] = 0").HasDatabaseName("IX_PingSamples_Unaggregated");
 
-        var rollup = modelBuilder.Entity<PingRollup>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<PingRollup> rollup = modelBuilder.Entity<PingRollup>();
         rollup.ToTable("PingRollups");
         rollup.HasKey(x => x.RowId).IsClustered();
         rollup.Property(x => x.RowId).UseIdentityColumn();
@@ -74,7 +74,7 @@ public sealed class NetworkDbContext(DbContextOptions<NetworkDbContext> options)
         rollup.HasIndex(x => new { x.DeviceId, x.WindowStart, x.Target, x.Location }).IsUnique().HasFilter(null);
         rollup.HasIndex(x => new { x.WindowStart, x.RowId });
 
-        var setting = modelBuilder.Entity<PingSetting>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<PingSetting> setting = modelBuilder.Entity<PingSetting>();
         setting.ToTable("PingSettings", t =>
         {
             t.HasCheckConstraint("CK_PingSettings_Id", "[Id] <> '00000000-0000-0000-0000-000000000000'");
@@ -90,7 +90,7 @@ public sealed class NetworkDbContext(DbContextOptions<NetworkDbContext> options)
         setting.HasIndex(x => x.Name).IsUnique();
         setting.Property(x => x.Version).IsRowVersion();
 
-        var state = modelBuilder.Entity<PingTargetState>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<PingTargetState> state = modelBuilder.Entity<PingTargetState>();
         state.ToTable("PingTargets");
         state.HasKey(x => new { x.DeviceId, x.Target }).IsClustered();
         state.Property(x => x.Target).HasMaxLength(253);
@@ -101,7 +101,7 @@ public sealed class NetworkDbContext(DbContextOptions<NetworkDbContext> options)
         state.Property(x => x.ResolvedAddress).HasMaxLength(64);
         state.HasIndex(x => new { x.Enabled, x.DueAt });
 
-        var change = modelBuilder.Entity<PingStateEvent>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<PingStateEvent> change = modelBuilder.Entity<PingStateEvent>();
         change.ToTable("PingStateEvents");
         change.HasKey(x => x.RowId).IsClustered();
         change.Property(x => x.RowId).UseIdentityColumn();

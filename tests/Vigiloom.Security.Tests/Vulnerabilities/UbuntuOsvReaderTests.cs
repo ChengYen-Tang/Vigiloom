@@ -16,13 +16,13 @@ public sealed class UbuntuOsvReaderTests
     [TestMethod]
     public void Read_MapsSourcePackageRangesAndDoesNotAssumeFreshness()
     {
-        var record = UbuntuOsvReader.Read(Encoding.UTF8.GetBytes(Record), 4096);
+        UbuntuOsvRecord record = UbuntuOsvReader.Read(Encoding.UTF8.GetBytes(Record), 4096);
         Assert.AreEqual("UBUNTU-CVE-2025-6491", record.Id);
         Assert.IsFalse(record.Withdrawn);
         Assert.HasCount(1, record.Packages);
-        var package = record.Packages[0];
+        UbuntuOsvAdvisory package = record.Packages[0];
         Assert.IsFalse(package.CompleteAndCurrent);
-        var inventory = new UbuntuOsvEvidence("Ubuntu:24.04:LTS", "php8.3", "8.3.6-0ubuntu0.24.04.1", PackageOrigin.AssumedDistribution, true);
+        UbuntuOsvEvidence inventory = new("Ubuntu:24.04:LTS", "php8.3", "8.3.6-0ubuntu0.24.04.1", PackageOrigin.AssumedDistribution, true);
         Assert.AreEqual(MatchState.Unknown, UbuntuOsvMatch.Evaluate(inventory, package).State);
         Assert.AreEqual(MatchState.Affected, UbuntuOsvMatch.Evaluate(inventory, package with { CompleteAndCurrent = true }).State);
     }
@@ -43,8 +43,8 @@ public sealed class UbuntuOsvReaderTests
     [TestMethod]
     public void Read_AcceptsVersionedAndWithdrawnRecord()
     {
-        var json = """{"id":"UBUNTU-CVE-1","schema_version":"1.7.0","modified":"2025-01-01T00:00:00Z","withdrawn":"2025-01-02T00:00:00Z"}""";
-        var record = UbuntuOsvReader.Read(Encoding.UTF8.GetBytes(json), 4096);
+        string json = """{"id":"UBUNTU-CVE-1","schema_version":"1.7.0","modified":"2025-01-01T00:00:00Z","withdrawn":"2025-01-02T00:00:00Z"}""";
+        UbuntuOsvRecord record = UbuntuOsvReader.Read(Encoding.UTF8.GetBytes(json), 4096);
         Assert.IsTrue(record.Withdrawn);
         Assert.IsEmpty(record.Packages);
     }
@@ -52,8 +52,8 @@ public sealed class UbuntuOsvReaderTests
     [TestMethod]
     public void Read_UnknownEventKindNeverBecomesFixed()
     {
-        var record = UbuntuOsvReader.Read(Encoding.UTF8.GetBytes(Record.Replace("\"fixed\"", "\"future_kind\"", StringComparison.Ordinal)), 4096);
-        var inventory = new UbuntuOsvEvidence("Ubuntu:24.04:LTS", "php8.3", "8.3.6-0ubuntu0.24.04.2", PackageOrigin.AssumedDistribution, true);
+        UbuntuOsvRecord record = UbuntuOsvReader.Read(Encoding.UTF8.GetBytes(Record.Replace("\"fixed\"", "\"future_kind\"", StringComparison.Ordinal)), 4096);
+        UbuntuOsvEvidence inventory = new("Ubuntu:24.04:LTS", "php8.3", "8.3.6-0ubuntu0.24.04.2", PackageOrigin.AssumedDistribution, true);
         Assert.AreEqual(MatchState.Unknown, UbuntuOsvMatch.Evaluate(inventory, record.Packages[0] with { CompleteAndCurrent = true }).State);
     }
 
@@ -65,8 +65,8 @@ public sealed class UbuntuOsvReaderTests
     [DataRow("null", null)]
     public void Read_UsesOnlyUnambiguousKnownUbuntuPriority(string severity, string? expected)
     {
-        var json = "{\"id\":\"UBUNTU-CVE-1\",\"modified\":\"2025-01-01T00:00:00Z\",\"severity\":" + severity + "}";
-        var record = UbuntuOsvReader.Read(Encoding.UTF8.GetBytes(json), 4096);
+        string json = "{\"id\":\"UBUNTU-CVE-1\",\"modified\":\"2025-01-01T00:00:00Z\",\"severity\":" + severity + "}";
+        UbuntuOsvRecord record = UbuntuOsvReader.Read(Encoding.UTF8.GetBytes(json), 4096);
         Assert.AreEqual(expected, record.UbuntuPriority);
     }
 }

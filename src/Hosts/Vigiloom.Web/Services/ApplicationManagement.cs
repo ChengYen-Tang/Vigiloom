@@ -20,7 +20,7 @@ public sealed class RemoteApplicationManagement(HttpClient client) : IApplicatio
         await client.GetFromJsonAsync<ManagedServiceSummary[]>($"{Root}?page={page}", token) ?? throw new InvalidOperationException("Resource service returned an empty service list.");
     public async Task<ManagedServiceSummary?> GetServiceAsync(Guid id, CancellationToken token)
     {
-        using var response = await client.GetAsync($"{Root}/{id:D}", token);
+        using HttpResponseMessage response = await client.GetAsync($"{Root}/{id:D}", token);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<ManagedServiceSummary>(cancellationToken: token);
@@ -31,7 +31,7 @@ public sealed class RemoteApplicationManagement(HttpClient client) : IApplicatio
         ChangeAsync(id, version, archived ? "archive" : "restore", actor, token);
     private async Task<ApplicationStateChangeStatus> ChangeAsync(Guid id, string version, string action, Guid actor, CancellationToken token)
     {
-        using var response = await client.PostAsJsonAsync($"{Root}/{id:D}/state", new ApplicationStateChange(version, action, actor), token);
+        using HttpResponseMessage response = await client.PostAsJsonAsync($"{Root}/{id:D}/state", new ApplicationStateChange(version, action, actor), token);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<ApplicationStateChangeStatus>(cancellationToken: token);
 

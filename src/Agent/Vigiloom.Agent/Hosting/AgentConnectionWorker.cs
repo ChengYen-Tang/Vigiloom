@@ -12,18 +12,18 @@ internal sealed class AgentConnectionWorker(IConfiguration configuration, AgentW
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            var directory = configuration["Vigiloom:Agent:StateDirectory"];
-            var server = configuration["Vigiloom:Agent:Server"];
-            if (!string.IsNullOrWhiteSpace(directory) && Uri.TryCreate(server, UriKind.Absolute, out var uri))
+            string? directory = configuration["Vigiloom:Agent:StateDirectory"];
+            string? server = configuration["Vigiloom:Agent:Server"];
+            if (!string.IsNullOrWhiteSpace(directory) && Uri.TryCreate(server, UriKind.Absolute, out Uri? uri))
             {
                 try
                 {
-                    var vault = new IdentityVault(directory);
-                    var credential = await IdentityClient.ReadMachineCredentialAsync(vault, uri, stoppingToken);
+                    IdentityVault vault = new(directory);
+                    string? credential = await IdentityClient.ReadMachineCredentialAsync(vault, uri, stoppingToken);
                     if (credential is not null)
                     {
-                        var disconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                        await using var connection = new HubConnectionBuilder()
+                        TaskCompletionSource disconnected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                        await using HubConnection connection = new HubConnectionBuilder()
                             .WithUrl(new Uri(new Uri(uri.AbsoluteUri.TrimEnd('/') + "/"), "api/v1/agent/channel"), options =>
                             {
                                 options.Transports = HttpTransportType.WebSockets;

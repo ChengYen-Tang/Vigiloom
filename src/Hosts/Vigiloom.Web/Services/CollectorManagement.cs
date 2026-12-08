@@ -17,14 +17,14 @@ internal sealed class CollectorManagement(HttpClient client)
         PostAsync<CollectorChangeStatus>($"internal/v1/collectors/{id:D}/routes", new SetCollectorRouteCommand(source, version, exporter, add, actor), token);
     private async Task<T?> GetAsync<T>(string path, CancellationToken token)
     {
-        using var response = await client.GetAsync(path, token);
+        using HttpResponseMessage response = await client.GetAsync(path, token);
         if (response.StatusCode == HttpStatusCode.NotFound) return default;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken: token);
     }
     private async Task<T> PostAsync<T>(string path, object body, CancellationToken token)
     {
-        using var response = await client.PostAsJsonAsync(path, body, token);
+        using HttpResponseMessage response = await client.PostAsJsonAsync(path, body, token);
         if (response.StatusCode == HttpStatusCode.BadRequest) throw new ArgumentException("Invalid Collector request.");
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken: token)

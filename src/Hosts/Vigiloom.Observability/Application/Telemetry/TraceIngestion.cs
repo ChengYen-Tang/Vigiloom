@@ -22,12 +22,12 @@ internal sealed class TraceIngestion(IDbContextFactory<ServiceObservabilityDbCon
     {
         ArgumentNullException.ThrowIfNull(resource);
         ArgumentNullException.ThrowIfNull(scope);
-        if (authenticatedSourceId.Version != 7 || !ResourceIdentity.TryRead(resource.Resource, out var identity) || identity is null || !ValidGroup(resource, scope))
+        if (authenticatedSourceId.Version != 7 || !ResourceIdentity.TryRead(resource.Resource, out ResourceIdentity? identity) || identity is null || !ValidGroup(resource, scope))
             return TraceIngestionStatus.Invalid;
 
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var tx = await db.Database.BeginTransactionAsync(token);
-        var binding = await ServiceInstanceResolver.ResolveAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), authenticatedSourceId,
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
+        InstanceResolution? binding = await ServiceInstanceResolver.ResolveAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), authenticatedSourceId,
             identity.ServiceKey, identity.Environment, identity.InstanceId, token, identity.ServiceNamespace);
         if (binding.Status is not (InstanceResolutionStatus.Resolved or InstanceResolutionStatus.Unidentified))
             return binding.Status switch
@@ -37,10 +37,10 @@ internal sealed class TraceIngestion(IDbContextFactory<ServiceObservabilityDbCon
                 InstanceResolutionStatus.CapacityReached => TraceIngestionStatus.CapacityReached,
                 _ => TraceIngestionStatus.Busy
             };
-        var received = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
-        var timing = CheckTimes(scope, binding.Service!.ApprovedAt, received);
+        DateTimeOffset received = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
+        TraceIngestionStatus timing = CheckTimes(scope, binding.Service!.ApprovedAt, received);
         if (timing != TraceIngestionStatus.Accepted) return timing;
-        var admission = await TraceAdmission.AdmitAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(),
+        LogAdmissionResult admission = await TraceAdmission.AdmitAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(),
             [new(authenticatedSourceId, binding.Service.ServiceId, scope.Spans.Count)], token);
         if (admission.Status != LogAdmissionStatus.Accepted)
             return admission.Status switch
@@ -61,7 +61,7 @@ internal sealed class TraceIngestion(IDbContextFactory<ServiceObservabilityDbCon
             resource.Resource.CalculateSize() > MaximumContextBytes || (scope.Scope?.CalculateSize() ?? 0) > MaximumContextBytes ||
             resource.SchemaUrl.Length > 2048 || scope.SchemaUrl.Length > 2048)
             return false;
-        foreach (var span in scope.Spans)
+        foreach (Span? span in scope.Spans)
         {
             if (span.CalculateSize() > MaximumSpanBytes || !ValidId(span.TraceId, 16, false) ||
                 !ValidId(span.SpanId, 8, false) || !ValidId(span.ParentSpanId, 8, true) ||
@@ -74,9 +74,9 @@ internal sealed class TraceIngestion(IDbContextFactory<ServiceObservabilityDbCon
 
     internal static TraceIngestionStatus CheckTimes(ScopeSpans scope, DateTimeOffset approvedAt, DateTimeOffset received)
     {
-        if (received < approvedAt || scope.Spans.Any(span => TryTime(span.StartTimeUnixNano, out var start) && start < approvedAt))
+        if (received < approvedAt || scope.Spans.Any(span => TryTime(span.StartTimeUnixNano, out DateTimeOffset start) && start < approvedAt))
             return TraceIngestionStatus.BeforeApproval;
-        if (scope.Spans.Any(span => TryTime(span.EndTimeUnixNano, out var end) && end - received > TimeSpan.FromMinutes(5)))
+        if (scope.Spans.Any(span => TryTime(span.EndTimeUnixNano, out DateTimeOffset end) && end - received > TimeSpan.FromMinutes(5)))
             return TraceIngestionStatus.FutureTimestamp;
         return TraceIngestionStatus.Accepted;
     }
@@ -84,23 +84,24 @@ internal sealed class TraceIngestion(IDbContextFactory<ServiceObservabilityDbCon
     internal static async Task StageAsync(ServiceObservabilityDbContext db, ResourceSpans resource, ScopeSpans scope,
         InstanceResolution binding, DateTimeOffset received, CancellationToken token)
     {
-        var proposed = new TraceContext { ServiceId = binding.Service!.ServiceId, ResourcePayload = resource.Resource.ToByteArray(),
+        TraceContext? proposed = new()
+        { ServiceId = binding.Service!.ServiceId, ResourcePayload = resource.Resource.ToByteArray(),
             ScopePayload = scope.Scope?.ToByteArray() ?? [], ResourceSchemaUrl = resource.SchemaUrl, ScopeSchemaUrl = scope.SchemaUrl };
         proposed.ContentHash = TelemetryContextHash.Compute(proposed.ResourcePayload, proposed.ScopePayload,
             proposed.ResourceSchemaUrl, proposed.ScopeSchemaUrl);
-        var shared = db.TraceContexts.Local.FirstOrDefault(item => Matches(item, proposed));
+        TraceContext? shared = db.TraceContexts.Local.FirstOrDefault(item => Matches(item, proposed));
         if (shared is null)
         {
-            var candidates = await db.TraceContexts.FromSqlInterpolated($"""
+            List<TraceContext> candidates = await db.TraceContexts.FromSqlInterpolated($"""
                 SELECT * FROM [service].[TraceContexts] WITH (UPDLOCK, HOLDLOCK)
                 WHERE [ServiceId] = {proposed.ServiceId} AND [ContentHash] = {proposed.ContentHash}
                 """).ToListAsync(token);
             shared = candidates.FirstOrDefault(item => Matches(item, proposed)) ?? proposed;
         }
-        foreach (var span in scope.Spans)
+        foreach (Span? span in scope.Spans)
         {
-            TryTime(span.StartTimeUnixNano, out var start);
-            TryTime(span.EndTimeUnixNano, out var end);
+            TryTime(span.StartTimeUnixNano, out DateTimeOffset start);
+            TryTime(span.EndTimeUnixNano, out DateTimeOffset end);
             db.TraceSpans.Add(new TraceSpan { ServiceId = binding.Service.ServiceId, InstanceId = binding.InstanceId, Context = shared,
                 StartedAt = start, EndedAt = end, ReceivedAt = received, TraceId = span.TraceId.ToByteArray(),
                 SpanId = span.SpanId.ToByteArray(), ParentSpanId = span.ParentSpanId.Length == 0 ? null : span.ParentSpanId.ToByteArray(),
@@ -119,7 +120,7 @@ internal sealed class TraceIngestion(IDbContextFactory<ServiceObservabilityDbCon
 
     private static bool TryTime(ulong nanos, out DateTimeOffset value)
     {
-        var ticks = nanos / 100;
+        ulong ticks = nanos / 100;
         if (ticks > (ulong)(DateTimeOffset.MaxValue.Ticks - DateTimeOffset.UnixEpoch.Ticks)) { value = default; return false; }
         value = DateTimeOffset.UnixEpoch.AddTicks((long)ticks);
         return true;

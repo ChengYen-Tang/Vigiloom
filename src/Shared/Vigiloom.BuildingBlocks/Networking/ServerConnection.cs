@@ -12,9 +12,9 @@ public static class ServerConnection
     {
         if (errors == SslPolicyErrors.None) return true;
         if (certificate is null) return false;
-        using var leaf = X509CertificateLoader.LoadCertificate(certificate.GetRawCertData());
+        using X509Certificate2 leaf = X509CertificateLoader.LoadCertificate(certificate.GetRawCertData());
         if (!leaf.SubjectName.RawData.AsSpan().SequenceEqual(leaf.IssuerName.RawData)) return false;
-        using var validation = new X509Chain();
+        using X509Chain validation = new();
         validation.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
         validation.ChainPolicy.CustomTrustStore.Add(leaf);
         validation.ChainPolicy.ApplicationPolicy.Add(new System.Security.Cryptography.Oid("1.3.6.1.5.5.7.3.1"));

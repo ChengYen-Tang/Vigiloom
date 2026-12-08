@@ -23,8 +23,8 @@ internal static partial class WindowsFiles
     {
         if (drive.Length != 3 || !char.IsAsciiLetter(drive[0]) || drive[1] != ':' || drive[2] != '\\' || GetDriveType(drive) != 3)
             throw new PlatformNotSupportedException("A fixed local drive is required.");
-        var handle = CreateFile(drive, ReadAccess, ShareAll, nint.Zero, OpenExisting, BackupSemantics | OpenReparsePoint, nint.Zero);
-        if (handle.IsInvalid) { var error = Marshal.GetLastPInvokeError(); handle.Dispose(); throw new Win32Exception(error); }
+        SafeFileHandle handle = CreateFile(drive, ReadAccess, ShareAll, nint.Zero, OpenExisting, BackupSemantics | OpenReparsePoint, nint.Zero);
+        if (handle.IsInvalid) { int error = Marshal.GetLastPInvokeError(); handle.Dispose(); throw new Win32Exception(error); }
         return handle;
     }
 
@@ -32,19 +32,19 @@ internal static partial class WindowsFiles
     {
         if (path.Length < 3 || !char.IsAsciiLetter(path[0]) || path[1] != ':' || path[2] is not ('\\' or '/'))
             throw new PlatformNotSupportedException("A drive-qualified local path is required.");
-        var full = Path.GetFullPath(path);
-        var drive = Path.GetPathRoot(full) ?? throw new ArgumentException("A local absolute path is required.", nameof(path));
-        var current = OpenVolume(drive);
+        string full = Path.GetFullPath(path);
+        string drive = Path.GetPathRoot(full) ?? throw new ArgumentException("A local absolute path is required.", nameof(path));
+        SafeFileHandle? current = OpenVolume(drive);
         try
         {
-            var root = ReadStamp(current);
+            Stamp root = ReadStamp(current);
             if ((root.Attributes & (Directory | ReparsePoint)) != Directory) throw new IOException("The drive root is not a regular directory.");
-            foreach (var name in full[drive.Length..].Split('\\', StringSplitOptions.RemoveEmptyEntries))
+            foreach (string? name in full[drive.Length..].Split('\\', StringSplitOptions.RemoveEmptyEntries))
             {
-                var child = OpenChild(current, name, ignoreCase: true);
+                SafeFileHandle child = OpenChild(current, name, ignoreCase: true);
                 try
                 {
-                    var stamp = ReadStamp(child);
+                    Stamp stamp = ReadStamp(child);
                     if ((stamp.Attributes & (Directory | ReparsePoint)) != Directory || stamp.Volume != root.Volume)
                         throw new IOException("A scope component is a reparse point, a different volume, or not a directory.");
                 }
@@ -61,15 +61,15 @@ internal static partial class WindowsFiles
     {
         if (string.IsNullOrEmpty(name) || name is "." or ".." || name.IndexOfAny(['\\', '/', ':', '\0']) >= 0 || name.Length > 255)
             throw new ArgumentException("A single filesystem name is required.", nameof(name));
-        var added = false;
+        bool added = false;
         try
         {
             parent.DangerousAddRef(ref added);
             fixed (char* characters = name)
             {
-                var text = new UnicodeString { Length = checked((ushort)(name.Length * 2)), MaximumLength = checked((ushort)(name.Length * 2)), Buffer = (nint)characters };
-                var attributes = new ObjectAttributes { Length = (uint)sizeof(ObjectAttributes), Root = parent.DangerousGetHandle(), Name = (nint)(&text), Attributes = 0x1000u | (ignoreCase ? 0x40u : 0u) };
-                var status = NtCreateFile(out var raw, ReadAccess, &attributes, out _, nint.Zero, 0, ShareAll, FileOpen,
+                UnicodeString text = new() { Length = checked((ushort)(name.Length * 2)), MaximumLength = checked((ushort)(name.Length * 2)), Buffer = (nint)characters };
+                ObjectAttributes attributes = new() { Length = (uint)sizeof(ObjectAttributes), Root = parent.DangerousGetHandle(), Name = (nint)(&text), Attributes = 0x1000u | (ignoreCase ? 0x40u : 0u) };
+                int status = NtCreateFile(out nint raw, ReadAccess, &attributes, out _, nint.Zero, 0, ShareAll, FileOpen,
                     SynchronousNonAlert | (int)OpenReparsePoint, nint.Zero, 0);
                 if (status < 0) throw new Win32Exception(unchecked((int)RtlNtStatusToDosError(status)));
                 return new SafeFileHandle(raw, ownsHandle: true);
@@ -81,23 +81,23 @@ internal static partial class WindowsFiles
     internal static Stamp ReadStamp(SafeFileHandle handle)
     {
         if (GetFileType(handle) != 1) throw new IOException("A local disk object is required.");
-        if (!GetFileInformation(handle, out var info)) throw new Win32Exception(Marshal.GetLastPInvokeError());
-        if (!GetFileId(handle, 18, out var id, (uint)Marshal.SizeOf<FileIdInfo>())) throw new Win32Exception(Marshal.GetLastPInvokeError());
-        if (!GetFileBasic(handle, 0, out var basic, (uint)Marshal.SizeOf<FileBasicInfo>())) throw new Win32Exception(Marshal.GetLastPInvokeError());
+        if (!GetFileInformation(handle, out FileInfo info)) throw new Win32Exception(Marshal.GetLastPInvokeError());
+        if (!GetFileId(handle, 18, out FileIdInfo id, (uint)Marshal.SizeOf<FileIdInfo>())) throw new Win32Exception(Marshal.GetLastPInvokeError());
+        if (!GetFileBasic(handle, 0, out FileBasicInfo basic, (uint)Marshal.SizeOf<FileBasicInfo>())) throw new Win32Exception(Marshal.GetLastPInvokeError());
         return new(info.Attributes, id.Volume, id.Low, id.High, ((ulong)info.SizeHigh << 32) | info.SizeLow,
             basic.LastWrite, basic.Change);
     }
 
     internal static (string Digest, string Owner) ReadSecurity(SafeFileHandle handle)
     {
-        var error = GetSecurityInfo(handle, 1, 5, out var owner, nint.Zero, nint.Zero, nint.Zero, out var descriptor);
+        uint error = GetSecurityInfo(handle, 1, 5, out nint owner, nint.Zero, nint.Zero, nint.Zero, out nint descriptor);
         if (error != 0) throw new Win32Exception((int)error);
         try
         {
             if (owner == nint.Zero || descriptor == nint.Zero) throw new InvalidDataException("Owner or security descriptor is unavailable.");
-            var size = GetSecurityDescriptorLength(descriptor);
+            uint size = GetSecurityDescriptorLength(descriptor);
             if (size is 0 or > 65536) throw new InvalidDataException("The security descriptor exceeds the collection limit.");
-            var bytes = new byte[size];
+            byte[] bytes = new byte[size];
             Marshal.Copy(descriptor, bytes, 0, bytes.Length);
             return (Convert.ToHexStringLower(SHA256.HashData(bytes)), new SecurityIdentifier(owner).Value);
         }
@@ -112,23 +112,23 @@ internal static partial class WindowsFiles
         {
             if (!GetDirectoryInfo(directory, restart ? 11 : 10, pointer, (uint)buffer.Length))
             {
-                var error = Marshal.GetLastPInvokeError();
+                int error = Marshal.GetLastPInvokeError();
                 if (error == 18) return null; // ERROR_NO_MORE_FILES
                 throw new Win32Exception(error);
             }
         }
-        var result = new List<string>();
-        var offset = 0;
+        List<string> result = new();
+        int offset = 0;
         while (true)
         {
-            var record = buffer.AsSpan(offset);
+            Span<byte> record = buffer.AsSpan(offset);
             if (record.Length < 104) throw new InvalidDataException("Invalid directory record.");
-            var next = BinaryPrimitives.ReadUInt32LittleEndian(record);
-            var bytes = BinaryPrimitives.ReadUInt32LittleEndian(record[60..]);
-            var length = next == 0 ? record.Length : checked((int)next);
+            uint next = BinaryPrimitives.ReadUInt32LittleEndian(record);
+            uint bytes = BinaryPrimitives.ReadUInt32LittleEndian(record[60..]);
+            int length = next == 0 ? record.Length : checked((int)next);
             if (length < 104 || length > record.Length || (next != 0 && (next & 7) != 0) ||
                 (bytes & 1) != 0 || bytes > length - 104) throw new InvalidDataException("Invalid directory record.");
-            var name = StrictUnicode.GetString(record.Slice(104, (int)bytes));
+            string name = StrictUnicode.GetString(record.Slice(104, (int)bytes));
             if (name is not ("." or "..")) result.Add(name);
             if (next == 0) break;
             offset += length;

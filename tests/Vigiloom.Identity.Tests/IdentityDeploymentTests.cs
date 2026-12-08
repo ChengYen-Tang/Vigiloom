@@ -24,21 +24,21 @@ public sealed class IdentityDeploymentTests
         await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (target, token) =>
         {
             Assert.AreEqual(0, await RunAsync("initialize-identity", null, source.ConnectionString, token));
-            using var sourceHost = Host(source.ConnectionString);
+            using WebApplicationFactory<IdentityHost::Program> sourceHost = Host(source.ConnectionString);
             Guid accountId;
-            await using (var scope = sourceHost.Services.CreateAsyncScope())
+            await using (AsyncServiceScope scope = sourceHost.Services.CreateAsyncScope())
             {
-                var users = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
-                var account = new Account { UserName = "deployment-user" };
+                UserManager<Account> users = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
+                Account account = new() { UserName = "deployment-user" };
                 Assert.IsTrue((await users.CreateAsync(account, "Existing-Password-123")).Succeeded);
                 Assert.IsTrue((await users.AddToRoleAsync(account, BuiltInRoles.Administrator)).Succeeded);
                 accountId = account.Id;
             }
             Assert.AreEqual(0, await RunAsync("migrate-identity", source.ConnectionString, target.ConnectionString, token));
-            using var targetHost = Host(target.ConnectionString);
-            await using var targetScope = targetHost.Services.CreateAsyncScope();
-            var targetUsers = targetScope.ServiceProvider.GetRequiredService<UserManager<Account>>();
-            var copied = await targetUsers.FindByIdAsync(accountId.ToString("D"));
+            using WebApplicationFactory<IdentityHost::Program> targetHost = Host(target.ConnectionString);
+            await using AsyncServiceScope targetScope = targetHost.Services.CreateAsyncScope();
+            UserManager<Account> targetUsers = targetScope.ServiceProvider.GetRequiredService<UserManager<Account>>();
+            Account? copied = await targetUsers.FindByIdAsync(accountId.ToString("D"));
             Assert.IsNotNull(copied);
             Assert.IsTrue(await targetUsers.CheckPasswordAsync(copied, "Existing-Password-123"));
             Assert.IsTrue(await targetUsers.IsInRoleAsync(copied, BuiltInRoles.Administrator));
@@ -54,17 +54,17 @@ public sealed class IdentityDeploymentTests
 
     private static async Task<int> RunAsync(string mode, string? source, string target, CancellationToken token)
     {
-        var start = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        ProcessStartInfo? start = new("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "Vigiloom.Migrator.dll"));
         start.ArgumentList.Add(mode);
         start.Environment["VIGILOOM_IDENTITY_SQL_CONNECTION"] = target;
         if (source is null) start.Environment.Remove("VIGILOOM_MIGRATION_SQL_CONNECTION");
         else start.Environment["VIGILOOM_MIGRATION_SQL_CONNECTION"] = source;
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("Unable to start Migrator.");
+        using Process process = Process.Start(start) ?? throw new InvalidOperationException("Unable to start Migrator.");
         try
         {
-            var output = process.StandardOutput.ReadToEndAsync(token);
-            var error = process.StandardError.ReadToEndAsync(token);
+            Task<string> output = process.StandardOutput.ReadToEndAsync(token);
+            Task<string> error = process.StandardError.ReadToEndAsync(token);
             await process.WaitForExitAsync(token);
             await Task.WhenAll(output, error);
             return process.ExitCode;

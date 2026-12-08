@@ -13,7 +13,7 @@ internal static class HostMetricEndpoints
 
     private static void Map(WebApplication app, string path, bool external)
     {
-        var group = app.MapGroup(path);
+        RouteGroupBuilder group = app.MapGroup(path);
         if (external) group.RequireAuthorization("MonitoringApiRead").RequireRateLimiting("api-client");
         group.MapGet("", ReadAsync).Produces<HostMetricPage>().ProducesProblem(400).ProducesProblem(404);
         group.MapGet("/series", SeriesAsync).Produces<HostMetricSeriesPage>().ProducesProblem(400).ProducesProblem(404);
@@ -26,7 +26,7 @@ internal static class HostMetricEndpoints
         context.Response.Headers.CacheControl = "private, no-store";
         try
         {
-            var result = await history.GetAsync(deviceId, from, until, cursor, kind, token);
+            HostMetricPage? result = await history.GetAsync(deviceId, from, until, cursor, kind, token);
             return !await ResourceDevices.ExistsAsync(clients, deviceId, token) || result is null ? NotFound(context, "Device not found") : Results.Ok(result);
         }
         catch (ArgumentException) { return Results.Problem(statusCode: 400, title: "Invalid metric query"); }
@@ -38,7 +38,7 @@ internal static class HostMetricEndpoints
         context.Response.Headers.CacheControl = "private, no-store";
         try
         {
-            var result = await history.GetSeriesAsync(deviceId, from, until, kind, page ?? 0, token);
+            HostMetricSeriesPage? result = await history.GetSeriesAsync(deviceId, from, until, kind, page ?? 0, token);
             return !await ResourceDevices.ExistsAsync(clients, deviceId, token) || result is null ? NotFound(context, "Device not found") : Results.Ok(result);
         }
         catch (ArgumentException) { return Results.Problem(statusCode: 400, title: "Invalid metric series query"); }
@@ -51,7 +51,7 @@ internal static class HostMetricEndpoints
         context.Response.Headers.CacheControl = "private, no-store";
         try
         {
-            var result = await history.AggregateAsync(deviceId, agentId, from, until, kind, source, dimension, bucketSeconds, token);
+            HostMetricAggregate? result = await history.AggregateAsync(deviceId, agentId, from, until, kind, source, dimension, bucketSeconds, token);
             return !await ResourceDevices.ExistsAsync(clients, deviceId, token) || result is null ? NotFound(context, "Device or Agent not found") : Results.Ok(result);
         }
         catch (ArgumentException) { return Results.Problem(statusCode: 400, title: "Invalid metric aggregate query"); }

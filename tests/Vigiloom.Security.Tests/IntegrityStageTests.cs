@@ -20,20 +20,21 @@ public sealed class IntegrityStageTests
     [TestMethod]
     public void Manifest_RejectsRegistryNamesThatDifferOnlyByCase()
     {
-        var owner = new IntegrityOwner(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
-        var items = new[]
-        {
+        IntegrityOwner owner = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
+        IntegrityItem[] items =
+        [
             new IntegrityItem(IntegrityKey.Create(IntegrityItemKind.RegistryValue, ["ÄPFEL"]), IntegrityItemKind.RegistryValue, new string('a', 64)),
             new IntegrityItem(IntegrityKey.Create(IntegrityItemKind.RegistryValue, ["äpfel"]), IntegrityItemKind.RegistryValue, new string('a', 64))
-        };
-        var measurement = IntegrityDigest.MeasureChunk(items);
-        var now = DateTimeOffset.UtcNow;
-        var digest = IntegrityDigest.Combine([measurement.Digest]);
-        var scan = new IntegrityScan { AgentId = owner.AgentId, DeviceId = owner.DeviceId, DeviceGeneration = owner.DeviceGeneration,
+        ];
+        (int Bytes, byte[] Digest) measurement = IntegrityDigest.MeasureChunk(items);
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        byte[] digest = IntegrityDigest.Combine([measurement.Digest]);
+        IntegrityScan scan = new()
+        { AgentId = owner.AgentId, DeviceId = owner.DeviceId, DeviceGeneration = owner.DeviceGeneration,
             ScopeId = Guid.CreateVersion7(), ScopeRevision = 1, SnapshotId = Guid.CreateVersion7(), Generation = 1,
             EnqueuedAt = now, ObservedAt = now, Outcome = IntegrityScanOutcome.Complete, ChunkCount = 1,
             TotalItems = items.Length, TotalBytes = measurement.Bytes, Digest = digest };
-        var chunk = new IntegrityChunk(6, Guid.CreateVersion7(), now, scan.ScopeId, 1, scan.SnapshotId, 1, now,
+        IntegrityChunk chunk = new(6, Guid.CreateVersion7(), now, scan.ScopeId, 1, scan.SnapshotId, 1, now,
             IntegrityScanOutcome.Complete, false, null, 0, 1, items.Length, measurement.Bytes, digest, items);
         Assert.IsTrue(IntegrityManifest.Verify(scan, [chunk], owner));
         Assert.IsFalse(IntegrityManifest.Verify(scan, [chunk], owner, IntegrityChanges.RegistryKeys));
@@ -43,30 +44,30 @@ public sealed class IntegrityStageTests
     public Task ChangeQuery_PaginatesTiedTimesAcrossAgentsAndRetiredScopes() =>
         Fixtures.ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            await using var db = new SecurityAnalysisDbContext(options);
+            await using SecurityAnalysisDbContext db = new(options);
 
-            var device = Guid.CreateVersion7();
-            var scope = Guid.CreateVersion7();
-            var agents = new[] { Guid.CreateVersion7(), Guid.CreateVersion7() };
-            var now = DateTimeOffset.UtcNow;
-            for (var index = 0; index < 55; index++)
+            Guid device = Guid.CreateVersion7();
+            Guid scope = Guid.CreateVersion7();
+            Guid[] agents = [Guid.CreateVersion7(), Guid.CreateVersion7()];
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            for (int index = 0; index < 55; index++)
             {
-                var item = new IntegrityItem(IntegrityKey.Create(IntegrityItemKind.File, [$"{index}"]), IntegrityItemKind.File, new string('a', 64));
+                IntegrityItem item = new(IntegrityKey.Create(IntegrityItemKind.File, [$"{index}"]), IntegrityItemKind.File, new string('a', 64));
                 db.IntegrityChanges.Add(new IntegrityChangeRecord { AgentId = agents[index % 2], DeviceId = device,
                     ScopeId = scope, ScopeRevision = 1, Generation = 1, ObservedAt = now, RecordedAt = now,
                     Kind = (int)IntegrityChangeType.Added, Key = item.Key, AfterJson = System.Text.Json.JsonSerializer.Serialize(item), CoverageGap = true });
             }
             await db.SaveChangesAsync(token);
-            var query = new IntegrityChangeQuery(new Factory(options));
-            var from = now.AddMinutes(-1);
-            var until = now.AddMinutes(1);
-            var first = await query.GetAsync(device, from, until, scope, null, token);
+            IntegrityChangeQuery query = new(new Factory(options));
+            DateTimeOffset from = now.AddMinutes(-1);
+            DateTimeOffset until = now.AddMinutes(1);
+            IntegrityChangePage first = await query.GetAsync(device, from, until, scope, null, token);
             Assert.HasCount(50, first.Items);
             Assert.IsNotNull(first.NextCursor);
-            var second = await query.GetAsync(device, from, until, scope, first.NextCursor, token);
+            IntegrityChangePage second = await query.GetAsync(device, from, until, scope, first.NextCursor, token);
             Assert.HasCount(5, second.Items);
             Assert.IsNull(second.NextCursor);
             Assert.HasCount(55, first.Items.Concat(second.Items).Select(x => x.After!.Key).Distinct().ToArray());
@@ -79,40 +80,40 @@ public sealed class IntegrityStageTests
     public Task RegistryDuplicateAcrossChunks_IsRejectedWithoutReplacingBaseline() =>
         Fixtures.ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            await using var db = new SecurityAnalysisDbContext(options);
+            await using SecurityAnalysisDbContext db = new(options);
 
-            var device = Guid.CreateVersion7();
-            var owner = new IntegrityOwner(Guid.CreateVersion7(), device, 1);
-            var config = new IntegrityConfiguration(new Factory(options), new Devices(device), TimeProvider.System);
-            var input = new IntegrityScopeInput(IntegrityScopeKind.Registry, "HKLM\\SOFTWARE", true,
-                ImmutableArray<string>.Empty, 3600, 100, 1048576, 10485760, 16, IntegrityRegistryView.Registry64);
-            var created = (await config.CreateAsync(device, input, Guid.CreateVersion7(), token)).Scope!;
-            var upper = new IntegrityItem(IntegrityKey.Create(IntegrityItemKind.RegistryValue, ["ÄPFEL"]), IntegrityItemKind.RegistryValue, new string('a', 64));
-            var lower = upper with { Key = IntegrityKey.Create(IntegrityItemKind.RegistryValue, ["äpfel"]) };
-            var first = IntegrityDigest.MeasureChunk([upper]);
-            var second = IntegrityDigest.MeasureChunk([lower]);
-            var now = DateTimeOffset.UtcNow;
-            var writer = new IntegrityStageWriter();
+            Guid device = Guid.CreateVersion7();
+            IntegrityOwner owner = new(Guid.CreateVersion7(), device, 1);
+            IntegrityConfiguration? config = new(new Factory(options), new Devices(device), TimeProvider.System);
+            IntegrityScopeInput? input = new(IntegrityScopeKind.Registry, "HKLM\\SOFTWARE", true,
+                [], 3600, 100, 1048576, 10485760, 16, IntegrityRegistryView.Registry64);
+            IntegrityScopeView created = (await config.CreateAsync(device, input, Guid.CreateVersion7(), token)).Scope!;
+            IntegrityItem upper = new(IntegrityKey.Create(IntegrityItemKind.RegistryValue, ["ÄPFEL"]), IntegrityItemKind.RegistryValue, new string('a', 64));
+            IntegrityItem lower = upper with { Key = IntegrityKey.Create(IntegrityItemKind.RegistryValue, ["äpfel"]) };
+            (int Bytes, byte[] Digest) first = IntegrityDigest.MeasureChunk([upper]);
+            (int Bytes, byte[] Digest) second = IntegrityDigest.MeasureChunk([lower]);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            IntegrityStageWriter writer = new();
             async Task Stage(IntegrityChunk chunk)
             {
-                await using var transaction = await db.Database.BeginTransactionAsync(token);
+                await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
                 Assert.AreEqual(IntegrityStageResult.Accepted, await writer.StageAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(), owner, chunk, now, token));
                 await transaction.CommitAsync(token);
             }
-            var baseline = new IntegrityChunk(6, Guid.CreateVersion7(), now, created.Scope.Id, 1, Guid.CreateVersion7(), 1, now,
+            IntegrityChunk baseline = new(6, Guid.CreateVersion7(), now, created.Scope.Id, 1, Guid.CreateVersion7(), 1, now,
                 IntegrityScanOutcome.Complete, false, null, 0, 1, 1, first.Bytes, IntegrityDigest.Combine([first.Digest]), [upper]);
             await Stage(baseline);
-            var snapshot = Guid.CreateVersion7();
-            var digest = IntegrityDigest.Combine([first.Digest, second.Digest]);
-            var chunk = new IntegrityChunk(6, Guid.CreateVersion7(), now, created.Scope.Id, 1, snapshot, 2, now,
+            Guid snapshot = Guid.CreateVersion7();
+            byte[] digest = IntegrityDigest.Combine([first.Digest, second.Digest]);
+            IntegrityChunk chunk = new(6, Guid.CreateVersion7(), now, created.Scope.Id, 1, snapshot, 2, now,
                 IntegrityScanOutcome.Complete, false, null, 0, 2, 2, first.Bytes + second.Bytes, digest, [upper]);
             await Stage(chunk);
             await Stage(chunk with { BatchId = Guid.CreateVersion7(), ChunkIndex = 1, Items = [lower] });
             db.ChangeTracker.Clear();
-            var state = await db.IntegrityScopeStates.AsNoTracking().SingleAsync(token);
+            IntegrityScopeState state = await db.IntegrityScopeStates.AsNoTracking().SingleAsync(token);
             Assert.AreEqual(1, state.CurrentGeneration);
             Assert.AreEqual(IntegrityCompletion.Rejected, state.LastStatus);
             Assert.AreEqual(baseline.SnapshotId, (await new IntegrityQuery(new Factory(options)).GetAsync(device, owner.AgentId, token)).Scopes[0].SnapshotId);
@@ -123,35 +124,35 @@ public sealed class IntegrityStageTests
     public Task CompletePartialAndChangedPolicy_ProtectBaselineAndRecordGaps() =>
         Fixtures.ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            await using var db = new SecurityAnalysisDbContext(options);
+            await using SecurityAnalysisDbContext db = new(options);
 
-            var device = Guid.CreateVersion7();
-            var actor = Guid.CreateVersion7();
-            var owner = new IntegrityOwner(Guid.CreateVersion7(), device, 1);
-            var config = new IntegrityConfiguration(new Factory(options), new Devices(device), TimeProvider.System);
-            var input = new IntegrityScopeInput(IntegrityScopeKind.Directory, "/srv/app", true,
-                ImmutableArray<string>.Empty, 3600, 1000, 1048576, 10485760, 16);
-            var created = (await config.CreateAsync(device, input, actor, token)).Scope!;
-            var timeline = new Fixtures.RecordingDetectionTimeline();
-            var writer = new IntegrityStageWriter(timeline);
-            var now = DateTimeOffset.UtcNow;
-            var first = new IntegrityItem(IntegrityKey.Create(IntegrityItemKind.File, ["first"]), IntegrityItemKind.File, new string('a', 64));
-            var second = new IntegrityItem(IntegrityKey.Create(IntegrityItemKind.File, ["second"]), IntegrityItemKind.File, new string('b', 64));
+            Guid device = Guid.CreateVersion7();
+            Guid actor = Guid.CreateVersion7();
+            IntegrityOwner owner = new(Guid.CreateVersion7(), device, 1);
+            IntegrityConfiguration? config = new(new Factory(options), new Devices(device), TimeProvider.System);
+            IntegrityScopeInput? input = new(IntegrityScopeKind.Directory, "/srv/app", true,
+                [], 3600, 1000, 1048576, 10485760, 16);
+            IntegrityScopeView? created = (await config.CreateAsync(device, input, actor, token)).Scope!;
+            Fixtures.RecordingDetectionTimeline timeline = new();
+            IntegrityStageWriter writer = new(timeline);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            IntegrityItem first = new(IntegrityKey.Create(IntegrityItemKind.File, ["first"]), IntegrityItemKind.File, new string('a', 64));
+            IntegrityItem second = new(IntegrityKey.Create(IntegrityItemKind.File, ["second"]), IntegrityItemKind.File, new string('b', 64));
 
             IntegrityChunk Chunk(long generation, long revision, IntegrityScanOutcome outcome, IntegrityItem[] items, bool gap = false,
                 IntegrityPartialReason? reason = null)
             {
-                var measurement = IntegrityDigest.MeasureChunk(items);
+                (int Bytes, byte[] Digest) measurement = IntegrityDigest.MeasureChunk(items);
                 return new(6, Guid.CreateVersion7(), now, created.Scope.Id, revision, Guid.CreateVersion7(), generation, now,
                     outcome, gap, reason, 0, 1, items.Length, measurement.Bytes, IntegrityDigest.Combine([measurement.Digest]), items);
             }
             async Task<IntegrityStageResult> Stage(IntegrityOwner who, IntegrityChunk chunk)
             {
-                await using var transaction = await db.Database.BeginTransactionAsync(token);
-                var result = await writer.StageAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(), who, chunk, now, token);
+                await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+                IntegrityStageResult result = await writer.StageAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(), who, chunk, now, token);
                 if (result is IntegrityStageResult.Accepted or IntegrityStageResult.SnapshotTooLarge) await transaction.CommitAsync(token);
                 return result;
             }
@@ -159,13 +160,13 @@ public sealed class IntegrityStageTests
             Assert.AreEqual(IntegrityStageResult.Accepted, await Stage(owner, Chunk(1, 1, IntegrityScanOutcome.Complete, [first, second])));
             Assert.AreEqual(0, await db.IntegrityChanges.CountAsync(token));
             Assert.IsEmpty(timeline.Entries);
-            var query = new IntegrityQuery(new Factory(options));
-            var current = await query.GetAsync(device, owner.AgentId, token);
+            IntegrityQuery query = new(new Factory(options));
+            DeviceIntegrityView current = await query.GetAsync(device, owner.AgentId, token);
             Assert.HasCount(1, current.Scopes);
-            var baseline = current.Scopes[0];
+            IntegrityScopeMonitoringView baseline = current.Scopes[0];
             Assert.IsNotNull(baseline.SnapshotId);
             Assert.AreEqual(1, baseline.BaselineRevision);
-            var baselineChunk = await query.GetChunkAsync(device, owner.AgentId, created.Scope.Id, baseline.SnapshotId.Value, 0, token);
+            IntegritySnapshotChunkView? baselineChunk = await query.GetChunkAsync(device, owner.AgentId, created.Scope.Id, baseline.SnapshotId.Value, 0, token);
             Assert.IsNotNull(baselineChunk);
             Assert.HasCount(2, baselineChunk.Items);
             Assert.IsNull(await query.GetChunkAsync(Guid.CreateVersion7(), owner.AgentId, created.Scope.Id, baseline.SnapshotId.Value, 0, token));
@@ -173,15 +174,15 @@ public sealed class IntegrityStageTests
             Assert.IsNull((await query.GetAsync(device, null, token)).Scopes[0].SnapshotId);
             Assert.AreEqual(IntegrityStageResult.Accepted, await Stage(owner, Chunk(2, 1, IntegrityScanOutcome.Partial, [first], true, IntegrityPartialReason.AccessDenied)));
             db.ChangeTracker.Clear();
-            var state = await db.IntegrityScopeStates.AsNoTracking().SingleAsync(token);
+            IntegrityScopeState state = await db.IntegrityScopeStates.AsNoTracking().SingleAsync(token);
             Assert.AreEqual(1, state.CurrentGeneration);
             Assert.AreEqual(IntegrityCompletion.Partial, state.LastStatus);
             Assert.AreEqual(IntegrityPartialReason.AccessDenied, state.LastPartialReason);
             Assert.AreEqual(0, await db.IntegrityChanges.CountAsync(token));
             Assert.IsEmpty(timeline.Entries);
-            await using (var failedTimeline = await db.Database.BeginTransactionAsync(token))
+            await using (IDbContextTransaction failedTimeline = await db.Database.BeginTransactionAsync(token))
             {
-                var failing = new IntegrityStageWriter(new Fixtures.FailingDetectionTimeline());
+                IntegrityStageWriter failing = new(new Fixtures.FailingDetectionTimeline());
                 await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => failing.StageAsync(db.Database.GetDbConnection(), failedTimeline.GetDbTransaction(), owner,
                     Chunk(3, 1, IntegrityScanOutcome.Complete, [first], true), now, token));
                 await failedTimeline.RollbackAsync(token);
@@ -189,16 +190,16 @@ public sealed class IntegrityStageTests
             Assert.AreEqual(0, await db.IntegrityChanges.CountAsync(token));
             Assert.AreEqual(IntegrityStageResult.Accepted, await Stage(owner, Chunk(3, 1, IntegrityScanOutcome.Complete, [first], true)));
             db.ChangeTracker.Clear();
-            var removed = await db.IntegrityChanges.SingleAsync(token);
+            IntegrityChangeRecord removed = await db.IntegrityChanges.SingleAsync(token);
             Assert.AreEqual(3, removed.Kind);
             Assert.AreEqual(second.Key, removed.Key);
             Assert.IsTrue(removed.CoverageGap);
-            var entry = Assert.ContainsSingle(timeline.Entries);
+            Contracts.Events.EventTimelineEntry entry = Assert.ContainsSingle(timeline.Entries);
             Assert.AreEqual("integrity", entry.Source);
             Assert.AreEqual(device, entry.ResourceId);
             Assert.Contains(second.Key, entry.Summary);
             Assert.Contains("採集有缺口", entry.Evidence);
-            var history = await new IntegrityChangeQuery(new Factory(options)).GetAsync(device, now.AddMinutes(-1), now.AddMinutes(1), null, null, token);
+            IntegrityChangePage history = await new IntegrityChangeQuery(new Factory(options)).GetAsync(device, now.AddMinutes(-1), now.AddMinutes(1), null, null, token);
             Assert.HasCount(1, history.Items);
             Assert.AreEqual(IntegrityChangeType.Removed, history.Items[0].Kind);
             Assert.IsTrue(history.Items[0].CoverageGap);
@@ -208,22 +209,22 @@ public sealed class IntegrityStageTests
             Assert.AreEqual(IntegrityStageResult.Expired, await Stage(owner, Chunk(3, 1, IntegrityScanOutcome.Complete, [first], true)));
             Assert.HasCount(1, timeline.Entries);
             Assert.AreEqual(IntegrityStageResult.Conflict, await Stage(owner with { DeviceId = Guid.CreateVersion7() }, Chunk(4, 1, IntegrityScanOutcome.Complete, [first])));
-            var updated = (await config.UpdateAsync(device, created.Scope.Id, input with { Root = "/srv/new" }, created.Version, actor, token)).Scope!;
+            IntegrityScopeView updated = (await config.UpdateAsync(device, created.Scope.Id, input with { Root = "/srv/new" }, created.Version, actor, token)).Scope!;
             Assert.AreEqual(IntegrityStageResult.Conflict, await Stage(owner, Chunk(4, 1, IntegrityScanOutcome.Complete, [])));
             Assert.AreEqual(IntegrityStageResult.Accepted, await Stage(owner, Chunk(4, updated.Scope.Revision, IntegrityScanOutcome.Complete, [])));
             Assert.AreEqual(1, await db.IntegrityChanges.CountAsync(token));
-            var firstChunk = IntegrityDigest.MeasureChunk([first]);
-            var secondChunk = IntegrityDigest.MeasureChunk([second]);
-            var pending = new IntegrityChunk(6, Guid.CreateVersion7(), now, created.Scope.Id, updated.Scope.Revision, Guid.CreateVersion7(), 5,
+            (int Bytes, byte[] Digest) firstChunk = IntegrityDigest.MeasureChunk([first]);
+            (int Bytes, byte[] Digest) secondChunk = IntegrityDigest.MeasureChunk([second]);
+            IntegrityChunk pending = new(6, Guid.CreateVersion7(), now, created.Scope.Id, updated.Scope.Revision, Guid.CreateVersion7(), 5,
                 now, IntegrityScanOutcome.Complete, false, null, 0, 2, 2, firstChunk.Bytes + secondChunk.Bytes,
                 IntegrityDigest.Combine([firstChunk.Digest, secondChunk.Digest]), [first]);
             Assert.AreEqual(IntegrityStageResult.Accepted, await Stage(owner, pending));
             Assert.AreEqual(IntegrityConfigurationStatus.Success,
                 (await config.RetireAsync(device, created.Scope.Id, updated.Version, actor, token)).Status);
-            var expiry = new IntegrityExpiry(new Factory(options));
+            IntegrityExpiry expiry = new(new Factory(options));
             Assert.IsGreaterThan(0, await expiry.RunAsync(token));
             db.ChangeTracker.Clear();
-            var retiredState = await db.IntegrityScopeStates.AsNoTracking().SingleAsync(token);
+            IntegrityScopeState retiredState = await db.IntegrityScopeStates.AsNoTracking().SingleAsync(token);
             Assert.IsNull(retiredState.CurrentGeneration);
             Assert.IsNull(retiredState.ActiveGeneration);
             Assert.AreEqual(5, retiredState.ClosedGeneration);

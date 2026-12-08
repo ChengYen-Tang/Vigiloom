@@ -33,8 +33,8 @@ public sealed class SigmaRuleSetTests
     [TestMethod]
     public async Task LoadSelected_SingleRule_DoesNotReadEverySourcePage()
     {
-        var catalog = new Catalog();
-        var loaded = await new SigmaRuleSetLoader(catalog).LoadSelectedAsync(["rules/a.yml"], CancellationToken.None);
+        Catalog catalog = new();
+        SigmaRuleSet loaded = await new SigmaRuleSetLoader(catalog).LoadSelectedAsync(["rules/a.yml"], CancellationToken.None);
         Assert.HasCount(1, loaded.Rules);
         Assert.AreEqual(1, catalog.RuleReads);
         Assert.AreEqual(0, catalog.PageReads);
@@ -43,8 +43,8 @@ public sealed class SigmaRuleSetTests
     [TestMethod]
     public async Task LoadSelected_Correlation_ResolvesFromFullSource()
     {
-        var catalog = new Catalog(includeCorrelation: true);
-        var loaded = await new SigmaRuleSetLoader(catalog).LoadSelectedAsync(["rules/b.yml"], CancellationToken.None);
+        Catalog catalog = new(includeCorrelation: true);
+        SigmaRuleSet loaded = await new SigmaRuleSetLoader(catalog).LoadSelectedAsync(["rules/b.yml"], CancellationToken.None);
         Assert.HasCount(1, loaded.Correlations);
         Assert.AreEqual(2, catalog.PageReads);
     }
@@ -52,7 +52,7 @@ public sealed class SigmaRuleSetTests
     [TestMethod]
     public async Task Load_CompilesPagesAndReportsUnsupportedRules()
     {
-        var loaded = await new SigmaRuleSetLoader(new Catalog()).LoadAsync(CancellationToken.None);
+        SigmaRuleSet loaded = await new SigmaRuleSetLoader(new Catalog()).LoadAsync(CancellationToken.None);
         Assert.AreEqual(SigmaAvailability.Ready, loaded.Snapshot.Availability);
         Assert.HasCount(1, loaded.Rules);
         Assert.HasCount(1, loaded.Rejected);
@@ -65,7 +65,7 @@ public sealed class SigmaRuleSetTests
     [TestMethod]
     public async Task Load_SourceChanges_DiscardsPartialResults()
     {
-        var loaded = await new SigmaRuleSetLoader(new Catalog(changeOnSecondPage: true)).LoadAsync(CancellationToken.None);
+        SigmaRuleSet loaded = await new SigmaRuleSetLoader(new Catalog(changeOnSecondPage: true)).LoadAsync(CancellationToken.None);
         Assert.AreEqual(SigmaAvailability.SelectionChanged, loaded.Snapshot.Availability);
         Assert.IsEmpty(loaded.Rules);
         Assert.IsEmpty(loaded.Rejected);
@@ -74,8 +74,8 @@ public sealed class SigmaRuleSetTests
     [TestMethod]
     public async Task Load_Correlation_ResolvesReferenceAcrossPages()
     {
-        var loaded = await new SigmaRuleSetLoader(new Catalog(includeCorrelation: true)).LoadAsync(CancellationToken.None);
-        var correlation = Assert.ContainsSingle(loaded.Correlations);
+        SigmaRuleSet loaded = await new SigmaRuleSetLoader(new Catalog(includeCorrelation: true)).LoadAsync(CancellationToken.None);
+        SigmaCorrelationEntry correlation = Assert.ContainsSingle(loaded.Correlations);
         Assert.AreEqual("rules/b.yml", correlation.Source.Path);
         Assert.AreEqual("rules/a.yml", correlation.Plan.BaseRule.Source.Path);
         Assert.IsEmpty(loaded.Rejected);
@@ -91,10 +91,10 @@ public sealed class SigmaRuleSetTests
         {
             PageReads++;
             if (afterPath is not null && changeOnSecondPage) return Task.FromResult(new SigmaSourceContentPage(SigmaAvailability.SelectionChanged, [], null));
-            var first = afterPath is null;
-            var path = first ? "rules/a.yml" : "rules/b.yml";
-            var source = new SigmaSourceRule(path, "Login failure", null, "author", "DRL-1.1", "license", "source", "digest");
-            var yaml = first ? Rule : includeCorrelation ? Correlation : Rule.Replace("EventID:", "EventID|re:", StringComparison.Ordinal);
+            bool first = afterPath is null;
+            string path = first ? "rules/a.yml" : "rules/b.yml";
+            SigmaSourceRule source = new(path, "Login failure", null, "author", "DRL-1.1", "license", "source", "digest");
+            string yaml = first ? Rule : includeCorrelation ? Correlation : Rule.Replace("EventID:", "EventID|re:", StringComparison.Ordinal);
             return Task.FromResult(new SigmaSourceContentPage(SigmaAvailability.Ready,
                 [new(SigmaAvailability.Ready, source, Encoding.UTF8.GetBytes(yaml))], first ? path : null));
         }
@@ -102,8 +102,8 @@ public sealed class SigmaRuleSetTests
         public Task<SigmaSourceContent> ReadRuleAsync(SigmaSnapshot selection, string path, CancellationToken cancellationToken)
         {
             RuleReads++;
-            var source = new SigmaSourceRule(path, "Login failure", null, "author", "DRL-1.1", "license", "source", "digest");
-            var yaml = path == "rules/a.yml" ? Rule : includeCorrelation ? Correlation : Rule.Replace("EventID:", "EventID|re:", StringComparison.Ordinal);
+            SigmaSourceRule source = new(path, "Login failure", null, "author", "DRL-1.1", "license", "source", "digest");
+            string yaml = path == "rules/a.yml" ? Rule : includeCorrelation ? Correlation : Rule.Replace("EventID:", "EventID|re:", StringComparison.Ordinal);
             return Task.FromResult(new SigmaSourceContent(SigmaAvailability.Ready, source, Encoding.UTF8.GetBytes(yaml)));
         }
     }

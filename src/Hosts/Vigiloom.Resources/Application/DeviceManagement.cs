@@ -28,16 +28,16 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
     {
         page = Math.Clamp(page, 1, int.MaxValue / pageSize);
         search = search?.Trim();
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var query = db.Devices.AsNoTracking().Where(x => x.IsArchived == archived);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        IQueryable<Device>? query = db.Devices.AsNoTracking().Where(x => x.IsArchived == archived);
         if (groupId is { } id) query = query.Where(x => db.DeviceGroups.Any(m => m.GroupId == id && m.DeviceId == x.Id));
         if (excludeSelf && groupId is null)
             query = query.Where(x => !db.DeviceGroups.Any(m => m.DeviceId == x.Id &&
                 db.Groups.Any(g => g.Id == m.GroupId && g.Name == SelfServiceRegistration.GroupName)));
         if (!string.IsNullOrEmpty(search)) query = query.Where(x => x.Name.Contains(search) || x.Address.Contains(search) ||
             db.DeviceTargets.Any(t => t.DeviceId == x.Id && t.Address.Contains(search)));
-        var total = await query.CountAsync(token);
-        var ordered = (sort, descending) switch
+        int total = await query.CountAsync(token);
+        IOrderedQueryable<Device> ordered = (sort, descending) switch
         {
             ("address", false) => query.OrderBy(x => x.Address),
             ("address", true) => query.OrderByDescending(x => x.Address),
@@ -46,19 +46,19 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
             (_, true) => query.OrderByDescending(x => x.Name),
             _ => query.OrderBy(x => x.Name)
         };
-        var devices = await ordered.ThenBy(x => x.RowId).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(token);
-        var ids = devices.Select(x => x.Id).ToArray();
-        var targets = await db.DeviceTargets.AsNoTracking().Where(x => ids.Contains(x.DeviceId)).OrderBy(x => x.Address).ToListAsync(token);
-        var lookup = targets.ToLookup(x => x.DeviceId, x => x.Address);
+        List<Device> devices = await ordered.ThenBy(x => x.RowId).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(token);
+        Guid[] ids = devices.Select(x => x.Id).ToArray();
+        List<DeviceTarget> targets = await db.DeviceTargets.AsNoTracking().Where(x => ids.Contains(x.DeviceId)).OrderBy(x => x.Address).ToListAsync(token);
+        ILookup<Guid, string> lookup = targets.ToLookup(x => x.DeviceId, x => x.Address);
         return new DevicePage(devices.Select(x => Map(x, lookup[x.Id])).ToArray(), page, pageSize, total);
     }
 
     public async Task<DeviceDetails?> GetAsync(Guid id, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var device = await db.Devices.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        Device? device = await db.Devices.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, token);
         if (device is null) return null;
-        var targets = await db.DeviceTargets.AsNoTracking().Where(x => x.DeviceId == id).OrderBy(x => x.Address).Select(x => x.Address).ToArrayAsync(token);
+        string[] targets = await db.DeviceTargets.AsNoTracking().Where(x => x.DeviceId == id).OrderBy(x => x.Address).Select(x => x.Address).ToArrayAsync(token);
         return Map(device, targets);
     }
 
@@ -67,11 +67,11 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
 
     public async Task<IReadOnlyList<DeviceDetails>> FindAddressMatchesAsync(IEnumerable<string> addresses, Guid? excludeId, CancellationToken token)
     {
-        var normalized = addresses.Take(MaxAdditionalTargets + 1).Select(value => TargetAddress.TryNormalize(value, out var result) ? result : null)
+        string?[] normalized = addresses.Take(MaxAdditionalTargets + 1).Select(value => TargetAddress.TryNormalize(value, out string? result) ? result : null)
             .Where(value => value is not null).Distinct(StringComparer.Ordinal).ToArray();
         if (normalized.Length == 0) return [];
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var devices = await db.Devices.AsNoTracking().Where(x => !x.IsArchived && x.Id != excludeId &&
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        List<Device> devices = await db.Devices.AsNoTracking().Where(x => !x.IsArchived && x.Id != excludeId &&
             (normalized.Contains(x.Address) || db.DeviceTargets.Any(t => t.DeviceId == x.Id && normalized.Contains(t.Address))))
             .OrderBy(x => x.Name).ThenBy(x => x.RowId).Take(10).ToListAsync(token);
         return devices.Select(x => Map(x, [])).ToArray();
@@ -79,18 +79,18 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
 
     public async Task<DeviceResult> CreateAsync(DeviceInput input, Guid actor, CancellationToken token)
     {
-        var validation = Validate(input, allowPublic: true);
+        Validation? validation = Validate(input, allowPublic: true);
         if (input.GroupEdits is { } edits && (edits.Add is null || edits.Remove is not { Length: 0 } || edits.Add.Contains(Guid.Empty)))
             validation.Errors["groups"] = ["所選群組無效，請重新整理後再試。"];
         if (input.Public && audit is null) validation.Errors["public"] = ["公開設定目前無法使用。"];
         if (actor == Guid.Empty) throw new ArgumentException("An authenticated actor is required.", nameof(actor));
         if (validation.Errors.Count != 0) return new(DeviceResultStatus.Invalid, Errors: validation.Errors);
-        var now = clock.GetUtcNow();
-        var device = new Device(validation.Name, validation.Address, input.DeepMonitoring, now);
+        DateTimeOffset now = clock.GetUtcNow();
+        Device? device = new(validation.Name, validation.Address, input.DeepMonitoring, now);
         if (!input.Enabled) device.Update(validation.Name, validation.Address, input.DeepMonitoring, false, now);
         if (input.Public) device.SetPublication(true, input.PublicPolicyVersion, now);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var tx = await db.Database.BeginTransactionAsync(token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
         db.Devices.Add(device);
         db.DeviceTargets.AddRange(validation.Targets.Select(address => new DeviceTarget(device.Id, address)));
         db.DeviceAudits.Add(new DeviceAudit(device.Id, actor, "created", now));
@@ -104,25 +104,25 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
         }
         if (changes is null) await tx.CommitAsync(token);
         else await changes.CommitAsync(db, device, token);
-        var confirmed = input.Public ? await DevicePublicationPeriod.ConfirmAsync(contexts, device.Id, device.Version, logger, token) : null;
-        var result = Map(device, validation.Targets);
+        byte[]? confirmed = input.Public ? await DevicePublicationPeriod.ConfirmAsync(contexts, device.Id, device.Version, logger, token) : null;
+        DeviceDetails? result = Map(device, validation.Targets);
         if (confirmed is not null) result = result with { Version = Convert.ToBase64String(confirmed) };
         return new(DeviceResultStatus.Success, result);
     }
 
     public async Task<DeviceResult> UpdateAsync(Guid id, DeviceInput input, Guid actor, CancellationToken token)
     {
-        var validation = Validate(input);
+        Validation? validation = Validate(input);
         if (input.GroupEdits is { } edits && (edits.Add is null || edits.Remove is null ||
             edits.Add.Contains(Guid.Empty) || edits.Remove.Contains(Guid.Empty) || edits.Add.Intersect(edits.Remove).Any()))
             validation.Errors["groups"] = ["所選群組無效，請重新整理後再試。"];
-        if (!TryVersion(input.Version, out var version)) validation.Errors["version"] = ["請重新整理後再試。"];
+        if (!TryVersion(input.Version, out byte[]? version)) validation.Errors["version"] = ["請重新整理後再試。"];
         if (actor == Guid.Empty) throw new ArgumentException("An authenticated actor is required.", nameof(actor));
         if (validation.Errors.Count != 0) return new(DeviceResultStatus.Invalid, Errors: validation.Errors);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         if (!await PublicationMutationLock.TryAcquireAsync(db, token)) return new(DeviceResultStatus.Conflict);
-        var device = await db.Devices.SingleOrDefaultAsync(x => x.Id == id, token);
+        Device? device = await db.Devices.SingleOrDefaultAsync(x => x.Id == id, token);
         if (device is null) return new(DeviceResultStatus.NotFound);
         if (device.IsArchived) return new(DeviceResultStatus.Conflict);
         if (device.IsPublic && device.Name != validation.Name && !PublicationPolicy.TryValidateName(validation.Name, out _))
@@ -131,12 +131,12 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
             return new(DeviceResultStatus.Invalid, Errors: validation.Errors);
         }
         db.Entry(device).Property(x => x.Version).OriginalValue = version;
-        var existing = await db.DeviceTargets.Where(x => x.DeviceId == id).ToListAsync(token);
-        var desired = validation.Targets.ToHashSet(StringComparer.Ordinal);
+        List<DeviceTarget> existing = await db.DeviceTargets.Where(x => x.DeviceId == id).ToListAsync(token);
+        HashSet<string>? desired = validation.Targets.ToHashSet(StringComparer.Ordinal);
         db.DeviceTargets.RemoveRange(existing.Where(x => !desired.Contains(x.Address)));
-        var current = existing.Select(x => x.Address).ToHashSet(StringComparer.Ordinal);
+        HashSet<string>? current = existing.Select(x => x.Address).ToHashSet(StringComparer.Ordinal);
         db.DeviceTargets.AddRange(desired.Where(x => !current.Contains(x)).Select(x => new DeviceTarget(id, x)));
-        var now = clock.GetUtcNow();
+        DateTimeOffset now = clock.GetUtcNow();
         device.Update(validation.Name, validation.Address, input.DeepMonitoring, input.Enabled, now);
         db.DeviceAudits.Add(new DeviceAudit(id, actor, "updated", now));
         try
@@ -154,23 +154,23 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
     private async Task<bool> ApplyGroupEditsAsync(ResourcesDbContext db, Guid deviceId, DeviceGroupEdits edits,
         Guid actor, DateTimeOffset now, CancellationToken token)
     {
-        var additions = edits.Add.ToHashSet();
-        var ids = additions.Union(edits.Remove).ToArray();
+        HashSet<Guid> additions = edits.Add.ToHashSet();
+        Guid[] ids = additions.Union(edits.Remove).ToArray();
         if (ids.Length == 0) return true;
-        var groups = await db.Groups.FromSqlRaw("SELECT * FROM [resources].[Groups] WITH (UPDLOCK, HOLDLOCK)")
+        Group[] groups = await db.Groups.FromSqlRaw("SELECT * FROM [resources].[Groups] WITH (UPDLOCK, HOLDLOCK)")
             .Where(group => ids.Contains(group.Id)).OrderBy(group => group.Id).ToArrayAsync(token);
         if (groups.Length != ids.Length) return false;
-        var links = await db.DeviceGroups.Where(link => link.DeviceId == deviceId && ids.Contains(link.GroupId))
+        Dictionary<Guid, DeviceGroup> links = await db.DeviceGroups.Where(link => link.DeviceId == deviceId && ids.Contains(link.GroupId))
             .ToDictionaryAsync(link => link.GroupId, token);
-        foreach (var group in groups)
+        foreach (Group? group in groups)
         {
             bool adding = additions.Contains(group.Id);
-            if (links.TryGetValue(group.Id, out var link) == adding) continue;
+            if (links.TryGetValue(group.Id, out DeviceGroup? link) == adding) continue;
             if (adding) db.DeviceGroups.Add(new DeviceGroup(group.Id, deviceId));
             else db.DeviceGroups.Remove(link!);
             group.Touch(now);
             db.Entry(group).Property(g => g.UpdatedAt).IsModified = true;
-            var entry = new OperationAudit(actor, group.Id, now, new GroupChanged(GroupAction.DevicesChanged, adding ? 1 : 0, adding ? 0 : 1));
+            OperationAudit entry = new(actor, group.Id, now, new GroupChanged(GroupAction.DevicesChanged, adding ? 1 : 0, adding ? 0 : 1));
             await (groupAudit ?? throw new InvalidOperationException("A group audit writer is required.")).AppendAsync(db, entry, token);
         }
         return true;
@@ -179,15 +179,15 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
     public async Task<DeviceResult> SetArchivedAsync(Guid id, bool archive, string? expectedVersion, Guid actor, CancellationToken token)
     {
         if (actor == Guid.Empty) throw new ArgumentException("An authenticated actor is required.", nameof(actor));
-        if (!TryVersion(expectedVersion, out var version)) return new(DeviceResultStatus.Invalid, Errors: new Dictionary<string, string[]> { ["version"] = ["請重新整理後再試。"] });
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        if (!TryVersion(expectedVersion, out byte[]? version)) return new(DeviceResultStatus.Invalid, Errors: new Dictionary<string, string[]> { ["version"] = ["請重新整理後再試。"] });
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         if (!await PublicationMutationLock.TryAcquireAsync(db, token)) return new(DeviceResultStatus.Conflict);
-        var device = await db.Devices.SingleOrDefaultAsync(x => x.Id == id, token);
+        Device? device = await db.Devices.SingleOrDefaultAsync(x => x.Id == id, token);
         if (device is null) return new(DeviceResultStatus.NotFound);
         if (device.IsArchived == archive) return new(DeviceResultStatus.Conflict);
         db.Entry(device).Property(x => x.Version).OriginalValue = version;
-        var now = clock.GetUtcNow();
+        DateTimeOffset now = clock.GetUtcNow();
         if (archive) device.Archive(now); else device.Restore(now);
         db.DeviceAudits.Add(new DeviceAudit(id, actor, archive ? "archived" : "restored", now));
         try
@@ -197,7 +197,7 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
             else await changes.CommitAsync(db, device, token);
         }
         catch (DbUpdateConcurrencyException) { return new(DeviceResultStatus.Conflict); }
-        var targets = await db.DeviceTargets.AsNoTracking().Where(x => x.DeviceId == id).OrderBy(x => x.Address).Select(x => x.Address).ToArrayAsync(token);
+        string[] targets = await db.DeviceTargets.AsNoTracking().Where(x => x.DeviceId == id).OrderBy(x => x.Address).Select(x => x.Address).ToArrayAsync(token);
         return new(DeviceResultStatus.Success, Map(device, targets));
     }
 
@@ -214,22 +214,22 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
 
     private static Validation Validate(DeviceInput input, bool allowPublic = false)
     {
-        var result = new Validation();
+        Validation? result = new();
         result.Name = input.Name?.Trim() ?? "";
         if (input.Public && (!allowPublic || input.PublicPolicyVersion != PublicationPolicy.BaselineVersion || !PublicationPolicy.TryValidateName(result.Name, out _)))
             result.Errors["public"] = ["請確認設備名稱與公開範本，公開的設備名稱不能包含 IP 位址或控制字元。"];
         if (result.Name.Length is 0 or > 256) result.Errors["name"] = ["請輸入 1 至 256 個字元的設備名稱。"];
-        if (!TargetAddress.TryNormalize(input.Address, out var address)) result.Errors["address"] = ["請輸入有效的 IPv4、IPv6 或 DNS 名稱。"];
+        if (!TargetAddress.TryNormalize(input.Address, out string? address)) result.Errors["address"] = ["請輸入有效的 IPv4、IPv6 或 DNS 名稱。"];
         result.Address = address;
-        var targets = input.AdditionalTargets ?? [];
+        string[] targets = input.AdditionalTargets ?? [];
         if (targets.Length > MaxAdditionalTargets) result.Errors["additionalTargets"] = [$"額外目標最多 {MaxAdditionalTargets} 個。"];
         else
         {
-            var unique = new HashSet<string>(StringComparer.Ordinal);
+            HashSet<string>? unique = new(StringComparer.Ordinal);
             if (address.Length != 0) unique.Add(address);
-            foreach (var target in targets)
+            foreach (string? target in targets)
             {
-                if (!TargetAddress.TryNormalize(target, out var normalized) || !unique.Add(normalized))
+                if (!TargetAddress.TryNormalize(target, out string? normalized) || !unique.Add(normalized))
                 {
                     result.Errors["additionalTargets"] = ["額外目標須為有效且不重複的 IPv4、IPv6 或 DNS 名稱。"];
                     break;

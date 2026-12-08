@@ -20,9 +20,9 @@ public sealed class LocalizationTests(TestContext context)
     [DataRow("zh-Hans", "请输入 10 到 300 之间的数值。")]
     public void AgentSettingsRangeValidationUsesSelectedLanguage(string culture, string expected)
     {
-        var form = typeof(AgentSettingsPage).GetNestedType("SettingsForm", BindingFlags.NonPublic)!;
-        var range = form.GetProperty("HeartbeatSeconds")!.GetCustomAttribute<RangeAttribute>()!;
-        var previous = CultureInfo.CurrentUICulture;
+        Type? form = typeof(AgentSettingsPage).GetNestedType("SettingsForm", BindingFlags.NonPublic)!;
+        RangeAttribute range = form.GetProperty("HeartbeatSeconds")!.GetCustomAttribute<RangeAttribute>()!;
+        CultureInfo previous = CultureInfo.CurrentUICulture;
         try
         {
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(culture);
@@ -37,7 +37,7 @@ public sealed class LocalizationTests(TestContext context)
     [DataRow("zh-Hans", "监控总览", "登录")]
     public async Task PublicStatusPrerenderUsesSelectedLanguage(string culture, string title, string signIn)
     {
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
@@ -78,7 +78,7 @@ public sealed class LocalizationTests(TestContext context)
     [DataRow("fr", "zh-Hant")]
     public async Task LoginPageUsesSupportedRequestCulture(string requested, string expected)
     {
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
@@ -112,7 +112,7 @@ public sealed class LocalizationTests(TestContext context)
     [DataRow("zh-Hans", "请输入账号。", "请输入密码。")]
     public async Task LoginValidationUsesSelectedLanguage(string culture, string usernameMessage, string passwordMessage)
     {
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
@@ -127,16 +127,16 @@ public sealed class LocalizationTests(TestContext context)
                 ["Hangfire:Enabled"] = "false"
             }));
         });
-        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
         client.DefaultRequestHeaders.AcceptLanguage.Add(new StringWithQualityHeaderValue(culture));
-        using var page = await client.GetAsync("/account/login", context.CancellationToken);
-        var document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(context.CancellationToken), context.CancellationToken);
-        var form = document.QuerySelector("form")!;
-        var fields = form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(element => element.GetAttribute("name")!, element => element.GetAttribute("value") ?? "");
+        using HttpResponseMessage page = await client.GetAsync("/account/login", context.CancellationToken);
+        AngleSharp.Html.Dom.IHtmlDocument? document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(context.CancellationToken), context.CancellationToken);
+        AngleSharp.Dom.IElement form = document.QuerySelector("form")!;
+        Dictionary<string, string>? fields = form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(element => element.GetAttribute("name")!, element => element.GetAttribute("value") ?? "");
         fields["Input.UserName"] = "";
         fields["Input.Password"] = "";
-        using var result = await client.PostAsync("/account/login", new FormUrlEncodedContent(fields), context.CancellationToken);
-        var body = (await new HtmlParser().ParseDocumentAsync(await result.Content.ReadAsStringAsync(context.CancellationToken), context.CancellationToken)).Body!.TextContent;
+        using HttpResponseMessage result = await client.PostAsync("/account/login", new FormUrlEncodedContent(fields), context.CancellationToken);
+        string body = (await new HtmlParser().ParseDocumentAsync(await result.Content.ReadAsStringAsync(context.CancellationToken), context.CancellationToken)).Body!.TextContent;
         Assert.Contains(usernameMessage, body);
         Assert.Contains(passwordMessage, body);
     }
@@ -144,7 +144,7 @@ public sealed class LocalizationTests(TestContext context)
     [TestMethod]
     public async Task LanguageChoicePersistsAndRejectsExternalRedirects()
     {
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
@@ -159,29 +159,29 @@ public sealed class LocalizationTests(TestContext context)
                 ["Hangfire:Enabled"] = "false"
             }));
         });
-        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
-        using var choice = await client.GetAsync("/culture/set?culture=en&returnUrl=%2Faccount%2Flogin", context.CancellationToken);
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        using HttpResponseMessage choice = await client.GetAsync("/culture/set?culture=en&returnUrl=%2Faccount%2Flogin", context.CancellationToken);
         Assert.AreEqual("/account/login", choice.Headers.Location?.OriginalString);
-        using var page = await client.GetAsync("/account/login", context.CancellationToken);
+        using HttpResponseMessage page = await client.GetAsync("/account/login", context.CancellationToken);
         Assert.Contains("<html lang=\"en\">", await page.Content.ReadAsStringAsync(context.CancellationToken));
-        using var unsafeRedirect = await client.GetAsync("/culture/set?culture=zh-Hans&returnUrl=%2F%2Fevil.example", context.CancellationToken);
+        using HttpResponseMessage unsafeRedirect = await client.GetAsync("/culture/set?culture=zh-Hans&returnUrl=%2F%2Fevil.example", context.CancellationToken);
         Assert.AreEqual("/", unsafeRedirect.Headers.Location?.OriginalString);
-        using var unsupported = await client.GetAsync("/culture/set?culture=fr", context.CancellationToken);
+        using HttpResponseMessage unsupported = await client.GetAsync("/culture/set?culture=fr", context.CancellationToken);
         Assert.AreEqual(System.Net.HttpStatusCode.BadRequest, unsupported.StatusCode);
 
-        using var original = await client.GetAsync("/account/login?culture=zh-Hans&ui-culture=zh-Hans&ReturnUrl=%2Fworkspace", context.CancellationToken);
-        var document = await new HtmlParser().ParseDocumentAsync(await original.Content.ReadAsStringAsync(context.CancellationToken), context.CancellationToken);
-        var menu = document.QuerySelector("nav[data-enhance-nav='false']");
+        using HttpResponseMessage original = await client.GetAsync("/account/login?culture=zh-Hans&ui-culture=zh-Hans&ReturnUrl=%2Fworkspace", context.CancellationToken);
+        AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(await original.Content.ReadAsStringAsync(context.CancellationToken), context.CancellationToken);
+        AngleSharp.Dom.IElement? menu = document.QuerySelector("nav[data-enhance-nav='false']");
         Assert.IsNotNull(menu);
-        var english = menu.QuerySelector("a[lang='en']")!.GetAttribute("href")!;
-        var query = QueryHelpers.ParseQuery(new Uri(new Uri("https://localhost"), english).Query);
+        string english = menu.QuerySelector("a[lang='en']")!.GetAttribute("href")!;
+        Dictionary<string, Microsoft.Extensions.Primitives.StringValues> query = QueryHelpers.ParseQuery(new Uri(new Uri("https://localhost"), english).Query);
         Assert.AreEqual("/account/login?ReturnUrl=%2Fworkspace", query["returnUrl"].ToString());
     }
 
     [TestMethod]
     public async Task SetupPageUsesEnglishForFormAndValidation()
     {
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
@@ -196,19 +196,19 @@ public sealed class LocalizationTests(TestContext context)
                 ["Hangfire:Enabled"] = "false"
             }));
         });
-        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
         client.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en");
-        using var page = await client.GetAsync("/account/setup", context.CancellationToken);
-        var document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(context.CancellationToken), context.CancellationToken);
+        using HttpResponseMessage page = await client.GetAsync("/account/setup", context.CancellationToken);
+        AngleSharp.Html.Dom.IHtmlDocument? document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(context.CancellationToken), context.CancellationToken);
         Assert.Contains("Create an administrator", document.Body!.TextContent);
-        var fields = document.QuerySelector("form")!.QuerySelectorAll("input[type=hidden][name]")
+        Dictionary<string, string>? fields = document.QuerySelector("form")!.QuerySelectorAll("input[type=hidden][name]")
             .ToDictionary(element => element.GetAttribute("name")!, element => element.GetAttribute("value") ?? "");
         fields["Input.SetupToken"] = "";
         fields["Input.UserName"] = "";
         fields["Input.Password"] = "password";
         fields["Input.ConfirmPassword"] = "different";
-        using var response = await client.PostAsync("/account/setup", new FormUrlEncodedContent(fields), context.CancellationToken);
-        var text = (await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(context.CancellationToken), context.CancellationToken)).Body!.TextContent;
+        using HttpResponseMessage response = await client.PostAsync("/account/setup", new FormUrlEncodedContent(fields), context.CancellationToken);
+        string text = (await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(context.CancellationToken), context.CancellationToken)).Body!.TextContent;
         Assert.Contains("Enter the setup key.", text);
         Assert.Contains("Enter your username.", text);
         Assert.Contains("Passwords do not match.", text);
@@ -220,7 +220,7 @@ public sealed class LocalizationTests(TestContext context)
     [DataRow("zh-Hans", "请输入一次性代码。", "两次密码不一致。")]
     public async Task ResetPasswordValidationUsesSelectedLanguage(string culture, string codeMessage, string mismatchMessage)
     {
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
@@ -235,18 +235,18 @@ public sealed class LocalizationTests(TestContext context)
                 ["Hangfire:Enabled"] = "false"
             }));
         });
-        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
         client.DefaultRequestHeaders.AcceptLanguage.ParseAdd(culture);
-        using var page = await client.GetAsync("/account/reset-password", context.CancellationToken);
-        var document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(context.CancellationToken), context.CancellationToken);
-        var fields = document.QuerySelector("form")!.QuerySelectorAll("input[type=hidden][name]")
+        using HttpResponseMessage page = await client.GetAsync("/account/reset-password", context.CancellationToken);
+        AngleSharp.Html.Dom.IHtmlDocument? document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(context.CancellationToken), context.CancellationToken);
+        Dictionary<string, string>? fields = document.QuerySelector("form")!.QuerySelectorAll("input[type=hidden][name]")
             .ToDictionary(element => element.GetAttribute("name")!, element => element.GetAttribute("value") ?? "");
         fields["Input.UserName"] = "example";
         fields["Input.Code"] = "";
         fields["Input.Password"] = "password";
         fields["Input.ConfirmPassword"] = "different";
-        using var response = await client.PostAsync("/account/reset-password", new FormUrlEncodedContent(fields), context.CancellationToken);
-        var text = (await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(context.CancellationToken), context.CancellationToken)).Body!.TextContent;
+        using HttpResponseMessage response = await client.PostAsync("/account/reset-password", new FormUrlEncodedContent(fields), context.CancellationToken);
+        string text = (await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(context.CancellationToken), context.CancellationToken)).Body!.TextContent;
         Assert.Contains(codeMessage, text);
         Assert.Contains(mismatchMessage, text);
     }

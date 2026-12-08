@@ -12,11 +12,11 @@ internal static class LineEndpoints
                 request.Headers["x-line-signature"].ToString(), token)))
             .AllowAnonymous().WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(LineWebhookReceiver.MaximumBytes))
             .Produces(200).ProducesProblem(400).ProducesProblem(401).ProducesProblem(413).ProducesProblem(503);
-        var line = app.MapGroup("/internal/v1/line");
+        RouteGroupBuilder line = app.MapGroup("/internal/v1/line");
         line.MapGet("/", async (HttpContext context, LineChannel channel, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            var view = await channel.GetAsync(token);
+            LineChannelView view = await channel.GetAsync(token);
             return Results.Ok(new LineChannelInfo(view.Enabled, view.HasAccessToken, view.HasChannelSecret,
                 view.Groups.Select(group => new LineGroupInfo(group.Id, group.ExternalId, group.Name, group.Approved, group.LastSeenAt)).ToArray(), view.AggregationSeconds));
         });

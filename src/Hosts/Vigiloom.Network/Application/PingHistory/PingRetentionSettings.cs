@@ -22,7 +22,7 @@ public sealed class PingRetentionSettings(
     public async Task<PingRetentionSnapshot> GetAsync(CancellationToken token)
     {
         await settings.EnsureAsync(token);
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
         return Snapshot(await db.PingSettings.AsNoTracking().SingleAsync(x => x.Name == "central", token));
     }
 
@@ -31,15 +31,15 @@ public sealed class PingRetentionSettings(
         ArgumentNullException.ThrowIfNull(input);
         if (!PingRetentionLimits.IsValid(input.RawDays, input.RollupDays) || actor == Guid.Empty) throw new ArgumentException("Invalid Ping retention settings.");
         await settings.EnsureAsync(token);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var tx = await db.Database.BeginTransactionAsync(token);
-        var policy = await LockAsync(db, token);
+        await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
+        PingSetting? policy = await LockAsync(db, token);
         if (!string.Equals(Convert.ToBase64String(policy.Version), input.Version, StringComparison.Ordinal)) return null;
-        var now = await NowAsync(db, token);
-        var samples = await PingRetentionEligibility.Samples(db, now.AddDays(-input.RawDays)).LongCountAsync(token);
-        var rollups = await PingRetentionEligibility.Rollups(db, now.AddDays(-input.RollupDays)).LongCountAsync(token);
+        DateTimeOffset now = await NowAsync(db, token);
+        long samples = await PingRetentionEligibility.Samples(db, now.AddDays(-input.RawDays)).LongCountAsync(token);
+        long rollups = await PingRetentionEligibility.Rollups(db, now.AddDays(-input.RollupDays)).LongCountAsync(token);
         await tx.CommitAsync(token);
-        var proof = protector.Protect(JsonSerializer.Serialize(new PreviewProof(actor, input.RawDays, input.RollupDays, input.Version, now)));
+        string proof = protector.Protect(JsonSerializer.Serialize(new PreviewProof(actor, input.RawDays, input.RollupDays, input.Version, now)));
         return new(input.RawDays, input.RollupDays, now, samples, rollups, input.Version, proof);
     }
 
@@ -48,15 +48,15 @@ public sealed class PingRetentionSettings(
         ArgumentNullException.ThrowIfNull(input);
         if (!PingRetentionLimits.IsValid(input.RawDays, input.RollupDays) || actor == Guid.Empty) throw new ArgumentException("Invalid Ping retention settings.");
         await settings.EnsureAsync(token);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var tx = await db.Database.BeginTransactionAsync(token);
-        var policy = await LockAsync(db, token);
-        var version = Convert.ToBase64String(policy.Version);
+        await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
+        PingSetting? policy = await LockAsync(db, token);
+        string? version = Convert.ToBase64String(policy.Version);
         if (!string.Equals(version, input.Version, StringComparison.Ordinal)) return null;
-        var now = await NowAsync(db, token);
+        DateTimeOffset now = await NowAsync(db, token);
         if ((input.RawDays < policy.RawRetentionDays || input.RollupDays < policy.RollupRetentionDays) && !ValidProof(input, actor, now))
             throw new ArgumentException("A current preview is required when shortening retention.");
-        var previous = PingSettings.Values(policy);
+        PingSettingsAuditValues previous = PingSettings.Values(policy);
         policy.RawRetentionDays = input.RawDays;
         policy.RollupRetentionDays = input.RollupDays;
         policy.UpdatedAt = now;
@@ -74,7 +74,7 @@ public sealed class PingRetentionSettings(
         if (input.ConfirmationToken is not { Length: > 0 and <= 4096 }) return false;
         try
         {
-            var proof = JsonSerializer.Deserialize<PreviewProof>(protector.Unprotect(input.ConfirmationToken));
+            PreviewProof? proof = JsonSerializer.Deserialize<PreviewProof>(protector.Unprotect(input.ConfirmationToken));
             return proof is not null && proof.Actor == actor && proof.RawDays == input.RawDays && proof.RollupDays == input.RollupDays &&
                 string.Equals(proof.Version, input.Version, StringComparison.Ordinal) && proof.At.Offset == TimeSpan.Zero &&
                 proof.At <= now && now - proof.At <= TimeSpan.FromMinutes(5);

@@ -14,7 +14,7 @@ public sealed class CollectorAdministration(IDbContextFactory<ServiceObservabili
 {
     public async Task<CollectorSummary?> GetAsync(Guid id, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         var row = await (from collector in db.Collectors.AsNoTracking()
                          join service in db.Services.AsNoTracking() on collector.MonitoringServiceId equals service.Id
                          join source in db.Sources.AsNoTracking() on service.SourceId equals source.Id
@@ -29,7 +29,7 @@ public sealed class CollectorAdministration(IDbContextFactory<ServiceObservabili
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(page, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(page, 2_000);
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         var rows = await (from collector in db.Collectors.AsNoTracking()
                           join service in db.Services.AsNoTracking() on collector.MonitoringServiceId equals service.Id
                           join source in db.Sources.AsNoTracking() on service.SourceId equals source.Id
@@ -43,7 +43,7 @@ public sealed class CollectorAdministration(IDbContextFactory<ServiceObservabili
 
     public async Task<IReadOnlyList<CollectorRouteSummary>> RoutesAsync(Guid collectorId, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         return await (from route in db.CollectorRoutes.AsNoTracking()
                       join source in db.Sources.AsNoTracking() on route.SourceId equals source.Id
                       where route.CollectorId == collectorId
@@ -56,16 +56,16 @@ public sealed class CollectorAdministration(IDbContextFactory<ServiceObservabili
     {
         if (!dedicatedSourceConfirmed || actor == Guid.Empty || serviceId.Version != 7 || string.IsNullOrWhiteSpace(name) || name.Length > 128)
             throw new ArgumentException("A name, monitoring service, confirmation and administrator are required.");
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var tx = await db.Database.BeginTransactionAsync(token);
-        var sourceId = await db.Services.AsNoTracking().Where(x => x.Id == serviceId).Select(x => (Guid?)x.SourceId).SingleOrDefaultAsync(token);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
+        Guid? sourceId = await db.Services.AsNoTracking().Where(x => x.Id == serviceId).Select(x => (Guid?)x.SourceId).SingleOrDefaultAsync(token);
         if (sourceId is null) return new(CollectorChangeStatus.NotFound);
-        var source = await db.Sources.FromSqlInterpolated($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId.Value}").SingleOrDefaultAsync(token);
-        var service = await db.Services.FromSqlInterpolated($"SELECT * FROM [service].[Services] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {serviceId}").SingleOrDefaultAsync(token);
+        ServiceSource? source = await db.Sources.FromSqlInterpolated($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId.Value}").SingleOrDefaultAsync(token);
+        MonitoredService? service = await db.Services.FromSqlInterpolated($"SELECT * FROM [service].[Services] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {serviceId}").SingleOrDefaultAsync(token);
         if (source is null || source.RevokedAt is not null || service is null || service.SourceId != source.Id || service.RevokedAt is not null)
             return new(CollectorChangeStatus.SourceUnavailable);
-        var now = await DiscoveryTransaction.NowAsync(db, token);
-        var collector = new CollectorRegistration(name, service.Id, now);
+        DateTimeOffset now = await DiscoveryTransaction.NowAsync(db, token);
+        CollectorRegistration collector = new(name, service.Id, now);
         db.Collectors.Add(collector);
         try { await db.SaveChangesAsync(token); }
         catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 }) { return new(CollectorChangeStatus.Conflict); }
@@ -85,17 +85,17 @@ public sealed class CollectorAdministration(IDbContextFactory<ServiceObservabili
         try { expected = Convert.FromBase64String(version ?? ""); }
         catch (FormatException) { return CollectorChangeStatus.Conflict; }
         if (expected.Length != 8) return CollectorChangeStatus.Conflict;
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var tx = await db.Database.BeginTransactionAsync(token);
-        var collector = await db.Collectors.FromSqlInterpolated($"SELECT * FROM [service].[Collectors] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {collectorId}").SingleOrDefaultAsync(token);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
+        CollectorRegistration? collector = await db.Collectors.FromSqlInterpolated($"SELECT * FROM [service].[Collectors] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {collectorId}").SingleOrDefaultAsync(token);
         if (collector is null) return CollectorChangeStatus.NotFound;
         if (!collector.Version.AsSpan().SequenceEqual(expected)) return CollectorChangeStatus.Conflict;
-        var existing = await db.CollectorRoutes.SingleOrDefaultAsync(x => x.CollectorId == collectorId && x.SourceId == sourceId, token);
+        CollectorRoute? existing = await db.CollectorRoutes.SingleOrDefaultAsync(x => x.CollectorId == collectorId && x.SourceId == sourceId, token);
         if (add)
         {
             if (existing is not null) return CollectorChangeStatus.Conflict;
-            var source = await db.Sources.FromSqlInterpolated($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}").SingleOrDefaultAsync(token);
-            var monitorSource = await db.Services.Where(x => x.Id == collector.MonitoringServiceId).Select(x => x.SourceId).SingleAsync(token);
+            ServiceSource? source = await db.Sources.FromSqlInterpolated($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}").SingleOrDefaultAsync(token);
+            Guid monitorSource = await db.Services.Where(x => x.Id == collector.MonitoringServiceId).Select(x => x.SourceId).SingleAsync(token);
             if (source is null || source.RevokedAt is not null || source.Id == monitorSource) return CollectorChangeStatus.SourceUnavailable;
             if (await db.CollectorRoutes.CountAsync(x => x.CollectorId == collectorId, token) >= 100) return CollectorChangeStatus.LimitReached;
             db.CollectorRoutes.Add(new CollectorRoute(collectorId, sourceId, exporter!));
@@ -105,7 +105,7 @@ public sealed class CollectorAdministration(IDbContextFactory<ServiceObservabili
             if (existing is null) return CollectorChangeStatus.NotFound;
             db.CollectorRoutes.Remove(existing);
         }
-        var now = await DiscoveryTransaction.NowAsync(db, token);
+        DateTimeOffset now = await DiscoveryTransaction.NowAsync(db, token);
         collector.Touch(now);
         db.Entry(collector).Property(x => x.UpdatedAt).IsModified = true;
         try { await db.SaveChangesAsync(token); }

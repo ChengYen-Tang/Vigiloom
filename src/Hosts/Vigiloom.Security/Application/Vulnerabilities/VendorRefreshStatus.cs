@@ -16,8 +16,8 @@ internal static class VendorRefreshStatus
     internal static async Task<PublicationSnapshot> CaptureAsync(IDbContextFactory<SecurityAnalysisDbContext> contexts,
         IntelligenceSource source, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var active = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == source.Id, token);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        IntelligenceActivation? active = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == source.Id, token);
         return new(source.LastObservedRevisionId, active?.RevisionId, active is null ? "" : Convert.ToBase64String(active.Version), HasPublicationError(source.LastError));
     }
 
@@ -41,11 +41,11 @@ internal static class VendorRefreshStatus
     internal static async Task MarkPublicationFailureAsync(IDbContextFactory<SecurityAnalysisDbContext> contexts, Guid sourceId, Guid observed,
         PublicationSnapshot before, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        var source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        IntelligenceSource? source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
             .SingleOrDefaultAsync(token);
-        var active = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId, token);
+        IntelligenceActivation? active = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId, token);
         if (source is { Enabled: true } && source.LastObservedRevisionId == observed && active?.RevisionId == before.Active &&
             (active is null ? before.Version.Length == 0 : Convert.ToBase64String(active.Version) == before.Version))
         {
@@ -58,8 +58,8 @@ internal static class VendorRefreshStatus
     internal static async Task<bool> UpdateAsync(IDbContextFactory<SecurityAnalysisDbContext> contexts,
         TimeProvider clock, IntelligenceSource expected, string? error, Guid? observed, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var source = await db.IntelligenceSources.SingleOrDefaultAsync(x => x.Id == expected.Id, token);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        IntelligenceSource? source = await db.IntelligenceSources.SingleOrDefaultAsync(x => x.Id == expected.Id, token);
         if (source is null || !source.Enabled || !source.Version.AsSpan().SequenceEqual(expected.Version)) return false;
         source.LastCheckedAt = clock.GetUtcNow().ToUniversalTime();
         source.LastError = HasPublicationError(source.LastError) ? error is null ? PublicationError : $"{PublicationError} {error}" : error;

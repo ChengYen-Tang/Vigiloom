@@ -12,7 +12,7 @@ internal static class OtlpHttpEndpoints
 
     internal static void MapOtlpHttpEndpoints(this WebApplication app)
     {
-        var group = app.MapGroup(Prefix).RequireAuthorization("ServiceSource")
+        RouteGroupBuilder group = app.MapGroup(Prefix).RequireAuthorization("ServiceSource")
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(OtlpBodyReader.MaximumBytes));
         group.MapPost("/v1/logs", (HttpContext context, TelemetryExports exports, ReceptionRejectionDiagnostics diagnostics, CancellationToken token) =>
             OtlpHttpReceiver.ReceiveAsync(context, ExportLogsServiceRequest.Parser, exports.LogsAsync,

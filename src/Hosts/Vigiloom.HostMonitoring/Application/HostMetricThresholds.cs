@@ -28,16 +28,16 @@ public abstract class HostMetricThresholdCore<TContext>(IDbContextFactory<TConte
     {
         ValidateSeries(deviceId, agentId, kind, source, dimension);
         if (!await deviceExists(deviceId, token)) return null;
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using TContext db = await contexts.CreateDbContextAsync(token);
         if (!await agentExists(db, deviceId, agentId, token)) return null;
-        var hash = HashSeries(agentId, kind, source, dimension);
-        var row = await db.Set<HostMetricThreshold>().AsNoTracking().SingleOrDefaultAsync(x => x.DeviceId == deviceId && x.SeriesHash == hash, token);
-        var now = clock.GetUtcNow();
+        byte[] hash = HashSeries(agentId, kind, source, dimension);
+        HostMetricThreshold? row = await db.Set<HostMetricThreshold>().AsNoTracking().SingleOrDefaultAsync(x => x.DeviceId == deviceId && x.SeriesHash == hash, token);
+        DateTimeOffset now = clock.GetUtcNow();
         if (row is null) return new(HostMetricThresholdState.NotConfigured, null, now, null, null);
         VerifySeries(row, agentId, kind, source, dimension);
-        var view = ToView(row);
+        HostMetricThresholdView view = ToView(row);
         if (!row.Enabled) return new(HostMetricThresholdState.Disabled, null, now, view, null);
-        var sample = await db.Set<HostMetric>().AsNoTracking()
+        HostMetricValue? sample = await db.Set<HostMetric>().AsNoTracking()
             .Where(x => x.AgentId == agentId && x.Kind == kind &&
                 EF.Functions.Collate(x.Source, "Latin1_General_100_BIN2") == source && EF.Functions.DataLength(x.Source) == EF.Functions.DataLength(source) &&
                 (dimension == null ? x.Dimension == null : x.Dimension != null &&
@@ -50,7 +50,7 @@ public abstract class HostMetricThresholdCore<TContext>(IDbContextFactory<TConte
         if (sample.OccurredAt > now) return new(HostMetricThresholdState.Unknown, HostMetricUnknownReason.FutureTimestamp, now, view, sample);
         if (now - sample.OccurredAt > TimeSpan.FromSeconds(row.FreshnessSeconds))
             return new(HostMetricThresholdState.Unknown, HostMetricUnknownReason.Stale, now, view, sample);
-        var exceeded = row.Comparison switch
+        bool exceeded = row.Comparison switch
         {
             HostMetricComparison.AtLeast => sample.Value >= row.Value,
             HostMetricComparison.AtMost => sample.Value <= row.Value,
@@ -71,13 +71,13 @@ public abstract class HostMetricThresholdCore<TContext>(IDbContextFactory<TConte
         catch (FormatException) { return null; }
         if (version.Length is not (0 or 8)) return null;
         if (!await deviceExists(deviceId, token)) return null;
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        await using TContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
         await AgentDeviceLock.AcquireAsync(db, deviceId, token);
         if (await HostDeviceDeletion.IsDeletedAsync(db, deviceId, token)) return null;
         if (!await agentExists(db, deviceId, agentId, token)) return null;
-        var hash = HashSeries(agentId, kind, source, dimension);
-        var row = await db.Set<HostMetricThreshold>().SingleOrDefaultAsync(x => x.DeviceId == deviceId && x.SeriesHash == hash, token);
+        byte[] hash = HashSeries(agentId, kind, source, dimension);
+        HostMetricThreshold? row = await db.Set<HostMetricThreshold>().SingleOrDefaultAsync(x => x.DeviceId == deviceId && x.SeriesHash == hash, token);
         if (row is null)
         {
             if (version.Length != 0) return null;
@@ -122,7 +122,7 @@ public abstract class HostMetricThresholdCore<TContext>(IDbContextFactory<TConte
 
     private static byte[] HashSeries(Guid agentId, AgentMetricKind kind, string source, string? dimension)
     {
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         Span<byte> header = stackalloc byte[24];
         agentId.TryWriteBytes(header);
         BinaryPrimitives.WriteInt32BigEndian(header[16..], (int)kind);

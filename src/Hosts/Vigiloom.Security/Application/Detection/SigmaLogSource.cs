@@ -24,8 +24,8 @@ internal static class SigmaLogSource
             if (log.SourceKind != AgentLogSourceKind.WindowsEvent) return SigmaMatch.Unknown;
             if (metadata.Category == "process_creation")
             {
-                var security = MatchField("Channel", "Security");
-                var sysmon = MatchField("Channel", "Microsoft-Windows-Sysmon/Operational");
+                SigmaMatch security = MatchField("Channel", "Security");
+                SigmaMatch sysmon = MatchField("Channel", "Microsoft-Windows-Sysmon/Operational");
                 if (security == SigmaMatch.Unknown || sysmon == SigmaMatch.Unknown) return SigmaMatch.Unknown;
                 if (metadata.Service == "security" && security != SigmaMatch.Yes || metadata.Service == "sysmon" && sysmon != SigmaMatch.Yes) return SigmaMatch.No;
                 if (security == SigmaMatch.Yes) return Combine(MatchField("EventID", "4688"), MatchField("Provider_Name", "Microsoft-Windows-Security-Auditing"));
@@ -33,7 +33,7 @@ internal static class SigmaLogSource
                 return SigmaMatch.No;
             }
             if (metadata.Service is null) return SigmaMatch.Yes;
-            var channel = metadata.Service switch
+            string? channel = metadata.Service switch
             {
                 "security" => "Security",
                 "system" => "System",
@@ -54,7 +54,7 @@ internal static class SigmaLogSource
 
         SigmaMatch MatchField(string field, string expected)
         {
-            if (!log.Fields.TryGetValue(field, out var values)) return SigmaMatch.Unknown;
+            if (!log.Fields.TryGetValue(field, out List<string>? values)) return SigmaMatch.Unknown;
             return values.Any(value => string.Equals(value, expected, StringComparison.OrdinalIgnoreCase)) ? SigmaMatch.Yes : SigmaMatch.No;
         }
     }

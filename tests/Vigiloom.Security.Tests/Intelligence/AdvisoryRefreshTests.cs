@@ -25,13 +25,13 @@ public sealed class AdvisoryRefreshTests(TestContext context)
     public Task RunDue_RecordsInterruptedResponseWithoutAdvancingImport() =>
         ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
-            var contexts = new Factory(options);
-            var clients = new ClientFactory(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new BrokenResponseStream()) });
-            var refresh = new AdvisoryRefresh(contexts, clients, TimeProvider.System, Protection);
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
+            Factory contexts = new(options);
+            ClientFactory clients = new(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new BrokenResponseStream()) });
+            AdvisoryRefresh refresh = new(contexts, clients, TimeProvider.System, Protection);
             Assert.AreEqual(AdvisoryRefreshResult.Failed, await refresh.RunDueAsync(token));
-            await using var db = contexts.CreateDbContext();
-            var import = await db.AdvisoryImports.SingleAsync(token);
+            await using SecurityAnalysisDbContext db = contexts.CreateDbContext();
+            AdvisoryImport import = await db.AdvisoryImports.SingleAsync(token);
             Assert.AreEqual("fetch-failed", import.FailureCode);
             Assert.AreEqual(0, import.PageCount);
             Assert.IsNull(import.Cursor);
@@ -44,39 +44,39 @@ public sealed class AdvisoryRefreshTests(TestContext context)
     public Task RevokedProvenance_RebuildsFullWindowWithoutReusingRevokedEntries(bool revokeAncestor) =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString,
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            var operationOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
+            DbContextOptions<OperationsDbContext> operationOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
-            var contexts = new Factory(options);
-            await using (var db = contexts.CreateDbContext()) await db.Database.MigrateAsync(token);
-            await using (var db = new OperationsDbContext(operationOptions)) await db.Database.MigrateAsync(token);
-            var clock = new TestClock(new DateTimeOffset(2023, 3, 1, 0, 0, 0, TimeSpan.Zero));
-            var clients = new ClientFactory(request => new HttpResponseMessage(HttpStatusCode.OK)
+            Factory contexts = new(options);
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) await db.Database.MigrateAsync(token);
+            await using (OperationsDbContext db = new(operationOptions)) await db.Database.MigrateAsync(token);
+            TestClock clock = new(new DateTimeOffset(2023, 3, 1, 0, 0, 0, TimeSpan.Zero));
+            ClientFactory clients = new(request => new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(request.RequestUri!.Query.Contains("is_withdrawn=true", StringComparison.Ordinal) ? "[]" :
                     """[{"ghsa_id":"GHSA-abcd-1234-efgh","type":"reviewed","published_at":"2023-01-01T00:00:00Z","updated_at":"2023-01-03T00:00:00Z","withdrawn_at":null,"vulnerabilities":[]}]""", Encoding.UTF8, "application/json")
             });
-            var refresh = new AdvisoryRefresh(contexts, clients, clock, Protection);
+            AdvisoryRefresh refresh = new(contexts, clients, clock, Protection);
             Assert.AreEqual(AdvisoryRefreshResult.Staged, await refresh.RunDueAsync(token));
             Guid sourceId;
             Guid firstId;
-            await using (var db = contexts.CreateDbContext())
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
             {
-                var import = await db.AdvisoryImports.SingleAsync(token);
+                AdvisoryImport? import = await db.AdvisoryImports.SingleAsync(token);
                 sourceId = import.SourceId; firstId = import.ResultRevisionId!.Value;
             }
-            var actor = Guid.CreateVersion7();
-            var publisher = new IntelligencePublication(contexts, new OperationAuditWriter(), clock);
+            Guid actor = Guid.CreateVersion7();
+            IntelligencePublication publisher = new(contexts, new OperationAuditWriter(), clock);
             Assert.AreEqual(IntelligencePublicationResult.Published, await publisher.ActivateAsync(sourceId, firstId, null, "", false, actor, token));
-            var activeId = firstId;
+            Guid activeId = firstId;
             if (revokeAncestor)
             {
                 clock.Advance(TimeSpan.FromDays(2));
                 Assert.AreEqual(AdvisoryRefreshResult.Staged, await refresh.RunDueAsync(token));
-                await using var db = contexts.CreateDbContext();
-                var second = await db.AdvisoryImports.SingleAsync(x => x.BaseRevisionId == firstId && x.Phase == 4, token);
-                var initialVersion = Convert.ToBase64String((await db.IntelligenceActivations.SingleAsync(token)).Version);
+                await using SecurityAnalysisDbContext db = contexts.CreateDbContext();
+                AdvisoryImport? second = await db.AdvisoryImports.SingleAsync(x => x.BaseRevisionId == firstId && x.Phase == 4, token);
+                string initialVersion = Convert.ToBase64String((await db.IntelligenceActivations.SingleAsync(token)).Version);
                 activeId = second.ResultRevisionId!.Value;
                 Assert.AreEqual(IntelligencePublicationResult.Published, await publisher.ActivateAsync(sourceId, activeId, firstId, initialVersion, false, actor, token));
             }
@@ -85,20 +85,20 @@ public sealed class AdvisoryRefreshTests(TestContext context)
             Assert.AreEqual(AdvisoryRefreshResult.Staged, await refresh.RunDueAsync(token));
             Guid replacementId;
             string version;
-            await using (var db = contexts.CreateDbContext())
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
             {
-                var rebuilt = await db.AdvisoryImports.SingleAsync(x => x.BaseRevisionId == activeId && x.ResultRevisionId != null && x.Phase == 4, token);
+                AdvisoryImport? rebuilt = await db.AdvisoryImports.SingleAsync(x => x.BaseRevisionId == activeId && x.ResultRevisionId != null && x.Phase == 4, token);
                 Assert.AreEqual(new DateOnly(1970, 1, 1), rebuilt.WindowStart);
                 Assert.AreEqual(activeId, rebuilt.BaseRevisionId);
                 replacementId = rebuilt.ResultRevisionId!.Value;
-                var origins = await (from member in db.AdvisoryRevisionEntries join entry in db.AdvisoryImportEntries on member.EntryRowId equals entry.RowId
+                Guid[] origins = await (from member in db.AdvisoryRevisionEntries join entry in db.AdvisoryImportEntries on member.EntryRowId equals entry.RowId
                     where member.RevisionId == replacementId select entry.ImportId).ToArrayAsync(token);
                 Assert.IsNotEmpty(origins);
                 Assert.IsTrue(origins.All(id => id == rebuilt.Id));
                 version = Convert.ToBase64String((await db.IntelligenceActivations.SingleAsync(token)).Version);
             }
             Assert.AreEqual(IntelligencePublicationResult.Published, await publisher.ActivateAsync(sourceId, replacementId, activeId, version, false, actor, token));
-            await using var final = contexts.CreateDbContext();
+            await using SecurityAnalysisDbContext final = contexts.CreateDbContext();
             Assert.IsTrue((await final.IntelligenceRevisions.SingleAsync(x => x.Id == firstId, token)).Revoked);
             Assert.AreEqual(replacementId, (await final.IntelligenceActivations.SingleAsync(token)).RevisionId);
         }, context.CancellationToken);
@@ -107,28 +107,28 @@ public sealed class AdvisoryRefreshTests(TestContext context)
     public Task RunDue_ConflictingBaseContentCanBeRecovered() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString,
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            var operationOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
+            DbContextOptions<OperationsDbContext> operationOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
-            var contexts = new Factory(options);
-            await using (var db = contexts.CreateDbContext()) await db.Database.MigrateAsync(token);
-            await using (var db = new OperationsDbContext(operationOptions)) await db.Database.MigrateAsync(token);
-            var clock = new TestClock(new DateTimeOffset(2023, 3, 1, 0, 0, 0, TimeSpan.Zero));
-            var changed = false;
-            var clients = new ClientFactory(request =>
+            Factory contexts = new(options);
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) await db.Database.MigrateAsync(token);
+            await using (OperationsDbContext db = new(operationOptions)) await db.Database.MigrateAsync(token);
+            TestClock clock = new(new DateTimeOffset(2023, 3, 1, 0, 0, 0, TimeSpan.Zero));
+            bool changed = false;
+            ClientFactory clients = new(request =>
             {
-                var payload = request.RequestUri!.Query.Contains("is_withdrawn=true", StringComparison.Ordinal) ? "[]" :
+                string payload = request.RequestUri!.Query.Contains("is_withdrawn=true", StringComparison.Ordinal) ? "[]" :
                     $$"""[{"ghsa_id":"GHSA-abcd-1234-efgh","type":"reviewed","published_at":"2023-01-01T00:00:00Z","updated_at":"2023-01-03T00:00:00Z","withdrawn_at":null,"summary":"{{(changed ? "changed" : "original")}}","vulnerabilities":[]}]""";
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(payload, Encoding.UTF8, "application/json") };
             });
-            var refresh = new AdvisoryRefresh(contexts, clients, clock, Protection);
+            AdvisoryRefresh refresh = new(contexts, clients, clock, Protection);
             Assert.AreEqual(AdvisoryRefreshResult.Staged, await refresh.RunDueAsync(token));
             Guid sourceId;
             Guid activeId;
-            await using (var db = contexts.CreateDbContext())
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
             {
-                var initial = await db.AdvisoryImports.SingleAsync(token);
+                AdvisoryImport? initial = await db.AdvisoryImports.SingleAsync(token);
                 sourceId = initial.SourceId;
                 activeId = initial.ResultRevisionId!.Value;
                 db.IntelligenceActivations.Add(new IntelligenceActivation { SourceId = sourceId, RevisionId = activeId, ActivatedAt = clock.GetUtcNow() });
@@ -137,18 +137,18 @@ public sealed class AdvisoryRefreshTests(TestContext context)
             changed = true;
             clock.Advance(TimeSpan.FromDays(2));
             Assert.AreEqual(AdvisoryRefreshResult.Failed, await refresh.RunDueAsync(token));
-            var status = new IntelligenceStatus(contexts, clock);
-            var failed = await status.GetAdvisoryProgressAsync(sourceId, token);
+            IntelligenceStatus status = new(contexts, clock);
+            AdvisoryImportProgressView? failed = await status.GetAdvisoryProgressAsync(sourceId, token);
             Assert.IsNotNull(failed);
             Assert.AreEqual("failed", failed.State);
             Assert.AreEqual("invalid-response", failed.FailureCode);
             Assert.AreEqual(AdvisoryRefreshResult.Failed, await refresh.RunDueAsync(token));
-            var recovery = new AdvisoryRecovery(contexts, new OperationAuditWriter(), clock);
+            AdvisoryRecovery recovery = new(contexts, new OperationAuditWriter(), clock);
             Assert.AreEqual(AdvisoryRecoveryResult.Abandoned, await recovery.AbandonAsync(sourceId,
                 new AdvisoryImportRecoveryRequest(failed.ImportId!.Value, failed.Version!), Guid.CreateVersion7(), token));
             changed = false;
             Assert.AreEqual(AdvisoryRefreshResult.Staged, await refresh.RunDueAsync(token));
-            await using var check = contexts.CreateDbContext();
+            await using SecurityAnalysisDbContext check = contexts.CreateDbContext();
             Assert.AreEqual(activeId, (await check.IntelligenceActivations.SingleAsync(token)).RevisionId);
             Assert.AreEqual(2, await check.IntelligenceRevisions.CountAsync(token));
         }, context.CancellationToken);
@@ -156,17 +156,17 @@ public sealed class AdvisoryRefreshTests(TestContext context)
     public Task Progress_WaitsForSourceWriterBeforeReadingImport() =>
         ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
-            var contexts = new Factory(options);
-            var clock = new TestClock(new DateTimeOffset(2023, 3, 1, 0, 0, 0, TimeSpan.Zero));
-            var refresh = new AdvisoryRefresh(contexts, new ClientFactory(_ => new HttpResponseMessage(HttpStatusCode.TooManyRequests)), clock, Protection);
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
+            Factory contexts = new(options);
+            TestClock clock = new(new DateTimeOffset(2023, 3, 1, 0, 0, 0, TimeSpan.Zero));
+            AdvisoryRefresh refresh = new(contexts, new ClientFactory(_ => new HttpResponseMessage(HttpStatusCode.TooManyRequests)), clock, Protection);
             Assert.AreEqual(AdvisoryRefreshResult.RateLimited, await refresh.RunDueAsync(token));
             Guid sourceId;
-            await using (var db = contexts.CreateDbContext()) sourceId = (await db.IntelligenceSources.SingleAsync(token)).Id;
-            await using var connection = new SqlConnection(database.ConnectionString);
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) sourceId = (await db.IntelligenceSources.SingleAsync(token)).Id;
+            await using SqlConnection connection = new(database.ConnectionString);
             await connection.OpenAsync(token);
-            await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(token);
-            await using (var command = connection.CreateCommand())
+            await using SqlTransaction transaction = (SqlTransaction)await connection.BeginTransactionAsync(token);
+            await using (SqlCommand command = connection.CreateCommand())
             {
                 command.Transaction = transaction;
                 command.CommandText = "SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = @id";
@@ -175,22 +175,22 @@ public sealed class AdvisoryRefreshTests(TestContext context)
                 command.CommandText = "UPDATE [security].[AdvisoryImports] SET [PageCount] = [PageCount] WHERE [SourceId] = @id";
                 await command.ExecuteNonQueryAsync(token);
             }
-            var status = new IntelligenceStatus(contexts, clock);
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            IntelligenceStatus status = new(contexts, clock);
+            using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromSeconds(30));
-            var read = status.GetAdvisoryProgressAsync(sourceId, deadline.Token);
+            Task<AdvisoryImportProgressView?> read = status.GetAdvisoryProgressAsync(sourceId, deadline.Token);
             try
             {
-                await using (var observer = new SqlConnection(database.ConnectionString))
+                await using (SqlConnection observer = new(database.ConnectionString))
                 {
                     await observer.OpenAsync(deadline.Token);
-                    await using var command = observer.CreateCommand();
+                    await using SqlCommand command = observer.CreateCommand();
                     command.CommandText = "SELECT COUNT(*) FROM sys.dm_exec_requests WHERE [blocking_session_id] = @blocker";
                     command.Parameters.AddWithValue("@blocker", connection.ServerProcessId);
                     while ((int)(await command.ExecuteScalarAsync(deadline.Token))! == 0)
                         await Task.Delay(50, deadline.Token);
                 }
-                await using (var command = connection.CreateCommand())
+                await using (SqlCommand command = connection.CreateCommand())
                 {
                     command.Transaction = transaction;
                     command.CommandText = "UPDATE [security].[IntelligenceSources] SET [LastError] = 'test' WHERE [Id] = @id";
@@ -217,33 +217,33 @@ public sealed class AdvisoryRefreshTests(TestContext context)
     public Task RunDue_ReportsSanitizedFailureAndClearsItAfterRecovery() =>
         ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
-            var contexts = new Factory(options);
-            var clock = new TestClock(new DateTimeOffset(2023, 3, 1, 0, 0, 0, TimeSpan.Zero));
-            var calls = 0;
-            var clients = new ClientFactory(_ => ++calls switch
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
+            Factory contexts = new(options);
+            TestClock clock = new(new DateTimeOffset(2023, 3, 1, 0, 0, 0, TimeSpan.Zero));
+            int calls = 0;
+            ClientFactory clients = new(_ => ++calls switch
             {
                 1 => new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("sensitive upstream data") },
                 2 => new HttpResponseMessage(HttpStatusCode.TooManyRequests),
                 _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]", Encoding.UTF8, "application/json") }
             });
-            var refresh = new AdvisoryRefresh(contexts, clients, clock, Protection);
+            AdvisoryRefresh refresh = new(contexts, clients, clock, Protection);
             Assert.AreEqual(AdvisoryRefreshResult.Failed, await refresh.RunDueAsync(token));
             Guid sourceId;
-            await using (var db = contexts.CreateDbContext()) sourceId = (await db.IntelligenceSources.SingleAsync(token)).Id;
-            var status = new IntelligenceStatus(contexts, clock);
-            var failed = await status.GetAdvisoryProgressAsync(sourceId, token);
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) sourceId = (await db.IntelligenceSources.SingleAsync(token)).Id;
+            IntelligenceStatus status = new(contexts, clock);
+            AdvisoryImportProgressView? failed = await status.GetAdvisoryProgressAsync(sourceId, token);
             Assert.IsNotNull(failed);
             Assert.AreEqual("failed", failed.State);
             Assert.AreEqual("fetch-failed", failed.FailureCode);
             Assert.AreEqual(AdvisoryRefreshResult.RateLimited, await refresh.RunDueAsync(token));
-            var limited = await status.GetAdvisoryProgressAsync(sourceId, token);
+            AdvisoryImportProgressView? limited = await status.GetAdvisoryProgressAsync(sourceId, token);
             Assert.IsNotNull(limited);
             Assert.AreEqual("rate-limited", limited.State);
             Assert.IsNotNull(limited.RetryAt);
             clock.Advance(TimeSpan.FromMinutes(2));
             Assert.AreEqual(AdvisoryRefreshResult.Staged, await refresh.RunDueAsync(token));
-            var recovered = await status.GetAdvisoryProgressAsync(sourceId, token);
+            AdvisoryImportProgressView? recovered = await status.GetAdvisoryProgressAsync(sourceId, token);
             Assert.IsNotNull(recovered);
             Assert.AreEqual("awaiting-activation", recovered.State);
             Assert.IsNull(recovered.FailureCode);
@@ -253,14 +253,14 @@ public sealed class AdvisoryRefreshTests(TestContext context)
     public Task RunDue_ResumesRateLimitedImportAndWaitsForActivation() =>
         ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
-            var contexts = new Factory(options);
-            var clock = new TestClock(new DateTimeOffset(2023, 3, 1, 0, 0, 0, TimeSpan.Zero));
-            var calls = 0;
-            var clients = new ClientFactory(_ => ++calls == 1
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
+            Factory contexts = new(options);
+            TestClock clock = new(new DateTimeOffset(2023, 3, 1, 0, 0, 0, TimeSpan.Zero));
+            int calls = 0;
+            ClientFactory clients = new(_ => ++calls == 1
                 ? new HttpResponseMessage(HttpStatusCode.TooManyRequests)
                 : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]", Encoding.UTF8, "application/json") });
-            var refresh = new AdvisoryRefresh(contexts, clients, clock, Protection);
+            AdvisoryRefresh refresh = new(contexts, clients, clock, Protection);
             Assert.AreEqual(AdvisoryRefreshResult.RateLimited, await refresh.RunDueAsync(token));
             Assert.AreEqual(AdvisoryRefreshResult.RateLimited, await refresh.RunDueAsync(token));
             Assert.AreEqual(1, calls);
@@ -269,10 +269,10 @@ public sealed class AdvisoryRefreshTests(TestContext context)
             Assert.AreEqual(5, calls);
             Assert.AreEqual(AdvisoryRefreshResult.AwaitingActivation, await refresh.RunDueAsync(token));
             Assert.AreEqual(5, calls);
-            await using (var check = contexts.CreateDbContext())
+            await using (SecurityAnalysisDbContext check = contexts.CreateDbContext())
             {
-                var import = await check.AdvisoryImports.SingleAsync(token);
-                var source = await check.IntelligenceSources.SingleAsync(token);
+                AdvisoryImport import = await check.AdvisoryImports.SingleAsync(token);
+                IntelligenceSource source = await check.IntelligenceSources.SingleAsync(token);
                 Assert.AreEqual(1_073_741_824, source.MaximumBytes);
                 Assert.AreEqual(100_000, source.MaximumRecords);
                 Assert.AreEqual(new DateOnly(1970, 1, 1), import.WindowStart);
@@ -283,30 +283,30 @@ public sealed class AdvisoryRefreshTests(TestContext context)
             clock.Advance(TimeSpan.FromDays(4));
             Assert.AreEqual(AdvisoryRefreshResult.Staged, await refresh.RunDueAsync(token));
             Assert.AreEqual(9, calls);
-            await using (var check = contexts.CreateDbContext()) Assert.AreEqual(2, await check.IntelligenceRevisions.CountAsync(token));
+            await using (SecurityAnalysisDbContext check = contexts.CreateDbContext()) Assert.AreEqual(2, await check.IntelligenceRevisions.CountAsync(token));
         }, context.CancellationToken);
 
     [TestMethod]
     public Task RunDue_UsesOverlapFromActivatedRevision() =>
         ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
-            var contexts = new Factory(options);
-            var clock = new TestClock(new DateTimeOffset(2023, 3, 1, 0, 0, 0, TimeSpan.Zero));
-            var clients = new ClientFactory(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]", Encoding.UTF8, "application/json") });
-            var refresh = new AdvisoryRefresh(contexts, clients, clock, Protection);
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
+            Factory contexts = new(options);
+            TestClock clock = new(new DateTimeOffset(2023, 3, 1, 0, 0, 0, TimeSpan.Zero));
+            ClientFactory clients = new(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]", Encoding.UTF8, "application/json") });
+            AdvisoryRefresh refresh = new(contexts, clients, clock, Protection);
             Assert.AreEqual(AdvisoryRefreshResult.Staged, await refresh.RunDueAsync(token));
-            await using (var db = contexts.CreateDbContext())
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
             {
-                var first = await db.AdvisoryImports.SingleAsync(token);
+                AdvisoryImport first = await db.AdvisoryImports.SingleAsync(token);
                 Assert.IsNotNull(first.ResultRevisionId);
                 db.IntelligenceActivations.Add(new IntelligenceActivation { SourceId = first.SourceId, RevisionId = first.ResultRevisionId.Value, ActivatedAt = clock.GetUtcNow() });
                 await db.SaveChangesAsync(token);
             }
             clock.Advance(TimeSpan.FromDays(2));
             Assert.AreEqual(AdvisoryRefreshResult.Staged, await refresh.RunDueAsync(token));
-            await using var check = contexts.CreateDbContext();
-            var latest = await check.AdvisoryImports.OrderByDescending(x => x.StartedAt).FirstAsync(token);
+            await using SecurityAnalysisDbContext check = contexts.CreateDbContext();
+            AdvisoryImport latest = await check.AdvisoryImports.OrderByDescending(x => x.StartedAt).FirstAsync(token);
             Assert.AreEqual(new DateOnly(2023, 2, 21), latest.WindowStart);
             Assert.AreEqual(new DateOnly(2023, 3, 2), latest.WindowEnd);
         }, context.CancellationToken);
@@ -315,14 +315,14 @@ public sealed class AdvisoryRefreshTests(TestContext context)
     public Task RunDue_RefreshesAfterCandidatePolicyChanges() =>
         ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
-            var contexts = new Factory(options);
-            var clock = new TestClock(new DateTimeOffset(2023, 3, 1, 0, 0, 0, TimeSpan.Zero));
-            var calls = 0;
-            var clients = new ClientFactory(_ => { calls++; return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]", Encoding.UTF8, "application/json") }; });
-            var refresh = new AdvisoryRefresh(contexts, clients, clock, Protection);
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
+            Factory contexts = new(options);
+            TestClock clock = new(new DateTimeOffset(2023, 3, 1, 0, 0, 0, TimeSpan.Zero));
+            int calls = 0;
+            ClientFactory clients = new(_ => { calls++; return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]", Encoding.UTF8, "application/json") }; });
+            AdvisoryRefresh refresh = new(contexts, clients, clock, Protection);
             Assert.AreEqual(AdvisoryRefreshResult.Staged, await refresh.RunDueAsync(token));
-            await using (var db = contexts.CreateDbContext())
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
             {
                 (await db.IntelligenceSources.SingleAsync(token)).UpdateIntervalSeconds = 300;
                 await db.SaveChangesAsync(token);
@@ -336,24 +336,24 @@ public sealed class AdvisoryRefreshTests(TestContext context)
     public Task RunDue_PolicyChangesDuringRequestStillPreserveRateLimit() =>
         ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
-            var contexts = new Factory(options);
-            var clock = new TestClock(new DateTimeOffset(2023, 3, 1, 0, 0, 0, TimeSpan.Zero));
-            var calls = 0;
-            var clients = new ClientFactory(_ =>
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
+            Factory contexts = new(options);
+            TestClock clock = new(new DateTimeOffset(2023, 3, 1, 0, 0, 0, TimeSpan.Zero));
+            int calls = 0;
+            ClientFactory clients = new(_ =>
             {
                 calls++;
                 if (calls == 1)
                 {
-                    using var db = contexts.CreateDbContext();
+                    using SecurityAnalysisDbContext db = contexts.CreateDbContext();
                     db.IntelligenceSources.Single().UpdateIntervalSeconds = 43_200;
                     db.SaveChanges();
                 }
-                var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+                HttpResponseMessage? response = new(HttpStatusCode.TooManyRequests);
                 response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromHours(1));
                 return response;
             });
-            var refresh = new AdvisoryRefresh(contexts, clients, clock, Protection);
+            AdvisoryRefresh refresh = new(contexts, clients, clock, Protection);
             Assert.AreEqual(AdvisoryRefreshResult.RateLimited, await refresh.RunDueAsync(token));
             Assert.AreEqual(AdvisoryRefreshResult.Deferred, await refresh.RunDueAsync(token));
             Assert.AreEqual(AdvisoryRefreshResult.RateLimited, await refresh.RunDueAsync(token));
@@ -367,19 +367,19 @@ public sealed class AdvisoryRefreshTests(TestContext context)
     public Task RunDue_LateLimitOnAbandonedImportBlocksNewGeneration() =>
         ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
-            var contexts = new Factory(options);
-            var clock = new TestClock(new DateTimeOffset(2023, 3, 1, 0, 0, 0, TimeSpan.Zero));
-            var calls = 0;
-            var clients = new ClientFactory(_ => { calls++; return new HttpResponseMessage(HttpStatusCode.TooManyRequests); });
-            var refresh = new AdvisoryRefresh(contexts, clients, clock, Protection);
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
+            Factory contexts = new(options);
+            TestClock clock = new(new DateTimeOffset(2023, 3, 1, 0, 0, 0, TimeSpan.Zero));
+            int calls = 0;
+            ClientFactory clients = new(_ => { calls++; return new HttpResponseMessage(HttpStatusCode.TooManyRequests); });
+            AdvisoryRefresh refresh = new(contexts, clients, clock, Protection);
             Assert.AreEqual(AdvisoryRefreshResult.RateLimited, await refresh.RunDueAsync(token));
-            var store = new AdvisoryImportStore(contexts, clock);
+            AdvisoryImportStore store = new(contexts, clock);
             AdvisoryImport old;
-            await using (var db = contexts.CreateDbContext()) old = await db.AdvisoryImports.AsNoTracking().SingleAsync(token);
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) old = await db.AdvisoryImports.AsNoTracking().SingleAsync(token);
             Assert.IsTrue(await store.AbandonAsync(old.SourceId, old.Id, old.Version, token));
             clock.Advance(TimeSpan.FromMinutes(2));
-            var next = await store.BeginAsync(old.SourceId, old.WindowStart, old.WindowEnd, token);
+            AdvisoryImport? next = await store.BeginAsync(old.SourceId, old.WindowStart, old.WindowEnd, token);
             Assert.IsNotNull(next);
             Assert.IsTrue(await store.DeferAsync(old.SourceId, old.Id, clock.GetUtcNow().AddHours(1), token));
             Assert.AreEqual(AdvisoryRefreshResult.RateLimited, await refresh.RunDueAsync(token));
@@ -390,26 +390,26 @@ public sealed class AdvisoryRefreshTests(TestContext context)
     public Task RunDue_PolicyChangeAbandonsStaleImportBeforeRetry() =>
         ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
-            var contexts = new Factory(options);
-            var clock = new TestClock(new DateTimeOffset(2023, 3, 1, 0, 0, 0, TimeSpan.Zero));
-            var calls = 0;
-            var clients = new ClientFactory(_ =>
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
+            Factory contexts = new(options);
+            TestClock clock = new(new DateTimeOffset(2023, 3, 1, 0, 0, 0, TimeSpan.Zero));
+            int calls = 0;
+            ClientFactory clients = new(_ =>
             {
                 calls++;
-                var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+                HttpResponseMessage? response = new(HttpStatusCode.TooManyRequests);
                 response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromHours(1));
                 return response;
             });
-            var refresh = new AdvisoryRefresh(contexts, clients, clock, Protection);
+            AdvisoryRefresh refresh = new(contexts, clients, clock, Protection);
             Assert.AreEqual(AdvisoryRefreshResult.RateLimited, await refresh.RunDueAsync(token));
-            await using (var db = contexts.CreateDbContext())
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
             {
                 (await db.IntelligenceSources.SingleAsync(token)).UpdateIntervalSeconds = 43_200;
                 await db.SaveChangesAsync(token);
             }
             Assert.AreEqual(AdvisoryRefreshResult.Deferred, await refresh.RunDueAsync(token));
-            await using (var db = contexts.CreateDbContext()) Assert.AreEqual(5, (await db.AdvisoryImports.SingleAsync(token)).Phase);
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) Assert.AreEqual(5, (await db.AdvisoryImports.SingleAsync(token)).Phase);
             Assert.AreEqual(AdvisoryRefreshResult.RateLimited, await refresh.RunDueAsync(token));
             Assert.AreEqual(1, calls);
             clock.Advance(TimeSpan.FromMinutes(61));

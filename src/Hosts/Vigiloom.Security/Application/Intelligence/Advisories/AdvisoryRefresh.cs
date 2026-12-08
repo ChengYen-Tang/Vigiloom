@@ -17,12 +17,12 @@ public sealed class AdvisoryRefresh(IDbContextFactory<SecurityAnalysisDbContext>
 
     public async Task<AdvisoryRefreshResult> RunDueAsync(CancellationToken token)
     {
-        var source = await EnsureSourceAsync(token);
+        IntelligenceSource? source = await EnsureSourceAsync(token);
         if (!source.Enabled) return AdvisoryRefreshResult.Disabled;
         AdvisoryImport? import;
         IntelligenceActivation? active;
         bool activeEligible;
-        await using (var db = await contexts.CreateDbContextAsync(token))
+        await using (SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token))
         {
             import = await db.AdvisoryImports.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == source.Id && x.Phase < 4, token);
             active = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == source.Id, token);
@@ -30,7 +30,7 @@ public sealed class AdvisoryRefresh(IDbContextFactory<SecurityAnalysisDbContext>
             activeEligible = active is null || import is null && !IntelligenceRefresh.IsDue(source, clock.GetUtcNow()) ||
                 await AdvisoryRevisionEligibility.IsEligibleAsync(db, source.Id, active.RevisionId, token);
         }
-        var store = new AdvisoryImportStore(contexts, clock);
+        AdvisoryImportStore store = new(contexts, clock);
         if (import is not null && (!import.SourceVersion.AsSpan().SequenceEqual(source.Version) ||
             import.BaseRevisionId != active?.RevisionId || (active is null ? import.BaseActivationVersion is not null :
                 !active.Version.AsSpan().SequenceEqual(import.BaseActivationVersion)) ||
@@ -42,11 +42,11 @@ public sealed class AdvisoryRefresh(IDbContextFactory<SecurityAnalysisDbContext>
         if (import?.FailureCode is "invalid-response" or "cursor-rejected" or "limit-exceeded" or "invalid-base" or "credential-unavailable") return AdvisoryRefreshResult.Failed;
         if (import is null)
         {
-            await using var db = await contexts.CreateDbContextAsync(token);
-            var candidate = await db.AdvisoryImports.AsNoTracking().Where(x => x.SourceId == source.Id && x.Phase == 4 &&
+            await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+            AdvisoryImport? candidate = await db.AdvisoryImports.AsNoTracking().Where(x => x.SourceId == source.Id && x.Phase == 4 &&
                     x.ResultRevisionId != null && x.BaseRevisionId == (active == null ? null : active.RevisionId))
                 .OrderByDescending(x => x.StartedAt).ThenByDescending(x => x.RowId).FirstOrDefaultAsync(token);
-            var now = clock.GetUtcNow();
+            DateTimeOffset now = clock.GetUtcNow();
             if (candidate is not null && candidate.ResultSourceVersion is not null &&
                 candidate.ResultSourceVersion.AsSpan().SequenceEqual(source.Version) && source.LastSuccessfulCheckAt is { } checkedAt &&
                 checkedAt <= now && checkedAt >= now.AddSeconds(-source.StaleAfterSeconds) &&
@@ -55,11 +55,11 @@ public sealed class AdvisoryRefresh(IDbContextFactory<SecurityAnalysisDbContext>
                 await AdvisoryRevisionEligibility.IsPublishableAsync(db, source.Id, candidate.ResultRevisionId!.Value, token))
                 return AdvisoryRefreshResult.AwaitingActivation;
             if (activeEligible && !IntelligenceRefresh.IsDue(source, clock.GetUtcNow())) return AdvisoryRefreshResult.NotDue;
-            var end = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime).AddDays(-1);
-            var start = FirstWindow;
+            DateOnly end = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime).AddDays(-1);
+            DateOnly start = FirstWindow;
             if (active is not null && activeEligible)
             {
-                var previousEnd = await db.AdvisoryImports.AsNoTracking().Where(x => x.SourceId == source.Id && x.ResultRevisionId == active.RevisionId && x.Phase == 4)
+                DateOnly? previousEnd = await db.AdvisoryImports.AsNoTracking().Where(x => x.SourceId == source.Id && x.ResultRevisionId == active.RevisionId && x.Phase == 4)
                     .Select(x => (DateOnly?)x.WindowEnd).SingleOrDefaultAsync(token);
                 if (previousEnd is null) return AdvisoryRefreshResult.Failed;
                 if (previousEnd >= end) return AdvisoryRefreshResult.NotDue;
@@ -70,9 +70,9 @@ public sealed class AdvisoryRefresh(IDbContextFactory<SecurityAnalysisDbContext>
                 expectedBaseId: active?.RevisionId, expectedBaseVersion: active?.Version);
             if (import is null) return AdvisoryRefreshResult.Conflict;
         }
-        await using (var db = await contexts.CreateDbContextAsync(token))
+        await using (SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token))
         {
-            var current = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Id == source.Id, token);
+            IntelligenceSource? current = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Id == source.Id, token);
             if (current is null || !current.Enabled || !current.Version.AsSpan().SequenceEqual(import.SourceVersion)) return AdvisoryRefreshResult.Conflict;
             source = current;
         }
@@ -86,7 +86,7 @@ public sealed class AdvisoryRefresh(IDbContextFactory<SecurityAnalysisDbContext>
                 return AdvisoryRefreshResult.Failed;
             }
         }
-        var result = await new AdvisoryImportRunner(contexts, clients, clock).RunSliceAsync(source.Id, import.Id, credential, token, reconcile: true);
+        AdvisoryRunOutcome result = await new AdvisoryImportRunner(contexts, clients, clock).RunSliceAsync(source.Id, import.Id, credential, token, reconcile: true);
         if (result.Status != AdvisoryRunResult.Reconciled)
             return result.Status switch
             {
@@ -96,11 +96,11 @@ public sealed class AdvisoryRefresh(IDbContextFactory<SecurityAnalysisDbContext>
                 AdvisoryRunResult.Conflict => AdvisoryRefreshResult.Conflict,
                 _ => AdvisoryRefreshResult.Failed
             };
-        await using (var db = await contexts.CreateDbContextAsync(token))
+        await using (SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token))
         {
-            var reconciled = await db.AdvisoryImports.AsNoTracking().SingleOrDefaultAsync(x => x.Id == result.ImportId && x.SourceId == source.Id, token);
+            AdvisoryImport? reconciled = await db.AdvisoryImports.AsNoTracking().SingleOrDefaultAsync(x => x.Id == result.ImportId && x.SourceId == source.Id, token);
             if (reconciled is null) return AdvisoryRefreshResult.Conflict;
-            var built = await new AdvisoryRevisionBuilder(contexts, clock).StageAsync(source.Id, reconciled.Id, reconciled.Version, token);
+            AdvisoryBuildResult built = await new AdvisoryRevisionBuilder(contexts, clock).StageAsync(source.Id, reconciled.Id, reconciled.Version, token);
             if (built.Status is AdvisoryBuildStatus.LimitExceeded or AdvisoryBuildStatus.InvalidBase or AdvisoryBuildStatus.InvalidContent)
                 await store.RecordFailureAsync(source.Id, reconciled.Id, reconciled.Version,
                     built.Status switch { AdvisoryBuildStatus.LimitExceeded => "limit-exceeded", AdvisoryBuildStatus.InvalidBase => "invalid-base", _ => "invalid-response" }, token);
@@ -116,9 +116,9 @@ public sealed class AdvisoryRefresh(IDbContextFactory<SecurityAnalysisDbContext>
 
     private async Task<IntelligenceSource> EnsureSourceAsync(CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        var source = await db.IntelligenceSources.FromSqlRaw("SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Key] = N'github-reviewed'").SingleOrDefaultAsync(token);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        IntelligenceSource? source = await db.IntelligenceSources.FromSqlRaw("SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Key] = N'github-reviewed'").SingleOrDefaultAsync(token);
         if (source is null)
         {
             source = new IntelligenceSource { Key = "github-reviewed", Enabled = true, MaximumBytes = 1_073_741_824, MaximumRecords = 100_000 };

@@ -9,7 +9,7 @@ internal static class PublicationEndpoints
 {
     public static void MapPublicationEndpoints(this WebApplication app)
     {
-        var admin = app.MapGroup("/api/v1/admin/publications").RequireAuthorization(AccessPolicies.Administrator).RequireRateLimiting("api-client");
+        RouteGroupBuilder admin = app.MapGroup("/api/v1/admin/publications").RequireAuthorization(AccessPolicies.Administrator).RequireRateLimiting("api-client");
         admin.MapPost("/templates", async (CreatePublicationTemplate input, RemotePublicationManagement remote, HttpContext context, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "no-store";
@@ -73,7 +73,7 @@ internal static class PublicationEndpoints
         admin.MapGet("/{kind}/{id:guid}", async (string kind, Guid id, RemotePublicationManagement remote, HttpContext context, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            if (!TryKind(kind, out var resourceKind)) return Results.NotFound();
+            if (!TryKind(kind, out PublicationResourceKind resourceKind)) return Results.NotFound();
             return await remote.GetAsync(kind, id, token) is { } item ? Results.Ok(item) : Results.NotFound();
         }).Produces<PublicationSettings>().ProducesProblem(401).ProducesProblem(403).ProducesProblem(404)
             .WithSummary("Get publication settings");
@@ -86,24 +86,24 @@ internal static class PublicationEndpoints
 
         admin.MapGet("/{kind}/{id:guid}/preview", async (string kind, Guid id, PublicationPreviewReader preview, CancellationToken token) =>
         {
-            if (!TryKind(kind, out var resourceKind)) return Results.NotFound();
+            if (!TryKind(kind, out PublicationResourceKind resourceKind)) return Results.NotFound();
             return await preview.ReadAsync(resourceKind, id, token) is { } result ? Results.Ok(result) : Results.NotFound();
         }).Produces<PublicationPreview>().ProducesProblem(401).ProducesProblem(403).ProducesProblem(404)
             .WithSummary("Preview allowed publication status");
         admin.MapPut("/{kind}/{id:guid}", async (string kind, Guid id, PublicationChange change, RemotePublicationManagement remote, HttpContext context, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            if (!TryKind(kind, out var resourceKind)) return Results.NotFound();
+            if (!TryKind(kind, out PublicationResourceKind resourceKind)) return Results.NotFound();
             return await ApiMutation.ExecuteAsync(context, async actor =>
             {
-                var result = await remote.SaveAsync(kind, id, change, actor, token);
+                PublicationSaveResult result = await remote.SaveAsync(kind, id, change, actor, token);
                 return result.Status switch { PublicationSaveStatus.Updated => Results.Ok(result.Settings), PublicationSaveStatus.NotFound => Results.NotFound(),
                     PublicationSaveStatus.Invalid => Results.BadRequest(), _ => Results.Conflict() };
             }, allowApiCredential: false);
         }).Produces<PublicationSettings>().ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409)
             .WithSummary("Change publication settings");
 
-        var publicApi = app.MapGroup("/api/v1/public").AllowAnonymous().RequireRateLimiting("api-client");
+        RouteGroupBuilder publicApi = app.MapGroup("/api/v1/public").AllowAnonymous().RequireRateLimiting("api-client");
         publicApi.MapGet("/summary", (string? search, IPublicStatusClient client, CancellationToken token) =>
             ReadPublicSummaryAsync(search, null, client, token))
             .Produces<PublicStatusSummary>().ProducesProblem(400).ProducesProblem(503)
@@ -113,7 +113,7 @@ internal static class PublicationEndpoints
             .Produces<PublicStatusSummary>().ProducesProblem(400).ProducesProblem(503)
             .WithSummary("Count published resources and affected statuses in a published group");
         publicApi.MapGet("/{kind}/{id:guid}/events", (string kind, Guid id, PublicReader reader, PublicStreamAdmission admission) =>
-            TryKind(kind, out var resourceKind) ? (IResult)new PublicStatusStream(resourceKind, id, reader, admission) : Results.NotFound())
+            TryKind(kind, out PublicationResourceKind resourceKind) ? (IResult)new PublicStatusStream(resourceKind, id, reader, admission) : Results.NotFound())
             .Produces(200, contentType: "text/event-stream").ProducesProblem(404).ProducesProblem(503)
             .WithSummary("Subscribe to a published resource's current status");
         publicApi.MapGet("/devices", async (string? search, int? page, PublicReader reader, CancellationToken token) =>
@@ -131,8 +131,8 @@ internal static class PublicationEndpoints
                 context.Response.Headers.RetryAfter = "5";
                 return Results.Problem(statusCode: 503, title: "Public history is busy; please retry.");
             }
-            using var timeout = new CancellationTokenSource(admission.Timeout, admission.Clock);
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token, timeout.Token);
+            using CancellationTokenSource timeout = new(admission.Timeout, admission.Clock);
+            using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token, timeout.Token);
             try { return await reader.ReadAsync(id, from, to, deadline.Token) is { } result ? Results.Ok(result) : Results.NotFound(); }
             catch (OperationCanceledException) when (!token.IsCancellationRequested)
             { context.Response.Headers.RetryAfter = "5"; return Results.Problem(statusCode: 503, title: "The public history request timed out; please retry."); }
@@ -181,8 +181,8 @@ internal static class PublicationEndpoints
             context.Response.Headers.RetryAfter = "5";
             return Results.Problem(statusCode: 503, title: "Public history is busy; please retry.");
         }
-        using var timeout = new CancellationTokenSource(admission.Timeout, admission.Clock);
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token, timeout.Token);
+        using CancellationTokenSource timeout = new(admission.Timeout, admission.Clock);
+        using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token, timeout.Token);
         try { return await read(deadline.Token) is { } result ? Results.Ok(result) : Results.NotFound(); }
         catch (HealthHistoryTooLargeException) { return Results.Problem(statusCode: 422, title: "The requested history is too large; choose a shorter range."); }
         catch (HealthHistoryBusyException) { context.Response.Headers.RetryAfter = "5"; return Results.Problem(statusCode: 503, title: "The service history changed; please retry."); }

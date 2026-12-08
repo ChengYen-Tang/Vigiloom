@@ -12,18 +12,18 @@ public sealed class SpeedRetentionCleanup(IDbContextFactory<NetworkDbContext> co
     public async Task<int> RunAsync(CancellationToken token)
     {
         await SpeedDatabase.EnsureAsync(contexts, token);
-        var total = 0;
-        for (var batch = 0; batch < MaxBatchesPerRun; batch++)
+        int total = 0;
+        for (int batch = 0; batch < MaxBatchesPerRun; batch++)
         {
-            await using var db = await contexts.CreateDbContextAsync(token);
-            await using var transaction = await db.Database.BeginTransactionAsync(token);
-            var settings = await SpeedDatabase.LockAsync(db, token);
-            var now = await SpeedDatabase.NowAsync(db, token);
-            var cutoff = now.AddDays(-settings.RetentionDays);
-            var protectedSince = now.AddHours(-24);
-            var candidates = SpeedRetentionEligibility.Apply(db.SpeedRuns, cutoff, protectedSince)
+            await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
+            await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+            Domain.SpeedTests.SpeedSetting? settings = await SpeedDatabase.LockAsync(db, token);
+            DateTimeOffset now = await SpeedDatabase.NowAsync(db, token);
+            DateTimeOffset cutoff = now.AddDays(-settings.RetentionDays);
+            DateTimeOffset protectedSince = now.AddHours(-24);
+            IQueryable<Guid> candidates = SpeedRetentionEligibility.Apply(db.SpeedRuns, cutoff, protectedSince)
                 .OrderBy(x => x.RequestedAt).ThenBy(x => x.RowId).Select(x => x.Id).Take(BatchSize);
-            var removed = await db.SpeedRuns.Where(x => candidates.Contains(x.Id)).ExecuteDeleteAsync(token);
+            int removed = await db.SpeedRuns.Where(x => candidates.Contains(x.Id)).ExecuteDeleteAsync(token);
             if (removed > 0)
             {
                 settings.RetentionDeletedTotal = checked(settings.RetentionDeletedTotal + removed);

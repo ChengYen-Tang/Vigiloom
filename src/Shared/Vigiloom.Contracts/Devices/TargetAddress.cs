@@ -10,9 +10,9 @@ public static class TargetAddress
     public static bool TryNormalize(string? value, out string normalized)
     {
         normalized = "";
-        var input = value?.Trim();
+        string? input = value?.Trim();
         if (string.IsNullOrEmpty(input) || input.Length > 253 || input.Contains('%')) return false;
-        if (IPAddress.TryParse(input, out var address))
+        if (IPAddress.TryParse(input, out IPAddress? address))
         {
             // Avoid the historical shorthand/hexadecimal forms accepted by IPAddress.TryParse.
             if (address.AddressFamily == AddressFamily.InterNetwork &&
@@ -24,9 +24,9 @@ public static class TargetAddress
         if (input.Contains(':') || input.Contains('/') || input.Contains('[') || input.Contains(']')) return false;
         try
         {
-            var ascii = new IdnMapping { UseStd3AsciiRules = true }.GetAscii(input.TrimEnd('.')).ToLowerInvariant();
+            string ascii = new IdnMapping { UseStd3AsciiRules = true }.GetAscii(input.TrimEnd('.')).ToLowerInvariant();
             if (ascii.Length is 0 or > 253) return false;
-            var labels = ascii.Split('.');
+            string[] labels = ascii.Split('.');
             if (labels.Any(label => label.Length is 0 or > 63 || label[0] == '-' || label[^1] == '-' ||
                 label.Any(c => !(c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-')))) return false;
             normalized = ascii;

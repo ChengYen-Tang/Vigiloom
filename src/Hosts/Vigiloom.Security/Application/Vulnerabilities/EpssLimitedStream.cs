@@ -15,7 +15,7 @@ internal sealed class EpssLimitedStream(Stream inner, long limit) : Stream
     public override long Position { get => read; set => throw new NotSupportedException(); }
     public override void Flush() { }
     public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
-    public override int Read(Span<byte> buffer) { var count = inner.Read(buffer); Count(buffer[..count]); return count; }
+    public override int Read(Span<byte> buffer) { int count = inner.Read(buffer); Count(buffer[..count]); return count; }
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
         CountMemory(buffer, await inner.ReadAsync(buffer, cancellationToken));
     private int CountMemory(Memory<byte> buffer, int count) { Count(buffer.Span[..count]); return count; }

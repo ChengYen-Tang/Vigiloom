@@ -20,15 +20,15 @@ internal static class AgentUpdateResultEndpoint
         if (context.Request.Headers.ContainsKey("Content-Encoding") || !context.Request.HasJsonContentType())
             return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
         if (context.Request.ContentLength > MaximumBytes) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
-        var buffer = ArrayPool<byte>.Shared.Rent(MaximumBytes + 1);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(MaximumBytes + 1);
         try
         {
-            var count = 0;
+            int count = 0;
             try
             {
                 while (count <= MaximumBytes)
                 {
-                    var read = await context.Request.Body.ReadAsync(buffer.AsMemory(count, MaximumBytes + 1 - count), token);
+                    int read = await context.Request.Body.ReadAsync(buffer.AsMemory(count, MaximumBytes + 1 - count), token);
                     if (read == 0) break;
                     count += read;
                 }

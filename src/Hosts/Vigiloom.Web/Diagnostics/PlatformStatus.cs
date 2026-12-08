@@ -23,11 +23,11 @@ internal sealed class PlatformStatus(
 
     public async Task<PlatformStatusSnapshot> GetAsync(CancellationToken token)
     {
-        var now = clock.GetUtcNow();
-        var database = ObservationState.Unknown;
+        DateTimeOffset now = clock.GetUtcNow();
+        ObservationState database = ObservationState.Unknown;
         try
         {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(Timeout);
             database = await operations.DatabaseHealthyAsync(timeout.Token) ? ObservationState.Healthy : ObservationState.Unhealthy;
         }
@@ -37,21 +37,21 @@ internal sealed class PlatformStatus(
         SchedulerObservation scheduler = new(ObservationState.Unknown, null, 0, 0, 0, false);
         WorkerDiagnosticsInfo? snapshots = null;
         DateTimeOffset? lastBatch = null;
-        var receiverAvailable = false;
+        bool receiverAvailable = false;
         IReadOnlyList<SourceReceptionSummary>? telemetrySources = null;
         if (database == ObservationState.Healthy)
         {
             try
             {
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                 timeout.CancelAfter(Timeout);
-                var reading = await operations.SchedulerAsync(timeout.Token);
+                SchedulerHeartbeatsInfo reading = await operations.SchedulerAsync(timeout.Token);
                 now = reading.ObservedAt;
-                var current = reading.Values.Count(value => value is { } heartbeat && heartbeat <= now + SqlDatetimeRoundingTolerance && now - heartbeat <= SchedulerStaleAfter);
-                var stale = reading.Values.Count(value => value is { } heartbeat && heartbeat <= now && now - heartbeat > SchedulerStaleAfter);
-                var unknown = reading.Values.Count - current - stale;
-                var latest = reading.Values.Where(value => value is not null).Max();
-                var state = reading.Values.Count == 0 || unknown > 0 ? ObservationState.Unknown
+                int current = reading.Values.Count(value => value is { } heartbeat && heartbeat <= now + SqlDatetimeRoundingTolerance && now - heartbeat <= SchedulerStaleAfter);
+                int stale = reading.Values.Count(value => value is { } heartbeat && heartbeat <= now && now - heartbeat > SchedulerStaleAfter);
+                int unknown = reading.Values.Count - current - stale;
+                DateTimeOffset? latest = reading.Values.Where(value => value is not null).Max();
+                ObservationState state = reading.Values.Count == 0 || unknown > 0 ? ObservationState.Unknown
                     : stale > 0 ? ObservationState.Unhealthy : ObservationState.Healthy;
                 scheduler = new(state, latest, current, stale, unknown, true);
             }
@@ -60,7 +60,7 @@ internal sealed class PlatformStatus(
 
             try
             {
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                 timeout.CancelAfter(Timeout);
                 snapshots = await operations.WorkersAsync(timeout.Token);
             }
@@ -69,7 +69,7 @@ internal sealed class PlatformStatus(
 
             try
             {
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                 timeout.CancelAfter(Timeout);
                 lastBatch = await receiver.LastCommittedBatchAsync(timeout.Token);
                 receiverAvailable = true;
@@ -79,7 +79,7 @@ internal sealed class PlatformStatus(
 
             try
             {
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                 timeout.CancelAfter(Timeout);
                 telemetrySources = await telemetry.ListAsync(1, timeout.Token);
             }

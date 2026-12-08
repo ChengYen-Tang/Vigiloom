@@ -9,11 +9,11 @@ public sealed class RabbitEventPublisher(RabbitConnection connections, EventTopo
     public async Task PublishAsync(ServiceEvent message, CancellationToken token)
     {
         if (message.Id.Version != 7 || string.IsNullOrWhiteSpace(message.Kind)) throw new ArgumentException("A valid event is required.");
-        var connection = await connections.GetAsync(token);
-        await using var channel = await connection.CreateChannelAsync(new CreateChannelOptions(
+        IConnection connection = await connections.GetAsync(token);
+        await using IChannel channel = await connection.CreateChannelAsync(new CreateChannelOptions(
             publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true), token);
         await topology.DeclareAsync(channel, token);
-        var properties = new BasicProperties { Persistent = true, MessageId = message.Id.ToString("D"), ContentType = "application/json" };
+        BasicProperties properties = new() { Persistent = true, MessageId = message.Id.ToString("D"), ContentType = "application/json" };
         await channel.BasicPublishAsync(topology.Exchange, message.Kind, mandatory: true, properties,
             JsonSerializer.SerializeToUtf8Bytes(message), token);
     }

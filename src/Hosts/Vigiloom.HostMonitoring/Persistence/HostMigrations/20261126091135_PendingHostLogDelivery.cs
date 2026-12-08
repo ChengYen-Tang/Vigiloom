@@ -2,30 +2,29 @@
 
 #nullable disable
 
-namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
+namespace Vigiloom.HostMonitoring.Persistence.HostMigrations;
+
+/// <inheritdoc />
+public partial class PendingHostLogDelivery : Migration
 {
     /// <inheritdoc />
-    public partial class PendingHostLogDelivery : Migration
+    protected override void Up(MigrationBuilder migrationBuilder)
     {
-        /// <inheritdoc />
-        protected override void Up(MigrationBuilder migrationBuilder)
-        {
-            migrationBuilder.AddColumn<bool>(
-                name: "PendingDelivery",
-                schema: "agent",
-                table: "ReceivedBatches",
-                type: "bit",
-                nullable: false,
-                defaultValue: false);
-        }
+        migrationBuilder.AddColumn<bool>(
+            name: "PendingDelivery",
+            schema: "agent",
+            table: "ReceivedBatches",
+            type: "bit",
+            nullable: false,
+            defaultValue: false);
+    }
 
-        /// <inheritdoc />
-        protected override void Down(MigrationBuilder migrationBuilder)
-        {
-            migrationBuilder.DropColumn(
-                name: "PendingDelivery",
-                schema: "agent",
-                table: "ReceivedBatches");
-        }
+    /// <inheritdoc />
+    protected override void Down(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.DropColumn(
+            name: "PendingDelivery",
+            schema: "agent",
+            table: "ReceivedBatches");
     }
 }

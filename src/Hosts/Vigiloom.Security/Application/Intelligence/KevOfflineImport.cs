@@ -16,24 +16,24 @@ public sealed class KevOfflineImport(IDbContextFactory<SecurityAnalysisDbContext
     {
         ArgumentNullException.ThrowIfNull(input);
         if (sourceId == Guid.Empty || actorId == Guid.Empty || !input.CanRead) throw new ArgumentException("Invalid import input.");
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var limit = await db.IntelligenceSources.AsNoTracking().Where(x => x.Id == sourceId && x.Key == "cisa-kev" && x.Enabled)
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        int? limit = await db.IntelligenceSources.AsNoTracking().Where(x => x.Id == sourceId && x.Key == "cisa-kev" && x.Enabled)
             .Select(x => (int?)x.MaximumBytes).SingleOrDefaultAsync(token);
         if (limit is null) return KevOfflineImportResult.Unavailable;
-        await using var lease = await IntelligenceRefreshLease.TryAcquireAsync(contexts, sourceId, token);
+        await using IntelligenceRefreshLease? lease = await IntelligenceRefreshLease.TryAcquireAsync(contexts, sourceId, token);
         if (lease is null) return KevOfflineImportResult.Busy;
-        var maximumBytes = Math.Min(limit.Value, 64 * 1024 * 1024);
+        int maximumBytes = Math.Min(limit.Value, 64 * 1024 * 1024);
         if (input.CanSeek)
         {
-            var remaining = input.Length - input.Position;
+            long remaining = input.Length - input.Position;
             if (remaining <= 0 || remaining > maximumBytes) return KevOfflineImportResult.Invalid;
-            var content = GC.AllocateUninitializedArray<byte>(checked((int)remaining));
+            byte[] content = GC.AllocateUninitializedArray<byte>(checked((int)remaining));
             try { await input.ReadExactlyAsync(content, token); }
             catch (EndOfStreamException) { return KevOfflineImportResult.Invalid; }
             return await ImportContentAsync(sourceId, content, actorId, token);
         }
-        using var output = new MemoryStream();
-        var buffer = ArrayPool<byte>.Shared.Rent(65536);
+        using MemoryStream output = new();
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(65536);
         try
         {
             int read;

@@ -9,7 +9,7 @@ public sealed class MemoryReaderTests
     public void Read_OnWindowsReturnsPhysicalMemory()
     {
         if (!OperatingSystem.IsWindows()) { Assert.Inconclusive("Requires Windows."); return; }
-        var result = MemoryReader.Read();
+        MemorySnapshot result = MemoryReader.Read();
         Assert.IsGreaterThan(0UL, result.TotalBytes);
         Assert.IsLessThanOrEqualTo(result.TotalBytes, result.AvailableBytes);
     }

@@ -14,13 +14,13 @@ internal static class FindingIdentity
         Span<byte> data = stackalloc byte[8 + 2 * (packageKey.Length + advisoryId.Length)];
         BinaryPrimitives.WriteInt32LittleEndian(data, packageKey.Length);
         BinaryPrimitives.WriteInt32LittleEndian(data[4..], advisoryId.Length);
-        var offset = 8;
-        foreach (var ch in packageKey)
+        int offset = 8;
+        foreach (char ch in packageKey)
         {
             BinaryPrimitives.WriteUInt16LittleEndian(data[offset..], ch);
             offset += 2;
         }
-        foreach (var ch in advisoryId)
+        foreach (char ch in advisoryId)
         {
             BinaryPrimitives.WriteUInt16LittleEndian(data[offset..], ch);
             offset += 2;

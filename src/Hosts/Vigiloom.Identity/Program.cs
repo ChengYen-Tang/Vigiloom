@@ -10,7 +10,7 @@ using Vigiloom.Identity.Application.Retention;
 using Microsoft.AspNetCore.Identity;
 using Vigiloom.Identity.Domain;
 
-var builder = WebApplication.CreateBuilder(args);
+WebApplicationBuilder? builder = WebApplication.CreateBuilder(args);
 builder.AddVigiloomSelfTelemetry("Vigiloom.Identity");
 builder.Services.AddHealthChecks().AddCheck<DatabaseReadiness<IdentityAccessDbContext>>("database");
 builder.Services.AddVigiloomDataProtection(builder.Configuration);
@@ -28,7 +28,7 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddAuthentication().AddIdentityCookies();
 builder.Services.AddIdentityCore<Account>().AddSignInManager();
 
-var app = builder.Build();
+WebApplication? app = builder.Build();
 app.MapHealthChecks("/health/ready").AllowAnonymous();
 app.MapIdentitySessionEndpoints();
 app.MapCredentialManagementEndpoints();
@@ -48,7 +48,7 @@ app.MapPost("/internal/identity/api-credentials/validate", async (
     context.Response.Headers.CacheControl = "no-store";
     if (string.IsNullOrEmpty(request.Value) || !request.Value.StartsWith("vlg_", StringComparison.OrdinalIgnoreCase))
         return Results.Unauthorized();
-    var credential = await verifier.VerifyAsync(request.Value[4..], token);
+    VerifiedApiCredential? credential = await verifier.VerifyAsync(request.Value[4..], token);
     return credential is null
         ? Results.Unauthorized()
         : Results.Ok(new VerifiedApiCredentialResponse(credential.Id, credential.Name, credential.CanWrite));

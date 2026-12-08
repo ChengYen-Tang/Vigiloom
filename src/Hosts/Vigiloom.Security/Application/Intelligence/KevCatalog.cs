@@ -14,15 +14,15 @@ public sealed class KevCatalog(IDbContextFactory<SecurityAnalysisDbContext> cont
 
     public async Task<KevSnapshot> GetActiveAsync(CancellationToken cancellationToken)
     {
-        await using var db = await contexts.CreateDbContextAsync(cancellationToken);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
-        var source = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Key == "cisa-kev", cancellationToken);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(cancellationToken);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        IntelligenceSource? source = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Key == "cisa-kev", cancellationToken);
         if (source is null) return new(KevAvailability.Unavailable, null, null, null, null, null, null);
         if (!source.Enabled) return new(KevAvailability.Disabled, source.Id, null, null, null, null, source.LastSuccessfulCheckAt);
         var active = await db.IntelligenceActivations.AsNoTracking().Where(x => x.SourceId == source.Id)
             .Select(x => new { x.RevisionId, x.Version }).SingleOrDefaultAsync(cancellationToken);
         if (active is null) return new(KevAvailability.NoActiveRevision, source.Id, null, null, null, null, source.LastSuccessfulCheckAt);
-        var revision = await HeaderAsync(db, source.Id, active.RevisionId, cancellationToken);
+        RevisionHeader? revision = await HeaderAsync(db, source.Id, active.RevisionId, cancellationToken);
         if (revision is null || !await EligibleAsync(db, source.Id, revision, cancellationToken))
             return new(KevAvailability.Unavailable, source.Id, active.RevisionId, null, null, null, source.LastSuccessfulCheckAt);
         return new(await FreshnessAsync(db, source, revision, cancellationToken), source.Id, revision.Id, Convert.ToBase64String(active.Version), revision.UpstreamVersion, revision.ReleasedAt, source.LastSuccessfulCheckAt,
@@ -47,23 +47,23 @@ public sealed class KevCatalog(IDbContextFactory<SecurityAnalysisDbContext> cont
         ArgumentNullException.ThrowIfNull(cveIds);
         if (sourceId == Guid.Empty || revisionId == Guid.Empty || cveIds.Count > MaximumLookupIds || cveIds.Any(x => !ValidCve(x)))
             throw new ArgumentException("Use valid identities and at most 500 canonical CVE identifiers.", nameof(cveIds));
-        var ids = cveIds.Distinct(StringComparer.Ordinal).ToArray();
-        await using var db = await contexts.CreateDbContextAsync(cancellationToken);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
-        var source = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Id == sourceId && x.Key == "cisa-kev", cancellationToken);
+        string[] ids = cveIds.Distinct(StringComparer.Ordinal).ToArray();
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(cancellationToken);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        IntelligenceSource? source = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Id == sourceId && x.Key == "cisa-kev", cancellationToken);
         if (source is null) return new(KevAvailability.Unavailable, sourceId, revisionId, historical, []);
         if (!source.Enabled) return new(KevAvailability.Disabled, sourceId, revisionId, historical, []);
         if (!historical)
         {
-            var active = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId, cancellationToken);
+            IntelligenceActivation? active = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId, cancellationToken);
             if (active is null || active.RevisionId != revisionId || version.Length != 8 || !active.Version.AsSpan().SequenceEqual(version))
                 return new(KevAvailability.SelectionChanged, sourceId, revisionId, false, []);
         }
-        var revision = await HeaderAsync(db, sourceId, revisionId, cancellationToken);
+        RevisionHeader? revision = await HeaderAsync(db, sourceId, revisionId, cancellationToken);
         if (revision is null || !await EligibleAsync(db, sourceId, revision, cancellationToken) ||
             !await db.IntelligenceActivationEvents.AsNoTracking().AnyAsync(x => x.SourceId == sourceId && x.RevisionId == revisionId, cancellationToken))
             return new(KevAvailability.Unavailable, sourceId, revisionId, historical, []);
-        var availability = await FreshnessAsync(db, source, revision, cancellationToken);
+        KevAvailability availability = await FreshnessAsync(db, source, revision, cancellationToken);
         if (!historical && availability != KevAvailability.Ready) return new(availability, sourceId, revisionId, false, [], Origin(revision), revision.MappingVersion, revision.LicenseEvidence);
         var rows = await db.KevRecords.AsNoTracking().Where(x => x.RevisionId == revisionId && ids.Contains(x.CveId))
             .OrderBy(x => x.CveId).Select(x => new { x.CveId, x.VendorProject, x.Product, x.VulnerabilityName,
@@ -71,7 +71,7 @@ public sealed class KevCatalog(IDbContextFactory<SecurityAnalysisDbContext> cont
             .ToArrayAsync(cancellationToken);
         availability = await FreshnessAsync(db, source, revision, cancellationToken);
         if (!historical && availability != KevAvailability.Ready) return new(availability, sourceId, revisionId, false, [], Origin(revision), revision.MappingVersion, revision.LicenseEvidence);
-        var entries = rows.Select(x => new KevEntry(x.CveId, x.VendorProject, x.Product, x.VulnerabilityName,
+        KevEntry[] entries = rows.Select(x => new KevEntry(x.CveId, x.VendorProject, x.Product, x.VulnerabilityName,
             x.DateAdded, x.Description, x.RequiredAction, x.DueDate, x.RansomwareUse, x.ForensicTriage, x.Notes,
             x.CwesJson is null ? null : JsonSerializer.Deserialize<string[]>(x.CwesJson))).ToArray();
         return new(availability, sourceId, revisionId, historical, entries, Origin(revision), revision.MappingVersion, revision.LicenseEvidence);
@@ -98,7 +98,7 @@ public sealed class KevCatalog(IDbContextFactory<SecurityAnalysisDbContext> cont
     private static bool ValidCve(string? id)
     {
         if (id is null || id.Length is < 13 or > 28 || !id.StartsWith("CVE-", StringComparison.Ordinal) || id[8] != '-') return false;
-        for (var i = 4; i < id.Length; i++)
+        for (int i = 4; i < id.Length; i++)
             if (i != 8 && !char.IsAsciiDigit(id[i])) return false;
         return true;
     }

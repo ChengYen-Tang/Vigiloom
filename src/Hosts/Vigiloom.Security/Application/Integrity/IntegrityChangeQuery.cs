@@ -18,25 +18,25 @@ public sealed class IntegrityChangeQuery(IDbContextFactory<SecurityAnalysisDbCon
         from = from.ToUniversalTime();
         until = until.ToUniversalTime();
         if (deviceId.Version != 7 || scopeId is { Version: not 7 } || until <= from || until - from > TimeSpan.FromDays(31) ||
-            !TryReadCursor(cursor, from, until, out var position)) throw new ArgumentException("Invalid integrity change query.");
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var query = db.IntegrityChanges.AsNoTracking().Where(x => x.DeviceId == deviceId && x.ObservedAt >= from && x.ObservedAt < until);
+            !TryReadCursor(cursor, from, until, out (DateTimeOffset Time, long RowId)? position)) throw new ArgumentException("Invalid integrity change query.");
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        IQueryable<Domain.Integrity.IntegrityChangeRecord>? query = db.IntegrityChanges.AsNoTracking().Where(x => x.DeviceId == deviceId && x.ObservedAt >= from && x.ObservedAt < until);
         if (scopeId is { } filter) query = query.Where(x => x.ScopeId == filter);
         if (position is { } last) query = query.Where(x => x.ObservedAt < last.Time || x.ObservedAt == last.Time && x.RowId < last.RowId);
         var rows = query.OrderByDescending(x => x.ObservedAt).ThenByDescending(x => x.RowId)
             .Select(x => new { x.RowId, x.AgentId, x.ScopeId, x.ScopeRevision, x.ObservedAt, x.Kind, x.BeforeJson, x.AfterJson, x.CoverageGap })
             .Take(PageSize + 1).AsAsyncEnumerable();
-        var values = new List<IntegrityChangeView>(PageSize);
+        List<IntegrityChangeView> values = new(PageSize);
         DateTimeOffset lastTime = default;
         long lastRow = 0;
-        var characters = 0;
-        var more = false;
+        int characters = 0;
+        bool more = false;
         await foreach (var row in rows.WithCancellation(token))
         {
-            var size = (row.BeforeJson?.Length ?? 0) + (row.AfterJson?.Length ?? 0);
+            int size = (row.BeforeJson?.Length ?? 0) + (row.AfterJson?.Length ?? 0);
             if (values.Count == PageSize || values.Count > 0 && size > PageCharacterBudget - characters) { more = true; break; }
-            var before = row.BeforeJson is null ? null : JsonSerializer.Deserialize<IntegrityItem>(row.BeforeJson);
-            var after = row.AfterJson is null ? null : JsonSerializer.Deserialize<IntegrityItem>(row.AfterJson);
+            IntegrityItem? before = row.BeforeJson is null ? null : JsonSerializer.Deserialize<IntegrityItem>(row.BeforeJson);
+            IntegrityItem? after = row.AfterJson is null ? null : JsonSerializer.Deserialize<IntegrityItem>(row.AfterJson);
             if (row.BeforeJson is not null && before is null || row.AfterJson is not null && after is null ||
                 !Enum.IsDefined((IntegrityChangeType)row.Kind)) throw new InvalidDataException("Saved integrity change is invalid.");
             values.Add(new(row.AgentId, row.ScopeId, row.ScopeRevision, row.ObservedAt, (IntegrityChangeType)row.Kind, before, after, row.CoverageGap));
@@ -60,9 +60,9 @@ public sealed class IntegrityChangeQuery(IDbContextFactory<SecurityAnalysisDbCon
         position = null;
         if (cursor is null) return true;
         Span<byte> bytes = stackalloc byte[16];
-        if (cursor.Length != 24 || !Convert.TryFromBase64String(cursor, bytes, out var length) || length != bytes.Length) return false;
-        var ticks = BinaryPrimitives.ReadInt64BigEndian(bytes);
-        var row = BinaryPrimitives.ReadInt64BigEndian(bytes[8..]);
+        if (cursor.Length != 24 || !Convert.TryFromBase64String(cursor, bytes, out int length) || length != bytes.Length) return false;
+        long ticks = BinaryPrimitives.ReadInt64BigEndian(bytes);
+        long row = BinaryPrimitives.ReadInt64BigEndian(bytes[8..]);
         if (ticks < from.UtcTicks || ticks >= until.UtcTicks || row <= 0) return false;
         position = (new DateTimeOffset(ticks, TimeSpan.Zero), row);
         return true;

@@ -15,28 +15,28 @@ internal sealed class HealthProbe(HttpClient client)
 
     internal async Task<HealthProbeResult> ReadAsync(Uri target, TimeSpan timeout, CancellationToken token)
     {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(timeout);
         try
         {
-            using var response = await client.GetAsync(target, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+            using HttpResponseMessage response = await client.GetAsync(target, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
             if (!IsPlainText(response.Content.Headers.ContentType) || response.Content.Headers.ContentLength > MaxBytes)
                 return Invalid();
 
-            await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
-            var rented = ArrayPool<byte>.Shared.Rent(MaxBytes + 1);
+            await using Stream stream = await response.Content.ReadAsStreamAsync(deadline.Token);
+            byte[] rented = ArrayPool<byte>.Shared.Rent(MaxBytes + 1);
             try
             {
-                var total = 0;
+                int total = 0;
                 while (total <= MaxBytes)
                 {
-                    var read = await stream.ReadAsync(rented.AsMemory(total, MaxBytes + 1 - total), deadline.Token);
+                    int read = await stream.ReadAsync(rented.AsMemory(total, MaxBytes + 1 - total), deadline.Token);
                     if (read == 0) break;
                     total += read;
                 }
                 if (total > MaxBytes) return Invalid();
-                var body = Utf8.GetString(rented, 0, total);
-                var health = HealthResponse.Parse(response.StatusCode, body);
+                string body = Utf8.GetString(rented, 0, total);
+                ReportedHealth? health = HealthResponse.Parse(response.StatusCode, body);
                 return health is null ? Invalid() : new(health, HealthProbeFailure.None);
             }
             finally { ArrayPool<byte>.Shared.Return(rented, clearArray: true); }

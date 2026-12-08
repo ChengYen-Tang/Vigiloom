@@ -29,36 +29,37 @@ public sealed class SignatureRefresh(IDbContextFactory<SecurityAnalysisDbContext
     private static async Task<int> StageAsync(SecurityAnalysisDbContext db, Guid revisionId, Stream file,
         string commit, int maximumFiles, CancellationToken token)
     {
-        var pending = 0;
-        var totalLines = 0;
-        var count = await SignatureArchive.ReadAsync(file, commit, maximumFiles, async (filePath, kind, content, digest, cancellation) =>
+        int pending = 0;
+        int totalLines = 0;
+        int count = await SignatureArchive.ReadAsync(file, commit, maximumFiles, async (filePath, kind, content, digest, cancellation) =>
         {
-            var sourceFile = new SignatureFile { RevisionId = revisionId, Path = filePath, Kind = (int)kind,
+            SignatureFile sourceFile = new()
+            { RevisionId = revisionId, Path = filePath, Kind = (int)kind,
                 Digest = digest, Content = content };
             db.SignatureFiles.Add(sourceFile);
             if (kind == SignatureFileKind.Ioc)
             {
                 await db.SaveChangesAsync(cancellation);
-                foreach (var entry in db.ChangeTracker.Entries<SignatureFile>().ToArray()) entry.State = EntityState.Detached;
+                foreach (Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<SignatureFile>? entry in db.ChangeTracker.Entries<SignatureFile>().ToArray()) entry.State = EntityState.Detached;
                 pending = 0;
-                var pendingLines = 0;
-                foreach (var line in IocParser.Parse(filePath, content))
+                int pendingLines = 0;
+                foreach (IocLine? line in IocParser.Parse(filePath, content))
                 {
                     if (++totalLines > 500_000) throw new InvalidDataException("IOC snapshot contains too many entries.");
                     db.IocEntries.Add(new IocEntry { SignatureFileRowId = sourceFile.RowId, LineNumber = line.Number,
                         Kind = line.Kind, Value = line.Value, Reason = line.Reason });
                     if (++pendingLines < 128) continue;
                     await db.SaveChangesAsync(cancellation);
-                    foreach (var entry in db.ChangeTracker.Entries<IocEntry>().ToArray()) entry.State = EntityState.Detached;
+                    foreach (Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<IocEntry>? entry in db.ChangeTracker.Entries<IocEntry>().ToArray()) entry.State = EntityState.Detached;
                     pendingLines = 0;
                 }
                 if (pendingLines != 0) await db.SaveChangesAsync(cancellation);
-                foreach (var entry in db.ChangeTracker.Entries<IocEntry>().ToArray()) entry.State = EntityState.Detached;
+                foreach (Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<IocEntry>? entry in db.ChangeTracker.Entries<IocEntry>().ToArray()) entry.State = EntityState.Detached;
                 return;
             }
             if (++pending < 16) return;
             await db.SaveChangesAsync(cancellation);
-            foreach (var entry in db.ChangeTracker.Entries<SignatureFile>().ToArray()) entry.State = EntityState.Detached;
+            foreach (Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<SignatureFile>? entry in db.ChangeTracker.Entries<SignatureFile>().ToArray()) entry.State = EntityState.Detached;
             pending = 0;
         }, token);
         if (pending != 0) await db.SaveChangesAsync(token);

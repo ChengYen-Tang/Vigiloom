@@ -8,32 +8,32 @@ internal static class PublicSigmaEndpoints
 {
     internal static void MapPublicSigma(this WebApplication app)
     {
-        var admin = app.MapGroup("/api/v1/admin/sigma")
+        RouteGroupBuilder admin = app.MapGroup("/api/v1/admin/sigma")
             .RequireAuthorization("Administrator").RequireRateLimiting("api-client");
         admin.MapGet("/rules", async (string? cursor, IServiceProvider services, HttpContext context, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "private, no-store";
             if (!SigmaRuleInventory.ValidCursor(cursor)) return Results.BadRequest();
-            var inventory = services.GetService<SigmaRuleInventory>();
+            SigmaRuleInventory? inventory = services.GetService<SigmaRuleInventory>();
             return inventory is null ? Results.StatusCode(503) : Results.Ok(await inventory.GetAsync(cursor, token));
         }).Produces<SigmaDetectionRulePage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).Produces(StatusCodes.Status503ServiceUnavailable);
         admin.MapGet("/states", async (int? page, IServiceProvider services, HttpContext context, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "private, no-store";
-            var selected = page ?? 1;
+            int selected = page ?? 1;
             if (selected is < 1 or > 1000) return Results.BadRequest();
-            var inventory = services.GetService<SigmaRuleInventory>();
+            SigmaRuleInventory? inventory = services.GetService<SigmaRuleInventory>();
             return inventory is null ? Results.StatusCode(503) : Results.Ok(await inventory.GetStatesAsync(selected, token));
         }).Produces<SigmaRuleStatePage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).Produces(StatusCodes.Status503ServiceUnavailable);
         admin.MapPost("/tests", async (SigmaRuleTestRequest request, IServiceProvider services, HttpContext context, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "private, no-store";
             if (!SigmaRuleService.Valid(request)) return Results.ValidationProblem(new Dictionary<string, string[]> { ["samples"] = ["Invalid rule path or replay samples."] });
-            var rules = services.GetService<SigmaRuleService>();
+            SigmaRuleService? rules = services.GetService<SigmaRuleService>();
             if (rules is null) return Results.StatusCode(503);
             return await ApiMutation.ExecuteAsync(context, async actor =>
             {
-                var result = await rules.TestAsync(request, actor, token);
+                (SigmaRuleTestStatus Status, SigmaRuleTestResponse? Result) result = await rules.TestAsync(request, actor, token);
                 return result.Status switch
                 {
                     SigmaRuleTestStatus.Saved => Results.Ok(result.Result),
@@ -47,7 +47,7 @@ internal static class PublicSigmaEndpoints
         {
             context.Response.Headers.CacheControl = "private, no-store";
             if (!SigmaRuleService.Valid(request)) return Results.ValidationProblem(new Dictionary<string, string[]> { ["rule"] = ["Invalid rule state request."] });
-            var rules = services.GetService<SigmaRuleService>();
+            SigmaRuleService? rules = services.GetService<SigmaRuleService>();
             if (rules is null) return Results.StatusCode(503);
             return await ApiMutation.ExecuteAsync(context, async actor => (await rules.SetAsync(request, actor, token)) switch
             {

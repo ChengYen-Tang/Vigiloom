@@ -14,7 +14,7 @@ internal sealed class AgentLogSettingsRuntime
 
     public AgentSavedLogSettings? SavedForOwner(AgentSettingsOwner owner)
     {
-        var current = Volatile.Read(ref state);
+        State current = Volatile.Read(ref state);
         return current.Owner == owner && current.Failure != AgentConfigurationFailure.Unauthorized ? current.Saved : null;
     }
 
@@ -22,7 +22,7 @@ internal sealed class AgentLogSettingsRuntime
     {
         while (true)
         {
-            var current = Volatile.Read(ref state);
+            State current = Volatile.Read(ref state);
             if (current.Owner == owner) return;
             if (ReferenceEquals(Interlocked.CompareExchange(ref state, new(owner, null, null), current), current)) return;
         }
@@ -30,7 +30,7 @@ internal sealed class AgentLogSettingsRuntime
 
     public bool NeedsRestore(AgentSettingsOwner owner)
     {
-        var current = Volatile.Read(ref state);
+        State current = Volatile.Read(ref state);
         return current.Owner == owner && current.Saved is null;
     }
 
@@ -39,7 +39,7 @@ internal sealed class AgentLogSettingsRuntime
     {
         while (true)
         {
-            var current = Volatile.Read(ref state);
+            State current = Volatile.Read(ref state);
             if (owner is null || current.Owner != owner || current.Saved is not null || saved.AgentId != owner.AgentId ||
                 !string.Equals(saved.Server, owner.Server, StringComparison.Ordinal)) return;
             if (ReferenceEquals(Interlocked.CompareExchange(ref state, current with { Saved = saved }, current), current)) return;
@@ -50,7 +50,7 @@ internal sealed class AgentLogSettingsRuntime
     {
         while (true)
         {
-            var current = Volatile.Read(ref state);
+            State current = Volatile.Read(ref state);
             if (current.Owner != owner || (saved is not null && (owner is null || saved.AgentId != owner.AgentId ||
                 !string.Equals(saved.Server, owner.Server, StringComparison.Ordinal)))) return;
             if (ReferenceEquals(Interlocked.CompareExchange(ref state, new(owner, saved, null), current), current)) return;
@@ -61,9 +61,9 @@ internal sealed class AgentLogSettingsRuntime
     {
         while (true)
         {
-            var current = Volatile.Read(ref state);
+            State current = Volatile.Read(ref state);
             if (current.Owner != owner) return;
-            var effective = current.Failure == AgentConfigurationFailure.Unauthorized ? current.Failure : failure;
+            AgentConfigurationFailure? effective = current.Failure == AgentConfigurationFailure.Unauthorized ? current.Failure : failure;
             if (ReferenceEquals(Interlocked.CompareExchange(ref state, new(owner, current.Saved, effective), current), current)) return;
         }
     }

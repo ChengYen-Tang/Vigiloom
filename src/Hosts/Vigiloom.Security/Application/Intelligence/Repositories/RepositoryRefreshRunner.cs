@@ -24,37 +24,37 @@ internal sealed class RepositoryRefreshRunner(IDbContextFactory<SecurityAnalysis
 {
     public async Task<RepositoryRefreshResult> RunDueAsync(CancellationToken token)
     {
-        var source = await EnsureSourceAsync(token);
+        IntelligenceSource? source = await EnsureSourceAsync(token);
         if (!source.Enabled) return RepositoryRefreshResult.Disabled;
         if (!IntelligenceRefresh.IsDue(source, clock.GetUtcNow())) return RepositoryRefreshResult.NotDue;
-        await using var lease = await IntelligenceRefreshLease.TryAcquireAsync(contexts, source.Id, token);
+        await using IntelligenceRefreshLease? lease = await IntelligenceRefreshLease.TryAcquireAsync(contexts, source.Id, token);
         if (lease is null) return RepositoryRefreshResult.Busy;
-        await using (var check = await contexts.CreateDbContextAsync(token))
+        await using (SecurityAnalysisDbContext check = await contexts.CreateDbContextAsync(token))
         {
-            var latest = await check.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Id == source.Id, token);
+            IntelligenceSource? latest = await check.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Id == source.Id, token);
             if (latest is null || !latest.Enabled || !latest.Version.AsSpan().SequenceEqual(source.Version)) return RepositoryRefreshResult.Conflict;
             if (!IntelligenceRefresh.IsDue(latest, clock.GetUtcNow())) return RepositoryRefreshResult.NotDue;
         }
-        var path = Path.Combine(Path.GetTempPath(), $"vigiloom-repository-{Guid.CreateVersion7():N}.tar.gz");
-        var owned = false;
+        string path = Path.Combine(Path.GetTempPath(), $"vigiloom-repository-{Guid.CreateVersion7():N}.tar.gz");
+        bool owned = false;
         try
         {
-            using var client = clients.CreateClient(IntelligenceHttp.RepositoryClientName);
-            var downloader = new RepositoryDownload(client, spec.Repository);
+            using HttpClient client = clients.CreateClient(IntelligenceHttp.RepositoryClientName);
+            RepositoryDownload downloader = new(client, spec.Repository);
             string commit;
-            using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
+            using (CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
                 timeout.CancelAfter(TimeSpan.FromSeconds(60));
                 commit = await downloader.ResolveCommitAsync(timeout.Token);
             }
-            await using (var db = await contexts.CreateDbContextAsync(token))
+            await using (SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token))
             {
                 var existing = await db.IntelligenceRevisions.AsNoTracking().Where(x => x.SourceId == source.Id && x.UpstreamVersion == commit &&
                     x.SchemaVersion == spec.SchemaVersion && x.MappingVersion == spec.MappingVersion).OrderByDescending(x => x.RowId)
                     .Select(x => new { x.Id, x.Revoked, x.Normalized, x.ContentPurgedAt, x.RecordCount, x.Artifact, x.Digest, x.LicenseEvidence }).FirstOrDefaultAsync(token);
                 if (existing is not null && (existing.ContentPurgedAt is null || existing.Revoked))
                 {
-                    var valid = existing.Normalized && !existing.Revoked && existing.RecordCount > 0 && existing.LicenseEvidence == spec.LicenseEvidence &&
+                    bool valid = existing.Normalized && !existing.Revoked && existing.RecordCount > 0 && existing.LicenseEvidence == spec.LicenseEvidence &&
                         SHA256.HashData(existing.Artifact).AsSpan().SequenceEqual(existing.Digest) &&
                         await spec.CountAsync(db, existing.Id, token) == existing.RecordCount &&
                         !await db.IntelligenceRevisions.AnyAsync(x => x.SourceId == source.Id && x.Digest == existing.Digest && x.Revoked, token);
@@ -63,10 +63,10 @@ internal sealed class RepositoryRefreshRunner(IDbContextFactory<SecurityAnalysis
                 }
             }
             byte[] archiveHash;
-            await using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            await using (FileStream file = new(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
                 owned = true;
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                 timeout.CancelAfter(TimeSpan.FromSeconds(60));
                 archiveHash = await downloader.SaveArchiveAsync(commit, file, source.MaximumBytes, timeout.Token);
             }
@@ -88,14 +88,14 @@ internal sealed class RepositoryRefreshRunner(IDbContextFactory<SecurityAnalysis
 
     private async Task<RepositoryRefreshResult> StageAsync(IntelligenceSource observed, string commit, string path, byte[] archiveHash, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        var source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {observed.Id}")
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        IntelligenceSource? source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {observed.Id}")
             .SingleOrDefaultAsync(token);
         if (source is null || !source.Enabled || source.Key != spec.SourceKey || !source.Version.AsSpan().SequenceEqual(observed.Version)) return RepositoryRefreshResult.Conflict;
-        var revision = await db.IntelligenceRevisions.SingleOrDefaultAsync(x => x.SourceId == source.Id && x.UpstreamVersion == commit &&
+        IntelligenceRevision? revision = await db.IntelligenceRevisions.SingleOrDefaultAsync(x => x.SourceId == source.Id && x.UpstreamVersion == commit &&
             x.SchemaVersion == spec.SchemaVersion && x.MappingVersion == spec.MappingVersion && x.ContentPurgedAt != null, token);
-        var previousDigest = revision?.Digest;
+        byte[]? previousDigest = revision?.Digest;
         if (revision is { Revoked: true }) return RepositoryRefreshResult.Failed;
         if (revision is not null)
         {
@@ -112,12 +112,12 @@ internal sealed class RepositoryRefreshRunner(IDbContextFactory<SecurityAnalysis
             db.IntelligenceRevisions.Add(revision);
             await db.SaveChangesAsync(token);
         }
-        var revisionId = revision.Id;
-        await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        var count = await spec.StageAsync(db, revisionId, file, commit, Math.Min(source.MaximumRecords, 50_000), token);
-        var manifest = spec.Manifest(commit, archiveHash, count);
+        Guid revisionId = revision.Id;
+        await using FileStream file = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        int count = await spec.StageAsync(db, revisionId, file, commit, Math.Min(source.MaximumRecords, 50_000), token);
+        byte[] manifest = spec.Manifest(commit, archiveHash, count);
         revision.Artifact = manifest;
-        var digest = SHA256.HashData(manifest);
+        byte[]? digest = SHA256.HashData(manifest);
         if (previousDigest is not null && !CryptographicOperations.FixedTimeEquals(previousDigest, digest))
             throw new InvalidDataException("The restored revision does not match its retained digest.");
         revision.Digest = digest;
@@ -135,9 +135,9 @@ internal sealed class RepositoryRefreshRunner(IDbContextFactory<SecurityAnalysis
 
     private async Task<bool> RecordCheckAsync(IntelligenceSource observed, string? reason, CancellationToken token, Guid? observedRevisionId = null)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        var current = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {observed.Id}")
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        IntelligenceSource? current = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {observed.Id}")
             .SingleOrDefaultAsync(token);
         if (current is null || !current.Enabled || current.Key != spec.SourceKey || !current.Version.AsSpan().SequenceEqual(observed.Version)) return false;
         if (observedRevisionId is { } revisionId && !await db.IntelligenceRevisions.AnyAsync(x => x.Id == revisionId && x.SourceId == current.Id &&
@@ -153,9 +153,9 @@ internal sealed class RepositoryRefreshRunner(IDbContextFactory<SecurityAnalysis
 
     private async Task<IntelligenceSource> EnsureSourceAsync(CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        var source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Key] = {spec.SourceKey}").SingleOrDefaultAsync(token);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        IntelligenceSource? source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Key] = {spec.SourceKey}").SingleOrDefaultAsync(token);
         if (source is null) { source = new IntelligenceSource { Key = spec.SourceKey, Enabled = true, MaximumBytes = 64 * 1024 * 1024 }; db.IntelligenceSources.Add(source); await db.SaveChangesAsync(token); }
         await transaction.CommitAsync(token);
         return source;

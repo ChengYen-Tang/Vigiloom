@@ -25,10 +25,10 @@ public sealed class YaraProgressTests(TestContext context)
     [TestMethod]
     public Task ShowsPendingRunningAndCompletedRemoteScans() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
     {
-        using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+        using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
         YaraScanJob[] jobs = [];
-        var device = Guid.CreateVersion7();
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        Guid device = Guid.CreateVersion7();
+        using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 { ["Services:Identity:Url"] = identity.Address,
@@ -43,18 +43,18 @@ public sealed class YaraProgressTests(TestContext context)
                 services.AddHttpClient<RemoteTimelineReader>().ConfigurePrimaryHttpMessageHandler(() => new OperationsHandler());
             });
         });
-        var now = DateTimeOffset.UtcNow;
-        var agent = Guid.CreateVersion7();
-        var actor = Guid.CreateVersion7();
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        Guid agent = Guid.CreateVersion7();
+        Guid actor = Guid.CreateVersion7();
         YaraScanJob Create(string path, DateTimeOffset? started, YaraScanReport? result) =>
             new(Guid.CreateVersion7(), agent, device, actor, new(path, "rule test { condition: true }", 1024, 30), now, result, started);
         jobs = [Create("/pending", null, null), Create("/running", now, null),
             Create("/finished", now, new(YaraScanOutcome.Completed, "", "", false, now))];
-        using var reader = PingTestSite.Client(factory);
+        using HttpClient reader = PingTestSite.Client(factory);
         await PingTestSite.LoginAsync(reader, "reader", token);
         reader.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en");
-        var group = Guid.CreateVersion7();
-        using var response = await reader.GetAsync($"/devices/{device:D}/yara-scans?group={group:D}", token);
+        Guid group = Guid.CreateVersion7();
+        using HttpResponseMessage response = await reader.GetAsync($"/devices/{device:D}/yara-scans?group={group:D}", token);
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
         AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
         Dictionary<string, AngleSharp.Dom.IElement> rows = document.QuerySelectorAll("tbody tr")
@@ -75,7 +75,7 @@ public sealed class YaraProgressTests(TestContext context)
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var now = DateTimeOffset.UtcNow;
+            DateTimeOffset now = DateTimeOffset.UtcNow;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new DeviceDetails(id, "Host", "host.example", [], true, true, false, now, now, Convert.ToBase64String(new byte[8]))) });
         }
     }

@@ -17,8 +17,8 @@ public sealed class EventPingTransitionSink(OutboxWriter outbox) : IPingTransiti
     {
         if (connection is not SqlConnection sql || transaction is not SqlTransaction sqlTransaction)
             throw new InvalidOperationException("A SQL Server transaction is required.");
-        var delivery = new PingTransitionDelivery(transition, transition.PreviousTransitionGeneration);
-        var work = new ServiceWork(PingTransitionDelivery.Kind, JsonSerializer.Serialize(delivery));
+        PingTransitionDelivery delivery = new(transition, transition.PreviousTransitionGeneration);
+        ServiceWork work = new(PingTransitionDelivery.Kind, JsonSerializer.Serialize(delivery));
         return outbox.WriteAsync(EventOutbox.Wrap(Guid.CreateVersion7(), work.Kind, work.Payload), sql, sqlTransaction, token);
     }
 }

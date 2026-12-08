@@ -15,9 +15,9 @@ public sealed class SignatureArchiveTests(TestContext context)
     [TestMethod]
     public async Task Read_PreservesSourcesAndIndividualLicenseEvidence()
     {
-        using var archive = Archive();
-        var files = new Dictionary<string, SignatureFileKind>();
-        var count = await SignatureArchive.ReadAsync(archive, Commit, 10, (path, kind, bytes, digest, _) =>
+        using MemoryStream archive = Archive();
+        Dictionary<string, SignatureFileKind> files = new();
+        int count = await SignatureArchive.ReadAsync(archive, Commit, 10, (path, kind, bytes, digest, _) =>
         {
             CollectionAssert.AreEqual(SHA256.HashData(bytes), digest);
             files.Add(path, kind);
@@ -36,7 +36,7 @@ public sealed class SignatureArchiveTests(TestContext context)
     [DataRow(false, true)]
     public async Task Read_RejectsChangedOrMissingLicenseEvidence(bool changed, bool missing)
     {
-        using var archive = Archive(changed, missing);
+        using MemoryStream archive = Archive(changed, missing);
         await Assert.ThrowsAsync<SignatureLicenseException>(() => SignatureArchive.ReadAsync(archive, Commit, 10,
             (_, _, _, _, _) => Task.CompletedTask, context.CancellationToken));
     }
@@ -51,9 +51,9 @@ public sealed class SignatureArchiveTests(TestContext context)
 
     internal static MemoryStream Archive(bool changed = false, bool missing = false, string commit = Commit, bool lateInvalidEntry = false, bool includeC2 = false, int yaraBytes = 0)
     {
-        var output = new MemoryStream();
-        using (var gzip = new GZipStream(output, CompressionLevel.Fastest, leaveOpen: true))
-        using (var tar = new TarWriter(gzip, leaveOpen: true))
+        MemoryStream? output = new();
+        using (GZipStream gzip = new(output, CompressionLevel.Fastest, leaveOpen: true))
+        using (TarWriter tar = new(gzip, leaveOpen: true))
         {
             tar.WriteEntry(new PaxGlobalExtendedAttributesTarEntry([new("comment", commit)]));
             Write("LICENSE", changed ? new MemoryStream("changed"u8.ToArray()) : Fixture("LICENSE"));
@@ -65,7 +65,7 @@ public sealed class SignatureArchiveTests(TestContext context)
             Write("yara/LICENSE", new MemoryStream("other license"u8.ToArray()));
             if (lateInvalidEntry)
             {
-                for (var i = 0; i < 20; i++) Write($"yara/rule-{i}.yar", new MemoryStream("rule test { condition: true }"u8.ToArray()));
+                for (int i = 0; i < 20; i++) Write($"yara/rule-{i}.yar", new MemoryStream("rule test { condition: true }"u8.ToArray()));
                 Write("yara/../invalid.yar", new MemoryStream("invalid"u8.ToArray()));
             }
 

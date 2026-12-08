@@ -13,7 +13,7 @@ public sealed class HostAuditFeed(IDbContextFactory<HostMonitoringDbContext> con
     {
         if (source is not (AuditFeedSource.AgentSettings or AuditFeedSource.AgentQueueCapacity or AuditFeedSource.AgentMetricSettings or AuditFeedSource.HostMetricThresholds or AuditFeedSource.HostLogSources))
             throw new ArgumentException("Unsupported host audit source.");
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
         return await AgentAuditFeedCore.QueryAsync(db, source, query, token);
     }
 }
@@ -28,7 +28,7 @@ internal static class AgentAuditFeedCore
     {
         if (!AuditFeedLimits.Valid(query) || source is not (AuditFeedSource.AgentSettings or AuditFeedSource.AgentQueueCapacity or AuditFeedSource.AgentMetricSettings or AuditFeedSource.HostLogSources or AuditFeedSource.HostMetricThresholds))
             throw new ArgumentException("Invalid audit source or range.");
-        var skip = (query.Page - 1) * AuditFeedLimits.PageSize;
+        int skip = (query.Page - 1) * AuditFeedLimits.PageSize;
         AuditFeedEntry[] entries;
         bool more;
         if (source == AuditFeedSource.HostMetricThresholds)
@@ -46,11 +46,11 @@ internal static class AgentAuditFeedCore
             more = rows.Length > AuditFeedLimits.PageSize;
             entries = rows.Take(AuditFeedLimits.PageSize).Select(row =>
             {
-                var valid = row.ThresholdId != Guid.Empty && row.AgentId != Guid.Empty && Enum.IsDefined(row.Kind) &&
+                bool valid = row.ThresholdId != Guid.Empty && row.AgentId != Guid.Empty && Enum.IsDefined(row.Kind) &&
                     row.Kind != AgentMetricKind.CollectionUnavailable && !string.IsNullOrWhiteSpace(row.Source) &&
                     Enum.IsDefined(row.Comparison) && double.IsFinite(row.Value) &&
                     row.Value is >= 0 and <= AgentMetricBatchCodec.MaximumValue && row.FreshnessSeconds is >= 30 and <= 86400 && row.Version.Length == 8;
-                var details = valid ? new HostMetricThresholdAuditDetails(row.ThresholdId, row.AgentId, (int)row.Kind, row.Source, row.Dimension,
+                HostMetricThresholdAuditDetails? details = valid ? new HostMetricThresholdAuditDetails(row.ThresholdId, row.AgentId, (int)row.Kind, row.Source, row.Dimension,
                     row.Enabled, (int)row.Comparison, row.Value, row.FreshnessSeconds, Convert.ToBase64String(row.Version)) : null;
                 return new AuditFeedEntry(row.OccurredAt, row.ActorId, row.DeviceId,
                     valid ? AuditFeedAction.HostMetricThresholdChanged : AuditFeedAction.Unknown, AuditFeedOutcome.Recorded, MetricThreshold: details);
@@ -64,15 +64,15 @@ internal static class AgentAuditFeedCore
             more = rows.Length > AuditFeedLimits.PageSize;
             entries = rows.Take(AuditFeedLimits.PageSize).Select(row =>
             {
-                var action = row.Action switch
+                AuditFeedAction action = row.Action switch
                 {
                     HostLogSourceAction.Created => AuditFeedAction.HostLogSourceCreated,
                     HostLogSourceAction.Updated => AuditFeedAction.HostLogSourceUpdated,
                     HostLogSourceAction.Retired => AuditFeedAction.HostLogSourceRetired,
                     _ => AuditFeedAction.Unknown
                 };
-                var valid = action != AuditFeedAction.Unknown && row.SourceId != Guid.Empty && row.Generation != Guid.Empty && row.Version.Length == 8;
-                var details = valid ? new HostLogSourceAuditDetails(row.SourceId, row.Generation, row.Enabled, Convert.ToBase64String(row.Version)) : null;
+                bool valid = action != AuditFeedAction.Unknown && row.SourceId != Guid.Empty && row.Generation != Guid.Empty && row.Version.Length == 8;
+                HostLogSourceAuditDetails? details = valid ? new HostLogSourceAuditDetails(row.SourceId, row.Generation, row.Enabled, Convert.ToBase64String(row.Version)) : null;
                 return new AuditFeedEntry(row.OccurredAt, row.ActorId, row.DeviceId, valid ? action : AuditFeedAction.Unknown, AuditFeedOutcome.Recorded, HostLogSource: details);
             }).ToArray();
         }
@@ -85,8 +85,8 @@ internal static class AgentAuditFeedCore
             more = rows.Length > AuditFeedLimits.PageSize;
             entries = rows.Take(AuditFeedLimits.PageSize).Select(row =>
             {
-                var effective = new AgentMetricSettings(row.EffectiveHostIntervalSeconds, row.EffectiveProcessIntervalSeconds, row.EffectiveCpuMillisecondsPerMinute, row.EffectiveWorkingSetLimitMiB, row.EffectiveProcessCollectionBudgetMs, row.EffectiveIoLimitMiBPerMinute);
-                var valid = AgentMetricConfiguration.Valid(new(row.HostIntervalSeconds, row.ProcessIntervalSeconds, row.CpuMillisecondsPerMinute, row.WorkingSetLimitMiB, row.ProcessCollectionBudgetMs, row.IoLimitMiBPerMinute)) && effective.IsValid() &&
+                AgentMetricSettings effective = new(row.EffectiveHostIntervalSeconds, row.EffectiveProcessIntervalSeconds, row.EffectiveCpuMillisecondsPerMinute, row.EffectiveWorkingSetLimitMiB, row.EffectiveProcessCollectionBudgetMs, row.EffectiveIoLimitMiBPerMinute);
+                bool valid = AgentMetricConfiguration.Valid(new(row.HostIntervalSeconds, row.ProcessIntervalSeconds, row.CpuMillisecondsPerMinute, row.WorkingSetLimitMiB, row.ProcessCollectionBudgetMs, row.IoLimitMiBPerMinute)) && effective.IsValid() &&
                     row.ChangeVersion.Length == 8 && (row.HostIntervalSeconds is null || row.HostIntervalSeconds == effective.HostIntervalSeconds) &&
                     (row.ProcessIntervalSeconds is null || row.ProcessIntervalSeconds == effective.ProcessIntervalSeconds) &&
                     (row.CpuMillisecondsPerMinute is null || row.CpuMillisecondsPerMinute == effective.CpuMillisecondsPerMinute) &&
@@ -102,7 +102,7 @@ internal static class AgentAuditFeedCore
                         (row.IoLimitMiBPerMinute ?? AgentMetricSettings.Default.IoLimitMiBPerMinute) == effective.IoLimitMiBPerMinute) &&
                     (new AgentMetricSettingsSnapshot(AgentMetricSettingsSnapshot.CurrentSchema, row.EffectiveRevision, effective).IsValid() ||
                         row.IoLimitMiBPerMinute is null && AgentMetricSettingsSnapshot.MatchesLegacyAuditRevision(effective, row.EffectiveRevision, row.CpuMillisecondsPerMinute is null, row.WorkingSetLimitMiB is null, row.ProcessCollectionBudgetMs is null));
-                var details = valid ? new AgentMetricSettingsAuditDetails(row.HostIntervalSeconds, row.ProcessIntervalSeconds,
+                AgentMetricSettingsAuditDetails? details = valid ? new AgentMetricSettingsAuditDetails(row.HostIntervalSeconds, row.ProcessIntervalSeconds,
                     row.EffectiveHostIntervalSeconds, row.EffectiveProcessIntervalSeconds, row.EffectiveRevision, Convert.ToBase64String(row.ChangeVersion),
                     row.CpuMillisecondsPerMinute, row.EffectiveCpuMillisecondsPerMinute, row.WorkingSetLimitMiB, row.EffectiveWorkingSetLimitMiB,
                     row.ProcessCollectionBudgetMs, row.EffectiveProcessCollectionBudgetMs, row.IoLimitMiBPerMinute, row.EffectiveIoLimitMiBPerMinute) : null;
@@ -119,12 +119,12 @@ internal static class AgentAuditFeedCore
             more = rows.Length > AuditFeedLimits.PageSize;
             entries = rows.Take(AuditFeedLimits.PageSize).Select(row =>
             {
-                var effective = new AgentQueueCapacity(row.EffectivePayloadBytes, row.EffectiveBatchCount);
-                var valid = AgentQueueCapacityConfiguration.Valid(new(row.PayloadBytes, row.BatchCount)) && effective.IsValid() &&
+                AgentQueueCapacity effective = new(row.EffectivePayloadBytes, row.EffectiveBatchCount);
+                bool valid = AgentQueueCapacityConfiguration.Valid(new(row.PayloadBytes, row.BatchCount)) && effective.IsValid() &&
                     row.ChangeVersion.Length == 8 && (row.PayloadBytes is null || row.PayloadBytes == effective.PayloadBytes) &&
                     (row.BatchCount is null || row.BatchCount == effective.BatchCount) &&
                     new AgentQueueCapacitySnapshot(AgentQueueCapacitySnapshot.CurrentSchema, row.EffectiveRevision, effective).IsValid();
-                var details = valid ? new AgentQueueCapacityAuditDetails(row.PayloadBytes, row.BatchCount, row.EffectivePayloadBytes,
+                AgentQueueCapacityAuditDetails? details = valid ? new AgentQueueCapacityAuditDetails(row.PayloadBytes, row.BatchCount, row.EffectivePayloadBytes,
                     row.EffectiveBatchCount, row.EffectiveRevision, Convert.ToBase64String(row.ChangeVersion)) : null;
                 return new AuditFeedEntry(row.OccurredAt, row.ActorId, row.DeviceId,
                     valid ? AuditFeedAction.AgentQueueCapacityChanged : AuditFeedAction.Unknown, AuditFeedOutcome.Recorded, QueueCapacity: details);
@@ -140,14 +140,14 @@ internal static class AgentAuditFeedCore
             more = rows.Length > AuditFeedLimits.PageSize;
             entries = rows.Take(AuditFeedLimits.PageSize).Select(row =>
             {
-                var effective = new AgentSettings(row.EffectiveHeartbeatSeconds, row.EffectiveSettingsPollSeconds, row.EffectiveBatchIntervalSeconds);
-                var overrides = new AgentSettingsOverrides(row.HeartbeatSeconds, row.SettingsPollSeconds, row.BatchIntervalSeconds);
-                var valid = AgentConfiguration.Valid(overrides) && effective.IsValid() && row.ChangeVersion.Length == 8 &&
+                AgentSettings effective = new(row.EffectiveHeartbeatSeconds, row.EffectiveSettingsPollSeconds, row.EffectiveBatchIntervalSeconds);
+                AgentSettingsOverrides overrides = new(row.HeartbeatSeconds, row.SettingsPollSeconds, row.BatchIntervalSeconds);
+                bool valid = AgentConfiguration.Valid(overrides) && effective.IsValid() && row.ChangeVersion.Length == 8 &&
                     (row.HeartbeatSeconds is null || row.HeartbeatSeconds == effective.HeartbeatSeconds) &&
                     (row.SettingsPollSeconds is null || row.SettingsPollSeconds == effective.SettingsPollSeconds) &&
                     (row.BatchIntervalSeconds is null || row.BatchIntervalSeconds == effective.BatchIntervalSeconds) &&
                     new AgentSettingsSnapshot(AgentSettingsSnapshot.CurrentSchema, row.EffectiveRevision, effective).IsValid();
-                var details = valid ? new AgentSettingsAuditDetails(row.HeartbeatSeconds, row.SettingsPollSeconds, row.BatchIntervalSeconds,
+                AgentSettingsAuditDetails? details = valid ? new AgentSettingsAuditDetails(row.HeartbeatSeconds, row.SettingsPollSeconds, row.BatchIntervalSeconds,
                     row.EffectiveHeartbeatSeconds, row.EffectiveSettingsPollSeconds, row.EffectiveBatchIntervalSeconds,
                     row.EffectiveRevision, Convert.ToBase64String(row.ChangeVersion)) : null;
                 return new AuditFeedEntry(row.OccurredAt, row.ActorId, row.DeviceId,

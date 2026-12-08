@@ -27,24 +27,24 @@ public sealed class KevUpdateTests(TestContext context)
     [TestMethod]
     public Task Update_RestoresPurgedCatalogFromSameSource() => ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
     {
-        var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
-        var contexts = new ContextFactory(options); var source = new IntelligenceSource { Key = "cisa-kev", Enabled = true };
-        await using (var db = contexts.CreateDbContext()) { db.IntelligenceSources.Add(source); await db.SaveChangesAsync(token); }
-        var clients = new ClientFactory(_ => new(HttpStatusCode.OK) { Content = new StringContent(Catalog, Encoding.UTF8, "application/json") });
-        var update = new KevUpdate(contexts, clients, TimeProvider.System);
+        DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
+        ContextFactory contexts = new(options); IntelligenceSource source = new() { Key = "cisa-kev", Enabled = true };
+        await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) { db.IntelligenceSources.Add(source); await db.SaveChangesAsync(token); }
+        ClientFactory clients = new(_ => new(HttpStatusCode.OK) { Content = new StringContent(Catalog, Encoding.UTF8, "application/json") });
+        KevUpdate update = new(contexts, clients, TimeProvider.System);
         Assert.AreEqual(KevUpdateResult.Staged, await update.RunAsync(source.Id, token));
         Guid revisionId;
-        await using (var db = contexts.CreateDbContext())
+        await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
         {
-            var revision = await db.IntelligenceRevisions.SingleAsync(token); revisionId = revision.Id;
+            IntelligenceRevision? revision = await db.IntelligenceRevisions.SingleAsync(token); revisionId = revision.Id;
             revision.ContentPurgedAt = DateTimeOffset.UtcNow; revision.Normalized = false; revision.Artifact = [];
             await db.SaveChangesAsync(token);
         }
         Assert.AreEqual(KevUpdateResult.Conflict, await update.RunAsync(source.Id, token));
-        await using (var db = contexts.CreateDbContext()) await db.KevRecords.ExecuteDeleteAsync(token);
+        await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) await db.KevRecords.ExecuteDeleteAsync(token);
         Assert.AreEqual(KevUpdateResult.Staged, await update.RunAsync(source.Id, token));
-        await using var check = contexts.CreateDbContext();
-        var restored = await check.IntelligenceRevisions.SingleAsync(token);
+        await using SecurityAnalysisDbContext check = contexts.CreateDbContext();
+        IntelligenceRevision restored = await check.IntelligenceRevisions.SingleAsync(token);
         Assert.AreEqual(revisionId, restored.Id); Assert.IsTrue(restored.Normalized); Assert.IsNull(restored.ContentPurgedAt);
         Assert.AreEqual(1, await check.KevRecords.CountAsync(x => x.RevisionId == revisionId, token));
         Assert.AreEqual(revisionId, (await check.IntelligenceCaches.SingleAsync(token)).RevisionId);
@@ -54,29 +54,29 @@ public sealed class KevUpdateTests(TestContext context)
     public Task NormalizationFailure_RollsBackRevisionCacheAndSuccessfulCheck() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            var contexts = new ContextFactory(options);
-            var source = new IntelligenceSource { Key = "cisa-kev", Enabled = true };
-            await using (var db = contexts.CreateDbContext())
+            ContextFactory contexts = new(options);
+            IntelligenceSource source = new() { Key = "cisa-kev", Enabled = true };
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
             {
                 await db.Database.MigrateAsync(token);
                 db.IntelligenceSources.Add(source);
                 await db.SaveChangesAsync(token);
                 await db.Database.ExecuteSqlRawAsync("ALTER TABLE [security].[KevRecords] ADD CONSTRAINT [CK_RejectSecondBatchTest] CHECK ([CveId] <> 'CVE-2026-2256');", token);
             }
-            using var template = JsonDocument.Parse(Catalog);
-            var entry = template.RootElement.GetProperty("vulnerabilities")[0].GetRawText();
-            var entries = Enumerable.Range(0, 257).Select(i => entry.Replace("CVE-2026-1234", $"CVE-2026-{2000 + i}", StringComparison.Ordinal));
-            var largeCatalog = "{\"catalogVersion\":\"2026.1\",\"dateReleased\":\"2026-11-01T12:30:00Z\",\"count\":257,\"vulnerabilities\":[" + string.Join(',', entries) + "]}";
-            var clients = new ClientFactory(_ => new HttpResponseMessage(HttpStatusCode.OK)
+            using JsonDocument template = JsonDocument.Parse(Catalog);
+            string entry = template.RootElement.GetProperty("vulnerabilities")[0].GetRawText();
+            IEnumerable<string> entries = Enumerable.Range(0, 257).Select(i => entry.Replace("CVE-2026-1234", $"CVE-2026-{2000 + i}", StringComparison.Ordinal));
+            string largeCatalog = "{\"catalogVersion\":\"2026.1\",\"dateReleased\":\"2026-11-01T12:30:00Z\",\"count\":257,\"vulnerabilities\":[" + string.Join(',', entries) + "]}";
+            ClientFactory clients = new(_ => new HttpResponseMessage(HttpStatusCode.OK)
                 { Content = new StringContent(largeCatalog, Encoding.UTF8, "application/json") });
-            var failure = await Assert.ThrowsAsync<DbUpdateException>(() => new KevUpdate(contexts, clients, TimeProvider.System).RunAsync(source.Id, token));
+            DbUpdateException failure = await Assert.ThrowsAsync<DbUpdateException>(() => new KevUpdate(contexts, clients, TimeProvider.System).RunAsync(source.Id, token));
             Assert.IsInstanceOfType<SqlException>(failure.InnerException);
             Assert.AreEqual(547, ((SqlException)failure.InnerException).Number);
             Assert.Contains("CK_RejectSecondBatchTest", failure.InnerException.Message);
-            await using var check = contexts.CreateDbContext();
+            await using SecurityAnalysisDbContext check = contexts.CreateDbContext();
             Assert.AreEqual(0, await check.IntelligenceRevisions.CountAsync(token));
             Assert.AreEqual(0, await check.IntelligenceCaches.CountAsync(token));
             Assert.AreEqual(0, await check.KevRecords.CountAsync(token));
@@ -87,36 +87,36 @@ public sealed class KevUpdateTests(TestContext context)
     public Task Update_StagesValidDataAndPreservesActiveRevisionOnInvalidData() =>
         ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            var contexts = new ContextFactory(options);
-            var source = new IntelligenceSource { Key = "cisa-kev", Enabled = true };
-            await using (var setup = contexts.CreateDbContext())
+            ContextFactory contexts = new(options);
+            IntelligenceSource source = new() { Key = "cisa-kev", Enabled = true };
+            await using (SecurityAnalysisDbContext setup = contexts.CreateDbContext())
             {
                 setup.IntelligenceSources.Add(source);
                 await setup.SaveChangesAsync(token);
             }
-            var payload = Catalog;
-            var status = HttpStatusCode.OK;
-            var clients = new ClientFactory(_ =>
+            string? payload = Catalog;
+            HttpStatusCode status = HttpStatusCode.OK;
+            ClientFactory clients = new(_ =>
             {
-                var response = new HttpResponseMessage(status);
+                HttpResponseMessage? response = new(status);
                 response.Headers.ETag = new System.Net.Http.Headers.EntityTagHeaderValue("\"version-1\"");
                 if (status == HttpStatusCode.OK) response.Content = new StringContent(payload, Encoding.UTF8, "application/json");
                 return response;
             });
-            var update = new KevUpdate(contexts, clients, TimeProvider.System);
+            KevUpdate update = new(contexts, clients, TimeProvider.System);
             Assert.AreEqual(KevUpdateResult.Staged, await update.RunAsync(source.Id, token));
             status = HttpStatusCode.NotModified;
             Assert.AreEqual(KevUpdateResult.Unchanged, await update.RunAsync(source.Id, token));
             status = HttpStatusCode.OK;
             Guid revisionId;
-            await using (var db = contexts.CreateDbContext())
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
             {
-                var revision = await db.IntelligenceRevisions.SingleAsync(token);
+                IntelligenceRevision revision = await db.IntelligenceRevisions.SingleAsync(token);
                 revisionId = revision.Id;
-                var record = await db.KevRecords.SingleAsync(token);
+                KevRecord record = await db.KevRecords.SingleAsync(token);
                 Assert.AreEqual(revision.Id, record.RevisionId);
                 Assert.AreEqual("CVE-2026-1234", record.CveId);
                 Assert.AreEqual("Vendor", record.VendorProject);
@@ -127,7 +127,7 @@ public sealed class KevUpdateTests(TestContext context)
             }
             payload = "{invalid json";
             Assert.AreEqual(KevUpdateResult.Failed, await update.RunAsync(source.Id, token));
-            await using (var db = contexts.CreateDbContext())
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
             {
                 Assert.AreEqual(revisionId, (await db.IntelligenceActivations.SingleAsync(token)).RevisionId);
                 Assert.AreEqual(1, await db.IntelligenceRevisions.CountAsync(token));
@@ -139,25 +139,25 @@ public sealed class KevUpdateTests(TestContext context)
     public Task Update_ConfigurationChangedDuringDownload_DoesNotStageData() =>
         ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            var contexts = new ContextFactory(options);
-            var source = new IntelligenceSource { Key = "cisa-kev", Enabled = true };
-            await using (var db = contexts.CreateDbContext())
+            ContextFactory contexts = new(options);
+            IntelligenceSource source = new() { Key = "cisa-kev", Enabled = true };
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
             {
                 db.IntelligenceSources.Add(source);
                 await db.SaveChangesAsync(token);
             }
-            var clients = new ClientFactory(_ =>
+            ClientFactory clients = new(_ =>
             {
-                using var db = contexts.CreateDbContext();
+                using SecurityAnalysisDbContext db = contexts.CreateDbContext();
                 db.IntelligenceSources.Where(x => x.Id == source.Id).ExecuteUpdate(s => s.SetProperty(x => x.Enabled, false));
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Catalog, Encoding.UTF8, "application/json") };
             });
-            var update = new KevUpdate(contexts, clients, TimeProvider.System);
+            KevUpdate update = new(contexts, clients, TimeProvider.System);
             Assert.AreEqual(KevUpdateResult.Conflict, await update.RunAsync(source.Id, token));
-            await using var check = contexts.CreateDbContext();
+            await using SecurityAnalysisDbContext check = contexts.CreateDbContext();
             Assert.AreEqual(0, await check.IntelligenceRevisions.CountAsync(token));
         }, context.CancellationToken);
 
@@ -170,30 +170,30 @@ public sealed class KevUpdateTests(TestContext context)
     public Task Update_RevokedCachedVersion_DoesNotSendConditionalValidators() =>
         ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            var contexts = new ContextFactory(options);
-            var source = new IntelligenceSource { Key = "cisa-kev", Enabled = true };
-            await using (var db = contexts.CreateDbContext())
+            ContextFactory contexts = new(options);
+            IntelligenceSource source = new() { Key = "cisa-kev", Enabled = true };
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
             {
                 db.IntelligenceSources.Add(source);
                 await db.SaveChangesAsync(token);
             }
-            var calls = 0;
-            var clients = new ClientFactory(request =>
+            int calls = 0;
+            ClientFactory clients = new(request =>
             {
                 calls++;
                 if (calls == 2) Assert.IsFalse(request.Headers.IfNoneMatch.Any());
-                var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Catalog, Encoding.UTF8, "application/json") };
+                HttpResponseMessage? response = new(HttpStatusCode.OK) { Content = new StringContent(Catalog, Encoding.UTF8, "application/json") };
                 response.Headers.ETag = new System.Net.Http.Headers.EntityTagHeaderValue("\"version-1\"");
                 return response;
             });
-            var update = new KevUpdate(contexts, clients, TimeProvider.System);
+            KevUpdate update = new(contexts, clients, TimeProvider.System);
             Assert.AreEqual(KevUpdateResult.Staged, await update.RunAsync(source.Id, token));
-            await using (var db = contexts.CreateDbContext())
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
             {
-                var revision = await db.IntelligenceRevisions.SingleAsync(token);
+                IntelligenceRevision? revision = await db.IntelligenceRevisions.SingleAsync(token);
                 revision.Revoked = true;
                 await db.SaveChangesAsync(token);
             }
@@ -205,28 +205,28 @@ public sealed class KevUpdateTests(TestContext context)
     public Task Update_ConcurrentDownloads_DoNotCreateDuplicateRevisions() =>
         ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            var contexts = new ContextFactory(options);
-            var source = new IntelligenceSource { Key = "cisa-kev", Enabled = true };
-            await using (var db = contexts.CreateDbContext())
+            ContextFactory contexts = new(options);
+            IntelligenceSource source = new() { Key = "cisa-kev", Enabled = true };
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
             {
                 db.IntelligenceSources.Add(source);
                 await db.SaveChangesAsync(token);
             }
-            using var entered = new ManualResetEventSlim();
-            using var release = new ManualResetEventSlim();
-            var requests = 0;
-            var clients = new ClientFactory(_ =>
+            using ManualResetEventSlim entered = new();
+            using ManualResetEventSlim release = new();
+            int requests = 0;
+            ClientFactory clients = new(_ =>
             {
                 Interlocked.Increment(ref requests);
                 entered.Set();
                 if (!release.Wait(TimeSpan.FromSeconds(10), token)) throw new TimeoutException();
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Catalog, Encoding.UTF8, "application/json") };
             });
-            var update = new KevUpdate(contexts, clients, TimeProvider.System);
-            var first = Task.Run(() => update.RunAsync(source.Id, token), token);
+            KevUpdate update = new(contexts, clients, TimeProvider.System);
+            Task<KevUpdateResult> first = Task.Run(() => update.RunAsync(source.Id, token), token);
             try
             {
                 Assert.IsTrue(entered.Wait(TimeSpan.FromSeconds(10), token));
@@ -239,7 +239,7 @@ public sealed class KevUpdateTests(TestContext context)
             }
             Assert.AreEqual(KevUpdateResult.Staged, await first);
             Assert.AreEqual(1, requests);
-            await using var check = contexts.CreateDbContext();
+            await using SecurityAnalysisDbContext check = contexts.CreateDbContext();
             Assert.AreEqual(1, await check.IntelligenceRevisions.CountAsync(token));
         }, context.CancellationToken);
 
@@ -247,45 +247,45 @@ public sealed class KevUpdateTests(TestContext context)
     public Task Update_CachedRevisionRevokedBefore304_DoesNotMarkCheckSuccessful() =>
         ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            var contexts = new ContextFactory(options);
-            var source = new IntelligenceSource { Key = "cisa-kev", Enabled = true };
-            await using (var db = contexts.CreateDbContext())
+            ContextFactory contexts = new(options);
+            IntelligenceSource source = new() { Key = "cisa-kev", Enabled = true };
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
             {
                 db.IntelligenceSources.Add(source);
                 await db.SaveChangesAsync(token);
             }
-            var calls = 0;
-            var clients = new ClientFactory(request =>
+            int calls = 0;
+            ClientFactory clients = new(request =>
             {
                 calls++;
                 if (calls == 1)
                 {
-                    var initial = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Catalog, Encoding.UTF8, "application/json") };
+                    HttpResponseMessage? initial = new(HttpStatusCode.OK) { Content = new StringContent(Catalog, Encoding.UTF8, "application/json") };
                     initial.Headers.ETag = new System.Net.Http.Headers.EntityTagHeaderValue("\"version-1\"");
                     return initial;
                 }
                 Assert.IsTrue(request.Headers.IfNoneMatch.Any());
-                using var db = contexts.CreateDbContext();
+                using SecurityAnalysisDbContext db = contexts.CreateDbContext();
                 db.IntelligenceRevisions.Where(x => x.SourceId == source.Id).ExecuteUpdate(s => s.SetProperty(x => x.Revoked, true));
                 return new HttpResponseMessage(HttpStatusCode.NotModified);
             });
-            var update = new KevUpdate(contexts, clients, TimeProvider.System);
+            KevUpdate update = new(contexts, clients, TimeProvider.System);
             Assert.AreEqual(KevUpdateResult.Staged, await update.RunAsync(source.Id, token));
             DateTimeOffset? lastSuccess;
             Guid cachedRevision;
-            await using (var db = contexts.CreateDbContext())
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
             {
                 lastSuccess = (await db.IntelligenceSources.SingleAsync(token)).LastSuccessfulCheckAt;
                 cachedRevision = (await db.IntelligenceCaches.SingleAsync(token)).RevisionId;
             }
             Assert.AreEqual(KevUpdateResult.Conflict, await update.RunAsync(source.Id, token));
             Assert.AreEqual(2, calls);
-            await using var check = contexts.CreateDbContext();
+            await using SecurityAnalysisDbContext check = contexts.CreateDbContext();
             Assert.AreEqual(lastSuccess, (await check.IntelligenceSources.SingleAsync(token)).LastSuccessfulCheckAt);
-            var cache = await check.IntelligenceCaches.SingleAsync(token);
+            IntelligenceCache cache = await check.IntelligenceCaches.SingleAsync(token);
             Assert.AreEqual(cachedRevision, cache.RevisionId);
             Assert.AreEqual("\"version-1\"", cache.ETag);
             Assert.AreEqual(1, await check.IntelligenceRevisions.CountAsync(token));
@@ -295,42 +295,42 @@ public sealed class KevUpdateTests(TestContext context)
     public Task Update_NewMapping_ReimportsIdenticalBytesWithoutUsingOldValidators() =>
         ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
                     .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            var contexts = new ContextFactory(options);
-            var source = new IntelligenceSource { Key = "cisa-kev", Enabled = true };
-            var bytes = Encoding.UTF8.GetBytes(Catalog);
-            var oldRevision = new IntelligenceRevision
+            ContextFactory contexts = new(options);
+            IntelligenceSource source = new() { Key = "cisa-kev", Enabled = true };
+            byte[] bytes = Encoding.UTF8.GetBytes(Catalog);
+            IntelligenceRevision oldRevision = new()
             {
                 SourceId = source.Id, UpstreamVersion = "2026.1", ReleasedAt = DateTimeOffset.UtcNow,
                 RetrievedAt = DateTimeOffset.UtcNow, Digest = SHA256.HashData(bytes), Artifact = bytes,
                 SchemaVersion = KevCatalogValidator.SchemaRevision, MappingVersion = "kev-raw-v1",
                 LicenseEvidence = KevUpdate.LicenseEvidence, RecordCount = 1
             };
-            await using (var db = contexts.CreateDbContext())
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
             {
                 db.IntelligenceSources.Add(source);
                 db.IntelligenceRevisions.Add(oldRevision);
                 db.IntelligenceCaches.Add(new IntelligenceCache { SourceId = source.Id, RevisionId = oldRevision.Id, ETag = "\"old\"" });
                 await db.SaveChangesAsync(token);
             }
-            var clients = new ClientFactory(request =>
+            ClientFactory clients = new(request =>
             {
                 Assert.IsFalse(request.Headers.IfNoneMatch.Any());
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
             });
             Assert.AreEqual(KevUpdateResult.Staged, await new KevUpdate(contexts, clients, TimeProvider.System).RunAsync(source.Id, token));
-            await using var check = contexts.CreateDbContext();
+            await using SecurityAnalysisDbContext check = contexts.CreateDbContext();
             Assert.AreEqual(2, await check.IntelligenceRevisions.CountAsync(token));
-            var revision = await check.IntelligenceRevisions.SingleAsync(x => x.MappingVersion == KevUpdate.MappingVersion, token);
+            IntelligenceRevision revision = await check.IntelligenceRevisions.SingleAsync(x => x.MappingVersion == KevUpdate.MappingVersion, token);
             Assert.IsTrue(revision.Normalized);
             Assert.AreEqual(1, await check.KevRecords.CountAsync(x => x.RevisionId == revision.Id, token));
-            var original = await check.IntelligenceRevisions.SingleAsync(x => x.Id == oldRevision.Id, token);
+            IntelligenceRevision? original = await check.IntelligenceRevisions.SingleAsync(x => x.Id == oldRevision.Id, token);
             original.Revoked = true;
             await check.SaveChangesAsync(token);
             Assert.AreEqual(KevUpdateResult.Failed, await new KevUpdate(contexts, clients, TimeProvider.System).RunAsync(source.Id, token));
-            var publication = new IntelligencePublication(contexts, new OperationAuditWriter(), TimeProvider.System);
+            IntelligencePublication publication = new(contexts, new OperationAuditWriter(), TimeProvider.System);
             Assert.AreEqual(IntelligencePublicationResult.Unavailable,
                 await publication.ActivateAsync(source.Id, revision.Id, null, "", false, Guid.CreateVersion7(), token));
         }, context.CancellationToken);

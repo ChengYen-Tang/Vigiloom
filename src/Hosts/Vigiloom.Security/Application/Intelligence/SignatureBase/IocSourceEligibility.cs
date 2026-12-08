@@ -21,7 +21,7 @@ internal static class IocSourceEligibility
 
     internal static async Task<IocAssessment?> AssessAsync(SecurityAnalysisDbContext db, Guid sourceId, Guid revisionId, CancellationToken token)
     {
-        var revision = await db.IntelligenceRevisions.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId && x.Id == revisionId, token);
+        Domain.Intelligence.IntelligenceRevision? revision = await db.IntelligenceRevisions.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId && x.Id == revisionId, token);
         if (revision is null || revision.Revoked || !revision.Normalized || revision.SchemaVersion != SignatureRefresh.SchemaVersion ||
             revision.MappingVersion != SignatureRefresh.MappingVersion || revision.LicenseEvidence != SignatureRefresh.LicenseEvidence ||
             revision.UpstreamVersion.Length != 40 || !revision.UpstreamVersion.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f') ||
@@ -34,15 +34,15 @@ internal static class IocSourceEligibility
             (x.Path == "LICENSE" || x.Path == "README.md" || x.Path == HashPath || x.Path == C2Path))
             .OrderBy(x => x.Path).Select(x => new { x.Path, x.Kind, x.Content, x.Digest }).ToArrayAsync(token);
         if (files.Length != 4) return null;
-        var indicators = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var unsupported = 0;
-        var hashCount = 0;
-        var c2Count = 0;
-        using var digestBuilder = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        HashSet<string> indicators = new(StringComparer.OrdinalIgnoreCase);
+        int unsupported = 0;
+        int hashCount = 0;
+        int c2Count = 0;
+        using IncrementalHash digestBuilder = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         digestBuilder.AppendData(Encoding.UTF8.GetBytes(PolicyVersion + "\0" + revision.UpstreamVersion));
         foreach (var file in files)
         {
-            var digest = SHA256.HashData(file.Content);
+            byte[]? digest = SHA256.HashData(file.Content);
             if (!CryptographicOperations.FixedTimeEquals(digest, file.Digest)) return null;
             if (file.Path == "LICENSE" && (file.Kind != (int)SignatureFileKind.LicenseEvidence || Convert.ToHexStringLower(digest) != SignatureArchive.LicenseHash)) return null;
             if (file.Path == "README.md" && (file.Kind != (int)SignatureFileKind.LicenseEvidence || Convert.ToHexStringLower(digest) != SignatureArchive.ReadmeHash)) return null;
@@ -51,8 +51,8 @@ internal static class IocSourceEligibility
                 if (file.Kind != (int)SignatureFileKind.Ioc || ContainsLicenseNotice(file.Path, file.Content)) return null;
                 try
                 {
-                    var before = indicators.Count;
-                    foreach (var entry in IocParser.Parse(file.Path, file.Content))
+                    int before = indicators.Count;
+                    foreach (IocLine? entry in IocParser.Parse(file.Path, file.Content))
                         if (entry.Reason is null) indicators.Add(entry.Kind + ":" + entry.Value); else unsupported++;
                     if (file.Path == HashPath) hashCount = indicators.Count - before;
                     else c2Count = indicators.Count - before;
@@ -62,7 +62,7 @@ internal static class IocSourceEligibility
             digestBuilder.AppendData(Encoding.UTF8.GetBytes(file.Path + "\0"));
             digestBuilder.AppendData(digest);
         }
-        var valid = indicators.Count;
+        int valid = indicators.Count;
         if (valid == 0 || !files.Any(x => x.Path == "LICENSE") || !files.Any(x => x.Path == "README.md") ||
             !files.Any(x => x.Path == HashPath) || !files.Any(x => x.Path == C2Path)) return null;
         Span<byte> counts = stackalloc byte[16];
@@ -80,17 +80,17 @@ internal static class IocSourceEligibility
         string text;
         try { text = StrictUtf8.GetString(content); }
         catch (DecoderFallbackException) { return true; }
-        using var lines = new StringReader(text);
+        using StringReader lines = new(text);
         while (lines.ReadLine() is { } line)
         {
-            var trimmed = line.AsSpan().TrimStart();
+            ReadOnlySpan<char> trimmed = line.AsSpan().TrimStart();
             if (!trimmed.StartsWith("#", StringComparison.Ordinal))
             {
-                var separator = path == HashPath ? trimmed.IndexOf(';') : -1;
+                int separator = path == HashPath ? trimmed.IndexOf(';') : -1;
                 if (separator < 0) continue;
                 trimmed = trimmed[(separator + 1)..];
             }
-            foreach (var notice in LicenseNotices)
+            foreach (string? notice in LicenseNotices)
                 if (trimmed.Contains(notice, StringComparison.OrdinalIgnoreCase)) return true;
         }
         return false;

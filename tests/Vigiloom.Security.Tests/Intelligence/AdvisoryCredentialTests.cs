@@ -28,16 +28,16 @@ public sealed class AdvisoryCredentialTests(TestContext context)
     public Task Migration_RefusesToDiscardProtectedCredential() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            await using var db = new SecurityAnalysisDbContext(options);
+            await using SecurityAnalysisDbContext db = new(options);
             await db.Database.MigrateAsync(token);
-            var protection = new EphemeralDataProtectionProvider();
-            var encrypted = protection.CreateProtector(AdvisoryCredentials.ProtectionPurpose).Protect("ghp_test_token");
+            EphemeralDataProtectionProvider protection = new();
+            string encrypted = protection.CreateProtector(AdvisoryCredentials.ProtectionPurpose).Protect("ghp_test_token");
             db.IntelligenceSources.Add(new IntelligenceSource { Key = "github-reviewed", Enabled = true, ProtectedCredential = encrypted });
             await db.SaveChangesAsync(token);
-            var previous = db.Database.GetMigrations().Single(x => x.EndsWith("_AdvisoryFailureStatus", StringComparison.Ordinal));
-            var error = await Assert.ThrowsAsync<SqlException>(() => db.GetService<IMigrator>().MigrateAsync(previous, token));
+            string previous = db.Database.GetMigrations().Single(x => x.EndsWith("_AdvisoryFailureStatus", StringComparison.Ordinal));
+            SqlException error = await Assert.ThrowsAsync<SqlException>(() => db.GetService<IMigrator>().MigrateAsync(previous, token));
             Assert.AreEqual(51000, error.Number);
             Assert.AreEqual(encrypted, await db.IntelligenceSources.AsNoTracking().Select(x => x.ProtectedCredential).SingleAsync(token));
         }, context.CancellationToken);
@@ -45,19 +45,19 @@ public sealed class AdvisoryCredentialTests(TestContext context)
     [TestMethod]
     public void SharedKeyRing_AllowsSeparateWebAndWorkerProvidersToReadCredential()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"vigiloom-advisory-keys-{Guid.NewGuid():N}");
-        var directory = Directory.CreateDirectory(path);
+        string path = Path.Combine(Path.GetTempPath(), $"vigiloom-advisory-keys-{Guid.NewGuid():N}");
+        DirectoryInfo directory = Directory.CreateDirectory(path);
         try
         {
             static IDataProtectionProvider Provider(DirectoryInfo keys) => DataProtectionProvider.Create(keys,
                 options => options.SetApplicationName("Vigiloom-test"));
-            var encrypted = Provider(directory).CreateProtector(AdvisoryCredentials.ProtectionPurpose).Protect("ghp_test_token");
+            string encrypted = Provider(directory).CreateProtector(AdvisoryCredentials.ProtectionPurpose).Protect("ghp_test_token");
             Assert.AreEqual("ghp_test_token", Provider(directory).CreateProtector(AdvisoryCredentials.ProtectionPurpose).Unprotect(encrypted));
         }
         finally
         {
-            var full = Path.GetFullPath(path);
-            var parent = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
+            string? full = Path.GetFullPath(path);
+            string? parent = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
             if (!string.Equals(Path.GetDirectoryName(full), parent, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) ||
                 !Path.GetFileName(full).StartsWith("vigiloom-advisory-keys-", StringComparison.Ordinal) ||
                 (File.GetAttributes(full) & FileAttributes.ReparsePoint) != 0)
@@ -70,35 +70,35 @@ public sealed class AdvisoryCredentialTests(TestContext context)
     public Task Credential_IsProtectedAuditedAndUsedOnlyForGitHubRequests() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            var operationsOptions = new DbContextOptionsBuilder<OperationsDbContext>()
+            DbContextOptions<OperationsDbContext> operationsOptions = new DbContextOptionsBuilder<OperationsDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
-            var contexts = new Factory(options);
-            await using (var db = contexts.CreateDbContext()) await db.Database.MigrateAsync(token);
-            await using (var db = new OperationsDbContext(operationsOptions)) await db.Database.MigrateAsync(token);
-            var source = new IntelligenceSource { Key = "github-reviewed", Enabled = true };
-            await using (var db = contexts.CreateDbContext()) { db.IntelligenceSources.Add(source); await db.SaveChangesAsync(token); }
-            var protection = new EphemeralDataProtectionProvider();
-            var actor = Guid.CreateVersion7();
+            Factory contexts = new(options);
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) await db.Database.MigrateAsync(token);
+            await using (OperationsDbContext db = new(operationsOptions)) await db.Database.MigrateAsync(token);
+            IntelligenceSource source = new() { Key = "github-reviewed", Enabled = true };
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) { db.IntelligenceSources.Add(source); await db.SaveChangesAsync(token); }
+            EphemeralDataProtectionProvider protection = new();
+            Guid actor = Guid.CreateVersion7();
             const string secret = "ghp_sensitive_test_token";
-            var input = new AdvisoryCredentialUpdate(Convert.ToBase64String(source.Version), false, secret);
-            var failing = new AdvisoryCredentials(contexts, new FailingAudit(), protection, TimeProvider.System);
+            AdvisoryCredentialUpdate input = new(Convert.ToBase64String(source.Version), false, secret);
+            AdvisoryCredentials failing = new(contexts, new FailingAudit(), protection, TimeProvider.System);
             await Assert.ThrowsAsync<InvalidOperationException>(() => failing.UpdateAsync(source.Id, input, actor, token));
-            await using (var db = contexts.CreateDbContext()) Assert.IsNull((await db.IntelligenceSources.SingleAsync(token)).ProtectedCredential);
-            var credentials = new AdvisoryCredentials(contexts, new OperationAuditWriter(), protection, TimeProvider.System);
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) Assert.IsNull((await db.IntelligenceSources.SingleAsync(token)).ProtectedCredential);
+            AdvisoryCredentials credentials = new(contexts, new OperationAuditWriter(), protection, TimeProvider.System);
             Assert.AreEqual(AdvisoryCredentialResult.Updated, await credentials.UpdateAsync(source.Id, input, actor, token));
             Assert.AreEqual(AdvisoryCredentialResult.Conflict, await credentials.UpdateAsync(source.Id, input, actor, token));
-            await using (var db = contexts.CreateDbContext())
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
             {
-                var saved = await db.IntelligenceSources.SingleAsync(token);
+                IntelligenceSource saved = await db.IntelligenceSources.SingleAsync(token);
                 Assert.IsNotNull(saved.ProtectedCredential);
                 Assert.DoesNotContain(secret, saved.ProtectedCredential);
             }
-            var status = await new IntelligenceStatus(contexts, TimeProvider.System).GetSourcesAsync(1, token);
+            IntelligenceSourcePage status = await new IntelligenceStatus(contexts, TimeProvider.System).GetSourcesAsync(1, token);
             Assert.IsTrue(status.Items.Single().HasCredential);
-            var calls = 0;
-            var clients = new ClientFactory(request =>
+            int calls = 0;
+            ClientFactory clients = new(request =>
             {
                 calls++;
                 Assert.AreEqual("api.github.com", request.RequestUri!.Host);
@@ -108,17 +108,17 @@ public sealed class AdvisoryCredentialTests(TestContext context)
             });
             Assert.AreEqual(AdvisoryRefreshResult.Staged, await new AdvisoryRefresh(contexts, clients, TimeProvider.System, protection).RunDueAsync(token));
             Assert.AreEqual(4, calls);
-            var audit = await new OperationAuditQueryService(new OperationsFactory(operationsOptions))
+            OperationAuditPage audit = await new OperationAuditQueryService(new OperationsFactory(operationsOptions))
                 .QueryIntelligenceAsync(new OperationAuditQuery(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddMinutes(1)), token);
             Assert.HasCount(1, audit.Items);
             Assert.AreEqual(actor, audit.Items[0].ActorId);
             Assert.IsTrue(audit.Items[0].AdvisoryCredential?.Configured);
             Assert.DoesNotContain(secret, System.Text.Json.JsonSerializer.Serialize(audit));
-            var current = (await new IntelligenceStatus(contexts, TimeProvider.System).GetSourcesAsync(1, token)).Items.Single();
+            IntelligenceSourceView? current = (await new IntelligenceStatus(contexts, TimeProvider.System).GetSourcesAsync(1, token)).Items.Single();
             Assert.AreEqual(AdvisoryCredentialResult.Updated, await credentials.UpdateAsync(source.Id, new(current.Version, true, null), actor, token));
             Assert.IsFalse((await new IntelligenceStatus(contexts, TimeProvider.System).GetSourcesAsync(1, token)).Items.Single().HasCredential);
-            var anonymousCalls = 0;
-            var anonymousClients = new ClientFactory(request =>
+            int anonymousCalls = 0;
+            ClientFactory anonymousClients = new(request =>
             {
                 anonymousCalls++;
                 Assert.IsNull(request.Headers.Authorization);
@@ -129,43 +129,43 @@ public sealed class AdvisoryCredentialTests(TestContext context)
 
             current = (await new IntelligenceStatus(contexts, TimeProvider.System).GetSourcesAsync(1, token)).Items.Single();
             Assert.AreEqual(AdvisoryCredentialResult.Updated, await credentials.UpdateAsync(source.Id, new(current.Version, false, secret), actor, token));
-            var raceCalls = 0;
-            var racingClients = new ClientFactory(request =>
+            int raceCalls = 0;
+            ClientFactory racingClients = new(request =>
             {
                 raceCalls++;
                 Assert.AreEqual(secret, request.Headers.Authorization?.Parameter);
-                using var db = contexts.CreateDbContext();
-                var version = Convert.ToBase64String(db.IntelligenceSources.Single().Version);
+                using SecurityAnalysisDbContext db = contexts.CreateDbContext();
+                string version = Convert.ToBase64String(db.IntelligenceSources.Single().Version);
                 Assert.AreEqual(AdvisoryCredentialResult.Updated,
                     credentials.UpdateAsync(source.Id, new(version, false, "ghp_replacement_token"), actor, token).GetAwaiter().GetResult());
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]", Encoding.UTF8, "application/json") };
             });
             Assert.AreEqual(AdvisoryRefreshResult.Conflict, await new AdvisoryRefresh(contexts, racingClients, TimeProvider.System, protection).RunDueAsync(token));
             Assert.AreEqual(1, raceCalls);
-            await using (var db = contexts.CreateDbContext()) Assert.AreEqual(0, (await db.AdvisoryImports.SingleAsync(x => x.Phase < 4, token)).PageCount);
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext()) Assert.AreEqual(0, (await db.AdvisoryImports.SingleAsync(x => x.Phase < 4, token)).PageCount);
         }, context.CancellationToken);
 
     [TestMethod]
     public Task InvalidProtectedCredential_DoesNotFallBackToAnonymous() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
                 .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            var contexts = new Factory(options);
-            await using (var db = contexts.CreateDbContext())
+            Factory contexts = new(options);
+            await using (SecurityAnalysisDbContext db = contexts.CreateDbContext())
             {
                 await db.Database.MigrateAsync(token);
-                var originalProtection = new EphemeralDataProtectionProvider();
-                var protectedValue = originalProtection.CreateProtector(AdvisoryCredentials.ProtectionPurpose).Protect("ghp_test_token");
+                EphemeralDataProtectionProvider originalProtection = new();
+                string protectedValue = originalProtection.CreateProtector(AdvisoryCredentials.ProtectionPurpose).Protect("ghp_test_token");
                 db.IntelligenceSources.Add(new IntelligenceSource { Key = "github-reviewed", Enabled = true, ProtectedCredential = protectedValue });
                 await db.SaveChangesAsync(token);
             }
-            var calls = 0;
-            var clients = new ClientFactory(_ => { calls++; return new HttpResponseMessage(HttpStatusCode.OK); });
-            var result = await new AdvisoryRefresh(contexts, clients, TimeProvider.System, new EphemeralDataProtectionProvider()).RunDueAsync(token);
+            int calls = 0;
+            ClientFactory clients = new(_ => { calls++; return new HttpResponseMessage(HttpStatusCode.OK); });
+            AdvisoryRefreshResult result = await new AdvisoryRefresh(contexts, clients, TimeProvider.System, new EphemeralDataProtectionProvider()).RunDueAsync(token);
             Assert.AreEqual(AdvisoryRefreshResult.Failed, result);
             Assert.AreEqual(0, calls);
-            await using var check = contexts.CreateDbContext();
+            await using SecurityAnalysisDbContext check = contexts.CreateDbContext();
             Assert.AreEqual("credential-unavailable", (await check.AdvisoryImports.SingleAsync(token)).FailureCode);
         }, context.CancellationToken);
 

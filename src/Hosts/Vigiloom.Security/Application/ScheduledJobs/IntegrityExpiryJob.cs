@@ -12,7 +12,7 @@ public sealed class IntegrityExpiryJob(IntegrityExpiry expiry, ILogger<Integrity
     [AutomaticRetry(Attempts = 3)]
     public async Task RunAsync(CancellationToken token)
     {
-        var count = await expiry.RunAsync(token);
+        int count = await expiry.RunAsync(token);
         if (count > 0) logger.LogInformation("Closed or released {Count} integrity scans", count);
     }
 }

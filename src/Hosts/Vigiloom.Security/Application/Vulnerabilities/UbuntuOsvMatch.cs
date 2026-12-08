@@ -15,7 +15,7 @@ internal static class UbuntuOsvMatch
 
     internal static UbuntuOsvResult EvaluateCancellable(UbuntuOsvEvidence inventory, UbuntuOsvAdvisory advisory, CancellationToken token)
     {
-        var unknown = new UbuntuOsvResult(MatchState.Unknown, inventory.Origin);
+        UbuntuOsvResult unknown = new(MatchState.Unknown, inventory.Origin);
         if (!inventory.CompleteAndCurrent || !advisory.CompleteAndCurrent || advisory.Withdrawn ||
             inventory.Origin is not (PackageOrigin.AssumedDistribution or PackageOrigin.VerifiedDistribution) ||
             string.IsNullOrWhiteSpace(inventory.SourcePackage) || string.IsNullOrWhiteSpace(inventory.Ecosystem) ||
@@ -25,21 +25,21 @@ internal static class UbuntuOsvMatch
             !DebianVersion.TryCompare(inventory.SourceVersion, inventory.SourceVersion, out _)) return unknown;
 
         if (advisory.Ranges.Count == 0 || advisory.Ranges.Count > 128 || advisory.Versions.Count > 100_000) return unknown;
-        var listed = false;
-        var examined = 0;
-        foreach (var version in advisory.Versions)
+        bool listed = false;
+        int examined = 0;
+        foreach (string? version in advisory.Versions)
         {
             if ((examined++ & 1023) == 0) token.ThrowIfCancellationRequested();
-            if (!DebianVersion.TryCompare(inventory.SourceVersion, version, out var order)) return unknown;
+            if (!DebianVersion.TryCompare(inventory.SourceVersion, version, out int order)) return unknown;
             listed |= order == 0;
         }
-        var affected = false;
-        var hasUnknown = false;
-        var fixedRange = false;
-        foreach (var range in advisory.Ranges)
+        bool affected = false;
+        bool hasUnknown = false;
+        bool fixedRange = false;
+        foreach (UbuntuOsvRangeEvidence? range in advisory.Ranges)
         {
             token.ThrowIfCancellationRequested();
-            var state = range.Type == "ECOSYSTEM" ? UbuntuOsvRange.Evaluate(inventory.SourceVersion, range.Events) : MatchState.Unknown;
+            MatchState state = range.Type == "ECOSYSTEM" ? UbuntuOsvRange.Evaluate(inventory.SourceVersion, range.Events) : MatchState.Unknown;
             affected |= state == MatchState.Affected;
             fixedRange |= state == MatchState.Fixed;
             hasUnknown |= state == MatchState.Unknown;

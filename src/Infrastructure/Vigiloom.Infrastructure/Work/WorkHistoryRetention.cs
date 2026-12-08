@@ -9,18 +9,18 @@ public sealed class WorkHistoryRetention(string connectionString)
 {
     public async Task<string> DatabaseAsync(CancellationToken token)
     {
-        await using var connection = new SqlConnection(connectionString);
+        await using SqlConnection connection = new(connectionString);
         await connection.OpenAsync(token);
-        await using var command = connection.CreateCommand();
+        await using SqlCommand command = connection.CreateCommand();
         command.CommandText = "SELECT CONCAT(CONVERT(nvarchar(128), SERVERPROPERTY('ServerName')), '/', DB_NAME())";
         return (string)(await command.ExecuteScalarAsync(token))!;
     }
 
     public async Task<long> CountAsync(DateTimeOffset cutoff, CancellationToken token)
     {
-        await using var connection = new SqlConnection(connectionString);
+        await using SqlConnection connection = new(connectionString);
         await connection.OpenAsync(token);
-        await using var command = connection.CreateCommand();
+        await using SqlCommand command = connection.CreateCommand();
         command.CommandText = """
             SELECT COUNT_BIG(*) FROM scheduling.Outbox
             WHERE MessageType IN (@type, @eventType) AND ((State = 2 AND CompletedAt < @cutoff) OR
@@ -34,9 +34,9 @@ public sealed class WorkHistoryRetention(string connectionString)
 
     public async Task<int> DeleteBatchAsync(DateTimeOffset cutoff, int batchSize, CancellationToken token)
     {
-        await using var connection = new SqlConnection(connectionString);
+        await using SqlConnection connection = new(connectionString);
         await connection.OpenAsync(token);
-        await using var command = connection.CreateCommand();
+        await using SqlCommand command = connection.CreateCommand();
         command.CommandText = """
             ;WITH expired AS (
                 SELECT TOP (@batch) * FROM scheduling.Outbox

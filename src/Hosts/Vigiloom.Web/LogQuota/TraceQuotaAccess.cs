@@ -10,14 +10,14 @@ internal sealed class TraceQuotaAccess(HttpClient client)
 {
     public async Task<LogQuotaSnapshot> GetAsync(CancellationToken token)
     {
-        var result = await client.GetFromJsonAsync<QuotaContract>("internal/v1/trace-quota", token)
+        QuotaContract result = await client.GetFromJsonAsync<QuotaContract>("internal/v1/trace-quota", token)
             ?? throw new InvalidOperationException("Missing trace quota policy.");
         return Map(result);
     }
     public async Task<LogQuotaSnapshot?> UpdateAsync(LogQuotaValues values, string version, Guid actor, CancellationToken token)
     {
-        var input = new QuotaContract(values.SourceRate, values.SourceBurst, values.GlobalRate, values.GlobalBurst, version);
-        using var response = await client.PutAsJsonAsync("internal/v1/trace-quota", new UpdateTraceQuotaCommand(input, actor), token);
+        QuotaContract input = new(values.SourceRate, values.SourceBurst, values.GlobalRate, values.GlobalBurst, version);
+        using HttpResponseMessage response = await client.PutAsJsonAsync("internal/v1/trace-quota", new UpdateTraceQuotaCommand(input, actor), token);
         if (response.StatusCode == HttpStatusCode.Conflict) return null;
         if (response.StatusCode == HttpStatusCode.BadRequest) throw new ArgumentException("Invalid trace quota policy.");
         response.EnsureSuccessStatusCode();

@@ -16,12 +16,12 @@ internal static class SigmaEvaluator
         if (ruleSet.Snapshot.Availability != SigmaAvailability.Ready)
             return new(ruleSet.Snapshot, log.AgentId, log.MessageId, []);
 
-        var decoded = HostEventDecoder.Decode(log);
-        var results = new SigmaRuleObservation[ruleSet.Rules.Count];
-        for (var i = 0; i < results.Length; i++)
+        HostEvent decoded = HostEventDecoder.Decode(log);
+        SigmaRuleObservation[]? results = new SigmaRuleObservation[ruleSet.Rules.Count];
+        for (int i = 0; i < results.Length; i++)
         {
             token.ThrowIfCancellationRequested();
-            var entry = ruleSet.Rules[i];
+            SigmaCompiledEntry entry = ruleSet.Rules[i];
             IReadOnlyList<SigmaRuleException>? localExceptions = null;
             exceptions?.TryGetValue(entry.Source.Path, out localExceptions);
             results[i] = new(entry.Source, SigmaExceptions.Apply(entry.Rule.Match(decoded), decoded, localExceptions));

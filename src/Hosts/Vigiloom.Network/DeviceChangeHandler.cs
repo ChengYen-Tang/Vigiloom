@@ -18,7 +18,7 @@ public sealed class DeviceChangeHandler(PingSettings settings, PingStore store) 
             return null;
         }
         if (work.Kind != nameof(NetworkDeviceChanged)) throw new ArgumentException("Unsupported network work type.");
-        var change = JsonSerializer.Deserialize<NetworkDeviceChanged>(work.Payload)
+        NetworkDeviceChanged change = JsonSerializer.Deserialize<NetworkDeviceChanged>(work.Payload)
             ?? throw new ArgumentException("Device change is empty.");
         if (change.DeviceId.Version != 7 || change.Version is not { Length: 8 }) throw new ArgumentException("Invalid device change.");
         await settings.EnsureAsync(cancellationToken);

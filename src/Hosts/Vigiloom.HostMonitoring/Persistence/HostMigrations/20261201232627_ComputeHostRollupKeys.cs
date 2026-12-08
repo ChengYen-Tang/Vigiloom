@@ -12,7 +12,7 @@ public partial class ComputeHostRollupKeys : Migration
 
     private static void ReplaceKeys(MigrationBuilder migrationBuilder, bool persisted)
     {
-        var storage = persisted ? " PERSISTED" : "";
+        string storage = persisted ? " PERSISTED" : "";
         migrationBuilder.Sql($"""
             DROP INDEX [IX_HostMetricRollups_AgentId_Kind_WindowStart_SourceBytes_DimensionBytes] ON [agent].[HostMetricRollups];
             ALTER TABLE [agent].[HostMetricRollups] DROP COLUMN [SourceBytes], [DimensionBytes];

@@ -40,12 +40,12 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
         ArgumentNullException.ThrowIfNull(owner);
         if (!Enum.IsDefined(source) || generation < 1 || snapshotId.Version != 7 || batches.Count is < 1 or > InventoryChunkCodec.MaximumChunks)
             throw new ArgumentException("Invalid inventory generation.");
-        using var fingerprint = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using IncrementalHash fingerprint = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         int? schemaVersion = null;
-        for (var index = 0; index < batches.Count; index++)
+        for (int index = 0; index < batches.Count; index++)
         {
-            var batch = batches[index];
-            if (batch is null || !InventoryChunkCodec.TryRead(batch.Payload, out var chunk) ||
+            QueuedBatch? batch = batches[index];
+            if (batch is null || !InventoryChunkCodec.TryRead(batch.Payload, out InventoryChunk? chunk) ||
                 chunk!.BatchId != batch.BatchId || chunk.EnqueuedAt != batch.EnqueuedAt ||
                 Math.Max(1, chunk.Items.Count) != batch.RecordCount || chunk.Source != source ||
                 chunk.Generation != generation || chunk.SnapshotId != snapshotId || chunk.ChunkIndex != index || chunk.ChunkCount != batches.Count ||
@@ -65,12 +65,12 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
         ArgumentNullException.ThrowIfNull(owner);
         if (scopeId.Version != 7 || scopeRevision < 1 || generation < 1 || snapshotId.Version != 7 || policySaveToken.Version != 7 || gapGeneration is <= 0 || batches.Count is < 1 or > IntegrityChunkCodec.MaximumChunks)
             throw new ArgumentException("Invalid integrity generation.");
-        using var fingerprint = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using IncrementalHash fingerprint = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         IntegrityChunk? manifest = null;
-        for (var index = 0; index < batches.Count; index++)
+        for (int index = 0; index < batches.Count; index++)
         {
-            var batch = batches[index];
-            if (batch is null || !IntegrityChunkCodec.TryRead(batch.Payload, out var chunk) || chunk!.BatchId != batch.BatchId ||
+            QueuedBatch? batch = batches[index];
+            if (batch is null || !IntegrityChunkCodec.TryRead(batch.Payload, out IntegrityChunk? chunk) || chunk!.BatchId != batch.BatchId ||
                 chunk.EnqueuedAt != batch.EnqueuedAt || Math.Max(1, chunk.Items.Count) != batch.RecordCount || chunk.ScopeId != scopeId ||
                 chunk.ScopeRevision != scopeRevision || chunk.Generation != generation || chunk.SnapshotId != snapshotId ||
                 chunk.ChunkIndex != index || chunk.ChunkCount != batches.Count)
@@ -95,8 +95,8 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
         if (batches.Count > MaximumQueuedBatches) throw new ArgumentOutOfRangeException(nameof(batches));
         if (capacityBytes is < 1) throw new InvalidOperationException("Queue capacity must be positive.");
         if (maximumBatches is < 1 or > MaximumQueuedBatches) throw new InvalidOperationException("Queue batch limit is outside the supported range.");
-        var ids = new HashSet<Guid>();
-        foreach (var batch in batches)
+        HashSet<Guid>? ids = new();
+        foreach (QueuedBatch? batch in batches)
         {
             if (batch is null || batch.BatchId.Version != 7 || batch.RecordCount is < 1 or > MaximumBatchRecords ||
                 batch.Payload is not { Length: > 0 and <= MaximumBatchBytes } || !ids.Add(batch.BatchId))
@@ -107,10 +107,10 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
         await gate.WaitAsync(token);
         try
         {
-            await using var session = await vault.AcquireForTransportAsync(token);
+            await using IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
             if (owner is not null)
             {
-                var identity = await session.ReadAsync(token);
+                IdentityState? identity = await session.ReadAsync(token);
                 if (owner.AgentId != agentId || identity?.AgentId != agentId ||
                     !string.Equals(identity.Server, owner.Server, StringComparison.Ordinal) ||
                     !string.Equals(owner.StateDirectory, vault.StateDirectory, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
@@ -118,25 +118,25 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
             }
             if (integrity is not null)
             {
-                var policy = await session.ReadIntegritySettingsAsync(token);
+                AgentSavedIntegritySettings? policy = await session.ReadIntegritySettingsAsync(token);
                 if (policy is null || policy.AgentId != agentId || !string.Equals(policy.Server, owner!.Server, StringComparison.Ordinal) ||
                     policy.SaveToken != integrity.PolicySaveToken || policy.Snapshot is null || !policy.Snapshot.IsValid() ||
                     !policy.Snapshot.Scopes.Any(x => x.Id == integrity.ScopeId && x.Revision == integrity.ScopeRevision && x.Enabled))
                     return EnqueueResult.IntegrityPolicyChanged;
             }
-            var effective = capacityBytes is null || maximumBatches is null
+            AgentQueueCapacity effective = capacityBytes is null || maximumBatches is null
                 ? await AgentQueueCapacityStore.ReadEffectiveLockedAsync(session, agentId, token) : AgentQueueCapacity.Default;
-            var byteLimit = capacityBytes ?? effective.PayloadBytes;
-            var batchLimit = maximumBatches ?? effective.BatchCount;
-            using var connection = Open(session.DirectoryPath);
-            using var transaction = connection.BeginTransaction();
+            long byteLimit = capacityBytes ?? effective.PayloadBytes;
+            int batchLimit = maximumBatches ?? effective.BatchCount;
+            using SqliteConnection connection = Open(session.DirectoryPath);
+            using SqliteTransaction transaction = connection.BeginTransaction();
             if (inventory is not null)
             {
                 EnsureInventoryOutstandingTable(connection, transaction);
-                using var outstanding = connection.CreateCommand();
+                using SqliteCommand outstanding = connection.CreateCommand();
                 outstanding.Transaction = transaction;
                 outstanding.CommandText = "SELECT source, generation, snapshot_id, fingerprint FROM inventory_outstanding WHERE singleton = 1";
-                using var reader = outstanding.ExecuteReader();
+                using SqliteDataReader reader = outstanding.ExecuteReader();
                 if (reader.Read())
                     return reader.GetInt32(0) == (int)inventory.Source && reader.GetInt64(1) == inventory.Generation &&
                         string.Equals(reader.GetString(2), inventory.SnapshotId.ToString("D"), StringComparison.Ordinal)
@@ -147,10 +147,10 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
             {
                 EnsureInventoryOutstandingTable(connection, transaction);
                 EnsureIntegrityOutstandingTable(connection, transaction);
-                using var outstanding = connection.CreateCommand();
+                using SqliteCommand outstanding = connection.CreateCommand();
                 outstanding.Transaction = transaction;
                 outstanding.CommandText = "SELECT scope_id, scope_revision, generation, snapshot_id, fingerprint, gap_generation FROM integrity_outstanding WHERE singleton = 1";
-                using var reader = outstanding.ExecuteReader();
+                using SqliteDataReader reader = outstanding.ExecuteReader();
                 if (reader.Read())
                     return string.Equals(reader.GetString(0), integrity.ScopeId.ToString("D"), StringComparison.Ordinal) &&
                         reader.GetInt64(1) == integrity.ScopeRevision && reader.GetInt64(2) == integrity.Generation &&
@@ -161,16 +161,16 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
                         : EnqueueResult.IntegrityOutstanding;
             }
             long newBytes = 0;
-            var pending = new List<QueuedBatch>(batches.Count);
-            using var existing = connection.CreateCommand();
+            List<QueuedBatch> pending = new(batches.Count);
+            using SqliteCommand existing = connection.CreateCommand();
             existing.Transaction = transaction;
             existing.CommandText = "SELECT created_ticks, record_count, payload FROM batches WHERE batch_id = $id";
-            var id = existing.Parameters.Add("$id", SqliteType.Text);
-            foreach (var batch in batches)
+            SqliteParameter? id = existing.Parameters.Add("$id", SqliteType.Text);
+            foreach (QueuedBatch? batch in batches)
             {
                 token.ThrowIfCancellationRequested();
                 id.Value = batch.BatchId.ToString("D");
-                using var reader = existing.ExecuteReader();
+                using SqliteDataReader reader = existing.ExecuteReader();
                 if (reader.Read())
                 {
                     if (reader.GetInt64(0) != batch.EnqueuedAt.UtcTicks || reader.GetInt32(1) != batch.RecordCount ||
@@ -182,22 +182,22 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
             if (pending.Count == 0) return EnqueueResult.AlreadyQueued;
             // Waiting for queued batches to drain cannot make an oversized sample fit.
             if (newBytes > byteLimit || pending.Count > batchLimit) return EnqueueResult.ExceedsCapacity;
-            using (var size = connection.CreateCommand())
+            using (SqliteCommand size = connection.CreateCommand())
             {
                 size.Transaction = transaction;
                 size.CommandText = "SELECT queued_bytes, queued_count FROM queue_state WHERE singleton = 1";
-                using var reader = size.ExecuteReader();
+                using SqliteDataReader reader = size.ExecuteReader();
                 if (!reader.Read()) throw new InvalidDataException("Agent queue metadata is missing.");
                 if (newBytes > byteLimit - reader.GetInt64(0) || pending.Count > batchLimit - reader.GetInt64(1)) return EnqueueResult.Full;
             }
-            using var insert = connection.CreateCommand();
+            using SqliteCommand insert = connection.CreateCommand();
             insert.Transaction = transaction;
             insert.CommandText = "INSERT INTO batches(batch_id, created_ticks, record_count, payload) VALUES ($id, $created, $count, $payload)";
-            var insertId = insert.Parameters.Add("$id", SqliteType.Text);
-            var created = insert.Parameters.Add("$created", SqliteType.Integer);
-            var count = insert.Parameters.Add("$count", SqliteType.Integer);
-            var payload = insert.Parameters.Add("$payload", SqliteType.Blob);
-            foreach (var batch in pending)
+            SqliteParameter? insertId = insert.Parameters.Add("$id", SqliteType.Text);
+            SqliteParameter? created = insert.Parameters.Add("$created", SqliteType.Integer);
+            SqliteParameter? count = insert.Parameters.Add("$count", SqliteType.Integer);
+            SqliteParameter? payload = insert.Parameters.Add("$payload", SqliteType.Blob);
+            foreach (QueuedBatch? batch in pending)
             {
                 token.ThrowIfCancellationRequested();
                 insertId.Value = batch.BatchId.ToString("D");
@@ -206,7 +206,7 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
                 payload.Value = batch.Payload;
                 insert.ExecuteNonQuery();
             }
-            using var update = connection.CreateCommand();
+            using SqliteCommand update = connection.CreateCommand();
             update.Transaction = transaction;
             update.CommandText = "UPDATE queue_state SET queued_bytes = queued_bytes + $bytes, queued_count = queued_count + $count WHERE singleton = 1";
             update.Parameters.AddWithValue("$bytes", newBytes);
@@ -214,7 +214,7 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
             update.ExecuteNonQuery();
             if (inventory is not null)
             {
-                using var insertOutstanding = connection.CreateCommand();
+                using SqliteCommand insertOutstanding = connection.CreateCommand();
                 insertOutstanding.Transaction = transaction;
                 insertOutstanding.CommandText = "INSERT INTO inventory_outstanding(singleton, source, generation, snapshot_id, fingerprint) VALUES (1, $source, $generation, $snapshot, $fingerprint)";
                 insertOutstanding.Parameters.AddWithValue("$source", (int)inventory.Source);
@@ -222,11 +222,11 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
                 insertOutstanding.Parameters.AddWithValue("$snapshot", inventory.SnapshotId.ToString("D"));
                 insertOutstanding.Parameters.Add("$fingerprint", SqliteType.Blob).Value = inventory.Fingerprint;
                 insertOutstanding.ExecuteNonQuery();
-                using var versionCommand = connection.CreateCommand();
+                using SqliteCommand versionCommand = connection.CreateCommand();
                 versionCommand.Transaction = transaction;
                 versionCommand.CommandText = "PRAGMA user_version";
-                var currentVersion = Convert.ToInt32(versionCommand.ExecuteScalar());
-                var requiredVersion = inventory.SchemaVersion == InventoryChunkCodec.WindowsUpdateRelationshipsSchemaVersion ? 10 : inventory.SchemaVersion == InventoryChunkCodec.WindowsUpdateSchemaVersion ? 9 : inventory.SchemaVersion == InventoryChunkCodec.WindowsReleaseSchemaVersion ? 8 : inventory.SchemaVersion == InventoryChunkCodec.DpkgSourceSchemaVersion ? 7 : inventory.Source > InventorySource.HostVolumes ? 5 : 4;
+                int currentVersion = Convert.ToInt32(versionCommand.ExecuteScalar());
+                int requiredVersion = inventory.SchemaVersion == InventoryChunkCodec.WindowsUpdateRelationshipsSchemaVersion ? 10 : inventory.SchemaVersion == InventoryChunkCodec.WindowsUpdateSchemaVersion ? 9 : inventory.SchemaVersion == InventoryChunkCodec.WindowsReleaseSchemaVersion ? 8 : inventory.SchemaVersion == InventoryChunkCodec.DpkgSourceSchemaVersion ? 7 : inventory.Source > InventorySource.HostVolumes ? 5 : 4;
                 // A format-7 queue must retain the format-6 integrity tables even when
                 // no integrity batch has been queued yet, so missing tables fail closed.
                 if (requiredVersion >= 7) EnsureIntegrityOutstandingTable(connection, transaction);
@@ -235,16 +235,16 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
                     versionCommand.CommandText = $"PRAGMA user_version = {requiredVersion}";
                     versionCommand.ExecuteNonQuery();
                 }
-                using var insertMember = connection.CreateCommand();
+                using SqliteCommand insertMember = connection.CreateCommand();
                 insertMember.Transaction = transaction;
                 insertMember.CommandText = "INSERT INTO inventory_outstanding_batches(batch_id) VALUES ($id)";
-                var memberId = insertMember.Parameters.Add("$id", SqliteType.Text);
-                foreach (var batch in batches)
+                SqliteParameter? memberId = insertMember.Parameters.Add("$id", SqliteType.Text);
+                foreach (QueuedBatch? batch in batches)
                 {
                     memberId.Value = batch.BatchId.ToString("D");
                     insertMember.ExecuteNonQuery();
                 }
-                var retainedVersionSql = requiredVersion switch
+                string? retainedVersionSql = requiredVersion switch
                 {
                     7 => "INSERT INTO inventory_retained_v7(batch_id) VALUES ($id)",
                     8 => "INSERT INTO inventory_retained_v8(batch_id) VALUES ($id)",
@@ -255,12 +255,12 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
                 if (retainedVersionSql is not null)
                 {
                     insertMember.CommandText = retainedVersionSql;
-                    foreach (var batch in batches) { memberId.Value = batch.BatchId.ToString("D"); insertMember.ExecuteNonQuery(); }
+                    foreach (QueuedBatch? batch in batches) { memberId.Value = batch.BatchId.ToString("D"); insertMember.ExecuteNonQuery(); }
                 }
             }
             if (integrity is not null)
             {
-                using var command = connection.CreateCommand();
+                using SqliteCommand command = connection.CreateCommand();
                 command.Transaction = transaction;
                 command.CommandText = "INSERT INTO integrity_outstanding(singleton, scope_id, scope_revision, generation, snapshot_id, gap_generation, fingerprint) VALUES (1, $scope, $revision, $generation, $snapshot, $gap, $fingerprint)";
                 command.Parameters.AddWithValue("$scope", integrity.ScopeId.ToString("D"));
@@ -272,8 +272,8 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
                 command.ExecuteNonQuery();
                 command.Parameters.Clear();
                 command.CommandText = "INSERT INTO integrity_outstanding_batches(batch_id) VALUES ($id)";
-                var member = command.Parameters.Add("$id", SqliteType.Text);
-                foreach (var batch in batches) { member.Value = batch.BatchId.ToString("D"); command.ExecuteNonQuery(); }
+                SqliteParameter? member = command.Parameters.Add("$id", SqliteType.Text);
+                foreach (QueuedBatch? batch in batches) { member.Value = batch.BatchId.ToString("D"); command.ExecuteNonQuery(); }
                 command.CommandText = "PRAGMA user_version";
                 command.Parameters.Clear();
                 if (Convert.ToInt32(command.ExecuteScalar()) < 6) { command.CommandText = "PRAGMA user_version = 6"; command.ExecuteNonQuery(); }
@@ -299,36 +299,36 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
         try
         {
             token.ThrowIfCancellationRequested();
-            await using var session = await vault.AcquireForTransportAsync(token);
+            await using IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
             token.ThrowIfCancellationRequested();
-            var effective = capacityBytes is null || maximumBatches is null
+            AgentQueueCapacity effective = capacityBytes is null || maximumBatches is null
                 ? await AgentQueueCapacityStore.ReadEffectiveLockedAsync(session, agentId, token) : AgentQueueCapacity.Default;
-            var byteLimit = capacityBytes ?? effective.PayloadBytes;
-            var batchLimit = maximumBatches ?? effective.BatchCount;
-            using var connection = Open(session.DirectoryPath);
-            using var transaction = connection.BeginTransaction();
-            using (var existing = connection.CreateCommand())
+            long byteLimit = capacityBytes ?? effective.PayloadBytes;
+            int batchLimit = maximumBatches ?? effective.BatchCount;
+            using SqliteConnection connection = Open(session.DirectoryPath);
+            using SqliteTransaction transaction = connection.BeginTransaction();
+            using (SqliteCommand existing = connection.CreateCommand())
             {
                 existing.Transaction = transaction;
                 existing.CommandText = "SELECT created_ticks, record_count, payload FROM batches WHERE batch_id = $id";
                 existing.Parameters.AddWithValue("$id", batchId.ToString("D"));
-                using var reader = existing.ExecuteReader();
+                using SqliteDataReader reader = existing.ExecuteReader();
                 if (reader.Read())
                 {
-                    var same = reader.GetInt64(0) == enqueuedAt.UtcTicks && reader.GetInt32(1) == recordCount &&
+                    bool same = reader.GetInt64(0) == enqueuedAt.UtcTicks && reader.GetInt32(1) == recordCount &&
                         payload.Span.SequenceEqual((byte[])reader[2]);
                     return same ? EnqueueResult.AlreadyQueued : EnqueueResult.ConflictingBatch;
                 }
             }
-            using (var size = connection.CreateCommand())
+            using (SqliteCommand size = connection.CreateCommand())
             {
                 size.Transaction = transaction;
                 size.CommandText = "SELECT queued_bytes, queued_count FROM queue_state WHERE singleton = 1";
-                using var reader = size.ExecuteReader();
+                using SqliteDataReader reader = size.ExecuteReader();
                 if (!reader.Read()) throw new InvalidDataException("Agent queue metadata is missing.");
                 if (payload.Length > byteLimit - reader.GetInt64(0) || reader.GetInt64(1) >= batchLimit) return EnqueueResult.Full;
             }
-            using (var insert = connection.CreateCommand())
+            using (SqliteCommand insert = connection.CreateCommand())
             {
                 insert.Transaction = transaction;
                 insert.CommandText = "INSERT INTO batches(batch_id, created_ticks, record_count, payload) VALUES ($id, $created, $count, $payload); UPDATE queue_state SET queued_bytes = queued_bytes + $bytes, queued_count = queued_count + 1 WHERE singleton = 1";
@@ -352,10 +352,10 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
         await gate.WaitAsync(token);
         try
         {
-            await using var session = await vault.AcquireForTransportAsync(token);
+            await using IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
             token.ThrowIfCancellationRequested();
-            using var connection = Open(session.DirectoryPath);
-            using var command = connection.CreateCommand();
+            using SqliteConnection connection = Open(session.DirectoryPath);
+            using SqliteCommand command = connection.CreateCommand();
             command.CommandText = skipSchemaVersion is null && skipSecondSchemaVersion is null && skipThirdSchemaVersion is null
                 ? "SELECT batch_id, created_ticks, record_count, payload FROM batches WHERE rejection IS NULL ORDER BY ordinal LIMIT 1"
                 : """
@@ -370,7 +370,7 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
                 command.Parameters.AddWithValue("$other", skipSecondSchemaVersion ?? -999);
                 command.Parameters.AddWithValue("$third", skipThirdSchemaVersion ?? -999);
             }
-            using var reader = command.ExecuteReader();
+            using SqliteDataReader reader = command.ExecuteReader();
             return reader.Read() ? new QueuedBatch(Guid.Parse(reader.GetString(0)), new DateTimeOffset(reader.GetInt64(1), TimeSpan.Zero),
                 reader.GetInt32(2), (byte[])reader[3]) : null;
         }
@@ -383,13 +383,13 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
         await gate.WaitAsync(token);
         try
         {
-            await using var session = await vault.AcquireForTransportAsync(token);
-            var identity = await session.ReadAsync(token);
+            await using IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
+            IdentityState? identity = await session.ReadAsync(token);
             if (identity?.AgentId != owner.AgentId || owner.AgentId != agentId ||
                 !string.Equals(identity.Server, owner.Server, StringComparison.Ordinal) ||
                 !string.Equals(owner.StateDirectory, vault.StateDirectory, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) return false;
-            using var connection = Open(session.DirectoryPath);
-            using var command = connection.CreateCommand();
+            using SqliteConnection connection = Open(session.DirectoryPath);
+            using SqliteCommand command = connection.CreateCommand();
             command.CommandText = "SELECT 1 FROM batches WHERE batch_id = $id LIMIT 1";
             command.Parameters.AddWithValue("$id", batchId.ToString("D"));
             return command.ExecuteScalar() is not null;
@@ -404,10 +404,10 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
         await gate.WaitAsync(token);
         try
         {
-            await using var session = await vault.AcquireForTransportAsync(token);
-            using var connection = Open(session.DirectoryPath);
-            using var transaction = connection.BeginTransaction();
-            using var query = connection.CreateCommand();
+            await using IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
+            using SqliteConnection connection = Open(session.DirectoryPath);
+            using SqliteTransaction transaction = connection.BeginTransaction();
+            using SqliteCommand query = connection.CreateCommand();
             query.Transaction = transaction;
             query.CommandText = """
                 SELECT batch_id, created_ticks, record_count, payload FROM batches
@@ -418,23 +418,23 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
             query.Parameters.AddWithValue("$schema", Vigiloom.Contracts.Agent.Baseline.BaselineBatchCodec.SchemaVersion);
             query.Parameters.AddWithValue("$yara", Vigiloom.Contracts.Agent.Security.YaraResultBatchCodec.SchemaVersion);
             query.Parameters.AddWithValue("$yaraStart", Vigiloom.Contracts.Agent.Security.YaraStartBatchCodec.SchemaVersion);
-            var restored = new List<string>();
-            using (var reader = query.ExecuteReader())
+            List<string> restored = new();
+            using (SqliteDataReader reader = query.ExecuteReader())
                 while (reader.Read())
                 {
                     token.ThrowIfCancellationRequested();
-                    var pending = new QueuedBatch(Guid.Parse(reader.GetString(0)), new DateTimeOffset(reader.GetInt64(1), TimeSpan.Zero),
+                    QueuedBatch pending = new(Guid.Parse(reader.GetString(0)), new DateTimeOffset(reader.GetInt64(1), TimeSpan.Zero),
                         reader.GetInt32(2), (byte[])reader[3]);
-                    if (AgentBatchClient.MatchesQueueEntry(pending, out var schema) &&
+                    if (AgentBatchClient.MatchesQueueEntry(pending, out int schema) &&
                         schema is Vigiloom.Contracts.Agent.Baseline.BaselineBatchCodec.SchemaVersion or Vigiloom.Contracts.Agent.Security.YaraResultBatchCodec.SchemaVersion or Vigiloom.Contracts.Agent.Security.YaraStartBatchCodec.SchemaVersion)
                         restored.Add(pending.BatchId.ToString("D"));
                 }
-            using var update = connection.CreateCommand();
+            using SqliteCommand update = connection.CreateCommand();
             update.Transaction = transaction;
             update.CommandText = "UPDATE batches SET rejection = NULL WHERE batch_id = $id AND rejection = $reason";
-            var id = update.Parameters.Add("$id", SqliteType.Text);
+            SqliteParameter? id = update.Parameters.Add("$id", SqliteType.Text);
             update.Parameters.AddWithValue("$reason", (int)QueueRejection.InvalidLocalBatch);
-            foreach (var batch in restored) { token.ThrowIfCancellationRequested(); id.Value = batch; update.ExecuteNonQuery(); }
+            foreach (string? batch in restored) { token.ThrowIfCancellationRequested(); id.Value = batch; update.ExecuteNonQuery(); }
             token.ThrowIfCancellationRequested();
             transaction.Commit();
         }
@@ -448,10 +448,10 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
         await gate.WaitAsync(token);
         try
         {
-            await using var session = await vault.AcquireForTransportAsync(token);
+            await using IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
             token.ThrowIfCancellationRequested();
-            using var connection = Open(session.DirectoryPath);
-            using var command = connection.CreateCommand();
+            using SqliteConnection connection = Open(session.DirectoryPath);
+            using SqliteCommand command = connection.CreateCommand();
             command.CommandText = "UPDATE batches SET rejection = $reason WHERE batch_id = $id AND rejection IS NULL";
             command.Parameters.AddWithValue("$id", batchId.ToString("D"));
             command.Parameters.AddWithValue("$reason", (int)rejection);
@@ -466,7 +466,7 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
         await gate.WaitAsync(token);
         try
         {
-            await using var session = await vault.AcquireForTransportAsync(token);
+            await using IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
             token.ThrowIfCancellationRequested();
             return ReadStatusLocked(session);
         }
@@ -479,8 +479,8 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
 
     internal (QueueStatus Status, AgentQuarantineBreakdown Quarantine) ReadDiagnosticsLocked(IdentityVault.Session session)
     {
-        using var connection = Open(session.DirectoryPath);
-        using var command = connection.CreateCommand();
+        using SqliteConnection connection = Open(session.DirectoryPath);
+        using SqliteCommand command = connection.CreateCommand();
         command.CommandText = """
             SELECT q.queued_bytes, q.queued_count, COUNT(b.rejection),
                 COALESCE(SUM(CASE WHEN b.rejection = 1 THEN 1 ELSE 0 END), 0),
@@ -493,10 +493,10 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
             FROM queue_state AS q LEFT JOIN batches AS b ON b.rejection IS NOT NULL
             WHERE q.singleton = 1 GROUP BY q.queued_bytes, q.queued_count
             """;
-        using var reader = command.ExecuteReader();
+        using SqliteDataReader reader = command.ExecuteReader();
         if (!reader.Read()) throw new InvalidDataException("Agent queue metadata is missing.");
-        var status = new QueueStatus(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2));
-        var breakdown = new AgentQuarantineBreakdown(reader.GetInt64(3), reader.GetInt64(4), reader.GetInt64(5),
+        QueueStatus status = new(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2));
+        AgentQuarantineBreakdown breakdown = new(reader.GetInt64(3), reader.GetInt64(4), reader.GetInt64(5),
             reader.GetInt64(6), reader.GetInt64(7), reader.GetInt64(8), reader.GetInt64(9));
         return (status, breakdown);
     }
@@ -507,11 +507,11 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
         await gate.WaitAsync(token);
         try
         {
-            await using var session = await vault.AcquireForTransportAsync(token);
+            await using IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
             token.ThrowIfCancellationRequested();
-            using var connection = Open(session.DirectoryPath);
-            using var transaction = connection.BeginTransaction();
-            using var command = connection.CreateCommand();
+            using SqliteConnection connection = Open(session.DirectoryPath);
+            using SqliteTransaction transaction = connection.BeginTransaction();
+            using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = "DELETE FROM batches WHERE batch_id = $id RETURNING length(payload)";
             command.Parameters.AddWithValue("$id", batchId.ToString("D"));
@@ -530,7 +530,7 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
     private SqliteConnection Open(string directory)
     {
         if (agentId.Version != 7) throw new ArgumentException("A version 7 Agent ID is required.", nameof(agentId));
-        var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        SqliteConnection connection = new(new SqliteConnectionStringBuilder
         {
             DataSource = Path.Combine(directory, "transport.db"),
             Pooling = false,
@@ -539,9 +539,9 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
         try
         {
             connection.Open();
-            using var command = connection.CreateCommand();
+            using SqliteCommand command = connection.CreateCommand();
             command.CommandText = "PRAGMA user_version";
-            var version = (long)command.ExecuteScalar()!;
+            long version = (long)command.ExecuteScalar()!;
             if (version is not (0 or 1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10)) throw new InvalidDataException("The Agent transport database format is not supported by this version.");
             if (version is 4 or 5 or 6 or 7 or 8 or 9 or 10)
             {
@@ -590,7 +590,7 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
             command.ExecuteNonQuery();
             if (version == 0)
             {
-                using var transaction = connection.BeginTransaction();
+                using SqliteTransaction transaction = connection.BeginTransaction();
                 command.Transaction = transaction;
                 command.CommandText = "CREATE TABLE queue_state (singleton INTEGER PRIMARY KEY CHECK(singleton = 1), agent_id TEXT NOT NULL, queued_bytes INTEGER NOT NULL, queued_count INTEGER NOT NULL); INSERT INTO queue_state(singleton, agent_id, queued_bytes, queued_count) VALUES (1, $owner, 0, 0); CREATE TABLE batches (ordinal INTEGER PRIMARY KEY AUTOINCREMENT, batch_id TEXT NOT NULL UNIQUE, created_ticks INTEGER NOT NULL, record_count INTEGER NOT NULL, payload BLOB NOT NULL, rejection INTEGER NULL); PRAGMA user_version = 2";
                 command.Parameters.AddWithValue("$owner", agentId.ToString("D"));
@@ -599,7 +599,7 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
             }
             else if (version == 1)
             {
-                using var transaction = connection.BeginTransaction();
+                using SqliteTransaction transaction = connection.BeginTransaction();
                 command.Transaction = transaction;
                 command.CommandText = "ALTER TABLE batches ADD COLUMN rejection INTEGER NULL; PRAGMA user_version = 2";
                 command.ExecuteNonQuery();
@@ -614,18 +614,18 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
     {
         try
         {
-            var reader = new Utf8JsonReader(payload, new JsonReaderOptions { MaxDepth = 8 });
+            Utf8JsonReader reader = new(payload, new JsonReaderOptions { MaxDepth = 8 });
             if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject) return false;
             while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
             {
                 if (reader.TokenType != JsonTokenType.PropertyName) return false;
-                var isVersion = reader.ValueTextEquals("schemaVersion"u8);
+                bool isVersion = reader.ValueTextEquals("schemaVersion"u8);
                 if (!reader.Read()) return false;
                 if (isVersion)
                 {
-                    if (reader.TokenType == JsonTokenType.Number) return reader.TryGetInt32(out var version) && version is InventoryChunkCodec.SchemaVersion or InventoryChunkCodec.ProcessSchemaVersion or InventoryChunkCodec.DpkgSourceSchemaVersion or InventoryChunkCodec.WindowsReleaseSchemaVersion or InventoryChunkCodec.WindowsUpdateSchemaVersion or InventoryChunkCodec.WindowsUpdateRelationshipsSchemaVersion or IntegrityChunkCodec.SchemaVersion;
+                    if (reader.TokenType == JsonTokenType.Number) return reader.TryGetInt32(out int version) && version is InventoryChunkCodec.SchemaVersion or InventoryChunkCodec.ProcessSchemaVersion or InventoryChunkCodec.DpkgSourceSchemaVersion or InventoryChunkCodec.WindowsReleaseSchemaVersion or InventoryChunkCodec.WindowsUpdateSchemaVersion or InventoryChunkCodec.WindowsUpdateRelationshipsSchemaVersion or IntegrityChunkCodec.SchemaVersion;
                     return reader.TokenType == JsonTokenType.String &&
-                        int.TryParse(reader.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) && parsed is InventoryChunkCodec.SchemaVersion or InventoryChunkCodec.ProcessSchemaVersion or InventoryChunkCodec.DpkgSourceSchemaVersion or InventoryChunkCodec.WindowsReleaseSchemaVersion or InventoryChunkCodec.WindowsUpdateSchemaVersion or InventoryChunkCodec.WindowsUpdateRelationshipsSchemaVersion or IntegrityChunkCodec.SchemaVersion;
+                        int.TryParse(reader.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) && parsed is InventoryChunkCodec.SchemaVersion or InventoryChunkCodec.ProcessSchemaVersion or InventoryChunkCodec.DpkgSourceSchemaVersion or InventoryChunkCodec.WindowsReleaseSchemaVersion or InventoryChunkCodec.WindowsUpdateSchemaVersion or InventoryChunkCodec.WindowsUpdateRelationshipsSchemaVersion or IntegrityChunkCodec.SchemaVersion;
                 }
                 reader.Skip();
             }

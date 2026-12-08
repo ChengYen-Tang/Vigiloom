@@ -20,17 +20,17 @@ public sealed class ReceptionPageTests(TestContext context)
     public Task ReceptionSummaryIsAdministratorOnly() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
                 builder.UseSetting("Services:Observability:Url", "http://observability");
                 builder.UseSetting("Hangfire:Enabled", "false");
                 builder.ConfigureTestServices(services => services.AddHttpClient<ReceptionManagement>().ConfigurePrimaryHttpMessageHandler(() => new ReceptionHandler()));
             });
-            using var anonymous = PingTestSite.Client(web);
-            using var reader = PingTestSite.Client(web);
-            using var admin = PingTestSite.Client(web);
+            using HttpClient anonymous = PingTestSite.Client(web);
+            using HttpClient reader = PingTestSite.Client(web);
+            using HttpClient admin = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(reader, "reader", token);
             await PingTestSite.LoginAsync(admin, "admin", token);
             const string path = "/api/v1/service-reception";

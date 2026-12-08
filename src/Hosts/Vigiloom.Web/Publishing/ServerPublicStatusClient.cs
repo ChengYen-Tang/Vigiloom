@@ -27,8 +27,8 @@ internal sealed class ServerPublicStatusClient(PublicReader reader, PublicDevice
     private async Task<T?> ReadHistoryAsync<T>(Func<CancellationToken, Task<T?>> read, CancellationToken token) where T : class
     {
         if (!await admission.Gate.WaitAsync(0, token)) throw new InvalidOperationException("Public history is busy.");
-        using var timeout = new CancellationTokenSource(admission.Timeout, admission.Clock);
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token, timeout.Token);
+        using CancellationTokenSource timeout = new(admission.Timeout, admission.Clock);
+        using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token, timeout.Token);
         try { return await read(deadline.Token); }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { throw new TimeoutException("Public history timed out."); }
         finally { admission.Gate.Release(); }
@@ -37,8 +37,8 @@ internal sealed class ServerPublicStatusClient(PublicReader reader, PublicDevice
     private async Task<T> ReadStatusAsync<T>(Func<CancellationToken, Task<T>> read, CancellationToken token)
     {
         if (!await statusAdmission.Gate.WaitAsync(0, token)) throw new InvalidOperationException("Public status is busy.");
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token, timeout.Token);
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(15));
+        using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token, timeout.Token);
         try { return await read(deadline.Token); }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { throw new TimeoutException("Public status timed out."); }
         finally { statusAdmission.Gate.Release(); }

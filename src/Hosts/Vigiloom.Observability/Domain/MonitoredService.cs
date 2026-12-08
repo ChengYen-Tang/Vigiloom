@@ -28,7 +28,7 @@ public sealed class MonitoredService
         DateTimeOffset approvedAt, string? serviceNamespace = null)
     {
         if (id.Version != 7) throw new ArgumentException("A version 7 service ID is required.", nameof(id));
-        var candidate = new ServiceCandidate(sourceId, serviceKey, environment, displayName, approvedAt, serviceNamespace);
+        ServiceCandidate candidate = new(sourceId, serviceKey, environment, displayName, approvedAt, serviceNamespace);
         return new MonitoredService(candidate, approvedAt) { Id = id, CandidateId = null };
     }
 

@@ -20,31 +20,31 @@ public sealed class TemporalPingTransitionTests(TestContext context)
     [TestMethod]
     public Task PersistsDeliveryWithTransactionAndPreservesPredecessor() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
     {
-        var options = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(database.ConnectionString,
+        DbContextOptions<SchedulingDbContext> options = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(database.ConnectionString,
             sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
-        await using (var db = new SchedulingDbContext(options)) await db.Database.MigrateAsync(token);
-        var sink = new EventPingTransitionSink(new OutboxWriter([new Handler()]));
-        var transition = new PingTransition(Guid.CreateVersion7(), "example.org", 12, DateTimeOffset.UtcNow,
+        await using (SchedulingDbContext db = new(options)) await db.Database.MigrateAsync(token);
+        EventPingTransitionSink sink = new(new OutboxWriter([new Handler()]));
+        PingTransition transition = new(Guid.CreateVersion7(), "example.org", 12, DateTimeOffset.UtcNow,
             Reachability.Reachable, Reachability.Unreachable, new DeviceMonitoringContext("Server", []), 7);
-        await using var connection = new SqlConnection(database.ConnectionString);
+        await using SqlConnection connection = new(database.ConnectionString);
         await connection.OpenAsync(token);
-        await using (var transaction = (SqlTransaction)await connection.BeginTransactionAsync(token))
+        await using (SqlTransaction transaction = (SqlTransaction)await connection.BeginTransactionAsync(token))
         {
             await sink.RecordAsync(transition, connection, transaction, token);
             await transaction.RollbackAsync(token);
         }
-        await using (var transaction = (SqlTransaction)await connection.BeginTransactionAsync(token))
+        await using (SqlTransaction transaction = (SqlTransaction)await connection.BeginTransactionAsync(token))
         {
             await sink.RecordAsync(transition, connection, transaction, token);
             await transaction.CommitAsync(token);
         }
-        await using var command = connection.CreateCommand();
+        await using SqlCommand command = connection.CreateCommand();
         command.CommandText = "SELECT Payload FROM scheduling.Outbox";
-        var payload = (string?)await command.ExecuteScalarAsync(token);
+        string? payload = (string?)await command.ExecuteScalarAsync(token);
         Assert.IsNotNull(payload);
-        var request = JsonSerializer.Deserialize<Vigiloom.Infrastructure.Messaging.ServiceEvent>(payload);
+        Infrastructure.Messaging.ServiceEvent? request = JsonSerializer.Deserialize<Vigiloom.Infrastructure.Messaging.ServiceEvent>(payload);
         Assert.IsNotNull(request);
-        var delivery = JsonSerializer.Deserialize<PingTransitionDelivery>(request.Payload);
+        PingTransitionDelivery? delivery = JsonSerializer.Deserialize<PingTransitionDelivery>(request.Payload);
         Assert.IsNotNull(delivery);
         Assert.AreEqual(7L, delivery.PreviousTransitionGeneration);
         Assert.AreEqual(transition.DeviceId, delivery.Transition.DeviceId);

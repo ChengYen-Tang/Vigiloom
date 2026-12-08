@@ -14,37 +14,37 @@ public sealed class ResourceOpenApiTests(TestContext context)
     [TestMethod]
     public async Task DocumentsExternalPoliciesWithoutInternalEndpoints()
     {
-        using var factory = new WebApplicationFactory<ResourcesHost::Program>().WithWebHostBuilder(host =>
+        using WebApplicationFactory<ResourcesHost::Program> factory = new WebApplicationFactory<ResourcesHost::Program>().WithWebHostBuilder(host =>
         {
             host.UseEnvironment("Development");
             host.ConfigureTestServices(HostWorkers.RemoveBackgroundWork);
         });
-        using var client = factory.CreateClient();
-        using var document = await client.GetFromJsonAsync<JsonDocument>("/openapi/v1.json", context.CancellationToken);
-        var paths = document!.RootElement.GetProperty("paths");
+        using HttpClient client = factory.CreateClient();
+        using JsonDocument? document = await client.GetFromJsonAsync<JsonDocument>("/openapi/v1.json", context.CancellationToken);
+        JsonElement paths = document!.RootElement.GetProperty("paths");
         Assert.IsFalse(paths.EnumerateObject().Any(path => path.Name.StartsWith("/internal/", StringComparison.Ordinal)));
-        var read = paths.GetProperty("/api/v1/devices").GetProperty("get");
+        JsonElement read = paths.GetProperty("/api/v1/devices").GetProperty("get");
         Assert.Contains("monitoring.read", read.GetProperty("description").GetString()!);
         Assert.IsTrue(read.GetProperty("security")[0].TryGetProperty("BrowserSession", out _));
         Assert.IsTrue(read.GetProperty("security")[1].TryGetProperty("ApiBearer", out _));
         Assert.IsFalse(read.GetProperty("security")[0].TryGetProperty("Antiforgery", out _));
-        var addressMatches = paths.GetProperty("/api/v1/devices/address-matches").GetProperty("get");
+        JsonElement addressMatches = paths.GetProperty("/api/v1/devices/address-matches").GetProperty("get");
         Assert.Contains("monitoring.write", addressMatches.GetProperty("description").GetString()!);
         Assert.IsFalse(addressMatches.GetProperty("security")[0].TryGetProperty("Antiforgery", out _));
-        var createOperation = paths.GetProperty("/api/v1/devices").GetProperty("post");
+        JsonElement createOperation = paths.GetProperty("/api/v1/devices").GetProperty("post");
         Assert.Contains("monitoring.write", createOperation.GetProperty("description").GetString()!);
         Assert.IsTrue(createOperation.GetProperty("responses").TryGetProperty("429", out _));
         Assert.IsTrue(createOperation.GetProperty("responses").GetProperty("201").GetProperty("content").GetProperty("application/json").TryGetProperty("schema", out _));
-        var create = createOperation.GetProperty("security");
+        JsonElement create = createOperation.GetProperty("security");
         Assert.AreEqual(2, create.GetArrayLength());
         Assert.IsTrue(create[0].TryGetProperty("BrowserSession", out _));
         Assert.IsTrue(create[0].TryGetProperty("Antiforgery", out _));
         Assert.IsTrue(create[1].TryGetProperty("ApiBearer", out _));
-        var recoverOperation = paths.GetProperty("/api/v1/agent/recover").GetProperty("post");
+        JsonElement recoverOperation = paths.GetProperty("/api/v1/agent/recover").GetProperty("post");
         Assert.Contains("enrollment secret", recoverOperation.GetProperty("description").GetString()!);
-        var recover = recoverOperation.GetProperty("security");
+        JsonElement recover = recoverOperation.GetProperty("security");
         Assert.IsTrue(recover[0].TryGetProperty("AgentBearer", out _));
-        var enroll = paths.GetProperty("/api/v1/agent/enroll").GetProperty("post");
-        Assert.IsFalse(enroll.TryGetProperty("security", out var security) && security.GetArrayLength() > 0);
+        JsonElement enroll = paths.GetProperty("/api/v1/agent/enroll").GetProperty("post");
+        Assert.IsFalse(enroll.TryGetProperty("security", out JsonElement security) && security.GetArrayLength() > 0);
     }
 }

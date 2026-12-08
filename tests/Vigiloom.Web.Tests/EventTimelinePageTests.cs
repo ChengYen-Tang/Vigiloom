@@ -22,8 +22,8 @@ public sealed class EventTimelinePageTests(TestContext context)
     public Task DisplaysEmptyResultsAndRejectsInvertedDates() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
                 builder.UseSetting("Services:Resources:Url", "http://resources");
@@ -35,9 +35,9 @@ public sealed class EventTimelinePageTests(TestContext context)
                     services.AddHttpClient<RemoteTimelineReader>().ConfigurePrimaryHttpMessageHandler(() => new Timeline());
                 });
             });
-            using var reader = PingTestSite.Client(web);
+            using HttpClient reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(reader, "reader", token);
-            using (var response = await reader.GetAsync("/events", token))
+            using (HttpResponseMessage response = await reader.GetAsync("/events", token))
             {
                 response.EnsureSuccessStatusCode();
                 Assert.Contains("這段時間沒有事件", WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token)));

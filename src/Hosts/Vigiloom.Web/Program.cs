@@ -32,7 +32,7 @@ using Vigiloom.Contracts.Resources;
 using Hangfire;
 using Hangfire.Dashboard;
 
-var builder = WebApplication.CreateBuilder(args);
+WebApplicationBuilder? builder = WebApplication.CreateBuilder(args);
 builder.AddVigiloomSelfTelemetry("Vigiloom.Web");
 
 // Keep malformed minimal-API requests as 400 responses in Development as well as Production.
@@ -50,7 +50,7 @@ builder.Services.AddHttpClient<Vigiloom.Web.LogQuota.TraceQuotaAccess>((services
 
 builder.Services.AddHttpClient<Vigiloom.Web.Operations.AuditRetentionAccess>((services, client) =>
 {
-    var address = services.GetRequiredService<IConfiguration>()["Services:Operations:Url"];
+    string? address = services.GetRequiredService<IConfiguration>()["Services:Operations:Url"];
     client.BaseAddress = new Uri((string.IsNullOrWhiteSpace(address) ? "http://localhost" : address).TrimEnd('/') + "/");
 })
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
@@ -129,7 +129,7 @@ builder.Services.AddHttpClient<Vigiloom.Web.Devices.RemoteDeviceManagement>((ser
 builder.Services.AddScoped<IDeviceManagement>(services => services.GetRequiredService<Vigiloom.Web.Devices.RemoteDeviceManagement>());
 builder.Services.AddHttpClient<Vigiloom.Web.Groups.RemoteGroupManagement>((services, client) =>
 {
-    var url = services.GetRequiredService<IConfiguration>()["Services:Resources:Url"];
+    string? url = services.GetRequiredService<IConfiguration>()["Services:Resources:Url"];
     if (!string.IsNullOrWhiteSpace(url)) client.BaseAddress = new Uri(url.TrimEnd('/') + "/");
 })
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
@@ -141,7 +141,7 @@ builder.Services.AddHttpClient<Vigiloom.Web.Operations.RemoteAuditQuery>((servic
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddHttpClient<Vigiloom.Web.Events.RemoteTimelineReader>((services, client) =>
 {
-    var url = services.GetRequiredService<IConfiguration>()["Services:Operations:Url"];
+    string? url = services.GetRequiredService<IConfiguration>()["Services:Operations:Url"];
     if (!string.IsNullOrWhiteSpace(url)) client.BaseAddress = new Uri(url.TrimEnd('/') + "/");
 })
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
@@ -186,7 +186,7 @@ builder.Services.AddHttpClient<Vigiloom.Web.Services.SourceManagement>((services
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddHttpClient<Vigiloom.Web.HostMonitoring.RemoteAgentStatus>((services, client) =>
 {
-    var url = services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"];
+    string? url = services.GetRequiredService<IConfiguration>()["Services:HostMonitoring:Url"];
     if (!string.IsNullOrWhiteSpace(url)) client.BaseAddress = new Uri(url.TrimEnd('/') + "/");
 })
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
@@ -222,7 +222,7 @@ builder.Services.AddScoped<IAgentAssignments>(services => services.GetRequiredSe
 builder.Services.AddScoped<Vigiloom.Web.AgentVersions.YaraScanAccess>();
 builder.Services.AddHttpClient("security", (services, client) =>
 {
-    var address = services.GetRequiredService<IConfiguration>()["Services:Security:Url"] ?? "http://vigiloom-security";
+    string address = services.GetRequiredService<IConfiguration>()["Services:Security:Url"] ?? "http://vigiloom-security";
     client.BaseAddress = new Uri(address.TrimEnd('/') + "/");
     client.Timeout = TimeSpan.FromSeconds(30);
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
@@ -237,7 +237,7 @@ builder.Services.AddHttpClient<Vigiloom.Web.AgentPackages.RemoteAgentReleases>((
 builder.Services.AddScoped<IHostLogMonitoring>(services => services.GetRequiredService<Vigiloom.Web.HostMonitoring.RemoteAgentStatus>());
 builder.Services.AddHttpClient<Vigiloom.Web.LogQuota.LogQuotaReader>((services, client) =>
 {
-    var address = services.GetRequiredService<IConfiguration>()["Services:Operations:Url"];
+    string? address = services.GetRequiredService<IConfiguration>()["Services:Operations:Url"];
     client.BaseAddress = new Uri((string.IsNullOrWhiteSpace(address) ? "http://localhost" : address).TrimEnd('/') + "/");
 })
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
@@ -402,12 +402,12 @@ builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = 
 builder.Services.AddHealthChecks()
     .AddDbContextCheck<SchedulingDbContext>(name: "scheduling-database", tags: ["platform"]);
 
-var app = builder.Build();
+WebApplication? app = builder.Build();
 
 if (!string.IsNullOrWhiteSpace(app.Configuration["Services:Network:Url"]) && string.IsNullOrWhiteSpace(app.Configuration["Services:Resources:Url"]))
     throw new InvalidOperationException("Services:Resources:Url is required when Services:Network:Url is configured.");
 
-var forwardedHeaders = TrustedProxyForwarding.Create(builder.Configuration);
+ForwardedHeadersOptions? forwardedHeaders = TrustedProxyForwarding.Create(builder.Configuration);
 if (forwardedHeaders is not null) app.UseForwardedHeaders(forwardedHeaders);
 
 // Shared monitoring pages can contain account-specific or revocable publication data.
@@ -459,7 +459,7 @@ app.MapGet("/culture/set", (string? culture, string? returnUrl, HttpContext cont
     context.Response.Cookies.Append(CookieRequestCultureProvider.DefaultCookieName,
         CookieRequestCultureProvider.MakeCookieValue(new RequestCulture(culture)),
         new CookieOptions { IsEssential = true, SameSite = SameSiteMode.Lax, Secure = context.Request.IsHttps, MaxAge = TimeSpan.FromDays(365) });
-    var destination = returnUrl is { Length: > 0 } && returnUrl[0] == '/' &&
+    string destination = returnUrl is { Length: > 0 } && returnUrl[0] == '/' &&
         (returnUrl.Length == 1 || returnUrl[1] is not ('/' or '\\')) ? returnUrl : "/";
     return Results.LocalRedirect(destination);
 }).AllowAnonymous();
@@ -480,8 +480,8 @@ app.UseAntiforgery();
     dashboard.UseMiddleware<DashboardGuard>();
     dashboard.Run(async context =>
     {
-        var options = new DashboardOptions { AppPath = "/settings/jobs", Authorization = [new AdministratorDashboardFilter()] };
-        var middleware = new AspNetCoreDashboardMiddleware(_ => Task.CompletedTask,
+        DashboardOptions options = new() { AppPath = "/settings/jobs", Authorization = [new AdministratorDashboardFilter()] };
+        AspNetCoreDashboardMiddleware middleware = new(_ => Task.CompletedTask,
             context.RequestServices.GetRequiredService<JobStorage>(), options,
             context.RequestServices.GetRequiredService<Hangfire.Dashboard.RouteCollection>(), finalizeWhenNotFound: true);
         await middleware.Invoke(context);

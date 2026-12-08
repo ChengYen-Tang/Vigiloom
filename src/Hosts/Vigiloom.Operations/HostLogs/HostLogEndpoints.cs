@@ -20,19 +20,19 @@ internal static class HostLogEndpoints
             IDbContextFactory<OperationsDbContext> contexts, IOperationAuditWriter<OperationAudit> audit, TimeProvider clock, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "private, no-store";
-            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) || actor == Guid.Empty) return Results.Forbid();
+            if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return Results.Forbid();
             try
             {
                 if (deviceId == Guid.Empty || until <= from || until - from > TimeSpan.FromDays(31) || sourceId is { Version: not 7 })
                     throw new ArgumentException("Invalid host log query.");
-                using var device = await clients.CreateClient("Resources").GetAsync($"internal/v1/devices/{deviceId:D}/agent", token);
+                using HttpResponseMessage device = await clients.CreateClient("Resources").GetAsync($"internal/v1/devices/{deviceId:D}/agent", token);
                 if (device.StatusCode == HttpStatusCode.NotFound) return Results.Problem(statusCode: 404, title: "Device not found");
                 device.EnsureSuccessStatusCode();
                 HostLogPage page = await history.GetAsync(deviceId, from, until, cursor, sourceId, token, new(kind, level, search));
-                var retention = await clients.CreateClient("Observability").GetFromJsonAsync<TelemetryRetentionSnapshot>("internal/v1/telemetry-retention", token)
+                TelemetryRetentionSnapshot retention = await clients.CreateClient("Observability").GetFromJsonAsync<TelemetryRetentionSnapshot>("internal/v1/telemetry-retention", token)
                     ?? throw new InvalidOperationException("Observation service returned an empty retention policy.");
-                await using var db = await contexts.CreateDbContextAsync(token);
-                await using var transaction = await db.Database.BeginTransactionAsync(token);
+                await using OperationsDbContext db = await contexts.CreateDbContextAsync(token);
+                await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
                 await audit.AppendAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(),
                     new OperationAudit(actor, deviceId, clock.GetUtcNow().ToUniversalTime(), new EventEvidenceAccessed("host-log-list", deviceId, deviceId)), token);
                 await transaction.CommitAsync(token);

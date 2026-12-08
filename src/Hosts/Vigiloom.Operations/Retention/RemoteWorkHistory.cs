@@ -17,7 +17,7 @@ public sealed class RemoteWorkHistory(HttpClient client) : IBackgroundHistorySou
 
     private async Task<T> SendAsync<T>(string operation, WorkHistoryRequest input, CancellationToken token)
     {
-        using var response = await client.PostAsJsonAsync("internal/v1/work-history/" + operation, input, token);
+        using HttpResponseMessage response = await client.PostAsJsonAsync("internal/v1/work-history/" + operation, input, token);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken: token)
             ?? throw new InvalidOperationException("The service returned an empty work history response.");

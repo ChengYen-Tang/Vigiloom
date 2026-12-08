@@ -17,12 +17,12 @@ internal static class AgentConfiguration
 
     internal static AgentSettingsView ToView(Guid? deviceId, IReadOnlyList<AgentSetting> rows)
     {
-        var platform = rows.SingleOrDefault(x => x.DeviceId is null);
-        var device = deviceId is null ? null : rows.SingleOrDefault(x => x.DeviceId == deviceId);
-        var inherited = deviceId is null ? AgentSettings.Default : Resolve(AgentSettings.Default, Values(platform));
-        var effective = Resolve(AgentSettings.Default, Values(platform));
+        AgentSetting? platform = rows.SingleOrDefault(x => x.DeviceId is null);
+        AgentSetting? device = deviceId is null ? null : rows.SingleOrDefault(x => x.DeviceId == deviceId);
+        AgentSettings inherited = deviceId is null ? AgentSettings.Default : Resolve(AgentSettings.Default, Values(platform));
+        AgentSettings? effective = Resolve(AgentSettings.Default, Values(platform));
         if (device is not null) effective = Resolve(effective, Values(device));
-        var scope = deviceId is null ? platform : device;
+        AgentSetting? scope = deviceId is null ? platform : device;
         return new(deviceId, Values(scope), scope is null ? "" : Convert.ToBase64String(scope.Version), AgentSettingsSnapshot.Create(effective), AgentSettingsSnapshot.Create(inherited));
     }
 

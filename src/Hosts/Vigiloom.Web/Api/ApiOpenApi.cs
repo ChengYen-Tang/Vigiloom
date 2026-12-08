@@ -33,8 +33,8 @@ internal sealed class ApiOpenApi(IOptionsMonitor<CookieAuthenticationOptions> co
             Type = SecuritySchemeType.ApiKey, In = ParameterLocation.Header, Name = "RequestVerificationToken",
             Description = "Required together with the session and antiforgery cookies on browser-session writes."
         };
-        foreach (var (path, item) in document.Paths)
-        foreach (var (method, operation) in item.Operations ?? [])
+        foreach ((string path, IOpenApiPathItem item) in document.Paths)
+        foreach ((HttpMethod method, OpenApiOperation operation) in item.Operations ?? [])
         {
             if (path.StartsWith("/api/v1/public/", StringComparison.OrdinalIgnoreCase))
             {
@@ -45,7 +45,7 @@ internal sealed class ApiOpenApi(IOptionsMonitor<CookieAuthenticationOptions> co
                 path.StartsWith("/api/v1/admin/sigma/", StringComparison.OrdinalIgnoreCase) ||
                 path.StartsWith("/api/v1/agent-management/", StringComparison.OrdinalIgnoreCase))
             {
-                var session = new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference("BrowserSession", document)] = [] };
+                OpenApiSecurityRequirement? session = new() { [new OpenApiSecuritySchemeReference("BrowserSession", document)] = [] };
                 if (!method.ToString().Equals("Get", StringComparison.OrdinalIgnoreCase))
                     session[new OpenApiSecuritySchemeReference("Antiforgery", document)] = [];
                 operation.Security = [session];
@@ -79,12 +79,12 @@ internal sealed class ApiOpenApi(IOptionsMonitor<CookieAuthenticationOptions> co
                      path.Equals("/api/v1/groups", StringComparison.OrdinalIgnoreCase) ||
                      path.StartsWith("/api/v1/groups/", StringComparison.OrdinalIgnoreCase))
             {
-                var isMutation = !method.ToString().Equals("Get", StringComparison.OrdinalIgnoreCase);
-                var needsWrite = isMutation || path.EndsWith("/address-matches", StringComparison.OrdinalIgnoreCase);
-                var session = new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference("BrowserSession", document)] = [] };
+                bool isMutation = !method.ToString().Equals("Get", StringComparison.OrdinalIgnoreCase);
+                bool needsWrite = isMutation || path.EndsWith("/address-matches", StringComparison.OrdinalIgnoreCase);
+                OpenApiSecurityRequirement? session = new() { [new OpenApiSecuritySchemeReference("BrowserSession", document)] = [] };
                 if (isMutation) session[new OpenApiSecuritySchemeReference("Antiforgery", document)] = [];
                 operation.Security = [session, new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference("ApiBearer", document)] = [] }];
-                var authorization = needsWrite
+                string? authorization = needsWrite
                     ? "Requires an Administrator session or an API credential with monitoring.write."
                     : "Requires an Administrator or Read only session, or an API credential with monitoring.read.";
                 if (path.TrimEnd('/').Equals("/api/v1/devices", StringComparison.OrdinalIgnoreCase) && method.ToString().Equals("Post", StringComparison.OrdinalIgnoreCase))
@@ -122,7 +122,7 @@ internal sealed class ApiOpenApi(IOptionsMonitor<CookieAuthenticationOptions> co
                      path.StartsWith("/api/v1/log-quota", StringComparison.OrdinalIgnoreCase) ||
                      path.StartsWith("/api/v1/trace-quota", StringComparison.OrdinalIgnoreCase))
             {
-                var requirement = new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference("BrowserSession", document)] = [] };
+                OpenApiSecurityRequirement? requirement = new() { [new OpenApiSecuritySchemeReference("BrowserSession", document)] = [] };
                 if (!method.ToString().Equals("Get", StringComparison.OrdinalIgnoreCase)) requirement[new OpenApiSecuritySchemeReference("Antiforgery", document)] = [];
                 operation.Security = [requirement];
                 operation.Description = "Requires a signed-in Administrator session.";
@@ -158,7 +158,7 @@ internal sealed class ApiOpenApi(IOptionsMonitor<CookieAuthenticationOptions> co
                      path.StartsWith("/api/v1/session", StringComparison.OrdinalIgnoreCase) ||
                      path.StartsWith("/api/v1/workspace", StringComparison.OrdinalIgnoreCase))
             {
-                var requirement = new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference("BrowserSession", document)] = [] };
+                OpenApiSecurityRequirement? requirement = new() { [new OpenApiSecuritySchemeReference("BrowserSession", document)] = [] };
                 if (!method.ToString().Equals("Get", StringComparison.OrdinalIgnoreCase))
                     requirement[new OpenApiSecuritySchemeReference("Antiforgery", document)] = [];
                 operation.Security = [requirement];

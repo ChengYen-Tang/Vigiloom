@@ -15,21 +15,21 @@ public sealed class BaselineRefresh(IDbContextFactory<SecurityAnalysisDbContext>
 
     public async Task<BaselineRefreshResult> RunDueAsync(string key, CancellationToken token)
     {
-        var definition = BaselineDefinitions.Find(key) ?? throw new ArgumentException("Unknown baseline source.", nameof(key));
-        var observed = await EnsureSourceAsync(definition, token);
+        BaselineDefinition? definition = BaselineDefinitions.Find(key) ?? throw new ArgumentException("Unknown baseline source.", nameof(key));
+        IntelligenceSource? observed = await EnsureSourceAsync(definition, token);
         if (!observed.Enabled) return BaselineRefreshResult.Disabled;
         if (!IntelligenceRefresh.IsDue(observed, clock.GetUtcNow())) return BaselineRefreshResult.NotDue;
-        await using var lease = await IntelligenceRefreshLease.TryAcquireAsync(contexts, observed.Id, token);
+        await using IntelligenceRefreshLease? lease = await IntelligenceRefreshLease.TryAcquireAsync(contexts, observed.Id, token);
         if (lease is null) return BaselineRefreshResult.Busy;
 
         try
         {
-            using var client = clients.CreateClient(IntelligenceHttp.RepositoryClientName);
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            using HttpClient client = clients.CreateClient(IntelligenceHttp.RepositoryClientName);
+            using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(TimeSpan.FromSeconds(60));
-            using var response = await client.GetAsync(definition.Url, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            using HttpResponseMessage response = await client.GetAsync(definition.Url, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             response.EnsureSuccessStatusCode();
-            var content = await BoundedHttpBody.ReadAsync(response.Content, Math.Min(observed.MaximumBytes, 2 * 1024 * 1024), timeout.Token);
+            byte[]? content = await BoundedHttpBody.ReadAsync(response.Content, Math.Min(observed.MaximumBytes, 2 * 1024 * 1024), timeout.Token);
             if (!BaselineDefinitions.Matches(definition, content)) throw new InvalidDataException("Source content differs from the reviewed version.");
             return await SaveAsync(observed, definition, null, token);
         }
@@ -41,9 +41,9 @@ public sealed class BaselineRefresh(IDbContextFactory<SecurityAnalysisDbContext>
 
     private async Task<IntelligenceSource> EnsureSourceAsync(BaselineDefinition definition, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        var source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Key] = {definition.Key}").SingleOrDefaultAsync(token);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        IntelligenceSource? source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Key] = {definition.Key}").SingleOrDefaultAsync(token);
         if (source is null)
         {
             source = new IntelligenceSource { Key = definition.Key, Enabled = true };
@@ -56,9 +56,9 @@ public sealed class BaselineRefresh(IDbContextFactory<SecurityAnalysisDbContext>
 
     private async Task<BaselineRefreshResult> SaveAsync(IntelligenceSource observed, BaselineDefinition definition, string? error, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        var source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {observed.Id}").SingleOrDefaultAsync(token);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        IntelligenceSource? source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {observed.Id}").SingleOrDefaultAsync(token);
         if (source is null || !source.Enabled || !source.Version.AsSpan().SequenceEqual(observed.Version)) return BaselineRefreshResult.Conflict;
         source.LastCheckedAt = clock.GetUtcNow();
         source.LastError = error;
@@ -69,9 +69,9 @@ public sealed class BaselineRefresh(IDbContextFactory<SecurityAnalysisDbContext>
             return BaselineRefreshResult.Failed;
         }
 
-        var artifact = definition.Artifact;
-        var digest = SHA256.HashData(artifact);
-        var revision = await db.IntelligenceRevisions.SingleOrDefaultAsync(x => x.SourceId == source.Id && x.Digest == digest && x.MappingVersion == BaselineDefinitions.Mapping, token);
+        byte[] artifact = definition.Artifact;
+        byte[] digest = SHA256.HashData(artifact);
+        IntelligenceRevision? revision = await db.IntelligenceRevisions.SingleOrDefaultAsync(x => x.SourceId == source.Id && x.Digest == digest && x.MappingVersion == BaselineDefinitions.Mapping, token);
         if (revision is { Revoked: true } || await db.IntelligenceRevisions.AnyAsync(x => x.SourceId == source.Id && x.Digest == digest && x.Revoked, token))
         {
             source.LastError = "The reviewed baseline revision is revoked.";
@@ -79,7 +79,7 @@ public sealed class BaselineRefresh(IDbContextFactory<SecurityAnalysisDbContext>
             await transaction.CommitAsync(token);
             return BaselineRefreshResult.Failed;
         }
-        var staged = revision is null;
+        bool staged = revision is null;
         if (revision is null)
         {
             revision = new IntelligenceRevision { SourceId = source.Id, UpstreamVersion = definition.Commit, RetrievedAt = clock.GetUtcNow(),

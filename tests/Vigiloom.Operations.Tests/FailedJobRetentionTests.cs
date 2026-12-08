@@ -32,7 +32,7 @@ public sealed class FailedJobRetentionTests(TestContext context)
         {
             GlobalConfiguration.Configuration.UseNoOpLogProvider();
             await HangfireSchemaInstaller.InstallAsync(scheduling.ConnectionString, token);
-            using var host = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
+            using WebApplicationFactory<Program> host = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
             {
                 web.UseSetting("Hangfire:Enabled", "true");
                 web.UseSetting("Temporal:Enabled", "false");
@@ -48,24 +48,24 @@ public sealed class FailedJobRetentionTests(TestContext context)
                     services.RemoveAll<IBackgroundHistorySource>();
                 });
             });
-            using var client = host.CreateClient();
-            await using (var db = await host.Services.GetRequiredService<IDbContextFactory<OperationsDbContext>>().CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
-            await using (var db = await host.Services.GetRequiredService<IDbContextFactory<CentralLogsDbContext>>().CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
-            await using (var db = await host.Services.GetRequiredService<IDbContextFactory<SchedulingDbContext>>().CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
-            await using var scope = host.Services.CreateAsyncScope();
-            var jobs = scope.ServiceProvider.GetRequiredService<IBackgroundJobClient>();
-            var old = jobs.Create(Job.FromExpression(() => Probe()), new FailedState(new InvalidOperationException("old")));
-            var recent = jobs.Create(Job.FromExpression(() => Probe()), new FailedState(new InvalidOperationException("recent")));
-            await using (var connection = new SqlConnection(scheduling.ConnectionString))
+            using HttpClient client = host.CreateClient();
+            await using (OperationsDbContext db = await host.Services.GetRequiredService<IDbContextFactory<OperationsDbContext>>().CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
+            await using (CentralLogsDbContext db = await host.Services.GetRequiredService<IDbContextFactory<CentralLogsDbContext>>().CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
+            await using (SchedulingDbContext db = await host.Services.GetRequiredService<IDbContextFactory<SchedulingDbContext>>().CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
+            await using AsyncServiceScope scope = host.Services.CreateAsyncScope();
+            IBackgroundJobClient jobs = scope.ServiceProvider.GetRequiredService<IBackgroundJobClient>();
+            string old = jobs.Create(Job.FromExpression(() => Probe()), new FailedState(new InvalidOperationException("old")));
+            string recent = jobs.Create(Job.FromExpression(() => Probe()), new FailedState(new InvalidOperationException("recent")));
+            await using (SqlConnection connection = new(scheduling.ConnectionString))
             {
                 await connection.OpenAsync(token);
-                await using var command = connection.CreateCommand();
+                await using SqlCommand command = connection.CreateCommand();
                 command.CommandText = "UPDATE [hangfire].[State] SET [CreatedAt] = '2020-01-01T00:00:00', [Data] = JSON_MODIFY([Data], '$.FailedAt', '2020-01-01T00:00:00.0000000Z') WHERE [JobId] = @old AND [Name] = 'Failed'";
                 command.Parameters.AddWithValue("@old", old);
                 Assert.AreEqual(1, await command.ExecuteNonQueryAsync(token));
             }
             await scope.ServiceProvider.GetRequiredService<OperationsRetentionJob>().RunAsync(token);
-            using var jobConnection = scope.ServiceProvider.GetRequiredService<JobStorage>().GetConnection();
+            using Hangfire.Storage.IStorageConnection jobConnection = scope.ServiceProvider.GetRequiredService<JobStorage>().GetConnection();
             Assert.AreEqual("Deleted", jobConnection.GetStateData(old)?.Name);
             Assert.AreEqual("Failed", jobConnection.GetStateData(recent)?.Name);
         }, outerToken), context.CancellationToken);

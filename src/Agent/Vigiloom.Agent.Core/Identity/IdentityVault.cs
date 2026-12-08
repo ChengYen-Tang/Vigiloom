@@ -22,14 +22,14 @@ public sealed class IdentityVault(string directory)
 
     public Session Acquire()
     {
-        var directoryGuard = PrepareDirectory(directory);
+        SafeFileHandle? directoryGuard = PrepareDirectory(directory);
         try
         {
-            var lockPath = Path.Combine(directory, "identity.lock");
+            string lockPath = Path.Combine(directory, "identity.lock");
             RejectLink(lockPath);
-            var options = new FileStreamOptions { Mode = FileMode.OpenOrCreate, Access = FileAccess.ReadWrite, Share = FileShare.None };
+            FileStreamOptions? options = new() { Mode = FileMode.OpenOrCreate, Access = FileAccess.ReadWrite, Share = FileShare.None };
             if (!OperatingSystem.IsWindows()) options.UnixCreateMode = PrivateFile;
-            var stream = new FileStream(lockPath, options);
+            FileStream stream = new(lockPath, options);
             try
             {
                 if (OperatingSystem.IsLinux()) ValidateUnixFile(lockPath);
@@ -71,21 +71,21 @@ public sealed class IdentityVault(string directory)
             string.Equals(vault.StateDirectory, candidate.StateDirectory, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
         public async ValueTask DisposeAsync()
         {
-            var current = Interlocked.Exchange(ref lease, null);
+            IAsyncDisposable? current = Interlocked.Exchange(ref lease, null);
             if (current is not null) await current.DisposeAsync();
         }
     }
 
     private IAsyncDisposable AcquireWorkerOwnership(string fileName)
     {
-        var directoryGuard = PrepareDirectory(directory);
+        SafeFileHandle? directoryGuard = PrepareDirectory(directory);
         try
         {
-            var lockPath = Path.Combine(directory, fileName);
+            string lockPath = Path.Combine(directory, fileName);
             RejectLink(lockPath);
-            var options = new FileStreamOptions { Mode = FileMode.OpenOrCreate, Access = FileAccess.ReadWrite, Share = FileShare.None };
+            FileStreamOptions? options = new() { Mode = FileMode.OpenOrCreate, Access = FileAccess.ReadWrite, Share = FileShare.None };
             if (!OperatingSystem.IsWindows()) options.UnixCreateMode = PrivateFile;
-            var stream = new FileStream(lockPath, options);
+            FileStream stream = new(lockPath, options);
             try
             {
                 if (OperatingSystem.IsLinux()) ValidateUnixFile(lockPath);
@@ -101,7 +101,7 @@ public sealed class IdentityVault(string directory)
     // while waiting for an HTTP response.
     internal async ValueTask<Session> AcquireForTransportAsync(CancellationToken token)
     {
-        for (var attempt = 0; ; attempt++)
+        for (int attempt = 0; ; attempt++)
         {
             token.ThrowIfCancellationRequested();
             try { return Acquire(); }
@@ -122,25 +122,25 @@ public sealed class IdentityVault(string directory)
     [SupportedOSPlatform("windows")]
     private static SafeFileHandle PrepareWindowsDirectory(string path)
     {
-        var current = WindowsIdentity.GetCurrent().User ?? throw new UnauthorizedAccessException("The service identity is unavailable.");
-        var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
-        var administrators = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
-        var security = new DirectorySecurity();
+        SecurityIdentifier? current = WindowsIdentity.GetCurrent().User ?? throw new UnauthorizedAccessException("The service identity is unavailable.");
+        SecurityIdentifier system = new(WellKnownSidType.LocalSystemSid, null);
+        SecurityIdentifier administrators = new(WellKnownSidType.BuiltinAdministratorsSid, null);
+        DirectorySecurity security = new();
         security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
         security.SetOwner(current);
-        foreach (var sid in new[] { current, system, administrators }.Distinct())
+        foreach (SecurityIdentifier? sid in new[] { current, system, administrators }.Distinct())
             security.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl,
                 InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
-        var info = security.CreateDirectory(path);
-        var guard = WindowsIdentityPaths.OpenDirectory(path);
+        DirectoryInfo info = security.CreateDirectory(path);
+        SafeFileHandle guard = WindowsIdentityPaths.OpenDirectory(path);
         try
         {
             for (DirectoryInfo? directory = info; directory is not null; directory = directory.Parent) RejectLink(directory.FullName);
-            var existing = info.GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner);
+            DirectorySecurity? existing = info.GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner);
             if (!existing.AreAccessRulesProtected || existing.GetOwner(typeof(SecurityIdentifier)) is not SecurityIdentifier owner || owner != current)
                 throw new UnauthorizedAccessException("The Agent identity directory has an unexpected owner or inherited permissions.");
-            var allowed = new HashSet<SecurityIdentifier> { current, system, administrators };
-            var rules = existing.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().ToArray();
+            HashSet<SecurityIdentifier>? allowed = new() { current, system, administrators };
+            FileSystemAccessRule[]? rules = existing.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().ToArray();
             if (rules.Any(rule => rule.AccessControlType == AccessControlType.Allow && rule.IdentityReference is SecurityIdentifier sid && !allowed.Contains(sid)) ||
                 !rules.Any(rule => rule.AccessControlType == AccessControlType.Allow && rule.IdentityReference.Equals(current) &&
                     (rule.FileSystemRights & FileSystemRights.FullControl) == FileSystemRights.FullControl))
@@ -151,10 +151,7 @@ public sealed class IdentityVault(string directory)
     }
 
     [SupportedOSPlatform("linux")]
-    private static void ValidateUnixFile(string path)
-    {
-        LinuxIdentityPaths.ValidateFile(path);
-    }
+    private static void ValidateUnixFile(string path) => LinuxIdentityPaths.ValidateFile(path);
 
     private static void RejectLink(string path)
     {
@@ -173,7 +170,7 @@ public sealed class IdentityVault(string directory)
 
         public async Task<IdentityState?> ReadAsync(CancellationToken token)
         {
-            var state = await ReadFileAsync<IdentityState>("identity.dat", token);
+            IdentityState? state = await ReadFileAsync<IdentityState>("identity.dat", token);
             if (state is not null && state.Version != 1) throw new InvalidDataException("Unsupported Agent identity state version.");
             return state;
         }
@@ -199,13 +196,13 @@ public sealed class IdentityVault(string directory)
 
         private async Task<T?> ReadFileAsync<T>(string fileName, CancellationToken token, int maximumBytes = MaximumBytes) where T : class
         {
-            var path = Path.Combine(directory, fileName);
+            string? path = Path.Combine(directory, fileName);
             if (!File.Exists(path)) return null;
             RejectLink(path);
             if (OperatingSystem.IsLinux()) ValidateUnixFile(path);
-            await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.Asynchronous);
+            await using FileStream file = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.Asynchronous);
             if (file.Length <= 0 || file.Length > maximumBytes) throw new InvalidDataException("Invalid Agent identity state size.");
-            var encoded = new byte[(int)file.Length];
+            byte[] encoded = new byte[(int)file.Length];
             await file.ReadExactlyAsync(encoded, token);
             byte[]? plain = null;
             try
@@ -220,13 +217,13 @@ public sealed class IdentityVault(string directory)
 
         internal async Task<string?> ReadBootstrapEnrollmentAsync(CancellationToken token)
         {
-            var path = Path.Combine(directory, AgentEnrollmentBootstrap.FileName);
+            string? path = Path.Combine(directory, AgentEnrollmentBootstrap.FileName);
             if (!File.Exists(path)) return null;
             RejectLink(path);
             if (OperatingSystem.IsLinux()) ValidateUnixFile(path);
-            await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None, 128, FileOptions.Asynchronous);
+            await using FileStream file = new(path, FileMode.Open, FileAccess.Read, FileShare.None, 128, FileOptions.Asynchronous);
             if (file.Length != 84) throw new InvalidDataException("Invalid bootstrap enrollment data.");
-            var bytes = new byte[84];
+            byte[] bytes = new byte[84];
             try
             {
                 await file.ReadExactlyAsync(bytes, token);
@@ -238,7 +235,7 @@ public sealed class IdentityVault(string directory)
 
         internal void DeleteBootstrapEnrollment()
         {
-            var path = Path.Combine(directory, AgentEnrollmentBootstrap.FileName);
+            string? path = Path.Combine(directory, AgentEnrollmentBootstrap.FileName);
             if (!File.Exists(path)) return;
             RejectLink(path);
             if (OperatingSystem.IsLinux()) ValidateUnixFile(path);
@@ -266,16 +263,16 @@ public sealed class IdentityVault(string directory)
 
         private async Task WriteFileAsync<T>(string fileName, T state, CancellationToken token, int maximumBytes = MaximumBytes)
         {
-            var plain = JsonSerializer.SerializeToUtf8Bytes(state);
+            byte[] plain = JsonSerializer.SerializeToUtf8Bytes(state);
             byte[]? encoded = null;
-            var temp = Path.Combine(directory, Path.GetRandomFileName());
+            string temp = Path.Combine(directory, Path.GetRandomFileName());
             try
             {
                 encoded = OperatingSystem.IsWindows() ? ProtectedData.Protect(plain, null, DataProtectionScope.CurrentUser) : plain;
                 if (encoded.Length > maximumBytes) throw new InvalidDataException("Agent identity state is too large.");
-                var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None, Options = FileOptions.Asynchronous };
+                FileStreamOptions? options = new() { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None, Options = FileOptions.Asynchronous };
                 if (!OperatingSystem.IsWindows()) options.UnixCreateMode = PrivateFile;
-                await using (var file = new FileStream(temp, options))
+                await using (FileStream file = new(temp, options))
                 {
                     await file.WriteAsync(encoded, token);
                     await file.FlushAsync(token);

@@ -72,7 +72,7 @@ public abstract class AgentStatus
 
     public void RecordHeartbeat(DateTimeOffset now)
     {
-        var utc = now.ToUniversalTime();
+        DateTimeOffset utc = now.ToUniversalTime();
         if (LastHeartbeatAt is null || utc > LastHeartbeatAt) LastHeartbeatAt = utc;
     }
     public void WidenHeartbeatSafety(int intervalSeconds)

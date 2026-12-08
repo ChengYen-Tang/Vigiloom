@@ -94,7 +94,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     private async Task<OperationAuditPage> QueryAsync(OperationAuditQuery query, short kind, CancellationToken cancellationToken)
     {
         if (!Valid(query)) throw new ArgumentException("Use a UTC range of at most 31 days and a valid page.", nameof(query));
-        await using var db = await contexts.CreateDbContextAsync(cancellationToken);
+        await using OperationsDbContext db = await contexts.CreateDbContextAsync(cancellationToken);
         var rows = await db.AuditEvents.AsNoTracking().Where(x => x.OccurredAt >= query.From && x.OccurredAt < query.To &&
                 (kind != 0 ? x.Kind == kind || (kind == AuditKinds.AgentRegistrationRecordedV1 && x.Kind == AuditKinds.AgentVersionAssignedV1) || (kind == AuditKinds.EventTimelineAccessedV1 && x.Kind == AuditKinds.EventEvidenceAccessedV1) || (kind == AuditKinds.PublicationChangedV1 && x.Kind == AuditKinds.PublicationTemplateChangedV1) || (kind == AuditKinds.AgentInboxSettingsChangedV1 && x.Kind == AuditKinds.AgentInboxCleanupActivatedV1) ||
                     (kind == AuditKinds.AgentPackageSourceChangedV1 && (x.Kind == AuditKinds.AgentPackageCatalogueRefreshedV1 || x.Kind == AuditKinds.AgentPackageTrustInitializedV1)) ||
@@ -103,7 +103,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
             .OrderByDescending(x => x.OccurredAt).ThenByDescending(x => x.RowId)
             .Skip((query.Page - 1) * PageSize).Take(PageSize + 1)
             .Select(x => new { x.OccurredAt, x.ActorId, x.ResourceId, x.Kind, x.Details }).ToArrayAsync(cancellationToken);
-        var entries = rows.Take(PageSize).Select(x => new OperationAuditEntry(x.OccurredAt, x.ActorId, x.ResourceId,
+        OperationAuditEntry[] entries = rows.Take(PageSize).Select(x => new OperationAuditEntry(x.OccurredAt, x.ActorId, x.ResourceId,
             x.Kind == AuditKinds.SpeedSettingsChangedV1 ? ReadSpeedSettings(x.Details) : null,
             x.Kind == AuditKinds.PingSettingsChangedV1 ? ReadPingSettings(x.Details) : null,
             x.Kind == AuditKinds.AgentReplayPolicyChangedV1 ? ReadAgentReplayPolicy(x.Details) : null,
@@ -143,19 +143,19 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
             x.Kind == AuditKinds.EventEvidenceAccessedV1 ? ReadEventEvidence(x.Details) : null,
             x.Kind == AuditKinds.AgentRegistrationRecordedV1 ? ReadAgentRegistration(x.Details) : null,
             x.Kind == AuditKinds.AgentVersionAssignedV1 ? ReadAgentAssignment(x.Details) : null)).ToArray();
-        var more = rows.Length > PageSize;
+        bool more = rows.Length > PageSize;
         return new(entries, query.Page, more && query.Page < 1000, more && query.Page == 1000);
     }
 
     private static AgentRegistrationRecorded? ReadAgentRegistration(string details)
     {
-        try { var value = JsonSerializer.Deserialize<AgentRegistrationRecorded>(details, Options); return value is not null && OperationAuditValidation.IsValid(value) ? value : null; }
+        try { AgentRegistrationRecorded? value = JsonSerializer.Deserialize<AgentRegistrationRecorded>(details, Options); return value is not null && OperationAuditValidation.IsValid(value) ? value : null; }
         catch (JsonException) { return null; }
     }
 
     private static AgentVersionAssigned? ReadAgentAssignment(string details)
     {
-        try { var value = JsonSerializer.Deserialize<AgentVersionAssigned>(details, Options); return value is not null && OperationAuditValidation.IsValid(value) ? value : null; }
+        try { AgentVersionAssigned? value = JsonSerializer.Deserialize<AgentVersionAssigned>(details, Options); return value is not null && OperationAuditValidation.IsValid(value) ? value : null; }
         catch (JsonException) { return null; }
     }
 
@@ -163,7 +163,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<EventEvidenceAccessed>(details, Options);
+            EventEvidenceAccessed? value = JsonSerializer.Deserialize<EventEvidenceAccessed>(details, Options);
             return value is not null && OperationAuditValidation.IsValid(value) ? value : null;
         }
         catch (JsonException) { return null; }
@@ -173,7 +173,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<EventTimelineAccessed>(details, Options);
+            EventTimelineAccessed? value = JsonSerializer.Deserialize<EventTimelineAccessed>(details, Options);
             return value is not null && OperationAuditValidation.IsValid(value) ? value : null;
         }
         catch (JsonException) { return null; }
@@ -183,7 +183,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<AuditRetentionChanged>(details, Options);
+            AuditRetentionChanged? value = JsonSerializer.Deserialize<AuditRetentionChanged>(details, Options);
             return value is not null && OperationAuditValidation.IsValid(value) ? value : null;
         }
         catch (JsonException) { return null; }
@@ -193,7 +193,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<HostMetricRetentionChanged>(details, Options);
+            HostMetricRetentionChanged? value = JsonSerializer.Deserialize<HostMetricRetentionChanged>(details, Options);
             return value is not null && OperationAuditValidation.IsValid(value) ? value : null;
         }
         catch (JsonException) { return null; }
@@ -203,7 +203,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<TelemetryRetentionChanged>(details, Options);
+            TelemetryRetentionChanged? value = JsonSerializer.Deserialize<TelemetryRetentionChanged>(details, Options);
             return value is not null && OperationAuditValidation.IsValid(value) ? value : null;
         }
         catch (JsonException) { return null; }
@@ -213,7 +213,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<LineSettingsChanged>(details, Options);
+            LineSettingsChanged? value = JsonSerializer.Deserialize<LineSettingsChanged>(details, Options);
             return value?.Action is LineAuditAction.Channel or LineAuditAction.Group ? value : null;
         }
         catch (JsonException) { return null; }
@@ -223,7 +223,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<BaselineExceptionRecorded>(details, Options);
+            BaselineExceptionRecorded? value = JsonSerializer.Deserialize<BaselineExceptionRecorded>(details, Options);
             return value is not null && OperationAuditValidation.IsValid(value) ? value : null;
         }
         catch (JsonException) { return null; }
@@ -233,7 +233,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<SigmaRuleStateChanged>(details, Options);
+            SigmaRuleStateChanged? value = JsonSerializer.Deserialize<SigmaRuleStateChanged>(details, Options);
             return value?.TestId.Version == 7 ? value : null;
         }
         catch (JsonException) { return null; }
@@ -243,7 +243,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<IntelligenceOfflineImported>(details, Options);
+            IntelligenceOfflineImported? value = JsonSerializer.Deserialize<IntelligenceOfflineImported>(details, Options);
             return value?.RevisionId.Version == 7 ? value : null;
         }
         catch (JsonException) { return null; }
@@ -253,7 +253,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<IntelligenceRevisionRevoked>(details, Options);
+            IntelligenceRevisionRevoked? value = JsonSerializer.Deserialize<IntelligenceRevisionRevoked>(details, Options);
             return value?.RevisionId.Version == 7 ? value : null;
         }
         catch (JsonException) { return null; }
@@ -269,7 +269,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<AdvisoryImportAbandoned>(details, Options);
+            AdvisoryImportAbandoned? value = JsonSerializer.Deserialize<AdvisoryImportAbandoned>(details, Options);
             return value is not null && OperationAuditValidation.IsValid(value) ? value : null;
         }
         catch (JsonException) { return null; }
@@ -279,7 +279,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<IntelligenceRevisionActivated>(details, Options);
+            IntelligenceRevisionActivated? value = JsonSerializer.Deserialize<IntelligenceRevisionActivated>(details, Options);
             return value is not null && OperationAuditValidation.IsValid(value) ? value : null;
         }
         catch (JsonException) { return null; }
@@ -289,7 +289,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<IntelligencePolicyChanged>(details, Options);
+            IntelligencePolicyChanged? value = JsonSerializer.Deserialize<IntelligencePolicyChanged>(details, Options);
             return value is not null && OperationAuditValidation.IsValid(value) ? value : null;
         }
         catch (JsonException) { return null; }
@@ -299,7 +299,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<SpeedSettingsChanged>(details, Options);
+            SpeedSettingsChanged? value = JsonSerializer.Deserialize<SpeedSettingsChanged>(details, Options);
             return value is not null && OperationAuditValidation.IsValid(value) ? value : null;
         }
         catch (JsonException) { return null; }
@@ -309,7 +309,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<SpeedRetentionChanged>(details, Options);
+            SpeedRetentionChanged? value = JsonSerializer.Deserialize<SpeedRetentionChanged>(details, Options);
             return value is not null && OperationAuditValidation.IsValid(value) ? value : null;
         }
         catch (JsonException) { return null; }
@@ -319,7 +319,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<AgentInboxSettingsChanged>(details, Options);
+            AgentInboxSettingsChanged? value = JsonSerializer.Deserialize<AgentInboxSettingsChanged>(details, Options);
             return value is not null && OperationAuditValidation.IsValid(value) ? value : null;
         }
         catch (JsonException) { return null; }
@@ -329,7 +329,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<AgentPackageSourceChanged>(details, Options);
+            AgentPackageSourceChanged? value = JsonSerializer.Deserialize<AgentPackageSourceChanged>(details, Options);
             return value is not null && OperationAuditValidation.IsValid(value) ? value : null;
         }
         catch (JsonException) { return null; }
@@ -339,7 +339,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<AgentPackageCatalogueRefreshed>(details, Options);
+            AgentPackageCatalogueRefreshed? value = JsonSerializer.Deserialize<AgentPackageCatalogueRefreshed>(details, Options);
             return value is not null && OperationAuditValidation.IsValid(value) ? value : null;
         }
         catch (JsonException) { return null; }
@@ -349,7 +349,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<AgentPackageTrustInitialized>(details, Options);
+            AgentPackageTrustInitialized? value = JsonSerializer.Deserialize<AgentPackageTrustInitialized>(details, Options);
             return value is not null && OperationAuditValidation.IsValid(value) ? value : null;
         }
         catch (JsonException) { return null; }
@@ -359,7 +359,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<AgentInboxCleanupActivated>(details, Options);
+            AgentInboxCleanupActivated? value = JsonSerializer.Deserialize<AgentInboxCleanupActivated>(details, Options);
             return value is not null && OperationAuditValidation.IsValid(value) ? value : null;
         }
         catch (JsonException) { return null; }
@@ -369,7 +369,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<CollectorChanged>(details, Options);
+            CollectorChanged? value = JsonSerializer.Deserialize<CollectorChanged>(details, Options);
             return value is not null && OperationAuditValidation.IsValid(value) ? value : null;
         }
         catch (JsonException) { return null; }
@@ -379,7 +379,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<HealthTargetChanged>(details, Options);
+            HealthTargetChanged? value = JsonSerializer.Deserialize<HealthTargetChanged>(details, Options);
             return value is not null && OperationAuditValidation.IsValid(value) ? value : null;
         }
         catch (JsonException) { return null; }
@@ -389,7 +389,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<HealthNetworkPolicyChanged>(details, Options);
+            HealthNetworkPolicyChanged? value = JsonSerializer.Deserialize<HealthNetworkPolicyChanged>(details, Options);
             return value is not null && OperationAuditValidation.IsValid(value) ? value : null;
         }
         catch (JsonException) { return null; }
@@ -399,7 +399,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<PingSettingsChanged>(details, Options);
+            PingSettingsChanged? value = JsonSerializer.Deserialize<PingSettingsChanged>(details, Options);
             return value is not null && OperationAuditValidation.IsValid(value) ? value : null;
         }
         catch (JsonException) { return null; }
@@ -409,7 +409,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<AgentReplayPolicyChanged>(details, Options);
+            AgentReplayPolicyChanged? value = JsonSerializer.Deserialize<AgentReplayPolicyChanged>(details, Options);
             return value is not null && OperationAuditValidation.IsValid(value) ? value : null;
         }
         catch (JsonException) { return null; }
@@ -419,7 +419,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<ServiceApproved>(details, Options);
+            ServiceApproved? value = JsonSerializer.Deserialize<ServiceApproved>(details, Options);
             return value?.SourceId.Version == 7 ? value : null;
         }
         catch (JsonException) { return null; }
@@ -429,7 +429,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<ServiceSourceChanged>(details, Options);
+            ServiceSourceChanged? value = JsonSerializer.Deserialize<ServiceSourceChanged>(details, Options);
             return value?.Action is ServiceSourceAction.Issued or ServiceSourceAction.Revoked or ServiceSourceAction.CredentialRotated ? value : null;
         }
         catch (JsonException) { return null; }
@@ -439,7 +439,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<PublicationChanged>(details, Options);
+            PublicationChanged? value = JsonSerializer.Deserialize<PublicationChanged>(details, Options);
             return value is not null && OperationAuditValidation.IsValid(value) ? value : null;
         }
         catch (JsonException) { return null; }
@@ -449,7 +449,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<PublicationTemplateChanged>(details, Options);
+            PublicationTemplateChanged? value = JsonSerializer.Deserialize<PublicationTemplateChanged>(details, Options);
             return value is not null && OperationAuditValidation.IsValid(value) ? value : null;
         }
         catch (JsonException) { return null; }
@@ -459,7 +459,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<GroupChanged>(details, Options);
+            GroupChanged? value = JsonSerializer.Deserialize<GroupChanged>(details, Options);
             return value is not null && OperationAuditValidation.IsValid(value) ? value : null;
         }
         catch (JsonException) { return null; }
@@ -469,7 +469,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<InstancePolicyChanged>(details, Options);
+            InstancePolicyChanged? value = JsonSerializer.Deserialize<InstancePolicyChanged>(details, Options);
             return value is not null && OperationAuditValidation.IsValid(value) ? value : null;
         }
         catch (JsonException) { return null; }
@@ -479,7 +479,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<ServiceInstanceChanged>(details, Options);
+            ServiceInstanceChanged? value = JsonSerializer.Deserialize<ServiceInstanceChanged>(details, Options);
             return value is not null && OperationAuditValidation.IsValid(value) ? value : null;
         }
         catch (JsonException) { return null; }
@@ -489,7 +489,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<DeploymentLinkChanged>(details, Options);
+            DeploymentLinkChanged? value = JsonSerializer.Deserialize<DeploymentLinkChanged>(details, Options);
             return value is not null && OperationAuditValidation.IsValid(value) ? value : null;
         }
         catch (JsonException) { return null; }
@@ -499,7 +499,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<ServiceCollectionChanged>(details, Options);
+            ServiceCollectionChanged? value = JsonSerializer.Deserialize<ServiceCollectionChanged>(details, Options);
             return value is not null && OperationAuditValidation.IsValid(value) ? value : null;
         }
         catch (JsonException) { return null; }
@@ -509,7 +509,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<LogQuotaChanged>(details, Options);
+            LogQuotaChanged? value = JsonSerializer.Deserialize<LogQuotaChanged>(details, Options);
             return value is not null && OperationAuditValidation.IsValid(value) ? value : null;
         }
         catch (JsonException) { return null; }
@@ -519,7 +519,7 @@ public sealed class OperationAuditQueryService(IDbContextFactory<OperationsDbCon
     {
         try
         {
-            var value = JsonSerializer.Deserialize<TraceQuotaChanged>(details, Options);
+            TraceQuotaChanged? value = JsonSerializer.Deserialize<TraceQuotaChanged>(details, Options);
             return value is not null && OperationAuditValidation.IsValid(value) ? value : null;
         }
         catch (JsonException) { return null; }

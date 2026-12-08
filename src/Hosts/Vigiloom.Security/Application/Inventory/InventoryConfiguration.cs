@@ -15,10 +15,10 @@ public sealed class InventoryConfiguration(IDbContextFactory<SecurityAnalysisDbC
     public async Task<InventorySettingsView?> GetAsync(Guid? deviceId, CancellationToken token)
     {
         if (deviceId is { } id && (id == Guid.Empty || await devices.GetAsync(id, token) is null)) return null;
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        var rows = await db.InventorySettings.AsNoTracking().Where(x => x.DeviceId == null || x.DeviceId == deviceId).ToListAsync(token);
-        var view = ToView(deviceId, rows);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        List<InventorySetting> rows = await db.InventorySettings.AsNoTracking().Where(x => x.DeviceId == null || x.DeviceId == deviceId).ToListAsync(token);
+        InventorySettingsView view = ToView(deviceId, rows);
         await transaction.CommitAsync(token);
         return view;
     }
@@ -32,11 +32,11 @@ public sealed class InventoryConfiguration(IDbContextFactory<SecurityAnalysisDbC
         catch (FormatException) { return null; }
         if (version.Length is not (0 or 8)) return null;
         if (deviceId is { } id && await devices.GetAsync(id, token) is null) return null;
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
         if (deviceId is Guid targetId && await DeviceHistoryDeletion.IsDeletedAsync(db, targetId, token)) return null;
         List<InventorySetting> rows = await db.InventorySettings.FromSqlInterpolated($"SELECT * FROM [security].[InventorySettings] WITH (UPDLOCK, HOLDLOCK) WHERE [DeviceId] IS NULL OR [DeviceId] = {deviceId}").ToListAsync(token);
-        var setting = rows.SingleOrDefault(x => x.DeviceId == deviceId);
+        InventorySetting? setting = rows.SingleOrDefault(x => x.DeviceId == deviceId);
         if (setting is null)
         {
             if (version.Length != 0) return null;
@@ -54,7 +54,7 @@ public sealed class InventoryConfiguration(IDbContextFactory<SecurityAnalysisDbC
         setting.UpdatedAt = clock.GetUtcNow();
         setting.UpdatedBy = actorId;
         db.Entry(setting).Property(x => x.UpdatedAt).IsModified = true;
-        var effective = ToView(deviceId, rows).Effective;
+        InventorySettingsSnapshot effective = ToView(deviceId, rows).Effective;
         try
         {
             await db.SaveChangesAsync(token);
@@ -79,13 +79,13 @@ public sealed class InventoryConfiguration(IDbContextFactory<SecurityAnalysisDbC
 
     internal static InventorySettingsView ToView(Guid? deviceId, IReadOnlyList<InventorySetting> rows)
     {
-        var platform = rows.SingleOrDefault(x => x.DeviceId is null);
-        var device = deviceId is null ? null : rows.SingleOrDefault(x => x.DeviceId == deviceId);
-        var inherited = deviceId is null ? InventorySettings.Default :
+        InventorySetting? platform = rows.SingleOrDefault(x => x.DeviceId is null);
+        InventorySetting? device = deviceId is null ? null : rows.SingleOrDefault(x => x.DeviceId == deviceId);
+        InventorySettings inherited = deviceId is null ? InventorySettings.Default :
             new InventorySettings(platform?.ScanIntervalSeconds ?? InventorySettings.Default.ScanIntervalSeconds,
                 platform?.CollectCommandLine ?? InventorySettings.Default.CollectCommandLine);
-        var scope = deviceId is null ? platform : device;
-        var effective = new InventorySettings(scope?.ScanIntervalSeconds ?? inherited.ScanIntervalSeconds,
+        InventorySetting? scope = deviceId is null ? platform : device;
+        InventorySettings effective = new(scope?.ScanIntervalSeconds ?? inherited.ScanIntervalSeconds,
             scope?.CollectCommandLine ?? inherited.CollectCommandLine);
         return new(deviceId, new(scope?.ScanIntervalSeconds, scope?.CollectCommandLine), scope is null ? "" : Convert.ToBase64String(scope.Version),
             InventorySettingsSnapshot.Create(effective), InventorySettingsSnapshot.Create(inherited));

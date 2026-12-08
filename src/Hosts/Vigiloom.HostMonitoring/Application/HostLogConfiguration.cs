@@ -14,11 +14,11 @@ public sealed class HostMonitoringLogConfiguration(IDbContextFactory<HostMonitor
 {
     public async Task<AgentLogSettingsSnapshot> GetForAgentAsync(RegisteredAgentIdentity agent, CancellationToken token)
     {
-        await using var db = await Contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
-        var rows = await db.Set<HostLogSource>().FromSqlInterpolated($"SELECT * FROM [agent].[HostLogSources] WITH (HOLDLOCK) WHERE [DeviceId] = {agent.DeviceId} AND [RetiredAt] IS NULL")
+        await using HostMonitoringDbContext db = await Contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        List<HostLogSource> rows = await db.Set<HostLogSource>().FromSqlInterpolated($"SELECT * FROM [agent].[HostLogSources] WITH (HOLDLOCK) WHERE [DeviceId] = {agent.DeviceId} AND [RetiredAt] IS NULL")
             .AsNoTracking().ToListAsync(token);
-        var snapshot = AgentLogSettingsSnapshot.Create(rows.Select(x => x.ToSetting()));
+        AgentLogSettingsSnapshot snapshot = AgentLogSettingsSnapshot.Create(rows.Select(x => x.ToSetting()));
         await transaction.CommitAsync(token);
         return snapshot;
     }
@@ -32,8 +32,8 @@ public abstract class HostLogConfigurationCore<TContext>(IDbContextFactory<TCont
     public async Task<IReadOnlyList<HostLogSourceView>?> ListAsync(Guid deviceId, CancellationToken token)
     {
         if (deviceId == Guid.Empty || !await deviceExists(deviceId, token)) return null;
-        await using var db = await Contexts.CreateDbContextAsync(token);
-        var rows = await db.Set<HostLogSource>().AsNoTracking().Where(x => x.DeviceId == deviceId && x.RetiredAt == null)
+        await using TContext db = await Contexts.CreateDbContextAsync(token);
+        List<HostLogSource> rows = await db.Set<HostLogSource>().AsNoTracking().Where(x => x.DeviceId == deviceId && x.RetiredAt == null)
             .OrderBy(x => x.RowId).ToListAsync(token);
         return rows.Select(View).ToArray();
     }
@@ -42,12 +42,12 @@ public abstract class HostLogConfigurationCore<TContext>(IDbContextFactory<TCont
     {
         ArgumentNullException.ThrowIfNull(input);
         if (deviceId == Guid.Empty || actor == Guid.Empty) throw new ArgumentException("Device and actor are required.");
-        var source = new HostLogSource(deviceId, input.Kind, input.Name, input.Target, input.Enabled, input.TextMode, actor, clock.GetUtcNow());
+        HostLogSource source = new(deviceId, input.Kind, input.Name, input.Target, input.Enabled, input.TextMode, actor, clock.GetUtcNow());
         if (!await deviceExists(deviceId, token)) return new(HostLogConfigurationStatus.NotFound);
-        await using var db = await Contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        await using TContext db = await Contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
         if (await HostDeviceDeletion.IsDeletedAsync(db, deviceId, token)) return new(HostLogConfigurationStatus.NotFound);
-        var active = await db.Set<HostLogSource>().FromSqlInterpolated($"SELECT * FROM [agent].[HostLogSources] WITH (UPDLOCK, HOLDLOCK) WHERE [DeviceId] = {deviceId} AND [RetiredAt] IS NULL").ToListAsync(token);
+        List<HostLogSource> active = await db.Set<HostLogSource>().FromSqlInterpolated($"SELECT * FROM [agent].[HostLogSources] WITH (UPDLOCK, HOLDLOCK) WHERE [DeviceId] = {deviceId} AND [RetiredAt] IS NULL").ToListAsync(token);
         if (active.Count >= AgentLogSettingsSnapshot.MaximumSources) return new(HostLogConfigurationStatus.LimitReached);
         db.Set<HostLogSource>().Add(source);
         await db.SaveChangesAsync(token);
@@ -61,10 +61,10 @@ public abstract class HostLogConfigurationCore<TContext>(IDbContextFactory<TCont
     {
         ArgumentNullException.ThrowIfNull(input);
         if (deviceId == Guid.Empty || sourceId == Guid.Empty || actor == Guid.Empty) throw new ArgumentException("Device, source and actor are required.");
-        if (!TryVersion(input.Version, out var version)) return new(HostLogConfigurationStatus.Conflict);
-        await using var db = await Contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
-        var source = await db.Set<HostLogSource>().SingleOrDefaultAsync(x => x.Id == sourceId && x.DeviceId == deviceId && x.RetiredAt == null, token);
+        if (!TryVersion(input.Version, out byte[]? version)) return new(HostLogConfigurationStatus.Conflict);
+        await using TContext db = await Contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        HostLogSource? source = await db.Set<HostLogSource>().SingleOrDefaultAsync(x => x.Id == sourceId && x.DeviceId == deviceId && x.RetiredAt == null, token);
         if (source is null) return new(HostLogConfigurationStatus.NotFound);
         if (!version.AsSpan().SequenceEqual(source.Version)) return new(HostLogConfigurationStatus.Conflict);
         if (!source.Update(input.Name, input.Enabled, input.TextMode, actor, clock.GetUtcNow())) return new(HostLogConfigurationStatus.Success, View(source));
@@ -82,10 +82,10 @@ public abstract class HostLogConfigurationCore<TContext>(IDbContextFactory<TCont
     public async Task<HostLogConfigurationResult> RetireAsync(Guid deviceId, Guid sourceId, string versionText, Guid actor, CancellationToken token)
     {
         if (deviceId == Guid.Empty || sourceId == Guid.Empty || actor == Guid.Empty) throw new ArgumentException("Device, source and actor are required.");
-        if (!TryVersion(versionText, out var version)) return new(HostLogConfigurationStatus.Conflict);
-        await using var db = await Contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
-        var source = await db.Set<HostLogSource>().SingleOrDefaultAsync(x => x.Id == sourceId && x.DeviceId == deviceId && x.RetiredAt == null, token);
+        if (!TryVersion(versionText, out byte[]? version)) return new(HostLogConfigurationStatus.Conflict);
+        await using TContext db = await Contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        HostLogSource? source = await db.Set<HostLogSource>().SingleOrDefaultAsync(x => x.Id == sourceId && x.DeviceId == deviceId && x.RetiredAt == null, token);
         if (source is null) return new(HostLogConfigurationStatus.NotFound);
         if (!version.AsSpan().SequenceEqual(source.Version)) return new(HostLogConfigurationStatus.Conflict);
         source.Retire(actor, clock.GetUtcNow());

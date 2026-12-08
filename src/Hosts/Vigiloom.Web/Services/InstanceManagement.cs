@@ -21,8 +21,8 @@ internal sealed class InstanceManagement(HttpClient client)
     }
     private async Task<T?> SendAsync<T>(HttpMethod method, string path, object body, CancellationToken token)
     {
-        using var request = new HttpRequestMessage(method, path) { Content = JsonContent.Create(body) };
-        using var response = await client.SendAsync(request, token);
+        using HttpRequestMessage request = new(method, path) { Content = JsonContent.Create(body) };
+        using HttpResponseMessage response = await client.SendAsync(request, token);
         if (response.StatusCode == HttpStatusCode.Conflict) return default;
         if (response.StatusCode == HttpStatusCode.BadRequest) throw new ArgumentException("Invalid instance configuration.");
         response.EnsureSuccessStatusCode();

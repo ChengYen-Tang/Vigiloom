@@ -9,8 +9,8 @@ public static class SessionLifetime
 
     public static bool IsCurrent(ClaimsPrincipal principal)
     {
-        var value = principal.FindFirstValue(ExpirationClaim);
-        return long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var expires) &&
+        string? value = principal.FindFirstValue(ExpirationClaim);
+        return long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out long expires) &&
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() < expires;
     }
 }

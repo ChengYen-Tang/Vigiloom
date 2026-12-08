@@ -8,29 +8,29 @@ internal static class IntelligenceStatusEndpoints
 {
     public static void MapIntelligenceStatusEndpoints(this WebApplication app)
     {
-        var group = app.MapGroup("/internal/v1/intelligence/sources");
+        RouteGroupBuilder group = app.MapGroup("/internal/v1/intelligence/sources");
         group.MapPut("/{sourceId:guid}/policy", async (Guid sourceId, PolicyCommand command, IServiceProvider services, CancellationToken token) =>
         {
-            var policy = services.GetService<IntelligencePolicy>();
+            IntelligencePolicy? policy = services.GetService<IntelligencePolicy>();
             if (policy is null) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             try { return Results.Ok(await policy.UpdateAsync(sourceId, command.Input, command.ActorId, token)); }
             catch (ArgumentException) { return Results.BadRequest(); }
         });
         group.MapPut("/{sourceId:guid}/advisory-credential", async (Guid sourceId, CredentialCommand command, IServiceProvider services, CancellationToken token) =>
         {
-            var credentials = services.GetService<AdvisoryCredentials>();
+            AdvisoryCredentials? credentials = services.GetService<AdvisoryCredentials>();
             return credentials is null ? Results.StatusCode(StatusCodes.Status503ServiceUnavailable) :
                 Results.Ok(await credentials.UpdateAsync(sourceId, command.Input, command.ActorId, token));
         });
         group.MapPost("/{sourceId:guid}/advisory-recovery", async (Guid sourceId, RecoveryCommand command, IServiceProvider services, CancellationToken token) =>
         {
-            var recovery = services.GetService<AdvisoryRecovery>();
+            AdvisoryRecovery? recovery = services.GetService<AdvisoryRecovery>();
             return recovery is null ? Results.StatusCode(StatusCodes.Status503ServiceUnavailable) :
                 Results.Ok(await recovery.AbandonAsync(sourceId, command.Input, command.ActorId, token));
         });
         group.MapPost("/{sourceId:guid}/activation", async (Guid sourceId, ActivationCommand command, IServiceProvider services, CancellationToken token) =>
         {
-            var publication = services.GetService<IntelligencePublication>();
+            IntelligencePublication? publication = services.GetService<IntelligencePublication>();
             if (publication is null) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             try { return Results.Ok(await publication.ActivateAsync(sourceId, command.Input.RevisionId, command.Input.ExpectedActiveRevisionId,
                 command.Input.ExpectedVersion, command.Input.ConfirmLargeReduction, command.Input.ConfirmOfflineSource, command.ActorId, token)); }
@@ -38,7 +38,7 @@ internal static class IntelligenceStatusEndpoints
         });
         group.MapPost("/{sourceId:guid}/revisions/{revisionId:guid}/revoke", async (Guid sourceId, Guid revisionId, RevocationCommand command, IServiceProvider services, CancellationToken token) =>
         {
-            var revocation = services.GetService<IntelligenceRevocation>();
+            IntelligenceRevocation? revocation = services.GetService<IntelligenceRevocation>();
             if (revocation is null) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             try { return Results.Ok(await revocation.RevokeAsync(sourceId, revisionId, command.ActorId, token)); }
             catch (ArgumentException) { return Results.BadRequest(); }

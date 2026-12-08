@@ -24,8 +24,8 @@ public sealed partial class SystemdAgentRuntime(string installationRoot) : IAgen
     public Task<string> GetSelectedDirectoryAsync(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var link = new DirectoryInfo(Path.Combine(root, "current"));
-        var target = link.ResolveLinkTarget(returnFinalTarget: true);
+        DirectoryInfo link = new(Path.Combine(root, "current"));
+        FileSystemInfo? target = link.ResolveLinkTarget(returnFinalTarget: true);
         if (target is not DirectoryInfo directory || !directory.Exists)
             throw new InvalidOperationException("The current Agent version link is missing or invalid.");
         return Task.FromResult(directory.FullName);
@@ -37,16 +37,16 @@ public sealed partial class SystemdAgentRuntime(string installationRoot) : IAgen
     public Task SelectVersionAsync(string versionDirectory, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var target = Path.GetFullPath(versionDirectory);
+        string? target = Path.GetFullPath(versionDirectory);
         if (!target.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
             !File.Exists(Path.Combine(target, "Vigiloom.Agent")))
             throw new InvalidOperationException("The selected Agent version is not present under the installation root.");
 
         // Creating the link next to its destination keeps rename on one filesystem.
-        var link = Path.Combine(root, "current");
-        var pending = Path.Combine(root, $".current-{Guid.CreateVersion7():N}");
+        string link = Path.Combine(root, "current");
+        string pending = Path.Combine(root, $".current-{Guid.CreateVersion7():N}");
         // Linux O_DIRECTORY | O_CLOEXEC; opening before rename fails without changing the active link.
-        var directory = Open(root, 0x10000 | 0x80000);
+        int directory = Open(root, 0x10000 | 0x80000);
         if (directory < 0) throw NativeIoError("Could not open the installation directory.");
         try
         {
@@ -79,13 +79,13 @@ public sealed partial class SystemdAgentRuntime(string installationRoot) : IAgen
 
     public async Task<bool> WaitHealthyAsync(CancellationToken token)
     {
-        var elapsed = Stopwatch.StartNew();
-        var stable = Stopwatch.StartNew();
-        var previousPid = 0;
+        Stopwatch elapsed = Stopwatch.StartNew();
+        Stopwatch stable = Stopwatch.StartNew();
+        int previousPid = 0;
         while (elapsed.Elapsed < HealthTimeout)
         {
-            var result = await ExecuteAsync(["show", Unit, "--property=ActiveState,SubState,MainPID", "--no-pager"], token);
-            var state = ParseState(result.Output);
+            (int ExitCode, string Output) result = await ExecuteAsync(["show", Unit, "--property=ActiveState,SubState,MainPID", "--no-pager"], token);
+            int? state = ParseState(result.Output);
             if (result.ExitCode != 0 || state is null)
             {
                 previousPid = 0;
@@ -105,34 +105,35 @@ public sealed partial class SystemdAgentRuntime(string installationRoot) : IAgen
     internal static int? ParseState(string output)
     {
         string? active = null, sub = null, pid = null;
-        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (string? line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             if (line.StartsWith("ActiveState=", StringComparison.Ordinal)) active = line[12..];
             else if (line.StartsWith("SubState=", StringComparison.Ordinal)) sub = line[9..];
             else if (line.StartsWith("MainPID=", StringComparison.Ordinal)) pid = line[8..];
         }
-        return active == "active" && sub == "running" && int.TryParse(pid, NumberStyles.None, CultureInfo.InvariantCulture, out var value) && value > 0
+        return active == "active" && sub == "running" && int.TryParse(pid, NumberStyles.None, CultureInfo.InvariantCulture, out int value) && value > 0
             ? value : null;
     }
 
     private static async Task ExecuteRequiredAsync(string action, CancellationToken token)
     {
-        var result = await ExecuteAsync([action, Unit, "--no-pager"], token);
+        (int ExitCode, string Output) result = await ExecuteAsync([action, Unit, "--no-pager"], token);
         if (result.ExitCode != 0) throw new InvalidOperationException($"systemd could not {action} the Agent service.");
     }
 
     private static async Task<(int ExitCode, string Output)> ExecuteAsync(string[] arguments, CancellationToken token)
     {
-        using var process = new Process { StartInfo = new ProcessStartInfo("/usr/bin/systemctl")
+        using Process process = new()
+        { StartInfo = new ProcessStartInfo("/usr/bin/systemctl")
         {
             UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true
         } };
-        foreach (var argument in arguments) process.StartInfo.ArgumentList.Add(argument);
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        foreach (string? argument in arguments) process.StartInfo.ArgumentList.Add(argument);
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(CommandTimeout);
         process.Start();
-        var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
-        var error = process.StandardError.ReadToEndAsync(timeout.Token);
+        Task<string> output = process.StandardOutput.ReadToEndAsync(timeout.Token);
+        Task<string> error = process.StandardError.ReadToEndAsync(timeout.Token);
         try
         {
             await process.WaitForExitAsync(timeout.Token);

@@ -15,10 +15,10 @@ internal static class SigmaManifestBuilder
 
     internal static async Task<SigmaManifest> BuildAsync(SecurityAnalysisDbContext db, Guid revisionId, string commit, CancellationToken token)
     {
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         Append(hash, PolicyVersion); Append(hash, commit);
-        var included = 0;
-        var excluded = 0;
+        int included = 0;
+        int excluded = 0;
         var rows = db.SigmaRules.AsNoTracking().Where(x => x.RevisionId == revisionId).OrderBy(x => x.Path)
             .Select(x => new { x.Path, x.RuleId, x.Author, x.License, x.Status, x.Product, x.Category, x.Service, x.Digest, x.ExclusionReason });
         await foreach (var rule in rows.AsAsyncEnumerable().WithCancellation(token))
@@ -38,7 +38,7 @@ internal static class SigmaManifestBuilder
 
     private static void Append(IncrementalHash hash, string value)
     {
-        var length = Encoding.UTF8.GetByteCount(value);
+        int length = Encoding.UTF8.GetByteCount(value);
         byte[]? rented = null;
         Span<byte> buffer = length <= 512 ? stackalloc byte[length] : (rented = ArrayPool<byte>.Shared.Rent(length)).AsSpan(0, length);
         try { Encoding.UTF8.GetBytes(value, buffer); Append(hash, buffer); }

@@ -29,13 +29,13 @@ public sealed class ReusableSecurityDatabaseTests(TestContext context)
     public async Task Cases_AreResetAndReuseOwnedDatabaseInEitherOrder(bool reverse)
     {
         string? firstDatabase = null;
-        var sources = reverse ? new[] { InventorySource.LinuxRpm, InventorySource.LinuxDpkg } : new[] { InventorySource.LinuxDpkg, InventorySource.LinuxRpm };
-        foreach (var source in sources)
+        InventorySource[] sources = reverse ? [InventorySource.LinuxRpm, InventorySource.LinuxDpkg] : [InventorySource.LinuxDpkg, InventorySource.LinuxRpm];
+        foreach (InventorySource source in sources)
             await ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
             {
                 firstDatabase ??= database.DatabaseName;
                 Assert.AreEqual(firstDatabase, database.DatabaseName);
-                await using var db = Open(database.ConnectionString);
+                await using SecurityAnalysisDbContext db = Open(database.ConnectionString);
                 Assert.AreEqual(0, await db.InventorySources.CountAsync(token));
                 db.InventorySources.Add(new InventorySourceState(new InventoryOwner(Guid.CreateVersion7(), Guid.CreateVersion7(), 0), source));
                 await db.SaveChangesAsync(token);
@@ -59,7 +59,7 @@ public sealed class ReusableSecurityDatabaseTests(TestContext context)
             await AssertCleanAsync(database, token);
         }, context.CancellationToken);
 
-        using var cancellation = new CancellationTokenSource();
+        using CancellationTokenSource cancellation = new();
         await Assert.ThrowsAsync<OperationCanceledException>(() => ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
             await WriteAsync(database.ConnectionString, token);
@@ -71,9 +71,9 @@ public sealed class ReusableSecurityDatabaseTests(TestContext context)
 
     private static async Task WriteAsync(string connectionString, CancellationToken token)
     {
-        await using var db = Open(connectionString);
+        await using SecurityAnalysisDbContext db = Open(connectionString);
         db.InventorySources.Add(new InventorySourceState(new InventoryOwner(Guid.CreateVersion7(), Guid.CreateVersion7(), 0), InventorySource.LinuxDpkg));
-        var now = DateTimeOffset.UtcNow;
+        DateTimeOffset now = DateTimeOffset.UtcNow;
         db.IntegrityChanges.Add(new IntegrityChangeRecord
         {
             AgentId = Guid.CreateVersion7(), DeviceId = Guid.CreateVersion7(), ScopeId = Guid.CreateVersion7(),
@@ -86,12 +86,12 @@ public sealed class ReusableSecurityDatabaseTests(TestContext context)
 
     private static async Task AssertCleanAsync(SqlTestDatabase database, CancellationToken token)
     {
-        await using var db = Open(database.ConnectionString);
+        await using SecurityAnalysisDbContext db = Open(database.ConnectionString);
         Assert.AreEqual(0, await db.InventorySources.CountAsync(token));
         Assert.AreEqual(0, await db.IntegrityChanges.CountAsync(token));
-        await using var connection = new SqlConnection(database.ConnectionString);
+        await using SqlConnection connection = new(database.ConnectionString);
         await connection.OpenAsync(token);
-        await using var command = connection.CreateCommand();
+        await using SqlCommand command = connection.CreateCommand();
         command.CommandText = "SELECT COUNT(*) FROM [security].[__EFMigrationsHistory]";
         Assert.IsGreaterThan(0, Convert.ToInt32(await command.ExecuteScalarAsync(token)));
     }

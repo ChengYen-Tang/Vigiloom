@@ -16,17 +16,17 @@ internal static class AgentSecuritySettingsEndpoints
         {
             context.Response.Headers.CacheControl = "no-store";
             if (contract is not (null or 5)) return Results.BadRequest();
-            var identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;
-            using var response = await clients.CreateClient("security").PostAsJsonAsync("internal/v1/agent-inventory-status", identity, token);
+            RegisteredAgentIdentity identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;
+            using HttpResponseMessage response = await clients.CreateClient("security").PostAsJsonAsync("internal/v1/agent-inventory-status", identity, token);
             if (response.StatusCode == HttpStatusCode.ServiceUnavailable) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             response.EnsureSuccessStatusCode();
-            var status = await response.Content.ReadFromJsonAsync<InventorySourceStatus[]>(cancellationToken: token)
+            InventorySourceStatus[]? status = await response.Content.ReadFromJsonAsync<InventorySourceStatus[]>(cancellationToken: token)
                 ?? throw new InvalidOperationException("Security service returned empty inventory status.");
             if (contract == 5)
             {
                 context.Response.Headers["Vigiloom-Inventory-Contract"] = "5";
                 context.Response.Headers["Vigiloom-Inventory-Schemas"] = "4, 5, 7, 8, 9, 10";
-                var supportsUpdate = context.Request.Headers.TryGetValue("Vigiloom-Windows-Update-Contract", out var requested) && requested.Count == 1 && requested[0] == "9";
+                bool supportsUpdate = context.Request.Headers.TryGetValue("Vigiloom-Windows-Update-Contract", out Microsoft.Extensions.Primitives.StringValues requested) && requested.Count == 1 && requested[0] == "9";
                 if (supportsUpdate) context.Response.Headers["Vigiloom-Windows-Update-Contract"] = "9";
                 else
                 {
@@ -45,19 +45,19 @@ internal static class AgentSecuritySettingsEndpoints
         app.MapGet("/api/v1/agent/integrity-status/{scopeId:guid}", async (Guid scopeId, HttpContext context, IHttpClientFactory clients, CancellationToken token) =>
         {
             if (scopeId.Version != 7) return Results.BadRequest();
-            var identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;
-            using var response = await clients.CreateClient("security").PostAsJsonAsync($"internal/v1/agent-integrity-status/{scopeId:D}", identity, token);
+            RegisteredAgentIdentity identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;
+            using HttpResponseMessage response = await clients.CreateClient("security").PostAsJsonAsync($"internal/v1/agent-integrity-status/{scopeId:D}", identity, token);
             if (response.StatusCode == HttpStatusCode.ServiceUnavailable) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             response.EnsureSuccessStatusCode();
-            var status = await response.Content.ReadFromJsonAsync<IntegrityScopeStatus>(cancellationToken: token)
+            IntegrityScopeStatus status = await response.Content.ReadFromJsonAsync<IntegrityScopeStatus>(cancellationToken: token)
                 ?? throw new InvalidOperationException("Security service returned empty integrity status.");
             context.Response.Headers.CacheControl = "private, no-store";
             return Results.Ok(status);
         }).Produces<IntegrityScopeStatus>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(429).ProducesProblem(503);
         app.MapGet("/api/v1/agent/baseline-settings", async (HttpContext context, IHttpClientFactory clients, CancellationToken token) =>
         {
-            var identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;
-            var snapshot = await clients.CreateClient("security").GetFromJsonAsync<BaselineSettingsSnapshot>(
+            RegisteredAgentIdentity identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;
+            BaselineSettingsSnapshot snapshot = await clients.CreateClient("security").GetFromJsonAsync<BaselineSettingsSnapshot>(
                 $"internal/v1/agent-settings/{identity.DeviceId:D}/baseline", token)
                 ?? throw new InvalidOperationException("Security service returned empty baseline settings.");
             context.Response.Headers.CacheControl = "private, no-store";
@@ -66,8 +66,8 @@ internal static class AgentSecuritySettingsEndpoints
         app.MapGet("/api/v1/agent/inventory-settings", async (int? contract, HttpContext context, IHttpClientFactory clients, CancellationToken token) =>
         {
             if (contract is not (null or 2)) return Results.BadRequest();
-            var identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;
-            var snapshot = await clients.CreateClient("security").GetFromJsonAsync<InventorySettingsSnapshot>(
+            RegisteredAgentIdentity identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;
+            InventorySettingsSnapshot? snapshot = await clients.CreateClient("security").GetFromJsonAsync<InventorySettingsSnapshot>(
                 $"internal/v1/agent-settings/{identity.DeviceId:D}/inventory", token)
                 ?? throw new InvalidOperationException("Security service returned empty inventory settings.");
             if (contract is null && snapshot.Settings.CollectCommandLine)
@@ -76,8 +76,8 @@ internal static class AgentSecuritySettingsEndpoints
         }).Produces<InventorySettingsSnapshot>().Produces(304).ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(429);
         app.MapGet("/api/v1/agent/integrity-settings", async (HttpContext context, IHttpClientFactory clients, CancellationToken token) =>
         {
-            var identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;
-            var snapshot = await clients.CreateClient("security").GetFromJsonAsync<IntegritySettingsSnapshot>(
+            RegisteredAgentIdentity identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;
+            IntegritySettingsSnapshot snapshot = await clients.CreateClient("security").GetFromJsonAsync<IntegritySettingsSnapshot>(
                 $"internal/v1/agent-settings/{identity.DeviceId:D}/integrity", token)
                 ?? throw new InvalidOperationException("Security service returned empty integrity settings.");
             return Reply(context, snapshot.Revision, snapshot);
@@ -86,7 +86,7 @@ internal static class AgentSecuritySettingsEndpoints
 
     private static IResult Reply<T>(HttpContext context, string revision, T snapshot)
     {
-        var tag = new EntityTagHeaderValue($"\"{revision}\"");
+        EntityTagHeaderValue tag = new($"\"{revision}\"");
         context.Response.GetTypedHeaders().ETag = tag;
         context.Response.Headers.CacheControl = "private, no-store";
         return context.Request.GetTypedHeaders().IfNoneMatch?.Any(x => x.Equals(EntityTagHeaderValue.Any) || x.Compare(tag, useStrongComparison: false)) == true

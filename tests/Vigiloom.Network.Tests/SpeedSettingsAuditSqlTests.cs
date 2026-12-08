@@ -24,24 +24,24 @@ public sealed class SpeedSettingsAuditSqlTests
     [TestMethod]
     public Task Update_CommitsTypedAuditAndRejectsStaleVersion() => WithDatabase(async (factory, connectionString, token) =>
     {
-        var settings = new SpeedSettings(factory, new OperationAuditWriter());
-        var before = await settings.GetAsync(token);
-        var actor = Guid.CreateVersion7();
-        var input = new SpeedSettingsInput(false, 12, 100, 45, before.Version);
-        var updated = await settings.UpdateAsync(input, actor, token);
+        SpeedSettings settings = new(factory, new OperationAuditWriter());
+        SpeedSettingsSnapshot before = await settings.GetAsync(token);
+        Guid actor = Guid.CreateVersion7();
+        SpeedSettingsInput input = new(false, 12, 100, 45, before.Version);
+        SpeedSettingsSnapshot? updated = await settings.UpdateAsync(input, actor, token);
         Assert.IsNotNull(updated);
         Assert.IsNull(await settings.UpdateAsync(input, actor, token), "A stale version must not create another audit event.");
 
-        await using var connection = new SqlConnection(connectionString);
+        await using SqlConnection connection = new(connectionString);
         await connection.OpenAsync(token);
-        await using var command = connection.CreateCommand();
+        await using SqlCommand command = connection.CreateCommand();
         command.CommandText = "SELECT ActorId, ResourceId, Kind, Details, OccurredAt FROM operations.AuditEvents";
-        await using var reader = await command.ExecuteReaderAsync(token);
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(token);
         Assert.IsTrue(await reader.ReadAsync(token));
         Assert.AreEqual(actor, reader.GetGuid(0));
         Assert.AreNotEqual(Guid.Empty, reader.GetGuid(1));
         Assert.AreEqual((short)1, reader.GetInt16(2));
-        using var details = JsonDocument.Parse(reader.GetString(3));
+        using JsonDocument details = JsonDocument.Parse(reader.GetString(3));
         Assert.AreEqual(before.IntervalHours, details.RootElement.GetProperty("Previous").GetProperty("IntervalHours").GetInt32());
         Assert.AreEqual(12, details.RootElement.GetProperty("Current").GetProperty("IntervalHours").GetInt32());
         Assert.AreEqual(before.Version, details.RootElement.GetProperty("PreviousVersion").GetString());
@@ -54,9 +54,9 @@ public sealed class SpeedSettingsAuditSqlTests
     [TestMethod]
     public Task Update_AuditInsertFailureRollsBackSettings() => WithIsolatedDatabase(async (factory, _, token) =>
     {
-        var settings = new SpeedSettings(factory, new OperationAuditWriter());
-        var before = await settings.GetAsync(token);
-        await using (var db = await factory.CreateDbContextAsync(token))
+        SpeedSettings settings = new(factory, new OperationAuditWriter());
+        SpeedSettingsSnapshot before = await settings.GetAsync(token);
+        await using (NetworkDbContext db = await factory.CreateDbContextAsync(token))
         {
             db.SpeedRuns.Add(new SpeedRun { RequestId = Guid.CreateVersion7(), RequestedAt = DateTimeOffset.UtcNow, State = SpeedTestState.Queued });
             await db.SaveChangesAsync(token);
@@ -64,26 +64,26 @@ public sealed class SpeedSettingsAuditSqlTests
         }
         await Assert.ThrowsAsync<SqlException>(() => settings.UpdateAsync(
             new SpeedSettingsInput(false, 12, 100, 45, before.Version), Guid.CreateVersion7(), token));
-        var after = await settings.GetAsync(token);
+        SpeedSettingsSnapshot after = await settings.GetAsync(token);
         Assert.AreEqual(before.Automatic, after.Automatic);
         Assert.AreEqual(before.IntervalHours, after.IntervalHours);
         Assert.AreEqual(before.Version, after.Version);
-        await using var verify = await factory.CreateDbContextAsync(token);
+        await using NetworkDbContext verify = await factory.CreateDbContextAsync(token);
         Assert.AreEqual(SpeedTestState.Queued, (await verify.SpeedRuns.SingleAsync(token)).State);
     });
 
     [TestMethod]
     public Task ConcurrentUpdates_CommitExactlyOneChangeAndAuditEvent() => WithDatabase(async (factory, connectionString, token) =>
     {
-        var first = new SpeedSettings(factory, new OperationAuditWriter());
-        var second = new SpeedSettings(factory, new OperationAuditWriter());
-        var before = await first.GetAsync(token);
-        var input = new SpeedSettingsInput(false, 12, 100, 45, before.Version);
-        var results = await Task.WhenAll(first.UpdateAsync(input, Guid.CreateVersion7(), token), second.UpdateAsync(input, Guid.CreateVersion7(), token));
+        SpeedSettings first = new(factory, new OperationAuditWriter());
+        SpeedSettings second = new(factory, new OperationAuditWriter());
+        SpeedSettingsSnapshot before = await first.GetAsync(token);
+        SpeedSettingsInput input = new(false, 12, 100, 45, before.Version);
+        SpeedSettingsSnapshot?[] results = await Task.WhenAll(first.UpdateAsync(input, Guid.CreateVersion7(), token), second.UpdateAsync(input, Guid.CreateVersion7(), token));
         Assert.AreEqual(1, results.Count(x => x is not null));
-        await using var connection = new SqlConnection(connectionString);
+        await using SqlConnection connection = new(connectionString);
         await connection.OpenAsync(token);
-        await using var command = connection.CreateCommand();
+        await using SqlCommand command = connection.CreateCommand();
         command.CommandText = "SELECT COUNT(*) FROM operations.AuditEvents";
         Assert.AreEqual(1, Convert.ToInt32(await command.ExecuteScalarAsync(token)));
     });
@@ -91,23 +91,23 @@ public sealed class SpeedSettingsAuditSqlTests
     [TestMethod]
     public Task Writer_RejectsMismatchedTransactionAndHonorsCancellation() => WithDatabase(async (_, connectionString, token) =>
     {
-        await using var first = new SqlConnection(connectionString);
-        await using var second = new SqlConnection(connectionString);
+        await using SqlConnection first = new(connectionString);
+        await using SqlConnection second = new(connectionString);
         await first.OpenAsync(token);
         await second.OpenAsync(token);
-        await using var transaction = await first.BeginTransactionAsync(token);
-        var values = new SpeedSettingsAuditValues(true, 6, 100, 45);
-        var version = Convert.ToBase64String(new byte[8]);
-        var audit = new OperationAudit(Guid.CreateVersion7(), Guid.CreateVersion7(), DateTimeOffset.UtcNow,
+        await using System.Data.Common.DbTransaction transaction = await first.BeginTransactionAsync(token);
+        SpeedSettingsAuditValues values = new(true, 6, 100, 45);
+        string version = Convert.ToBase64String(new byte[8]);
+        OperationAudit audit = new(Guid.CreateVersion7(), Guid.CreateVersion7(), DateTimeOffset.UtcNow,
             new SpeedSettingsChanged(values, values, version, version));
-        var writer = new OperationAuditWriter();
+        OperationAuditWriter writer = new();
         await Assert.ThrowsAsync<InvalidOperationException>(() => writer.AppendAsync(second, transaction, audit, token));
-        using var cancelled = new CancellationTokenSource();
+        using CancellationTokenSource cancelled = new();
         cancelled.Cancel();
         await Assert.ThrowsAsync<OperationCanceledException>(() => writer.AppendAsync(first, transaction, audit, cancelled.Token));
         await transaction.RollbackAsync(token);
         Assert.AreEqual(System.Data.ConnectionState.Open, first.State);
-        await using var check = second.CreateCommand();
+        await using SqlCommand check = second.CreateCommand();
         check.CommandText = "SELECT COUNT(*) FROM operations.AuditEvents";
         Assert.AreEqual(0, Convert.ToInt32(await check.ExecuteScalarAsync(token)));
     });
@@ -115,13 +115,13 @@ public sealed class SpeedSettingsAuditSqlTests
     [TestMethod]
     public Task Query_ReturnsBoundedPagesAndDoesNotExposeUnknownStoredDetails() => WithDatabase(async (factory, connectionString, token) =>
     {
-        var settings = new SpeedSettings(factory, new OperationAuditWriter());
-        var before = await settings.GetAsync(token);
+        SpeedSettings settings = new(factory, new OperationAuditWriter());
+        SpeedSettingsSnapshot before = await settings.GetAsync(token);
         await settings.UpdateAsync(new SpeedSettingsInput(false, 12, 100, 45, before.Version), Guid.CreateVersion7(), token);
-        await using (var connection = new SqlConnection(connectionString))
+        await using (SqlConnection connection = new(connectionString))
         {
             await connection.OpenAsync(token);
-            await using var command = connection.CreateCommand();
+            await using SqlCommand command = connection.CreateCommand();
             command.CommandText = """
                 INSERT INTO operations.AuditEvents (ActorId, ResourceId, OccurredAt, Kind, Details)
                 SELECT ActorId, ResourceId, OccurredAt, 1, N'{"Password":"secret-never-expose"}' FROM operations.AuditEvents;
@@ -134,11 +134,11 @@ public sealed class SpeedSettingsAuditSqlTests
                 """;
             await command.ExecuteNonQueryAsync(token);
         }
-        var options = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(connectionString).Options;
-        var query = new OperationAuditQueryService(new OperationsFactory(options));
-        var now = DateTimeOffset.UtcNow;
-        var first = await query.QueryAsync(new(now.AddDays(-1), now.AddDays(1)), token);
-        var second = await query.QueryAsync(new(now.AddDays(-1), now.AddDays(1), 2), token);
+        DbContextOptions<OperationsDbContext> options = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(connectionString).Options;
+        OperationAuditQueryService query = new(new OperationsFactory(options));
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        OperationAuditPage first = await query.QueryAsync(new(now.AddDays(-1), now.AddDays(1)), token);
+        OperationAuditPage second = await query.QueryAsync(new(now.AddDays(-1), now.AddDays(1), 2), token);
         Assert.HasCount(50, first.Items);
         Assert.IsTrue(first.HasMore);
         Assert.HasCount(3, second.Items);
@@ -157,17 +157,17 @@ public sealed class SpeedSettingsAuditSqlTests
     private static async Task RunTest(string connectionString, CancellationToken token, bool initializeSchema,
         Func<IDbContextFactory<NetworkDbContext>, string, CancellationToken, Task> action)
     {
-        var network = new DbContextOptionsBuilder<NetworkDbContext>().UseSqlServer(connectionString,
+        DbContextOptions<NetworkDbContext> network = new DbContextOptionsBuilder<NetworkDbContext>().UseSqlServer(connectionString,
             sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "network")).Options;
         if (initializeSchema)
         {
-            var operations = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(connectionString,
+            DbContextOptions<OperationsDbContext> operations = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(connectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
-            var resources = new DbContextOptionsBuilder<ResourcesDbContext>().UseSqlServer(connectionString,
+            DbContextOptions<ResourcesDbContext> resources = new DbContextOptionsBuilder<ResourcesDbContext>().UseSqlServer(connectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "resources")).Options;
-            await using (var db = new ResourcesDbContext(resources)) await db.Database.MigrateAsync(token);
-            await using (var db = new NetworkDbContext(network)) await db.Database.MigrateAsync(token);
-            await using (var db = new OperationsDbContext(operations)) await db.Database.MigrateAsync(token);
+            await using (ResourcesDbContext db = new(resources)) await db.Database.MigrateAsync(token);
+            await using (NetworkDbContext db = new(network)) await db.Database.MigrateAsync(token);
+            await using (OperationsDbContext db = new(operations)) await db.Database.MigrateAsync(token);
         }
         await action(new Factory(network), connectionString, token);
     }

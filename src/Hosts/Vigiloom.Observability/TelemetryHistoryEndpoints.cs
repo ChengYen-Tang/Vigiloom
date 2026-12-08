@@ -8,12 +8,12 @@ internal static class TelemetryHistoryEndpoints
 {
     internal static void MapTelemetryHistoryEndpoints(this WebApplication app)
     {
-        var group = app.MapGroup("/api/v1/service-telemetry/{serviceId:guid}")
+        RouteGroupBuilder group = app.MapGroup("/api/v1/service-telemetry/{serviceId:guid}")
             .RequireAuthorization("MonitoringApiRead").RequireRateLimiting("api-client");
         group.MapGet("/logs", async (Guid serviceId, DateTimeOffset from, DateTimeOffset to, IApplicationLogHistory history,
             CancellationToken token, int page = 1, string? traceId = null) =>
         {
-            if (!TryTraceId(traceId, out var trace)) return Results.BadRequest();
+            if (!TryTraceId(traceId, out byte[]? trace)) return Results.BadRequest();
             try { return Results.Ok(await history.LogsAsync(serviceId, from, to, page, trace, token)); }
             catch (ArgumentException) { return Results.BadRequest(); }
         }).Produces<TelemetryPage<TelemetryLog, TelemetryContext>>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(429)
@@ -21,7 +21,7 @@ internal static class TelemetryHistoryEndpoints
         group.MapGet("/traces", async (Guid serviceId, DateTimeOffset from, DateTimeOffset to, TelemetryHistory history,
             CancellationToken token, int page = 1, string? traceId = null) =>
         {
-            if (!TryTraceId(traceId, out var trace)) return Results.BadRequest();
+            if (!TryTraceId(traceId, out byte[]? trace)) return Results.BadRequest();
             try { return Results.Ok(await history.TracesAsync(serviceId, from, to, page, trace, token)); }
             catch (ArgumentException) { return Results.BadRequest(); }
         }).Produces<TelemetryPage<TelemetrySpan, TelemetryContext>>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(429)
@@ -45,7 +45,7 @@ internal static class TelemetryHistoryEndpoints
         {
             try
             {
-                var result = await history.MetricSeriesAsync(serviceId, start, version, page, instanceId, token);
+                MetricRollupSeriesQuery result = await history.MetricSeriesAsync(serviceId, start, version, page, instanceId, token);
                 return result.Status switch
                 {
                     MetricRollupReadStatus.NotFound => Results.NotFound(),
@@ -73,11 +73,11 @@ internal static class TelemetryHistoryEndpoints
             context.Response.Headers.RetryAfter = "1";
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token, admission.DeadlineSignal);
+        using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token, admission.DeadlineSignal);
         deadline.CancelAfter(admission.Deadline);
         try
         {
-            var result = await history.MetricPayloadAsync(serviceId, start, version, page, position, instanceId, deadline.Token);
+            MetricRollupPayloadQuery? result = await history.MetricPayloadAsync(serviceId, start, version, page, position, instanceId, deadline.Token);
             if (result.Status == MetricRollupReadStatus.NotFound) return Results.NotFound();
             if (result.Status == MetricRollupReadStatus.Changed || result.Status == MetricRollupReadStatus.UnsupportedVersion) return RollupConflict(result.Status);
             context.Response.ContentType = "application/x-protobuf";

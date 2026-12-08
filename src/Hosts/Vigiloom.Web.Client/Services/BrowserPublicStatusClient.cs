@@ -26,7 +26,7 @@ internal sealed class BrowserPublicStatusClient(HttpClient client) : IPublicStat
 
     private async Task<T?> ReadAsync<T>(string path, CancellationToken token) where T : class
     {
-        using var response = await client.GetAsync(path, token);
+        using HttpResponseMessage response = await client.GetAsync(path, token);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken: token) ?? throw new HttpRequestException("The public response was empty.");

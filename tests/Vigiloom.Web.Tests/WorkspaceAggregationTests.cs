@@ -28,11 +28,11 @@ public sealed class WorkspaceAggregationTests(TestContext context)
     public Task LaterPageAbnormalDevicesAndIndependentServicesAreIncluded() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            var critical = Guid.CreateVersion7(); var host = Guid.CreateVersion7();
-            var healthyService = Guid.CreateVersion7(); var waitingService = Guid.CreateVersion7(); var stoppedService = Guid.CreateVersion7();
-            var devices = new Devices(critical, host);
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            Guid critical = Guid.CreateVersion7(); Guid host = Guid.CreateVersion7();
+            Guid healthyService = Guid.CreateVersion7(); Guid waitingService = Guid.CreateVersion7(); Guid stoppedService = Guid.CreateVersion7();
+            Devices devices = new(critical, host);
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address); builder.UseSetting("Services:Resources:Url", "http://resources");
                 builder.UseSetting("Services:Network:Url", "http://network"); builder.UseSetting("Services:HostMonitoring:Url", "http://host");
@@ -48,12 +48,12 @@ public sealed class WorkspaceAggregationTests(TestContext context)
                     services.RemoveAll<IAgentOverviewReader>(); services.AddSingleton<IAgentOverviewReader>(new Agents());
                 });
             });
-            using var anonymous = PingTestSite.Client(web); using var reader = PingTestSite.Client(web);
-            using (var denied = await anonymous.GetAsync("/api/v1/workspace/overview", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
+            using HttpClient anonymous = PingTestSite.Client(web); using HttpClient reader = PingTestSite.Client(web);
+            using (HttpResponseMessage denied = await anonymous.GetAsync("/api/v1/workspace/overview", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
             await PingTestSite.LoginAsync(reader, "reader", token);
-            using var response = await reader.GetAsync("/api/v1/workspace/overview", token);
+            using HttpResponseMessage response = await reader.GetAsync("/api/v1/workspace/overview", token);
             Assert.AreEqual(HttpStatusCode.OK, response.StatusCode); Assert.IsTrue(response.Headers.CacheControl?.NoStore);
-            var result = await response.Content.ReadFromJsonAsync<WorkspaceOverview>(cancellationToken: token);
+            WorkspaceOverview? result = await response.Content.ReadFromJsonAsync<WorkspaceOverview>(cancellationToken: token);
             Assert.IsNotNull(result); Assert.IsTrue(devices.ReadSecondPage);
             Assert.IsFalse(result.Ping.Unavailable); Assert.IsFalse(result.Agents.Unavailable); Assert.IsFalse(result.Services.Unavailable);
             Assert.AreEqual(12, result.Ping.Total); Assert.AreEqual(critical, result.Ping.Items[0].Id);
@@ -75,11 +75,11 @@ public sealed class WorkspaceAggregationTests(TestContext context)
         public bool ReadSecondPage { get; private set; }
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var second = request.RequestUri!.Query.Contains("page=2", StringComparison.Ordinal);
+            bool second = request.RequestUri!.Query.Contains("page=2", StringComparison.Ordinal);
             ReadSecondPage |= second;
-            var ids = second ? new[] { critical, host } : first;
-            var now = DateTimeOffset.UtcNow;
-            var items = ids.Select(id => new DeviceDetails(id, id == critical ? "Critical" : id == host ? "Host" : "Router", "host.example", [], id == host, true, false, now, now, Convert.ToBase64String(new byte[8]))).ToArray();
+            Guid[] ids = second ? [critical, host] : first;
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            DeviceDetails[] items = ids.Select(id => new DeviceDetails(id, id == critical ? "Critical" : id == host ? "Host" : "Router", "host.example", [], id == host, true, false, now, now, Convert.ToBase64String(new byte[8]))).ToArray();
             return Json(new DevicePage(items, second ? 2 : 1, 10, 12));
         }
     }
@@ -90,7 +90,7 @@ public sealed class WorkspaceAggregationTests(TestContext context)
             Task.FromResult<IReadOnlyDictionary<Guid, DevicePingStatus>>(devices.ToDictionary(x => x.Id, x => Status(x.Id)));
         private DevicePingStatus Status(Guid id)
         {
-            var state = id == critical ? Reachability.Unreachable : id == host ? Reachability.Reachable : Reachability.Unknown;
+            Reachability state = id == critical ? Reachability.Unreachable : id == host ? Reachability.Reachable : Reachability.Unknown;
             return new(id, [new("host.example", null, "central", state, state.ToString(), null, null, DateTimeOffset.UtcNow, false)]);
         }
     }
@@ -103,7 +103,7 @@ public sealed class WorkspaceAggregationTests(TestContext context)
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var now = DateTimeOffset.UtcNow;
+            DateTimeOffset now = DateTimeOffset.UtcNow;
             return Json(new GroupPage([new(Guid.CreateVersion7(), "A", null, 1, 0, 0, now, now, "v1"), new(Guid.CreateVersion7(), "B", null, 1, 0, 0, now, now, "v1")], 1, 50, 2));
         }
     }
@@ -125,8 +125,8 @@ public sealed class WorkspaceAggregationTests(TestContext context)
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var id = Guid.Parse(request.RequestUri!.Segments[^1]);
-            var now = DateTimeOffset.UtcNow;
+            Guid id = Guid.Parse(request.RequestUri!.Segments[^1]);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
             return Json(new Vigiloom.Contracts.Services.ServiceDetails(id, "Service", "service", "", "prod", now, false, false, null, now, null, now));
         }
     }

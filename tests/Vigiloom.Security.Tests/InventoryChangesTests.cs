@@ -9,9 +9,9 @@ public sealed class InventoryChangesTests
     [TestMethod]
     public void SourcePackageEvidenceChange_IsRecorded()
     {
-        var previous = new InventoryEntry("libfoo:amd64", "libfoo", "1.0-1+b1", "amd64", SourcePackageName: "foo", SourcePackageVersion: "1.0-1");
-        var current = previous with { SourcePackageVersion = "1.0-2" };
-        var change = InventoryChanges.Compare([previous], [current]);
+        InventoryEntry previous = new("libfoo:amd64", "libfoo", "1.0-1+b1", "amd64", SourcePackageName: "foo", SourcePackageVersion: "1.0-1");
+        InventoryEntry current = previous with { SourcePackageVersion = "1.0-2" };
+        IReadOnlyList<InventoryChange>? change = InventoryChanges.Compare([previous], [current]);
         Assert.HasCount(1, change);
         Assert.AreEqual(InventoryChangeKind.Modified, change[0].Kind);
         Assert.AreEqual("1.0-1", change[0].Before!.SourcePackageVersion);
@@ -20,11 +20,11 @@ public sealed class InventoryChangesTests
     [TestMethod]
     public void Compare_ProcessKeepsStableIdentityDespiteEstimatedUtcDrift()
     {
-        var now = DateTimeOffset.UtcNow;
-        var process = new InventoryEntry("linux:boot:42:100", "worker", NumericId: 42, ProcessStartedAt: now);
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        InventoryEntry process = new("linux:boot:42:100", "worker", NumericId: 42, ProcessStartedAt: now);
         Assert.IsEmpty(InventoryChanges.Compare([process], [process with { ProcessStartedAt = now.AddMilliseconds(5) }]));
-        var reused = process with { Key = "linux:boot:42:200", ProcessStartedAt = now.AddSeconds(1) };
-        var changes = InventoryChanges.Compare([process], [reused]);
+        InventoryEntry reused = process with { Key = "linux:boot:42:200", ProcessStartedAt = now.AddSeconds(1) };
+        IReadOnlyList<InventoryChange> changes = InventoryChanges.Compare([process], [reused]);
         Assert.HasCount(2, changes);
         Assert.IsTrue(changes.Any(x => x.Kind == InventoryChangeKind.Added));
         Assert.IsTrue(changes.Any(x => x.Kind == InventoryChangeKind.Removed));
@@ -35,7 +35,7 @@ public sealed class InventoryChangesTests
         InventoryEntry[] previous = [new("A", "old"), new("unchanged", "same"), new("removed", "gone")];
         InventoryEntry[] current = [new("a", "new"), new("A", "updated"), new("unchanged", "same")];
 
-        var changes = InventoryChanges.Compare(previous, current);
+        IReadOnlyList<InventoryChange> changes = InventoryChanges.Compare(previous, current);
 
         Assert.HasCount(3, changes);
         Assert.IsTrue(changes.Any(x => x.Kind == InventoryChangeKind.Added && x.After?.Key == "a"));
@@ -46,7 +46,7 @@ public sealed class InventoryChangesTests
     [TestMethod]
     public void Compare_TreatsGroupMembersAsSetButDistinguishesMissingFromEmpty()
     {
-        var previous = new InventoryEntry("group", "group", Members: ["b", "a"]);
+        InventoryEntry previous = new("group", "group", Members: ["b", "a"]);
         Assert.IsEmpty(InventoryChanges.Compare([previous], [previous with { Members = ["a", "b"] }]));
         Assert.IsEmpty(InventoryChanges.Compare([previous], [previous with { Members = ["a", "b", "a"] }]));
         Assert.HasCount(1, InventoryChanges.Compare([previous], [previous with { Members = ["A", "b"] }]));
@@ -65,7 +65,7 @@ public sealed class InventoryChangesTests
     [TestMethod]
     public void Compare_CompleteEmptySnapshotRemovesPreviousItems()
     {
-        var changes = InventoryChanges.Compare([new("a", "a")], []);
+        IReadOnlyList<InventoryChange> changes = InventoryChanges.Compare([new("a", "a")], []);
         Assert.HasCount(1, changes);
         Assert.AreEqual(InventoryChangeKind.Removed, changes[0].Kind);
     }
@@ -73,7 +73,7 @@ public sealed class InventoryChangesTests
     [TestMethod]
     public void Compare_ReportsChangesToEveryPublishedField()
     {
-        var original = new InventoryEntry("key", "name");
+        InventoryEntry original = new("key", "name");
         InventoryEntry[] revisions =
         [
             original with { Name = "other" }, original with { Version = "1" },
@@ -89,9 +89,9 @@ public sealed class InventoryChangesTests
             original with { Address = "127.0.0.1" }, original with { CapacityBytes = 4096 },
             original with { HardwareType = "Ethernet" }
         ];
-        foreach (var revision in revisions)
+        foreach (InventoryEntry? revision in revisions)
         {
-            var changes = InventoryChanges.Compare([original], [revision]);
+            IReadOnlyList<InventoryChange> changes = InventoryChanges.Compare([original], [revision]);
             Assert.HasCount(1, changes);
             Assert.AreEqual(InventoryChangeKind.Modified, changes[0].Kind);
         }

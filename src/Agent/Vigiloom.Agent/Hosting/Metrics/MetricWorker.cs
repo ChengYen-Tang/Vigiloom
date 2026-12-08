@@ -22,22 +22,22 @@ internal sealed class MetricWorker(AgentMetricSettingsRuntime settings, IConfigu
         MetricLossLedger? ledger = null;
         IdentityVault.MetricOwnership? producerOwnership = null;
         string? lastStatus = null;
-        var cpuThrottled = false;
-        var memoryThrottled = false;
-        var ioThrottled = false;
-        var loggedUnavailable = new HashSet<string>(StringComparer.Ordinal);
-        using var resources = resourceMonitor ?? new MetricResourceMonitor();
-        var budget = sharedBudget ?? new SamplingBudgetCoordinator(clock);
+        bool cpuThrottled = false;
+        bool memoryThrottled = false;
+        bool ioThrottled = false;
+        HashSet<string> loggedUnavailable = new(StringComparer.Ordinal);
+        using IMetricResourceMonitor resources = resourceMonitor ?? new MetricResourceMonitor();
+        SamplingBudgetCoordinator budget = sharedBudget ?? new SamplingBudgetCoordinator(clock);
         try
         {
             while (!stoppingToken.IsCancellationRequested)
             {
-                var delay = CheckInterval;
+                TimeSpan delay = CheckInterval;
                 try
                 {
-                    var directory = configuration["Vigiloom:Agent:StateDirectory"];
-                    var server = configuration["Vigiloom:Agent:Server"];
-                    if (string.IsNullOrWhiteSpace(directory) || !Uri.TryCreate(server, UriKind.Absolute, out var uri))
+                    string? directory = configuration["Vigiloom:Agent:StateDirectory"];
+                    string? server = configuration["Vigiloom:Agent:Server"];
+                    if (string.IsNullOrWhiteSpace(directory) || !Uri.TryCreate(server, UriKind.Absolute, out Uri? uri))
                     {
                         if (cycle?.HasPending == true) logger.LogWarning("Agent configuration changed with {Batches} metric batches and {Records} records not queued.", cycle.PendingBatches, cycle.PendingRecords);
                         if (activeOwner is not null) settings.ClearLossWriter(activeOwner);
@@ -50,8 +50,8 @@ internal sealed class MetricWorker(AgentMetricSettingsRuntime settings, IConfigu
                     }
                     else
                     {
-                        var vault = new IdentityVault(directory);
-                        var owner = await AgentSettingsClient.GetOwnerAsync(vault, uri, stoppingToken);
+                        IdentityVault vault = new(directory);
+                        AgentSettingsOwner? owner = await AgentSettingsClient.GetOwnerAsync(vault, uri, stoppingToken);
                         if (!IsCurrent(directory, server)) continue;
                         if (owner != activeOwner)
                         {
@@ -94,17 +94,17 @@ internal sealed class MetricWorker(AgentMetricSettingsRuntime settings, IConfigu
                             }
                             // Pending observations can become durable even when resource
                             // probes fail or a budget prevents starting new collection.
-                            var pending = cycle.FlushPendingAsync(stoppingToken);
-                            var pendingStatus = pending is null ? (EnqueueResult?)null : await pending;
+                            Task<EnqueueResult>? pending = cycle.FlushPendingAsync(stoppingToken);
+                            EnqueueResult? pendingStatus = pending is null ? (EnqueueResult?)null : await pending;
                             MetricCycleResult result;
                             if (pendingStatus is not (null or EnqueueResult.Queued))
                                 result = new(pendingStatus, CheckInterval, []);
                             else
                             {
-                                await using var budgetLease = await budget.AcquireAsync(stoppingToken);
-                                var cpuBudget = budget.Cpu;
-                                var ioBudget = budget.Io;
-                                var latestPolicy = settings.ForOwner(owner);
+                                await using IAsyncDisposable budgetLease = await budget.AcquireAsync(stoppingToken);
+                                SamplingCpuBudget cpuBudget = budget.Cpu;
+                                SamplingIoBudget ioBudget = budget.Io;
+                                AgentMetricSettings? latestPolicy = settings.ForOwner(owner);
                                 if (latestPolicy is null || !IsCurrent(directory, server))
                                 {
                                     result = new(pendingStatus, CheckInterval, []);
@@ -114,15 +114,15 @@ internal sealed class MetricWorker(AgentMetricSettingsRuntime settings, IConfigu
                                     policy = latestPolicy;
                                     cpuBudget.SetAllowance(TimeSpan.FromMilliseconds(policy.CpuMillisecondsPerMinute));
                                     ioBudget.SetAllowance((ulong)policy.IoLimitMiBPerMinute * 1024 * 1024);
-                                    var throttle = cpuBudget.Delay();
-                                    var ioDelay = ioBudget.Delay();
+                                    TimeSpan throttle = cpuBudget.Delay();
+                                    TimeSpan ioDelay = ioBudget.Delay();
                                     if ((ioDelay > TimeSpan.Zero) != ioThrottled)
                                     {
                                         ioThrottled = ioDelay > TimeSpan.Zero;
                                         if (ioThrottled) logger.LogWarning("Agent metric collection is delayed by the I/O budget.");
                                         else logger.LogInformation("Agent metric collection resumed after the I/O budget delay.");
                                     }
-                                    var memoryExceeded = SamplingMemoryBudget.IsExceeded(resources.ReadWorkingSetBytes(), (long)policy.WorkingSetLimitMiB * 1024 * 1024);
+                                    bool memoryExceeded = SamplingMemoryBudget.IsExceeded(resources.ReadWorkingSetBytes(), (long)policy.WorkingSetLimitMiB * 1024 * 1024);
                                     if (memoryExceeded != memoryThrottled)
                                     {
                                         memoryThrottled = memoryExceeded;
@@ -137,13 +137,13 @@ internal sealed class MetricWorker(AgentMetricSettingsRuntime settings, IConfigu
                                     }
                                     if (throttle > TimeSpan.Zero || ioDelay > TimeSpan.Zero || memoryExceeded)
                                     {
-                                        var wait = throttle > ioDelay ? throttle : ioDelay;
+                                        TimeSpan wait = throttle > ioDelay ? throttle : ioDelay;
                                         result = new(pendingStatus, memoryExceeded ? CheckInterval : wait, []);
                                     }
                                     else
                                     {
-                                        var before = resources.ReadCpuTime();
-                                        var ioBefore = await resources.ReadIoAsync(stoppingToken);
+                                        TimeSpan before = resources.ReadCpuTime();
+                                        Core.Metrics.ProcessIoSnapshot ioBefore = await resources.ReadIoAsync(stoppingToken);
                                         try { result = await cycle.RunAsync(policy, stoppingToken); }
                                         finally
                                         {
@@ -179,14 +179,14 @@ internal sealed class MetricWorker(AgentMetricSettingsRuntime settings, IConfigu
                             }
                             else
                             {
-                                var status = result.Status?.ToString() ?? "Waiting";
+                                string? status = result.Status?.ToString() ?? "Waiting";
                                 if (!string.Equals(lastStatus, status, StringComparison.Ordinal) && result.Status is not null)
                                 {
                                     if (result.Status == EnqueueResult.Queued) logger.LogInformation("Agent metric queue: {Status}.", status);
                                     else logger.LogWarning("Agent metric queue: {Status}.", status);
                                     lastStatus = status;
                                 }
-                                foreach (var source in result.UnavailableSources)
+                                foreach (string? source in result.UnavailableSources)
                                 {
                                     failures?.Record(owner, AgentModule.Metrics);
                                     if (loggedUnavailable.Add(source)) logger.LogWarning("Agent metric source unavailable: {Source}.", source);
@@ -215,8 +215,8 @@ internal sealed class MetricWorker(AgentMetricSettingsRuntime settings, IConfigu
                 {
                     try
                     {
-                        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                        var result = await cycle.FlushForShutdownAsync(deadline.Token);
+                        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(5));
+                        EnqueueResult result = await cycle.FlushForShutdownAsync(deadline.Token);
                         if (result != EnqueueResult.Queued)
                             logger.LogWarning("Agent shutdown left {Batches} metric batches and {Records} records not queued: {Status}.", cycle.PendingBatches, cycle.PendingRecords, result);
                     }
@@ -252,13 +252,13 @@ internal sealed class MetricWorker(AgentMetricSettingsRuntime settings, IConfigu
     {
         try
         {
-            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(5));
             if (ledger is null) return;
             if (cycle.HasPending)
             {
-                var knownBatches = cycle.KnownUnqueuedBatches;
-                var knownRecords = cycle.KnownUnqueuedRecords;
-                var outcomeUnknown = cycle.PendingOutcomeUnknown;
+                int knownBatches = cycle.KnownUnqueuedBatches;
+                long knownRecords = cycle.KnownUnqueuedRecords;
+                bool outcomeUnknown = cycle.PendingOutcomeUnknown;
                 if (knownBatches > 0)
                     await ledger.RecordAsync(1, knownBatches, knownRecords, deadline.Token);
                 if (outcomeUnknown) await ledger.MarkIncompleteAsync(deadline.Token);

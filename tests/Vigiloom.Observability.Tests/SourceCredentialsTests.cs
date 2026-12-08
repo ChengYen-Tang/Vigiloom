@@ -25,39 +25,39 @@ public sealed class SourceCredentialsTests(TestContext context)
     public Task IssueRotateAndRevokeSources() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
+            DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
-            await using (var db = new ServiceObservabilityDbContext(options)) await db.Database.MigrateAsync(token);
-            var factory = new PooledDbContextFactory<ServiceObservabilityDbContext>(options);
-            var actor = Guid.CreateVersion7();
-            var failed = new SourceAdministration(factory, new FailingAudit());
+            await using (ServiceObservabilityDbContext db = new(options)) await db.Database.MigrateAsync(token);
+            PooledDbContextFactory<ServiceObservabilityDbContext> factory = new(options);
+            Guid actor = Guid.CreateVersion7();
+            SourceAdministration failed = new(factory, new FailingAudit());
             await Assert.ThrowsAsync<InvalidOperationException>(() => failed.IssueAsync("source", actor, token));
-            await using (var db = new ServiceObservabilityDbContext(options)) Assert.AreEqual(0, await db.Sources.CountAsync(token));
-            var admin = new SourceAdministration(factory, new NoopAuditWriter());
-            var credentials = new SourceCredentials(factory, TimeProvider.System);
-            var issued = await admin.IssueAsync("source", actor, token);
-            var old = await credentials.AuthenticateVersionedAsync(issued.Secret, token);
+            await using (ServiceObservabilityDbContext db = new(options)) Assert.AreEqual(0, await db.Sources.CountAsync(token));
+            SourceAdministration admin = new(factory, new NoopAuditWriter());
+            SourceCredentials credentials = new(factory, TimeProvider.System);
+            SourceCredentialIssue issued = await admin.IssueAsync("source", actor, token);
+            AuthenticatedSource? old = await credentials.AuthenticateVersionedAsync(issued.Secret, token);
             Assert.IsNotNull(old);
             Assert.IsNull(await credentials.AuthenticateVersionedAsync("vla_" + issued.Secret[4..], token));
             Assert.IsNull(await credentials.AuthenticateVersionedAsync(issued.Secret + "=", token));
             await Assert.ThrowsAsync<InvalidOperationException>(() => failed.RotateAsync(issued.SourceId, old.Version, actor, token));
             Assert.IsNotNull(await credentials.AuthenticateVersionedAsync(issued.Secret, token));
-            var rotated = await admin.RotateAsync(issued.SourceId, old.Version, actor, token);
+            SourceRotationResult rotated = await admin.RotateAsync(issued.SourceId, old.Version, actor, token);
             Assert.AreEqual(SourceRotationStatus.Rotated, rotated.Status);
-            var resource = new Resource();
+            Resource resource = new();
             resource.Attributes.Add(new KeyValue { Key = "service.name", Value = new AnyValue { StringValue = "orders" } });
             resource.Attributes.Add(new KeyValue { Key = "deployment.environment.name", Value = new AnyValue { StringValue = "production" } });
-            var gauge = new Gauge();
+            Gauge gauge = new();
             gauge.DataPoints.Add(new NumberDataPoint { TimeUnixNano = (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() * 1_000_000, AsDouble = 1 });
-            var metricScope = new ScopeMetrics();
+            ScopeMetrics metricScope = new();
             metricScope.Metrics.Add(new Metric { Name = "requests", Gauge = gauge });
-            var resourceMetrics = new ResourceMetrics { Resource = resource };
+            ResourceMetrics resourceMetrics = new() { Resource = resource };
             resourceMetrics.ScopeMetrics.Add(metricScope);
-            var request = new ExportMetricsServiceRequest();
+            ExportMetricsServiceRequest request = new();
             request.ResourceMetrics.Add(resourceMetrics);
-            var export = new MetricExport(factory, new RecordingCandidateObserver());
+            MetricExport export = new(factory, new RecordingCandidateObserver());
             Assert.AreEqual(ExportStatus.Unauthorized, (await export.WriteAsync(issued.SourceId, request, token, old.Version)).Status);
-            await using (var db = new ServiceObservabilityDbContext(options)) Assert.AreEqual(0, await db.MetricPoints.CountAsync(token));
+            await using (ServiceObservabilityDbContext db = new(options)) Assert.AreEqual(0, await db.MetricPoints.CountAsync(token));
             Assert.IsNull(await credentials.AuthenticateVersionedAsync(issued.Secret, token));
             Assert.IsNotNull(await credentials.AuthenticateVersionedAsync(rotated.Credential, token));
             Assert.AreEqual(SourceRotationStatus.Conflict, (await admin.RotateAsync(issued.SourceId, old.Version, actor, token)).Status);

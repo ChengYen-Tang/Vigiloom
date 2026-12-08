@@ -34,13 +34,13 @@ internal sealed class RemoteAccountManagement(HttpClient client)
 {
     public async Task<AccountSummary?> GetAsync(AccountManagementRequest request, CancellationToken token)
     {
-        using var response = await client.PostAsJsonAsync("internal/identity/accounts/get", request, token);
+        using HttpResponseMessage response = await client.PostAsJsonAsync("internal/identity/accounts/get", request, token);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         return await ReadAsync<AccountSummary>(response, token);
     }
     public async Task<T> SendAsync<T>(string action, AccountManagementRequest request, CancellationToken token)
     {
-        using var response = await client.PostAsJsonAsync("internal/identity/accounts/" + action, request, token);
+        using HttpResponseMessage response = await client.PostAsJsonAsync("internal/identity/accounts/" + action, request, token);
         return await ReadAsync<T>(response, token);
     }
     private static async Task<T> ReadAsync<T>(HttpResponseMessage response, CancellationToken token)

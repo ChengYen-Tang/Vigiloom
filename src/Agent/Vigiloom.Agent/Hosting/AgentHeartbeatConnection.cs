@@ -27,7 +27,7 @@ internal sealed class AgentHeartbeatConnection : IAgentHeartbeatTransport
         HubConnection? current;
         lock (gate) current = connection;
         if (current is null) return;
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
         try { await current.StopAsync(timeout.Token); }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
@@ -44,7 +44,7 @@ internal sealed class AgentHeartbeatConnection : IAgentHeartbeatTransport
             matches = server == address && string.Equals(connectedCredential, credential, StringComparison.Ordinal);
         }
         if (current?.State != HubConnectionState.Connected) return null;
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
         try
         {

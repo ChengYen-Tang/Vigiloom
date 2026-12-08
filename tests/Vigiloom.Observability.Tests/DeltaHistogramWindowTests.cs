@@ -9,12 +9,12 @@ public sealed class DeltaHistogramWindowTests
     [TestMethod]
     public void CompatibleCompleteIntervalsCombineBucketsAndOptionalStatistics()
     {
-        var first = Point(100, 200, 3, [3, 0], [5], 6);
+        HistogramDataPoint? first = Point(100, 200, 3, [3, 0], [5], 6);
         first.Min = 1; first.Max = 4;
         first.Exemplars.Add(new Exemplar());
-        var second = Point(200, 300, 4, [3, 1], [5], 11);
+        HistogramDataPoint? second = Point(200, 300, 4, [3, 1], [5], 11);
         second.Max = 6;
-        var result = DeltaHistogramWindow.Reduce([second, first], 100, 300);
+        DeltaHistogramWindow.Result result = DeltaHistogramWindow.Reduce([second, first], 100, 300);
         Assert.IsNotNull(result.Aggregate);
         Assert.AreEqual(7UL, result.Aggregate.Count);
         CollectionAssert.AreEqual(new ulong[] { 6, 1 }, result.Aggregate.BucketCounts.ToArray());
@@ -29,37 +29,37 @@ public sealed class DeltaHistogramWindowTests
     [TestMethod]
     public void IncompatibleOverlappingOrMalformedIntervalsDoNotProduceTotals()
     {
-        var first = Point(100, 200, 1, [1, 0], [5], 1);
-        var differentBounds = Point(200, 300, 1, [1, 0], [7], 1);
-        var incompatible = DeltaHistogramWindow.Reduce([first, differentBounds], 100, 300);
+        HistogramDataPoint first = Point(100, 200, 1, [1, 0], [5], 1);
+        HistogramDataPoint differentBounds = Point(200, 300, 1, [1, 0], [7], 1);
+        DeltaHistogramWindow.Result incompatible = DeltaHistogramWindow.Reduce([first, differentBounds], 100, 300);
         Assert.IsTrue(incompatible.IncompatibleBounds);
         Assert.IsNull(incompatible.Aggregate);
-        var overlapping = DeltaHistogramWindow.Reduce([first, Point(150, 300, 1, [1, 0], [5], 1)], 100, 300);
+        DeltaHistogramWindow.Result overlapping = DeltaHistogramWindow.Reduce([first, Point(150, 300, 1, [1, 0], [5], 1)], 100, 300);
         Assert.IsTrue(overlapping.Overlap);
         Assert.IsNull(overlapping.Aggregate);
-        var badCount = DeltaHistogramWindow.Reduce([Point(100, 300, 4, [1, 0], [5], 1)], 100, 300);
+        DeltaHistogramWindow.Result badCount = DeltaHistogramWindow.Reduce([Point(100, 300, 4, [1, 0], [5], 1)], 100, 300);
         Assert.AreEqual(1, badCount.Invalid);
         Assert.IsNull(badCount.Aggregate);
-        var impossibleMax = Point(100, 300, 3, [1, 2], [5], 6);
+        HistogramDataPoint? impossibleMax = Point(100, 300, 3, [1, 2], [5], 6);
         impossibleMax.Max = 4;
-        var impossible = DeltaHistogramWindow.Reduce([impossibleMax], 100, 300);
+        DeltaHistogramWindow.Result impossible = DeltaHistogramWindow.Reduce([impossibleMax], 100, 300);
         Assert.AreEqual(1, impossible.Invalid);
         Assert.IsNull(impossible.Aggregate);
-        var emptyWithMin = Point(100, 300, 0, [], [], 0);
+        HistogramDataPoint? emptyWithMin = Point(100, 300, 0, [], [], 0);
         emptyWithMin.Min = -999;
         Assert.AreEqual(1, DeltaHistogramWindow.Reduce([emptyWithMin], 100, 300).Invalid);
-        var inconsistentSingle = Point(100, 300, 1, [1, 0], [5], 100);
+        HistogramDataPoint? inconsistentSingle = Point(100, 300, 1, [1, 0], [5], 100);
         inconsistentSingle.Min = 2; inconsistentSingle.Max = 2;
         Assert.AreEqual(1, DeltaHistogramWindow.Reduce([inconsistentSingle], 100, 300).Invalid);
-        var inconsistentMultiple = Point(100, 300, 2, [2, 0], [5], 100);
+        HistogramDataPoint? inconsistentMultiple = Point(100, 300, 2, [2, 0], [5], 100);
         inconsistentMultiple.Min = 2; inconsistentMultiple.Max = 2;
         Assert.AreEqual(1, DeltaHistogramWindow.Reduce([inconsistentMultiple], 100, 300).Invalid);
-        var sumOutsideBucket = Point(100, 300, 1, [1, 0], [5], 100);
+        HistogramDataPoint sumOutsideBucket = Point(100, 300, 1, [1, 0], [5], 100);
         Assert.AreEqual(1, DeltaHistogramWindow.Reduce([sumOutsideBucket], 100, 300).Invalid);
-        var inconsistentTwo = Point(100, 300, 2, [], [], 0);
+        HistogramDataPoint? inconsistentTwo = Point(100, 300, 2, [], [], 0);
         inconsistentTwo.Min = 0; inconsistentTwo.Max = 100;
         Assert.AreEqual(1, DeltaHistogramWindow.Reduce([inconsistentTwo], 100, 300).Invalid);
-        var rounded = Point(100, 300, 3, [], [], 0.30000000000000004);
+        HistogramDataPoint? rounded = Point(100, 300, 3, [], [], 0.30000000000000004);
         rounded.Min = 0.1; rounded.Max = 0.1;
         Assert.IsNotNull(DeltaHistogramWindow.Reduce([rounded], 100, 300).Aggregate);
     }
@@ -67,7 +67,7 @@ public sealed class DeltaHistogramWindowTests
     [TestMethod]
     public void HistogramSumsAvoidLossDuringFloatingCancellation()
     {
-        var result = DeltaHistogramWindow.Reduce([
+        DeltaHistogramWindow.Result result = DeltaHistogramWindow.Reduce([
             Point(100, 200, 1, [], [], 10_000_000_000_000_000),
             Point(200, 300, 1, [], [], 1),
             Point(300, 400, 1, [], [], -10_000_000_000_000_000)
@@ -78,7 +78,7 @@ public sealed class DeltaHistogramWindowTests
 
     private static HistogramDataPoint Point(ulong start, ulong end, ulong count, ulong[] buckets, double[] bounds, double sum)
     {
-        var point = new HistogramDataPoint { StartTimeUnixNano = start, TimeUnixNano = end, Count = count, Sum = sum };
+        HistogramDataPoint point = new() { StartTimeUnixNano = start, TimeUnixNano = end, Count = count, Sum = sum };
         point.BucketCounts.Add(buckets);
         point.ExplicitBounds.Add(bounds);
         return point;

@@ -73,7 +73,7 @@ public sealed class SecurityAnalysisDbContext(DbContextOptions<SecurityAnalysisD
             entry.HasKey(x => x.DeviceId).IsClustered();
             entry.Property(x => x.DeviceId).ValueGeneratedNever();
         });
-        var yara = modelBuilder.Entity<YaraScan>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<YaraScan> yara = modelBuilder.Entity<YaraScan>();
         yara.ToTable("YaraScans");
         yara.HasKey(x => x.Id).IsClustered(false);
         yara.Property(x => x.Id).ValueGeneratedNever();
@@ -89,7 +89,7 @@ public sealed class SecurityAnalysisDbContext(DbContextOptions<SecurityAnalysisD
         IntelligenceModel.Configure(modelBuilder);
         DetectionModel.Configure(modelBuilder);
         VulnerabilityModel.Configure(modelBuilder);
-        var source = modelBuilder.Entity<InventorySourceState>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<InventorySourceState> source = modelBuilder.Entity<InventorySourceState>();
         source.ToTable("InventorySources", table =>
         {
             table.HasCheckConstraint("CK_InventorySources_Source", "[Source] BETWEEN 1 AND 16");
@@ -104,7 +104,7 @@ public sealed class SecurityAnalysisDbContext(DbContextOptions<SecurityAnalysisD
         source.HasAlternateKey(x => new { x.AgentId, x.Source }).IsClustered(false);
         source.HasIndex(x => new { x.DeviceId, x.Source });
 
-        var snapshot = modelBuilder.Entity<InventorySnapshot>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<InventorySnapshot> snapshot = modelBuilder.Entity<InventorySnapshot>();
         snapshot.ToTable("InventorySnapshots", table =>
         {
             table.HasCheckConstraint("CK_InventorySnapshots_Generation", "[Generation] > 0 AND [DeviceGeneration] >= 0 AND [SchemaVersion] > 0");
@@ -123,7 +123,7 @@ public sealed class SecurityAnalysisDbContext(DbContextOptions<SecurityAnalysisD
         snapshot.HasOne<InventorySourceState>().WithMany().HasForeignKey(x => new { x.AgentId, x.Source })
             .HasPrincipalKey(x => new { x.AgentId, x.Source }).OnDelete(DeleteBehavior.NoAction);
 
-        var chunk = modelBuilder.Entity<InventoryChunkData>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<InventoryChunkData> chunk = modelBuilder.Entity<InventoryChunkData>();
         chunk.ToTable("InventoryChunks", table =>
         {
             table.HasCheckConstraint("CK_InventoryChunks_Index", "[Generation] > 0 AND [ChunkIndex] BETWEEN 0 AND 1023");
@@ -136,7 +136,7 @@ public sealed class SecurityAnalysisDbContext(DbContextOptions<SecurityAnalysisD
         chunk.HasOne<InventorySnapshot>().WithMany().HasForeignKey(x => new { x.AgentId, x.Source, x.Generation })
             .HasPrincipalKey(x => new { x.AgentId, x.Source, x.Generation }).OnDelete(DeleteBehavior.NoAction);
 
-        var change = modelBuilder.Entity<InventoryChangeRecord>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<InventoryChangeRecord> change = modelBuilder.Entity<InventoryChangeRecord>();
         change.ToTable("InventoryChanges", table =>
         {
             table.HasCheckConstraint("CK_InventoryChanges_Values", "[Generation] > 0 AND [Source] BETWEEN 1 AND 16 AND [Kind] BETWEEN 1 AND 5");
@@ -150,7 +150,7 @@ public sealed class SecurityAnalysisDbContext(DbContextOptions<SecurityAnalysisD
         change.HasIndex(x => new { x.DeviceId, x.ObservedAt, x.RowId });
         change.HasIndex(x => new { x.RecordedAt, x.RowId });
 
-        var setting = modelBuilder.Entity<InventorySetting>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<InventorySetting> setting = modelBuilder.Entity<InventorySetting>();
         setting.ToTable("InventorySettings", table =>
         {
             table.HasCheckConstraint("CK_InventorySettings_Id", "[Id] <> '00000000-0000-0000-0000-000000000000'");
@@ -163,7 +163,7 @@ public sealed class SecurityAnalysisDbContext(DbContextOptions<SecurityAnalysisD
         setting.HasIndex(x => x.DeviceId).IsUnique().HasFilter(null);
         setting.Property(x => x.Version).IsRowVersion();
 
-        var settingAudit = modelBuilder.Entity<InventorySettingAudit>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<InventorySettingAudit> settingAudit = modelBuilder.Entity<InventorySettingAudit>();
         settingAudit.ToTable("InventorySettingAudits");
         settingAudit.HasKey(x => x.RowId).IsClustered();
         settingAudit.Property(x => x.RowId).UseIdentityColumn();
@@ -172,7 +172,7 @@ public sealed class SecurityAnalysisDbContext(DbContextOptions<SecurityAnalysisD
         settingAudit.HasIndex(x => new { x.DeviceId, x.OccurredAt, x.RowId });
         settingAudit.HasIndex(x => new { x.OccurredAt, x.RowId });
 
-        var integrity = modelBuilder.Entity<IntegrityScopeSetting>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<IntegrityScopeSetting> integrity = modelBuilder.Entity<IntegrityScopeSetting>();
         integrity.ToTable("IntegrityScopes", table =>
         {
             table.HasCheckConstraint("CK_IntegrityScopes_Ids", "[Id] <> '00000000-0000-0000-0000-000000000000' AND [DeviceId] <> '00000000-0000-0000-0000-000000000000' AND [UpdatedBy] <> '00000000-0000-0000-0000-000000000000'");
@@ -187,7 +187,7 @@ public sealed class SecurityAnalysisDbContext(DbContextOptions<SecurityAnalysisD
         integrity.Property(x => x.DefinitionJson).HasMaxLength(32768).IsRequired();
         integrity.Property(x => x.Version).IsRowVersion();
 
-        var integrityAudit = modelBuilder.Entity<IntegrityScopeAudit>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<IntegrityScopeAudit> integrityAudit = modelBuilder.Entity<IntegrityScopeAudit>();
         integrityAudit.ToTable("IntegrityScopeAudits", table =>
         {
             table.HasCheckConstraint("CK_IntegrityScopeAudits_Action", "[Action] BETWEEN 1 AND 3 AND [Revision] > 0");
@@ -196,7 +196,7 @@ public sealed class SecurityAnalysisDbContext(DbContextOptions<SecurityAnalysisD
         integrityAudit.Property(x => x.RowId).UseIdentityColumn();
         integrityAudit.HasIndex(x => new { x.DeviceId, x.OccurredAt, x.RowId });
 
-        var integrityPolicy = modelBuilder.Entity<IntegrityPolicyState>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<IntegrityPolicyState> integrityPolicy = modelBuilder.Entity<IntegrityPolicyState>();
         integrityPolicy.ToTable("IntegrityPolicyStates", table =>
         {
             table.HasCheckConstraint("CK_IntegrityPolicyStates_Generation", "[Generation] > 0 AND [DeviceId] <> '00000000-0000-0000-0000-000000000000'");
@@ -205,7 +205,7 @@ public sealed class SecurityAnalysisDbContext(DbContextOptions<SecurityAnalysisD
         integrityPolicy.Property(x => x.RowId).UseIdentityColumn();
         integrityPolicy.HasIndex(x => x.DeviceId).IsUnique();
 
-        var integrityState = modelBuilder.Entity<IntegrityScopeState>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<IntegrityScopeState> integrityState = modelBuilder.Entity<IntegrityScopeState>();
         integrityState.ToTable("IntegrityScopeStates", table =>
         {
             table.HasCheckConstraint("CK_IntegrityScopeStates_Ids", "[AgentId] <> '00000000-0000-0000-0000-000000000000' AND [DeviceId] <> '00000000-0000-0000-0000-000000000000' AND [ScopeId] <> '00000000-0000-0000-0000-000000000000' AND [DeviceGeneration] >= 0");
@@ -217,7 +217,7 @@ public sealed class SecurityAnalysisDbContext(DbContextOptions<SecurityAnalysisD
         integrityState.HasIndex(x => new { x.DeviceId, x.ScopeId });
         integrityState.HasOne<IntegrityScopeSetting>().WithMany().HasForeignKey(x => x.ScopeId).OnDelete(DeleteBehavior.NoAction);
 
-        var integrityScan = modelBuilder.Entity<IntegrityScan>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<IntegrityScan> integrityScan = modelBuilder.Entity<IntegrityScan>();
         integrityScan.ToTable("IntegrityScans", table =>
         {
             table.HasCheckConstraint("CK_IntegrityScans_Values", "[Generation] > 0 AND [ScopeRevision] > 0 AND [DeviceGeneration] >= 0 AND [Outcome] BETWEEN 1 AND 5 AND [Status] BETWEEN 1 AND 5");
@@ -234,7 +234,7 @@ public sealed class SecurityAnalysisDbContext(DbContextOptions<SecurityAnalysisD
         integrityScan.HasOne<IntegrityScopeState>().WithMany().HasForeignKey(x => new { x.AgentId, x.ScopeId })
             .HasPrincipalKey(x => new { x.AgentId, x.ScopeId }).OnDelete(DeleteBehavior.NoAction);
 
-        var integrityChunk = modelBuilder.Entity<IntegrityChunkData>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<IntegrityChunkData> integrityChunk = modelBuilder.Entity<IntegrityChunkData>();
         integrityChunk.ToTable("IntegrityChunks", table =>
         {
             table.HasCheckConstraint("CK_IntegrityChunks_Values", "[Generation] > 0 AND [ChunkIndex] BETWEEN 0 AND 1023 AND DATALENGTH([Payload]) BETWEEN 1 AND 1048576");
@@ -246,7 +246,7 @@ public sealed class SecurityAnalysisDbContext(DbContextOptions<SecurityAnalysisD
         integrityChunk.HasOne<IntegrityScan>().WithMany().HasForeignKey(x => new { x.AgentId, x.ScopeId, x.Generation })
             .HasPrincipalKey(x => new { x.AgentId, x.ScopeId, x.Generation }).OnDelete(DeleteBehavior.NoAction);
 
-        var baseline = modelBuilder.Entity<BaselineObservation>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<BaselineObservation> baseline = modelBuilder.Entity<BaselineObservation>();
         baseline.ToTable("BaselineObservations");
         baseline.HasKey(x => x.RowId).IsClustered();
         baseline.Property(x => x.RowId).UseIdentityColumn();
@@ -256,7 +256,7 @@ public sealed class SecurityAnalysisDbContext(DbContextOptions<SecurityAnalysisD
         baseline.Property(x => x.Evidence).HasMaxLength(512);
         baseline.HasIndex(x => new { x.DeviceId, x.CheckId, x.ObservedAt, x.RowId });
 
-        var integrityChange = modelBuilder.Entity<IntegrityChangeRecord>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<IntegrityChangeRecord> integrityChange = modelBuilder.Entity<IntegrityChangeRecord>();
         integrityChange.ToTable("IntegrityChanges", table =>
         {
             table.HasCheckConstraint("CK_IntegrityChanges_Values", "[ScopeRevision] > 0 AND [Generation] > 0 AND [Kind] BETWEEN 1 AND 3");

@@ -33,7 +33,7 @@ internal static class AccountPasswordEndpoints
             AccountActorValidator actors, SelfPasswordChange change, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            var actor = await actors.FindAsync(request.Actor);
+            ClaimsPrincipal? actor = await actors.FindAsync(request.Actor);
             if (actor is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
             return Results.Ok(await change.ChangeAsync(actor, request.CurrentPassword, request.NewPassword, token));
         });
@@ -46,11 +46,11 @@ internal sealed class AccountActorValidator(IdentityAccessDbContext db, UserMana
     public async Task<ClaimsPrincipal?> FindAsync(IdentityActor actor)
     {
         if (actor.AccountId == Guid.Empty || string.IsNullOrEmpty(actor.SecurityStamp)) return null;
-        var identity = new ClaimsIdentity([
+        ClaimsIdentity identity = new([
             new Claim(options.Value.ClaimsIdentity.UserIdClaimType, actor.AccountId.ToString("D")),
             new Claim(options.Value.ClaimsIdentity.SecurityStampClaimType, actor.SecurityStamp)
         ]);
-        var account = await CurrentAccount.FindValidAsync(db, users, new ClaimsPrincipal(identity), options);
+        Account? account = await CurrentAccount.FindValidAsync(db, users, new ClaimsPrincipal(identity), options);
         return account is null ? null : await factory.CreateAsync(account);
     }
 }

@@ -20,18 +20,19 @@ public sealed class SecurityMigrationTests(TestContext context)
         {
             await SecurityTestDatabase.InitializeAsync(source.ConnectionString, token);
             await SecurityTestDatabase.InitializeAsync(source.ConnectionString, token);
-            var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(source.ConnectionString,
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(source.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            var owner = new InventoryOwner(Guid.CreateVersion7(), Guid.CreateVersion7(), 2);
-            var scanId = Guid.CreateVersion7();
+            InventoryOwner owner = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 2);
+            Guid scanId = Guid.CreateVersion7();
             Guid sourceId;
             Guid revisionId;
-            await using (var db = new SecurityAnalysisDbContext(options))
+            await using (SecurityAnalysisDbContext db = new(options))
             {
-                var feed = new IntelligenceSource { Key = "migration-test", Enabled = true };
+                IntelligenceSource feed = new() { Key = "migration-test", Enabled = true };
                 sourceId = feed.Id;
                 db.IntelligenceSources.Add(feed);
-                var revision = new IntelligenceRevision { SourceId = sourceId, UpstreamVersion = "1", RetrievedAt = DateTimeOffset.UtcNow,
+                IntelligenceRevision revision = new()
+                { SourceId = sourceId, UpstreamVersion = "1", RetrievedAt = DateTimeOffset.UtcNow,
                     Digest = new byte[32], Artifact = [1], SchemaVersion = "1", MappingVersion = "1", LicenseEvidence = "test" };
                 revisionId = revision.Id;
                 db.IntelligenceRevisions.Add(revision);
@@ -41,16 +42,16 @@ public sealed class SecurityMigrationTests(TestContext context)
                 await db.Database.ExecuteSqlRawAsync("CREATE SCHEMA agent", token);
                 await db.Database.ExecuteSqlRawAsync("SELECT TOP (0) * INTO agent.YaraScans FROM security.YaraScans", token);
                 await db.Database.ExecuteSqlRawAsync("ALTER TABLE agent.YaraScans DROP COLUMN StartedAt", token);
-                var filePath = "/tmp/test";
-                var rules = "rule test { condition: true }";
-                var output = "match";
+                string filePath = "/tmp/test";
+                string rules = "rule test { condition: true }";
+                string output = "match";
                 await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO agent.YaraScans (Id, AgentId, DeviceId, RequestedBy, FilePath, Rules, MaximumBytes, TimeoutSeconds, RequestedAt, Outcome, Output, CompletedAt) VALUES ({scanId}, {owner.AgentId}, {owner.DeviceId}, {Guid.CreateVersion7()}, {filePath}, {rules}, {1024L}, {30}, {DateTimeOffset.UtcNow}, {1}, {output}, {DateTimeOffset.UtcNow})", token);
             }
             await SecurityTestDatabase.InitializeAsync(target.ConnectionString, token);
             await SecurityDataMigration.CopyAsync(source.ConnectionString, target.ConnectionString, false, token);
-            var targetOptions = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(target.ConnectionString,
+            DbContextOptions<SecurityAnalysisDbContext> targetOptions = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(target.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-            await using (var db = new SecurityAnalysisDbContext(targetOptions))
+            await using (SecurityAnalysisDbContext db = new(targetOptions))
             {
                 Assert.IsTrue(await db.IntelligenceSources.AnyAsync(x => x.Id == sourceId && x.Key == "migration-test", token));
                 Assert.IsTrue(await db.IntelligenceActivations.AnyAsync(x => x.SourceId == sourceId && x.RevisionId == revisionId, token));

@@ -17,23 +17,23 @@ public sealed class RabbitEventReceiver(RabbitConnection connections, EventTopol
         {
             try
             {
-                var connection = await connections.GetAsync(stoppingToken);
-                await using var channel = await connection.CreateChannelAsync(new CreateChannelOptions(
+                IConnection connection = await connections.GetAsync(stoppingToken);
+                await using IChannel channel = await connection.CreateChannelAsync(new CreateChannelOptions(
                     publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true), stoppingToken);
                 await topology.DeclareAsync(channel, stoppingToken);
                 await channel.BasicQosAsync(0, 1, false, stoppingToken);
-                var consumer = new AsyncEventingBasicConsumer(channel);
-                var unregistered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                AsyncEventingBasicConsumer? consumer = new(channel);
+                TaskCompletionSource? unregistered = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 consumer.UnregisteredAsync += (_, _) => { unregistered.TrySetResult(); return Task.CompletedTask; };
                 consumer.ReceivedAsync += async (_, delivery) =>
                 {
                     try
                     {
-                        var message = JsonSerializer.Deserialize<ServiceEvent>(delivery.Body.Span)
+                        ServiceEvent message = JsonSerializer.Deserialize<ServiceEvent>(delivery.Body.Span)
                             ?? throw new InvalidOperationException("The event is empty.");
                         if (message.Id.Version != 7 || message.Id.ToString("D") != delivery.BasicProperties.MessageId ||
                             (message.Kind != delivery.RoutingKey && delivery.RoutingKey != subscription.Queue)) throw new InvalidOperationException("Invalid event identity.");
-                        await using var scope = scopes.CreateAsyncScope();
+                        await using AsyncServiceScope scope = scopes.CreateAsyncScope();
                         await scope.ServiceProvider.GetRequiredService<IServiceEventHandler>().HandleAsync(message, stoppingToken);
                         await channel.BasicAckAsync(delivery.DeliveryTag, false, stoppingToken);
                     }
@@ -46,7 +46,7 @@ public sealed class RabbitEventReceiver(RabbitConnection connections, EventTopol
                         // Ack only after the broker confirms the replacement; retries preserve MessageId.
                         try
                         {
-                            var properties = new BasicProperties { Persistent = true, MessageId = delivery.BasicProperties.MessageId, ContentType = "application/json" };
+                            BasicProperties properties = new() { Persistent = true, MessageId = delivery.BasicProperties.MessageId, ContentType = "application/json" };
                             await channel.BasicPublishAsync("", subscription.Queue, mandatory: true, properties, delivery.Body, stoppingToken);
                             await channel.BasicAckAsync(delivery.DeliveryTag, false, stoppingToken);
                         }

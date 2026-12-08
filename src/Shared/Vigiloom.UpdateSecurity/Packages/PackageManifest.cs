@@ -26,12 +26,12 @@ public sealed class PackageManifest
         ArgumentNullException.ThrowIfNull(verified);
         try
         {
-            var value = JsonSerializer.Deserialize<Document>(verified.Content.Span, Options)
+            Document? value = JsonSerializer.Deserialize<Document>(verified.Content.Span, Options)
                 ?? throw new InvalidDataException("The package manifest is empty.");
             if (value.Schema != 1 || !PackageRules.TryVersion(value.Version, out _) || !PackageRules.IsRuntime(value.Rid) ||
                 value.Size <= 0 || !PackageRules.IsHash(value.Sha256))
                 throw new InvalidDataException("The package manifest contains invalid package metadata.");
-            var digest = Convert.ToHexStringLower(SHA256.HashData(verified.Content.Span));
+            string digest = Convert.ToHexStringLower(SHA256.HashData(verified.Content.Span));
             return new PackageManifest(value, digest);
         }
         catch (JsonException error) { throw new InvalidDataException("The package manifest is malformed.", error); }

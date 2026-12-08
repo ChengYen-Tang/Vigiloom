@@ -8,7 +8,7 @@ internal sealed class RemoteAgentPackageLibrary(HttpClient client) : IAgentPacka
 {
     public async Task<bool> CacheAsync(string version, string runtimeIdentifier, CancellationToken token)
     {
-        using var response = await client.PostAsJsonAsync("internal/v1/agent-packages/download", new { version, runtimeIdentifier }, token);
+        using HttpResponseMessage response = await client.PostAsJsonAsync("internal/v1/agent-packages/download", new { version, runtimeIdentifier }, token);
         if (response.StatusCode == HttpStatusCode.NotFound) return false;
         if (response.StatusCode == HttpStatusCode.Conflict) throw new InvalidOperationException("The package conflicts with an existing assignment.");
         response.EnsureSuccessStatusCode();
@@ -17,9 +17,9 @@ internal sealed class RemoteAgentPackageLibrary(HttpClient client) : IAgentPacka
 
     public async Task<AgentPackageRemovalResult> RemoveAsync(Guid packageId, CancellationToken token)
     {
-        using var response = await client.DeleteAsync($"internal/v1/agent-packages/{packageId:D}/cache", token);
+        using HttpResponseMessage response = await client.DeleteAsync($"internal/v1/agent-packages/{packageId:D}/cache", token);
         response.EnsureSuccessStatusCode();
-        var result = await response.Content.ReadFromJsonAsync<AgentPackageRemovalResult>(cancellationToken: token);
+        AgentPackageRemovalResult result = await response.Content.ReadFromJsonAsync<AgentPackageRemovalResult>(cancellationToken: token);
         return Enum.IsDefined(result) ? result : AgentPackageRemovalResult.NotFound;
     }
 }

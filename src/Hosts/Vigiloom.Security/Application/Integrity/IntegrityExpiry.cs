@@ -13,10 +13,10 @@ public sealed class IntegrityExpiry(IDbContextFactory<SecurityAnalysisDbContext>
 
     public async Task<int> RunAsync(CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var now = await DatabaseTimeAsync(db, token);
-        var count = 0;
-        var expiredCount = 0;
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        DateTimeOffset now = await DatabaseTimeAsync(db, token);
+        int count = 0;
+        int expiredCount = 0;
         long afterScan = 0;
         while (expiredCount < BatchSize)
         {
@@ -32,14 +32,14 @@ public sealed class IntegrityExpiry(IDbContextFactory<SecurityAnalysisDbContext>
             afterScan = candidate.RowId;
             token.ThrowIfCancellationRequested();
             db.ChangeTracker.Clear();
-            await using var transaction = await db.Database.BeginTransactionAsync(token);
+            await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
             if (!await AgentSnapshotLock.TryAcquireAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(), "Integrity", candidate.AgentId, 0, token)) continue;
-            var currentTime = await DatabaseTimeAsync(db, token);
-            var state = await db.IntegrityScopeStates.SingleOrDefaultAsync(x => x.AgentId == candidate.AgentId && x.ScopeId == candidate.ScopeId &&
+            DateTimeOffset currentTime = await DatabaseTimeAsync(db, token);
+            IntegrityScopeState? state = await db.IntegrityScopeStates.SingleOrDefaultAsync(x => x.AgentId == candidate.AgentId && x.ScopeId == candidate.ScopeId &&
                 x.ActiveGeneration == candidate.Generation, token);
-            var scan = await db.IntegrityScans.SingleOrDefaultAsync(x => x.AgentId == candidate.AgentId && x.ScopeId == candidate.ScopeId &&
+            IntegrityScan? scan = await db.IntegrityScans.SingleOrDefaultAsync(x => x.AgentId == candidate.AgentId && x.ScopeId == candidate.ScopeId &&
                 x.Generation == candidate.Generation && x.Status == IntegrityScanStatus.Staging, token);
-            var scope = await db.IntegrityScopes.FromSqlInterpolated($"SELECT * FROM [security].[IntegrityScopes] WITH (HOLDLOCK) WHERE [Id] = {candidate.ScopeId}")
+            IntegrityScopeSetting? scope = await db.IntegrityScopes.FromSqlInterpolated($"SELECT * FROM [security].[IntegrityScopes] WITH (HOLDLOCK) WHERE [Id] = {candidate.ScopeId}")
                 .AsNoTracking().SingleOrDefaultAsync(token);
             if (state is null || scan is null || scope is null ||
                 scan.StartedAt > currentTime - StagingLifetime && scope.RetiredAt is null && scope.Revision == scan.ScopeRevision) continue;
@@ -50,7 +50,7 @@ public sealed class IntegrityExpiry(IDbContextFactory<SecurityAnalysisDbContext>
         }
         }
 
-        var retiredCount = 0;
+        int retiredCount = 0;
         long afterState = 0;
         while (retiredCount < BatchSize)
         {
@@ -65,20 +65,20 @@ public sealed class IntegrityExpiry(IDbContextFactory<SecurityAnalysisDbContext>
             afterState = candidate.RowId;
             token.ThrowIfCancellationRequested();
             db.ChangeTracker.Clear();
-            await using var transaction = await db.Database.BeginTransactionAsync(token);
+            await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
             if (!await AgentSnapshotLock.TryAcquireAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(), "Integrity", candidate.AgentId, 0, token)) continue;
-            var scope = await db.IntegrityScopes.FromSqlInterpolated($"SELECT * FROM [security].[IntegrityScopes] WITH (HOLDLOCK) WHERE [Id] = {candidate.ScopeId}")
+            IntegrityScopeSetting? scope = await db.IntegrityScopes.FromSqlInterpolated($"SELECT * FROM [security].[IntegrityScopes] WITH (HOLDLOCK) WHERE [Id] = {candidate.ScopeId}")
                 .AsNoTracking().SingleOrDefaultAsync(token);
-            var state = await db.IntegrityScopeStates.SingleOrDefaultAsync(x => x.AgentId == candidate.AgentId && x.ScopeId == candidate.ScopeId, token);
+            IntegrityScopeState? state = await db.IntegrityScopeStates.SingleOrDefaultAsync(x => x.AgentId == candidate.AgentId && x.ScopeId == candidate.ScopeId, token);
             if (scope?.RetiredAt is null || state is null) continue;
             if (state.ActiveGeneration is long active)
             {
-                var pending = await db.IntegrityScans.SingleAsync(x => x.AgentId == candidate.AgentId && x.ScopeId == candidate.ScopeId && x.Generation == active, token);
+                IntegrityScan pending = await db.IntegrityScans.SingleAsync(x => x.AgentId == candidate.AgentId && x.ScopeId == candidate.ScopeId && x.Generation == active, token);
                 await IntegrityStageWriter.CloseAsync(db, state, pending, IntegrityScanStatus.Expired, await DatabaseTimeAsync(db, token), token);
             }
             if (state.CurrentGeneration is long generation)
             {
-                var scan = await db.IntegrityScans.SingleAsync(x => x.AgentId == candidate.AgentId && x.ScopeId == candidate.ScopeId && x.Generation == generation, token);
+                IntegrityScan scan = await db.IntegrityScans.SingleAsync(x => x.AgentId == candidate.AgentId && x.ScopeId == candidate.ScopeId && x.Generation == generation, token);
                 await IntegrityStageWriter.DeleteChunksAsync(db, scan, token);
                 db.IntegrityScans.Remove(scan);
                 state.CurrentGeneration = null;

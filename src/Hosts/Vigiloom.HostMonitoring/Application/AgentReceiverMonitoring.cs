@@ -8,10 +8,10 @@ public sealed class HostReceiverMonitoring(IDbContextFactory<HostMonitoringDbCon
 {
     public async Task<DateTimeOffset?> LastCommittedBatchAsync(CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var retained = await db.ReceivedBatches.AsNoTracking().Where(x => !EF.Property<bool>(x, "PendingDelivery"))
+        await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
+        DateTimeOffset? retained = await db.ReceivedBatches.AsNoTracking().Where(x => !EF.Property<bool>(x, "PendingDelivery"))
             .MaxAsync(x => (DateTimeOffset?)x.ReceivedAt, token);
-        var cleaned = await db.InboxStates.AsNoTracking().MaxAsync(x => x.LastBatchReceivedAt, token);
+        DateTimeOffset? cleaned = await db.InboxStates.AsNoTracking().MaxAsync(x => x.LastBatchReceivedAt, token);
         return retained is null || cleaned > retained ? cleaned : retained;
     }
 }

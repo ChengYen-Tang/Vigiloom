@@ -23,11 +23,11 @@ public sealed class LocalPackageCache(string directory, PackageArchiveDownloader
     public async Task<Stream?> OpenCachedManifestAsync(PackageManifest manifest, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(manifest);
-        var entry = new CacheEntry(manifest.Sha256, manifest.Size);
-        var path = Path.Combine(directory, entry.Sha256 + ".pkg");
+        CacheEntry entry = new(manifest.Sha256, manifest.Size);
+        string path = Path.Combine(directory, entry.Sha256 + ".pkg");
         try
         {
-            var stream = await TryOpenVerifiedAsync(path, entry, cancellationToken);
+            FileStream? stream = await TryOpenVerifiedAsync(path, entry, cancellationToken);
             if (stream is null) return null;
             return stream;
         }
@@ -40,19 +40,19 @@ public sealed class LocalPackageCache(string directory, PackageArchiveDownloader
     {
         directory = Path.GetFullPath(directory);
         if (!Directory.Exists(directory)) return;
-        await using var cacheLock = await ExclusiveLocalLock.AcquireAsync(Path.Combine(directory, ".cache.lock"), cancellationToken);
+        await using FileStream cacheLock = await ExclusiveLocalLock.AcquireAsync(Path.Combine(directory, ".cache.lock"), cancellationToken);
         RemovePartialDownloads(directory);
     }
 
     private async Task<Stream> OpenCoreAsync(CacheEntry entry, Func<CancellationToken, Task<string>> download, CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(directory);
-        var destination = Path.Combine(directory, entry.Sha256 + ".pkg");
+        string destination = Path.Combine(directory, entry.Sha256 + ".pkg");
         if (File.Exists(destination))
         {
             try
             {
-                var cached = await TryOpenVerifiedAsync(destination, entry, cancellationToken);
+                FileStream? cached = await TryOpenVerifiedAsync(destination, entry, cancellationToken);
                 if (cached is not null)
                 {
                     return cached;
@@ -60,12 +60,12 @@ public sealed class LocalPackageCache(string directory, PackageArchiveDownloader
             }
             catch (FileNotFoundException) { /* Another process replaced a corrupt entry. */ }
         }
-        await using var cacheLock = await ExclusiveLocalLock.AcquireAsync(Path.Combine(directory, ".cache.lock"), cancellationToken);
+        await using FileStream cacheLock = await ExclusiveLocalLock.AcquireAsync(Path.Combine(directory, ".cache.lock"), cancellationToken);
         // Only the lock holder downloads, so any old staging file belongs to an interrupted download.
         RemovePartialDownloads(directory);
         if (File.Exists(destination))
         {
-            var verified = await TryOpenVerifiedAsync(destination, entry, cancellationToken);
+            FileStream? verified = await TryOpenVerifiedAsync(destination, entry, cancellationToken);
             if (verified is not null)
             {
                 return verified;
@@ -73,7 +73,7 @@ public sealed class LocalPackageCache(string directory, PackageArchiveDownloader
             File.Delete(destination);
         }
 
-        var staging = await download(cancellationToken);
+        string staging = await download(cancellationToken);
         try
         {
             File.Move(staging, destination, overwrite: false);
@@ -83,20 +83,20 @@ public sealed class LocalPackageCache(string directory, PackageArchiveDownloader
             File.Delete(staging);
             throw;
         }
-        var stream = await TryOpenVerifiedAsync(destination, entry, cancellationToken)
+        FileStream stream = await TryOpenVerifiedAsync(destination, entry, cancellationToken)
             ?? throw new InvalidDataException("The cached package failed verification.");
         return stream;
     }
 
     private static void RemovePartialDownloads(string directory)
     {
-        foreach (var partial in Directory.EnumerateFiles(directory, "*.download")) File.Delete(partial);
+        foreach (string? partial in Directory.EnumerateFiles(directory, "*.download")) File.Delete(partial);
     }
 
     private static async Task<FileStream?> TryOpenVerifiedAsync(string path, CacheEntry entry, CancellationToken cancellationToken)
     {
         // A reader keeps the verified handle even if a different process replaces a corrupt path.
-        var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 81920,
+        FileStream? stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 81920,
             FileOptions.Asynchronous | FileOptions.SequentialScan);
         try
         {

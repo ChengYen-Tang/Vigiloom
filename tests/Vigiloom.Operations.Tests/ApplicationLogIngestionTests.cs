@@ -20,31 +20,31 @@ public sealed class ApplicationLogIngestionTests(TestContext context)
     public Task TimelineFailureRollsBackBothServicesAndQuota() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var logsOptions = new DbContextOptionsBuilder<CentralLogsDbContext>().UseSqlServer(database.ConnectionString,
+            DbContextOptions<CentralLogsDbContext> logsOptions = new DbContextOptionsBuilder<CentralLogsDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory_CentralLogs", "logs")).Options;
-            var quotaOptions = new DbContextOptionsBuilder<LogAdmissionDbContext>().UseSqlServer(database.ConnectionString,
+            DbContextOptions<LogAdmissionDbContext> quotaOptions = new DbContextOptionsBuilder<LogAdmissionDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "logquota")).Options;
-            var operationsOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
+            DbContextOptions<OperationsDbContext> operationsOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
-            await using (var db = new CentralLogsDbContext(logsOptions)) await db.Database.MigrateAsync(token);
-            await using (var db = new LogAdmissionDbContext(quotaOptions)) await db.Database.MigrateAsync(token);
-            await using (var db = new OperationsDbContext(operationsOptions))
+            await using (CentralLogsDbContext db = new(logsOptions)) await db.Database.MigrateAsync(token);
+            await using (LogAdmissionDbContext db = new(quotaOptions)) await db.Database.MigrateAsync(token);
+            await using (OperationsDbContext db = new(operationsOptions))
             {
                 await db.Database.MigrateAsync(token);
                 await db.Database.ExecuteSqlRawAsync("CREATE TRIGGER operations.FailTimeline ON operations.TimelineRecords INSTEAD OF INSERT AS THROW 51009, 'test failure', 1", token);
             }
-            var source = Guid.CreateVersion7();
-            var item = new ApplicationLogItem(DateTimeOffset.UtcNow, false, false, null, null, [1]);
+            Guid source = Guid.CreateVersion7();
+            ApplicationLogItem item = new(DateTimeOffset.UtcNow, false, false, null, null, [1]);
             ApplicationLogSubmission For(Guid service) => new(source, service, null, [], [], "", "", [item]);
-            var batch = new[] { For(Guid.CreateVersion7()), For(Guid.CreateVersion7()) };
-            var ingestion = new ApplicationLogIngestion(new PooledDbContextFactory<CentralLogsDbContext>(logsOptions), new TimelineWriter());
+            ApplicationLogSubmission[] batch = [For(Guid.CreateVersion7()), For(Guid.CreateVersion7())];
+            ApplicationLogIngestion ingestion = new(new PooledDbContextFactory<CentralLogsDbContext>(logsOptions), new TimelineWriter());
             await Assert.ThrowsAsync<DbUpdateException>(() => ingestion.ReceiveBatchAsync(batch, token));
-            await using (var db = new CentralLogsDbContext(logsOptions))
+            await using (CentralLogsDbContext db = new(logsOptions))
             {
                 Assert.AreEqual(0, await db.LogRecords.CountAsync(token));
                 Assert.AreEqual(0, await db.LogContexts.CountAsync(token));
             }
-            await using (var db = new LogAdmissionDbContext(quotaOptions))
+            await using (LogAdmissionDbContext db = new(quotaOptions))
                 Assert.AreEqual(0, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM logquota.Buckets").SingleAsync(token));
         }, context.CancellationToken);
 
@@ -52,33 +52,33 @@ public sealed class ApplicationLogIngestionTests(TestContext context)
     public Task QuotaRejectionRollsBackLogAndTimeline() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var logsOptions = new DbContextOptionsBuilder<CentralLogsDbContext>().UseSqlServer(database.ConnectionString,
+            DbContextOptions<CentralLogsDbContext> logsOptions = new DbContextOptionsBuilder<CentralLogsDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory_CentralLogs", "logs")).Options;
-            var quotaOptions = new DbContextOptionsBuilder<LogAdmissionDbContext>().UseSqlServer(database.ConnectionString,
+            DbContextOptions<LogAdmissionDbContext> quotaOptions = new DbContextOptionsBuilder<LogAdmissionDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "logquota")).Options;
-            var operationsOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
+            DbContextOptions<OperationsDbContext> operationsOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
-            await using (var db = new CentralLogsDbContext(logsOptions)) await db.Database.MigrateAsync(token);
-            await using (var db = new LogAdmissionDbContext(quotaOptions)) await db.Database.MigrateAsync(token);
-            await using (var db = new OperationsDbContext(operationsOptions)) await db.Database.MigrateAsync(token);
-            var quota = new PooledDbContextFactory<LogAdmissionDbContext>(quotaOptions);
+            await using (CentralLogsDbContext db = new(logsOptions)) await db.Database.MigrateAsync(token);
+            await using (LogAdmissionDbContext db = new(quotaOptions)) await db.Database.MigrateAsync(token);
+            await using (OperationsDbContext db = new(operationsOptions)) await db.Database.MigrateAsync(token);
+            PooledDbContextFactory<LogAdmissionDbContext> quota = new(quotaOptions);
             Assert.IsNotNull(await QuotaPolicyStore.UpdateLogAsync(quota, new(1, 1, 1, 1), "", Guid.CreateVersion7(),
                 (_, _, _, _) => Task.CompletedTask, token));
-            var source = Guid.CreateVersion7();
-            var service = Guid.CreateVersion7();
-            var item = new ApplicationLogItem(DateTimeOffset.UtcNow, false, false, null, null, [1]);
-            var submission = new ApplicationLogSubmission(source, service, null, [], [], "", "", [item]);
-            var ingestion = new ApplicationLogIngestion(new PooledDbContextFactory<CentralLogsDbContext>(logsOptions), new TimelineWriter());
+            Guid source = Guid.CreateVersion7();
+            Guid service = Guid.CreateVersion7();
+            ApplicationLogItem item = new(DateTimeOffset.UtcNow, false, false, null, null, [1]);
+            ApplicationLogSubmission submission = new(source, service, null, [], [], "", "", [item]);
+            ApplicationLogIngestion ingestion = new(new PooledDbContextFactory<CentralLogsDbContext>(logsOptions), new TimelineWriter());
             Assert.AreEqual(LogReceiptStatus.Accepted, (await ingestion.ReceiveAsync(submission, token)).Status);
-            await using (var db = new LogAdmissionDbContext(quotaOptions))
+            await using (LogAdmissionDbContext db = new(quotaOptions))
                 await db.Database.ExecuteSqlRawAsync("UPDATE logquota.Buckets SET Microtokens = 0, LastRefill = DATEADD(hour, 1, SYSDATETIMEOFFSET())", token);
             Assert.AreEqual(LogReceiptStatus.RateLimited, (await ingestion.ReceiveAsync(submission, token)).Status);
-            await using (var db = new CentralLogsDbContext(logsOptions))
+            await using (CentralLogsDbContext db = new(logsOptions))
             {
                 Assert.AreEqual(1, await db.LogRecords.CountAsync(token));
                 Assert.AreEqual(1, await db.LogContexts.CountAsync(token));
             }
-            await using (var db = new OperationsDbContext(operationsOptions))
+            await using (OperationsDbContext db = new(operationsOptions))
                 Assert.AreEqual(1, await db.Set<TimelineRecord>().CountAsync(token));
         }, context.CancellationToken);
 }

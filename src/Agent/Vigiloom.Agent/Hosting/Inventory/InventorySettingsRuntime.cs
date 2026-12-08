@@ -12,7 +12,7 @@ internal sealed class InventorySettingsRuntime
 
     public InventorySettings? ForOwner(AgentSettingsOwner owner)
     {
-        var current = Volatile.Read(ref state);
+        State current = Volatile.Read(ref state);
         return current.Owner == owner ? current.Saved?.Snapshot.Settings ?? InventorySettings.Default : null;
     }
 
@@ -20,19 +20,19 @@ internal sealed class InventorySettingsRuntime
     {
         while (true)
         {
-            var current = Volatile.Read(ref state);
+            State current = Volatile.Read(ref state);
             if (current.Owner != owner) return null;
-            var snapshot = current.Saved?.Snapshot;
+            InventorySettingsSnapshot? snapshot = current.Saved?.Snapshot;
             if (snapshot is null || current.Applied?.Revision == snapshot.Revision)
                 return snapshot?.Settings ?? InventorySettings.Default;
-            var next = current with { Applied = snapshot, AppliedAt = now.ToUniversalTime() };
+            State next = current with { Applied = snapshot, AppliedAt = now.ToUniversalTime() };
             if (ReferenceEquals(Interlocked.CompareExchange(ref state, next, current), current)) return snapshot.Settings;
         }
     }
 
     public InventorySettingsObservation? Report(AgentSettingsOwner? owner)
     {
-        var current = Volatile.Read(ref state);
+        State current = Volatile.Read(ref state);
         return owner is not null && current.Owner == owner
             ? new(owner, new(current.Applied, current.AppliedAt, current.Failure)) : null;
     }
@@ -41,7 +41,7 @@ internal sealed class InventorySettingsRuntime
     {
         while (true)
         {
-            var current = Volatile.Read(ref state);
+            State current = Volatile.Read(ref state);
             if (current.Owner == owner) return;
             if (ReferenceEquals(Interlocked.CompareExchange(ref state, new(owner, null, null, null, null), current), current)) return;
         }
@@ -49,7 +49,7 @@ internal sealed class InventorySettingsRuntime
 
     public bool NeedsRestore(AgentSettingsOwner owner)
     {
-        var current = Volatile.Read(ref state);
+        State current = Volatile.Read(ref state);
         return current.Owner == owner && current.Saved is null;
     }
 
@@ -58,7 +58,7 @@ internal sealed class InventorySettingsRuntime
     {
         while (true)
         {
-            var current = Volatile.Read(ref state);
+            State current = Volatile.Read(ref state);
             if (owner is null || current.Owner != owner || current.Saved is not null || saved.AgentId != owner.AgentId ||
                 !string.Equals(saved.Server, owner.Server, StringComparison.Ordinal)) return;
             if (ReferenceEquals(Interlocked.CompareExchange(ref state, current with { Saved = saved }, current), current)) return;
@@ -69,7 +69,7 @@ internal sealed class InventorySettingsRuntime
     {
         while (true)
         {
-            var current = Volatile.Read(ref state);
+            State current = Volatile.Read(ref state);
             if (current.Owner != owner || owner is null || saved.AgentId != owner.AgentId ||
                 !string.Equals(saved.Server, owner.Server, StringComparison.Ordinal)) return;
             if (ReferenceEquals(Interlocked.CompareExchange(ref state, current with { Saved = saved, Failure = null }, current), current)) return;
@@ -80,7 +80,7 @@ internal sealed class InventorySettingsRuntime
     {
         while (true)
         {
-            var current = Volatile.Read(ref state);
+            State current = Volatile.Read(ref state);
             if (current.Owner != owner) return;
             if (ReferenceEquals(Interlocked.CompareExchange(ref state, current with { Failure = failure }, current), current)) return;
         }

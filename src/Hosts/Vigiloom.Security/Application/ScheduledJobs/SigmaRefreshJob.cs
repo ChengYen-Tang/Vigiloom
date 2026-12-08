@@ -13,7 +13,7 @@ public sealed class SigmaRefreshJob(SigmaRefresh refresh, ILogger<SigmaRefreshJo
     [AutomaticRetry(Attempts = 0)]
     public async Task RunAsync(CancellationToken token)
     {
-        var result = await refresh.RunDueAsync(token);
+        SigmaRefreshResult result = await refresh.RunDueAsync(token);
         if (result == SigmaRefreshResult.Failed) throw new InvalidOperationException("Sigma source refresh failed; see source status.");
         if (result == SigmaRefreshResult.Conflict) logger.LogWarning("Sigma source refresh ended with {Result}", result);
     }

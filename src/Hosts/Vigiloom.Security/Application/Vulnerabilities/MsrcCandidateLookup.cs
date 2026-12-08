@@ -22,26 +22,26 @@ internal sealed class MsrcCandidateLookup(IDbContextFactory<SecurityAnalysisDbCo
     {
         if (sourceId.Version != 7 || revisionId.Version != 7 || cves.Count > MaximumCves ||
             cves.Any(x => string.IsNullOrWhiteSpace(x) || x.Length > 64 || x.Any(char.IsControl))) throw new ArgumentException("Invalid MSRC candidate request.");
-        var requested = cves.ToHashSet(StringComparer.Ordinal);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var source = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Id == sourceId && x.Key == MsrcSnapshotStage.SourceKey, token);
-        var activation = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId, token);
+        HashSet<string> requested = cves.ToHashSet(StringComparer.Ordinal);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        Domain.Intelligence.IntelligenceSource? source = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Id == sourceId && x.Key == MsrcSnapshotStage.SourceKey, token);
+        Domain.Intelligence.IntelligenceActivation? activation = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId, token);
         if (source is null || !source.Enabled || activation?.RevisionId != revisionId || source.LastObservedRevisionId != revisionId ||
             !Fresh(source.LastSuccessfulCheckAt, source.StaleAfterSeconds) ||
             !await MsrcRevisionEligibility.IsPublishableAsync(db, sourceId, revisionId, token)) return new(MsrcCandidateStatus.Unavailable, []);
-        var ids = requested.ToArray();
+        string[] ids = requested.ToArray();
         var documents = await (from index in db.MsrcCveIndexes.AsNoTracking()
             join document in db.MsrcDocuments.AsNoTracking() on index.Digest equals document.Digest
             where document.RevisionId == revisionId && ids.Contains(index.Cve)
             select new { document.DocumentId, document.Digest }).Distinct().OrderBy(x => x.DocumentId)
             .Take(MaximumDocuments + 1).ToArrayAsync(token);
         if (documents.Length > MaximumDocuments) return new(MsrcCandidateStatus.TooLarge, []);
-        var matches = new List<MsrcCandidate>();
-        var totalBytes = 0;
+        List<MsrcCandidate> matches = new();
+        int totalBytes = 0;
         foreach (var entry in documents)
         {
             token.ThrowIfCancellationRequested();
-            var content = await db.MsrcArtifacts.AsNoTracking().Where(x => x.Digest == entry.Digest).Select(x => x.Content).SingleOrDefaultAsync(token);
+            byte[]? content = await db.MsrcArtifacts.AsNoTracking().Where(x => x.Digest == entry.Digest).Select(x => x.Content).SingleOrDefaultAsync(token);
             if (content is null) return new(MsrcCandidateStatus.Unavailable, []);
             if (content.Length > MaximumBytes - totalBytes) return new(MsrcCandidateStatus.TooLarge, []);
             totalBytes += content.Length;
@@ -50,15 +50,15 @@ internal sealed class MsrcCandidateLookup(IDbContextFactory<SecurityAnalysisDbCo
             try { parsed = MsrcCvrfReader.Read(content, MaximumBytes, 100_000); }
             catch (InvalidDataException) { return new(MsrcCandidateStatus.Unavailable, []); }
             if (parsed.Id != entry.DocumentId) return new(MsrcCandidateStatus.Unavailable, []);
-            foreach (var advisory in parsed.Advisories)
+            foreach (MsrcAdvisory? advisory in parsed.Advisories)
                 if (requested.Contains(advisory.Cve))
                 {
                     if (matches.Count == MaximumCandidates) return new(MsrcCandidateStatus.TooLarge, []);
                     matches.Add(new(entry.DocumentId, parsed, advisory));
                 }
         }
-        var latestSource = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Id == sourceId, token);
-        var latestActivation = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId, token);
+        Domain.Intelligence.IntelligenceSource? latestSource = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Id == sourceId, token);
+        Domain.Intelligence.IntelligenceActivation? latestActivation = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId, token);
         if (latestSource is null || !latestSource.Enabled || !latestSource.Version.AsSpan().SequenceEqual(source.Version) ||
             latestSource.LastObservedRevisionId != revisionId || !Fresh(latestSource.LastSuccessfulCheckAt, latestSource.StaleAfterSeconds) ||
             latestActivation is null || latestActivation.RevisionId != revisionId || !latestActivation.Version.AsSpan().SequenceEqual(activation.Version) ||
@@ -69,9 +69,9 @@ internal sealed class MsrcCandidateLookup(IDbContextFactory<SecurityAnalysisDbCo
 
     internal async Task<bool> IsCurrentAsync(MsrcCandidateResult result, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        var current = await IsCurrentAsync(db, result, token);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        bool current = await IsCurrentAsync(db, result, token);
         await transaction.CommitAsync(token);
         return current;
     }
@@ -81,10 +81,10 @@ internal sealed class MsrcCandidateLookup(IDbContextFactory<SecurityAnalysisDbCo
     {
         if (result is not { Status: MsrcCandidateStatus.Ready, SourceId: { } sourceId, RevisionId: { } revisionId,
             SourceVersion: { Length: 8 } sourceVersion, ActivationVersion: { Length: 8 } activationVersion }) return false;
-        var source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
+        Domain.Intelligence.IntelligenceSource? source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
             .AsNoTracking().SingleOrDefaultAsync(token);
-        var activation = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId, token);
-        var current = source is { Enabled: true, Key: MsrcSnapshotStage.SourceKey } && source.Version.AsSpan().SequenceEqual(sourceVersion) && source.LastObservedRevisionId == revisionId &&
+        Domain.Intelligence.IntelligenceActivation? activation = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId, token);
+        bool current = source is { Enabled: true, Key: MsrcSnapshotStage.SourceKey } && source.Version.AsSpan().SequenceEqual(sourceVersion) && source.LastObservedRevisionId == revisionId &&
             activation is not null && activation.RevisionId == revisionId && activation.Version.AsSpan().SequenceEqual(activationVersion) &&
             await MsrcRevisionEligibility.IsPublishableAsync(db, sourceId, revisionId, token) && Fresh(source.LastSuccessfulCheckAt, source.StaleAfterSeconds);
         return current;
@@ -92,7 +92,7 @@ internal sealed class MsrcCandidateLookup(IDbContextFactory<SecurityAnalysisDbCo
 
     private bool Fresh(DateTimeOffset? last, int seconds)
     {
-        var now = clock.GetUtcNow();
+        DateTimeOffset now = clock.GetUtcNow();
         return last is { } value && seconds > 0 && value <= now && value >= now.AddSeconds(-seconds);
     }
 }

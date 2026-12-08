@@ -15,27 +15,27 @@ internal static class AdvisoryPageValidator
         try
         {
             _ = new UTF8Encoding(false, true).GetCharCount(bytes.Span);
-            using var document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 64, AllowDuplicateProperties = false });
-            var root = document.RootElement;
+            using JsonDocument document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 64, AllowDuplicateProperties = false });
+            JsonElement root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Array || root.GetArrayLength() > 100)
                 throw new InvalidDataException("Invalid advisory page size.");
-            var result = new List<AdvisoryRecord>(root.GetArrayLength());
-            var ids = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var item in root.EnumerateArray())
+            List<AdvisoryRecord> result = new(root.GetArrayLength());
+            HashSet<string>? ids = new(StringComparer.Ordinal);
+            foreach (JsonElement item in root.EnumerateArray())
             {
-                var id = RequiredString(item, "ghsa_id");
+                string? id = RequiredString(item, "ghsa_id");
                 if (!ValidId(id) || !ids.Add(id) || RequiredString(item, "type") != "reviewed")
                     throw new InvalidDataException("Invalid or duplicate advisory identifier or type.");
-                var published = RequiredTime(item, "published_at");
-                var updated = RequiredTime(item, "updated_at");
-                var withdrawn = OptionalTime(item, "withdrawn_at");
-                var cve = OptionalString(item, "cve_id");
-                var vulnerabilities = item.GetProperty("vulnerabilities");
+                DateTimeOffset published = RequiredTime(item, "published_at");
+                DateTimeOffset updated = RequiredTime(item, "updated_at");
+                DateTimeOffset? withdrawn = OptionalTime(item, "withdrawn_at");
+                string? cve = OptionalString(item, "cve_id");
+                JsonElement vulnerabilities = item.GetProperty("vulnerabilities");
                 if (vulnerabilities.ValueKind != JsonValueKind.Array) throw new InvalidDataException("Invalid advisory vulnerabilities.");
-                var packages = new List<AdvisoryPackage>(vulnerabilities.GetArrayLength());
-                foreach (var vulnerability in vulnerabilities.EnumerateArray())
+                List<AdvisoryPackage> packages = new(vulnerabilities.GetArrayLength());
+                foreach (JsonElement vulnerability in vulnerabilities.EnumerateArray())
                 {
-                    var package = vulnerability.GetProperty("package");
+                    JsonElement package = vulnerability.GetProperty("package");
                     packages.Add(new(RequiredString(package, "ecosystem"), RequiredString(package, "name"),
                         RequiredString(vulnerability, "vulnerable_version_range"), OptionalString(vulnerability, "first_patched_version")));
                 }
@@ -51,24 +51,24 @@ internal static class AdvisoryPageValidator
 
     private static string RequiredString(JsonElement item, string name)
     {
-        var value = item.GetProperty(name).GetString();
+        string? value = item.GetProperty(name).GetString();
         return !string.IsNullOrWhiteSpace(value) ? value : throw new InvalidDataException("Required advisory field is empty.");
     }
 
     private static string? OptionalString(JsonElement item, string name) =>
-        !item.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null ? null : value.GetString();
+        !item.TryGetProperty(name, out JsonElement value) || value.ValueKind == JsonValueKind.Null ? null : value.GetString();
 
     private static DateTimeOffset RequiredTime(JsonElement item, string name) => ParseTime(item.GetProperty(name));
 
     private static DateTimeOffset? OptionalTime(JsonElement item, string name) =>
-        !item.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null ? null :
+        !item.TryGetProperty(name, out JsonElement value) || value.ValueKind == JsonValueKind.Null ? null :
         ParseTime(value);
 
     private static DateTimeOffset ParseTime(JsonElement value)
     {
-        var text = value.GetString();
+        string? text = value.GetString();
         if (text is null || !(text.EndsWith('Z') || text.Length >= 6 &&
-            (text[^6] == '+' || text[^6] == '-') && text[^3] == ':') || !value.TryGetDateTimeOffset(out var time))
+            (text[^6] == '+' || text[^6] == '-') && text[^3] == ':') || !value.TryGetDateTimeOffset(out DateTimeOffset time))
             throw new InvalidDataException("Invalid advisory timestamp.");
         return time.ToUniversalTime();
     }
@@ -76,7 +76,7 @@ internal static class AdvisoryPageValidator
     internal static bool ValidId(string id)
     {
         if (id.Length != 19 || !id.StartsWith("GHSA-", StringComparison.Ordinal) || id[9] != '-' || id[14] != '-') return false;
-        for (var i = 5; i < id.Length; i++)
+        for (int i = 5; i < id.Length; i++)
             if (i is not (9 or 14) && !(char.IsAsciiDigit(id[i]) || id[i] is >= 'a' and <= 'z')) return false;
         return true;
     }

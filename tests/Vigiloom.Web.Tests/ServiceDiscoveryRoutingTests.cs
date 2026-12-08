@@ -22,23 +22,23 @@ public sealed class ServiceDiscoveryRoutingTests(TestContext context)
     [TestMethod]
     public async Task WebResourceClientsResolveLogicalServiceName()
     {
-        var builder = WebApplication.CreateBuilder();
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
-        await using var upstream = builder.Build();
+        await using WebApplication upstream = builder.Build();
         upstream.MapGet("/probe", () => "resources");
         await upstream.StartAsync(context.CancellationToken);
-        var address = new Uri(upstream.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single());
-        using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
+        Uri address = new(upstream.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single());
+        using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
             host.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Services:Resources:Url"] = "http://test-resources",
                 ["Services:test-resources:http:0"] = address.Authority
             })));
-        using var startup = web.CreateClient();
-        var clients = web.Services.GetRequiredService<IHttpClientFactory>();
-        foreach (var name in new[] { nameof(RemoteDeviceManagement), nameof(RemoteGroupManagement), nameof(RemotePublicReader) })
+        using HttpClient startup = web.CreateClient();
+        IHttpClientFactory clients = web.Services.GetRequiredService<IHttpClientFactory>();
+        foreach (string? name in new[] { nameof(RemoteDeviceManagement), nameof(RemoteGroupManagement), nameof(RemotePublicReader) })
         {
-            using var client = clients.CreateClient(name);
+            using HttpClient client = clients.CreateClient(name);
             Assert.AreEqual("resources", await client.GetStringAsync("/probe", context.CancellationToken));
         }
     }
@@ -46,23 +46,23 @@ public sealed class ServiceDiscoveryRoutingTests(TestContext context)
     [TestMethod]
     public async Task ResourceClientsResolveLogicalServiceName()
     {
-        var builder = WebApplication.CreateBuilder();
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
-        await using var upstream = builder.Build();
+        await using WebApplication upstream = builder.Build();
         upstream.MapGet("/probe", () => "host");
         await upstream.StartAsync(context.CancellationToken);
-        var address = new Uri(upstream.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single());
-        using var resources = new WebApplicationFactory<ResourcesHost::Program>().WithWebHostBuilder(host =>
+        Uri address = new(upstream.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single());
+        using WebApplicationFactory<ResourcesHost::Program> resources = new WebApplicationFactory<ResourcesHost::Program>().WithWebHostBuilder(host =>
             host.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Services:Observability:Url"] = "http://test-host",
                 ["Services:test-host:http:0"] = address.Authority
             })));
-        using var startup = resources.CreateClient();
-        var clients = resources.Services.GetRequiredService<IHttpClientFactory>();
-        foreach (var name in new[] { "IPackageRuntimeUsage", "IHostAgentVersion", "ObservationSourceVerifier" })
+        using HttpClient startup = resources.CreateClient();
+        IHttpClientFactory clients = resources.Services.GetRequiredService<IHttpClientFactory>();
+        foreach (string? name in new[] { "IPackageRuntimeUsage", "IHostAgentVersion", "ObservationSourceVerifier" })
         {
-            using var client = clients.CreateClient(name);
+            using HttpClient client = clients.CreateClient(name);
             Assert.AreEqual("host", await client.GetStringAsync("http://test-host/probe", context.CancellationToken));
         }
     }
@@ -70,13 +70,13 @@ public sealed class ServiceDiscoveryRoutingTests(TestContext context)
     [TestMethod]
     public async Task OperationsIdentityClientResolvesLogicalServiceName()
     {
-        var builder = WebApplication.CreateBuilder();
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
-        await using var upstream = builder.Build();
+        await using WebApplication upstream = builder.Build();
         upstream.MapGet("/probe", () => "identity");
         await upstream.StartAsync(context.CancellationToken);
-        var address = new Uri(upstream.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single());
-        using var host = new WebApplicationFactory<OperationsHost::Program>().WithWebHostBuilder(web =>
+        Uri address = new(upstream.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single());
+        using WebApplicationFactory<OperationsHost::Program> host = new WebApplicationFactory<OperationsHost::Program>().WithWebHostBuilder(web =>
         {
             web.UseSetting("Hangfire:Enabled", "false");
             web.UseSetting("Temporal:EnableOperationsWorker", "false");
@@ -88,12 +88,12 @@ public sealed class ServiceDiscoveryRoutingTests(TestContext context)
             }));
             web.ConfigureTestServices(services =>
             {
-                foreach (var item in services.Where(x => x.ServiceType == typeof(IHostedService) &&
+                foreach (ServiceDescriptor? item in services.Where(x => x.ServiceType == typeof(IHostedService) &&
                     x.ImplementationType?.Name is "WorkDispatcher" or "LineAggregationWorker").ToArray()) services.Remove(item);
             });
         });
-        using var startup = host.CreateClient();
-        using var client = host.Services.GetRequiredService<IHttpClientFactory>().CreateClient("RemoteIdentityAuditRetention");
+        using HttpClient startup = host.CreateClient();
+        using HttpClient client = host.Services.GetRequiredService<IHttpClientFactory>().CreateClient("RemoteIdentityAuditRetention");
         Assert.AreEqual("identity", await client.GetStringAsync("/probe", context.CancellationToken));
     }
 }

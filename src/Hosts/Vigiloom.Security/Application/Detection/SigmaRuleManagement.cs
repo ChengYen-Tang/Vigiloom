@@ -38,10 +38,10 @@ internal sealed class SigmaRuleManagement(IDbContextFactory<SecurityAnalysisDbCo
             content = await catalog.ReadRuleAsync(snapshot, path, token);
             if (content.Availability != SigmaAvailability.Ready || content.Rule is null || content.Content is null)
                 return SigmaRuleChangeResult.SourceUnavailable;
-            var metadata = SigmaRuleValidator.Validate(content.Content);
+            SigmaRuleMetadata metadata = SigmaRuleValidator.Validate(content.Content);
             if (metadata.IsCorrelation)
             {
-                var rules = await new SigmaRuleSetLoader(catalog).LoadAsync(token);
+                SigmaRuleSet rules = await new SigmaRuleSetLoader(catalog).LoadAsync(token);
                 if (rules.Snapshot != snapshot) return SigmaRuleChangeResult.SourceUnavailable;
                 correlation = rules.Correlations.SingleOrDefault(x => x.Source.Path == path && x.Source.Sha256 == content.Rule.Sha256);
                 if (correlation is null) return SigmaRuleChangeResult.SourceUnavailable;
@@ -49,18 +49,18 @@ internal sealed class SigmaRuleManagement(IDbContextFactory<SecurityAnalysisDbCo
             else if (SigmaRuleCompiler.Compile(content.Content, metadata).Rule is null) return SigmaRuleChangeResult.SourceUnavailable;
         }
 
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        var source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        Domain.Intelligence.IntelligenceSource? source = await db.IntelligenceSources.FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
             .AsNoTracking().SingleOrDefaultAsync(token);
         if (source is null) return SigmaRuleChangeResult.SourceUnavailable;
-        var current = await db.SigmaRuleActivations.SingleOrDefaultAsync(x => x.SourceId == sourceId && x.Path == path, token);
+        SigmaRuleActivation? current = await db.SigmaRuleActivations.SingleOrDefaultAsync(x => x.SourceId == sourceId && x.Path == path, token);
         if (current is null ? version.Length != 0 : !current.Version.AsSpan().SequenceEqual(version)) return SigmaRuleChangeResult.Conflict;
 
         if (enabled)
         {
             if (await catalog.CheckSelectionAsync(db, snapshot!, token) != SigmaAvailability.Ready) return SigmaRuleChangeResult.SourceUnavailable;
-            var test = await db.SigmaRuleTests.AsNoTracking().SingleOrDefaultAsync(x => x.Id == testId && x.SourceId == sourceId, token);
+            SigmaRuleTest? test = await db.SigmaRuleTests.AsNoTracking().SingleOrDefaultAsync(x => x.Id == testId && x.SourceId == sourceId, token);
             if (test is null || !test.Passed || test.RevisionId != snapshot!.RevisionId || test.ActivationVersion != snapshot.ActivationVersion ||
                 test.MatcherVersion != SigmaTesting.MatcherVersion || !string.Equals(test.Path, path, StringComparison.Ordinal) ||
                 !string.Equals(test.Digest, content!.Rule!.Sha256, StringComparison.Ordinal) ||
@@ -80,7 +80,7 @@ internal sealed class SigmaRuleManagement(IDbContextFactory<SecurityAnalysisDbCo
             if (current is null || !current.Enabled) return SigmaRuleChangeResult.Unchanged;
             current.Enabled = false;
         }
-        var now = clock.GetUtcNow().ToUniversalTime();
+        DateTimeOffset now = clock.GetUtcNow().ToUniversalTime();
         current.UpdatedBy = actorId;
         current.UpdatedAt = now;
         await db.SaveChangesAsync(token);

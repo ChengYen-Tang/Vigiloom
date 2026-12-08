@@ -6,7 +6,7 @@ internal static class DebianRelease
     internal static string? TrackerRelease(string? version)
     {
         if (string.IsNullOrWhiteSpace(version)) return null;
-        var major = version.Split('.', 2)[0];
+        string major = version.Split('.', 2)[0];
         return major switch
         {
             "10" => "buster",

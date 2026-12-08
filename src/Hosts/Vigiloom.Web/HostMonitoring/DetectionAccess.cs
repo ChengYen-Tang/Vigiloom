@@ -16,11 +16,11 @@ internal sealed class DetectionAccess(IHttpClientFactory clients)
 
     private async Task<T?> ReadAsync<T>(Guid deviceId, string kind, DateTimeOffset from, DateTimeOffset until, string? cursor, int? page, CancellationToken token)
     {
-        var path = QueryHelpers.AddQueryString($"internal/v1/devices/{deviceId:D}/detections/{kind}", new Dictionary<string, string?>
+        string path = QueryHelpers.AddQueryString($"internal/v1/devices/{deviceId:D}/detections/{kind}", new Dictionary<string, string?>
         {
             ["from"] = from.ToString("O"), ["until"] = until.ToString("O"), ["cursor"] = cursor, ["page"] = page?.ToString()
         });
-        using var response = await clients.CreateClient("security").GetAsync(path, token);
+        using HttpResponseMessage response = await clients.CreateClient("security").GetAsync(path, token);
         if (response.StatusCode == HttpStatusCode.NotFound) return default;
         if (response.StatusCode == HttpStatusCode.BadRequest) throw new ArgumentException("Invalid detection query.");
         response.EnsureSuccessStatusCode();

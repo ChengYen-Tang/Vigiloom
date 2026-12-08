@@ -8,7 +8,7 @@ public static class UpdaterHost
 {
     public static HostApplicationBuilder CreateBuilder(string[] args)
     {
-        var builder = Host.CreateApplicationBuilder(args);
+        HostApplicationBuilder builder = Host.CreateApplicationBuilder(args);
         builder.Services.AddWindowsService(options => options.ServiceName = "Vigiloom Updater");
         builder.Services.AddSystemd();
         builder.Services.AddHostedService<RecoveryWorker>();

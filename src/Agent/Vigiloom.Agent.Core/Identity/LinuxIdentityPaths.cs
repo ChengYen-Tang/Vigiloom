@@ -18,12 +18,12 @@ internal static partial class LinuxIdentityPaths
     {
         if (RuntimeInformation.ProcessArchitecture != Architecture.X64)
             throw new PlatformNotSupportedException("Agent identity storage requires Linux x64.");
-        var currentUser = GetEffectiveUserId();
-        var root = Path.GetPathRoot(path) ?? throw new InvalidOperationException("An absolute path is required.");
-        var current = root;
+        uint currentUser = GetEffectiveUserId();
+        string root = Path.GetPathRoot(path) ?? throw new InvalidOperationException("An absolute path is required.");
+        string? current = root;
         ValidateDirectory(current, currentUser, isLeaf: false);
-        var segments = path[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
-        for (var index = 0; index < segments.Length; index++)
+        string[] segments = path[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
+        for (int index = 0; index < segments.Length; index++)
         {
             current = Path.Combine(current, segments[index]);
             if (!Directory.Exists(current)) Directory.CreateDirectory(current, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
@@ -33,16 +33,16 @@ internal static partial class LinuxIdentityPaths
 
     internal static void ValidateFile(string path)
     {
-        var stat = Read(path);
+        Statx stat = Read(path);
         if ((stat.Mode & TypeMask) != FileType || stat.Owner != GetEffectiveUserId() || (stat.Mode & PrivateFileMask) != 0)
             throw new UnauthorizedAccessException("The Agent identity file must be owned by the service account and private.");
     }
 
     private static void ValidateDirectory(string path, uint currentUser, bool isLeaf)
     {
-        var stat = Read(path);
-        var writable = (stat.Mode & GroupOrOtherWrite) != 0;
-        var safeStickyParent = !isLeaf && stat.Owner == 0 && (stat.Mode & Sticky) != 0;
+        Statx stat = Read(path);
+        bool writable = (stat.Mode & GroupOrOtherWrite) != 0;
+        bool safeStickyParent = !isLeaf && stat.Owner == 0 && (stat.Mode & Sticky) != 0;
         if ((stat.Mode & TypeMask) != DirectoryType || (isLeaf ? stat.Owner != currentUser : stat.Owner != currentUser && stat.Owner != 0) ||
             (writable && !safeStickyParent) || (isLeaf && (stat.Mode & 0x0fff) != PrivateDirectoryMode))
             throw new UnauthorizedAccessException("Agent identity path ownership or permissions are unsafe.");
@@ -50,7 +50,7 @@ internal static partial class LinuxIdentityPaths
 
     private static Statx Read(string path)
     {
-        if (StatxCall(StatxNumber, CurrentDirectory, path, NoFollow, RequiredFields, out var result) != 0 || (result.Mask & RequiredFields) != RequiredFields)
+        if (StatxCall(StatxNumber, CurrentDirectory, path, NoFollow, RequiredFields, out Statx result) != 0 || (result.Mask & RequiredFields) != RequiredFields)
             throw new IOException("Unable to establish Agent identity path ownership.");
         return result;
     }

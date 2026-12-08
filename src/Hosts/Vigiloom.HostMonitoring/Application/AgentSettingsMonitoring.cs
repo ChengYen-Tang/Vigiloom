@@ -13,12 +13,12 @@ internal static class AgentSettingsStatusFormatter
 {
     internal static AgentSettingsStatus Create(DeviceAgentState device, AgentSettingsSnapshot desired, AgentSettingsObservation? agent, DateTimeOffset now)
     {
-        var deviceId = device.DeviceId;
+        Guid deviceId = device.DeviceId;
         if (!device.Eligible) return new(deviceId, AgentSettingsApplyState.Disabled, desired, null, null, null, null);
         if (agent is null) return new(deviceId, AgentSettingsApplyState.NotRegistered, desired, null, null, null, null);
-        var basis = agent.LastHeartbeatAt ?? agent.CreatedAt;
-        var offlineAfter = Math.Max(AgentMonitoring.OfflineAfterSeconds, agent.HeartbeatSafetyIntervalSeconds * 3);
-        var state = basis > now ? AgentSettingsApplyState.ClockUncertain
+        DateTimeOffset basis = agent.LastHeartbeatAt ?? agent.CreatedAt;
+        int offlineAfter = Math.Max(AgentMonitoring.OfflineAfterSeconds, agent.HeartbeatSafetyIntervalSeconds * 3);
+        AgentSettingsApplyState state = basis > now ? AgentSettingsApplyState.ClockUncertain
             : now - basis >= TimeSpan.FromSeconds(offlineAfter) ? AgentSettingsApplyState.Offline
             : agent.LastHeartbeatAt is null ? AgentSettingsApplyState.WaitingForHeartbeat
             : agent.ConfigurationReportedAt is null ? AgentSettingsApplyState.WaitingForReport

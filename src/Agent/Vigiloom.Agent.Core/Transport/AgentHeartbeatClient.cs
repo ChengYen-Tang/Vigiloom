@@ -55,21 +55,21 @@ public sealed class AgentHeartbeatClient(HttpClient http, IAgentHeartbeatTranspo
         await gate.WaitAsync(token);
         try
         {
-            var expected = IdentityClient.NormalizeServer(server);
-            var (state, mismatch) = await IdentityClient.ReadRegisteredAsync(vault, expected, token);
+            Uri? expected = IdentityClient.NormalizeServer(server);
+            (IdentityState? state, bool mismatch) = await IdentityClient.ReadRegisteredAsync(vault, expected, token);
             if (state is null) return mismatch ? HeartbeatResult.ServerMismatch : HeartbeatResult.NotRegistered;
-            var id = state.AgentId!.Value;
+            Guid id = state.AgentId!.Value;
             if (runtime?.ModuleFailures is not null && (runtimeOwner is null || !runtimeOwner.Matches(id, expected, vault)))
                 runtime = runtime with { ModuleFailures = null };
-            var settingsReport = configuration is not null && configuration.Owner.Matches(id, expected, vault) ? configuration.Report : null;
-            var capacityOwnerMatches = capacityObservation is not null && capacityObservation.Owner.Matches(id, expected, vault);
-            var logReport = logObservation is not null && logObservation.Owner.Matches(id, expected, vault) && logObservation.Report.IsValid()
+            AgentConfigurationReport? settingsReport = configuration is not null && configuration.Owner.Matches(id, expected, vault) ? configuration.Report : null;
+            bool capacityOwnerMatches = capacityObservation is not null && capacityObservation.Owner.Matches(id, expected, vault);
+            AgentLogStatusReport? logReport = logObservation is not null && logObservation.Owner.Matches(id, expected, vault) && logObservation.Report.IsValid()
                 ? logObservation.Report : null;
-            var inventoryReport = inventoryObservation is not null && inventoryObservation.Owner.Matches(id, expected, vault) && inventoryObservation.Report.IsValid()
+            InventorySettingsReport? inventoryReport = inventoryObservation is not null && inventoryObservation.Owner.Matches(id, expected, vault) && inventoryObservation.Report.IsValid()
                 ? inventoryObservation.Report : null;
-            var integrityReport = integrityObservation is { } integrity && integrity.Owner.Matches(id, expected, vault) && integrity.Report.IsValid()
+            IntegritySettingsReport? integrityReport = integrityObservation is { } integrity && integrity.Owner.Matches(id, expected, vault) && integrity.Report.IsValid()
                 ? integrity.Report : null;
-            var baselineReport = baselineObservation is { } baseline && baseline.Owner.Matches(id, expected, vault) && baseline.Report.IsValid()
+            BaselineSettingsReport? baselineReport = baselineObservation is { } baseline && baseline.Owner.Matches(id, expected, vault) && baseline.Report.IsValid()
                 ? baseline.Report : null;
             if (agentId != id || serverUri != expected)
             {
@@ -80,10 +80,10 @@ public sealed class AgentHeartbeatClient(HttpClient http, IAgentHeartbeatTranspo
                 sessionReplaced = false;
                 sequence = 0;
             }
-            var credential = $"vla_{id:D}.{state.MachineSecret}";
+            string credential = $"vla_{id:D}.{state.MachineSecret}";
             if (!sessionEstablished && !sessionReplaced)
             {
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                 timeout.CancelAfter(TimeSpan.FromSeconds(5));
                 try { await EstablishSessionAsync(expected, credential, timeout.Token); }
                 catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
@@ -96,8 +96,8 @@ public sealed class AgentHeartbeatClient(HttpClient http, IAgentHeartbeatTranspo
             {
                 try
                 {
-                    await using var lease = await vault.AcquireForTransportAsync(token);
-                    var current = await lease.ReadAsync(token);
+                    await using IdentityVault.Session lease = await vault.AcquireForTransportAsync(token);
+                    IdentityState? current = await lease.ReadAsync(token);
                     if (current?.AgentId != id || !string.Equals(current.Server, expected.AbsoluteUri, StringComparison.Ordinal))
                         throw new InvalidOperationException("Agent identity changed during heartbeat preparation.");
                     AgentQueueSnapshot? snapshot = null;
@@ -106,9 +106,9 @@ public sealed class AgentHeartbeatClient(HttpClient http, IAgentHeartbeatTranspo
                     AgentMetricLossReport? metricLoss = null;
                     try
                     {
-                        var (status, details) = new DurableBatchQueue(vault, id).ReadDiagnosticsLocked(lease);
-                        var appliedCapacity = await AgentQueueCapacityStore.ReadLockedAsync(lease, id, expected.AbsoluteUri, token);
-                        var capacity = appliedCapacity?.Snapshot.Capacity ?? AgentQueueCapacity.Default;
+                        (QueueStatus status, AgentQuarantineBreakdown details) = new DurableBatchQueue(vault, id).ReadDiagnosticsLocked(lease);
+                        AgentAppliedQueueCapacity? appliedCapacity = await AgentQueueCapacityStore.ReadLockedAsync(lease, id, expected.AbsoluteUri, token);
+                        AgentQueueCapacity capacity = appliedCapacity?.Snapshot.Capacity ?? AgentQueueCapacity.Default;
                         snapshot = new(status.TotalBytes, status.TotalBatches, status.QuarantinedBatches,
                             capacity.PayloadBytes, capacity.BatchCount);
                         quarantine = details;
@@ -121,8 +121,8 @@ public sealed class AgentHeartbeatClient(HttpClient http, IAgentHeartbeatTranspo
                     }
                     try
                     {
-                        var owner = new AgentSettingsOwner(id, expected.AbsoluteUri, vault.StateDirectory);
-                        var loss = metricLossWriter is { Version: 7 } writer ? MetricLossLedger.ReadLocked(lease, owner, writer) : null;
+                        AgentSettingsOwner owner = new(id, expected.AbsoluteUri, vault.StateDirectory);
+                        MetricLossSnapshot? loss = metricLossWriter is { Version: 7 } writer ? MetricLossLedger.ReadLocked(lease, owner, writer) : null;
                         if (loss is not null) metricLoss = new(loss.LedgerId, loss.StartedAt, loss.Batches, loss.Records, loss.CompletenessUnknown);
                     }
                     catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException or System.Data.Common.DbException)
@@ -136,10 +136,10 @@ public sealed class AgentHeartbeatClient(HttpClient http, IAgentHeartbeatTranspo
                     // Connectivity is still reported when local state cannot be read.
                 }
             }
-            var candidate = report;
+            AgentHeartbeatReport? candidate = report;
             while (true)
             {
-                using var response = await PostHeartbeatAsync(expected, credential, candidate, token);
+                using HttpResponseMessage response = await PostHeartbeatAsync(expected, credential, candidate, token);
                 if (response.StatusCode == HttpStatusCode.RequestEntityTooLarge && candidate?.Runtime is not null)
                 {
                     candidate = candidate with { Runtime = null };
@@ -192,12 +192,12 @@ public sealed class AgentHeartbeatClient(HttpClient http, IAgentHeartbeatTranspo
             {
                 sessionEstablished = false;
                 sessionReplaced = true;
-                using var fallback = await PostHeartbeatAsync(expected, credential, null, token);
+                using HttpResponseMessage fallback = await PostHeartbeatAsync(expected, credential, null, token);
                 return fallback.StatusCode == HttpStatusCode.NoContent ? HeartbeatResult.SessionReplaced : Classify(fallback.StatusCode);
             }
             if (report is not null && response.StatusCode == HttpStatusCode.RequestEntityTooLarge)
             {
-                using var fallback = await PostHeartbeatAsync(expected, credential, null, token);
+                using HttpResponseMessage fallback = await PostHeartbeatAsync(expected, credential, null, token);
                 return Classify(fallback.StatusCode);
             }
             return sessionReplaced && response.StatusCode == HttpStatusCode.NoContent ? HeartbeatResult.SessionReplaced : Classify(response.StatusCode);
@@ -207,17 +207,17 @@ public sealed class AgentHeartbeatClient(HttpClient http, IAgentHeartbeatTranspo
     {
         if (sessionRequest is null)
         {
-            using var request = CreateRequest(HttpMethod.Get, new Uri(server, "api/v1/agent/queue-session"), credential);
-            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+            using HttpRequestMessage request = CreateRequest(HttpMethod.Get, new Uri(server, "api/v1/agent/queue-session"), credential);
+            using HttpResponseMessage response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
             if (!response.IsSuccessStatusCode) return;
             await response.Content.LoadIntoBufferAsync(1024, token);
-            var current = await response.Content.ReadFromJsonAsync<AgentQueueSession>(cancellationToken: token);
+            AgentQueueSession? current = await response.Content.ReadFromJsonAsync<AgentQueueSession>(cancellationToken: token);
             if (current is null) return;
             sessionRequest = new AgentQueueSessionRequest(current.Epoch, Guid.CreateVersion7());
         }
-        using var begin = CreateRequest(HttpMethod.Post, new Uri(server, "api/v1/agent/queue-session"), credential);
+        using HttpRequestMessage begin = CreateRequest(HttpMethod.Post, new Uri(server, "api/v1/agent/queue-session"), credential);
         begin.Content = JsonContent.Create(sessionRequest);
-        using var result = await http.SendAsync(begin, HttpCompletionOption.ResponseHeadersRead, token);
+        using HttpResponseMessage result = await http.SendAsync(begin, HttpCompletionOption.ResponseHeadersRead, token);
         if (result.StatusCode == HttpStatusCode.NoContent) sessionEstablished = true;
         else if (result.StatusCode == HttpStatusCode.Conflict) sessionReplaced = true;
     }
@@ -230,7 +230,7 @@ public sealed class AgentHeartbeatClient(HttpClient http, IAgentHeartbeatTranspo
         {
             if (transport is not null && await transport.SendAsync(server, credential, report, token) is { } status)
                 return new HttpResponseMessage(status);
-            using var request = CreateRequest(HttpMethod.Post, new Uri(server, "api/v1/agent/heartbeat"), credential);
+            using HttpRequestMessage request = CreateRequest(HttpMethod.Post, new Uri(server, "api/v1/agent/heartbeat"), credential);
             if (report is not null) request.Content = JsonContent.Create(report);
             return await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
         }
@@ -238,7 +238,7 @@ public sealed class AgentHeartbeatClient(HttpClient http, IAgentHeartbeatTranspo
 
     private static HttpRequestMessage CreateRequest(HttpMethod method, Uri uri, string credential)
     {
-        var request = new HttpRequestMessage(method, uri);
+        HttpRequestMessage? request = new(method, uri);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
         return request;
     }

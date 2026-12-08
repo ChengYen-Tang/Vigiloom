@@ -30,14 +30,14 @@ public static class WindowsUpdateReader
         SemaphoreSlim gate, CancellationToken token)
     {
         if (!await gate.WaitAsync(timeout, token).ConfigureAwait(false)) return new(InventoryReadStatus.Error, []);
-        var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(timeout);
-        var deadlineToken = deadline.Token;
-        var operation = Task.Run(() => read(deadlineToken), CancellationToken.None);
+        CancellationToken deadlineToken = deadline.Token;
+        Task<InventoryReadResult<WindowsUpdateObservation>> operation = Task.Run(() => read(deadlineToken), CancellationToken.None);
         _ = operation.ContinueWith(static (completed, state) =>
         {
             _ = completed.Exception; // Observe errors even if the caller has already timed out.
-            var (source, lockGate) = ((CancellationTokenSource, SemaphoreSlim))state!;
+            (CancellationTokenSource source, SemaphoreSlim lockGate) = ((CancellationTokenSource, SemaphoreSlim))state!;
             source.Dispose();
             lockGate.Release();
         }, (deadline, gate), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
@@ -49,23 +49,23 @@ public static class WindowsUpdateReader
     {
         token.ThrowIfCancellationRequested();
         object? session = null, searcher = null, job = null, result = null, updates = null;
-        var callback = new SearchCallback();
-        var started = false;
+        SearchCallback callback = new();
+        bool started = false;
         try
         {
             session = Activator.CreateInstance(Type.GetTypeFromProgID("Microsoft.Update.Session", throwOnError: true)!)!;
             searcher = ((dynamic)session).CreateUpdateSearcher();
             ((dynamic)searcher).Online = false;
             ((dynamic)searcher).IncludePotentiallySupersededUpdates = true;
-            var serverSelection = (int)((dynamic)searcher).ServerSelection;
+            int serverSelection = (int)((dynamic)searcher).ServerSelection;
             if (serverSelection is < 0 or > 3) return new(InventoryReadStatus.Partial, []);
-            var rawServiceId = (string?)((dynamic)searcher).ServiceID;
-            Guid? serviceId = Guid.TryParse(rawServiceId, out var parsedServiceId) ? parsedServiceId : null;
+            string? rawServiceId = (string?)((dynamic)searcher).ServiceID;
+            Guid? serviceId = Guid.TryParse(rawServiceId, out Guid parsedServiceId) ? parsedServiceId : null;
             token.ThrowIfCancellationRequested();
             // WUA permits OR only at the top level; both observations still come from an incomplete offline cache.
             job = ((dynamic)searcher).BeginSearch("(IsInstalled=1 and Type='Software') or (IsInstalled=0 and Type='Software')", callback, null);
             started = true;
-            using var registration = token.Register(static state =>
+            using CancellationTokenRegistration registration = token.Register(static state =>
             {
                 try { ((dynamic)state!).RequestAbort(); }
                 catch (COMException) { /* EndSearch still owns completion and cleanup. */ }
@@ -76,12 +76,12 @@ public static class WindowsUpdateReader
             token.ThrowIfCancellationRequested();
             if ((int)((dynamic)result).ResultCode != 2) return new(InventoryReadStatus.Error, []);
             updates = ((dynamic)result).Updates;
-            var count = (int)((dynamic)updates).Count;
+            int count = (int)((dynamic)updates).Count;
             if (count < 0 || count > MaximumUpdates) return new(InventoryReadStatus.Partial, []);
-            var items = new List<WindowsUpdateObservation>(count);
-            var totalReferences = 0;
-            var totalCharacters = 0;
-            for (var i = 0; i < count; i++)
+            List<WindowsUpdateObservation> items = new(count);
+            int totalReferences = 0;
+            int totalCharacters = 0;
+            for (int i = 0; i < count; i++)
             {
                 token.ThrowIfCancellationRequested();
                 object? update = null, identity = null, cves = null, kbs = null, superseded = null;
@@ -92,14 +92,14 @@ public static class WindowsUpdateReader
                     cves = ((dynamic)update).CveIDs;
                     kbs = ((dynamic)update).KBArticleIDs;
                     superseded = ((dynamic)update).SupersededUpdateIDs;
-                    if (!Guid.TryParse((string)((dynamic)identity).UpdateID, out var id) || id == Guid.Empty ||
+                    if (!Guid.TryParse((string)((dynamic)identity).UpdateID, out Guid id) || id == Guid.Empty ||
                         (int)((dynamic)identity).RevisionNumber is not > 0 ||
                         (string)((dynamic)update).Title is not { Length: > 0 and <= MaximumText } title ||
                         title.Any(char.IsControl) || (totalCharacters += title.Length) > MaximumTotalCharacters ||
-                        !TryReadStrings(cves, ref totalReferences, ref totalCharacters, token, out var cveIds) ||
-                        !TryReadStrings(kbs, ref totalReferences, ref totalCharacters, token, out var kbIds) ||
-                        !TryReadStrings(superseded, ref totalReferences, ref totalCharacters, token, out var rawSuperseded) ||
-                        !TryNormalizeIds(rawSuperseded, out var supersededIds))
+                        !TryReadStrings(cves, ref totalReferences, ref totalCharacters, token, out IReadOnlyList<string>? cveIds) ||
+                        !TryReadStrings(kbs, ref totalReferences, ref totalCharacters, token, out IReadOnlyList<string>? kbIds) ||
+                        !TryReadStrings(superseded, ref totalReferences, ref totalCharacters, token, out IReadOnlyList<string>? rawSuperseded) ||
+                        !TryNormalizeIds(rawSuperseded, out IReadOnlyList<string>? supersededIds))
                         return new(InventoryReadStatus.Partial, []);
                     items.Add(new(id, (int)((dynamic)identity).RevisionNumber, title,
                         (bool)((dynamic)update).IsInstalled, (bool)((dynamic)update).RebootRequired, cveIds, kbIds,
@@ -133,10 +133,10 @@ public static class WindowsUpdateReader
 
     private static bool TryReadStrings(object collection, ref int totalReferences, ref int totalCharacters, CancellationToken token, out IReadOnlyList<string> values)
     {
-        var count = (int)((dynamic)collection).Count;
+        int count = (int)((dynamic)collection).Count;
         if (count < 0 || count > MaximumReferences || (totalReferences += count) > MaximumTotalReferences) { values = []; return false; }
-        var items = new string[count];
-        for (var i = 0; i < count; i++)
+        string[]? items = new string[count];
+        for (int i = 0; i < count; i++)
         {
             token.ThrowIfCancellationRequested();
             if (((dynamic)collection).Item(i) is not string { Length: > 0 and <= MaximumText } value || value.Any(char.IsControl) ||
@@ -150,11 +150,11 @@ public static class WindowsUpdateReader
 
     internal static bool TryNormalizeIds(IReadOnlyList<string> values, out IReadOnlyList<string> normalized)
     {
-        var ids = new List<string>(values.Count);
-        var unique = new HashSet<Guid>();
-        for (var i = 0; i < values.Count; i++)
+        List<string> ids = new(values.Count);
+        HashSet<Guid> unique = new();
+        for (int i = 0; i < values.Count; i++)
         {
-            if (!Guid.TryParse(values[i], out var id) || id == Guid.Empty) { normalized = []; return false; }
+            if (!Guid.TryParse(values[i], out Guid id) || id == Guid.Empty) { normalized = []; return false; }
             if (unique.Add(id)) ids.Add(id.ToString("D"));
         }
         normalized = ids;

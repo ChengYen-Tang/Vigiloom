@@ -13,10 +13,10 @@ public sealed class RemoteLineTests(TestContext context)
     [TestMethod]
     public async Task PreservesAdministratorSettings()
     {
-        var actor = Guid.CreateVersion7();
-        using var client = new HttpClient(new Handler(actor)) { BaseAddress = new Uri("http://operations/") };
-        var remote = new RemoteLine(client);
-        var view = await remote.GetAsync(context.CancellationToken);
+        Guid actor = Guid.CreateVersion7();
+        using HttpClient client = new(new Handler(actor)) { BaseAddress = new Uri("http://operations/") };
+        RemoteLine remote = new(client);
+        LineChannelView view = await remote.GetAsync(context.CancellationToken);
         Assert.IsTrue(view.Enabled);
         Assert.AreEqual(10, view.AggregationSeconds);
         Assert.IsTrue(await remote.SaveAsync(new(true, "token", "secret", 15), actor, context.CancellationToken));
@@ -25,16 +25,16 @@ public sealed class RemoteLineTests(TestContext context)
     [TestMethod]
     public async Task RemoteSettingsDoNotRequireLocalOperationsServices()
     {
-        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        IConfigurationRoot config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         { ["Services:Operations:Url"] = "http://operations" }).Build();
-        var services = new ServiceCollection();
+        ServiceCollection services = new();
         services.AddSingleton<IConfiguration>(config);
         services.AddHttpClient<RemoteLine>(client => client.BaseAddress = new Uri("http://operations/"))
             .ConfigurePrimaryHttpMessageHandler(() => new Handler(Guid.Empty));
         services.AddScoped<LineManagement>();
-        using var provider = services.BuildServiceProvider();
-        using var scope = provider.CreateScope();
-        var view = await scope.ServiceProvider.GetRequiredService<LineManagement>().GetAsync(context.CancellationToken);
+        using ServiceProvider provider = services.BuildServiceProvider();
+        using IServiceScope scope = provider.CreateScope();
+        LineChannelView view = await scope.ServiceProvider.GetRequiredService<LineManagement>().GetAsync(context.CancellationToken);
         Assert.IsTrue(view.Enabled);
     }
 
@@ -46,7 +46,7 @@ public sealed class RemoteLineTests(TestContext context)
                 return new(HttpStatusCode.OK) { Content = JsonContent.Create(new LineChannelInfo(true, true, true, [], 10)) };
             if (request.Method == HttpMethod.Put)
             {
-                var input = await request.Content!.ReadFromJsonAsync<LineChannelChange>(token);
+                LineChannelChange? input = await request.Content!.ReadFromJsonAsync<LineChannelChange>(token);
                 Assert.IsNotNull(input);
                 Assert.AreEqual(actor, input.ActorId);
                 Assert.AreEqual(15, input.AggregationSeconds);

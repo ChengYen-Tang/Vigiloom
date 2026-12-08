@@ -40,46 +40,46 @@ internal sealed class LegacyWorkerRetirement(IConfiguration configuration, JobSt
 
     internal async Task<bool> RunAsync(CancellationToken token)
     {
-        using var connection = storage.GetConnection();
-        using var gate = connection.AcquireDistributedLock("vigiloom:legacy-worker-retirement", TimeSpan.FromSeconds(15));
-        var schedules = new Dictionary<string, string?>(StringComparer.Ordinal);
-        foreach (var owner in Owners.Values.Distinct())
+        using IStorageConnection connection = storage.GetConnection();
+        using IDisposable gate = connection.AcquireDistributedLock("vigiloom:legacy-worker-retirement", TimeSpan.FromSeconds(15));
+        Dictionary<string, string?>? schedules = new(StringComparer.Ordinal);
+        foreach ((string Schedule, string Queue) owner in Owners.Values.Distinct())
         {
-            var fields = connection.GetAllEntriesFromHash($"recurring-job:{owner.Schedule}");
-            if (fields is not null && fields.TryGetValue("Job", out var payload))
+            Dictionary<string, string> fields = connection.GetAllEntriesFromHash($"recurring-job:{owner.Schedule}");
+            if (fields is not null && fields.TryGetValue("Job", out string? payload))
                 schedules[owner.Schedule] = InvocationData.DeserializePayload(payload).Queue;
         }
-        await using var sql = new SqlConnection(SchedulingRegistration.HangfireConnection(configuration));
+        await using SqlConnection sql = new(SchedulingRegistration.HangfireConnection(configuration));
         await sql.OpenAsync(token);
-        await using (var recurring = sql.CreateCommand())
+        await using (SqlCommand recurring = sql.CreateCommand())
         {
             recurring.CommandText = "SELECT COUNT(*) FROM [hangfire].[Hash] WHERE [Field] = 'Job' AND [Key] LIKE 'recurring-job:%' AND [Value] LIKE '%Vigiloom.Worker.Hosting.%'";
             if (Convert.ToInt32(await recurring.ExecuteScalarAsync(token)) != 0) return false;
         }
-        var waiting = false;
+        bool waiting = false;
         long last = 0;
         while (true)
         {
-            var batch = new List<(long Id, string Payload, string State)>();
-            await using (var read = sql.CreateCommand())
+            List<(long Id, string Payload, string State)> batch = new();
+            await using (SqlCommand read = sql.CreateCommand())
             {
                 read.CommandText = "SELECT TOP (200) [Id], [InvocationData], [StateName] FROM [hangfire].[Job] WHERE [Id] > @last AND [StateName] IN ('Enqueued', 'Scheduled') AND [InvocationData] LIKE '%Vigiloom.Worker.Hosting.%' ORDER BY [Id]";
                 read.Parameters.AddWithValue("@last", last);
-                await using var reader = await read.ExecuteReaderAsync(token);
+                await using SqlDataReader reader = await read.ExecuteReaderAsync(token);
                 while (await reader.ReadAsync(token)) batch.Add((reader.GetInt64(0), reader.GetString(1), reader.GetString(2)));
             }
             if (batch.Count == 0) break;
-            foreach (var item in batch)
+            foreach ((long Id, string Payload, string State) item in batch)
             {
                 last = item.Id;
-                var invocation = InvocationData.DeserializePayload(item.Payload);
-                var typeParts = invocation.Type.Split(',');
-                var name = typeParts[0].Trim();
+                InvocationData invocation = InvocationData.DeserializePayload(item.Payload);
+                string[]? typeParts = invocation.Type.Split(',');
+                string? name = typeParts[0].Trim();
                 if (typeParts.Length < 2 || !string.Equals(typeParts[1].Trim(), "Vigiloom.Worker", StringComparison.Ordinal) ||
                     !name.StartsWith(Prefix, StringComparison.Ordinal) || invocation.Method != "RunAsync" ||
-                    !Owners.TryGetValue(name[Prefix.Length..], out var owner) ||
+                    !Owners.TryGetValue(name[Prefix.Length..], out (string Schedule, string Queue) owner) ||
                     !IsOwnerEnabled(owner.Queue) ||
-                    !schedules.TryGetValue(owner.Schedule, out var queue) || queue != owner.Queue)
+                    !schedules.TryGetValue(owner.Schedule, out string? queue) || queue != owner.Queue)
                 {
                     waiting = true;
                     continue;
@@ -90,7 +90,7 @@ internal sealed class LegacyWorkerRetirement(IConfiguration configuration, JobSt
                     waiting = true;
                     continue;
                 }
-                await using var remove = sql.CreateCommand();
+                await using SqlCommand remove = sql.CreateCommand();
                 remove.CommandText = "DELETE queue FROM [hangfire].[JobQueue] AS queue INNER JOIN [hangfire].[Job] AS job ON job.[Id] = queue.[JobId] WHERE queue.[JobId] = @id AND queue.[FetchedAt] IS NULL AND job.[StateName] = 'Deleted'";
                 remove.Parameters.AddWithValue("@id", item.Id);
                 await remove.ExecuteNonQueryAsync(token);

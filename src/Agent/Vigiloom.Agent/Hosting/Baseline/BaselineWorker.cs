@@ -22,20 +22,20 @@ internal sealed class BaselineWorker(AgentBaselineSettingsRuntime settings, Agen
         AgentSettingsOwner? active = null;
         IAsyncDisposable? ownership = null;
         string? revision = null;
-        var next = DateTimeOffset.MinValue;
-        using var resources = resourceMonitor ?? new MetricResourceMonitor();
+        DateTimeOffset next = DateTimeOffset.MinValue;
+        using IMetricResourceMonitor resources = resourceMonitor ?? new MetricResourceMonitor();
         try
         {
             while (!stoppingToken.IsCancellationRequested)
             {
                 try
                 {
-                    var directory = configuration["Vigiloom:Agent:StateDirectory"];
-                    var server = configuration["Vigiloom:Agent:Server"];
-                    if (!string.IsNullOrWhiteSpace(directory) && Uri.TryCreate(server, UriKind.Absolute, out var uri))
+                    string? directory = configuration["Vigiloom:Agent:StateDirectory"];
+                    string? server = configuration["Vigiloom:Agent:Server"];
+                    if (!string.IsNullOrWhiteSpace(directory) && Uri.TryCreate(server, UriKind.Absolute, out Uri? uri))
                     {
-                        var vault = new IdentityVault(directory);
-                        var owner = await AgentSettingsClient.GetOwnerAsync(vault, uri, stoppingToken);
+                        IdentityVault vault = new(directory);
+                        AgentSettingsOwner? owner = await AgentSettingsClient.GetOwnerAsync(vault, uri, stoppingToken);
                         if (owner != active)
                         {
                             if (ownership is not null) await ownership.DisposeAsync();
@@ -44,15 +44,15 @@ internal sealed class BaselineWorker(AgentBaselineSettingsRuntime settings, Agen
                             revision = null;
                             next = DateTimeOffset.MinValue;
                         }
-                        var saved = owner is null ? null : settings.ApplyForOwner(owner, clock.GetUtcNow());
-                        var metricPolicy = owner is null ? null : metrics.ForOwner(owner);
+                        AgentSavedBaselineSettings? saved = owner is null ? null : settings.ApplyForOwner(owner, clock.GetUtcNow());
+                        AgentMetricSettings? metricPolicy = owner is null ? null : metrics.ForOwner(owner);
                         if (owner is not null && saved is not null && metricPolicy is not null)
                         {
                             if (revision != saved.Snapshot.Revision) { revision = saved.Snapshot.Revision; next = DateTimeOffset.MinValue; }
                             if (clock.GetUtcNow() >= next)
                             {
-                                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30), clock);
-                                using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, deadline.Token);
+                                using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30), clock);
+                                using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, deadline.Token);
                                 bool queued;
                                 try { queued = await CollectAsync(vault, owner, saved, resources, cancellation.Token); }
                                 catch (OperationCanceledException) when (deadline.IsCancellationRequested && !stoppingToken.IsCancellationRequested)
@@ -92,30 +92,30 @@ internal sealed class BaselineWorker(AgentBaselineSettingsRuntime settings, Agen
         IMetricResourceMonitor resources, CancellationToken token)
     {
         if (saved.Snapshot.Checks.Count == 0) return true;
-        await using var lease = await budget.AcquireAsync(token);
-        var metricPolicy = metrics.ForOwner(owner);
+        await using IAsyncDisposable lease = await budget.AcquireAsync(token);
+        AgentMetricSettings? metricPolicy = metrics.ForOwner(owner);
         if (metricPolicy is null || settings.ForOwner(owner)?.Snapshot.Revision != saved.Snapshot.Revision) return false;
         budget.Cpu.SetAllowance(TimeSpan.FromMilliseconds(metricPolicy.CpuMillisecondsPerMinute));
         budget.Io.SetAllowance((ulong)metricPolicy.IoLimitMiBPerMinute * 1024 * 1024);
         if (budget.Cpu.Delay() > TimeSpan.Zero || budget.Io.Delay() > TimeSpan.Zero ||
             SamplingMemoryBudget.IsExceeded(resources.ReadWorkingSetBytes(), (long)metricPolicy.WorkingSetLimitMiB * 1024 * 1024)) return false;
-        var cpu = resources.ReadCpuTime();
-        var io = await resources.ReadIoAsync(token);
+        TimeSpan cpu = resources.ReadCpuTime();
+        Core.Metrics.ProcessIoSnapshot io = await resources.ReadIoAsync(token);
         try
         {
-            var items = new List<BaselineResult>(saved.Snapshot.Checks.Count);
-            foreach (var selection in saved.Snapshot.Checks)
+            List<BaselineResult> items = new(saved.Snapshot.Checks.Count);
+            foreach (BaselineSelection? selection in saved.Snapshot.Checks)
             {
-                var (system, observation) = collectOverride is null
+                (string system, BaselineObservation observation) = collectOverride is null
                     ? await BaselineCollector.ReadAsync(selection.Check, token) : await collectOverride(selection.Check, token);
                 items.Add(new(selection.SourceId, selection.RevisionId, selection.ActivationVersion, selection.Check.Id,
                     clock.GetUtcNow().ToUniversalTime(), system.Length <= 128 ? system : "unknown", observation.Outcome, observation.Evidence));
             }
             if (settings.ForOwner(owner)?.Snapshot.Revision != saved.Snapshot.Revision) return false;
-            var now = clock.GetUtcNow().ToUniversalTime();
-            var batch = new BaselineBatch(BaselineBatchCodec.SchemaVersion, Guid.CreateVersion7(), now, items);
-            var payload = BaselineBatchCodec.Serialize(batch);
-            var queued = await new DurableBatchQueue(vault, owner.AgentId).EnqueueManyForOwnerAsync(
+            DateTimeOffset now = clock.GetUtcNow().ToUniversalTime();
+            BaselineBatch batch = new(BaselineBatchCodec.SchemaVersion, Guid.CreateVersion7(), now, items);
+            byte[] payload = BaselineBatchCodec.Serialize(batch);
+            EnqueueResult queued = await new DurableBatchQueue(vault, owner.AgentId).EnqueueManyForOwnerAsync(
                 [new QueuedBatch(batch.BatchId, now, items.Count, payload)], owner, token);
             if (queued is EnqueueResult.Queued or EnqueueResult.AlreadyQueued) return true;
             logger.LogWarning("Agent baseline result was not queued: {Status}.", queued);

@@ -12,7 +12,7 @@ public sealed class InventoryExpiryJob(InventoryExpiry expiry, ILogger<Inventory
     [AutomaticRetry(Attempts = 3)]
     public async Task RunAsync(CancellationToken token)
     {
-        var count = await expiry.RunAsync(token);
+        int count = await expiry.RunAsync(token);
         if (count > 0) logger.LogInformation("Expired {Count} incomplete inventory snapshots", count);
     }
 }

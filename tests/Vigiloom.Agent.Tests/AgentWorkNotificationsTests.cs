@@ -11,10 +11,10 @@ public sealed class AgentWorkNotificationsTests
     [TestMethod]
     public async Task NotificationsWakeTheirOwnWorkerAndPollingRemainsAvailable()
     {
-        using var notifications = new AgentWorkNotifications();
-        var clock = new FakeTimeProvider();
-        var update = notifications.WaitForUpdateAsync(TimeSpan.FromMinutes(1), clock, TestContext.CancellationToken);
-        var scan = notifications.WaitForScanAsync(TimeSpan.FromMinutes(1), clock, TestContext.CancellationToken);
+        using AgentWorkNotifications notifications = new();
+        FakeTimeProvider clock = new();
+        Task update = notifications.WaitForUpdateAsync(TimeSpan.FromMinutes(1), clock, TestContext.CancellationToken);
+        Task scan = notifications.WaitForScanAsync(TimeSpan.FromMinutes(1), clock, TestContext.CancellationToken);
         notifications.NotifyUpdate();
         await update.WaitAsync(TimeSpan.FromSeconds(2), TestContext.CancellationToken);
         Assert.IsFalse(scan.IsCompleted);

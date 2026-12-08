@@ -16,22 +16,22 @@ public sealed class ApplicationLogStorageTests(TestContext context)
     public Task HistoryPagesWithinServiceAndValidatesQuery() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = Options(database.ConnectionString);
-            var service = Guid.CreateVersion7();
-            var other = Guid.CreateVersion7();
-            var now = DateTimeOffset.UtcNow;
-            await using (var db = new CentralLogsDbContext(options))
+            DbContextOptions<CentralLogsDbContext> options = Options(database.ConnectionString);
+            Guid service = Guid.CreateVersion7();
+            Guid other = Guid.CreateVersion7();
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            await using (CentralLogsDbContext db = new(options))
             {
                 await db.Database.MigrateAsync(token);
-                var shared = Context(service);
-                var otherContext = Context(other);
+                LogContext shared = Context(service);
+                LogContext otherContext = Context(other);
                 db.LogRecords.AddRange(Enumerable.Range(0, 27).Select(i => Record(service, shared, now, [(byte)i])));
                 db.LogRecords.Add(Record(other, otherContext, now, [100]));
                 await db.SaveChangesAsync(token);
             }
-            var history = new ApplicationLogHistory(new PooledDbContextFactory<CentralLogsDbContext>(options));
-            var first = await history.GetAsync(service, now.AddMinutes(-1), now.AddMinutes(1), 1, null, token);
-            var second = await history.GetAsync(service, now.AddMinutes(-1), now.AddMinutes(1), 2, null, token);
+            ApplicationLogHistory history = new(new PooledDbContextFactory<CentralLogsDbContext>(options));
+            Contracts.Services.TelemetryPage<Contracts.Services.TelemetryLog, Contracts.Services.TelemetryContext> first = await history.GetAsync(service, now.AddMinutes(-1), now.AddMinutes(1), 1, null, token);
+            Contracts.Services.TelemetryPage<Contracts.Services.TelemetryLog, Contracts.Services.TelemetryContext> second = await history.GetAsync(service, now.AddMinutes(-1), now.AddMinutes(1), 2, null, token);
             Assert.HasCount(25, first.Items);
             Assert.IsTrue(first.HasMore);
             Assert.HasCount(2, second.Items);
@@ -47,28 +47,28 @@ public sealed class ApplicationLogStorageTests(TestContext context)
     public Task CleanupPreservesRecentLogsAndSharedContexts() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = Options(database.ConnectionString);
-            var service = Guid.CreateVersion7();
-            var now = DateTimeOffset.UtcNow;
-            await using (var db = new CentralLogsDbContext(options))
+            DbContextOptions<CentralLogsDbContext> options = Options(database.ConnectionString);
+            Guid service = Guid.CreateVersion7();
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            await using (CentralLogsDbContext db = new(options))
             {
                 await db.Database.MigrateAsync(token);
-                var shared = Context(service);
-                var expired = Context(service);
+                LogContext shared = Context(service);
+                LogContext expired = Context(service);
                 db.LogRecords.AddRange(Enumerable.Range(0, 501).Select(_ => Record(service, shared, now.AddDays(-15), [1])));
                 db.LogRecords.AddRange(Record(service, shared, now.AddDays(-1), [2]), Record(service, expired, now.AddDays(-15), [3]));
                 await db.SaveChangesAsync(token);
             }
-            var cleanup = new ApplicationLogCleanup(new PooledDbContextFactory<CentralLogsDbContext>(options));
-            var result = await cleanup.RunAsync(14, token);
+            ApplicationLogCleanup cleanup = new(new PooledDbContextFactory<CentralLogsDbContext>(options));
+            Contracts.Operations.ApplicationLogCleanupResult result = await cleanup.RunAsync(14, token);
             Assert.AreEqual(500, result.Logs);
             Assert.IsTrue(result.HasMore);
-            var remaining = await cleanup.RunAsync(14, token);
+            Contracts.Operations.ApplicationLogCleanupResult remaining = await cleanup.RunAsync(14, token);
             Assert.AreEqual(2, remaining.Logs);
             Assert.AreEqual(1, remaining.Contexts);
             Assert.IsFalse(remaining.HasMore);
             Assert.AreEqual(0, (await cleanup.RunAsync(14, token)).Logs);
-            await using var check = new CentralLogsDbContext(options);
+            await using CentralLogsDbContext check = new(options);
             Assert.AreEqual(1, await check.LogRecords.CountAsync(token));
             Assert.AreEqual(1, await check.LogContexts.CountAsync(token));
             CollectionAssert.AreEqual(new byte[] { 2 }, (await check.LogRecords.SingleAsync(token)).RecordPayload);
@@ -78,34 +78,34 @@ public sealed class ApplicationLogStorageTests(TestContext context)
     public Task StoragePreservesTraceAndRestrictsContextToItsService() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = Options(database.ConnectionString);
-            var service = Guid.CreateVersion7();
-            var other = Guid.CreateVersion7();
-            var now = DateTimeOffset.UtcNow;
-            var trace = Enumerable.Range(0, 16).Select(i => (byte)i).ToArray();
-            var span = Enumerable.Range(16, 8).Select(i => (byte)i).ToArray();
+            DbContextOptions<CentralLogsDbContext> options = Options(database.ConnectionString);
+            Guid service = Guid.CreateVersion7();
+            Guid other = Guid.CreateVersion7();
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            byte[] trace = Enumerable.Range(0, 16).Select(i => (byte)i).ToArray();
+            byte[] span = Enumerable.Range(16, 8).Select(i => (byte)i).ToArray();
             long contextId;
-            await using (var db = new CentralLogsDbContext(options))
+            await using (CentralLogsDbContext db = new(options))
             {
                 await db.Database.MigrateAsync(token);
-                var logContext = Context(service);
-                var record = Record(service, logContext, now, [3]);
+                LogContext logContext = Context(service);
+                LogRecord? record = Record(service, logContext, now, [3]);
                 record.TraceId = trace;
                 record.SpanId = span;
                 db.LogRecords.Add(record);
                 await db.SaveChangesAsync(token);
                 contextId = logContext.RowId;
             }
-            await using (var db = new CentralLogsDbContext(options))
+            await using (CentralLogsDbContext db = new(options))
             {
-                var saved = await db.LogRecords.SingleAsync(token);
+                LogRecord saved = await db.LogRecords.SingleAsync(token);
                 CollectionAssert.AreEqual(trace, saved.TraceId);
                 CollectionAssert.AreEqual(span, saved.SpanId);
                 db.LogRecords.Add(new LogRecord { ServiceId = other, ContextId = contextId,
                     OccurredAt = now, ReceivedAt = now, RecordPayload = [4] });
                 await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync(token));
             }
-            await using (var db = new CentralLogsDbContext(options))
+            await using (CentralLogsDbContext db = new(options))
             {
                 db.LogContexts.Remove(await db.LogContexts.SingleAsync(token));
                 await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync(token));

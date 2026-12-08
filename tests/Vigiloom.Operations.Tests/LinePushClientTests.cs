@@ -15,11 +15,11 @@ public sealed class LinePushClientTests
     [DataRow(503, false, LinePushResult.Retry)]
     public async Task SendUsesRetryKeyAndClassifiesResponse(int code, bool acceptedHeader, LinePushResult expected)
     {
-        var handler = new RecordingHandler((HttpStatusCode)code, acceptedHeader);
-        using var http = new HttpClient(handler);
-        var client = new LinePushClient(http);
-        var id = Guid.CreateVersion7();
-        var result = await client.SendAsync("test-token", "C123", "service restored", id, CancellationToken.None);
+        RecordingHandler? handler = new((HttpStatusCode)code, acceptedHeader);
+        using HttpClient http = new(handler);
+        LinePushClient client = new(http);
+        Guid id = Guid.CreateVersion7();
+        LinePushResult result = await client.SendAsync("test-token", "C123", "service restored", id, CancellationToken.None);
         Assert.AreEqual(expected, result);
         Assert.AreEqual(id.ToString("D"), handler.RetryKey);
         Assert.AreEqual("Bearer test-token", handler.Authorization);
@@ -38,7 +38,7 @@ public sealed class LinePushClientTests
             RetryKey = request.Headers.GetValues("X-Line-Retry-Key").Single();
             Authorization = request.Headers.Authorization?.ToString();
             Body = await request.Content!.ReadAsStringAsync(cancellationToken);
-            var response = new HttpResponseMessage(code);
+            HttpResponseMessage response = new(code);
             if (acceptedHeader) response.Headers.Add("X-Line-Accepted-Request-Id", "accepted");
             return response;
         }

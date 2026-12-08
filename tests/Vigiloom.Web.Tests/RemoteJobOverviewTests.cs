@@ -11,14 +11,14 @@ public sealed class RemoteJobOverviewTests(TestContext context)
     [TestMethod]
     public async Task ReadsOverviewFromOperations()
     {
-        using var client = new HttpClient(new Handler()) { BaseAddress = new Uri("http://operations/") };
-        var result = await new RemoteJobOverview(client).GetAsync(context.CancellationToken);
+        using HttpClient client = new(new Handler()) { BaseAddress = new Uri("http://operations/") };
+        WorkOverview result = await new RemoteJobOverview(client).GetAsync(context.CancellationToken);
         Assert.AreEqual(2L, result.Workers);
         Assert.AreEqual(3, result.PendingMessages);
-        var remote = new RemoteJobOverview(client);
+        RemoteJobOverview remote = new(client);
         Assert.IsTrue(await remote.DatabaseHealthyAsync(context.CancellationToken));
         Assert.HasCount(1, (await remote.SchedulerAsync(context.CancellationToken)).Values);
-        var worker = Assert.ContainsSingle((await remote.WorkersAsync(context.CancellationToken)).Workers);
+        WorkerDiagnosticInfo worker = Assert.ContainsSingle((await remote.WorkersAsync(context.CancellationToken)).Workers);
         Assert.AreEqual(ScannerDiagnosticFailure.Timeout, worker.Speed.FailureKind);
     }
 

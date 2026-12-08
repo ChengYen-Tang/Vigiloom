@@ -19,14 +19,14 @@ internal static class InventoryStaging
         DateTimeOffset now, CancellationToken cancellationToken)
     {
         // The receiver validates and authenticates before calling, and owns the per-Agent lock.
-        var state = await db.InventorySources.SingleOrDefaultAsync(
+        InventorySourceState? state = await db.InventorySources.SingleOrDefaultAsync(
             x => x.AgentId == owner.AgentId && x.Source == chunk.Source, cancellationToken);
         if (state is not null && (state.DeviceId != owner.DeviceId || state.DeviceGeneration != owner.DeviceGeneration))
             return new(Disposition.Conflict);
         if (state is not null && chunk.Generation <= state.ClosedGeneration)
             return new(Disposition.Expired);
 
-        var otherActive = await db.InventorySources.AnyAsync(x => x.AgentId == owner.AgentId &&
+        bool otherActive = await db.InventorySources.AnyAsync(x => x.AgentId == owner.AgentId &&
             x.ActiveGeneration != null && x.Source != chunk.Source, cancellationToken);
         if (otherActive) return new(Disposition.Busy);
         if (state?.ActiveGeneration is long active && chunk.Generation < active)
@@ -36,22 +36,22 @@ internal static class InventoryStaging
         {
             // A newer generation fences the old one; the transaction also contains the
             // new chunk and receipt, so rollback restores the previous staging state.
-            var stale = await db.InventorySnapshots.SingleAsync(x => x.AgentId == owner.AgentId &&
+            InventorySnapshot stale = await db.InventorySnapshots.SingleAsync(x => x.AgentId == owner.AgentId &&
                 x.Source == chunk.Source && x.Generation == previous, cancellationToken);
             await CloseExpiredAsync(db, state, stale, now, cancellationToken);
         }
 
-        var snapshot = state?.ActiveGeneration is null ? null : await db.InventorySnapshots.SingleAsync(
+        InventorySnapshot? snapshot = state?.ActiveGeneration is null ? null : await db.InventorySnapshots.SingleAsync(
             x => x.AgentId == owner.AgentId && x.Source == chunk.Source && x.Generation == chunk.Generation, cancellationToken);
         if (snapshot is null)
         {
-            var currentBytes = await (from source in db.InventorySources
+            long currentBytes = await (from source in db.InventorySources
                 join current in db.InventorySnapshots on
                     new { source.AgentId, source.Source, Generation = source.CurrentGeneration } equals
                     new { current.AgentId, current.Source, Generation = (long?)current.Generation }
                 where source.AgentId == owner.AgentId && (source.Source != chunk.Source || chunk.Outcome == InventoryOutcome.Partial)
                 select (long?)current.TotalBytes).SumAsync(cancellationToken) ?? 0;
-            var partialBytes = await (from source in db.InventorySources
+            long partialBytes = await (from source in db.InventorySources
                 join partial in db.InventorySnapshots on
                     new { source.AgentId, source.Source, Generation = source.LastAttemptGeneration } equals
                     new { partial.AgentId, partial.Source, Generation = (long?)partial.Generation }
@@ -69,7 +69,7 @@ internal static class InventoryStaging
                     db.InventorySources.Add(state);
                 }
                 await ClearLastPartialAsync(db, state, cancellationToken);
-                var rejected = new InventorySnapshot(owner, chunk, now)
+                InventorySnapshot rejected = new(owner, chunk, now)
                 {
                     Status = InventorySnapshotStatus.Rejected,
                     FinishedAt = now
@@ -97,15 +97,15 @@ internal static class InventoryStaging
         else if (!InventoryManifest.Matches(snapshot, owner, chunk))
             return new(Disposition.Conflict);
 
-        var payload = InventoryChunkCodec.Serialize(chunk);
-        var existing = await db.InventoryChunks.SingleOrDefaultAsync(x => x.AgentId == owner.AgentId &&
+        byte[] payload = InventoryChunkCodec.Serialize(chunk);
+        InventoryChunkData? existing = await db.InventoryChunks.SingleOrDefaultAsync(x => x.AgentId == owner.AgentId &&
             x.Source == chunk.Source && x.Generation == chunk.Generation && x.ChunkIndex == chunk.ChunkIndex, cancellationToken);
         if (existing is not null)
             return new(existing.Payload.AsSpan().SequenceEqual(payload) ?
                 (snapshot.ReceivedChunks == snapshot.ChunkCount ? Disposition.Ready : Disposition.Stored) : Disposition.Conflict,
                 state, snapshot);
 
-        var measured = InventoryDigest.MeasureChunk(chunk.Items);
+        (int Bytes, byte[] Digest) measured = InventoryDigest.MeasureChunk(chunk.Items);
         if (snapshot.ReceivedChunks >= snapshot.ChunkCount ||
             chunk.Items.Count > snapshot.TotalItems - snapshot.ReceivedItems ||
             measured.Bytes > snapshot.TotalBytes - snapshot.ReceivedBytes)
@@ -141,7 +141,7 @@ internal static class InventoryStaging
     internal static async Task ClearLastPartialAsync(SecurityAnalysisDbContext db, InventorySourceState state, CancellationToken cancellationToken)
     {
         if (state.Source <= InventorySource.HostVolumes || state.LastAttemptGeneration is not long previousAttempt) return;
-        var partial = await db.InventorySnapshots.SingleOrDefaultAsync(x => x.AgentId == state.AgentId &&
+        InventorySnapshot? partial = await db.InventorySnapshots.SingleOrDefaultAsync(x => x.AgentId == state.AgentId &&
             x.Source == state.Source && x.Generation == previousAttempt && x.Status == InventorySnapshotStatus.Partial &&
             x.Outcome == InventoryOutcome.Partial, cancellationToken);
         if (partial is null) return;
@@ -153,7 +153,7 @@ internal static class InventoryStaging
     {
         await db.InventoryChunks.Where(x => x.AgentId == snapshot.AgentId && x.Source == snapshot.Source &&
             x.Generation == snapshot.Generation).ExecuteDeleteAsync(cancellationToken);
-        foreach (var entry in db.ChangeTracker.Entries<InventoryChunkData>().Where(x =>
+        foreach (Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<InventoryChunkData>? entry in db.ChangeTracker.Entries<InventoryChunkData>().Where(x =>
             x.Entity.AgentId == snapshot.AgentId && x.Entity.Source == snapshot.Source &&
             x.Entity.Generation == snapshot.Generation).ToArray())
             entry.State = EntityState.Detached;

@@ -17,16 +17,16 @@ internal static class TwoFactorSettingsEndpoints
             UserManager<Account> users, IUserClaimsPrincipalFactory<Account> factory, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            var actor = await actors.FindAsync(request.Actor);
+            ClaimsPrincipal? actor = await actors.FindAsync(request.Actor);
             if (actor is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
             if (action == "state")
             {
-                var account = await users.FindByIdAsync(request.Actor.AccountId.ToString("D"));
+                Account? account = await users.FindByIdAsync(request.Actor.AccountId.ToString("D"));
                 if (account is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
-                var enabled = await users.GetTwoFactorEnabledAsync(account);
+                bool enabled = await users.GetTwoFactorEnabledAsync(account);
                 return Results.Json(new TwoFactorSettingsState(enabled, !enabled && await users.GetAuthenticatorKeyAsync(account) is not null));
             }
-            var result = action switch
+            TwoFactorResult? result = action switch
             {
                 "begin" => await settings.BeginAsync(actor, request.Password ?? "", token),
                 "enable" => await settings.EnableAsync(actor, request.Code ?? "", token),
@@ -37,7 +37,7 @@ internal static class TwoFactorSettingsEndpoints
             IdentityClaim[]? claims = null;
             if (result.Status == TwoFactorStatus.Success)
             {
-                var account = await users.FindByIdAsync(request.Actor.AccountId.ToString("D"));
+                Account? account = await users.FindByIdAsync(request.Actor.AccountId.ToString("D"));
                 if (account is not null) await db.Entry(account).ReloadAsync(token);
                 if (account is null || db.Entry(account).State == Microsoft.EntityFrameworkCore.EntityState.Detached ||
                     result.SecurityStamp != await users.GetSecurityStampAsync(account)) return Results.StatusCode(StatusCodes.Status403Forbidden);

@@ -33,8 +33,8 @@ internal sealed class InventoryAccess(IHttpClientFactory clients)
 
     public async Task<InventorySnapshotChunkView?> GetChunkAsync(Guid deviceId, Guid agentId, InventorySource source, Guid snapshotId, int chunkIndex, CancellationToken token)
     {
-        var path = QueryHelpers.AddQueryString(Path(deviceId) + $"{(int)source}/snapshots/{snapshotId:D}/chunks/{chunkIndex}", "agentId", agentId.ToString("D"));
-        using var response = await clients.CreateClient("security").GetAsync(path, token);
+        string path = QueryHelpers.AddQueryString(Path(deviceId) + $"{(int)source}/snapshots/{snapshotId:D}/chunks/{chunkIndex}", "agentId", agentId.ToString("D"));
+        using HttpResponseMessage response = await clients.CreateClient("security").GetAsync(path, token);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         if (response.StatusCode == HttpStatusCode.BadRequest) throw new ArgumentException("Invalid inventory query.");
         response.EnsureSuccessStatusCode();
@@ -44,7 +44,7 @@ internal sealed class InventoryAccess(IHttpClientFactory clients)
 
     private async Task<T> ReadAsync<T>(string path, CancellationToken token)
     {
-        using var response = await clients.CreateClient("security").GetAsync(path, token);
+        using HttpResponseMessage response = await clients.CreateClient("security").GetAsync(path, token);
         if (response.StatusCode == HttpStatusCode.BadRequest) throw new ArgumentException("Invalid inventory query.");
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken: token)

@@ -8,9 +8,9 @@ internal sealed class PackageRuntimeUsage(HttpClient client, IConfiguration conf
 {
     public async Task<bool> IsInstalledAsync(string version, string runtimeIdentifier, CancellationToken token)
     {
-        var baseUrl = configuration["Services:Host:Url"];
+        string? baseUrl = configuration["Services:Host:Url"];
         if (string.IsNullOrWhiteSpace(baseUrl)) throw new InvalidOperationException("Services:Host:Url is required to check Agent package usage.");
-        using var response = await client.PostAsJsonAsync(new Uri(new Uri(baseUrl.TrimEnd('/') + "/"), "internal/v1/agent-package-usage"),
+        using HttpResponseMessage response = await client.PostAsJsonAsync(new Uri(new Uri(baseUrl.TrimEnd('/') + "/"), "internal/v1/agent-package-usage"),
             new AgentPackageUsageRequest(version, runtimeIdentifier), token);
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<AgentPackageUsageResponse>(cancellationToken: token))?.InUse

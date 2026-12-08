@@ -17,17 +17,17 @@ internal static class IntegrityManifest
     internal static bool Verify(IntegrityScan scan, IReadOnlyList<IntegrityChunk> chunks, IntegrityOwner owner, StringComparer? keyComparer = null)
     {
         if (chunks.Count != scan.ChunkCount) return false;
-        var keys = new HashSet<string>(keyComparer ?? StringComparer.Ordinal);
-        var digests = new List<byte[]>(chunks.Count);
+        HashSet<string>? keys = new(keyComparer ?? StringComparer.Ordinal);
+        List<byte[]> digests = new(chunks.Count);
         long bytes = 0;
-        var count = 0;
-        for (var index = 0; index < chunks.Count; index++)
+        int count = 0;
+        for (int index = 0; index < chunks.Count; index++)
         {
-            var chunk = chunks[index];
+            IntegrityChunk? chunk = chunks[index];
             if (chunk.ChunkIndex != index || !Matches(scan, owner, chunk)) return false;
-            foreach (var item in chunk.Items)
+            foreach (IntegrityItem? item in chunk.Items)
                 if (!keys.Add(item.Key)) return false;
-            var measured = IntegrityDigest.MeasureChunk(chunk.Items);
+            (int Bytes, byte[] Digest) measured = IntegrityDigest.MeasureChunk(chunk.Items);
             bytes += measured.Bytes;
             count += chunk.Items.Count;
             if (bytes > scan.TotalBytes || count > scan.TotalItems) return false;

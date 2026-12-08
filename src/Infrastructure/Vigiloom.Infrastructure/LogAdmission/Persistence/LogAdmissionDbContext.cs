@@ -13,7 +13,7 @@ public sealed class LogAdmissionDbContext(DbContextOptions<LogAdmissionDbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("logquota");
-        var policy = modelBuilder.Entity<LogAdmissionPolicy>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<LogAdmissionPolicy> policy = modelBuilder.Entity<LogAdmissionPolicy>();
         policy.ToTable("Policies", table =>
         {
             table.HasCheckConstraint("CK_LogQuotaPolicy_Name", "[Name] = 'central'");
@@ -27,7 +27,7 @@ public sealed class LogAdmissionDbContext(DbContextOptions<LogAdmissionDbContext
         policy.HasIndex(x => x.Name).IsUnique();
         policy.Property(x => x.Version).IsRowVersion();
 
-        var bucket = modelBuilder.Entity<LogAdmissionBucket>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<LogAdmissionBucket> bucket = modelBuilder.Entity<LogAdmissionBucket>();
         bucket.ToTable("Buckets", table =>
         {
             table.HasCheckConstraint("CK_LogQuotaBucket_Kind", "[Kind] IN (0, 1, 2)");
@@ -40,7 +40,7 @@ public sealed class LogAdmissionDbContext(DbContextOptions<LogAdmissionDbContext
         bucket.Property(x => x.SourceId).ValueGeneratedNever();
         bucket.Property(x => x.PolicyVersion).HasColumnType("varbinary(8)").IsRequired();
 
-        var tracePolicy = modelBuilder.Entity<TraceAdmissionPolicy>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<TraceAdmissionPolicy> tracePolicy = modelBuilder.Entity<TraceAdmissionPolicy>();
         tracePolicy.ToTable("TracePolicies", table =>
         {
             table.HasCheckConstraint("CK_TraceQuotaPolicy_Name", "[Name] = 'central'");
@@ -54,7 +54,7 @@ public sealed class LogAdmissionDbContext(DbContextOptions<LogAdmissionDbContext
         tracePolicy.HasIndex(x => x.Name).IsUnique();
         tracePolicy.Property(x => x.Version).IsRowVersion();
 
-        var traceBucket = modelBuilder.Entity<TraceAdmissionBucket>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<TraceAdmissionBucket> traceBucket = modelBuilder.Entity<TraceAdmissionBucket>();
         traceBucket.ToTable("TraceBuckets", table =>
         {
             table.HasCheckConstraint("CK_TraceQuotaBucket_Tokens", "[Microtokens] >= 0");

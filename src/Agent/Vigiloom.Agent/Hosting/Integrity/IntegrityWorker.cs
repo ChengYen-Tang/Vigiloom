@@ -20,24 +20,24 @@ internal sealed class IntegrityWorker(IntegrityStatusClient statusClient, AgentI
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var schedule = new IntegritySchedule(clock);
-        var marked = new Dictionary<Guid, long>();
-        var cycle = new IntegrityCycle(statusClient, clock);
+        IntegritySchedule schedule = new(clock);
+        Dictionary<Guid, long>? marked = new();
+        IntegrityCycle cycle = new(statusClient, clock);
         AgentSettingsOwner? active = null;
         IAsyncDisposable? ownership = null;
-        using var resources = resourceMonitor ?? new MetricResourceMonitor();
+        using IMetricResourceMonitor resources = resourceMonitor ?? new MetricResourceMonitor();
         try
         {
             while (!stoppingToken.IsCancellationRequested)
             {
                 try
                 {
-                    var directory = configuration["Vigiloom:Agent:StateDirectory"];
-                    var server = configuration["Vigiloom:Agent:Server"];
-                    if (!string.IsNullOrWhiteSpace(directory) && Uri.TryCreate(server, UriKind.Absolute, out var uri))
+                    string? directory = configuration["Vigiloom:Agent:StateDirectory"];
+                    string? server = configuration["Vigiloom:Agent:Server"];
+                    if (!string.IsNullOrWhiteSpace(directory) && Uri.TryCreate(server, UriKind.Absolute, out Uri? uri))
                     {
-                        var vault = new IdentityVault(directory);
-                        var owner = await AgentSettingsClient.GetOwnerAsync(vault, uri, stoppingToken);
+                        IdentityVault vault = new(directory);
+                        AgentSettingsOwner? owner = await AgentSettingsClient.GetOwnerAsync(vault, uri, stoppingToken);
                         if (owner != active)
                         {
                             if (ownership is not null) await ownership.DisposeAsync();
@@ -51,18 +51,18 @@ internal sealed class IntegrityWorker(IntegrityStatusClient statusClient, AgentI
                         if (owner is not null)
                         {
                             // A prior generation must be reconciled even if every scope was retired.
-                            var pending = await cycle.ResumeOutstandingAsync(vault, uri, owner, stoppingToken);
-                            var saved = settings.ApplyForOwner(owner, clock.GetUtcNow());
+                            IntegrityCycleResult? pending = await cycle.ResumeOutstandingAsync(vault, uri, owner, stoppingToken);
+                            AgentSavedIntegritySettings? saved = settings.ApplyForOwner(owner, clock.GetUtcNow());
                             if (saved is not null)
                             {
-                                var queue = new DurableBatchQueue(vault, owner.AgentId);
-                                var scopes = saved.Snapshot.Scopes;
-                                var enabled = scopes.Where(x => x.Enabled).ToArray();
-                                var present = enabled.Select(x => x.Id).ToHashSet();
-                                foreach (var id in marked.Keys.Where(id => !present.Contains(id)).ToArray()) marked.Remove(id);
-                                foreach (var scope in enabled)
+                                DurableBatchQueue queue = new(vault, owner.AgentId);
+                                System.Collections.Immutable.ImmutableArray<IntegrityScope> scopes = saved.Snapshot.Scopes;
+                                IntegrityScope[] enabled = scopes.Where(x => x.Enabled).ToArray();
+                                HashSet<Guid>? present = enabled.Select(x => x.Id).ToHashSet();
+                                foreach (Guid id in marked.Keys.Where(id => !present.Contains(id)).ToArray()) marked.Remove(id);
+                                foreach (IntegrityScope? scope in enabled)
                                 {
-                                    if (marked.TryGetValue(scope.Id, out var revision) && revision == scope.Revision) continue;
+                                    if (marked.TryGetValue(scope.Id, out long revision) && revision == scope.Revision) continue;
                                     await queue.MarkIntegrityGapAsync(owner, scope.Id, scope.Revision, stoppingToken);
                                     marked[scope.Id] = scope.Revision;
                                 }
@@ -70,7 +70,7 @@ internal sealed class IntegrityWorker(IntegrityStatusClient statusClient, AgentI
                                 {
                                     try
                                     {
-                                        var result = await cycle.RunAsync(vault, uri, owner, saved, selected, CollectUnderBudget, stoppingToken,
+                                        IntegrityCycleResult result = await cycle.RunAsync(vault, uri, owner, saved, selected, CollectUnderBudget, stoppingToken,
                                             (action, token) => WithBudget(action, token, false));
                                         if (result.Kind == IntegrityCycleKind.Queued) schedule.Finish(selected);
                                         else schedule.Defer(selected, PollInterval);
@@ -94,7 +94,7 @@ internal sealed class IntegrityWorker(IntegrityStatusClient statusClient, AgentI
                             async Task<IntegrityReadResult> CollectUnderBudget(IntegrityScope selected, CancellationToken token)
                                 => await WithBudget(async inner =>
                                 {
-                                    var result = await (collectOverride ?? IntegrityCollector.ReadAsync)(selected, inner);
+                                    IntegrityReadResult result = await (collectOverride ?? IntegrityCollector.ReadAsync)(selected, inner);
                                     if (result.Outcome is IntegrityScanOutcome.Error or IntegrityScanOutcome.PermissionDenied)
                                         failures?.Record(owner, AgentModule.Integrity);
                                     // Snapshot comparisons cannot observe transient changes between passes.
@@ -103,9 +103,9 @@ internal sealed class IntegrityWorker(IntegrityStatusClient statusClient, AgentI
 
                             async Task<T> WithBudget<T>(Func<CancellationToken, Task<T>> action, CancellationToken token, bool checkThreshold)
                             {
-                                await using var lease = await budget.AcquireAsync(token);
-                                var metric = metricSettings.ForOwner(owner);
-                                var latest = settings.SavedForOwner(owner);
+                                await using IAsyncDisposable lease = await budget.AcquireAsync(token);
+                                AgentMetricSettings? metric = metricSettings.ForOwner(owner);
+                                AgentSavedIntegritySettings? latest = settings.SavedForOwner(owner);
                                 if (metric is null || latest?.SaveToken != saved?.SaveToken ||
                                     configuration["Vigiloom:Agent:StateDirectory"] != directory || configuration["Vigiloom:Agent:Server"] != server)
                                     throw new IntegrityDeferredException();
@@ -114,8 +114,8 @@ internal sealed class IntegrityWorker(IntegrityStatusClient statusClient, AgentI
                                 if (checkThreshold && (budget.Cpu.Delay() > TimeSpan.Zero || budget.Io.Delay() > TimeSpan.Zero ||
                                     SamplingMemoryBudget.IsExceeded(resources.ReadWorkingSetBytes(), (long)metric.WorkingSetLimitMiB * 1024 * 1024)))
                                     throw new IntegrityDeferredException();
-                                var cpu = resources.ReadCpuTime();
-                                var io = await resources.ReadIoAsync(token);
+                                TimeSpan cpu = resources.ReadCpuTime();
+                                Core.Metrics.ProcessIoSnapshot io = await resources.ReadIoAsync(token);
                                 try { return await action(token); }
                                 finally
                                 {

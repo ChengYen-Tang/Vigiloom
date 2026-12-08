@@ -13,12 +13,12 @@ internal sealed class AgentCredentialHandler(IOptionsMonitor<AuthenticationSchem
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        var header = Request.Headers.Authorization.ToString();
+        string? header = Request.Headers.Authorization.ToString();
         const string prefix = "Bearer ";
         if (!header.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return AuthenticateResult.NoResult();
-        var agent = await agents.AuthenticateAsync(header[prefix.Length..], Context.RequestAborted);
+        AgentPrincipal? agent = await agents.AuthenticateAsync(header[prefix.Length..], Context.RequestAborted);
         if (agent is null) return AuthenticateResult.Fail("Invalid credential.");
-        var identity = new ClaimsIdentity(
+        ClaimsIdentity identity = new(
         [
             new Claim(ClaimTypes.NameIdentifier, agent.AgentId.ToString("D")),
             new Claim("vigiloom:principal-type", "agent"),

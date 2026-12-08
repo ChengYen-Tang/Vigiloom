@@ -28,12 +28,12 @@ public sealed class IntelligenceBrowserTests(TestContext context)
             db.IntelligenceSources.Add(source);
             await db.SaveChangesAsync(token);
         }
-        var url = factory.ClientOptions.BaseAddress.ToString().TrimEnd('/');
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true, ExecutablePath = Environment.GetEnvironmentVariable("VIGILOOM_BROWSER_EXECUTABLE") });
-        await using var browserContext = await browser.NewContextAsync(new() { ViewportSize = new() { Width = 1440, Height = 1024 } });
-        var page = await browserContext.NewPageAsync();
-        var errors = new List<string>();
+        string url = factory.ClientOptions.BaseAddress.ToString().TrimEnd('/');
+        using IPlaywright playwright = await Playwright.CreateAsync();
+        await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true, ExecutablePath = Environment.GetEnvironmentVariable("VIGILOOM_BROWSER_EXECUTABLE") });
+        await using IBrowserContext browserContext = await browser.NewContextAsync(new() { ViewportSize = new() { Width = 1440, Height = 1024 } });
+        IPage? page = await browserContext.NewPageAsync();
+        List<string> errors = new();
         page.PageError += (_, error) => errors.Add(error);
         await page.GotoAsync(url + "/settings/intelligence");
         await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("admin");

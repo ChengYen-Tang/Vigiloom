@@ -14,8 +14,8 @@ public sealed class IntegrityConfiguration(IDbContextFactory<SecurityAnalysisDbC
     public async Task<IReadOnlyList<IntegrityScopeView>?> ListAsync(Guid deviceId, CancellationToken token)
     {
         if (deviceId == Guid.Empty || await devices.GetAsync(deviceId, token) is null) return null;
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var rows = await db.IntegrityScopes.AsNoTracking().Where(x => x.DeviceId == deviceId && x.RetiredAt == null)
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        List<IntegrityScopeSetting> rows = await db.IntegrityScopes.AsNoTracking().Where(x => x.DeviceId == deviceId && x.RetiredAt == null)
             .OrderBy(x => x.RowId).ToListAsync(token);
         return rows.Select(View).ToArray();
     }
@@ -24,16 +24,16 @@ public sealed class IntegrityConfiguration(IDbContextFactory<SecurityAnalysisDbC
     {
         ArgumentNullException.ThrowIfNull(input);
         if (deviceId == Guid.Empty || actor == Guid.Empty) throw new ArgumentException("Device and actor are required.");
-        var row = new IntegrityScopeSetting { DeviceId = deviceId, Revision = 1, UpdatedBy = actor, UpdatedAt = clock.GetUtcNow() };
-        var scope = input.WithIdentity(row.Id, row.Revision);
+        IntegrityScopeSetting? row = new() { DeviceId = deviceId, Revision = 1, UpdatedBy = actor, UpdatedAt = clock.GetUtcNow() };
+        IntegrityScope? scope = input.WithIdentity(row.Id, row.Revision);
         if (!scope.IsValid()) throw new ArgumentException("Invalid integrity scope.", nameof(input));
         row.DefinitionJson = SerializeScope(scope);
         if (await devices.GetAsync(deviceId, token) is null) return new(IntegrityConfigurationStatus.NotFound);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
         if (await DeviceHistoryDeletion.IsDeletedAsync(db, deviceId, token)) return new(IntegrityConfigurationStatus.NotFound);
-        var policy = await LockPolicyAsync(db, deviceId, token);
-        var active = await db.IntegrityScopes.FromSqlInterpolated($"SELECT * FROM [security].[IntegrityScopes] WITH (UPDLOCK, HOLDLOCK) WHERE [DeviceId] = {deviceId} AND [RetiredAt] IS NULL")
+        IntegrityPolicyState? policy = await LockPolicyAsync(db, deviceId, token);
+        List<IntegrityScopeSetting> active = await db.IntegrityScopes.FromSqlInterpolated($"SELECT * FROM [security].[IntegrityScopes] WITH (UPDLOCK, HOLDLOCK) WHERE [DeviceId] = {deviceId} AND [RetiredAt] IS NULL")
             .ToListAsync(token);
         if (active.Count >= IntegrityScope.MaximumScopes) return new(IntegrityConfigurationStatus.LimitReached);
         if (policy is null) db.IntegrityPolicyStates.Add(new IntegrityPolicyState { DeviceId = deviceId, Generation = 1 });
@@ -49,16 +49,16 @@ public sealed class IntegrityConfiguration(IDbContextFactory<SecurityAnalysisDbC
     {
         ArgumentNullException.ThrowIfNull(input);
         if (deviceId == Guid.Empty || scopeId == Guid.Empty || actor == Guid.Empty) throw new ArgumentException("Device, scope and actor are required.");
-        if (!TryVersion(versionText, out var version)) return new(IntegrityConfigurationStatus.Conflict);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
-        var policy = await LockPolicyAsync(db, deviceId, token);
-        var row = await db.IntegrityScopes.SingleOrDefaultAsync(x => x.Id == scopeId && x.DeviceId == deviceId && x.RetiredAt == null, token);
+        if (!TryVersion(versionText, out byte[]? version)) return new(IntegrityConfigurationStatus.Conflict);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        IntegrityPolicyState? policy = await LockPolicyAsync(db, deviceId, token);
+        IntegrityScopeSetting? row = await db.IntegrityScopes.SingleOrDefaultAsync(x => x.Id == scopeId && x.DeviceId == deviceId && x.RetiredAt == null, token);
         if (row is null) return new(IntegrityConfigurationStatus.NotFound);
         if (!version.AsSpan().SequenceEqual(row.Version)) return new(IntegrityConfigurationStatus.Conflict);
-        var current = View(row);
+        IntegrityScopeView current = View(row);
         if (current.Scope.SamePolicy(input.WithIdentity(row.Id, row.Revision))) return new(IntegrityConfigurationStatus.Success, current);
-        var next = input.WithIdentity(row.Id, checked(row.Revision + 1));
+        IntegrityScope? next = input.WithIdentity(row.Id, checked(row.Revision + 1));
         if (!next.IsValid()) throw new ArgumentException("Invalid integrity scope.", nameof(input));
         if (policy is null) throw new InvalidDataException("Integrity policy generation is missing.");
         policy.Generation = checked(policy.Generation + 1);
@@ -79,11 +79,11 @@ public sealed class IntegrityConfiguration(IDbContextFactory<SecurityAnalysisDbC
     public async Task<IntegrityConfigurationResult> RetireAsync(Guid deviceId, Guid scopeId, string? versionText, Guid actor, CancellationToken token)
     {
         if (deviceId == Guid.Empty || scopeId == Guid.Empty || actor == Guid.Empty) throw new ArgumentException("Device, scope and actor are required.");
-        if (!TryVersion(versionText, out var version)) return new(IntegrityConfigurationStatus.Conflict);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
-        var policy = await LockPolicyAsync(db, deviceId, token);
-        var row = await db.IntegrityScopes.SingleOrDefaultAsync(x => x.Id == scopeId && x.DeviceId == deviceId && x.RetiredAt == null, token);
+        if (!TryVersion(versionText, out byte[]? version)) return new(IntegrityConfigurationStatus.Conflict);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        IntegrityPolicyState? policy = await LockPolicyAsync(db, deviceId, token);
+        IntegrityScopeSetting? row = await db.IntegrityScopes.SingleOrDefaultAsync(x => x.Id == scopeId && x.DeviceId == deviceId && x.RetiredAt == null, token);
         if (row is null) return new(IntegrityConfigurationStatus.NotFound);
         if (!version.AsSpan().SequenceEqual(row.Version)) return new(IntegrityConfigurationStatus.Conflict);
         if (policy is null) throw new InvalidDataException("Integrity policy generation is missing.");
@@ -103,7 +103,7 @@ public sealed class IntegrityConfiguration(IDbContextFactory<SecurityAnalysisDbC
 
     internal static IntegrityScopeView View(IntegrityScopeSetting row)
     {
-        var scope = JsonSerializer.Deserialize<IntegrityScope>(row.DefinitionJson);
+        IntegrityScope? scope = JsonSerializer.Deserialize<IntegrityScope>(row.DefinitionJson);
         if (scope is null || !scope.IsValid() || scope.Id != row.Id || scope.Revision != row.Revision)
             throw new InvalidDataException("Stored integrity scope is invalid.");
         return new(scope, Convert.ToBase64String(row.Version));
@@ -117,7 +117,7 @@ public sealed class IntegrityConfiguration(IDbContextFactory<SecurityAnalysisDbC
 
     private static string SerializeScope(IntegrityScope scope)
     {
-        var json = JsonSerializer.Serialize(scope);
+        string json = JsonSerializer.Serialize(scope);
         if (json.Length > 32768) throw new ArgumentException("Integrity scope is too large.");
         return json;
     }

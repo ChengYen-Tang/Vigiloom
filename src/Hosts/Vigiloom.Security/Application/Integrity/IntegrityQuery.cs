@@ -9,10 +9,10 @@ public sealed class IntegrityQuery(IDbContextFactory<SecurityAnalysisDbContext> 
 {
     public async Task<DeviceIntegrityView> GetAsync(Guid deviceId, Guid? agentId, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var scopes = await db.IntegrityScopes.AsNoTracking().Where(x => x.DeviceId == deviceId && x.RetiredAt == null)
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        Domain.Integrity.IntegrityScopeSetting[] scopes = await db.IntegrityScopes.AsNoTracking().Where(x => x.DeviceId == deviceId && x.RetiredAt == null)
             .OrderBy(x => x.Id).ToArrayAsync(token);
-        var scopeIds = scopes.Select(x => x.Id).ToArray();
+        Guid[] scopeIds = scopes.Select(x => x.Id).ToArray();
         var states = agentId is null || scopeIds.Length == 0 ? [] : await (from state in db.IntegrityScopeStates.AsNoTracking()
             join scan in db.IntegrityScans.AsNoTracking() on
                 new { state.AgentId, state.ScopeId, Generation = state.CurrentGeneration } equals
@@ -21,10 +21,10 @@ public sealed class IntegrityQuery(IDbContextFactory<SecurityAnalysisDbContext> 
             where state.AgentId == agentId && state.DeviceId == deviceId && scopeIds.Contains(state.ScopeId)
             select new { state, scan }).ToArrayAsync(token);
         var byScope = states.ToDictionary(x => x.state.ScopeId);
-        var results = new List<IntegrityScopeMonitoringView>(scopes.Length);
-        foreach (var setting in scopes)
+        List<IntegrityScopeMonitoringView> results = new(scopes.Length);
+        foreach (Domain.Integrity.IntegrityScopeSetting? setting in scopes)
         {
-            var scope = IntegrityConfiguration.View(setting).Scope;
+            IntegrityScope scope = IntegrityConfiguration.View(setting).Scope;
             byScope.TryGetValue(scope.Id, out var status);
             results.Add(new(scope.Id, scope.Revision, scope.Kind, scope.Root, scope.Enabled, status?.state.LastAttemptAt,
                 status?.state.LastOutcome, status?.state.LastStatus, status?.state.LastPartialReason, status?.state.LastCoverageGap,
@@ -39,8 +39,8 @@ public sealed class IntegrityQuery(IDbContextFactory<SecurityAnalysisDbContext> 
     {
         if (deviceId.Version != 7 || agentId.Version != 7 || scopeId.Version != 7 || snapshotId.Version != 7 ||
             chunkIndex is < 0 or >= IntegrityChunkCodec.MaximumChunks) throw new ArgumentException("Invalid integrity snapshot query.");
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var payload = await (from state in db.IntegrityScopeStates.AsNoTracking()
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        byte[]? payload = await (from state in db.IntegrityScopeStates.AsNoTracking()
             join scope in db.IntegrityScopes.AsNoTracking() on state.ScopeId equals scope.Id
             join scan in db.IntegrityScans.AsNoTracking() on new { state.AgentId, state.ScopeId, Generation = state.CurrentGeneration }
                 equals new { scan.AgentId, scan.ScopeId, Generation = (long?)scan.Generation }
@@ -50,7 +50,7 @@ public sealed class IntegrityQuery(IDbContextFactory<SecurityAnalysisDbContext> 
                 state.ScopeId == scopeId && scan.SnapshotId == snapshotId && chunk.ChunkIndex == chunkIndex
             select chunk.Payload).SingleOrDefaultAsync(token);
         if (payload is null) return null;
-        if (!IntegrityChunkCodec.TryRead(payload, out var parsed) || parsed!.SnapshotId != snapshotId ||
+        if (!IntegrityChunkCodec.TryRead(payload, out IntegrityChunk? parsed) || parsed!.SnapshotId != snapshotId ||
             parsed.ScopeId != scopeId || parsed.ChunkIndex != chunkIndex) throw new InvalidDataException("The saved integrity chunk is invalid.");
         return new(parsed.SnapshotId, parsed.ScopeId, parsed.ScopeRevision, parsed.ObservedAt, parsed.ChunkIndex, parsed.ChunkCount, parsed.Items);
     }

@@ -19,34 +19,34 @@ internal static class HealthTimeline
     {
         if (from.Offset != TimeSpan.Zero || to.Offset != TimeSpan.Zero || from >= to || to - from > TimeSpan.FromDays(366))
             throw new ArgumentException("Invalid health history window.");
-        var events = new List<Boundary>();
-        foreach (var input in inputs)
+        List<Boundary> events = new();
+        foreach (HealthTimelineInput input in inputs)
         {
             if (input.TargetId.Version != 7 || input.Start.Offset != TimeSpan.Zero || input.End.Offset != TimeSpan.Zero ||
                 input.Start >= input.End || input.State is < EvaluatedHealth.Unknown or > EvaluatedHealth.Unhealthy)
                 throw new ArgumentException("Invalid health history interval.");
-            var start = input.Start > from ? input.Start : from;
-            var end = input.End < to ? input.End : to;
+            DateTimeOffset start = input.Start > from ? input.Start : from;
+            DateTimeOffset end = input.End < to ? input.End : to;
             if (start >= end) continue;
             events.Add(new(start, input.TargetId, input.State, true));
             events.Add(new(end, input.TargetId, input.State, false));
         }
         events.Sort(static (a, b) =>
         {
-            var order = a.At.CompareTo(b.At);
+            int order = a.At.CompareTo(b.At);
             return order != 0 ? order : a.Starts.CompareTo(b.Starts);
         });
-        var active = new Dictionary<Guid, EvaluatedHealth>();
-        var segments = new List<HealthTimelineSegment>();
-        var cursor = from;
-        var position = 0;
+        Dictionary<Guid, EvaluatedHealth>? active = new();
+        List<HealthTimelineSegment> segments = new();
+        DateTimeOffset cursor = from;
+        int position = 0;
         while (position < events.Count)
         {
-            var at = events[position].At;
+            DateTimeOffset at = events[position].At;
             Append(segments, active.Values, cursor, at);
             while (position < events.Count && events[position].At == at)
             {
-                var current = events[position++];
+                Boundary current = events[position++];
                 if (current.Starts)
                 {
                     if (!active.TryAdd(current.TargetId, current.State)) throw new InvalidOperationException("Overlapping target health intervals.");
@@ -57,9 +57,9 @@ internal static class HealthTimeline
         }
         Append(segments, active.Values, cursor, to);
         long healthy = 0, degraded = 0, unhealthy = 0, unknown = 0;
-        foreach (var segment in segments)
+        foreach (HealthTimelineSegment segment in segments)
         {
-            var ticks = (segment.End - segment.Start).Ticks;
+            long ticks = (segment.End - segment.Start).Ticks;
             switch (segment.State)
             {
                 case EvaluatedHealth.Healthy: healthy += ticks; break;
@@ -74,8 +74,8 @@ internal static class HealthTimeline
     private static void Append(List<HealthTimelineSegment> segments, IEnumerable<EvaluatedHealth> active, DateTimeOffset from, DateTimeOffset to)
     {
         if (from >= to) return;
-        var aggregate = HealthAggregation.Combine(active);
-        if (segments.Count > 0 && segments[^1] is var last && last.End == from &&
+        HealthAggregate aggregate = HealthAggregation.Combine(active);
+        if (segments is [.., HealthTimelineSegment last] && last.End == from &&
             last.State == aggregate.State && last.UnknownParticipants == aggregate.Unknown)
             segments[^1] = last with { End = to };
         else segments.Add(new(aggregate.State, from, to, aggregate.Unknown));
