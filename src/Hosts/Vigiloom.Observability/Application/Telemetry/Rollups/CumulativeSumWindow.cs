@@ -15,7 +15,13 @@ internal static class CumulativeSumWindow
     {
         ArgumentNullException.ThrowIfNull(points);
         if (end <= start || points.Count > GaugeWindow.MaximumPoints) throw new ArgumentOutOfRangeException(nameof(points));
-        NumberDataPoint[] ordered = points.ToArray();
+        return ReduceOwned(points.ToArray(), start, end, monotonic);
+    }
+
+    internal static Result ReduceOwned(NumberDataPoint[] points, ulong start, ulong end, bool monotonic)
+    {
+        if (end <= start || points.Length > GaugeWindow.MaximumPoints) throw new ArgumentOutOfRangeException(nameof(points));
+        NumberDataPoint[] ordered = points;
         if (ordered.Any(point => point is null || point.TimeUnixNano < start || point.TimeUnixNano >= end))
             throw new ArgumentException("Every point must belong to the requested window.", nameof(points));
         Array.Sort(ordered, static (left, right) => left.TimeUnixNano.CompareTo(right.TimeUnixNano));

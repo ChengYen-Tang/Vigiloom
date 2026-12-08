@@ -15,7 +15,13 @@ internal static class DeltaHistogramWindow
     {
         ArgumentNullException.ThrowIfNull(points);
         if (end <= start || points.Count > GaugeWindow.MaximumPoints) throw new ArgumentOutOfRangeException(nameof(points));
-        HistogramDataPoint[] ordered = points.ToArray();
+        return ReduceOwned(points.ToArray(), start, end);
+    }
+
+    internal static Result ReduceOwned(HistogramDataPoint[] points, ulong start, ulong end)
+    {
+        if (end <= start || points.Length > GaugeWindow.MaximumPoints) throw new ArgumentOutOfRangeException(nameof(points));
+        HistogramDataPoint[] ordered = points;
         if (ordered.Any(point => point is null || point.TimeUnixNano <= start || point.TimeUnixNano > end))
             throw new ArgumentException("Every delta endpoint must lie in the window (start, end].", nameof(points));
         Array.Sort(ordered, static (left, right) => left.TimeUnixNano.CompareTo(right.TimeUnixNano));

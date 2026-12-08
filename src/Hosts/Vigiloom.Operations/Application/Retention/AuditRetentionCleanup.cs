@@ -22,7 +22,8 @@ public sealed class AuditRetentionCleanup(IDbContextFactory<OperationsDbContext>
             DateTimeOffset cutoff = (await AuditRetentionSettings.NowAsync(db, token)).AddDays(-policy.Days);
             int alertsRemoved = await AlertRetention.DeleteBatchAsync(db, cutoff, BatchSize, token);
             int jobsRemoved = await BackgroundHistoryRetention.DeleteBatchAsync(db, cutoff, BatchSize, token);
-            HashSet<string> coveredDatabases = new(StringComparer.OrdinalIgnoreCase) { await BackgroundHistoryRetention.DatabaseAsync(db, token) };
+            HashSet<string> coveredDatabases =
+                [with(StringComparer.OrdinalIgnoreCase), await BackgroundHistoryRetention.DatabaseAsync(db, token)];
             foreach (IBackgroundHistorySource? source in backgroundSources ?? [])
             {
                 BackgroundHistoryResult result = await source.DeleteBatchAsync(cutoff, BatchSize, coveredDatabases, token);

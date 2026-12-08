@@ -10,8 +10,7 @@ namespace Vigiloom.Identity;
 
 internal static class TwoFactorSettingsEndpoints
 {
-    public static void MapTwoFactorSettingsEndpoints(this WebApplication app)
-    {
+    public static void MapTwoFactorSettingsEndpoints(this WebApplication app) =>
         app.MapPost("/internal/identity/two-factor/settings/{action}", async (string action, TwoFactorSettingsRequest request,
             HttpContext context, AccountActorValidator actors, TwoFactorManagement settings, IdentityAccessDbContext db,
             UserManager<Account> users, IUserClaimsPrincipalFactory<Account> factory, CancellationToken token) =>
@@ -46,5 +45,4 @@ internal static class TwoFactorSettingsEndpoints
             }
             return Results.Json(new TwoFactorSettingsResponse((int)result.Status, result.Key, result.RecoveryCodes.ToArray(), claims));
         });
-    }
 }

@@ -8,9 +8,8 @@ namespace Vigiloom.Network.Tests;
 // state handling; real uploads use ContinuousSpeedUpload.
 internal static class SpeedProbeTestFactory
 {
-    internal static SpeedtestNetProbe Create(ISpeedTestService service, int targetMilliseconds = SpeedtestNetProbe.DefaultTargetMilliseconds)
-    {
-        return new(service, targetMilliseconds, async (server, lease, update, token) =>
+    internal static SpeedtestNetProbe Create(ISpeedTestService service, int targetMilliseconds = SpeedtestNetProbe.DefaultTargetMilliseconds) =>
+        new(service, targetMilliseconds, async (server, lease, update, token) =>
         {
             using CancellationTokenSource phase = CancellationTokenSource.CreateLinkedTokenSource(token);
             phase.CancelAfter(TimeSpan.FromSeconds(SpeedtestNetProbe.PhaseDeadlineSeconds(lease.TimeoutSeconds)));
@@ -44,5 +43,4 @@ internal static class SpeedProbeTestFactory
             }
             return (bytes, elapsed, failures, false);
         });
-    }
 }

@@ -11,11 +11,12 @@ public sealed class SelfServiceRegistration(IDbContextFactory<ResourcesDbContext
 {
     internal const string GroupName = "Self";
 
-    private static readonly HashSet<string> KnownServices = new(StringComparer.Ordinal)
-    {
+    private static readonly HashSet<string> KnownServices =
+    [
+        with(StringComparer.Ordinal),
         "Vigiloom.Web", "Vigiloom.Gateway", "Vigiloom.Identity", "Vigiloom.Resources",
         "Vigiloom.Network", "Vigiloom.Host", "Vigiloom.Observability", "Vigiloom.Security", "Vigiloom.Operations", "Vigiloom.Messaging"
-    };
+    ];
 
     public async Task<Guid?> RegisterAsync(ApplicationObservation observation, CancellationToken token)
     {

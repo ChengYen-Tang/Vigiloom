@@ -8,11 +8,9 @@ namespace Vigiloom.Web.LogQuota;
 
 internal sealed class LogQuotaReader(HttpClient client)
 {
-    public async Task<QuotaContract> GetAsync(CancellationToken token)
-    {
-        return await client.GetFromJsonAsync<QuotaContract>("internal/v1/log-quota", token)
+    public async Task<QuotaContract> GetAsync(CancellationToken token) =>
+        await client.GetFromJsonAsync<QuotaContract>("internal/v1/log-quota", token)
             ?? throw new InvalidOperationException("Operations returned an empty log quota.");
-    }
 
     public async Task<LogQuotaSnapshot> GetSnapshotAsync(CancellationToken token)
     {

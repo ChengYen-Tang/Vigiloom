@@ -12,13 +12,14 @@ internal sealed class AdministratorDashboardFilter : IDashboardAuthorizationFilt
 
 internal sealed class DashboardGuard(RequestDelegate next, ILogger<DashboardGuard> logger)
 {
-    private static readonly HashSet<string> BatchActions = new(StringComparer.OrdinalIgnoreCase)
-    {
+    private static readonly HashSet<string> BatchActions =
+    [
+        with(StringComparer.OrdinalIgnoreCase),
         "/jobs/enqueued/delete", "/jobs/enqueued/requeue", "/jobs/processing/delete", "/jobs/processing/requeue",
         "/jobs/scheduled/enqueue", "/jobs/scheduled/delete", "/jobs/succeeded/requeue", "/jobs/failed/requeue",
         "/jobs/failed/delete", "/jobs/deleted/requeue", "/jobs/awaiting/enqueue", "/jobs/awaiting/delete",
         "/recurring/remove", "/recurring/trigger"
-    };
+    ];
 
     public async Task InvokeAsync(HttpContext context, IAntiforgery antiforgery, DashboardAuditStore audit)
     {

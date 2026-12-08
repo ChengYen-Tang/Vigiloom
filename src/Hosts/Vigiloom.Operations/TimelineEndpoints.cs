@@ -8,8 +8,7 @@ namespace Vigiloom.Operations;
 
 internal static class TimelineEndpoints
 {
-    internal static void MapTimelineEndpoints(this WebApplication app)
-    {
+    internal static void MapTimelineEndpoints(this WebApplication app) =>
         app.MapGet("/internal/v1/events", async (DateTimeOffset from, DateTimeOffset until, Guid? groupId, string? source,
             int? page, bool? excludeSelf, bool? securityOnly, Guid? resourceId, string? search, HttpContext context, TimelineReader reader, IHttpClientFactory clients, CancellationToken token) =>
         {
@@ -40,5 +39,4 @@ internal static class TimelineEndpoints
             context.Response.Headers.CacheControl = "no-store";
             return Results.Ok(await reader.GetAsync(query, members, token));
         });
-    }
 }

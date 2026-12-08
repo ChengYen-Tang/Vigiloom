@@ -492,14 +492,12 @@ public sealed class AgentServiceUpdateTests(TestContext context)
     }
 
     private static async Task WaitForResultAsync(IDbContextFactory<HostMonitoringDbContext> contexts,
-        Guid agentId, Guid updateId, AgentUpdateResultKind result, CancellationToken token, TimeSpan? timeout)
-    {
+        Guid agentId, Guid updateId, AgentUpdateResultKind result, CancellationToken token, TimeSpan? timeout) =>
         await WaitUntilAsync(async () =>
         {
             await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
             return await db.UpdateReceipts.AnyAsync(x => x.AgentId == agentId && x.UpdateId == updateId && x.Result == result, token);
         }, token, timeout);
-    }
 
     private static async Task WaitUntilAsync(Func<Task<bool>> check, CancellationToken token, TimeSpan? timeout = null)
     {

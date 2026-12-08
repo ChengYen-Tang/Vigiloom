@@ -17,12 +17,10 @@ public static class UpdaterUpgrade
         return ShouldUpgrade(currentAgentVersion, targetAgentVersion, updaterVersion, candidate) ? directory : null;
     }
 
-    internal static bool ShouldUpgrade(string? currentAgentVersion, string targetAgentVersion, string updaterVersion, string candidateVersion)
-    {
-        return NuGetVersion.TryParse(currentAgentVersion, out NuGetVersion? currentAgent) &&
+    internal static bool ShouldUpgrade(string? currentAgentVersion, string targetAgentVersion, string updaterVersion, string candidateVersion) =>
+        NuGetVersion.TryParse(currentAgentVersion, out NuGetVersion? currentAgent) &&
             NuGetVersion.TryParse(targetAgentVersion, out NuGetVersion? targetAgent) &&
             NuGetVersion.TryParse(updaterVersion, out NuGetVersion? currentUpdater) &&
             NuGetVersion.TryParse(candidateVersion, out NuGetVersion? candidateUpdater) &&
             targetAgent > currentAgent && candidateUpdater > currentUpdater;
-    }
 }

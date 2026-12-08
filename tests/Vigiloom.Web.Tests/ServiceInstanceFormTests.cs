@@ -30,10 +30,8 @@ public sealed class ServiceInstanceFormTests(TestContext context)
                 builder.UseSetting("Services:Resources:Url", "http://resources");
                 builder.UseSetting("Services:Observability:Url", "http://observability");
                 builder.UseSetting("Hangfire:Enabled", "false");
-                builder.ConfigureTestServices(services =>
-                {
-                    services.AddHttpClient<InstanceManagement>().ConfigurePrimaryHttpMessageHandler(() => observation);
-                });
+                builder.ConfigureTestServices(services => services.AddHttpClient<InstanceManagement>()
+                    .ConfigurePrimaryHttpMessageHandler(() => observation));
             });
             using HttpClient admin = PingTestSite.Client(web);
             using HttpClient reader = PingTestSite.Client(web);

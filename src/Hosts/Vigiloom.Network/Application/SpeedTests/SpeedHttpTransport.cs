@@ -23,7 +23,7 @@ internal static class SpeedHttpTransport
 
     internal sealed class EndpointGuard(SpeedTrafficBudget budget) : DelegatingHandler
     {
-        private readonly HashSet<string> hosts = new(StringComparer.OrdinalIgnoreCase) { "c.speedtest.net", "www.speedtest.net" };
+        private readonly HashSet<string> hosts = [with(StringComparer.OrdinalIgnoreCase), "c.speedtest.net", "www.speedtest.net"];
         private DownloadBatchResponses? downloadBatch;
         public DownloadBatchResponses TrackDownloadBatch()
         {

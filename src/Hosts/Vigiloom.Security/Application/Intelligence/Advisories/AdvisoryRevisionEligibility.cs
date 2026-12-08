@@ -10,9 +10,8 @@ internal static class AdvisoryRevisionEligibility
         await IsEligibleAsync(db, sourceId, revisionId, token) && await PreservesPublishedWithdrawalsAsync(db, sourceId, revisionId, token);
 
     /// <summary>A rollback cannot make an already published withdrawal appear active again.</summary>
-    internal static async Task<bool> PreservesPublishedWithdrawalsAsync(SecurityAnalysisDbContext db, Guid sourceId, Guid revisionId, CancellationToken token)
-    {
-        return !await (from candidate in db.AdvisoryRevisionEntries
+    internal static async Task<bool> PreservesPublishedWithdrawalsAsync(SecurityAnalysisDbContext db, Guid sourceId, Guid revisionId, CancellationToken token) =>
+        !await (from candidate in db.AdvisoryRevisionEntries
             join current in db.AdvisoryImportEntries on candidate.EntryRowId equals current.RowId
             where candidate.RevisionId == revisionId && current.WithdrawnAt == null &&
                 (from historical in db.AdvisoryRevisionEntries
@@ -22,7 +21,6 @@ internal static class AdvisoryRevisionEligibility
                     db.IntelligenceActivationEvents.Any(e => e.SourceId == sourceId && e.RevisionId == historical.RevisionId)
                  select historical.RowId).Any()
             select candidate.RowId).AnyAsync(token);
-    }
 
     internal static async Task<bool> IsEligibleAsync(SecurityAnalysisDbContext db, Guid sourceId, Guid revisionId, CancellationToken token)
     {

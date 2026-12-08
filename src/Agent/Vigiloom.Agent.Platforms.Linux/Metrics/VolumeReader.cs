@@ -8,8 +8,11 @@ namespace Vigiloom.Agent.Platforms.Linux.Metrics;
 public static class VolumeReader
 {
     public const int MaximumMountLines = 8192;
-    private static readonly HashSet<string> LocalTypes = new(StringComparer.Ordinal)
-        { "ext2", "ext3", "ext4", "xfs", "btrfs", "zfs", "vfat", "exfat", "ntfs3", "overlay", "overlayfs", "squashfs" };
+    private static readonly HashSet<string> LocalTypes =
+    [
+        with(StringComparer.Ordinal),
+        "ext2", "ext3", "ext4", "xfs", "btrfs", "zfs", "vfat", "exfat", "ntfs3", "overlay", "overlayfs", "squashfs"
+    ];
 
     [SupportedOSPlatform("linux")]
     public static async Task<VolumeSample> ReadAsync(CancellationToken token)
@@ -53,6 +56,8 @@ public static class VolumeReader
         HashSet<string>? seen = new(StringComparer.Ordinal);
         HashSet<string> unknownOrRemote = new(StringComparer.Ordinal);
         List<string> local = new();
+        HashSet<string>.AlternateLookup<ReadOnlySpan<char>> localTypes = LocalTypes.GetAlternateLookup<ReadOnlySpan<char>>();
+        Span<Range> fields = stackalloc Range[6];
         int invalid = 0;
         bool malformed = false;
         bool truncated = false;
@@ -63,16 +68,18 @@ public static class VolumeReader
             ReadOnlySpan<char> right = line.AsSpan(separator + 3);
             int end = right.IndexOf(' ');
             if (end < 0) { invalid++; malformed = true; continue; }
-            string[]? fields = line.AsSpan(0, separator).ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (fields.Length < 6 || !TryDecodeMount(fields[4], out string? mount)) { invalid++; malformed = true; continue; }
-            if (LocalTypes.Contains(right[..end].ToString())) local.Add(mount);
+            ReadOnlySpan<char> left = line.AsSpan(0, separator);
+            if (left.Split(fields, ' ', StringSplitOptions.RemoveEmptyEntries) < fields.Length ||
+                !TryDecodeMount(left[fields[4]], out string mount)) { invalid++; malformed = true; continue; }
+            if (localTypes.Contains(right[..end])) local.Add(mount);
             else unknownOrRemote.Add(mount);
         }
+        HashSet<string>.AlternateLookup<ReadOnlySpan<char>> remoteMounts = unknownOrRemote.GetAlternateLookup<ReadOnlySpan<char>>();
         foreach (string? mount in local)
         {
             // An unknown or remote mount can hide an older local mount at the same
             // path or below it. Do not probe paths whose visible backing is unclear.
-            if (IsCovered(mount, unknownOrRemote)) { invalid++; continue; }
+            if (IsCovered(mount, remoteMounts)) { invalid++; continue; }
             if (!seen.Add(mount)) continue;
             if (mounts.Count == Vigiloom.Agent.Core.Metrics.VolumeReader.MaximumVolumes) { truncated = true; continue; }
             mounts.Add(mount);
@@ -80,37 +87,38 @@ public static class VolumeReader
         return new(mounts, invalid, truncated, malformed);
     }
 
-    private static bool IsCovered(string mount, HashSet<string> unknownOrRemote)
+    private static bool IsCovered(ReadOnlySpan<char> mount, HashSet<string>.AlternateLookup<ReadOnlySpan<char>> unknownOrRemote)
     {
-        string? current = mount;
+        ReadOnlySpan<char> current = mount;
         while (true)
         {
             if (unknownOrRemote.Contains(current)) return true;
-            if (current == "/") return false;
+            if (current.SequenceEqual("/")) return false;
             int slash = current.LastIndexOf('/');
             current = slash <= 0 ? "/" : current[..slash];
         }
     }
 
-    private static bool TryDecodeMount(string encoded, out string mount)
+    private static bool TryDecodeMount(ReadOnlySpan<char> encoded, out string mount)
     {
-        StringBuilder builder = new(encoded.Length);
+        StringBuilder? builder = null;
         for (int i = 0; i < encoded.Length; i++)
         {
             char c = encoded[i];
             if (c == '\\')
             {
                 if (i + 3 >= encoded.Length) { mount = ""; return false; }
-                ReadOnlySpan<char> escape = encoded.AsSpan(i + 1, 3);
+                ReadOnlySpan<char> escape = encoded.Slice(i + 1, 3);
                 if (escape.SequenceEqual("040")) c = ' ';
                 else if (escape.SequenceEqual("134")) c = '\\';
                 else { mount = ""; return false; }
+                builder ??= new StringBuilder(encoded.Length).Append(encoded[..i]);
                 i += 3;
             }
             if (char.IsControl(c)) { mount = ""; return false; }
-            builder.Append(c);
+            builder?.Append(c);
         }
-        mount = builder.ToString();
+        mount = builder?.ToString() ?? encoded.ToString();
         return mount.StartsWith('/') && mount.Length <= 256;
     }
 }

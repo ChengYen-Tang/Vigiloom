@@ -391,14 +391,19 @@ builder.Services.AddRateLimiter(options =>
 });
 builder.Services.AddOpenApi(options => options.AddDocumentTransformer<ApiOpenApi>());
 builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
-{
     context.ProblemDetails.Extensions.TryAdd("code", context.ProblemDetails.Status switch
     {
-        400 => "bad_request", 401 => "unauthorized", 403 => "forbidden", 404 => "not_found",
-        409 => "conflict", 410 => "expired", 413 => "payload_too_large", 429 => "too_many_requests",
-        503 => "service_unavailable", _ => "request_failed"
-    });
-});
+        400 => "bad_request",
+        401 => "unauthorized",
+        403 => "forbidden",
+        404 => "not_found",
+        409 => "conflict",
+        410 => "expired",
+        413 => "payload_too_large",
+        429 => "too_many_requests",
+        503 => "service_unavailable",
+        _ => "request_failed"
+    }));
 builder.Services.AddHealthChecks()
     .AddDbContextCheck<SchedulingDbContext>(name: "scheduling-database", tags: ["platform"]);
 

@@ -9,14 +9,12 @@ namespace Vigiloom.HostMonitoring;
 
 internal static class AgentBatchEndpoints
 {
-    public static void MapAgentBatchEndpoints(this WebApplication app)
-    {
+    public static void MapAgentBatchEndpoints(this WebApplication app) =>
         app.MapPost("/api/v1/agent/batches", ReceiveAsync)
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(AgentBatchCodec.MaximumBytes))
             .Produces(204).ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(409)
             .ProducesProblem(410).ProducesProblem(413).ProducesProblem(415).ProducesProblem(429).ProducesProblem(503)
             .WithSummary("Commit an authenticated, validated Agent batch");
-    }
 
     private static async Task<IResult> ReceiveAsync(HttpContext context, HostObservationReceiver receiver, CancellationToken token)
     {

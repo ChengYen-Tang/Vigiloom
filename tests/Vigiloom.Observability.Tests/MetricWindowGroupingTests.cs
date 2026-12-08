@@ -109,7 +109,8 @@ public sealed class MetricWindowGroupingTests
         MetricWindowGrouping.Result groups = MetricWindowGrouping.Group(source, service, window, [Row(service, null, metric, extended)]);
         Assert.IsFalse(groups.RequiresRaw);
         MetricWindowGrouping.Series series = groups.Series.Single();
-        Assert.IsTrue(MetricProjection.Reduce(series.Metadata, series.Points, window).RequiresRaw);
+        Assert.IsTrue(MetricProjection.Reduce(series.Metadata,
+            System.Runtime.InteropServices.CollectionsMarshal.AsSpan(series.Points), window).RequiresRaw);
     }
 
     private static KeyValue Attribute(string key, string value) => new() { Key = key, Value = new AnyValue { StringValue = value } };

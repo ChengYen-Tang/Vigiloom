@@ -7,7 +7,8 @@ public static class PreparedPackageCleanup
     public static void RemoveUnreferenced(UpdateState? state, string installationRoot, string selectedDirectory)
     {
         StringComparer comparison = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-        HashSet<string> keep = new(comparison) { Path.TrimEndingDirectorySeparator(Path.GetFullPath(selectedDirectory)) };
+        HashSet<string> keep =
+            [with(comparison), Path.TrimEndingDirectorySeparator(Path.GetFullPath(selectedDirectory))];
         if (state is not null)
         {
             keep.Add(Path.TrimEndingDirectorySeparator(Path.GetFullPath(state.PreviousDirectory)));

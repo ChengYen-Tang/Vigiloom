@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Google.Protobuf;
 using OpenTelemetry.Proto.Metrics.V1;
 using Vigiloom.Observability.Domain.Telemetry;
@@ -14,7 +15,7 @@ internal static class MetricRollupEncoding
     internal static MetricRollupSeries? Encode(MetricWindowGrouping.Series series, MetricWindow window)
     {
         if (series.Identity.Encoded.Length > MaximumIdentityBytes || series.Points.Count == 0) return null;
-        MetricProjection projected = MetricProjection.Reduce(series.Metadata, series.Points, window);
+        MetricProjection projected = MetricProjection.Reduce(series.Metadata, CollectionsMarshal.AsSpan(series.Points), window);
         Metric metric = series.Metadata.Clone();
         (MetricRollupMode mode, MetricRollupQuality quality, bool hasResult) = Populate(metric, series, projected, window);
         byte[]? payload = null;

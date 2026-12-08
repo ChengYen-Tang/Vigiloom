@@ -9,6 +9,10 @@ internal static class SummaryWindow
         DistributionSnapshots.Reduce(points, start, end, static point => point.TimeUnixNano,
             static point => point.StartTimeUnixNano, static point => point.Flags, static point => point.Count, Validate);
 
+    internal static DistributionSnapshots.Result<SummaryDataPoint> ReduceOwned(SummaryDataPoint[] points, ulong start, ulong end) =>
+        DistributionSnapshots.ReduceOwned(points, start, end, static point => point.TimeUnixNano,
+            static point => point.StartTimeUnixNano, static point => point.Flags, static point => point.Count, Validate);
+
     private static (bool Valid, bool StatisticsUnverified) Validate(SummaryDataPoint point)
     {
         if (!double.IsFinite(point.Sum) || point.Count == 0 && point.Sum != 0) return (false, false);

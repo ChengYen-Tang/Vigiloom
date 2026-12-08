@@ -5,8 +5,7 @@ namespace Vigiloom.Identity;
 
 internal static class AccountManagementEndpoints
 {
-    public static void MapAccountManagementEndpoints(this WebApplication app)
-    {
+    public static void MapAccountManagementEndpoints(this WebApplication app) =>
         app.MapPost("/internal/identity/accounts/{action}", async (string action, AccountManagementRequest request,
             HttpContext context, AdministratorActorValidator actors, AccountAdministration accounts, CancellationToken token) =>
         {
@@ -27,5 +26,4 @@ internal static class AccountManagementEndpoints
             };
             return result is null ? Results.NotFound() : Results.Json(result);
         });
-    }
 }

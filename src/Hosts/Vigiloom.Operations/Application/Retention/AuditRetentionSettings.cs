@@ -52,7 +52,7 @@ public sealed class AuditRetentionSettings(
         (long episodes, long notifications) = await AlertRetention.CountAsync(db, now.AddDays(-input.Days), token);
         long jobs = await BackgroundHistoryRetention.CountAsync(db, now.AddDays(-input.Days), token);
         string currentDatabase = await BackgroundHistoryRetention.DatabaseAsync(db, token);
-        HashSet<string> coveredDatabases = new(StringComparer.OrdinalIgnoreCase) { currentDatabase };
+        HashSet<string> coveredDatabases = [with(StringComparer.OrdinalIgnoreCase), currentDatabase];
         foreach (IBackgroundHistorySource? source in backgroundSources ?? [])
         {
             BackgroundHistoryResult result = await source.CountAsync(now.AddDays(-input.Days), coveredDatabases, token);

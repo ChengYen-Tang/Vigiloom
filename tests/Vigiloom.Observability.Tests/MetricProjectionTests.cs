@@ -13,11 +13,12 @@ public sealed class MetricProjectionTests
     public void CompleteDeltaSumUsesIntervalAggregate()
     {
         Metric metric = new() { Sum = new Sum { AggregationTemporality = AggregationTemporality.Delta, IsMonotonic = true } };
-        IMessage[] points = [new NumberDataPoint { StartTimeUnixNano = 100, TimeUnixNano = 150, AsInt = 3 },
-            new NumberDataPoint { StartTimeUnixNano = 150, TimeUnixNano = 200, AsInt = 4 }];
+        NumberDataPoint latest = new() { StartTimeUnixNano = 150, TimeUnixNano = 200, AsInt = 4 };
+        IMessage[] points = [latest, new NumberDataPoint { StartTimeUnixNano = 100, TimeUnixNano = 150, AsInt = 3 }];
         MetricProjection.DeltaSum result = Assert.IsInstanceOfType<MetricProjection.DeltaSum>(MetricProjection.Reduce(metric, points, Window));
         Assert.AreEqual(7L, result.Value.Integer);
         Assert.IsFalse(result.RequiresRaw);
+        Assert.AreSame(latest, points[0]);
     }
 
     [TestMethod]

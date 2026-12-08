@@ -16,7 +16,15 @@ internal static class DistributionSnapshots
     {
         ArgumentNullException.ThrowIfNull(points);
         if (end <= start || points.Count > GaugeWindow.MaximumPoints) throw new ArgumentOutOfRangeException(nameof(points));
-        T[] ordered = points.ToArray();
+        return ReduceOwned(points.ToArray(), start, end, time, epoch, flags, count, validate, compatible);
+    }
+
+    internal static Result<T> ReduceOwned<T>(T[] points, ulong start, ulong end,
+        Func<T, ulong> time, Func<T, ulong> epoch, Func<T, uint> flags, Func<T, ulong> count,
+        Func<T, (bool Valid, bool StatisticsUnverified)> validate, Func<T, T, bool>? compatible = null) where T : class, IMessage<T>
+    {
+        if (end <= start || points.Length > GaugeWindow.MaximumPoints) throw new ArgumentOutOfRangeException(nameof(points));
+        T[] ordered = points;
         if (ordered.Any(point => point is null || time(point) < start || time(point) >= end))
             throw new ArgumentException("Every point must belong to the requested window.", nameof(points));
         Array.Sort(ordered, (left, right) => time(left).CompareTo(time(right)));

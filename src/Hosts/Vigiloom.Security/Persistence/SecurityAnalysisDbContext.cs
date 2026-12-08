@@ -189,18 +189,14 @@ public sealed class SecurityAnalysisDbContext(DbContextOptions<SecurityAnalysisD
 
         Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<IntegrityScopeAudit> integrityAudit = modelBuilder.Entity<IntegrityScopeAudit>();
         integrityAudit.ToTable("IntegrityScopeAudits", table =>
-        {
-            table.HasCheckConstraint("CK_IntegrityScopeAudits_Action", "[Action] BETWEEN 1 AND 3 AND [Revision] > 0");
-        });
+            table.HasCheckConstraint("CK_IntegrityScopeAudits_Action", "[Action] BETWEEN 1 AND 3 AND [Revision] > 0"));
         integrityAudit.HasKey(x => x.RowId).IsClustered();
         integrityAudit.Property(x => x.RowId).UseIdentityColumn();
         integrityAudit.HasIndex(x => new { x.DeviceId, x.OccurredAt, x.RowId });
 
         Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<IntegrityPolicyState> integrityPolicy = modelBuilder.Entity<IntegrityPolicyState>();
         integrityPolicy.ToTable("IntegrityPolicyStates", table =>
-        {
-            table.HasCheckConstraint("CK_IntegrityPolicyStates_Generation", "[Generation] > 0 AND [DeviceId] <> '00000000-0000-0000-0000-000000000000'");
-        });
+            table.HasCheckConstraint("CK_IntegrityPolicyStates_Generation", "[Generation] > 0 AND [DeviceId] <> '00000000-0000-0000-0000-000000000000'"));
         integrityPolicy.HasKey(x => x.RowId).IsClustered();
         integrityPolicy.Property(x => x.RowId).UseIdentityColumn();
         integrityPolicy.HasIndex(x => x.DeviceId).IsUnique();
@@ -236,9 +232,7 @@ public sealed class SecurityAnalysisDbContext(DbContextOptions<SecurityAnalysisD
 
         Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<IntegrityChunkData> integrityChunk = modelBuilder.Entity<IntegrityChunkData>();
         integrityChunk.ToTable("IntegrityChunks", table =>
-        {
-            table.HasCheckConstraint("CK_IntegrityChunks_Values", "[Generation] > 0 AND [ChunkIndex] BETWEEN 0 AND 1023 AND DATALENGTH([Payload]) BETWEEN 1 AND 1048576");
-        });
+            table.HasCheckConstraint("CK_IntegrityChunks_Values", "[Generation] > 0 AND [ChunkIndex] BETWEEN 0 AND 1023 AND DATALENGTH([Payload]) BETWEEN 1 AND 1048576"));
         integrityChunk.HasKey(x => x.RowId).IsClustered();
         integrityChunk.Property(x => x.RowId).UseIdentityColumn();
         integrityChunk.Property(x => x.Payload).IsRequired();

@@ -11,6 +11,12 @@ internal static class CumulativeHistogramWindow
             static point => point.StartTimeUnixNano, static point => point.Flags, static point => point.Count,
             static point => (HistogramValidation.Valid(point, out bool unverified), unverified), Compatible);
 
+    internal static DistributionSnapshots.Result<HistogramDataPoint> ReduceOwned(
+        HistogramDataPoint[] points, ulong start, ulong end) =>
+        DistributionSnapshots.ReduceOwned(points, start, end, static point => point.TimeUnixNano,
+            static point => point.StartTimeUnixNano, static point => point.Flags, static point => point.Count,
+            static point => (HistogramValidation.Valid(point, out bool unverified), unverified), Compatible);
+
     private static bool Compatible(HistogramDataPoint previous, HistogramDataPoint current)
     {
         if (previous.BucketCounts.Count == 0 || previous.BucketCounts.Count != current.BucketCounts.Count ||

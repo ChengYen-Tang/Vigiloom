@@ -64,10 +64,8 @@ public sealed class NotificationPageTests(TestContext context)
                 new(Guid.CreateVersion7(), Guid.CreateVersion7(), "sigma", now, "行為規則命中", "需要調查", Device, Agent, Message, Rule)];
             return Task.FromResult(new NotificationPage(records.Where(x => query.Source is null || x.Source == query.Source).ToArray(), query.Page, false));
         }
-        public Task<AlertEpisodePage> GetEpisodesAsync(NotificationQuery query, CancellationToken token)
-        {
-            return Task.FromResult(new AlertEpisodePage(
+        public Task<AlertEpisodePage> GetEpisodesAsync(NotificationQuery query, CancellationToken token) =>
+            Task.FromResult(new AlertEpisodePage(
                 [new(Guid.CreateVersion7(), "ping", Device, "192.0.2.1", null, DateTimeOffset.UtcNow, null, null)], query.Page, false));
-        }
     }
 }

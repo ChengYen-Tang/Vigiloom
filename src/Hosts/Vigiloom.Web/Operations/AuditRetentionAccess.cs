@@ -8,11 +8,9 @@ namespace Vigiloom.Web.Operations;
 internal sealed class AuditRetentionAccess(HttpClient client)
 {
 
-    public async Task<AuditRetentionSnapshot> GetAsync(CancellationToken token)
-    {
-        return await client.GetFromJsonAsync<AuditRetentionSnapshot>("internal/v1/history/retention", token)
+    public async Task<AuditRetentionSnapshot> GetAsync(CancellationToken token) =>
+        await client.GetFromJsonAsync<AuditRetentionSnapshot>("internal/v1/history/retention", token)
             ?? throw new InvalidOperationException("Missing audit retention policy.");
-    }
 
     public async Task<AuditRetentionPreview?> PreviewAsync(AuditRetentionPreviewRequest input, Guid actor, CancellationToken token)
     {

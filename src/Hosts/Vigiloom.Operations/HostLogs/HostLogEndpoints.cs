@@ -13,8 +13,7 @@ namespace Vigiloom.Operations.HostLogs;
 
 internal static class HostLogEndpoints
 {
-    internal static void MapHostLogQuery(this WebApplication app)
-    {
+    internal static void MapHostLogQuery(this WebApplication app) =>
         app.MapGet("/api/v1/devices/{deviceId:guid}/host-logs", async (Guid deviceId, DateTimeOffset from, DateTimeOffset until,
             string? cursor, Guid? sourceId, AgentLogSourceKind? kind, string? level, string? search, HttpContext context, HostLogHistory history, IHttpClientFactory clients,
             IDbContextFactory<OperationsDbContext> contexts, IOperationAuditWriter<OperationAudit> audit, TimeProvider clock, CancellationToken token) =>
@@ -41,5 +40,4 @@ internal static class HostLogEndpoints
             catch (ArgumentException) { return Results.Problem(statusCode: 400, title: "Invalid host log query"); }
         }).RequireAuthorization("MonitoringApiRead").RequireRateLimiting("api-client")
             .Produces<HostLogPage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(429);
-    }
 }

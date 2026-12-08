@@ -8,8 +8,7 @@ namespace Vigiloom.Web.Api;
 
 internal static class IntelligenceOfflineUiEndpoints
 {
-    internal static void MapIntelligenceOfflineUiEndpoints(this WebApplication app)
-    {
+    internal static void MapIntelligenceOfflineUiEndpoints(this WebApplication app) =>
         app.MapPost("/settings/intelligence/{sourceId:guid}/offline-import", async (Guid sourceId, [FromForm] IFormFile file,
             HttpContext context, IntelligenceImportAccess importer, ILogger<IntelligenceImportAccess> logger, CancellationToken token) =>
         {
@@ -33,7 +32,6 @@ internal static class IntelligenceOfflineUiEndpoints
             }
         }).RequireAuthorization(AccessPolicies.Administrator).RequireRateLimiting("api-client")
             .WithMetadata(new RequestSizeLimitAttribute(68157440));
-    }
 
     private static IResult Redirect(Guid sourceId, string result) => Results.Redirect($"/settings/intelligence?source={sourceId:D}&import={result}");
 }
