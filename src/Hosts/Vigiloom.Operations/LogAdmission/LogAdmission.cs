@@ -27,13 +27,12 @@ public static class LogAdmission
         if (source.Kind is not (LogSourceKind.Agent or LogSourceKind.Application) || source.Id.Version != 7 || count <= 0)
             throw new ArgumentException("A trusted source and positive record count are required.");
 
-        Policy policy = await ReadPolicyAsync(connection, transaction, token);
-        if (count > policy.SourceBurst || count > policy.GlobalBurst) return new(LogAdmissionStatus.BatchTooLarge);
-        (DateTimeOffset Now, TokenBucket.State? Global, TokenBucket.State? Individual)? locked = await LockAndReadBucketsAsync(connection, transaction, source, token);
-        if (locked is null) return new(LogAdmissionStatus.Busy);
-        (DateTimeOffset now, TokenBucket.State? global, TokenBucket.State? individual) = locked.Value;
-        global = TokenBucket.Refill(global, policy.GlobalBurst, policy.GlobalRate, policy.Version, policy.UpdatedAt, now);
-        individual = TokenBucket.Refill(individual, policy.SourceBurst, policy.SourceRate, policy.Version, policy.UpdatedAt, now);
+        AdmissionSnapshot locked = await LockAndReadAsync(connection, transaction, source, count, token);
+        if (locked.Status != LogAdmissionStatus.Accepted) return new(locked.Status);
+        Policy policy = locked.Policy;
+        DateTimeOffset now = locked.Now;
+        TokenBucket.State global = TokenBucket.Refill(locked.Global, policy.GlobalBurst, policy.GlobalRate, policy.Version, policy.UpdatedAt, now);
+        TokenBucket.State individual = TokenBucket.Refill(locked.Individual, policy.SourceBurst, policy.SourceRate, policy.Version, policy.UpdatedAt, now);
         long needed = count * TokenBucket.Unit;
         if (global.Tokens < needed || individual.Tokens < needed)
         {
@@ -46,24 +45,21 @@ public static class LogAdmission
         return new(LogAdmissionStatus.Accepted);
     }
 
-    private static async Task<Policy> ReadPolicyAsync(DbConnection connection, DbTransaction transaction, CancellationToken token)
-    {
-        await using DbCommand command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = "SELECT [SourceRate], [SourceBurst], [GlobalRate], [GlobalBurst], [Version], [UpdatedAt] FROM [logquota].[Policies] WITH (HOLDLOCK) WHERE [Name] = N'central'";
-        await using DbDataReader reader = await command.ExecuteReaderAsync(token);
-        return await reader.ReadAsync(token)
-            ? new(reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3), reader.GetFieldValue<byte[]>(4), reader.GetFieldValue<DateTimeOffset>(5))
-            : new(20, 100, 1_000, 2_000, [], DateTimeOffset.MinValue);
-    }
-
-    private static async Task<(DateTimeOffset Now, TokenBucket.State? Global, TokenBucket.State? Individual)?> LockAndReadBucketsAsync(
-        DbConnection connection, DbTransaction transaction, LogSource source, CancellationToken token)
+    private static async Task<AdmissionSnapshot> LockAndReadAsync(DbConnection connection, DbTransaction transaction, LogSource source,
+        int count, CancellationToken token)
     {
         await using DbCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
             SET NOCOUNT ON;
+            DECLARE @sourceRate int, @sourceBurst int, @globalRate int, @globalBurst int, @version varbinary(8), @updatedAt datetimeoffset(7);
+            SELECT @sourceRate = [SourceRate], @sourceBurst = [SourceBurst], @globalRate = [GlobalRate], @globalBurst = [GlobalBurst],
+                   @version = [Version], @updatedAt = [UpdatedAt]
+            FROM [logquota].[Policies] WITH (HOLDLOCK) WHERE [Name] = N'central';
+            DECLARE @oversized bit = CASE WHEN @count > COALESCE(@sourceBurst, @defaultSourceBurst)
+                                         OR @count > COALESCE(@globalBurst, @defaultGlobalBurst) THEN 1 ELSE 0 END;
+            SELECT @sourceRate, @sourceBurst, @globalRate, @globalBurst, @version, @updatedAt, @oversized;
+            IF @oversized = 1 RETURN;
             DECLARE @r int;
             EXEC @r = sys.sp_getapplock @Resource = N'Vigiloom.LogAdmission', @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 5000;
             SELECT @r;
@@ -76,9 +72,19 @@ public static class LogAdmission
             """;
         Add(command, "@global", DbType.Guid, Guid.Empty);
         Add(command, "@kind", DbType.Byte, (byte)source.Kind); Add(command, "@source", DbType.Guid, source.Id);
+        LogQuotaValues defaults = LogQuotaValues.Default;
+        Add(command, "@count", DbType.Int32, count);
+        Add(command, "@defaultSourceBurst", DbType.Int32, defaults.SourceBurst);
+        Add(command, "@defaultGlobalBurst", DbType.Int32, defaults.GlobalBurst);
         await using DbDataReader reader = await command.ExecuteReaderAsync(token);
         await reader.ReadAsync(token);
-        if (reader.GetInt32(0) < 0) return null;
+        Policy policy = reader.IsDBNull(0)
+            ? new(defaults.SourceRate, defaults.SourceBurst, defaults.GlobalRate, defaults.GlobalBurst, [], DateTimeOffset.MinValue)
+            : new(reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3), reader.GetFieldValue<byte[]>(4), reader.GetFieldValue<DateTimeOffset>(5));
+        if (reader.GetBoolean(6)) return new(LogAdmissionStatus.BatchTooLarge, policy);
+        await reader.NextResultAsync(token);
+        await reader.ReadAsync(token);
+        if (reader.GetInt32(0) < 0) return new(LogAdmissionStatus.Busy, policy);
         await reader.NextResultAsync(token);
         await reader.ReadAsync(token);
         DateTimeOffset now = reader.GetFieldValue<DateTimeOffset>(0);
@@ -90,7 +96,7 @@ public static class LogAdmission
             if (reader.GetByte(0) == 0) global = bucket;
             else individual = bucket;
         }
-        return (now, global, individual);
+        return new(LogAdmissionStatus.Accepted, policy, now, global, individual);
     }
 
     private static async Task SaveBucketsAsync(DbConnection connection, DbTransaction transaction, LogSource source,
@@ -123,4 +129,6 @@ public static class LogAdmission
     }
 
     private sealed record Policy(int SourceRate, int SourceBurst, int GlobalRate, int GlobalBurst, byte[] Version, DateTimeOffset UpdatedAt);
+    private sealed record AdmissionSnapshot(LogAdmissionStatus Status, Policy Policy, DateTimeOffset Now = default,
+        TokenBucket.State? Global = null, TokenBucket.State? Individual = null);
 }

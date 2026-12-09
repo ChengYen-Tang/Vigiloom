@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Vigiloom.Contracts.Agent;
@@ -79,6 +80,20 @@ public sealed class HostLogTests(TestContext context)
             long remaining = await quota.Database.SqlQuery<long>($"SELECT Microtokens AS [Value] FROM logquota.Buckets WHERE Kind = 0").SingleAsync(token);
             using (HttpResponseMessage repeated = await client.PostAsJsonAsync("/internal/v1/host-logs", input, token)) Assert.AreEqual(HttpStatusCode.OK, repeated.StatusCode);
             Assert.AreEqual(remaining, await quota.Database.SqlQuery<long>($"SELECT Microtokens AS [Value] FROM logquota.Buckets WHERE Kind = 0").SingleAsync(token));
+            await using (IDbContextTransaction blocker = await quota.Database.BeginTransactionAsync(token))
+            {
+                await quota.Database.ExecuteSqlRawAsync("""
+                    DECLARE @result int;
+                    EXEC @result = sys.sp_getapplock @Resource = N'Vigiloom.LogAdmission', @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 0;
+                    IF @result < 0 THROW 51000, 'Could not acquire test quota lock.', 1;
+                    """, token);
+                using CancellationTokenSource responseDeadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+                responseDeadline.CancelAfter(TimeSpan.FromSeconds(4));
+                using HttpResponseMessage oversized = await client.PostAsJsonAsync("/internal/v1/application-logs/reservations",
+                    new ApplicationLogReservation(Guid.CreateVersion7(), 101), responseDeadline.Token);
+                Assert.AreEqual(HttpStatusCode.RequestEntityTooLarge, oversized.StatusCode);
+                await blocker.RollbackAsync(token);
+            }
             using (HttpResponseMessage conflicting = await client.PostAsJsonAsync("/internal/v1/host-logs", input with { Batch = batch with { Items = [item with { Content = "changed" }] } }, token))
                 Assert.AreEqual(HttpStatusCode.Conflict, conflicting.StatusCode);
             byte[] payload = new OtlpLog { Body = new AnyValue { StringValue = "Application event" } }.ToByteArray();
