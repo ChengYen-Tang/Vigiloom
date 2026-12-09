@@ -6,11 +6,11 @@ namespace Vigiloom.Network.Application;
 /// <summary>A bounded scan; the SQL store arbitrates leases across processes.</summary>
 public sealed class PingRunner(PingSettings settings, PingStore store, IPingProbe probe, TimeProvider clock)
 {
-    public async Task RunOnceAsync(CancellationToken token)
+    public async Task<string?> RunOnceAsync(CancellationToken token, string? revision = null)
     {
         await settings.EnsureAsync(token);
         PingSettingsSnapshot? current = await settings.GetAsync(token);
-        await store.ReconcileAsync(current, token);
+        string? applied = await store.ReconcileAsync(current, token, revision);
         DateTimeOffset cutoff = await store.ClaimCutoffAsync(token);
         List<Task> running = new(current.MaxConcurrency);
         int stopClaiming = 0;
@@ -30,7 +30,7 @@ public sealed class PingRunner(PingSettings settings, PingStore store, IPingProb
                         continue;
                     }
                 }
-                if (running.Count == 0) return;
+                if (running.Count == 0) return applied;
                 await Task.WhenAny(running);
                 for (int i = running.Count - 1; i >= 0; i--)
                 {

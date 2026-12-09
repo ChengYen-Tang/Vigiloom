@@ -76,7 +76,7 @@ public sealed class DevicePingSource(IDbContextFactory<ResourcesDbContext> conte
         while (true)
         {
             await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
-            IQueryable<Domain.Device> enabled = db.Devices.AsNoTracking().Where(x => x.RowId > after && x.IsEnabled && !x.IsArchived);
+            IQueryable<Domain.Device> enabled = EnabledDevices(db).Where(x => x.RowId > after);
             if (deviceId is { } id) enabled = enabled.Where(x => x.Id == id);
             const int pageSize = 250;
             DeviceRow[] devices = await enabled.OrderBy(x => x.RowId).Take(deviceId.HasValue ? 1 : pageSize)
@@ -88,11 +88,29 @@ public sealed class DevicePingSource(IDbContextFactory<ResourcesDbContext> conte
             Domain.DeviceTarget[] targets = await (deviceId is { } targetDeviceId
                 ? targetQuery.Where(x => x.DeviceId == targetDeviceId)
                 : targetQuery.Where(x => ids.Contains(x.DeviceId))).ToArrayAsync(token);
-            ILookup<Guid, string> lookup = targets.ToLookup(x => x.DeviceId, x => x.Address);
-            foreach (DeviceRow device in devices)
-                yield return new(device.Id, device.Version, lookup[device.Id].Prepend(device.Address).Distinct(StringComparer.Ordinal).ToArray());
+            foreach (PingDeviceSnapshot device in BuildSnapshots(devices, targets)) yield return device;
             if (deviceId.HasValue || devices.Length < pageSize) yield break;
         }
+    }
+
+    internal static async Task<PingDeviceSnapshot[]> LoadCatalogAsync(ResourcesDbContext db, CancellationToken token)
+    {
+        IQueryable<Domain.Device> enabled = EnabledDevices(db);
+        DeviceRow[] devices = await enabled.OrderBy(device => device.RowId)
+            .Select(device => new DeviceRow(device.Id, device.RowId, device.Address, device.Version)).ToArrayAsync(token);
+        Domain.DeviceTarget[] targets = await db.DeviceTargets.AsNoTracking()
+            .Where(target => enabled.Any(device => device.Id == target.DeviceId)).ToArrayAsync(token);
+        return BuildSnapshots(devices, targets).ToArray();
+    }
+
+    private static IQueryable<Domain.Device> EnabledDevices(ResourcesDbContext db) =>
+        db.Devices.AsNoTracking().Where(device => device.IsEnabled && !device.IsArchived);
+
+    private static IEnumerable<PingDeviceSnapshot> BuildSnapshots(DeviceRow[] devices, Domain.DeviceTarget[] targets)
+    {
+        ILookup<Guid, string> lookup = targets.ToLookup(target => target.DeviceId, target => target.Address);
+        foreach (DeviceRow device in devices)
+            yield return new(device.Id, device.Version, lookup[device.Id].Prepend(device.Address).Distinct(StringComparer.Ordinal).ToArray());
     }
 
     private static async Task<bool> IsCurrentAsync(PingTargetVerification target, DbConnection connection, DbTransaction? transaction, CancellationToken token)

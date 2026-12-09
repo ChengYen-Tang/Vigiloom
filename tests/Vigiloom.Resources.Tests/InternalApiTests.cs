@@ -106,6 +106,71 @@ public sealed class InternalApiTests
         }, TestContext.CancellationToken);
 
     [TestMethod]
+    public Task PingCatalog_ChangesValidatorForAdditionalTargetsAndDeviceRemoval() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            using WebApplicationFactory<Program> host = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Development");
+                builder.UseSetting("ConnectionStrings:Resources", database.ConnectionString);
+                builder.ConfigureTestServices(services => services.RemoveAll<Microsoft.Extensions.Hosting.IHostedService>());
+            });
+            IDbContextFactory<ResourcesDbContext> contexts = host.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>();
+            Device device = new("Router", "router.example", false, DateTimeOffset.UtcNow);
+            await using (ResourcesDbContext db = await contexts.CreateDbContextAsync(token))
+            {
+                await db.Database.MigrateAsync(token);
+                db.Devices.Add(device);
+                db.DeviceTargets.AddRange(new DeviceTarget(device.Id, device.Address), new DeviceTarget(device.Id, "extra.example"));
+                await db.SaveChangesAsync(token);
+            }
+
+            using HttpClient client = host.CreateClient();
+            using HttpResponseMessage first = await ReadAsync(null);
+            Assert.AreEqual(HttpStatusCode.OK, first.StatusCode);
+            Assert.IsNotNull(first.Headers.ETag);
+            PingDeviceSnapshot[]? devices = await first.Content.ReadFromJsonAsync<PingDeviceSnapshot[]>(cancellationToken: token);
+            Assert.IsNotNull(devices);
+            PingDeviceSnapshot snapshot = Assert.ContainsSingle(devices);
+            Assert.AreEqual(device.Id, snapshot.Id);
+            Assert.AreSequenceEqual(device.Version, snapshot.Version);
+            Assert.AreSequenceEqual(new[] { "router.example", "extra.example" }, snapshot.Targets);
+            using HttpResponseMessage unchanged = await ReadAsync(first.Headers.ETag);
+            Assert.AreEqual(HttpStatusCode.NotModified, unchanged.StatusCode);
+            Assert.AreEqual(first.Headers.ETag, unchanged.Headers.ETag);
+            Assert.IsEmpty(await unchanged.Content.ReadAsByteArrayAsync(token));
+
+            // These table changes intentionally leave the device rowversion unchanged.
+            await using (ResourcesDbContext db = await contexts.CreateDbContextAsync(token))
+                await db.DeviceTargets.Where(item => item.DeviceId == device.Id && item.Address == "extra.example").ExecuteDeleteAsync(token);
+            using HttpResponseMessage changed = await ReadAsync(first.Headers.ETag);
+            Assert.AreEqual(HttpStatusCode.OK, changed.StatusCode);
+            Assert.IsNotNull(changed.Headers.ETag);
+            Assert.AreNotEqual(first.Headers.ETag, changed.Headers.ETag);
+            PingDeviceSnapshot[]? updated = await changed.Content.ReadFromJsonAsync<PingDeviceSnapshot[]>(cancellationToken: token);
+            Assert.IsNotNull(updated);
+            Assert.AreSequenceEqual(new[] { "router.example" }, Assert.ContainsSingle(updated).Targets);
+
+            await using (ResourcesDbContext db = await contexts.CreateDbContextAsync(token))
+            {
+                await db.DeviceTargets.Where(item => item.DeviceId == device.Id).ExecuteDeleteAsync(token);
+                await db.Devices.Where(item => item.Id == device.Id).ExecuteDeleteAsync(token);
+            }
+            using HttpResponseMessage removed = await ReadAsync(changed.Headers.ETag);
+            Assert.AreEqual(HttpStatusCode.OK, removed.StatusCode);
+            PingDeviceSnapshot[]? empty = await removed.Content.ReadFromJsonAsync<PingDeviceSnapshot[]>(cancellationToken: token);
+            Assert.IsNotNull(empty);
+            Assert.IsEmpty(empty);
+
+            async Task<HttpResponseMessage> ReadAsync(EntityTagHeaderValue? revision)
+            {
+                using HttpRequestMessage request = new(HttpMethod.Get, "/internal/v1/ping-targets?conditional=true");
+                if (revision is not null) request.Headers.IfNoneMatch.Add(revision);
+                return await client.SendAsync(request, token);
+            }
+        }, TestContext.CancellationToken);
+
+    [TestMethod]
     public async Task ReturnsEnabledTargetsAndCurrentAgentEligibility()
     {
         string? temporal = Environment.GetEnvironmentVariable("VIGILOOM_TEST_TEMPORAL");

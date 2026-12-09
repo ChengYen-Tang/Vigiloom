@@ -20,15 +20,24 @@ public sealed record PingLease(Guid DeviceId, string Target, byte[] DeviceVersio
 public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDevicePingSource devices, TimeProvider clock,
     IEnumerable<IPingTransitionSink>? transitionSinks = null) : IPingStatusReader
 {
-    public async Task ReconcileAsync(PingSettingsSnapshot settings, CancellationToken token)
+    public Task<string?> ReconcileAsync(PingSettingsSnapshot settings, CancellationToken token, string? revision = null) =>
+        devices.ReadCatalogAsync(revision, (catalog, cancellation) => ApplyCatalogAsync(catalog, settings, cancellation), token);
+
+    private async Task<bool> ApplyCatalogAsync(IAsyncEnumerable<PingDeviceSnapshot> catalog, PingSettingsSnapshot settings, CancellationToken token)
     {
         List<PingDeviceSnapshot> batch = new(250);
-        await foreach (PingDeviceSnapshot? device in devices.ReadEnabledAsync(token))
+        bool applied = true;
+        await foreach (PingDeviceSnapshot device in catalog.WithCancellation(token))
         {
             batch.Add(device);
-            if (batch.Count == 250) { await ReconcileBatchAsync(batch, settings, token); batch.Clear(); }
+            if (batch.Count == 250)
+            {
+                applied &= await ReconcileBatchAsync(batch, settings, token);
+                batch.Clear();
+            }
         }
-        if (batch.Count != 0) await ReconcileBatchAsync(batch, settings, token);
+        if (batch.Count != 0) applied &= await ReconcileBatchAsync(batch, settings, token);
+        return applied;
     }
 
     public async Task RefreshDeviceAsync(Guid deviceId, byte[] version, PingSettingsSnapshot settings, CancellationToken token)
@@ -68,7 +77,7 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
         await transaction.CommitAsync(token);
     }
 
-    private async Task ReconcileBatchAsync(List<PingDeviceSnapshot> batch, PingSettingsSnapshot settings, CancellationToken token, bool retryConflicts = false)
+    private async Task<bool> ReconcileBatchAsync(List<PingDeviceSnapshot> batch, PingSettingsSnapshot settings, CancellationToken token, bool retryConflicts = false)
     {
         await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
         Guid[] ids = batch.Select(x => x.Id).ToArray();
@@ -104,7 +113,7 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
                 obsolete.State = Reachability.Unknown;
             }
         }
-        if (!db.ChangeTracker.HasChanges()) return;
+        if (!db.ChangeTracker.HasChanges()) return true;
         try
         {
             await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
@@ -141,9 +150,10 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
             }
             await db.SaveChangesAsync(token);
             await transaction.CommitAsync(token);
+            return true;
         }
-        catch (DbUpdateConcurrencyException) when (!retryConflicts) { /* Another worker claimed or reconciled a row; rescan next tick. */ }
-        catch (DbUpdateException ex) when (!retryConflicts && ex.InnerException is SqlException { Number: 2601 or 2627 }) { /* Concurrent initialization is retried next tick. */ }
+        catch (DbUpdateConcurrencyException) when (!retryConflicts) { return false; }
+        catch (DbUpdateException ex) when (!retryConflicts && ex.InnerException is SqlException { Number: 2601 or 2627 }) { return false; }
     }
 
     internal async Task DeleteDeviceAsync(Guid deviceId, CancellationToken token)

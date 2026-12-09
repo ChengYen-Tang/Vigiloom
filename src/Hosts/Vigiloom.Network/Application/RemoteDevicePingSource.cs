@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
 using Vigiloom.Contracts.Resources;
 
@@ -13,8 +14,42 @@ public sealed class RemoteDevicePingSource(HttpClient client) : IDevicePingSourc
         string path = deviceId is { } id ? $"internal/v1/ping-targets?deviceId={id:D}" : "internal/v1/ping-targets";
         using HttpResponseMessage response = await client.GetAsync(path, HttpCompletionOption.ResponseHeadersRead, token);
         response.EnsureSuccessStatusCode();
-        await foreach (PingDeviceSnapshot? item in response.Content.ReadFromJsonAsAsyncEnumerable<PingDeviceSnapshot>(cancellationToken: token))
+        await foreach (PingDeviceSnapshot item in ReadResponseAsync(response, deviceId, false, Timeout.InfiniteTimeSpan, token)) yield return item;
+    }
+
+    public async Task<string?> ReadCatalogAsync(string? revision,
+        Func<IAsyncEnumerable<PingDeviceSnapshot>, CancellationToken, Task<bool>> apply, CancellationToken token)
+    {
+        using HttpRequestMessage request = new(HttpMethod.Get, "internal/v1/ping-targets?conditional=true");
+        if (revision is not null) request.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Parse(revision));
+        using HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+        string? received = response.Headers.ETag?.ToString();
+        if (response.StatusCode == HttpStatusCode.NotModified && revision is not null && revision == received) return revision;
+
+        response.EnsureSuccessStatusCode();
+        bool applied = await apply(ReadResponseAsync(response, null, received is not null, client.Timeout, token), token);
+        return applied ? received : null;
+    }
+
+    private static async IAsyncEnumerable<PingDeviceSnapshot> ReadResponseAsync(HttpResponseMessage response, Guid? deviceId, bool requireComplete, TimeSpan readTimeout,
+        [EnumeratorCancellation] CancellationToken token)
+    {
+        using CancellationTokenSource? readDeadline = readTimeout == Timeout.InfiniteTimeSpan ? null : CancellationTokenSource.CreateLinkedTokenSource(token);
+        IAsyncEnumerable<PingDeviceSnapshot?> items = response.Content.ReadFromJsonAsAsyncEnumerable<PingDeviceSnapshot>(
+            cancellationToken: readDeadline?.Token ?? token);
+        await using IAsyncEnumerator<PingDeviceSnapshot?> reader = items.GetAsyncEnumerator();
+        while (true)
+        {
+            ValueTask<bool> next = reader.MoveNextAsync();
+            bool waitingForRead = readDeadline is not null && !next.IsCompleted;
+            if (waitingForRead) readDeadline!.CancelAfter(readTimeout);
+            if (!await next) yield break;
+            // Time spent applying a batch to Network's database isn't time waiting for Resources.
+            if (waitingForRead) readDeadline!.CancelAfter(Timeout.InfiniteTimeSpan);
+            PingDeviceSnapshot? item = reader.Current;
+            if (item is null && requireComplete) throw new InvalidDataException("The Ping catalog contains an empty device.");
             if (item is not null && (deviceId is null || item.Id == deviceId)) yield return item;
+        }
     }
 
     public async Task<bool> IsCurrentAsync(Guid id, byte[] version, string target, CancellationToken token)

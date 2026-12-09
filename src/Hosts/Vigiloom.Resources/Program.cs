@@ -75,6 +75,7 @@ builder.Services.AddHttpClient<ResourceDeploymentLinks>((services, client) =>
         ?? "http://vigiloom-observability").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<DevicePingSource>();
+builder.Services.AddScoped<PingCatalog>();
 builder.Services.AddScoped<DeviceAgentSource>();
 builder.Services.AddScoped<GroupMembersReader>();
 builder.Services.AddScoped<ServiceGroupsReader>();
@@ -149,7 +150,7 @@ internalApi.MapPost("/application-services/{id:guid}/deployments", (Guid id, Cre
     links.CreateAsync(id, command, token));
 internalApi.MapPost("/application-services/{id:guid}/deployments/{linkId:guid}/end", (Guid id, Guid linkId, EndDeploymentLinkCommand command, ResourceDeploymentLinks links, CancellationToken token) =>
     links.EndAsync(id, linkId, command, token));
-internalApi.MapGet("/ping-targets", (Guid? deviceId, DevicePingSource source, CancellationToken token) => source.ReadEnabledAsync(token, deviceId));
+internalApi.MapPingCatalog();
 internalApi.MapPost("/ping-targets/verify", async (PingTargetVerification target, bool? statusOnly, DevicePingSource source, CancellationToken token) =>
 {
     if (statusOnly == true) return await source.IsCurrentAsync(target, token) ? Results.NoContent() : Results.NotFound();

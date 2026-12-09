@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.Http.Headers;
 using Vigiloom.Contracts.Resources;
 using Vigiloom.Network.Application;
 
@@ -49,6 +50,73 @@ public sealed class RemoteDevicePingSourceTests
         Assert.IsTrue(await source.IsCurrentAsync(id, version, "example.org", TestContext.CancellationToken));
         Assert.IsFalse(await source.IsCurrentAsync(id, version, "old.example.org", TestContext.CancellationToken));
         Assert.AreEqual("Example", (await source.GetContextAsync(id, TestContext.CancellationToken)).Name);
+    }
+
+    [TestMethod]
+    public async Task CatalogRetainsOnlyAppliedRevisionAcrossRollout()
+    {
+        PingDeviceSnapshot device = new(Guid.CreateVersion7(), new byte[8], ["router.example"]);
+        EntityTagHeaderValue revision = new("\"fresh\"");
+        int calls = 0;
+        int applications = 0;
+        Handler handler = new(request =>
+        {
+            Assert.AreEqual("/internal/v1/ping-targets?conditional=true", request.RequestUri!.PathAndQuery);
+            calls++;
+            if (calls == 3)
+            {
+                Assert.AreEqual(revision, Assert.ContainsSingle(request.Headers.IfNoneMatch));
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotModified) { Headers = { ETag = revision } });
+            }
+            if (calls == 4) Assert.AreEqual(revision, Assert.ContainsSingle(request.Headers.IfNoneMatch));
+            if (calls <= 2) Assert.IsEmpty(request.Headers.IfNoneMatch);
+            HttpResponseMessage response = new(HttpStatusCode.OK) { Content = JsonContent.Create(new[] { device }) };
+            if (calls != 4) response.Headers.ETag = revision;
+            return Task.FromResult(response);
+        });
+        using HttpClient client = new(handler) { BaseAddress = new Uri("http://resources/") };
+        RemoteDevicePingSource source = new(client);
+        CancellationToken token = TestContext.CancellationToken;
+        Assert.IsNull(await source.ReadCatalogAsync(null, ApplyAsync, token));
+        string? applied = await source.ReadCatalogAsync(null, ApplyAsync, token);
+        Assert.AreEqual(revision.ToString(), applied);
+        Assert.AreEqual(applied, await source.ReadCatalogAsync(applied, ApplyAsync, token));
+        Assert.IsNull(await source.ReadCatalogAsync(applied, ApplyAsync, token));
+        Assert.AreEqual(3, applications);
+
+        async Task<bool> ApplyAsync(IAsyncEnumerable<PingDeviceSnapshot> items, CancellationToken cancellation)
+        {
+            applications++;
+            List<Guid> ids = [];
+            await foreach (PingDeviceSnapshot item in items.WithCancellation(cancellation)) ids.Add(item.Id);
+            Assert.AreEqual(device.Id, Assert.ContainsSingle(ids));
+            return applications > 1;
+        }
+    }
+
+    [TestMethod]
+    public async Task CatalogHttpDeadlineDoesNotCancelLocalApplication()
+    {
+        EntityTagHeaderValue revision = new("\"applied\"");
+        PingDeviceSnapshot item = new(Guid.CreateVersion7(), new byte[8], ["router.example"]);
+        Handler handler = new(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Headers = { ETag = revision },
+            Content = JsonContent.Create(new[] { item })
+        }));
+        using HttpClient client = new(handler) { BaseAddress = new Uri("http://resources/"), Timeout = TimeSpan.FromMilliseconds(250) };
+        RemoteDevicePingSource source = new(client);
+        string? applied = await source.ReadCatalogAsync(null, async (devices, token) =>
+        {
+            await foreach (PingDeviceSnapshot device in devices.WithCancellation(token))
+            {
+                await Task.Delay(client.Timeout + TimeSpan.FromMilliseconds(100), token);
+                Assert.AreEqual(item.Id, device.Id);
+            }
+            return true;
+        }, TestContext.CancellationToken);
+
+        Assert.AreEqual(revision.ToString(), applied);
     }
 
     [TestMethod]

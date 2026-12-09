@@ -30,7 +30,14 @@ internal abstract class PollingWorker<T>(IServiceScopeFactory scopes, ILogger lo
 
 internal sealed class PingWorker(IServiceScopeFactory scopes, ILogger<PingWorker> logger, NetworkDiagnostics diagnostics) : PollingWorker<PingRunner>(scopes, logger, TimeSpan.FromSeconds(1), diagnostics, true)
 {
-    protected override Task RunAsync(PingRunner worker, CancellationToken token) => worker.RunOnceAsync(token);
+    private string? revision;
+
+    protected override async Task RunAsync(PingRunner worker, CancellationToken token)
+    {
+        string? previous = revision;
+        revision = null;
+        revision = await worker.RunOnceAsync(token, previous);
+    }
 }
 internal sealed class SpeedWorker(IServiceScopeFactory scopes, ILogger<SpeedWorker> logger, NetworkDiagnostics diagnostics) : PollingWorker<SpeedRunner>(scopes, logger, TimeSpan.FromSeconds(1), diagnostics)
 {
