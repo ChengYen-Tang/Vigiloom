@@ -1,4 +1,5 @@
 using Vigiloom.Contracts.Network;
+using Vigiloom.Contracts.Resources;
 
 namespace Vigiloom.Network.Application;
 
@@ -11,7 +12,6 @@ public sealed class PingRunner(PingSettings settings, PingStore store, IPingProb
         PingSettingsSnapshot? current = await settings.GetAsync(token);
         await store.ReconcileAsync(current, token);
         DateTimeOffset cutoff = await store.ClaimCutoffAsync(token);
-        const int claimSize = 8;
         List<Task> running = new(current.MaxConcurrency);
         int stopClaiming = 0;
         try
@@ -21,14 +21,24 @@ public sealed class PingRunner(PingSettings settings, PingStore store, IPingProb
                 int available = current.MaxConcurrency - running.Count;
                 if (available > 0 && Volatile.Read(ref stopClaiming) == 0)
                 {
-                    IReadOnlyList<PingLease> leases = await store.ClaimAsync(current, Math.Min(claimSize, available), cutoff, token);
-                    foreach (PingLease? lease in leases) running.Add(MeasureAsync(lease));
-                    if (leases.Count > 0) continue;
+                    IReadOnlyList<PingLease> leases = await store.ClaimAsync(current,
+                        Math.Min(PingTargetVerification.MaximumBatchSize, available), cutoff, token);
+                    if (leases.Count > 0)
+                    {
+                        Task<bool[]> verification = store.GetCurrentAsync(leases, token);
+                        for (int i = 0; i < leases.Count; i++) running.Add(MeasureAsync(leases[i], verification, i));
+                        continue;
+                    }
                 }
                 if (running.Count == 0) return;
-                Task completed = await Task.WhenAny(running);
-                running.Remove(completed);
-                await completed;
+                await Task.WhenAny(running);
+                for (int i = running.Count - 1; i >= 0; i--)
+                {
+                    Task completed = running[i];
+                    if (!completed.IsCompleted) continue;
+                    running.RemoveAt(i);
+                    await completed;
+                }
             }
         }
         finally
@@ -36,9 +46,9 @@ public sealed class PingRunner(PingSettings settings, PingStore store, IPingProb
             await Task.WhenAll(running);
         }
 
-        async Task MeasureAsync(PingLease lease)
+        async Task MeasureAsync(PingLease lease, Task<bool[]> verification, int position)
         {
-            if (!await store.IsCurrentAsync(lease, token))
+            if (!(await verification)[position])
             {
                 await store.RefreshDeviceAsync(lease.DeviceId, lease.DeviceVersion, current, token);
                 return;

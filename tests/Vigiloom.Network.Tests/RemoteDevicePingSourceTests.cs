@@ -51,6 +51,37 @@ public sealed class RemoteDevicePingSourceTests
         Assert.AreEqual("Example", (await source.GetContextAsync(id, TestContext.CancellationToken)).Name);
     }
 
+    [TestMethod]
+    [DataRow(false, 1)]
+    [DataRow(true, 4)]
+    public async Task VerifiesBatchInOrderAndFallsBackForPreviousResourcesVersion(bool legacy, int expectedCalls)
+    {
+        Guid id = Guid.CreateVersion7();
+        byte[] version = new byte[8];
+        PingTargetVerification[] targets = [new(id, version, "first.example"), new(id, version, "missing.example"), new(id, version, "last.example")];
+        int calls = 0;
+        Handler handler = new(async request =>
+        {
+            Interlocked.Increment(ref calls);
+            if (request.RequestUri!.AbsolutePath == "/internal/v1/ping-targets/verify-batch")
+            {
+                PingTargetVerification[]? requested = await request.Content!.ReadFromJsonAsync<PingTargetVerification[]>(cancellationToken: TestContext.CancellationToken);
+                Assert.IsNotNull(requested);
+                Assert.AreSequenceEqual(targets.Select(target => target.Target), requested.Select(target => target.Target));
+                return legacy ? new(HttpStatusCode.NotFound) : new(HttpStatusCode.OK) { Content = JsonContent.Create(new[] { 2, 0 }) };
+            }
+            Assert.AreEqual("/internal/v1/ping-targets/verify?statusOnly=true", request.RequestUri.PathAndQuery);
+            PingTargetVerification? target = await request.Content!.ReadFromJsonAsync<PingTargetVerification>(cancellationToken: TestContext.CancellationToken);
+            Assert.IsNotNull(target);
+            return new(target.Target == "missing.example" ? HttpStatusCode.NotFound : HttpStatusCode.NoContent);
+        });
+        using HttpClient client = new(handler) { BaseAddress = new Uri("http://resources/") };
+        RemoteDevicePingSource source = new(client);
+
+        Assert.AreSequenceEqual(new[] { true, false, true }, await source.GetCurrentAsync(targets, TestContext.CancellationToken));
+        Assert.AreEqual(expectedCalls, calls);
+    }
+
     private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => send(request);

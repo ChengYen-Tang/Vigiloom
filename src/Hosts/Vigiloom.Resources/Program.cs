@@ -155,6 +155,14 @@ internalApi.MapPost("/ping-targets/verify", async (PingTargetVerification target
     if (statusOnly == true) return await source.IsCurrentAsync(target, token) ? Results.NoContent() : Results.NotFound();
     return await source.VerifyAsync(target, token) is { } context ? Results.Ok(context) : Results.NotFound();
 });
+internalApi.MapPost("/ping-targets/verify-batch", async (PingTargetVerification[] targets, DevicePingSource source, CancellationToken token) =>
+    targets.Length is > 0 and <= PingTargetVerification.MaximumBatchSize &&
+        targets.All(target => target is { DeviceId.Version: 7, Version.Length: 8, Target.Length: > 0 and <= 253 })
+        ? Results.Ok(await source.CurrentPositionsAsync(targets, token))
+        : Results.BadRequest())
+    .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(16 * 1024))
+    .Produces<int[]>()
+    .Produces(StatusCodes.Status400BadRequest);
 internalApi.MapGet("/devices/{id:guid}/monitoring-context", (Guid id, DevicePingSource source, CancellationToken token) => source.GetContextAsync(id, token));
 internalApi.MapGet("/devices/{id:guid}/agent", async (Guid id, DeviceAgentSource source, CancellationToken token) =>
     await source.GetAsync(id, token) is { } device ? Results.Ok(device) : Results.NotFound());

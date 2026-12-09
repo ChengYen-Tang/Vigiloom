@@ -86,6 +86,23 @@ public sealed class InternalApiTests
             Assert.IsNotNull(monitoring);
             Assert.AreEqual(active.Name, monitoring.Name);
             Assert.AreEqual(group.Id, Assert.ContainsSingle(monitoring.Groups).Id);
+
+            const string verifyBatch = "/internal/v1/ping-targets/verify-batch";
+            PingTargetVerification[] checks = [
+                new(disabled.Id, disabled.Version, disabled.Address),
+                target,
+                target with { Target = "removed.example" },
+                new(other.Id, other.Version, other.Address)
+            ];
+            using HttpResponseMessage batch = await client.PostAsJsonAsync(verifyBatch, checks, token);
+            Assert.AreEqual(HttpStatusCode.OK, batch.StatusCode);
+            int[]? positions = await batch.Content.ReadFromJsonAsync<int[]>(cancellationToken: token);
+            Assert.IsNotNull(positions);
+            Assert.AreSequenceEqual(new[] { 1, 3 }, positions.Order());
+
+            using HttpResponseMessage oversized = await client.PostAsJsonAsync(verifyBatch,
+                Enumerable.Repeat(target, PingTargetVerification.MaximumBatchSize + 1).ToArray(), token);
+            Assert.AreEqual(HttpStatusCode.BadRequest, oversized.StatusCode);
         }, TestContext.CancellationToken);
 
     [TestMethod]

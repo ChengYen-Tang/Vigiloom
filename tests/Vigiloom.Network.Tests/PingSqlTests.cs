@@ -44,6 +44,35 @@ public sealed class PingSqlTests
     }
 
     [TestMethod]
+    public Task VerifyClaimedBatch_PreservesPositionsWhenOneLeaseOrDeviceIsStale() => WithReusableDatabase(async (resources, network, token) =>
+    {
+        TestClock clock = new();
+        (Device router, Device server) = await SeedAsync(resources, token);
+        PingSettings settings = new(network, clock, new OperationAuditWriter());
+        await settings.EnsureAsync(token);
+        PingSettingsSnapshot policy = await settings.GetAsync(token);
+        TestDevicePingSource source = new(resources);
+        PingStore store = new(network, source, clock);
+        await store.ReconcileAsync(policy, token);
+        await DueAsync(network, token);
+        IReadOnlyList<PingLease> leases = await store.ClaimAsync(policy, token);
+        PingLease routerLease = leases.Single(lease => lease.DeviceId == router.Id);
+        PingLease primary = leases.Single(lease => lease.DeviceId == server.Id && lease.Target == server.Address);
+        PingLease additional = leases.Single(lease => lease.DeviceId == server.Id && lease.Target == "::1");
+        Assert.AreSequenceEqual(new[] { true, false, true },
+            await store.GetCurrentAsync([additional, routerLease with { Generation = routerLease.Generation - 1 }, primary], token));
+
+        await using (ResourcesDbContext db = resources.CreateDbContext())
+        {
+            Device changed = await db.Devices.SingleAsync(device => device.Id == server.Id, token);
+            changed.Update(changed.Name, "127.0.0.3", changed.DeepMonitoring, true, clock.Now);
+            await db.SaveChangesAsync(token);
+        }
+        Assert.AreSequenceEqual(new[] { false, true, false },
+            await store.GetCurrentAsync([primary, routerLease, additional], token));
+    });
+
+    [TestMethod]
     public Task PingAlertsFollowConfirmedTargetTransitions() => WithReusableDatabase(async (resources, network, token) =>
     {
         TestClock clock = new();

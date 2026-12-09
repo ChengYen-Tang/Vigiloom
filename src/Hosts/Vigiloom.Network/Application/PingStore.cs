@@ -204,9 +204,43 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
 
     public async Task<bool> IsCurrentAsync(PingLease lease, CancellationToken token)
     {
-        await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
-        if (!await db.PingTargets.FromSql($"SELECT * FROM [network].[PingTargets] WHERE [DeviceId] = {lease.DeviceId} AND [Target] = {lease.Target} AND [Generation] = {lease.Generation} AND [Enabled] = 1 AND [LeaseUntil] > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')").AsNoTracking().AnyAsync(token)) return false;
+        await using (NetworkDbContext db = await contexts.CreateDbContextAsync(token))
+        {
+            if (!await db.PingTargets.FromSql($"SELECT * FROM [network].[PingTargets] WHERE [DeviceId] = {lease.DeviceId} AND [Target] = {lease.Target} AND [Generation] = {lease.Generation} AND [Enabled] = 1 AND [LeaseUntil] > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')").AsNoTracking().AnyAsync(token)) return false;
+        }
         return await devices.IsCurrentAsync(lease.DeviceId, lease.DeviceVersion, lease.Target, token);
+    }
+
+    internal async Task<bool[]> GetCurrentAsync(IReadOnlyList<PingLease> leases, CancellationToken token)
+    {
+        if (leases.Count == 0) return [];
+        if (leases.Count == 1) return [await IsCurrentAsync(leases[0], token)];
+
+        string payload = JsonSerializer.Serialize(leases.Select(lease => new { lease.DeviceId, lease.Target, lease.Generation }));
+        int[] held;
+        await using (NetworkDbContext db = await contexts.CreateDbContextAsync(token))
+        {
+            held = await db.Database.SqlQuery<int>($"""
+                SELECT CONVERT(int, entry.[key]) AS [Value]
+                FROM OPENJSON({payload}) AS entry
+                CROSS APPLY OPENJSON(entry.[value])
+                    WITH (DeviceId uniqueidentifier, Target nvarchar(253), Generation bigint) AS claim
+                INNER JOIN network.PingTargets AS state ON state.DeviceId = claim.DeviceId
+                    AND state.Target = claim.Target AND state.Generation = claim.Generation
+                WHERE state.Enabled = 1 AND state.LeaseUntil > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')
+                """).ToArrayAsync(token);
+        }
+        bool[] verified = new bool[leases.Count];
+        if (held.Length == 0) return verified;
+        PingTargetVerification[] checks = new PingTargetVerification[held.Length];
+        for (int i = 0; i < held.Length; i++)
+        {
+            PingLease lease = leases[held[i]];
+            checks[i] = new(lease.DeviceId, lease.DeviceVersion, lease.Target);
+        }
+        bool[] current = await devices.GetCurrentAsync(checks, token);
+        for (int i = 0; i < held.Length; i++) verified[held[i]] = current[i];
+        return verified;
     }
 
     public async Task<bool> CommitAsync(PingLease lease, PingSettingsSnapshot settings, PingMeasurement measurement,

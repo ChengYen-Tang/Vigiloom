@@ -14,6 +14,13 @@ internal sealed class TestDevicePingSource(IDbContextFactory<ResourcesDbContext>
         source.ReadEnabledAsync(token, deviceId);
     public Task<bool> IsCurrentAsync(Guid id, byte[] version, string target, CancellationToken token) =>
         source.IsCurrentAsync(new(id, version, target), token);
+    public async Task<bool[]> GetCurrentAsync(IReadOnlyList<PingTargetVerification> targets, CancellationToken token)
+    {
+        bool[] current = new bool[targets.Count];
+        foreach (int position in await source.CurrentPositionsAsync(targets, token))
+            current[position] = true;
+        return current;
+    }
     public Task<DeviceMonitoringContext> GetContextAsync(Guid id, CancellationToken token) => source.GetContextAsync(id, token);
     public Task<DeviceMonitoringContext?> VerifyAsync(PingTargetVerification target, CancellationToken token) => source.VerifyAsync(target, token);
 }

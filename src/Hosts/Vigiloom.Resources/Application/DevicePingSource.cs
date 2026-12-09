@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Vigiloom.Contracts.Resources;
@@ -11,6 +12,13 @@ namespace Vigiloom.Resources.Application;
 
 public sealed class DevicePingSource(IDbContextFactory<ResourcesDbContext> contexts)
 {
+    private const string CurrentTarget = """
+        EXISTS (SELECT 1 FROM resources.Devices d WITH (HOLDLOCK)
+                WHERE d.Id = request.DeviceId AND d.Version = request.Version AND d.IsEnabled = 1 AND d.IsArchived = 0
+                  AND (d.Address = request.Target OR EXISTS
+                       (SELECT 1 FROM resources.DeviceTargets t WITH (HOLDLOCK) WHERE t.DeviceId = d.Id AND t.Address = request.Target)))
+        """;
+
     public async Task<DeviceMonitoringContext> GetContextAsync(Guid id, CancellationToken token)
     {
         await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
@@ -33,6 +41,33 @@ public sealed class DevicePingSource(IDbContextFactory<ResourcesDbContext> conte
         await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         await db.Database.OpenConnectionAsync(token);
         return await IsCurrentAsync(target, db.Database.GetDbConnection(), null, token);
+    }
+
+    /// <summary>Returns the positions of targets whose device versions and addresses are still current.</summary>
+    public async Task<int[]> CurrentPositionsAsync(IReadOnlyList<PingTargetVerification> targets, CancellationToken token)
+    {
+        string payload = JsonSerializer.Serialize(targets.Select(target => new
+        {
+            target.DeviceId,
+            VersionHex = Convert.ToHexString(target.Version),
+            target.Target
+        }));
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        await db.Database.OpenConnectionAsync(token);
+        await using DbCommand command = db.Database.GetDbConnection().CreateCommand();
+        command.CommandText = $"""
+            SELECT CONVERT(int, entry.[key])
+            FROM OPENJSON(@targets) entry
+            CROSS APPLY OPENJSON(entry.[value])
+                WITH (DeviceId uniqueidentifier, VersionHex char(16), Target nvarchar(253)) AS target
+            CROSS APPLY (VALUES (target.DeviceId, CONVERT(varbinary(8), target.VersionHex, 2), target.Target)) AS request(DeviceId, Version, Target)
+            WHERE {CurrentTarget}
+            """;
+        Add(command, "@targets", DbType.String, payload);
+        List<int> current = new(targets.Count);
+        await using DbDataReader reader = await command.ExecuteReaderAsync(token);
+        while (await reader.ReadAsync(token)) current.Add(reader.GetInt32(0));
+        return current.ToArray();
     }
 
     public async IAsyncEnumerable<PingDeviceSnapshot> ReadEnabledAsync([EnumeratorCancellation] CancellationToken token, Guid? deviceId = null)
@@ -64,13 +99,9 @@ public sealed class DevicePingSource(IDbContextFactory<ResourcesDbContext> conte
     {
         await using DbCommand command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = """
-            SELECT CAST(CASE WHEN EXISTS (
-                SELECT 1 FROM resources.Devices d WITH (HOLDLOCK)
-                WHERE d.Id = @id AND d.Version = @version AND d.IsEnabled = 1 AND d.IsArchived = 0
-                  AND (d.Address = @target OR EXISTS
-                       (SELECT 1 FROM resources.DeviceTargets t WITH (HOLDLOCK) WHERE t.DeviceId = d.Id AND t.Address = @target))
-            ) THEN 1 ELSE 0 END AS bit)
+        command.CommandText = $"""
+            SELECT CAST(CASE WHEN {CurrentTarget} THEN 1 ELSE 0 END AS bit)
+            FROM (VALUES (@id, @version, @target)) AS request(DeviceId, Version, Target)
             """;
         Add(command, "@id", DbType.Guid, target.DeviceId);
         Add(command, "@version", DbType.Binary, target.Version);
