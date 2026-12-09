@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using RabbitMQ.Client;
+using RabbitMQ.Client.Exceptions;
 using Vigiloom.Infrastructure.Messaging;
 
 namespace Vigiloom.Infrastructure.Tests;
@@ -10,6 +12,50 @@ namespace Vigiloom.Infrastructure.Tests;
 [TestCategory("Integration")]
 public sealed class RabbitEventTests(TestContext context)
 {
+    [TestMethod]
+    public async Task PublisherResumesAfterUnroutableDeliveryAndConnectionClosure()
+    {
+        string? port = Environment.GetEnvironmentVariable("VIGILOOM_TEST_RABBITMQ_PORT");
+        if (string.IsNullOrWhiteSpace(port)) Assert.Inconclusive("Set VIGILOOM_TEST_RABBITMQ_PORT to an isolated test broker.");
+        IConfigurationRoot config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        { ["RabbitMQ:Port"] = port, ["RabbitMQ:HostName"] = "127.0.0.1" }).Build();
+        string suffix = Guid.CreateVersion7().ToString("N");
+        EventSubscription subscription = new("test.reconnect." + suffix, ["changed"]);
+        EventTopology topology = new("test.reconnect.exchange." + suffix, [subscription]);
+        CancellationToken token = context.CancellationToken;
+        await using RabbitConnection connection = new(config);
+        await using RabbitEventPublisher publisher = new(connection, topology);
+        Guid[] ids = [Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7()];
+        try
+        {
+            await publisher.PublishAsync(new(ids[0], "changed", "{}"), token);
+            await Assert.ThrowsAsync<PublishException>(() => publisher.PublishAsync(new(Guid.CreateVersion7(), "unroutable", "{}"), token));
+            await publisher.PublishAsync(new(ids[1], "changed", "{}"), token);
+
+            IConnection originalBroker = await connection.GetAsync(token);
+            await originalBroker.CloseAsync(token);
+            await publisher.PublishAsync(new(ids[2], "changed", "{}"), token);
+
+            IConnection broker = await connection.GetAsync(token);
+            Assert.AreNotSame(originalBroker, broker);
+            await using IChannel channel = await broker.CreateChannelAsync(cancellationToken: token);
+            foreach (Guid id in ids)
+            {
+                BasicGetResult? received = await channel.BasicGetAsync(subscription.Queue, autoAck: true, token);
+                Assert.IsNotNull(received);
+                Assert.AreEqual(id.ToString("D"), received.BasicProperties.MessageId);
+            }
+            Assert.IsNull(await channel.BasicGetAsync(subscription.Queue, autoAck: true, token));
+        }
+        finally
+        {
+            IConnection broker = await connection.GetAsync(CancellationToken.None);
+            await using IChannel channel = await broker.CreateChannelAsync(cancellationToken: CancellationToken.None);
+            await channel.QueueDeleteAsync(subscription.Queue, ifUnused: false, ifEmpty: false, noWait: false, CancellationToken.None);
+            await channel.ExchangeDeleteAsync(topology.Exchange, cancellationToken: CancellationToken.None);
+        }
+    }
+
     [TestMethod]
     public async Task FailedEventMovesBehindItsPredecessorWithoutChangingIdentity()
     {
@@ -27,7 +73,7 @@ public sealed class RabbitEventTests(TestContext context)
         CancellationToken token = context.CancellationToken;
         try
         {
-            RabbitEventPublisher publisher = new(connection, topology);
+            await using RabbitEventPublisher publisher = new(connection, topology);
             Guid second = Guid.CreateVersion7();
             await publisher.PublishAsync(new(second, "changed", "second"), token);
             await publisher.PublishAsync(new(Guid.CreateVersion7(), "changed", "first"), token);
@@ -81,9 +127,9 @@ public sealed class RabbitEventTests(TestContext context)
                        (await channel.QueueDeclarePassiveAsync(second.Queue, ready.Token)).ConsumerCount < 1)
                     await Task.Delay(50, ready.Token);
             }
-            RabbitEventPublisher publisher = new(connection, topology);
+            await using RabbitEventPublisher publisher = new(connection, topology);
             Guid[] ids = Enumerable.Range(0, 8).Select(_ => Guid.CreateVersion7()).ToArray();
-            foreach (Guid id in ids) await publisher.PublishAsync(new(id, "device.changed", "{}"), token);
+            await Task.WhenAll(ids.Select(id => publisher.PublishAsync(new(id, "device.changed", "{}"), token)));
             await Task.WhenAll(receivedFirst.Completed.Task, receivedSecond.Completed.Task).WaitAsync(TimeSpan.FromSeconds(20), token);
             Assert.AreSequenceEqual(ids, receivedFirst.Events.ToArray(), SequenceOrder.InAnyOrder);
             Assert.AreSequenceEqual(ids, receivedSecond.Events.ToArray(), SequenceOrder.InAnyOrder);

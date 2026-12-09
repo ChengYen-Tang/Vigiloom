@@ -74,7 +74,7 @@ public sealed class NetworkInstancesTests(TestContext context)
             try
             {
                 await receiver.StartAsync(token);
-                RabbitEventPublisher publisher = new(connection, topology);
+                await using RabbitEventPublisher publisher = new(connection, topology);
                 EventOutboxHandler handler = new(publisher);
                 await using (ResourcesDbContext db = new(resourceOptions))
                 await using (Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token))

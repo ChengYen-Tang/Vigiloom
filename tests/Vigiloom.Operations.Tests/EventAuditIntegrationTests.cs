@@ -98,7 +98,8 @@ public sealed class EventAuditIntegrationTests(TestContext context)
                 { ["RabbitMQ:HostName"] = "127.0.0.1", ["RabbitMQ:Port"] = "1" }).Build();
                 await using (RabbitConnection unavailable = new(unavailableConfig))
                 {
-                    EventOutboxHandler handler = new(new RabbitEventPublisher(unavailable, topology));
+                    await using RabbitEventPublisher publisher = new(unavailable, topology);
+                    EventOutboxHandler handler = new(publisher);
                     OutboxDispatcher retry = new(source.ConnectionString, [handler], NullLogger<OutboxDispatcher>.Instance);
                     await retry.DispatchAsync(token);
                 }
