@@ -65,6 +65,7 @@ internal sealed class LogExport(IDbContextFactory<ServiceObservabilityDbContext>
         if (authorization.SourceUnavailable) return new(ExportStatus.Unauthorized, 0);
         Dictionary<ServiceKey, ServiceReceptionBinding?>? bindings = authorization.Bindings;
         if (bindings is null) return new(ExportStatus.Retry, 0);
+        BatchInstances instances = new(connection, transaction, authenticatedSourceId);
 
         DateTimeOffset received = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
         int accepted = 0;
@@ -81,8 +82,7 @@ internal sealed class LogExport(IDbContextFactory<ServiceObservabilityDbContext>
             { rejected += group.Scope.LogRecords.Count; serviceNotAuthorized = true; continue; }
             if (LogIngestion.CheckTimes(group.Scope, binding.ApprovedAt, received) != LogIngestionStatus.Accepted)
             { rejected += group.Scope.LogRecords.Count; continue; }
-            InstanceResolution instance = await ServiceInstanceResolver.ResolveAsync(connection, transaction, authenticatedSourceId,
-                key.Name, key.Environment, group.Identity.InstanceId, token, key.Namespace);
+            InstanceResolution instance = await instances.ResolveAsync(key, group.Identity.InstanceId, token);
             if (instance.Status is InstanceResolutionStatus.Busy or InstanceResolutionStatus.CapacityReached) return new(ExportStatus.Retry, 0);
             if (instance.Status is not (InstanceResolutionStatus.Resolved or InstanceResolutionStatus.Unidentified))
             { rejected += group.Scope.LogRecords.Count; continue; }

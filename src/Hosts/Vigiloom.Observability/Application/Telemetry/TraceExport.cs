@@ -60,6 +60,7 @@ internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContex
         bool serviceNotAuthorized = false;
         List<(Group Group, InstanceResolution Instance)> accepted = [];
         List<(Guid ServiceId, DiagnosticBatch Batch)> buffered = [];
+        BatchInstances instances = new(connection, transaction, authenticatedSourceId);
         StabilityOptions? policy = diagnostics is null ? null :
             await StabilityPolicy.CurrentAsync(db, diagnostics.Options, token);
         foreach (Group group in groups)
@@ -70,8 +71,7 @@ internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContex
             { rejected += group.Scope.Spans.Count; serviceNotAuthorized = true; continue; }
             if (TraceIngestion.CheckTimes(group.Scope, binding.ApprovedAt, received) != TraceIngestionStatus.Accepted)
             { rejected += group.Scope.Spans.Count; continue; }
-            InstanceResolution instance = await ServiceInstanceResolver.ResolveAsync(connection, transaction, authenticatedSourceId,
-                key.Name, key.Environment, group.Identity.InstanceId, token, key.Namespace);
+            InstanceResolution instance = await instances.ResolveAsync(key, group.Identity.InstanceId, token);
             if (instance.Status is InstanceResolutionStatus.Busy or InstanceResolutionStatus.CapacityReached) return new(ExportStatus.Retry, 0);
             if (instance.Status is not (InstanceResolutionStatus.Resolved or InstanceResolutionStatus.Unidentified))
             { rejected += group.Scope.Spans.Count; continue; }

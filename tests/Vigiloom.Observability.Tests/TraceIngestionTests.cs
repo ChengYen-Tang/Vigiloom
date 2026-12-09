@@ -53,16 +53,22 @@ public sealed class TraceIngestionTests(TestContext context)
             resource.Resource.Attributes.Add(new KeyValue { Key = "deployment.environment.name", Value = new AnyValue { StringValue = "prod" } });
             resource.Resource.Attributes.Add(new KeyValue { Key = "service.instance.id", Value = new AnyValue { StringValue = "node" } });
             ulong nanos = (ulong)now.ToUnixTimeMilliseconds() * 1_000_000;
-            foreach (int count in new[] { 60, 40 })
+            foreach (int count in new[] { 30, 30 })
             {
                 ScopeSpans scope = new();
                 for (int i = 0; i < count; i++) scope.Spans.Add(new Span { TraceId = ByteString.CopyFrom(Enumerable.Repeat((byte)1, 16).ToArray()),
                     SpanId = ByteString.CopyFrom(Enumerable.Repeat((byte)2, 8).ToArray()), StartTimeUnixNano = nanos, EndTimeUnixNano = nanos });
                 resource.ScopeSpans.Add(scope);
             }
+            ResourceSpans otherResource = new() { Resource = resource.Resource.Clone() };
+            otherResource.Resource.Attributes.Single(attribute => attribute.Key == "service.instance.id").Value.StringValue = "Node";
+            ScopeSpans otherScope = new();
+            Span sample = resource.ScopeSpans[0].Spans[0];
+            for (int i = 0; i < 40; i++) otherScope.Spans.Add(sample.Clone());
+            otherResource.ScopeSpans.Add(otherScope);
             PooledDbContextFactory<ServiceObservabilityDbContext> factory = new(options);
             TraceExport export = new(factory, new Fixtures.RecordingCandidateObserver());
-            ExportTraceServiceRequest request = new() { ResourceSpans = { resource } };
+            ExportTraceServiceRequest request = new() { ResourceSpans = { resource, otherResource } };
             ExportResult denied = await export.WriteAsync(source.Id, request, token);
             Assert.AreEqual(ExportStatus.Retry, denied.Status);
             Assert.IsNotNull(denied.RetryAfter);
@@ -80,7 +86,10 @@ public sealed class TraceIngestionTests(TestContext context)
             Assert.AreEqual(ExportStatus.Complete, (await export.WriteAsync(source.Id, request, token)).Status);
             await using ServiceObservabilityDbContext check = new(options);
             Assert.AreEqual(100, await check.TraceSpans.CountAsync(token));
-            Assert.AreEqual(1, await check.Instances.CountAsync(token));
+            Assert.AreEqual(2, await check.Instances.CountAsync(token));
+            Guid first = await check.Instances.Where(instance => instance.ExternalInstanceIdBytes == System.Text.Encoding.Unicode.GetBytes("node"))
+                .Select(instance => instance.Id).SingleAsync(token);
+            Assert.AreEqual(60, await check.TraceSpans.CountAsync(span => span.InstanceId == first, token));
         }, context.CancellationToken);
 
     [TestMethod]
