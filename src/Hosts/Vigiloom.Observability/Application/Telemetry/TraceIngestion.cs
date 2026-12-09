@@ -2,6 +2,7 @@ using Google.Protobuf;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using OpenTelemetry.Proto.Trace.V1;
+using System.Text.Json;
 using Vigiloom.Infrastructure.LogAdmission;
 using Vigiloom.Observability.Domain.Telemetry;
 using Vigiloom.Observability.Persistence;
@@ -9,6 +10,7 @@ using Vigiloom.Observability.Persistence;
 namespace Vigiloom.Observability.Application.Telemetry;
 
 internal enum TraceIngestionStatus { Accepted, Unauthorized, Invalid, BeforeApproval, FutureTimestamp, RetiredInstance, CapacityReached, Busy, RateLimited, BatchTooLarge }
+internal sealed record TraceWriteGroup(ResourceSpans Resource, ScopeSpans Scope, InstanceResolution Binding);
 
 /// <summary>Persists one authorized resource and scope group; transport and trace quota remain separate responsibilities.</summary>
 internal sealed class TraceIngestion(IDbContextFactory<ServiceObservabilityDbContext> contexts)
@@ -49,7 +51,7 @@ internal sealed class TraceIngestion(IDbContextFactory<ServiceObservabilityDbCon
                 LogAdmissionStatus.BatchTooLarge => TraceIngestionStatus.BatchTooLarge,
                 _ => TraceIngestionStatus.Busy
             };
-        await StageAsync(db, resource, scope, binding, received, token);
+        await StageAsync(db, [new(resource, scope, binding)], received, token);
         await db.SaveChangesAsync(token);
         await tx.CommitAsync(token);
         return TraceIngestionStatus.Accepted;
@@ -81,28 +83,58 @@ internal sealed class TraceIngestion(IDbContextFactory<ServiceObservabilityDbCon
         return TraceIngestionStatus.Accepted;
     }
 
-    internal static async Task StageAsync(ServiceObservabilityDbContext db, ResourceSpans resource, ScopeSpans scope,
-        InstanceResolution binding, DateTimeOffset received, CancellationToken token)
+    internal static async Task StageAsync(ServiceObservabilityDbContext db, IReadOnlyList<TraceWriteGroup> groups,
+        DateTimeOffset received, CancellationToken token)
     {
-        TraceContext? proposed = new()
-        { ServiceId = binding.Service!.ServiceId, ResourcePayload = resource.Resource.ToByteArray(),
-            ScopePayload = scope.Scope?.ToByteArray() ?? [], ResourceSchemaUrl = resource.SchemaUrl, ScopeSchemaUrl = scope.SchemaUrl };
+        if (groups.Count == 0) return;
+        TraceContext[] proposals = groups.Select(CreateContext).ToArray();
+        static (Guid ServiceId, string Hash) Key(TraceContext context) => (context.ServiceId, Convert.ToHexString(context.ContentHash!));
+        string keys = JsonSerializer.Serialize(proposals.Select(Key).Distinct().Select(key => new { key.ServiceId, key.Hash }));
+        TraceContext[] existing = await db.TraceContexts.FromSql($"""
+            SELECT context.* FROM OPENJSON({keys})
+            WITH (ServiceId uniqueidentifier '$.ServiceId', Hash varchar(64) '$.Hash') requested
+            INNER JOIN [service].[TraceContexts] context WITH (UPDLOCK, HOLDLOCK)
+                ON context.[ServiceId] = requested.ServiceId AND context.[ContentHash] = CONVERT(binary(32), requested.Hash, 2)
+            """).ToArrayAsync(token);
+        Dictionary<(Guid ServiceId, string Hash), List<TraceContext>> contexts = existing
+            .GroupBy(Key).ToDictionary(group => group.Key, group => group.ToList());
+        for (int i = 0; i < groups.Count; i++)
+        {
+            TraceContext proposal = proposals[i];
+            (Guid, string) key = Key(proposal);
+            if (!contexts.TryGetValue(key, out List<TraceContext>? candidates)) contexts.Add(key, candidates = []);
+            TraceContext? shared = candidates.Find(candidate => Matches(candidate, proposal));
+            if (shared is null)
+            {
+                shared = proposal;
+                candidates.Add(shared);
+            }
+            AddSpans(db, groups[i], shared, received);
+        }
+    }
+
+    private static TraceContext CreateContext(TraceWriteGroup group)
+    {
+        TraceContext proposed = new()
+        {
+            ServiceId = group.Binding.Service!.ServiceId,
+            ResourcePayload = group.Resource.Resource.ToByteArray(),
+            ScopePayload = group.Scope.Scope?.ToByteArray() ?? [],
+            ResourceSchemaUrl = group.Resource.SchemaUrl,
+            ScopeSchemaUrl = group.Scope.SchemaUrl
+        };
         proposed.ContentHash = TelemetryContextHash.Compute(proposed.ResourcePayload, proposed.ScopePayload,
             proposed.ResourceSchemaUrl, proposed.ScopeSchemaUrl);
-        TraceContext? shared = db.TraceContexts.Local.FirstOrDefault(item => Matches(item, proposed));
-        if (shared is null)
-        {
-            List<TraceContext> candidates = await db.TraceContexts.FromSql($"""
-                SELECT * FROM [service].[TraceContexts] WITH (UPDLOCK, HOLDLOCK)
-                WHERE [ServiceId] = {proposed.ServiceId} AND [ContentHash] = {proposed.ContentHash}
-                """).ToListAsync(token);
-            shared = candidates.FirstOrDefault(item => Matches(item, proposed)) ?? proposed;
-        }
-        foreach (Span? span in scope.Spans)
+        return proposed;
+    }
+
+    private static void AddSpans(ServiceObservabilityDbContext db, TraceWriteGroup group, TraceContext context, DateTimeOffset received)
+    {
+        foreach (Span span in group.Scope.Spans)
         {
             TryTime(span.StartTimeUnixNano, out DateTimeOffset start);
             TryTime(span.EndTimeUnixNano, out DateTimeOffset end);
-            db.TraceSpans.Add(new TraceSpan { ServiceId = binding.Service.ServiceId, InstanceId = binding.InstanceId, Context = shared,
+            db.TraceSpans.Add(new TraceSpan { ServiceId = context.ServiceId, InstanceId = group.Binding.InstanceId, Context = context,
                 StartedAt = start, EndedAt = end, ReceivedAt = received, TraceId = span.TraceId.ToByteArray(),
                 SpanId = span.SpanId.ToByteArray(), ParentSpanId = span.ParentSpanId.Length == 0 ? null : span.ParentSpanId.ToByteArray(),
                 SpanPayload = span.ToByteArray() });

@@ -91,6 +91,7 @@ internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContex
                         if (TraceEvidence.ShouldRetain(span)) retained.Add((instance.Service!.ServiceId, span.TraceId));
 
             Dictionary<(Guid ServiceId, Guid? InstanceId), List<Span>>? timelineSpans = timeline is null ? null : [];
+            List<TraceWriteGroup> stored = new(accepted.Count);
             foreach ((Group group, InstanceResolution instance) in accepted)
             {
                 Guid serviceId = instance.Service!.ServiceId;
@@ -108,7 +109,7 @@ internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContex
                         if (retained.Contains((serviceId, span.TraceId))) durable.Spans.Add(span);
                 }
                 if (durable.Spans.Count == 0) continue;
-                await TraceIngestion.StageAsync(db, group.Resource, durable, instance, received, token);
+                stored.Add(new(group.Resource, durable, instance));
                 if (timelineSpans is not null)
                 {
                     (Guid, Guid?) owner = (serviceId, instance.InstanceId);
@@ -117,6 +118,7 @@ internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContex
                     important.AddRange(durable.Spans.Where(TraceEvidence.ShouldRetain));
                 }
             }
+            await TraceIngestion.StageAsync(db, stored, received, token);
             if (timeline is not null && timelineSpans is not null)
                 foreach (((Guid serviceId, Guid? instanceId), List<Span> spans) in timelineSpans)
                     if (spans.Count > 0) await timeline.RecordAsync(serviceId, instanceId, spans, connection, transaction, token);

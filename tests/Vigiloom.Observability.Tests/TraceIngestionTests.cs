@@ -87,6 +87,7 @@ public sealed class TraceIngestionTests(TestContext context)
             await using ServiceObservabilityDbContext check = new(options);
             Assert.AreEqual(100, await check.TraceSpans.CountAsync(token));
             Assert.AreEqual(2, await check.Instances.CountAsync(token));
+            Assert.AreEqual(2, await check.TraceContexts.CountAsync(token));
             Guid first = await check.Instances.Where(instance => instance.ExternalInstanceIdBytes == System.Text.Encoding.Unicode.GetBytes("node"))
                 .Select(instance => instance.Id).SingleAsync(token);
             Assert.AreEqual(60, await check.TraceSpans.CountAsync(span => span.InstanceId == first, token));
