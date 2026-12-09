@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using OpenTelemetry.Proto.Collector.Trace.V1;
 using OpenTelemetry.Proto.Trace.V1;
 using Vigiloom.Infrastructure.LogAdmission;
+using Vigiloom.Observability.Domain.Telemetry;
 using Vigiloom.Observability.Persistence;
 
 namespace Vigiloom.Observability.Application.Telemetry;
@@ -117,11 +118,11 @@ internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContex
                     important.AddRange(durable.Spans.Where(TraceEvidence.ShouldRetain));
                 }
             }
-            await TraceIngestion.StageAsync(db, stored, received, token);
+            TraceContext[] traceContexts = await TraceIngestion.ResolveContextsAsync(db, stored, token);
             if (timeline is not null && timelineSpans is not null)
                 foreach (((Guid serviceId, Guid? instanceId), List<Span> spans) in timelineSpans)
                     if (spans.Count > 0) await timeline.RecordAsync(serviceId, instanceId, spans, connection, transaction, token);
-            await db.SaveChangesAsync(token);
+            await TraceIngestion.StoreSpansAsync(db, stored, traceContexts, received, token);
             await tx.CommitAsync(token);
         }
         if (diagnostics is not null && buffered.Count > 0)

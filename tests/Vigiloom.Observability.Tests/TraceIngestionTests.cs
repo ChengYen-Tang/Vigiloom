@@ -85,7 +85,7 @@ public sealed class TraceIngestionTests(TestContext context)
             {
                 await db.Database.MigrateAsync(token);
                 Guid id = Guid.CreateVersion7();
-                await db.Database.ExecuteSqlAsync($"INSERT INTO [logquota].[TracePolicies] ([Id],[Name],[SourceRate],[SourceBurst],[GlobalRate],[GlobalBurst],[CreatedAt],[UpdatedAt]) VALUES ({id},{"central"},{1},{100},{1},{100},TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'),TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'))", token);
+                await db.Database.ExecuteSqlAsync($"INSERT INTO [logquota].[TracePolicies] ([Id],[Name],[SourceRate],[SourceBurst],[GlobalRate],[GlobalBurst],[CreatedAt],[UpdatedAt]) VALUES ({id},{"central"},{1},{500},{1},{500},TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'),TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'))", token);
                 await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
                 Assert.AreEqual(LogAdmissionStatus.Accepted, (await TraceAdmission.AdmitAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), [new(source.Id, service.Id, 1)], token)).Status);
                 await tx.CommitAsync(token);
@@ -96,7 +96,7 @@ public sealed class TraceIngestionTests(TestContext context)
             resource.Resource.Attributes.Add(new KeyValue { Key = "deployment.environment.name", Value = new AnyValue { StringValue = "prod" } });
             resource.Resource.Attributes.Add(new KeyValue { Key = "service.instance.id", Value = new AnyValue { StringValue = "node" } });
             ulong nanos = (ulong)now.ToUnixTimeMilliseconds() * 1_000_000;
-            foreach (int count in new[] { 30, 30 })
+            foreach (int count in new[] { 260, 60 })
             {
                 ScopeSpans scope = new();
                 for (int i = 0; i < count; i++) scope.Spans.Add(new Span { TraceId = ByteString.CopyFrom(Enumerable.Repeat((byte)1, 16).ToArray()),
@@ -106,8 +106,9 @@ public sealed class TraceIngestionTests(TestContext context)
             ResourceSpans otherResource = new() { Resource = resource.Resource.Clone() };
             otherResource.Resource.Attributes.Single(attribute => attribute.Key == "service.instance.id").Value.StringValue = "Node";
             ScopeSpans otherScope = new();
-            Span sample = resource.ScopeSpans[0].Spans[0];
-            for (int i = 0; i < 40; i++) otherScope.Spans.Add(sample.Clone());
+            Span sample = resource.ScopeSpans[0].Spans[0].Clone();
+            sample.ParentSpanId = ByteString.CopyFrom(Enumerable.Repeat((byte)3, 8).ToArray());
+            for (int i = 0; i < 80; i++) otherScope.Spans.Add(sample.Clone());
             otherResource.ScopeSpans.Add(otherScope);
             PooledDbContextFactory<ServiceObservabilityDbContext> factory = new(options);
             TraceExport export = new(factory, new Fixtures.RecordingCandidateObserver());
@@ -127,16 +128,17 @@ public sealed class TraceIngestionTests(TestContext context)
             await using (LogAdmissionDbContext db = new(quotaOptions))
             {
                 Assert.AreEqual(2, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM [logquota].[TraceBuckets] WHERE [Microtokens] = 60000000").SingleAsync(token));
-                await db.Database.ExecuteSqlRawAsync("UPDATE [logquota].[TraceBuckets] SET [Microtokens] = 100000000", token);
+                await db.Database.ExecuteSqlRawAsync("UPDATE [logquota].[TraceBuckets] SET [Microtokens] = 500000000", token);
             }
             Assert.AreEqual(ExportStatus.Complete, (await export.WriteAsync(source.Id, request, token, source.Version)).Status);
             await using ServiceObservabilityDbContext check = new(options);
-            Assert.AreEqual(100, await check.TraceSpans.CountAsync(token));
+            Assert.AreEqual(400, await check.TraceSpans.CountAsync(token));
             Assert.AreEqual(2, await check.Instances.CountAsync(token));
             Assert.AreEqual(2, await check.TraceContexts.CountAsync(token));
             Guid first = await check.Instances.Where(instance => instance.ExternalInstanceIdBytes == System.Text.Encoding.Unicode.GetBytes("node"))
                 .Select(instance => instance.Id).SingleAsync(token);
-            Assert.AreEqual(60, await check.TraceSpans.CountAsync(span => span.InstanceId == first, token));
+            Assert.AreEqual(320, await check.TraceSpans.CountAsync(span => span.InstanceId == first && span.ParentSpanId == null, token));
+            Assert.AreEqual(80, await check.TraceSpans.CountAsync(span => span.InstanceId != first && span.ParentSpanId == sample.ParentSpanId.ToByteArray(), token));
         }, context.CancellationToken);
 
     [TestMethod]

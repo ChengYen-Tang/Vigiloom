@@ -1,7 +1,12 @@
 using Google.Protobuf;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using OpenTelemetry.Proto.Trace.V1;
+using System.Data;
+using System.Data.Common;
+using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using Vigiloom.Infrastructure.LogAdmission;
 using Vigiloom.Observability.Domain.Telemetry;
@@ -18,6 +23,8 @@ internal sealed class TraceIngestion(IDbContextFactory<ServiceObservabilityDbCon
     private const int MaximumGroupBytes = 4 * 1024 * 1024;
     private const int MaximumContextBytes = 65_536;
     private const int MaximumSpanBytes = 262_144;
+    // Six parameters per span plus four shared by the group, below SQL Server's 2,100-parameter limit.
+    private const int SpansPerInsert = 256;
 
     internal async Task<TraceIngestionStatus> WriteAsync(Guid authenticatedSourceId, ResourceSpans resource,
         ScopeSpans scope, CancellationToken token)
@@ -51,8 +58,9 @@ internal sealed class TraceIngestion(IDbContextFactory<ServiceObservabilityDbCon
                 LogAdmissionStatus.BatchTooLarge => TraceIngestionStatus.BatchTooLarge,
                 _ => TraceIngestionStatus.Busy
             };
-        await StageAsync(db, [new(resource, scope, binding)], received, token);
-        await db.SaveChangesAsync(token);
+        TraceWriteGroup[] groups = [new(resource, scope, binding)];
+        TraceContext[] shared = await ResolveContextsAsync(db, groups, token);
+        await StoreSpansAsync(db, groups, shared, received, token);
         await tx.CommitAsync(token);
         return TraceIngestionStatus.Accepted;
     }
@@ -83,10 +91,10 @@ internal sealed class TraceIngestion(IDbContextFactory<ServiceObservabilityDbCon
         return TraceIngestionStatus.Accepted;
     }
 
-    internal static async Task StageAsync(ServiceObservabilityDbContext db, IReadOnlyList<TraceWriteGroup> groups,
-        DateTimeOffset received, CancellationToken token)
+    internal static async Task<TraceContext[]> ResolveContextsAsync(ServiceObservabilityDbContext db, IReadOnlyList<TraceWriteGroup> groups,
+        CancellationToken token)
     {
-        if (groups.Count == 0) return;
+        if (groups.Count == 0) return [];
         TraceContext[] proposals = groups.Select(CreateContext).ToArray();
         static (Guid ServiceId, string Hash) Key(TraceContext context) => (context.ServiceId, Convert.ToHexString(context.ContentHash!));
         string keys = JsonSerializer.Serialize(proposals.Select(Key).Distinct().Select(key => new { key.ServiceId, key.Hash }));
@@ -95,9 +103,10 @@ internal sealed class TraceIngestion(IDbContextFactory<ServiceObservabilityDbCon
             WITH (ServiceId uniqueidentifier '$.ServiceId', Hash varchar(64) '$.Hash') requested
             INNER JOIN [service].[TraceContexts] context WITH (UPDLOCK, HOLDLOCK)
                 ON context.[ServiceId] = requested.ServiceId AND context.[ContentHash] = CONVERT(binary(32), requested.Hash, 2)
-            """).ToArrayAsync(token);
+            """).AsNoTracking().ToArrayAsync(token);
         Dictionary<(Guid ServiceId, string Hash), List<TraceContext>> contexts = existing
             .GroupBy(Key).ToDictionary(group => group.Key, group => group.ToList());
+        TraceContext[] resolved = new TraceContext[groups.Count];
         for (int i = 0; i < groups.Count; i++)
         {
             TraceContext proposal = proposals[i];
@@ -108,9 +117,11 @@ internal sealed class TraceIngestion(IDbContextFactory<ServiceObservabilityDbCon
             {
                 shared = proposal;
                 candidates.Add(shared);
+                db.TraceContexts.Add(shared);
             }
-            AddSpans(db, groups[i], shared, received);
+            resolved[i] = shared;
         }
+        return resolved;
     }
 
     private static TraceContext CreateContext(TraceWriteGroup group)
@@ -128,16 +139,54 @@ internal sealed class TraceIngestion(IDbContextFactory<ServiceObservabilityDbCon
         return proposed;
     }
 
-    private static void AddSpans(ServiceObservabilityDbContext db, TraceWriteGroup group, TraceContext context, DateTimeOffset received)
+    internal static async Task StoreSpansAsync(ServiceObservabilityDbContext db, IReadOnlyList<TraceWriteGroup> groups,
+        TraceContext[] contexts, DateTimeOffset received, CancellationToken token)
     {
-        foreach (Span span in group.Scope.Spans)
+        if (groups.Count == 0) return;
+        await db.SaveChangesAsync(token);
+        await using DbBatch batch = db.Database.GetDbConnection().CreateBatch();
+        batch.Transaction = db.Database.CurrentTransaction!.GetDbTransaction();
+        batch.Timeout = db.Database.GetCommandTimeout() ?? 30;
+        for (int i = 0; i < groups.Count; i++)
         {
-            TryTime(span.StartTimeUnixNano, out DateTimeOffset start);
-            TryTime(span.EndTimeUnixNano, out DateTimeOffset end);
-            db.TraceSpans.Add(new TraceSpan { ServiceId = context.ServiceId, InstanceId = group.Binding.InstanceId, Context = context,
-                StartedAt = start, EndedAt = end, ReceivedAt = received, TraceId = span.TraceId.ToByteArray(),
-                SpanId = span.SpanId.ToByteArray(), ParentSpanId = span.ParentSpanId.Length == 0 ? null : span.ParentSpanId.ToByteArray(),
-                SpanPayload = span.ToByteArray() });
+            TraceWriteGroup group = groups[i];
+            for (int offset = 0; offset < group.Scope.Spans.Count; offset += SpansPerInsert)
+            {
+                token.ThrowIfCancellationRequested();
+                DbBatchCommand insert = batch.CreateBatchCommand();
+                insert.Parameters.Add(new SqlParameter("@service", SqlDbType.UniqueIdentifier) { Value = contexts[i].ServiceId });
+                insert.Parameters.Add(new SqlParameter("@instance", SqlDbType.UniqueIdentifier) { Value = (object?)group.Binding.InstanceId ?? DBNull.Value });
+                insert.Parameters.Add(new SqlParameter("@context", SqlDbType.BigInt) { Value = contexts[i].RowId });
+                insert.Parameters.Add(new SqlParameter("@received", SqlDbType.DateTimeOffset) { Value = received });
+                StringBuilder sql = new("""
+                    INSERT INTO [service].[TraceSpans]
+                        ([ServiceId], [InstanceId], [ContextId], [ReceivedAt], [StartedAt], [EndedAt], [TraceId], [SpanId], [ParentSpanId], [SpanPayload])
+                    VALUES
+                    """);
+                int count = Math.Min(SpansPerInsert, group.Scope.Spans.Count - offset);
+                for (int row = 0; row < count; row++)
+                {
+                    if (row > 0) sql.Append(',');
+                    string ordinal = row.ToString(CultureInfo.InvariantCulture);
+                    sql.Append($"(@service,@instance,@context,@received,@start{ordinal},@end{ordinal},@trace{ordinal},@span{ordinal},@parent{ordinal},@payload{ordinal})");
+                    Span span = group.Scope.Spans[offset + row];
+                    TryTime(span.StartTimeUnixNano, out DateTimeOffset start);
+                    TryTime(span.EndTimeUnixNano, out DateTimeOffset end);
+                    insert.Parameters.Add(new SqlParameter($"@start{ordinal}", SqlDbType.DateTimeOffset) { Value = start });
+                    insert.Parameters.Add(new SqlParameter($"@end{ordinal}", SqlDbType.DateTimeOffset) { Value = end });
+                    insert.Parameters.Add(new SqlParameter($"@trace{ordinal}", SqlDbType.Binary, 16) { Value = span.TraceId.ToByteArray() });
+                    insert.Parameters.Add(new SqlParameter($"@span{ordinal}", SqlDbType.Binary, 8) { Value = span.SpanId.ToByteArray() });
+                    insert.Parameters.Add(new SqlParameter($"@parent{ordinal}", SqlDbType.Binary, 8) { Value = span.ParentSpanId.IsEmpty ? DBNull.Value : span.ParentSpanId.ToByteArray() });
+                    insert.Parameters.Add(new SqlParameter($"@payload{ordinal}", SqlDbType.VarBinary, -1) { Value = span.ToByteArray() });
+                }
+                insert.CommandText = sql.ToString();
+                batch.BatchCommands.Add(insert);
+            }
+        }
+        try { await batch.ExecuteNonQueryAsync(token); }
+        catch (SqlException exception)
+        {
+            throw new DbUpdateException("Could not store Trace spans.", exception);
         }
     }
 
