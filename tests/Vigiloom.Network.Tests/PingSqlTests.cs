@@ -979,6 +979,44 @@ public sealed class PingSqlTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
+    public Task RollupWriteDoesNotWaitForAnUnrelatedDevice(bool legacyTarget) => WithReusableDatabase(async (resources, network, token) =>
+    {
+        (Device blocked, Device measured) = await SeedAsync(resources, token);
+        DateTimeOffset start = PingRollupWriter.WindowStart(DateTimeOffset.UtcNow);
+        string? target = legacyTarget ? null : measured.Address;
+        await using NetworkDbContext blocker = network.CreateDbContext();
+        PingRollup unrelated = new(blocked.Id, blocked.Address, "central", start);
+        PingRollup measuredBucket = new(measured.Id, target, "central", start);
+        blocker.PingRollups.AddRange(unrelated, measuredBucket);
+        await blocker.SaveChangesAsync(token);
+
+        await using (IDbContextTransaction held = await blocker.Database.BeginTransactionAsync(token))
+        {
+            await blocker.Database.ExecuteSqlAsync($"""
+                SELECT [RowId] FROM [network].[PingRollups] WITH (XLOCK, ROWLOCK, INDEX(PK_PingRollups)) WHERE [RowId] = {unrelated.RowId}
+                """, token);
+            await using NetworkDbContext writer = network.CreateDbContext();
+            await using IDbContextTransaction write = await writer.Database.BeginTransactionAsync(token);
+            await writer.Database.ExecuteSqlRawAsync("SET LOCK_TIMEOUT 1500", token);
+            PingSample sample = target is null ? new(measured.Id, "central", start, start, true, 5) :
+                new(measured.Id, target, measured.Address, "central", 1, start, start, PingOutcome.Success, 5);
+            writer.PingSamples.Add(sample);
+            await PingRollupWriter.AddAsync(writer, sample, token);
+            await writer.SaveChangesAsync(token);
+            await write.CommitAsync(token);
+        }
+
+        await using NetworkDbContext check = network.CreateDbContext();
+        PingRollup saved = await check.PingRollups.SingleAsync(bucket => bucket.DeviceId == measured.Id, token);
+        Assert.AreEqual(target, saved.Target);
+        Assert.AreEqual(1L, saved.Attempts);
+        Assert.AreEqual(5d, saved.LatencySum);
+        Assert.IsTrue((await check.PingSamples.SingleAsync(token)).Aggregated);
+    });
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
     [Timeout(120000, CooperativeCancellation = true)]
     public Task Commit_RetriesDeadlockWithoutDuplicatingSample(bool disableTarget) => WithDatabase(async (resources, network, token) =>
     {
@@ -1058,7 +1096,8 @@ public sealed class PingSqlTests
         public override async ValueTask<InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(System.Data.Common.DbCommand command,
             CommandEventData eventData, InterceptionResult<System.Data.Common.DbDataReader> result, CancellationToken cancellationToken = default)
         {
-            if (command.CommandText.Contains("[network].[PingRollups] WITH (UPDLOCK, HOLDLOCK)", StringComparison.Ordinal))
+            if (command.CommandText.Contains("FROM [network].[PingRollups]", StringComparison.Ordinal) &&
+                command.CommandText.Contains("WITH (UPDLOCK, HOLDLOCK,", StringComparison.Ordinal))
             {
                 if (Interlocked.Increment(ref attempts) == 1)
                 {

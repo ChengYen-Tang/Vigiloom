@@ -17,12 +17,12 @@ internal static class PingRollupWriter
     {
         DateTimeOffset start = WindowStart(sample.OccurredAt);
         string? target = sample.Target;
-        // The serializable key-range lock also covers a bucket that has not been inserted yet.
-        PingRollup? bucket = await db.PingRollups.FromSql($"""
-            SELECT * FROM [network].[PingRollups] WITH (UPDLOCK, HOLDLOCK)
-            WHERE [DeviceId] = {sample.DeviceId} AND [WindowStart] = {start}
-              AND ([Target] = {target} OR ([Target] IS NULL AND {target} IS NULL)) AND [Location] = {sample.Location}
-            """).SingleOrDefaultAsync(token);
+        // Lock the bucket key or its insertion range in the unique index.
+        PingRollup? bucket = await db.PingRollups.FromSqlRaw("""
+            SELECT * FROM [network].[PingRollups]
+            WITH (UPDLOCK, HOLDLOCK, INDEX(IX_PingRollups_DeviceId_WindowStart_Target_Location), FORCESEEK)
+            """).SingleOrDefaultAsync(row => row.DeviceId == sample.DeviceId && row.WindowStart == start &&
+                row.Target == target && row.Location == sample.Location, token);
         if (bucket is null)
         {
             bucket = new PingRollup(sample.DeviceId, target, sample.Location, start);
