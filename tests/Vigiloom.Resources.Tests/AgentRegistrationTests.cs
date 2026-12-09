@@ -24,6 +24,50 @@ public sealed class AgentRegistrationTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
+    public Task CredentialsRequireAnEnabledDeviceAndItsCurrentGeneration() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            DbContextOptions<ResourcesDbContext> options = new DbContextOptionsBuilder<ResourcesDbContext>()
+                .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "resources")).Options;
+            Microsoft.EntityFrameworkCore.Infrastructure.PooledDbContextFactory<ResourcesDbContext> contexts = new(options);
+            AgentRegistration registration = new(contexts, TimeProvider.System,
+                new ResourceWork(new Vigiloom.Infrastructure.Messaging.EventOutbox(new OutboxWriter([]))));
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            Device device = new("Server", "server.example", true, now);
+            RegisteredAgent agent = new()
+            {
+                Id = Guid.CreateVersion7(), DeviceId = device.Id, DeviceGeneration = device.AgentAuthorizationGeneration,
+                Verifier = SHA256.HashData(new byte[32]), CreatedAt = now
+            };
+            await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+            await db.Database.MigrateAsync(token);
+            db.Devices.Add(device);
+            db.Agents.Add(agent);
+            await db.SaveChangesAsync(token);
+            string credential = AgentCredentials.Encode("vla", agent.Id, new byte[32]);
+            Assert.AreEqual(device.Id, (await registration.AuthenticateAsync(credential, token))?.DeviceId);
+
+            device.Update(device.Name, device.Address, true, false, now);
+            await db.SaveChangesAsync(token);
+            Assert.IsNull(await registration.AuthenticateAsync(credential, token));
+            device.Update(device.Name, device.Address, false, true, now);
+            await db.SaveChangesAsync(token);
+            Assert.IsNull(await registration.AuthenticateAsync(credential, token));
+
+            device.Update(device.Name, device.Address, true, true, now);
+            await db.SaveChangesAsync(token);
+            Assert.IsNotNull(await registration.AuthenticateAsync(credential, token));
+            device.Archive(now);
+            await db.SaveChangesAsync(token);
+            Assert.IsNull(await registration.AuthenticateAsync(credential, token));
+            device.Restore(now);
+            device.Update(device.Name, device.Address, true, true, now);
+            await db.SaveChangesAsync(token);
+            Assert.IsNull(await registration.AuthenticateAsync(credential, token));
+            Assert.IsEmpty(await registration.ActiveAsync([agent.Id], token));
+        }, TestContext.CancellationToken);
+
+    [TestMethod]
     public async Task EnrollmentAuthenticatesAndRevocationTakesEffect()
     {
         {

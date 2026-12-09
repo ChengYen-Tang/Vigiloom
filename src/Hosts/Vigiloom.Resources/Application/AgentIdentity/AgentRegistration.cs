@@ -43,11 +43,8 @@ public sealed class AgentRegistration(IDbContextFactory<ResourcesDbContext> cont
     public async Task<Guid[]> ActiveAsync(IReadOnlyList<Guid> agentIds, CancellationToken token)
     {
         await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
-        return await (from agent in db.Agents.AsNoTracking()
-            join device in db.Devices.AsNoTracking() on agent.DeviceId equals device.Id
-            where agentIds.Contains(agent.Id) && agent.RevokedAt == null && agent.DeviceGeneration == device.AgentAuthorizationGeneration &&
-                device.DeepMonitoring && device.IsEnabled && !device.IsArchived
-            select agent.Id).ToArrayAsync(token);
+        return await ActiveRegistrations(db).Where(agent => agentIds.Contains(agent.Id))
+            .Select(agent => agent.Id).ToArrayAsync(token);
     }
 
     public async Task<IReadOnlyList<DeviceAgentOverview>> OverviewAsync(IReadOnlyList<Guid> deviceIds, CancellationToken token)
@@ -162,11 +159,10 @@ public sealed class AgentRegistration(IDbContextFactory<ResourcesDbContext> cont
         try
         {
             await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
-            RegisteredAgent? agent = await db.Agents.AsNoTracking().SingleOrDefaultAsync(a => a.Id == id, token);
-            if (agent is null || agent.RevokedAt is not null || !CryptographicOperations.FixedTimeEquals(agent.Verifier, SHA256.HashData(secret))) return null;
-            Device? device = await db.Devices.AsNoTracking().SingleOrDefaultAsync(d => d.Id == agent.DeviceId, token);
-            return device is not null && Eligible(device) && device.AgentAuthorizationGeneration == agent.DeviceGeneration
-                ? new(agent.Id, agent.DeviceId, agent.DeviceGeneration) : null;
+            AgentVerifier? agent = await ActiveRegistrations(db).Where(agent => agent.Id == id)
+                .Select(agent => new AgentVerifier(agent.DeviceId, agent.DeviceGeneration, agent.Verifier)).SingleOrDefaultAsync(token);
+            return agent is not null && CryptographicOperations.FixedTimeEquals(agent.Verifier, SHA256.HashData(secret))
+                ? new(id, agent.DeviceId, agent.Generation) : null;
         }
         finally { CryptographicOperations.ZeroMemory(secret); }
     }
@@ -297,5 +293,14 @@ public sealed class AgentRegistration(IDbContextFactory<ResourcesDbContext> cont
     private static Task<Device?> LockDeviceAsync(ResourcesDbContext db, Guid id, CancellationToken token) =>
         db.Devices.FromSql($"SELECT * FROM [resources].[Devices] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {id}").SingleOrDefaultAsync(token);
 
+    private static IQueryable<RegisteredAgent> ActiveRegistrations(ResourcesDbContext db) =>
+        from agent in db.Agents.AsNoTracking()
+        join device in db.Devices.AsNoTracking() on agent.DeviceId equals device.Id
+        where agent.RevokedAt == null && agent.DeviceGeneration == device.AgentAuthorizationGeneration &&
+            device.DeepMonitoring && device.IsEnabled && !device.IsArchived
+        select agent;
+
     private static bool Eligible(Device device) => !device.IsArchived && device.IsEnabled && device.DeepMonitoring;
+
+    private sealed record AgentVerifier(Guid DeviceId, long Generation, byte[] Verifier);
 }
