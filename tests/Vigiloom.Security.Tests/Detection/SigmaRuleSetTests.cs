@@ -41,6 +41,29 @@ public sealed class SigmaRuleSetTests
     }
 
     [TestMethod]
+    public async Task LoadSelected_ReadsDistinctPathsInBoundedGroups()
+    {
+        Catalog catalog = new();
+        string[] paths = ["rules/a.yml", "rules/c.yml", "rules/d.yml", "rules/e.yml", "rules/f.yml", "rules/a.yml"];
+        SigmaRuleSet loaded = await new SigmaRuleSetLoader(catalog).LoadSelectedAsync(paths, CancellationToken.None);
+        Assert.HasCount(1, loaded.Rules);
+        Assert.AreEqual(5, catalog.RuleReads);
+        Assert.AreSequenceEqual(new[] { 4, 1 }, catalog.SelectionSizes);
+        Assert.AreEqual(0, catalog.PageReads);
+    }
+
+    [TestMethod]
+    public async Task LoadSelected_DiscardsEarlierRulesWhenSelectionChangesBetweenGroups()
+    {
+        Catalog catalog = new() { ChangeOnSecondSelection = true };
+        SigmaRuleSet loaded = await new SigmaRuleSetLoader(catalog).LoadSelectedAsync(
+            ["rules/a.yml", "rules/c.yml", "rules/d.yml", "rules/e.yml", "rules/f.yml"], CancellationToken.None);
+        Assert.AreEqual(SigmaAvailability.SelectionChanged, loaded.Snapshot.Availability);
+        Assert.IsEmpty(loaded.Rules);
+        Assert.IsEmpty(loaded.Rejected);
+    }
+
+    [TestMethod]
     public async Task LoadSelected_Correlation_ResolvesFromFullSource()
     {
         Catalog catalog = new(includeCorrelation: true);
@@ -86,6 +109,8 @@ public sealed class SigmaRuleSetTests
         private readonly SigmaSnapshot snapshot = new(SigmaAvailability.Ready, Guid.CreateVersion7(), Guid.CreateVersion7(), "v1", "commit", "digest", 2, 0);
         public int PageReads { get; private set; }
         public int RuleReads { get; private set; }
+        public List<int> SelectionSizes { get; } = [];
+        public bool ChangeOnSecondSelection { get; init; }
         public Task<SigmaSnapshot> GetActiveAsync(CancellationToken cancellationToken) => Task.FromResult(snapshot);
         public Task<SigmaSourceContentPage> ReadContentPageAsync(SigmaSnapshot selection, string? afterPath, CancellationToken cancellationToken)
         {
@@ -99,6 +124,14 @@ public sealed class SigmaRuleSetTests
                 [new(SigmaAvailability.Ready, source, Encoding.UTF8.GetBytes(yaml))], first ? path : null));
         }
         public Task<SigmaSourcePage> ReadPageAsync(SigmaSnapshot selection, string? afterPath, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public async Task<SigmaSelectedContent> ReadSelectedRulesAsync(SigmaSnapshot selection, string[] paths, CancellationToken cancellationToken)
+        {
+            SelectionSizes.Add(paths.Length);
+            if (ChangeOnSecondSelection && SelectionSizes.Count > 1) return new(SigmaAvailability.SelectionChanged, []);
+            List<SigmaSourceContent> rules = [];
+            foreach (string path in paths) rules.Add(await ReadRuleAsync(selection, path, cancellationToken));
+            return new(SigmaAvailability.Ready, rules);
+        }
         public Task<SigmaSourceContent> ReadRuleAsync(SigmaSnapshot selection, string path, CancellationToken cancellationToken)
         {
             RuleReads++;

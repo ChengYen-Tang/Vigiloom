@@ -62,7 +62,31 @@ public sealed class SigmaCatalog(IDbContextFactory<SecurityAnalysisDbContext> co
         SigmaRule? rule = await db.SigmaRules.AsNoTracking().SingleOrDefaultAsync(x => x.RevisionId == selection.RevisionId && x.Path == path && x.ExclusionReason == null, cancellationToken);
         if (rule is null || !ValidRule(rule)) return new(SigmaAvailability.Unavailable, null, null);
         if (!await StillFreshAsync(db, selection.SourceId!.Value, cancellationToken)) return new(SigmaAvailability.Stale, null, null);
-        return new(SigmaAvailability.Ready, Describe(selection.Commit!, rule.Path, rule.Title, rule.RuleId, rule.Author!, rule.Digest), rule.Content);
+        return DescribeContent(selection, rule);
+    }
+
+    public async Task<SigmaSelectedContent> ReadSelectedRulesAsync(SigmaSnapshot selection, string[] paths, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(selection);
+        if (paths.Length is < 1 or > ISigmaCatalog.MaximumSelectedRules || paths.Any(path => string.IsNullOrWhiteSpace(path) || path.Length > 512))
+            throw new ArgumentException("Invalid rule paths.", nameof(paths));
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(cancellationToken);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction =
+            await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        SigmaAvailability status = await CheckSelectionAsync(db, selection, cancellationToken);
+        if (status != SigmaAvailability.Ready) return new(status, []);
+        Dictionary<string, SigmaRule> matches = await db.SigmaRules.AsNoTracking()
+            .Where(rule => rule.RevisionId == selection.RevisionId && rule.ExclusionReason == null && paths.Contains(rule.Path))
+            .ToDictionaryAsync(rule => rule.Path, StringComparer.Ordinal, cancellationToken);
+        List<SigmaSourceContent> contents = new(matches.Count);
+        foreach (string path in paths)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (matches.TryGetValue(path, out SigmaRule? rule) && ValidRule(rule))
+                contents.Add(DescribeContent(selection, rule));
+        }
+        return await StillFreshAsync(db, selection.SourceId!.Value, cancellationToken)
+            ? new(SigmaAvailability.Ready, contents) : new(SigmaAvailability.Stale, []);
     }
 
     public async Task<SigmaSourceContentPage> ReadContentPageAsync(SigmaSnapshot selection, string? afterPath, CancellationToken cancellationToken)
@@ -88,7 +112,7 @@ public sealed class SigmaCatalog(IDbContextFactory<SecurityAnalysisDbContext> co
             }
             if (!ValidRule(rule)) return new(SigmaAvailability.Unavailable, [], null);
             totalBytes += rule.Content.Length;
-            results.Add(new(SigmaAvailability.Ready, Describe(selection.Commit!, rule.Path, rule.Title, rule.RuleId, rule.Author!, rule.Digest), rule.Content));
+            results.Add(DescribeContent(selection, rule));
         }
         if (!await StillFreshAsync(db, selection.SourceId!.Value, cancellationToken)) return new(SigmaAvailability.Stale, [], null);
         return new(SigmaAvailability.Ready, results, more ? results[^1].Rule!.Path : null);
@@ -146,6 +170,9 @@ public sealed class SigmaCatalog(IDbContextFactory<SecurityAnalysisDbContext> co
     }
 
     private static SigmaSnapshot Empty(SigmaAvailability status, Guid? sourceId = null) => new(status, sourceId, null, null, null, null, 0, 0);
+    private static SigmaSourceContent DescribeContent(SigmaSnapshot selection, SigmaRule rule) =>
+        new(SigmaAvailability.Ready, Describe(selection.Commit!, rule.Path, rule.Title, rule.RuleId, rule.Author!, rule.Digest), rule.Content);
+
     private static SigmaSourceRule Describe(string commit, string path, string title, string? id, string author, byte[] digest) =>
         new(path, title, id, author, License, "https://github.com/SigmaHQ/Detection-Rule-License/blob/bcbdc605172d00390572cd774ba395ec9e975dfc/LICENSE.Detection.Rules.md", "https://github.com/SigmaHQ/sigma/blob/" + commit + "/" +
             string.Join('/', path.Split('/').Select(Uri.EscapeDataString)), Convert.ToHexStringLower(digest));

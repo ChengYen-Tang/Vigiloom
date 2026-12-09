@@ -22,24 +22,27 @@ internal sealed class SigmaRuleSetLoader(ISigmaCatalog catalog)
         if (snapshot.Availability != SigmaAvailability.Ready) return new(snapshot, [], []);
         List<SigmaCompiledEntry> accepted = new(paths.Count);
         List<SigmaRejectedEntry> rejected = new();
-        foreach (string? path in paths.Distinct(StringComparer.Ordinal))
+        foreach (string[] batch in paths.Distinct(StringComparer.Ordinal).Chunk(ISigmaCatalog.MaximumSelectedRules))
         {
-            token.ThrowIfCancellationRequested();
-            SigmaSourceContent content = await catalog.ReadRuleAsync(snapshot, path, token);
-            if (content.Availability == SigmaAvailability.Unavailable) continue;
-            if (content.Availability != SigmaAvailability.Ready)
-                return new(snapshot with { Availability = content.Availability }, [], []);
-            if (content.Rule is null || content.Content is null)
-                return new(snapshot with { Availability = SigmaAvailability.Unavailable }, [], []);
-            SigmaRuleMetadata metadata = SigmaRuleValidator.Validate(content.Content);
-            if (metadata.IsCorrelation)
+            SigmaSelectedContent contents = await catalog.ReadSelectedRulesAsync(snapshot, batch, token);
+            if (contents.Availability == SigmaAvailability.Unavailable) continue;
+            if (contents.Availability != SigmaAvailability.Ready)
+                return new(snapshot with { Availability = contents.Availability }, [], []);
+            foreach (SigmaSourceContent content in contents.Rules)
             {
-                SigmaRuleSet full = await LoadAsync(token);
-                return full.Snapshot == snapshot ? full : new(snapshot with { Availability = SigmaAvailability.SelectionChanged }, [], []);
+                token.ThrowIfCancellationRequested();
+                if (content.Rule is null || content.Content is null)
+                    return new(snapshot with { Availability = SigmaAvailability.Unavailable }, [], []);
+                SigmaRuleMetadata metadata = SigmaRuleValidator.Validate(content.Content);
+                if (metadata.IsCorrelation)
+                {
+                    SigmaRuleSet full = await LoadAsync(token);
+                    return full.Snapshot == snapshot ? full : new(snapshot with { Availability = SigmaAvailability.SelectionChanged }, [], []);
+                }
+                SigmaCompileResult compiled = SigmaRuleCompiler.Compile(content.Content, metadata);
+                if (compiled.Rule is { } rule) accepted.Add(new(content.Rule, rule));
+                else rejected.Add(new(content.Rule, compiled.Error ?? "Unsupported rule."));
             }
-            SigmaCompileResult compiled = SigmaRuleCompiler.Compile(content.Content, metadata);
-            if (compiled.Rule is { } rule) accepted.Add(new(content.Rule, rule));
-            else rejected.Add(new(content.Rule, compiled.Error ?? "Unsupported rule."));
         }
         return await catalog.GetActiveAsync(token) == snapshot
             ? new(snapshot, accepted, rejected) : new(snapshot with { Availability = SigmaAvailability.SelectionChanged }, [], []);

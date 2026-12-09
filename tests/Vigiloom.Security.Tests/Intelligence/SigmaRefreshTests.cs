@@ -18,6 +18,7 @@ using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Operations.Application;
 using Vigiloom.Operations.Domain;
 using Vigiloom.Operations.Persistence;
+using Vigiloom.Security.Application.Contracts;
 using Vigiloom.Security.Application.Intelligence;
 using Vigiloom.Security.Application.Intelligence.Sigma;
 using Vigiloom.Security.Application.Detection;
@@ -107,6 +108,10 @@ public sealed class SigmaRefreshTests(TestContext context)
                 Assert.AreEqual(page.Rules[0].Path, contentPage.Rules[0].Rule!.Path);
                 Assert.IsNotNull(contentPage.Rules[0].Content);
                 Assert.AreEqual(SigmaAvailability.Unavailable, (await catalog.ReadRuleAsync(selection, "rules-threat-hunting/other.yml", token)).Availability);
+                SigmaSelectedContent selected = await catalog.ReadSelectedRulesAsync(selection,
+                    [page.Rules[0].Path, "rules-threat-hunting/other.yml", "rules/not-found.yml"], token);
+                Assert.AreEqual(SigmaAvailability.Ready, selected.Availability);
+                Assert.AreEqual(page.Rules[0], Assert.ContainsSingle(selected.Rules).Rule);
                 Assert.AreEqual(SigmaAvailability.SelectionChanged,
                     (await catalog.ReadPageAsync(selection with { ActivationVersion = "invalid" }, null, token)).Availability);
                 byte[] original = eligibleRule.Content;
@@ -114,6 +119,7 @@ public sealed class SigmaRefreshTests(TestContext context)
                 await check.SaveChangesAsync(token);
                 Assert.AreEqual(SigmaAvailability.Unavailable, (await catalog.ReadRuleAsync(selection, page.Rules[0].Path, token)).Availability);
                 Assert.AreEqual(SigmaAvailability.Unavailable, (await catalog.ReadContentPageAsync(selection, null, token)).Availability);
+                Assert.IsEmpty((await catalog.ReadSelectedRulesAsync(selection, [page.Rules[0].Path], token)).Rules);
                 eligibleRule.Content = original;
                 await check.SaveChangesAsync(token);
                 SigmaCatalog? advancing = new(contexts, new AdvancingClock(clock.GetUtcNow()));
@@ -124,6 +130,10 @@ public sealed class SigmaRefreshTests(TestContext context)
                 SigmaSourceContent expiredContent = await advancing.ReadRuleAsync(selection, page.Rules[0].Path, token);
                 Assert.AreEqual(SigmaAvailability.Stale, expiredContent.Availability);
                 Assert.IsNull(expiredContent.Content);
+                advancing = new SigmaCatalog(contexts, new AdvancingClock(clock.GetUtcNow()));
+                SigmaSelectedContent expiredSelection = await advancing.ReadSelectedRulesAsync(selection, [page.Rules[0].Path], token);
+                Assert.AreEqual(SigmaAvailability.Stale, expiredSelection.Availability);
+                Assert.IsEmpty(expiredSelection.Rules);
                 revision.Revoked = true;
                 await check.SaveChangesAsync(token);
                 Assert.AreEqual(SigmaAvailability.Unavailable, (await catalog.ReadPageAsync(selection, null, token)).Availability);
