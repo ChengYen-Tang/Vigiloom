@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using System.Data;
+using Microsoft.AspNetCore.SignalR;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.HostMonitoring.Domain;
 using Vigiloom.HostMonitoring.Persistence;
@@ -7,7 +8,8 @@ using Vigiloom.HostMonitoring.Persistence;
 namespace Vigiloom.HostMonitoring.Application;
 
 /// <summary>Resolves Agent scheduling settings from host-owned configuration.</summary>
-public sealed class HostAgentConfiguration(IDbContextFactory<HostMonitoringDbContext> contexts, HostHeartbeat heartbeat, TimeProvider clock)
+public sealed class HostAgentConfiguration(IDbContextFactory<HostMonitoringDbContext> contexts, HostHeartbeat heartbeat, TimeProvider clock,
+    IHubContext<AgentChannel>? hub = null, ILogger<HostAgentConfiguration>? logger = null)
 {
     public async Task<AgentSettingsView> GetAsync(Guid? deviceId, CancellationToken token)
     {
@@ -28,7 +30,20 @@ public sealed class HostAgentConfiguration(IDbContextFactory<HostMonitoringDbCon
         catch (FormatException) { return null; }
         if (version.Length is not (0 or 8)) return null;
         await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
-        return await AgentTransportSettingsWriter.UpdateAsync(db, deviceId, update, actorId, clock.GetUtcNow(), version, token);
+        AgentSettingsView? saved = await AgentTransportSettingsWriter.UpdateAsync(db, deviceId, update, actorId, clock.GetUtcNow(), version, token);
+        if (saved is not null && hub is not null)
+        {
+            try
+            {
+                IClientProxy agents = deviceId is Guid id ? hub.Clients.Group(AgentChannel.DeviceGroup(id)) : hub.Clients.All;
+                await agents.SendAsync("SettingsChanged", token);
+            }
+            catch (Exception error) when (error is not OperationCanceledException || !token.IsCancellationRequested)
+            {
+                logger?.LogWarning(error, "Could not notify Agents of saved settings. Agents will recover through periodic synchronization.");
+            }
+        }
+        return saved;
     }
 
     public async Task<AgentSettingsSnapshot?> GetForAgentAsync(RegisteredAgentIdentity identity, CancellationToken token)

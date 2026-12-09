@@ -34,6 +34,19 @@ internal sealed class AgentHeartbeatConnection : IAgentHeartbeatTransport
         catch (InvalidOperationException) { }
     }
 
+    public async Task<AgentSettingsSnapshot?> ReadSettingsAsync(Uri address, string credential, CancellationToken token)
+    {
+        HubConnection? current;
+        lock (gate)
+            current = server == address && string.Equals(connectedCredential, credential, StringComparison.Ordinal) ? connection : null;
+        if (current?.State != HubConnectionState.Connected) return null;
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        try { return await current.InvokeAsync<AgentSettingsSnapshot?>("ReadSettings", credential, timeout.Token); }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
+        catch (Exception error) when (error is InvalidOperationException or IOException or Microsoft.AspNetCore.SignalR.HubException) { return null; }
+    }
+
     public async Task<HttpStatusCode?> SendAsync(Uri address, string credential, AgentHeartbeatReport? report, CancellationToken token)
     {
         HubConnection? current;

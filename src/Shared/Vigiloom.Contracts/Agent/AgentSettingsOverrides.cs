@@ -6,7 +6,10 @@ namespace Vigiloom.Contracts.Agent;
 public sealed record AgentSettingsOverrides(
     [property: JsonRequired] int? HeartbeatSeconds,
     [property: JsonRequired] int? SettingsPollSeconds,
-    [property: JsonRequired] int? BatchIntervalSeconds);
+    [property: JsonRequired] int? BatchIntervalSeconds)
+{
+    public AgentFeatureOverrides? Features { get; init; }
+}
 
 /// <summary>Administrative view of one layer and the effective transport settings.</summary>
 public sealed record AgentSettingsView(Guid? DeviceId, AgentSettingsOverrides Overrides, string Version, AgentSettingsSnapshot Effective, AgentSettingsSnapshot Inherited);

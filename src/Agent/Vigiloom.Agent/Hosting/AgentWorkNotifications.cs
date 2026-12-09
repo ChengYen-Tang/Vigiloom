@@ -6,6 +6,11 @@ internal sealed class AgentWorkNotifications : IDisposable
     private readonly SemaphoreSlim updates = new(0, 1);
     private readonly SemaphoreSlim scans = new(0, 1);
 
+    private readonly SemaphoreSlim settings = new(0, 1);
+
+    public void NotifySettings() => Signal(settings);
+    public Task WaitForSettingsAsync(TimeSpan delay, TimeProvider clock, CancellationToken token) => WaitAsync(settings, delay, clock, token);
+
     public void NotifyUpdate() => Signal(updates);
     public void NotifyScan() => Signal(scans);
 
@@ -30,5 +35,6 @@ internal sealed class AgentWorkNotifications : IDisposable
     {
         updates.Dispose();
         scans.Dispose();
+        settings.Dispose();
     }
 }

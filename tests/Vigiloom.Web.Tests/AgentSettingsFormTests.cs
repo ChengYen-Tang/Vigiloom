@@ -43,6 +43,8 @@ public sealed class AgentSettingsFormTests(TestContext context)
                 {
                     services.RemoveAll<IAgentSettings>();
                     services.AddSingleton<IAgentSettings>(settings);
+                    services.RemoveAll<IAgentSettingsStatusReader>();
+                    services.AddSingleton<IAgentSettingsStatusReader>(settings);
                     services.RemoveAll<IAgentMetricSettings>();
                     services.AddSingleton<IAgentMetricSettings>(metrics);
                     services.RemoveAll<IAgentQueueCapacitySettings>();
@@ -108,6 +110,15 @@ public sealed class AgentSettingsFormTests(TestContext context)
                 using HttpResponseMessage saved = await SaveAndReadAsync(admin, path, fields, token);
                 Assert.AreEqual(128L * 1024 * 1024, capacity.Overrides.PayloadBytes);
                 Assert.AreEqual(200, capacity.Overrides.BatchCount);
+            }
+            using (HttpResponseMessage page = await admin.GetAsync(path, token))
+            {
+                Dictionary<string, string> fields = await FormFields(page, token, "agent-features");
+                fields["FeaturesInput.Metrics"] = "false";
+                fields["FeaturesInput.Yara"] = "true";
+                using HttpResponseMessage saved = await SaveAndReadAsync(admin, path, fields, token);
+                Assert.AreEqual(new AgentFeatureOverrides(AgentFeatures.Yara, AgentFeatures.Metrics), settings.Overrides.Features);
+                Assert.IsNull(settings.Overrides.HeartbeatSeconds);
             }
             using (HttpResponseMessage page = await admin.GetAsync(path, token))
             {
@@ -197,8 +208,11 @@ public sealed class AgentSettingsFormTests(TestContext context)
             return new(id, Overrides, version.ToString(System.Globalization.CultureInfo.InvariantCulture), AgentQueueCapacitySnapshot.Create(effective), AgentQueueCapacitySnapshot.Create(baseline));
         }
     }
-    private sealed class Settings : IAgentSettings
+    private sealed class Settings : IAgentSettings, IAgentSettingsStatusReader
     {
+        Task<AgentSettingsStatus?> IAgentSettingsStatusReader.GetAsync(Guid deviceId, CancellationToken token) =>
+            Task.FromResult<AgentSettingsStatus?>(null);
+
         private int version;
         public int Version => version;
         public AgentSettingsOverrides Overrides { get; private set; } = new(null, null, null);

@@ -13,7 +13,7 @@ namespace Vigiloom.Agent.Hosting.Inventory;
 internal sealed class InventoryWorker(InventoryStatusClient statusClient, AgentMetricSettingsRuntime settings, InventorySettingsRuntime inventorySettings,
     SamplingBudgetCoordinator budget, IConfiguration configuration, TimeProvider clock, ILogger<InventoryWorker> logger,
     IMetricResourceMonitor? resourceMonitor = null,
-    Func<InventorySource, CancellationToken, Task<InventoryReadResult<InventoryEntry>>>? collectOverride = null, AgentModuleFailures? failures = null) : BackgroundService
+    Func<InventorySource, CancellationToken, Task<InventoryReadResult<InventoryEntry>>>? collectOverride = null, AgentModuleFailures? failures = null, AgentSettingsRuntime? features = null) : BackgroundService
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(5);
 
@@ -30,6 +30,12 @@ internal sealed class InventoryWorker(InventoryStatusClient statusClient, AgentM
         {
             while (!stoppingToken.IsCancellationRequested)
             {
+                if (features?.Current.IsEnabled(AgentFeatures.Inventory) == false)
+                {
+                    try { await Task.Delay(TimeSpan.FromSeconds(5), clock, stoppingToken); }
+                    catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+                    continue;
+                }
                 try
                 {
                     string? directory = configuration["Vigiloom:Agent:StateDirectory"];

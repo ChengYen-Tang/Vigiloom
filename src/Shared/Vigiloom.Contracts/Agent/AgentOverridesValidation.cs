@@ -4,7 +4,7 @@ public static class AgentOverridesValidation
 {
     public static bool Valid(AgentSettingsOverrides? layer)
     {
-        if (layer is null) return false;
+        if (layer is null || layer.Features is { } features && !features.IsValid()) return false;
         AgentSettings basis = AgentSettings.Default;
         return new AgentSettings(layer.HeartbeatSeconds ?? basis.HeartbeatSeconds, layer.SettingsPollSeconds ?? basis.SettingsPollSeconds,
             layer.BatchIntervalSeconds ?? basis.BatchIntervalSeconds).IsValid();

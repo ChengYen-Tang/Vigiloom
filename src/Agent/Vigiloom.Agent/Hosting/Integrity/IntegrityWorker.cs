@@ -14,7 +14,7 @@ namespace Vigiloom.Agent.Hosting.Integrity;
 internal sealed class IntegrityWorker(IntegrityStatusClient statusClient, AgentIntegritySettingsRuntime settings,
     AgentMetricSettingsRuntime metricSettings, SamplingBudgetCoordinator budget, IConfiguration configuration,
     TimeProvider clock, ILogger<IntegrityWorker> logger, IMetricResourceMonitor? resourceMonitor = null,
-    Func<IntegrityScope, CancellationToken, Task<IntegrityReadResult>>? collectOverride = null, AgentModuleFailures? failures = null) : BackgroundService
+    Func<IntegrityScope, CancellationToken, Task<IntegrityReadResult>>? collectOverride = null, AgentModuleFailures? failures = null, AgentSettingsRuntime? features = null) : BackgroundService
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(5);
 
@@ -30,6 +30,12 @@ internal sealed class IntegrityWorker(IntegrityStatusClient statusClient, AgentI
         {
             while (!stoppingToken.IsCancellationRequested)
             {
+                if (features?.Current.IsEnabled(AgentFeatures.Integrity) == false)
+                {
+                    try { await Task.Delay(TimeSpan.FromSeconds(5), clock, stoppingToken); }
+                    catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+                    continue;
+                }
                 try
                 {
                     string? directory = configuration["Vigiloom:Agent:StateDirectory"];

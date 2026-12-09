@@ -9,6 +9,7 @@
 @using Vigiloom.Web.Components.Devices
 @using Vigiloom.Web.Components.Pages
 @inject IAgentSettings Transport
+@inject IAgentSettingsStatusReader SettingsStatus
 @inject IAgentMetricSettings Metrics
 @inject InventorySettingsAccess Inventory
 @inject IAgentQueueCapacitySettings Queue
@@ -29,6 +30,53 @@ else
     <div><small><a href="@Back">@T("返回", "返回", "Back")</a></small><h1>@Title</h1></div>
     <p class="muted">@T("清空欄位可沿用上層設定。", "清空字段可沿用上级设置。", "Clear a field to inherit its value.")</p>
     @if (message is not null) { <p class="card bad" role="alert">@message</p> }
+    @if (FeaturesInput is { } features && TransportState is { } featureSettings)
+    {
+        <section class="card agent-feature-card">
+            <h2>@T("監控功能", "监控功能", "Monitoring features")</h2>
+            @if (Id is null)
+            {
+                <p class="muted">@T("新安裝的 Agent 預設啟用所有支援功能。", "新安装的 Agent 默认启用所有支持功能。", "New Agents enable all supported features by default.")</p>
+            }
+            else
+            {
+                <p class="agent-feature-status" role="status">
+                    <strong class="@SyncTone">@SyncLabel</strong>
+                    @if (FeatureStatus?.ReportedAt is { } reported)
+                    {
+                        <small>@T("最後回報", "最后上报", "Last reported") @ConsoleText.Time(reported, "HH:mm") UTC</small>
+                    }
+                </p>
+            }
+            <EditForm Model="features" FormName="agent-features" method="post" OnValidSubmit="SaveFeaturesAsync" class="agent-feature-form">
+                <input type="hidden" name="FeaturesInput.Version" value="@features.Version" />
+                <div class="agent-feature-grid @(Id is null ? "platform" : "")">
+                    <span class="muted">@T("功能", "功能", "Feature")</span>
+                    <span class="muted">@T("設定", "设置", "Setting")</span>
+                    @if (Id is not null) { <span class="muted">@T("Agent 已回報", "Agent 已上报", "Agent reported")</span> }
+                    @foreach (AgentFeatures feature in FeatureList)
+                    {
+                        string name = FeatureName(feature);
+                        <label for="@($"agent-feature-{feature}")">@name</label>
+                        <select id="@($"agent-feature-{feature}")" name="@($"FeaturesInput.{feature}")" aria-label="@name">
+                            @if (Id is not null)
+                            {
+                                <option value="" selected="@(features.Get(feature) is null)">@T("沿用", "沿用", "Inherit") (@EnabledLabel(featureSettings.Inherited.Settings.IsEnabled(feature)))</option>
+                            }
+                            <option value="true" selected="@(features.Get(feature) ?? (Id is null && featureSettings.Effective.Settings.IsEnabled(feature)))">@EnabledLabel(true)</option>
+                            <option value="false" selected="@((features.Get(feature) is false) || (features.Get(feature) is null && Id is null && !featureSettings.Effective.Settings.IsEnabled(feature)))">@EnabledLabel(false)</option>
+                        </select>
+                        @if (Id is not null)
+                        {
+                            bool? enabled = FeatureStatus?.Applied?.Settings.Features is AgentFeatures applied ? (applied & feature) != 0 : null;
+                            <span class="@(enabled is true ? "good" : "muted")">@(enabled is bool value ? EnabledLabel(value) : "—")</span>
+                        }
+                    }
+                </div>
+                <div><button class="button primary" type="submit">@T("儲存功能設定", "保存功能设置", "Save feature settings")</button></div>
+            </EditForm>
+        </section>
+    }
     <div class="split equal">
     @if (SettingsInput is { } settingsEntry)
     {
@@ -99,6 +147,36 @@ else
     private string PageUrl => Navigation.GetUriWithQueryParameter("group", Group);
     private string Back => Id is Guid id ? HostDialog.Back(id, "agent", Group) : SettingsDialog.Home(SettingsSearch);
     private static string Title => T("Agent 採集設定", "Agent 采集设置", "Agent collection settings");
+    private static readonly AgentFeatures[] FeatureList =
+        [AgentFeatures.Metrics, AgentFeatures.Logs, AgentFeatures.Inventory, AgentFeatures.Integrity, AgentFeatures.Baseline, AgentFeatures.Yara];
+    [SupplyParameterFromForm(FormName = "agent-features")] private FeatureForm? FeaturesInput { get; set; }
+    private AgentSettingsStatus? FeatureStatus { get; set; }
+    private string SyncTone => FeatureStatus?.State switch
+    {
+        AgentSettingsApplyState.Applied when FeatureStatus.Applied?.Settings.Features is not null => "good",
+        AgentSettingsApplyState.Failed => "bad",
+        _ => "warn"
+    };
+    private string SyncLabel => FeatureStatus?.State switch
+    {
+        AgentSettingsApplyState.Applied when FeatureStatus.Applied?.Settings.Features is not null => T("已套用", "已应用", "Applied"),
+        AgentSettingsApplyState.Failed => T("套用失敗", "应用失败", "Failed to apply"),
+        AgentSettingsApplyState.Pending => T("待套用", "待应用", "Pending"),
+        AgentSettingsApplyState.Offline => T("Agent 離線", "Agent 离线", "Agent offline"),
+        _ => T("等候 Agent 回報", "等待 Agent 上报", "Waiting for Agent report")
+    };
+    private static string EnabledLabel(bool enabled) => enabled ? T("啟用", "启用", "Enabled") : T("停用", "停用", "Disabled");
+    private static string FeatureName(AgentFeatures feature) => feature switch
+    {
+        AgentFeatures.Metrics => T("效能採樣", "性能采样", "Performance sampling"),
+        AgentFeatures.Logs => T("系統日誌", "系统日志", "System logs"),
+        AgentFeatures.Inventory => T("主機盤點", "主机盘点", "Host inventory"),
+        AgentFeatures.Integrity => T("檔案完整性", "文件完整性", "File integrity"),
+        AgentFeatures.Baseline => T("安全基準", "安全基线", "Security baseline"),
+        AgentFeatures.Yara => T("YARA 掃描", "YARA 扫描", "YARA scans"),
+        _ => throw new ArgumentOutOfRangeException(nameof(feature))
+    };
+
     private static string Inherited => T("沿用上層", "沿用上级", "Inherit");
     private Guid? Actor => Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) && actor != Guid.Empty ? actor : null;
 
@@ -108,6 +186,20 @@ else
         TransportState = await Transport.GetAsync(Id, token);
         if (TransportState is { } transportState) SettingsInput ??= new()
             { HeartbeatSeconds = transportState.Overrides.HeartbeatSeconds, SettingsPollSeconds = transportState.Overrides.SettingsPollSeconds, BatchIntervalSeconds = transportState.Overrides.BatchIntervalSeconds, Version = transportState.Version };
+        if (TransportState is { } current)
+        {
+            FeaturesInput ??= new()
+            {
+                Version = current.Version,
+                Metrics = ReadOverride(current, AgentFeatures.Metrics),
+                Logs = ReadOverride(current, AgentFeatures.Logs),
+                Inventory = ReadOverride(current, AgentFeatures.Inventory),
+                Integrity = ReadOverride(current, AgentFeatures.Integrity),
+                Baseline = ReadOverride(current, AgentFeatures.Baseline),
+                Yara = ReadOverride(current, AgentFeatures.Yara)
+            };
+            if (Id is Guid device) FeatureStatus = await SettingsStatus.GetAsync(device, token);
+        }
         MetricsState = await Metrics.GetAsync(Id, token);
         if (MetricsState is { } metricsState) MetricsInput ??= new()
             { HostIntervalSeconds = metricsState.Overrides.HostIntervalSeconds, ProcessIntervalSeconds = metricsState.Overrides.ProcessIntervalSeconds, CpuMillisecondsPerMinute = metricsState.Overrides.CpuMillisecondsPerMinute, WorkingSetLimitMiB = metricsState.Overrides.WorkingSetLimitMiB, ProcessCollectionBudgetMs = metricsState.Overrides.ProcessCollectionBudgetMs, IoLimitMiBPerMinute = metricsState.Overrides.IoLimitMiBPerMinute, Version = metricsState.Version };
@@ -117,6 +209,47 @@ else
         QueueState = await Queue.GetAsync(Id, token);
         if (QueueState is { } queueState) QueueInput ??= new()
             { PayloadBytes = queueState.Overrides.PayloadBytes / AgentQueueCapacity.MinimumBytes, BatchCount = queueState.Overrides.BatchCount, Version = queueState.Version };
+    }
+
+    private static bool? ReadOverride(AgentSettingsView current, AgentFeatures feature) =>
+        current.Overrides.Features is not { } overrides ? null :
+            (overrides.Enabled & feature) != 0 ? true : (overrides.Disabled & feature) != 0 ? false : null;
+
+    private async Task SaveFeaturesAsync()
+    {
+        if (FeaturesInput is not { } input || TransportState is not { } current || Actor is not Guid actor) return;
+        AgentFeatures enabled = AgentFeatures.None;
+        AgentFeatures disabled = AgentFeatures.None;
+        foreach (AgentFeatures feature in FeatureList)
+        {
+            if (input.Get(feature) is true) enabled |= feature;
+            else if (input.Get(feature) is false) disabled |= feature;
+        }
+        AgentSettingsUpdate update = new(current.Overrides with { Features = new(enabled, disabled) }, input.Version);
+        if (await Transport.UpdateAsync(Id, update, actor, HttpContext.RequestAborted) is null) Invalid();
+        else Navigation.NavigateTo(PageUrl, forceLoad: true);
+    }
+
+    private sealed class FeatureForm
+    {
+        public string Version { get; set; } = "";
+        public bool? Metrics { get; set; }
+        public bool? Logs { get; set; }
+        public bool? Inventory { get; set; }
+        public bool? Integrity { get; set; }
+        public bool? Baseline { get; set; }
+        public bool? Yara { get; set; }
+
+        public bool? Get(AgentFeatures feature) => feature switch
+        {
+            AgentFeatures.Metrics => Metrics,
+            AgentFeatures.Logs => Logs,
+            AgentFeatures.Inventory => Inventory,
+            AgentFeatures.Integrity => Integrity,
+            AgentFeatures.Baseline => Baseline,
+            AgentFeatures.Yara => Yara,
+            _ => null
+        };
     }
 
     private void Invalid() => message = T("無法儲存設定，請確認數值或重新載入。", "无法保存设置，请确认数值或重新加载。", "Could not save settings. Check the values or reload the page.");

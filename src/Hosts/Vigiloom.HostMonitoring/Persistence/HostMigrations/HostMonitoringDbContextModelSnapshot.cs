@@ -13,7 +13,7 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
     [DbContext(typeof(HostMonitoringDbContext))]
     partial class HostMonitoringDbContextModelSnapshot : ModelSnapshot
     {
-        public override string LastMigrationId => "20261208154210_InventoryDeliveryBatching";
+        public override string LastMigrationId => "20261208164019_AgentFeatureControls";
 
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
@@ -392,6 +392,12 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
 
             modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.AgentSetting", b =>
                 {
+                    b.Property<int>("DisabledFeatures")
+                        .HasColumnType("int");
+
+                    b.Property<int>("EnabledFeatures")
+                        .HasColumnType("int");
+
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
@@ -445,6 +451,15 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
 
             modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.AgentSettingAudit", b =>
                 {
+                    b.Property<int>("DisabledFeatures")
+                        .HasColumnType("int");
+
+                    b.Property<int>("EnabledFeatures")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("EffectiveFeatures")
+                        .HasColumnType("int");
+
                     b.Property<long>("RowId")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bigint");
@@ -575,6 +590,9 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
                     b.Property<string>("AppliedConfigurationRevision")
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
+
+                    b.Property<int?>("AppliedFeatures")
+                        .HasColumnType("int");
 
                     b.Property<int?>("AppliedHeartbeatSeconds")
                         .HasColumnType("int");

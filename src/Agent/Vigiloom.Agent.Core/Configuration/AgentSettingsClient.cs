@@ -29,7 +29,8 @@ public sealed class AgentSettingsClient(HttpClient http, TimeProvider clock)
         return saved is null ? new(AgentSettingsSyncStatus.NoSavedSettings) : new(AgentSettingsSyncStatus.Unchanged, saved);
     }
 
-    public async Task<AgentSettingsSyncResult> SyncAsync(IdentityVault vault, Uri server, CancellationToken token)
+    public async Task<AgentSettingsSyncResult> SyncAsync(IdentityVault vault, Uri server, CancellationToken token,
+        Func<Uri, string, CancellationToken, Task<AgentSettingsSnapshot?>>? readConnected = null)
     {
         Uri expected = IdentityClient.NormalizeServer(server);
         (IdentityState? identity, bool mismatch) = await IdentityClient.ReadRegisteredAsync(vault, expected, token);
@@ -41,34 +42,43 @@ public sealed class AgentSettingsClient(HttpClient http, TimeProvider clock)
         using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
         try
         {
-            using HttpRequestMessage request = new(HttpMethod.Get, new Uri(expected, "api/v1/agent/settings"));
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", $"vla_{id:D}.{identity.MachineSecret}");
-            if (previous is not null) request.Headers.IfNoneMatch.Add(new EntityTagHeaderValue($"\"{previous.Snapshot.Revision}\""));
+            string credential = $"vla_{id:D}.{identity.MachineSecret}";
+            if (readConnected is not null && await readConnected(expected, credential, timeout.Token) is { } pushed)
+                return pushed.IsValid() ? await ApplyAsync(store, previous, pushed, timeout.Token) : new(AgentSettingsSyncStatus.Invalid);
+            using HttpRequestMessage request = new(HttpMethod.Get, new Uri(expected, "api/v1/agent/settings?features=1"));
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
+            if (previous is not null) request.Headers.IfNoneMatch.Add(new EntityTagHeaderValue($"\"{previous.Snapshot.EntityTag}\""));
             using HttpResponseMessage response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             if (response.StatusCode == HttpStatusCode.NotModified)
             {
-                if (previous is null || !MatchesTag(response, previous.Snapshot.Revision)) return new(AgentSettingsSyncStatus.Invalid);
+                if (previous is null || !MatchesTag(response, previous.Snapshot.EntityTag)) return new(AgentSettingsSyncStatus.Invalid);
                 return await FenceUnchangedAsync(store, previous, timeout.Token);
             }
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) return new(AgentSettingsSyncStatus.Unauthorized);
             if (response.StatusCode != HttpStatusCode.OK) return new(AgentSettingsSyncStatus.Unavailable);
             await response.Content.LoadIntoBufferAsync(MaximumResponseBytes, timeout.Token);
             AgentSettingsSnapshot? snapshot = await response.Content.ReadFromJsonAsync<AgentSettingsSnapshot>(cancellationToken: timeout.Token);
-            if (snapshot is null || !snapshot.IsValid() || !MatchesTag(response, snapshot.Revision)) return new(AgentSettingsSyncStatus.Invalid);
-            if (previous?.Snapshot.Revision == snapshot.Revision) return await FenceUnchangedAsync(store, previous, timeout.Token);
-            try
-            {
-                AgentAppliedSettings saved = await store.SaveAsync(snapshot, previous?.SaveToken, clock.GetUtcNow(), timeout.Token);
-                return new(AgentSettingsSyncStatus.Saved, saved);
-            }
-            catch (AgentSettingsConflictException)
-            {
-                return new(AgentSettingsSyncStatus.Conflict, await store.ReadAsync(timeout.Token));
-            }
+            if (snapshot is null || !snapshot.IsValid() || !MatchesTag(response, snapshot.EntityTag)) return new(AgentSettingsSyncStatus.Invalid);
+            return await ApplyAsync(store, previous, snapshot, timeout.Token);
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { return new(AgentSettingsSyncStatus.Unavailable); }
         catch (HttpRequestException) { return new(AgentSettingsSyncStatus.Unavailable); }
         catch (JsonException) { return new(AgentSettingsSyncStatus.Invalid); }
+    }
+
+    private async Task<AgentSettingsSyncResult> ApplyAsync(AgentSettingsStore store, AgentAppliedSettings? previous,
+        AgentSettingsSnapshot snapshot, CancellationToken token)
+    {
+        if (previous is not null && previous.Snapshot == snapshot) return await FenceUnchangedAsync(store, previous, token);
+        try
+        {
+            AgentAppliedSettings saved = await store.SaveAsync(snapshot, previous?.SaveToken, clock.GetUtcNow(), token);
+            return new(AgentSettingsSyncStatus.Saved, saved);
+        }
+        catch (AgentSettingsConflictException)
+        {
+            return new(AgentSettingsSyncStatus.Conflict, await store.ReadAsync(token));
+        }
     }
 
     private static bool MatchesTag(HttpResponseMessage response, string revision) =>

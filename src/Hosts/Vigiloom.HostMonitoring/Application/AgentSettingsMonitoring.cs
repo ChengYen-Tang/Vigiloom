@@ -7,7 +7,7 @@ namespace Vigiloom.HostMonitoring.Application;
 
 internal sealed record AgentSettingsObservation(DateTimeOffset CreatedAt, DateTimeOffset? LastHeartbeatAt, int HeartbeatSafetyIntervalSeconds,
     DateTimeOffset? ConfigurationReportedAt, string? AppliedConfigurationRevision, int? AppliedHeartbeatSeconds,
-    int? AppliedSettingsPollSeconds, int? AppliedBatchIntervalSeconds, DateTimeOffset? ConfigurationAppliedAt, AgentConfigurationFailure? ConfigurationFailure);
+    int? AppliedSettingsPollSeconds, int? AppliedBatchIntervalSeconds, DateTimeOffset? ConfigurationAppliedAt, AgentConfigurationFailure? ConfigurationFailure, AgentFeatures? AppliedFeatures = null);
 
 internal static class AgentSettingsStatusFormatter
 {
@@ -25,11 +25,12 @@ internal static class AgentSettingsStatusFormatter
             : agent.ConfigurationReportedAt > now ? AgentSettingsApplyState.ClockUncertain
             : now - agent.ConfigurationReportedAt >= TimeSpan.FromSeconds(offlineAfter) ? AgentSettingsApplyState.ReportStale
             : agent.ConfigurationFailure is not null ? AgentSettingsApplyState.Failed
-            : string.Equals(agent.AppliedConfigurationRevision, desired.Revision, StringComparison.Ordinal) ? AgentSettingsApplyState.Applied
+            : string.Equals(agent.AppliedConfigurationRevision, desired.Revision, StringComparison.Ordinal) &&
+              (agent.AppliedFeatures ?? AgentFeatures.All) == (desired.Settings.Features ?? AgentFeatures.All) ? AgentSettingsApplyState.Applied
             : AgentSettingsApplyState.Pending;
         AgentSettingsSnapshot? applied = agent.AppliedConfigurationRevision is { } revision && agent.AppliedHeartbeatSeconds is { } heartbeat &&
             agent.AppliedSettingsPollSeconds is { } poll && agent.AppliedBatchIntervalSeconds is { } batch
-            ? new AgentSettingsSnapshot(AgentSettingsSnapshot.CurrentSchema, revision, new AgentSettings(heartbeat, poll, batch)) : null;
+            ? new AgentSettingsSnapshot(AgentSettingsSnapshot.CurrentSchema, revision, new AgentSettings(heartbeat, poll, batch) { Features = agent.AppliedFeatures }) : null;
         if (applied is not null && !applied.IsValid()) applied = null;
         if (state == AgentSettingsApplyState.Applied && applied is null) state = AgentSettingsApplyState.WaitingForReport;
         return new AgentSettingsStatus(deviceId, state, desired, applied, agent.ConfigurationAppliedAt, agent.ConfigurationReportedAt, agent.ConfigurationFailure);

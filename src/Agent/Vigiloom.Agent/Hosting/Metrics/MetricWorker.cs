@@ -11,7 +11,7 @@ namespace Vigiloom.Agent.Hosting.Metrics;
 /// <summary>Runs one owner's metric collection serially and retries pending batches.</summary>
 internal sealed class MetricWorker(AgentMetricSettingsRuntime settings, IConfiguration configuration, TimeProvider clock,
     ILogger<MetricWorker> logger, IMetricResourceMonitor? resourceMonitor = null, SamplingBudgetCoordinator? sharedBudget = null,
-    Func<TimeProvider, IHostMetricCollector>? collectorFactory = null, AgentModuleFailures? failures = null) : BackgroundService
+    Func<TimeProvider, IHostMetricCollector>? collectorFactory = null, AgentModuleFailures? failures = null, AgentSettingsRuntime? features = null) : BackgroundService
 {
     private static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(5);
 
@@ -32,6 +32,12 @@ internal sealed class MetricWorker(AgentMetricSettingsRuntime settings, IConfigu
         {
             while (!stoppingToken.IsCancellationRequested)
             {
+                if (features?.Current.IsEnabled(AgentFeatures.Metrics) == false)
+                {
+                    try { await Task.Delay(TimeSpan.FromSeconds(5), clock, stoppingToken); }
+                    catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+                    continue;
+                }
                 TimeSpan delay = CheckInterval;
                 try
                 {

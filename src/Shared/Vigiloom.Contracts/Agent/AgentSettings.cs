@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 
 namespace Vigiloom.Contracts.Agent;
 
-/// <summary>Resolved transport scheduling settings. Other capability groups have separate revisions.</summary>
+/// <summary>Resolved transport scheduling settings and collection feature controls.</summary>
 public sealed record AgentSettings(
     [property: JsonRequired] int HeartbeatSeconds,
     [property: JsonRequired] int SettingsPollSeconds,
@@ -12,17 +12,25 @@ public sealed record AgentSettings(
 {
     public static AgentSettings Default { get; } = new(30, 300, 5);
 
-    public bool IsValid() => HeartbeatSeconds is >= 10 and <= 300 &&
+    public AgentFeatures? Features { get; init; }
+
+    public bool IsEnabled(AgentFeatures feature) => ((Features ?? AgentFeatures.All) & feature) == feature;
+
+    public bool IsValid() => (Features is null || (Features.Value & ~AgentFeatures.All) == 0) && HeartbeatSeconds is >= 10 and <= 300 &&
         SettingsPollSeconds is >= 60 and <= 3600 && BatchIntervalSeconds is >= 1 and <= 300;
 }
 
-/// <summary>Stable version of an effective configuration, independent of SQL row versions.</summary>
+/// <summary>Transport revision and effective settings, independent of SQL row versions.</summary>
 public sealed record AgentSettingsSnapshot(
     [property: JsonRequired] int SchemaVersion,
     [property: JsonRequired] string Revision,
     [property: JsonRequired] AgentSettings Settings)
 {
     public const int CurrentSchema = 1;
+
+    // Keep the persisted transport revision readable by older Agent binaries after rollback.
+    [JsonIgnore]
+    public string EntityTag => Settings.Features is AgentFeatures features ? $"{Revision}-{(int)features:x2}" : Revision;
 
     public static AgentSettingsSnapshot Create(AgentSettings settings)
     {

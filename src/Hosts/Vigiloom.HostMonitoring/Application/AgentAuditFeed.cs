@@ -132,16 +132,16 @@ internal static class AgentAuditFeedCore
         }
         else
         {
-            var rows = await db.Set<AgentSettingAudit>().AsNoTracking().Where(x => x.OccurredAt >= query.From && x.OccurredAt < query.To)
+            AgentSettingAudit[] rows = await db.Set<AgentSettingAudit>().AsNoTracking().Where(x => x.OccurredAt >= query.From && x.OccurredAt < query.To)
                 .OrderByDescending(x => x.OccurredAt).ThenByDescending(x => x.RowId).Skip(skip).Take(AuditFeedLimits.PageSize + 1)
-                .Select(x => new { x.OccurredAt, x.ActorId, x.DeviceId, x.HeartbeatSeconds, x.SettingsPollSeconds, x.BatchIntervalSeconds,
-                    x.EffectiveHeartbeatSeconds, x.EffectiveSettingsPollSeconds, x.EffectiveBatchIntervalSeconds, x.EffectiveRevision, x.ChangeVersion })
                 .ToArrayAsync(token);
             more = rows.Length > AuditFeedLimits.PageSize;
             entries = rows.Take(AuditFeedLimits.PageSize).Select(row =>
             {
-                AgentSettings effective = new(row.EffectiveHeartbeatSeconds, row.EffectiveSettingsPollSeconds, row.EffectiveBatchIntervalSeconds);
-                AgentSettingsOverrides overrides = new(row.HeartbeatSeconds, row.SettingsPollSeconds, row.BatchIntervalSeconds);
+                AgentSettings effective = new(row.EffectiveHeartbeatSeconds, row.EffectiveSettingsPollSeconds, row.EffectiveBatchIntervalSeconds)
+                    { Features = (AgentFeatures?)row.EffectiveFeatures };
+                AgentSettingsOverrides overrides = new(row.HeartbeatSeconds, row.SettingsPollSeconds, row.BatchIntervalSeconds)
+                    { Features = new((AgentFeatures)row.EnabledFeatures, (AgentFeatures)row.DisabledFeatures) };
                 bool valid = AgentConfiguration.Valid(overrides) && effective.IsValid() && row.ChangeVersion.Length == 8 &&
                     (row.HeartbeatSeconds is null || row.HeartbeatSeconds == effective.HeartbeatSeconds) &&
                     (row.SettingsPollSeconds is null || row.SettingsPollSeconds == effective.SettingsPollSeconds) &&
@@ -149,7 +149,8 @@ internal static class AgentAuditFeedCore
                     new AgentSettingsSnapshot(AgentSettingsSnapshot.CurrentSchema, row.EffectiveRevision, effective).IsValid();
                 AgentSettingsAuditDetails? details = valid ? new AgentSettingsAuditDetails(row.HeartbeatSeconds, row.SettingsPollSeconds, row.BatchIntervalSeconds,
                     row.EffectiveHeartbeatSeconds, row.EffectiveSettingsPollSeconds, row.EffectiveBatchIntervalSeconds,
-                    row.EffectiveRevision, Convert.ToBase64String(row.ChangeVersion)) : null;
+                    row.EffectiveRevision, Convert.ToBase64String(row.ChangeVersion))
+                    { Features = overrides.Features, EffectiveFeatures = effective.Features } : null;
                 return new AuditFeedEntry(row.OccurredAt, row.ActorId, row.DeviceId,
                     valid ? AuditFeedAction.AgentSettingsChanged : AuditFeedAction.Unknown, AuditFeedOutcome.Recorded, details);
             }).ToArray();

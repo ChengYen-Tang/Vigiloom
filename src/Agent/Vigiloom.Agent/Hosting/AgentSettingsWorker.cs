@@ -11,7 +11,7 @@ namespace Vigiloom.Agent.Hosting;
 
 /// <summary>Restores local settings and periodically synchronizes them without blocking other workers.</summary>
 internal sealed class AgentSettingsWorker(AgentSettingsClient client, AgentQueueCapacityClient capacityClient, AgentMetricSettingsClient metricClient, AgentLogSettingsClient logClient, AgentInventorySettingsClient inventoryClient, AgentIntegritySettingsClient integrityClient, AgentBaselineSettingsClient baselineClient, AgentSettingsRuntime runtime, AgentQueueCapacityRuntime capacity, AgentMetricSettingsRuntime metrics, AgentLogSettingsRuntime logs, InventorySettingsRuntime inventory, AgentIntegritySettingsRuntime integrity, AgentBaselineSettingsRuntime baseline, IConfiguration configuration,
-    TimeProvider clock, ILogger<AgentSettingsWorker> logger) : BackgroundService
+    TimeProvider clock, ILogger<AgentSettingsWorker> logger, AgentHeartbeatConnection connection, AgentWorkNotifications notifications) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -80,7 +80,7 @@ internal sealed class AgentSettingsWorker(AgentSettingsClient client, AgentQueue
                                 async () => (await baselineClient.LoadSavedAsync(vault, uri, stoppingToken)).Settings,
                                 saved => baseline.RestoreIfEmpty(owner, saved), () => { retryLocalRead = true; baseline.MarkFailure(owner, AgentConfigurationFailure.LocalStorage); }, directory, server, stoppingToken);
                         }
-                        AgentSettingsSyncResult result = await client.SyncAsync(vault, uri, stoppingToken);
+                        AgentSettingsSyncResult result = await client.SyncAsync(vault, uri, stoppingToken, connection.ReadSettingsAsync);
                         if (!IsCurrent(directory, server)) break;
                         if (result.Settings is not null) runtime.Publish(owner, result.Settings);
                         if (result.Status is AgentSettingsSyncStatus.NotRegistered or AgentSettingsSyncStatus.ServerMismatch) runtime.Bind(null);
@@ -256,7 +256,7 @@ internal sealed class AgentSettingsWorker(AgentSettingsClient client, AgentQueue
                         logger.LogWarning("Agent baseline settings synchronization failed: {ErrorType}.", ex.GetType().Name);
                     }
                     double seconds = retryLocalRead ? 30 : runtime.Current.SettingsPollSeconds * (0.8 + Random.Shared.NextDouble() * 0.4);
-                    if (!await DelayAsync(TimeSpan.FromSeconds(seconds), stoppingToken)) return;
+                    await notifications.WaitForSettingsAsync(TimeSpan.FromSeconds(seconds), clock, stoppingToken);
                 } while (IsCurrent(directory, server));
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }

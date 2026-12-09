@@ -273,7 +273,8 @@ app.MapGet("/api/v1/agent/settings", async (HttpContext context, HostAgentConfig
 {
     AgentSettingsSnapshot? snapshot = await service.GetForAgentAsync((RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!, token);
     if (snapshot is null) return Results.Unauthorized();
-    EntityTagHeaderValue tag = new($"\"{snapshot.Revision}\"");
+    if (context.Request.Query["features"] != "1") snapshot = snapshot with { Settings = snapshot.Settings with { Features = null } };
+    EntityTagHeaderValue tag = new($"\"{snapshot.EntityTag}\"");
     context.Response.GetTypedHeaders().ETag = tag;
     context.Response.Headers.CacheControl = "private, no-store";
     IList<EntityTagHeaderValue> requested = context.Request.GetTypedHeaders().IfNoneMatch;

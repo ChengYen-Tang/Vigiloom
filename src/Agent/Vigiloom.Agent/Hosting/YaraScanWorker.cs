@@ -6,6 +6,7 @@ using Vigiloom.Agent.Core.Transport;
 using Vigiloom.Agent.Core.Metrics;
 using Vigiloom.Agent.Hosting.Metrics;
 using Vigiloom.Contracts.Agent.Security;
+using Vigiloom.Contracts.Agent;
 
 namespace Vigiloom.Agent.Hosting;
 
@@ -29,7 +30,7 @@ internal sealed class YaraScanWorker(AgentYaraClient client, AgentSettingsRuntim
                     await using IAsyncDisposable ownership = vault.AcquireYaraOwnership();
                     AgentSettingsOwner? owner = await AgentSettingsClient.GetOwnerAsync(vault, uri, stoppingToken);
                     if (!IsCurrent(directory, server) || owner is null || pending is { } old && old.Owner != owner) pending = null;
-                    if (owner is not null && pending is null && await client.NextAsync(vault, uri, stoppingToken) is { } job &&
+                    if (settings.Current.IsEnabled(AgentFeatures.Yara) && owner is not null && pending is null && await client.NextAsync(vault, uri, stoppingToken) is { } job &&
                         IsCurrent(directory, server) && job.AgentId == owner.AgentId && await AgentSettingsClient.GetOwnerAsync(vault, uri, stoppingToken) == owner)
                     {
                         DurableBatchQueue? queue = new(vault, owner.AgentId);
@@ -143,7 +144,8 @@ internal sealed class YaraScanWorker(AgentYaraClient client, AgentSettingsRuntim
         {
             await File.WriteAllTextAsync(rules, request.Rules, token);
             string name = OperatingSystem.IsWindows() ? RuntimeInformation.ProcessArchitecture == Architecture.X86 ? "yara32.exe" : "yara64.exe" : "yara";
-            string installed = Path.Combine(AppContext.BaseDirectory, name);
+            string? tools = configuration["Vigiloom:Agent:ToolsDirectory"];
+            string installed = Path.Combine(string.IsNullOrEmpty(tools) ? AppContext.BaseDirectory : tools, name);
             YaraScanResult result = await YaraScanner.ScanAsync(File.Exists(installed) ? installed : name, rules, request.FilePath,
                 request.MaximumBytes, TimeSpan.FromSeconds(request.TimeoutSeconds), token);
             await using (IAsyncDisposable lease = await budget.AcquireAsync(token))

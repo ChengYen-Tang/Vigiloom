@@ -34,11 +34,13 @@ internal sealed class AgentConnectionWorker(IConfiguration configuration, AgentW
                             .Build();
                         connection.On("UpdateAvailable", notifications.NotifyUpdate);
                         connection.On("ScanAvailable", notifications.NotifyScan);
+                        connection.On("SettingsChanged", notifications.NotifySettings);
                         connection.Closed += _ => { disconnected.TrySetResult(); return Task.CompletedTask; };
                         await connection.StartAsync(stoppingToken);
                         heartbeats.Set(connection, new Uri(uri.AbsoluteUri.TrimEnd('/') + "/"), credential);
                         notifications.NotifyUpdate();
                         notifications.NotifyScan();
+                        notifications.NotifySettings();
                         try { await disconnected.Task.WaitAsync(stoppingToken); }
                         finally { heartbeats.Clear(connection); }
                     }

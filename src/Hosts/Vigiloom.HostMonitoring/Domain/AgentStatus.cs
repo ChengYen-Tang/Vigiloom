@@ -37,6 +37,7 @@ public abstract class AgentStatus
     public string? AppliedConfigurationRevision { get; private set; }
     public int? AppliedHeartbeatSeconds { get; private set; }
     public int? AppliedSettingsPollSeconds { get; private set; }
+    public AgentFeatures? AppliedFeatures { get; private set; }
     public int? AppliedBatchIntervalSeconds { get; private set; }
     public DateTimeOffset? ConfigurationAppliedAt { get; private set; }
     public AgentConfigurationFailure? ConfigurationFailure { get; private set; }
@@ -108,6 +109,7 @@ public abstract class AgentStatus
         AppliedHeartbeatSeconds = report.Applied?.Settings.HeartbeatSeconds;
         AppliedSettingsPollSeconds = report.Applied?.Settings.SettingsPollSeconds;
         AppliedBatchIntervalSeconds = report.Applied?.Settings.BatchIntervalSeconds;
+        AppliedFeatures = report.Applied?.Settings.Features;
         ConfigurationAppliedAt = report.AppliedAt?.ToUniversalTime();
         ConfigurationFailure = report.Failure;
     }
@@ -214,6 +216,7 @@ public abstract class AgentStatus
         AppliedHeartbeatSeconds = null;
         AppliedSettingsPollSeconds = null;
         AppliedBatchIntervalSeconds = null;
+        AppliedFeatures = null;
         ConfigurationAppliedAt = null;
         ConfigurationFailure = null;
         LogStatusReportEpoch = null;

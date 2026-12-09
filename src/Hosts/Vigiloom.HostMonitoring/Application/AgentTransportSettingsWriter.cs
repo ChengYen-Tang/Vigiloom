@@ -33,6 +33,11 @@ internal static class AgentTransportSettingsWriter
         setting.HeartbeatSeconds = update.Overrides.HeartbeatSeconds;
         setting.SettingsPollSeconds = update.Overrides.SettingsPollSeconds;
         setting.BatchIntervalSeconds = update.Overrides.BatchIntervalSeconds;
+        if (update.Overrides.Features is AgentFeatureOverrides features)
+        {
+            setting.EnabledFeatures = (int)features.Enabled;
+            setting.DisabledFeatures = (int)features.Disabled;
+        }
         setting.UpdatedAt = now;
         setting.UpdatedBy = actorId;
         db.Entry(setting).Property(x => x.UpdatedAt).IsModified = true;
@@ -45,6 +50,9 @@ internal static class AgentTransportSettingsWriter
                 SettingId = setting.Id, DeviceId = deviceId, ActorId = actorId, OccurredAt = setting.UpdatedAt,
                 HeartbeatSeconds = setting.HeartbeatSeconds, SettingsPollSeconds = setting.SettingsPollSeconds,
                 BatchIntervalSeconds = setting.BatchIntervalSeconds,
+                EnabledFeatures = setting.EnabledFeatures,
+                DisabledFeatures = setting.DisabledFeatures,
+                EffectiveFeatures = (int?)view.Effective.Settings.Features,
                 EffectiveHeartbeatSeconds = view.Effective.Settings.HeartbeatSeconds,
                 EffectiveSettingsPollSeconds = view.Effective.Settings.SettingsPollSeconds,
                 EffectiveBatchIntervalSeconds = view.Effective.Settings.BatchIntervalSeconds,

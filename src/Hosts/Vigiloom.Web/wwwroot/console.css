@@ -314,3 +314,11 @@ dialog.connection-notice::backdrop { background: #10121abf; }
 .inventory-summary { display: flex; flex-wrap: wrap; gap: 8px 34px; }
 .inventory-summary > div { display: grid; gap: 3px; }
 @media (min-width: 821px) { .investigation-split { grid-template-columns: minmax(240px, .75fr) minmax(0, 1.75fr); } }
+
+.agent-feature-card { background: var(--rail); }
+.agent-feature-form { display: grid; gap: 12px; }
+.agent-feature-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(100px, 160px) minmax(75px, 104px); align-items: center; gap: 8px 12px; }
+.agent-feature-grid.platform { grid-template-columns: minmax(0, 1fr) minmax(100px, 160px); }
+.agent-feature-grid select { min-width: 0; width: 100%; }
+.agent-feature-grid label { color: inherit; }
+.agent-feature-status { display: flex; align-items: baseline; flex-wrap: wrap; gap: 12px; }

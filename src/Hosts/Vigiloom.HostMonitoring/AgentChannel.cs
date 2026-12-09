@@ -11,6 +11,27 @@ namespace Vigiloom.HostMonitoring;
 public sealed class AgentChannel(IHttpClientFactory clients, AgentHeartbeatLimits limits) : Hub
 {
     public static string Group(Guid agentId) => $"agent:{agentId:D}";
+    public static string DeviceGroup(Guid deviceId) => $"agent-device:{deviceId:D}";
+
+    public async Task<AgentSettingsSnapshot?> ReadSettings(string credential)
+    {
+        CancellationToken token = Context.ConnectionAborted;
+        HttpContext? context = Context.GetHttpContext();
+        if (context?.Items[typeof(RegisteredAgentIdentity)] is not RegisteredAgentIdentity connected) return null;
+        using System.Threading.RateLimiting.RateLimitLease slot = await limits.AcquireSlotAsync(token);
+        if (!slot.IsAcquired) return null;
+        using System.Threading.RateLimiting.RateLimitLease lease = await limits.AcquireAsync(connected.AgentId.ToString("D"), token);
+        if (!lease.IsAcquired) return null;
+
+        using HttpResponseMessage response = await clients.CreateClient("resources").PostAsJsonAsync(
+            "internal/v1/agents/authenticate", new AgentCredentialCommand(credential), token);
+        if (!response.IsSuccessStatusCode) return null;
+        RegisteredAgentIdentity? identity = await response.Content.ReadFromJsonAsync<RegisteredAgentIdentity>(cancellationToken: token);
+        if (identity is null || identity.AgentId != connected.AgentId || identity.DeviceId != connected.DeviceId ||
+            identity.DeviceGeneration != connected.DeviceGeneration) return null;
+        HostAgentConfiguration settings = context.RequestServices.GetRequiredService<HostAgentConfiguration>();
+        return await settings.GetForAgentAsync(identity, token);
+    }
 
     public async Task<int> Heartbeat(string credential, AgentHeartbeatReport? report)
     {
@@ -52,6 +73,8 @@ public sealed class AgentChannel(IHttpClientFactory clients, AgentHeartbeatLimit
             return;
         }
         await Groups.AddToGroupAsync(Context.ConnectionId, Group(agentId));
+        if (Context.GetHttpContext()?.Items[typeof(RegisteredAgentIdentity)] is RegisteredAgentIdentity identity)
+            await Groups.AddToGroupAsync(Context.ConnectionId, DeviceGroup(identity.DeviceId));
         await base.OnConnectedAsync();
     }
 }

@@ -15,7 +15,7 @@ namespace Vigiloom.Agent.Hosting.Baseline;
 internal sealed class BaselineWorker(AgentBaselineSettingsRuntime settings, AgentMetricSettingsRuntime metrics,
     SamplingBudgetCoordinator budget, IConfiguration configuration, TimeProvider clock, ILogger<BaselineWorker> logger,
     IMetricResourceMonitor? resourceMonitor = null,
-    Func<BaselineCheck, CancellationToken, Task<(string OperatingSystem, BaselineObservation Result)>>? collectOverride = null, AgentModuleFailures? failures = null) : BackgroundService
+    Func<BaselineCheck, CancellationToken, Task<(string OperatingSystem, BaselineObservation Result)>>? collectOverride = null, AgentModuleFailures? failures = null, AgentSettingsRuntime? features = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -28,6 +28,12 @@ internal sealed class BaselineWorker(AgentBaselineSettingsRuntime settings, Agen
         {
             while (!stoppingToken.IsCancellationRequested)
             {
+                if (features?.Current.IsEnabled(AgentFeatures.Baseline) == false)
+                {
+                    try { await Task.Delay(TimeSpan.FromSeconds(5), clock, stoppingToken); }
+                    catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+                    continue;
+                }
                 try
                 {
                     string? directory = configuration["Vigiloom:Agent:StateDirectory"];

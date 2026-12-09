@@ -82,7 +82,7 @@ public sealed class HostAgentMonitoring(IDbContextFactory<HostMonitoringDbContex
                 throw new InvalidOperationException("Host status does not match the current Agent registration.");
             agent = new AgentSettingsObservation(registration.CreatedAt, status?.LastHeartbeatAt, status?.HeartbeatSafetyIntervalSeconds ?? 30,
                 status?.ConfigurationReportedAt, status?.AppliedConfigurationRevision, status?.AppliedHeartbeatSeconds,
-                status?.AppliedSettingsPollSeconds, status?.AppliedBatchIntervalSeconds, status?.ConfigurationAppliedAt, status?.ConfigurationFailure);
+                status?.AppliedSettingsPollSeconds, status?.AppliedBatchIntervalSeconds, status?.ConfigurationAppliedAt, status?.ConfigurationFailure, status?.AppliedFeatures);
         }
         AgentSettingsStatus result = AgentSettingsStatusFormatter.Create(device, desired, agent, clock.GetUtcNow());
         await transaction.CommitAsync(token);

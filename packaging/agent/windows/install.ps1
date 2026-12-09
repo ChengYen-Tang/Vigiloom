@@ -24,7 +24,8 @@ $updaterState = Join-Path $stateRoot 'Updater'
 $agentName = 'Vigiloom Agent'
 $updaterName = 'Vigiloom Updater'
 foreach ($file in @((Join-Path $agentSource 'Vigiloom.Agent.exe'), (Join-Path $updaterSource 'Vigiloom.Updater.exe'),
-    (Join-Path $bundle 'native.ps1'), (Join-Path $bundle 'service-operations.ps1'), (Join-Path $bundle 'remove.ps1'), (Join-Path $bundle 'restore.ps1'))) {
+    (Join-Path $bundle 'native.ps1'), (Join-Path $bundle 'service-operations.ps1'), (Join-Path $bundle 'remove.ps1'), (Join-Path $bundle 'restore.ps1'),
+    (Join-Path $bundle 'install-dependencies.ps1'), (Join-Path $bundle 'grant-sysmon-read.ps1'))) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw 'The installer bundle is incomplete.' }
 }
 $architecture = Get-AgentExecutableArchitecture (Join-Path $agentSource 'Vigiloom.Agent.exe')
@@ -112,7 +113,7 @@ try {
     $toolsRoot = Join-Path $programRoot 'Tools'
     [void](New-Item -ItemType Directory -Path $agentRoot, $updaterRoot, $toolsRoot -Force)
     Copy-Item -LiteralPath (Join-Path $bundle 'native.ps1'), (Join-Path $bundle 'service-operations.ps1'), (Join-Path $bundle 'remove.ps1'), (Join-Path $bundle 'restore.ps1') -Destination $toolsRoot
-    if (Test-Path -LiteralPath (Join-Path $bundle 'grant-sysmon-read.ps1')) { Copy-Item -LiteralPath (Join-Path $bundle 'grant-sysmon-read.ps1') -Destination $toolsRoot }
+    & (Join-Path $bundle 'install-dependencies.ps1') -ToolsDirectory $toolsRoot -Architecture $architecture
     Copy-Item -Path (Join-Path $agentSource '*') -Destination $agentRoot -Recurse -Force
     Copy-Item -Path (Join-Path $updaterSource '*') -Destination $updaterRoot -Recurse -Force
     $bytes = [Text.Encoding]::ASCII.GetBytes($enrollment)
@@ -122,7 +123,7 @@ try {
     $updaterRegistry = "HKLM:\SYSTEM\CurrentControlSet\Services\$updaterName"
     New-ItemProperty -LiteralPath $agentRegistry -Name Environment -PropertyType MultiString -Value @(
         "Vigiloom__Agent__Server=$serverText", "Vigiloom__Agent__StateDirectory=$agentState",
-        'Vigiloom__Agent__UpdaterPipe=Vigiloom.Updater') | Out-Null
+        "Vigiloom__Agent__ToolsDirectory=$toolsRoot", 'Vigiloom__Agent__UpdaterPipe=Vigiloom.Updater') | Out-Null
     New-ItemProperty -LiteralPath $updaterRegistry -Name Environment -PropertyType MultiString -Value @(
         "Vigiloom__Updater__Server=$serverText", "Vigiloom__Updater__DeviceId=$device",
         "Vigiloom__Updater__InstallationRoot=$(Join-Path $programRoot 'Agent')", "Vigiloom__Updater__StateDirectory=$updaterState",

@@ -14,7 +14,7 @@ namespace Vigiloom.Agent.Hosting.Logs;
 /// <summary>Collects enabled host sources while holding the state directory's exclusive log producer lease.</summary>
 internal sealed class LogWorker(AgentLogSettingsRuntime settings, AgentMetricSettingsRuntime metrics, IConfiguration configuration,
     TimeProvider clock, ILogger<LogWorker> logger, IMetricResourceMonitor? monitor = null, SamplingBudgetCoordinator? sharedBudget = null,
-    AgentLogStatusRuntime? statusRuntime = null, AgentModuleFailures? failures = null) : BackgroundService
+    AgentLogStatusRuntime? statusRuntime = null, AgentModuleFailures? failures = null, AgentSettingsRuntime? features = null) : BackgroundService
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(5);
 
@@ -31,6 +31,12 @@ internal sealed class LogWorker(AgentLogSettingsRuntime settings, AgentMetricSet
         {
             while (!stoppingToken.IsCancellationRequested)
             {
+                if (features?.Current.IsEnabled(AgentFeatures.Logs) == false)
+                {
+                    try { await Task.Delay(TimeSpan.FromSeconds(5), clock, stoppingToken); }
+                    catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+                    continue;
+                }
                 TimeSpan delay = PollInterval;
                 try
                 {
