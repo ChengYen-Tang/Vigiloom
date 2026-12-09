@@ -44,6 +44,36 @@ public sealed class PingSqlTests
     }
 
     [TestMethod]
+    public Task OverviewMatchesTargetPriorityVersionAndStalenessOfFullStatus() => WithReusableDatabase(async (resources, network, token) =>
+    {
+        TestClock clock = new();
+        (Device router, Device server) = await SeedAsync(resources, token);
+        PingSettings settings = new(network, clock, new OperationAuditWriter());
+        await settings.EnsureAsync(token);
+        PingStore store = new(network, new TestDevicePingSource(resources), clock);
+        await store.ReconcileAsync(await settings.GetAsync(token), token);
+        await using (NetworkDbContext db = network.CreateDbContext())
+        {
+            PingTargetState[] targets = await db.PingTargets.ToArrayAsync(token);
+            foreach (PingTargetState target in targets)
+            {
+                target.State = Reachability.Unreachable;
+                target.Outcome = PingOutcome.Timeout;
+                target.MeasuredAt = target.Target == server.Address ? clock.Now.AddMinutes(-5) : clock.Now;
+            }
+            await db.SaveChangesAsync(token);
+        }
+
+        PingDeviceSnapshot[] devices = [new(server.Id, server.Version, [server.Address, "::1"]), new(router.Id, new byte[8], [router.Address])];
+        IReadOnlyDictionary<Guid, PingOverviewStatus> result = await store.GetOverviewAsync(devices, token);
+        IReadOnlyDictionary<Guid, PingOverviewStatus> baseline = PingOverviewStatus.FromStatuses(await store.GetStatusesAsync(devices, token));
+        Assert.AreEqual(baseline[router.Id], result[router.Id]);
+        Assert.AreEqual(baseline[server.Id], result[server.Id]);
+        Assert.AreEqual(Reachability.Unknown, result[router.Id].State);
+        Assert.AreEqual("::1", result[server.Id].Target);
+    });
+
+    [TestMethod]
     public Task VerifyClaimedBatch_PreservesPositionsWhenOneLeaseOrDeviceIsStale() => WithReusableDatabase(async (resources, network, token) =>
     {
         TestClock clock = new();

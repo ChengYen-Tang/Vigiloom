@@ -16,6 +16,7 @@ using Vigiloom.Web.Publishing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
+using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Resources;
@@ -41,7 +42,9 @@ namespace Vigiloom.Web.Tests;
 public sealed class WorkspaceOverviewTests(TestContext context)
 {
     [TestMethod]
-    public Task OverviewUsesHostServiceForAgentStatus() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+    [DataRow(false)]
+    [DataRow(true)]
+    public Task OverviewUsesHostServiceForAgentStatus(bool suppliesBinding) => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
     {
         using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
         OnlineAgentStatus? reader = new();
@@ -59,7 +62,7 @@ public sealed class WorkspaceOverviewTests(TestContext context)
                 services.RemoveAll<IAgentOverviewReader>();
                 services.AddSingleton<IAgentOverviewReader>(reader);
                 services.RemoveAll<IPingStatusReader>(); services.AddSingleton<IPingStatusReader>(new OverviewPing());
-                services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => new OverviewDevice(hostId));
+                services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => new OverviewDevice(hostId, suppliesBinding));
                 services.AddHttpClient<RemoteGroupManagement>().ConfigurePrimaryHttpMessageHandler(() => new OverviewUnavailable());
                 services.AddHttpClient<RemoteServiceMembership>().ConfigurePrimaryHttpMessageHandler(() => new OverviewUnavailable());
             });
@@ -71,6 +74,7 @@ public sealed class WorkspaceOverviewTests(TestContext context)
         Assert.AreEqual("連線中", overview.Agents.Items.Single(x => x.Id == hostId).State);
         Assert.AreEqual(1, overview.Agents.Healthy);
         Assert.AreEqual(1, overview.Ping.Healthy);
+        Assert.AreEqual(suppliesBinding, reader.ReceivedBinding);
         reader.Fail = true;
         WorkspaceOverview? unavailable = await client.GetFromJsonAsync<WorkspaceOverview>("/api/v1/workspace/overview", token);
         Assert.IsNotNull(unavailable);
@@ -79,11 +83,18 @@ public sealed class WorkspaceOverviewTests(TestContext context)
         Assert.IsFalse(unavailable.Ping.Unavailable);
     }, context.CancellationToken);
 
-    private sealed class OverviewDevice(Guid id) : HttpMessageHandler
+    private sealed class OverviewDevice(Guid id, bool suppliesBinding) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             DateTimeOffset now = DateTimeOffset.UtcNow;
+            if (suppliesBinding)
+            {
+                DeviceAgentOverview binding = new(new(id, 0, true), new(Guid.CreateVersion7(), 0, now, null));
+                DeviceOverviewPage summary = new([new(id, "Remote monitored host", "host.example", [], true, true, new byte[8], binding)],
+                    1, 50, HasMore: false);
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(summary) });
+            }
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new DevicePage(
                 [new(id, "Remote monitored host", "host.example", [], true, true, false, now, now, Convert.ToBase64String(new byte[8]))], 1, 50, 1)) });
         }
@@ -104,6 +115,15 @@ public sealed class WorkspaceOverviewTests(TestContext context)
     private sealed class OnlineAgentStatus : IAgentOverviewReader
     {
         public bool Fail { get; set; }
+        internal bool ReceivedBinding { get; private set; }
+
+        public Task<IReadOnlyDictionary<Guid, AgentConnectionStatus>> GetConnectionsAsync(IReadOnlyList<DeviceAgentOverview> devices, CancellationToken token)
+        {
+            ReceivedBinding = true;
+            Assert.IsNotNull(Assert.ContainsSingle(devices).Registration);
+            return GetConnectionsAsync(devices.Select(device => device.Device.DeviceId).ToArray(), token);
+        }
+
         public Task<IReadOnlyDictionary<Guid, AgentConnectionStatus>> GetConnectionsAsync(IReadOnlyList<Guid> deviceIds, CancellationToken token) =>
             Fail ? throw new HttpRequestException("Host service unavailable") :
                 Task.FromResult<IReadOnlyDictionary<Guid, AgentConnectionStatus>>(deviceIds.ToDictionary(id => id,

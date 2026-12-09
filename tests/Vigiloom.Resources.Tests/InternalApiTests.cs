@@ -38,6 +38,63 @@ public sealed class InternalApiTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
+    public Task MonitoringOverviewSelectsGroupAndCurrentAgentBinding() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            using WebApplicationFactory<Program> host = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Development");
+                builder.UseSetting("ConnectionStrings:Resources", database.ConnectionString);
+                builder.ConfigureTestServices(services => services.RemoveAll<Microsoft.Extensions.Hosting.IHostedService>());
+            });
+            IDbContextFactory<ResourcesDbContext> contexts = host.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>();
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            Device active = new("Active", "active.example", true, now);
+            Device disabled = new("Disabled", "disabled.example", true, now);
+            disabled.Update(disabled.Name, disabled.Address, disabled.DeepMonitoring, false, now);
+            Device archived = new("Archived", "archived.example", false, now);
+            archived.Archive(now);
+            Device selfDevice = new("Self node", "self.example", false, now);
+            Group group = new("Servers", now);
+            Group self = new("Self", now);
+            Guid currentAgent = Guid.CreateVersion7();
+            await using (ResourcesDbContext db = await contexts.CreateDbContextAsync(token))
+            {
+                await db.Database.MigrateAsync(token);
+                db.Devices.AddRange(active, disabled, archived, selfDevice);
+                db.Groups.AddRange(group, self);
+                db.DeviceGroups.AddRange(new DeviceGroup(group.Id, active.Id), new(group.Id, archived.Id), new(self.Id, selfDevice.Id));
+                db.DeviceTargets.Add(new DeviceTarget(active.Id, "extra.example"));
+                db.Agents.AddRange(
+                    new RegisteredAgent { Id = currentAgent, DeviceId = active.Id, DeviceGeneration = 0, CreatedAt = now, Verifier = new byte[32] },
+                    new RegisteredAgent { Id = Guid.CreateVersion7(), DeviceId = active.Id, DeviceGeneration = 0, CreatedAt = now, RevokedAt = now, Verifier = new byte[32] },
+                    new RegisteredAgent { Id = Guid.CreateVersion7(), DeviceId = disabled.Id, DeviceGeneration = 1, CreatedAt = now, Verifier = new byte[32] });
+                await db.SaveChangesAsync(token);
+            }
+            using HttpClient client = host.CreateClient();
+            const string overview = "/internal/v1/device-management/overview";
+            DeviceOverviewPage? all = await client.GetFromJsonAsync<DeviceOverviewPage>(overview + "?page=1&excludeSelf=true&summary=true", token);
+            Assert.IsNotNull(all);
+            Assert.IsFalse(all.HasNextPage());
+            Assert.IsNull(all.Total);
+            Assert.AreSequenceEqual(new[] { active.Id, disabled.Id }, all.Items.Select(item => item.Id));
+            DeviceOverviewItem hiddenAgent = all.Items.Single(item => item.Id == disabled.Id);
+            Assert.IsNotNull(hiddenAgent.Agent);
+            Assert.IsFalse(hiddenAgent.Agent.Device.Eligible);
+            Assert.IsNull(hiddenAgent.Agent.Registration);
+
+            DeviceOverviewPage? selection = await client.GetFromJsonAsync<DeviceOverviewPage>($"{overview}/groups/{group.Id:D}?page=1&summary=true", token);
+            Assert.IsNotNull(selection);
+            DeviceOverviewItem shown = Assert.ContainsSingle(selection.Items);
+            Assert.AreEqual(active.Id, shown.Id);
+            Assert.AreSequenceEqual(active.Version, shown.Version);
+            Assert.AreSequenceEqual(new[] { "extra.example" }, shown.AdditionalTargets);
+            Assert.IsNotNull(shown.Agent?.Registration);
+            Assert.IsTrue(shown.Agent.Device.Eligible);
+            Assert.AreEqual(currentAgent, shown.Agent.Registration.Id);
+        }, TestContext.CancellationToken);
+
+    [TestMethod]
     public Task PingEndpointsCanReturnOnlyTheRequestedDeviceOrVerificationStatus() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {

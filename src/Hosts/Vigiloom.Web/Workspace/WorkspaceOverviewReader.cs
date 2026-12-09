@@ -1,3 +1,4 @@
+using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Resources;
@@ -62,20 +63,20 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
         bool agentUnavailable = false;
         for (int page = 1; ; page++)
         {
-            DevicePage batch = await devices.ListForOverviewAsync(page, token, groupId, excludeSelf: !includeSelf && groupId is null);
+            DeviceOverviewPage batch = await devices.ReadMonitoringOverviewAsync(page, token, groupId, excludeSelf: !includeSelf && groupId is null);
             if (batch.Items.Count == 0) break;
             PingDeviceSnapshot[] snapshots = batch.Items.Where(x => x.Enabled).Select(x => new PingDeviceSnapshot(x.Id,
-                Convert.FromBase64String(x.Version), new[] { x.Address }.Concat(x.AdditionalTargets).ToArray())).ToArray();
-            Guid[] agentIds = batch.Items.Where(x => x.DeepMonitoring).Select(x => x.Id).ToArray();
-            IReadOnlyDictionary<Guid, DevicePingStatus> pingStates;
+                x.Version, new[] { x.Address }.Concat(x.AdditionalTargets).ToArray())).ToArray();
+            DeviceOverviewItem[] agentDevices = agentUnavailable ? [] : batch.Items.Where(x => x.DeepMonitoring).ToArray();
+            IReadOnlyDictionary<Guid, PingOverviewStatus> pingStates;
             IReadOnlyDictionary<Guid, AgentConnectionStatus>? agentStates = null;
-            if (agentUnavailable || agentIds.Length == 0)
-                pingStates = await ping.GetStatusesAsync(snapshots, token);
+            if (agentDevices.Length == 0)
+                pingStates = await ping.GetOverviewAsync(snapshots, token);
             else
             {
                 using CancellationTokenSource agentRead = CancellationTokenSource.CreateLinkedTokenSource(token);
-                Task<IReadOnlyDictionary<Guid, DevicePingStatus>> pingRead = ping.GetStatusesAsync(snapshots, token);
-                Task<IReadOnlyDictionary<Guid, AgentConnectionStatus>?> agentTask = ReadAgentConnectionsAsync(agentIds, agentRead.Token);
+                Task<IReadOnlyDictionary<Guid, PingOverviewStatus>> pingRead = ping.GetOverviewAsync(snapshots, token);
+                Task<IReadOnlyDictionary<Guid, AgentConnectionStatus>?> agentTask = ReadAgentConnectionsAsync(agentDevices, agentRead.Token);
                 try { pingStates = await pingRead; }
                 catch
                 {
@@ -87,14 +88,14 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
                 agentStates = await agentTask;
                 agentUnavailable = agentStates is null;
             }
-            foreach (DeviceDetails? device in batch.Items)
+            foreach (DeviceOverviewItem device in batch.Items)
             {
                 pingCount++;
                 WorkspaceItem item;
                 if (!device.Enabled) item = new(device.Id, device.Name, device.Address, "已停用", null, 3);
-                else if (pingStates.TryGetValue(device.Id, out DevicePingStatus? reading) && reading.Targets.OrderBy(PingPriority).FirstOrDefault() is { } status)
+                else if (pingStates.TryGetValue(device.Id, out PingOverviewStatus? status))
                 {
-                    item = new(device.Id, device.Name, status.Target, status.DisplayState, status.MeasuredAt, PingPriority(status));
+                    item = new(device.Id, device.Name, status.Target, status.DisplayState, status.MeasuredAt, PingOverviewStatus.Priority(status.State));
                 }
                 else item = new(device.Id, device.Name, device.Address, "尚無量測資料", null, 1);
                 if (item.Priority < 2) pingAttention++;
@@ -109,15 +110,20 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
                 if (agent.State == AgentConnectionState.Online) agentHealthy++;
                 Keep(agentItems, new(device.Id, device.Name, device.Address, AgentName(agent.State), agent.LastHeartbeatAt, priority));
             }
-            if ((long)page * batch.PageSize >= batch.Total) break;
+            if (!batch.HasNextPage()) break;
         }
         return (new(pingCount, pingAttention, pingItems) { Affected = pingAffected, Healthy = pingHealthy },
             agentUnavailable ? Empty(true) : new(agentCount, agentAttention, agentItems) { Affected = agentAffected, Healthy = agentHealthy });
     }
 
-    private async Task<IReadOnlyDictionary<Guid, AgentConnectionStatus>?> ReadAgentConnectionsAsync(Guid[] ids, CancellationToken token)
+    private async Task<IReadOnlyDictionary<Guid, AgentConnectionStatus>?> ReadAgentConnectionsAsync(DeviceOverviewItem[] devices, CancellationToken token)
     {
-        try { return await agents.GetConnectionsAsync(ids, token); }
+        try
+        {
+            return devices.All(device => device.Agent is not null)
+                ? await agents.GetConnectionsAsync(Array.ConvertAll(devices, device => device.Agent!), token)
+                : await agents.GetConnectionsAsync(Array.ConvertAll(devices, device => device.Id), token);
+        }
         catch (Exception ex) when (!token.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Unable to load Agent overview");
@@ -176,7 +182,6 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
         return new(count, attention, items) { Affected = affected, Healthy = healthy };
     }
 
-    private static int PingPriority(PingTargetStatus state) => state.State switch { Reachability.Unreachable => 0, Reachability.Unknown => 1, _ => 2 };
     private static string AgentName(AgentConnectionState state) => state switch
     {
         AgentConnectionState.Online => "連線中", AgentConnectionState.Offline => "離線", AgentConnectionState.Disabled => "已停用",

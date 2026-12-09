@@ -19,7 +19,13 @@ internal sealed class RemoteDeviceManagement(HttpClient client) : IDeviceManagem
         }), token);
 
     public Task<DevicePage> ListForOverviewAsync(int page, CancellationToken token, Guid? groupId = null, bool excludeSelf = false) =>
-        GetRequiredAsync<DevicePage>(groupId is { } id ? $"{Root}/overview/groups/{id:D}?page={page}" : $"{Root}/overview?page={page}&excludeSelf={excludeSelf}", token);
+        GetRequiredAsync<DevicePage>(OverviewPath(page, groupId, excludeSelf), token);
+
+    public Task<DeviceOverviewPage> ReadMonitoringOverviewAsync(int page, CancellationToken token, Guid? groupId = null, bool excludeSelf = false) =>
+        GetRequiredAsync<DeviceOverviewPage>(OverviewPath(page, groupId, excludeSelf) + "&summary=true", token);
+
+    private static string OverviewPath(int page, Guid? groupId, bool excludeSelf) =>
+        groupId is { } id ? $"{Root}/overview/groups/{id:D}?page={page}" : $"{Root}/overview?page={page}&excludeSelf={excludeSelf}";
 
     public async Task<DeviceDetails?> GetAsync(Guid id, CancellationToken token)
     {

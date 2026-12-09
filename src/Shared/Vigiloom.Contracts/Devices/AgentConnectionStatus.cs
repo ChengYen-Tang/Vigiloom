@@ -44,4 +44,7 @@ public interface IAgentStatusReader
 public interface IAgentOverviewReader
 {
     Task<IReadOnlyDictionary<Guid, AgentConnectionStatus>> GetConnectionsAsync(IReadOnlyList<Guid> deviceIds, CancellationToken token);
+
+    Task<IReadOnlyDictionary<Guid, AgentConnectionStatus>> GetConnectionsAsync(IReadOnlyList<DeviceAgentOverview> devices, CancellationToken token) =>
+        GetConnectionsAsync(devices.Select(item => item.Device.DeviceId).ToArray(), token);
 }

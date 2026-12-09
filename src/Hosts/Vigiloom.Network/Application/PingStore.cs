@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Storage;
 using Vigiloom.Contracts.Network;
+using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Resources;
 using Vigiloom.Network.Domain;
 using Vigiloom.Network.Persistence;
@@ -351,6 +352,44 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
         return devicesToRead.ToDictionary(x => x.Id, x => MapStatus(x.Id, x.Targets, Convert.ToBase64String(x.Version), lookup[x.Id], settings, now));
     }
 
+    public async Task<IReadOnlyDictionary<Guid, PingOverviewStatus>> GetOverviewAsync(IReadOnlyList<PingDeviceSnapshot> devices, CancellationToken token)
+    {
+        if (devices.Count > DeviceOverviewPage.MaximumPageSize) throw new ArgumentOutOfRangeException(nameof(devices));
+        Dictionary<Guid, PingOverviewStatus> result = new(devices.Count);
+        if (devices.Count == 0) return result;
+        Guid[] ids = devices.Select(device => device.Id).ToArray();
+        string[] targets = devices.SelectMany(device => device.Targets).Distinct(StringComparer.Ordinal).ToArray();
+        await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
+        Dictionary<(Guid DeviceId, string Target), OverviewTarget> rows = await db.PingTargets.AsNoTracking()
+            .Where(state => ids.Contains(state.DeviceId) && state.Enabled && targets.Contains(state.Target))
+            .Select(state => new OverviewTarget(state.DeviceId, state.Target, state.DeviceVersion, state.State, state.Outcome, state.MeasuredAt))
+            .ToDictionaryAsync(state => (state.DeviceId, state.Target), token);
+        int interval = await db.PingSettings.AsNoTracking().Where(setting => setting.Name == "central")
+            .Select(setting => (int?)setting.IntervalSeconds).SingleOrDefaultAsync(token) ?? 30;
+        DateTimeOffset now = clock.GetUtcNow();
+        foreach (PingDeviceSnapshot device in devices)
+        {
+            PingOverviewStatus? best = null;
+            int bestPriority = int.MaxValue;
+            foreach (string target in device.Targets)
+            {
+                rows.TryGetValue((device.Id, target), out OverviewTarget? row);
+                if (row is not null && !row.Version.AsSpan().SequenceEqual(device.Version)) row = null;
+                bool stale = IsStale(row?.MeasuredAt, now, interval);
+                Reachability state = stale ? Reachability.Unknown : row?.State ?? Reachability.Unknown;
+                int priority = PingOverviewStatus.Priority(state);
+                if (priority >= bestPriority) continue;
+                best = new(target, state, Describe(state, row?.Outcome, row?.MeasuredAt, stale), row?.MeasuredAt);
+                bestPriority = priority;
+                if (state == Reachability.Unreachable) break;
+            }
+            if (best is not null) result.Add(device.Id, best);
+        }
+        return result;
+    }
+
+    private sealed record OverviewTarget(Guid DeviceId, string Target, byte[] Version, Reachability State, PingOutcome? Outcome, DateTimeOffset? MeasuredAt);
+
     private static DevicePingStatus MapStatus(Guid id, IReadOnlyList<string> targets, string deviceVersion, IEnumerable<PingTargetState> rows, PingSetting? settings, DateTimeOffset now)
     {
         Dictionary<string, PingTargetState> byTarget = rows.ToDictionary(x => x.Target, StringComparer.Ordinal);
@@ -364,18 +403,21 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
                 continue;
             }
             bool stale = IsStale(state.MeasuredAt, now, settings?.IntervalSeconds ?? 30);
-            string display = state.MeasuredAt is null ? "尚無量測資料" : stale ? "資料過期" : state.Outcome switch
-            {
-                PingOutcome.DnsError => "DNS 解析失敗",
-                PingOutcome.PermissionDenied => "監測器權限不足",
-                PingOutcome.MonitorError => "監測器錯誤",
-                _ => state.State switch { Reachability.Reachable => "可達", Reachability.Unreachable => "不可達", _ => "待確認" }
-            };
+            string display = Describe(state.State, state.Outcome, state.MeasuredAt, stale);
             result.Add(new(target, state.ResolvedAddress, state.Location, stale ? Reachability.Unknown : state.State, display,
                 state.Outcome, state.LatencyMilliseconds, state.MeasuredAt, stale));
         }
         return new(id, result, new(settings?.IntervalSeconds ?? 30, settings?.TimeoutSeconds ?? 2, settings?.FailureThreshold ?? 3, settings?.SuccessThreshold ?? 2));
     }
+
+    private static string Describe(Reachability state, PingOutcome? outcome, DateTimeOffset? measuredAt, bool stale) =>
+        measuredAt is null ? "尚無量測資料" : stale ? "資料過期" : outcome switch
+        {
+            PingOutcome.DnsError => "DNS 解析失敗",
+            PingOutcome.PermissionDenied => "監測器權限不足",
+            PingOutcome.MonitorError => "監測器錯誤",
+            _ => state switch { Reachability.Reachable => "可達", Reachability.Unreachable => "不可達", _ => "待確認" }
+        };
 
     private static bool IsStale(DateTimeOffset? measuredAt, DateTimeOffset now, int intervalSeconds) =>
         measuredAt is { } time && now - time > TimeSpan.FromSeconds(Math.Max(90, 2 * intervalSeconds));

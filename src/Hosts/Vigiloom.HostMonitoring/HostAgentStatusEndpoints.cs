@@ -37,6 +37,17 @@ internal static class HostAgentStatusEndpoints
                 ?? throw new InvalidOperationException("Resources returned an empty Agent overview.");
             return Results.Ok(await monitoring.GetConnectionsAsync(devices, token));
         });
+        app.MapPost("/internal/v1/agent-connections/snapshot", async (DeviceAgentOverview[] devices, HostAgentMonitoring monitoring, CancellationToken token) =>
+        {
+            if (devices.Length > DeviceOverviewPage.MaximumPageSize ||
+                !devices.All(item => item?.Device is { DeviceId.Version: 7, Generation: >= 0 } &&
+                    (item.Registration is null || item.Registration.Id.Version == 7)) ||
+                devices.DistinctBy(item => item.Device.DeviceId).Count() != devices.Length)
+                return Results.BadRequest();
+            // The overview uses the Resources-owned binding for display only. Other Host entry points
+            // still resolve the current authorization and enrollment state themselves.
+            return Results.Ok(await monitoring.GetConnectionsAsync(devices, token));
+        }).Produces<IReadOnlyDictionary<Guid, AgentConnectionStatus>>().Produces(StatusCodes.Status400BadRequest);
         app.MapGet("/api/v1/devices/{id:guid}/agent-status", ReadAsync).RequireAuthorization("MonitoringApiRead").RequireRateLimiting("api-client")
             .Produces<AgentConnectionStatus>().ProducesProblem(401).ProducesProblem(403).ProducesProblem(404)
             .WithSummary("Get Agent connectivity independently of device Ping");

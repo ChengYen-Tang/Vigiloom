@@ -2,9 +2,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Vigiloom.BuildingBlocks.Operations;
+using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Publishing;
+using Vigiloom.Contracts.Resources;
 using Vigiloom.Resources.Domain;
 using Vigiloom.Resources.Persistence;
 
@@ -22,18 +24,48 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
 
     /// <summary>Reads bounded batches for the authenticated monitoring overview.</summary>
     public Task<DevicePage> ListForOverviewAsync(int page, CancellationToken token, Guid? groupId = null, bool excludeSelf = false) =>
-        ListCoreAsync(null, "name", false, false, page, 250, token, groupId, excludeSelf);
+        ListCoreAsync(null, "name", false, false, page, DeviceOverviewPage.MaximumPageSize, token, groupId, excludeSelf);
+
+    public async Task<DeviceOverviewPage> ReadMonitoringOverviewAsync(int page, CancellationToken token, Guid? groupId = null, bool excludeSelf = false)
+    {
+        const int pageSize = DeviceOverviewPage.MaximumPageSize;
+        page = Math.Clamp(page, 1, int.MaxValue / pageSize);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        IQueryable<Device> pageDevices = ScopedDevices(db, false, groupId, excludeSelf)
+            .OrderBy(device => device.Name).ThenBy(device => device.RowId).Skip((page - 1) * pageSize).Take(pageSize + 1);
+        OverviewDevice[] candidates = await (from device in pageDevices
+            join agent in db.Agents.AsNoTracking().Where(item => item.RevokedAt == null)
+                on new { DeviceId = device.Id, Generation = device.AgentAuthorizationGeneration }
+                equals new { agent.DeviceId, Generation = agent.DeviceGeneration } into registrations
+            from agent in registrations.DefaultIfEmpty()
+            orderby device.Name, device.RowId
+            select new OverviewDevice(device.Id, device.Name, device.Address, device.DeepMonitoring, device.IsEnabled,
+                device.Version, device.AgentAuthorizationGeneration,
+                agent == null ? null : new AgentRegistrationSummary(agent.Id, agent.DeviceGeneration, agent.CreatedAt, null)))
+            .ToArrayAsync(token);
+        int deviceCount = Math.Min(candidates.Length, pageSize);
+        Guid[] enabled = candidates.Take(pageSize).Where(device => device.Enabled).Select(device => device.Id).ToArray();
+        DeviceTarget[] targets = enabled.Length == 0 ? [] : await db.DeviceTargets.AsNoTracking()
+            .Where(target => enabled.Contains(target.DeviceId)).OrderBy(target => target.Address).ToArrayAsync(token);
+        ILookup<Guid, string> byDevice = targets.ToLookup(target => target.DeviceId, target => target.Address);
+        DeviceOverviewItem[] items = new DeviceOverviewItem[deviceCount];
+        for (int i = 0; i < items.Length; i++)
+        {
+            OverviewDevice device = candidates[i];
+            DeviceAgentOverview? agent = device.DeepMonitoring
+                ? new(new DeviceAgentState(device.Id, device.AgentGeneration, device.Enabled), device.Registration) : null;
+            items[i] = new(device.Id, device.Name, device.Address, byDevice[device.Id].ToArray(), device.DeepMonitoring,
+                device.Enabled, device.Version, agent);
+        }
+        return new(items, page, pageSize, HasMore: candidates.Length > pageSize);
+    }
 
     private async Task<DevicePage> ListCoreAsync(string? search, string? sort, bool descending, bool archived, int page, int pageSize, CancellationToken token, Guid? groupId = null, bool excludeSelf = false)
     {
         page = Math.Clamp(page, 1, int.MaxValue / pageSize);
         search = search?.Trim();
         await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
-        IQueryable<Device>? query = db.Devices.AsNoTracking().Where(x => x.IsArchived == archived);
-        if (groupId is { } id) query = query.Where(x => db.DeviceGroups.Any(m => m.GroupId == id && m.DeviceId == x.Id));
-        if (excludeSelf && groupId is null)
-            query = query.Where(x => !db.DeviceGroups.Any(m => m.DeviceId == x.Id &&
-                db.Groups.Any(g => g.Id == m.GroupId && g.Name == SelfServiceRegistration.GroupName)));
+        IQueryable<Device> query = ScopedDevices(db, archived, groupId, excludeSelf);
         if (!string.IsNullOrEmpty(search)) query = query.Where(x => x.Name.Contains(search) || x.Address.Contains(search) ||
             db.DeviceTargets.Any(t => t.DeviceId == x.Id && t.Address.Contains(search)));
         int total = await query.CountAsync(token);
@@ -52,6 +84,18 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
         ILookup<Guid, string> lookup = targets.ToLookup(x => x.DeviceId, x => x.Address);
         return new DevicePage(devices.Select(x => Map(x, lookup[x.Id])).ToArray(), page, pageSize, total);
     }
+
+    private static IQueryable<Device> ScopedDevices(ResourcesDbContext db, bool archived, Guid? groupId, bool excludeSelf)
+    {
+        IQueryable<Device> devices = db.Devices.AsNoTracking().Where(device => device.IsArchived == archived);
+        if (groupId is { } id)
+            return devices.Where(device => db.DeviceGroups.Any(member => member.GroupId == id && member.DeviceId == device.Id));
+        return excludeSelf ? devices.Where(device => !db.DeviceGroups.Any(member => member.DeviceId == device.Id &&
+            db.Groups.Any(group => group.Id == member.GroupId && group.Name == SelfServiceRegistration.GroupName))) : devices;
+    }
+
+    private sealed record OverviewDevice(Guid Id, string Name, string Address, bool DeepMonitoring, bool Enabled,
+        byte[] Version, long AgentGeneration, AgentRegistrationSummary? Registration);
 
     public async Task<DeviceDetails?> GetAsync(Guid id, CancellationToken token)
     {

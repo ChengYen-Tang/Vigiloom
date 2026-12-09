@@ -6,6 +6,7 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
 using Vigiloom.BuildingBlocks.Operations;
+using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Resources;
@@ -146,6 +147,11 @@ app.MapPost("/internal/v1/ping/status", async (PingStatusRequest input, PingStor
     Results.Ok(await store.GetStatusAsync(input.DeviceId, input.Targets, input.DeviceVersion, token)));
 app.MapPost("/internal/v1/ping/statuses", async (PingDeviceSnapshot[] inputs, PingStore store, CancellationToken token) =>
     inputs.Length > 250 ? Results.BadRequest() : Results.Ok(await store.GetStatusesAsync(inputs, token)));
+app.MapPost("/internal/v1/ping/overview-statuses", async (PingDeviceSnapshot[] inputs, PingStore store, CancellationToken token) =>
+    inputs.Length > DeviceOverviewPage.MaximumPageSize || inputs.Any(device => device is not { Targets: not null, Version.Length: 8 }) ||
+        inputs.DistinctBy(device => device.Id).Count() != inputs.Length
+        ? Results.BadRequest() : Results.Ok(await store.GetOverviewAsync(inputs, token)))
+    .Produces<IReadOnlyDictionary<Guid, PingOverviewStatus>>().Produces(StatusCodes.Status400BadRequest);
 app.MapPost("/internal/v1/ping/history", async (PingHistoryQuery query, PingHistoryReader history, CancellationToken token) =>
     PingHistoryReader.Valid(query) ? Results.Ok(await history.QueryAsync(query, token)) : Results.BadRequest());
 app.MapPost("/internal/v1/speed/history", async (Vigiloom.Contracts.SpeedTests.SpeedHistoryQuery query, SpeedHistory history, CancellationToken token) =>

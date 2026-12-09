@@ -47,6 +47,22 @@ internal sealed class RemoteAgentStatus(HttpClient client) : IAgentStatusReader,
     {
         if (deviceIds.Count == 0) return new Dictionary<Guid, AgentConnectionStatus>();
         using HttpResponseMessage response = await client.PostAsJsonAsync("internal/v1/agent-connections", deviceIds, token);
+        return await ReadConnectionsAsync(response, token);
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, AgentConnectionStatus>> GetConnectionsAsync(IReadOnlyList<DeviceAgentOverview> devices, CancellationToken token)
+    {
+        if (devices.Count == 0) return new Dictionary<Guid, AgentConnectionStatus>();
+        using (HttpResponseMessage response = await client.PostAsJsonAsync("internal/v1/agent-connections/snapshot", devices, token))
+        {
+            if (response.StatusCode is not (HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed))
+                return await ReadConnectionsAsync(response, token);
+        }
+        return await GetConnectionsAsync(devices.Select(item => item.Device.DeviceId).ToArray(), token);
+    }
+
+    private static async Task<IReadOnlyDictionary<Guid, AgentConnectionStatus>> ReadConnectionsAsync(HttpResponseMessage response, CancellationToken token)
+    {
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<Dictionary<Guid, AgentConnectionStatus>>(cancellationToken: token)
             ?? throw new InvalidOperationException("Host monitoring returned an empty Agent overview.");
