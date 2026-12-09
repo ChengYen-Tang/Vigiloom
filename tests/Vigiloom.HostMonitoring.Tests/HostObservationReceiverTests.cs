@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Storage;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Operations;
@@ -16,6 +17,55 @@ namespace Vigiloom.HostMonitoring.Tests;
 [TestCategory("Database")]
 public sealed class HostObservationReceiverTests(TestContext context)
 {
+    [TestMethod]
+    public Task ReadsSqlTimeAfterWaitingForAReplayPolicyUpdate() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            DbContextOptions<HostMonitoringDbContext> options = new DbContextOptionsBuilder<HostMonitoringDbContext>()
+                .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable(HostMonitoringDbContext.MigrationHistory, "agent")).Options;
+            PooledDbContextFactory<HostMonitoringDbContext> factory = new(options);
+            await using HostMonitoringDbContext writer = new(options);
+            await writer.Database.MigrateAsync(token);
+            await HostMonitoringDataMigration.InitializeFreshAsync(factory, token);
+
+            await using HostMonitoringDbContext observer = new(options);
+            await using IDbContextTransaction policyUpdate = await writer.Database.BeginTransactionAsync(token);
+            int session = await writer.Database.SqlQueryRaw<int>("SELECT CONVERT(int, @@SPID) AS [Value]").SingleAsync(token);
+            Assert.AreEqual(1, await writer.Database.ExecuteSqlRawAsync("""
+                UPDATE [agent].[ReplayPolicies] SET [ReplayWindowSeconds] = 3600 WHERE [Scope] = 1
+                """, token));
+
+            RegisteredAgentIdentity identity = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            byte[] payload = AgentMetricBatchCodec.Serialize(new AgentMetricBatch(AgentMetricBatchCodec.SchemaVersion,
+                Guid.CreateVersion7(), now, [new(Guid.CreateVersion7(), now, AgentMetricKind.CpuTotalPercent, "cpu", null, 42)]));
+            HostObservationReceiver receiver = new(factory, TimeProvider.System);
+            using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(10));
+            Task<BatchReceiptStatus> waiting = receiver.ReceiveAsync(identity, payload, deadline.Token);
+            try
+            {
+                while (!await observer.Database.SqlQuery<int>($"""
+                    SELECT COUNT(*) AS [Value] FROM sys.dm_exec_requests
+                    WHERE blocking_session_id = {session} AND database_id = DB_ID()
+                    """).AnyAsync(count => count > 0, deadline.Token))
+                    await Task.Delay(20, deadline.Token);
+
+                Assert.AreEqual(1, await writer.Database.ExecuteSqlRawAsync("""
+                    UPDATE [agent].[ReplayPolicies] SET [InboxSettingsChangedAt] = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')
+                    WHERE [Scope] = 1
+                    """, deadline.Token));
+                await policyUpdate.CommitAsync(deadline.Token);
+                Assert.AreEqual(BatchReceiptStatus.Accepted, await waiting);
+            }
+            finally
+            {
+                await deadline.CancelAsync();
+                try { await waiting; }
+                catch (OperationCanceledException) when (deadline.IsCancellationRequested) { }
+            }
+        }, context.CancellationToken);
+
     [TestMethod]
     public Task InitializesUsageWhileAnotherAgentsReceiptIsLocked() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>

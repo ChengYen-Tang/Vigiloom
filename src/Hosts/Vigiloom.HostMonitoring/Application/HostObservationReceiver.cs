@@ -118,19 +118,9 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
             return await DeliverLogAsync(identity, logBatch, digest, token);
         }
 
-        AgentReplayPolicy policy = await db.ReplayPolicies.FromSqlRaw("SELECT * FROM [agent].[ReplayPolicies] WITH (HOLDLOCK) WHERE [Scope] = 1")
-            .AsNoTracking().SingleAsync(token);
+        ReplayAdmission policy = await ReadReplayAdmissionAsync(db, token);
         bool enforce = policy.Phase == AgentReplayPhase.Enforced;
-        // Sample SQL time after acquiring the policy lock and reuse it for prior generations.
-        ReplayClock[] clocks = await db.Database.SqlQuery<ReplayClock>($"""
-            DECLARE @now datetimeoffset(7) = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00');
-            SELECT @now AS [Now], CASE WHEN {enforce} = 1 THEN (
-                SELECT MAX([WindowSeconds]) FROM [agent].[ReplayGenerations]
-                WHERE [PolicyId] = {policy.Id} AND [ValidThrough] >= @now
-            ) END AS [PreviousWindow];
-            """).ToArrayAsync(token);
-        ReplayClock replayClock = clocks.Single();
-        DateTimeOffset policyTime = replayClock.Now;
+        DateTimeOffset policyTime = policy.Now;
         async Task<BatchReceiptStatus> RejectAsync(BatchReceiptStatus status, AgentReplayIssue issue, bool advanceClock)
         {
             state ??= db.InboxStates.Add(new HostInboxState { Id = agentId, DeviceId = identity.DeviceId, DeviceGeneration = identity.DeviceGeneration }).Entity;
@@ -151,7 +141,7 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
             return await RejectAsync(BatchReceiptStatus.ClockUncertain, AgentReplayIssue.ClockUncertain, false);
         if (enforce)
         {
-            int window = Math.Max(policy.ReplayWindowSeconds, replayClock.PreviousWindow ?? 0);
+            int window = Math.Max(policy.ReplayWindowSeconds, policy.PreviousWindow ?? 0);
             BatchReceiptStatus? rejection = AgentReplayWindow.Classify(enqueuedAt, policyTime, TimeSpan.FromSeconds(window),
                 TimeSpan.FromSeconds(AgentInboxPolicyLimits.FutureSkewSeconds), state?.ReplayCleanedBefore);
             if (rejection is { } reason)
@@ -280,6 +270,33 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
         return BatchReceiptStatus.Accepted;
     }
 
+    private static async Task<ReplayAdmission> ReadReplayAdmissionAsync(HostMonitoringDbContext db, CancellationToken token)
+    {
+        // Use separate SQL statements so the clock is sampled after acquiring the policy lock.
+        // HOLDLOCK keeps the policy and its previous windows consistent until the receipt commits.
+        ReplayAdmission[] policy = await db.Database.SqlQuery<ReplayAdmission>($"""
+            DECLARE @policyId uniqueidentifier, @phase int, @activatedAt datetimeoffset(7), @enforcedAt datetimeoffset(7),
+                    @cutoverAt datetimeoffset(7), @changedAt datetimeoffset(7), @window int, @retentionDays int;
+            SELECT @policyId = [Id], @phase = [Phase], @activatedAt = [ActivatedAt], @enforcedAt = [EnforcedAt],
+                   @cutoverAt = [CleanupCutoverAt], @changedAt = [InboxSettingsChangedAt],
+                   @window = [ReplayWindowSeconds], @retentionDays = [ReceiptRetentionDays]
+            FROM [agent].[ReplayPolicies] WITH (HOLDLOCK) WHERE [Scope] = 1;
+
+            DECLARE @now datetimeoffset(7) = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00');
+            SELECT @phase AS [Phase], @activatedAt AS [ActivatedAt], @enforcedAt AS [EnforcedAt],
+                   @cutoverAt AS [CleanupCutoverAt], @changedAt AS [InboxSettingsChangedAt], @window AS [ReplayWindowSeconds],
+                   @retentionDays AS [ReceiptRetentionDays], @now AS [Now],
+                   CASE WHEN @phase = {(int)AgentReplayPhase.Enforced} THEN (
+                       SELECT MAX([WindowSeconds]) FROM [agent].[ReplayGenerations]
+                       WHERE [PolicyId] = @policyId AND [ValidThrough] >= @now
+                   ) END AS [PreviousWindow]
+            WHERE @policyId IS NOT NULL;
+            """).ToArrayAsync(token);
+        return policy.Single();
+    }
+
     private sealed record ReceiptLookup(HostInboxState? State, byte[]? Digest, bool PendingDelivery);
-    private sealed record ReplayClock(DateTimeOffset Now, int? PreviousWindow);
+    private sealed record ReplayAdmission(AgentReplayPhase Phase, DateTimeOffset? ActivatedAt, DateTimeOffset? EnforcedAt,
+        DateTimeOffset? CleanupCutoverAt, DateTimeOffset? InboxSettingsChangedAt, int ReplayWindowSeconds,
+        int ReceiptRetentionDays, DateTimeOffset Now, int? PreviousWindow);
 }
