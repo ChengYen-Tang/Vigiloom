@@ -7,13 +7,6 @@ using Vigiloom.Observability.Authentication;
 
 namespace Vigiloom.Observability.Telemetry;
 
-/// <summary>Bounded admission for authenticated OTLP/HTTP requests.</summary>
-internal sealed class OtlpConcurrency : IDisposable
-{
-    internal SemaphoreSlim Gate { get; } = new(4, 4);
-    public void Dispose() => Gate.Dispose();
-}
-
 internal static class OtlpHttpReceiver
 {
     internal static async Task<IResult> ReceiveAsync<TRequest, TResponse>(HttpContext context,

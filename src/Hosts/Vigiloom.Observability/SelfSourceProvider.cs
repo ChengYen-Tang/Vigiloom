@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Vigiloom.Observability.Application;
 using Vigiloom.Observability.Domain;
 using Vigiloom.Observability.Persistence;
@@ -11,8 +12,12 @@ internal sealed class SelfSourceProvider(IDbContextFactory<ServiceObservabilityD
     public async Task<AuthenticatedSource> GetAsync(CancellationToken token)
     {
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
-        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-        ServiceSource? source = await db.Sources.FromSqlRaw("SELECT * FROM service.Sources WITH (UPDLOCK, HOLDLOCK) WHERE IsSelf = 1")
+        ServiceSource? source = await db.Sources.AsNoTracking().SingleOrDefaultAsync(x => x.IsSelf, token);
+        if (source is not null) return ReadIdentity(source);
+
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        // Take the singleton key-range lock only during creation. The clustered index can scan all sources.
+        source = await db.Sources.FromSqlRaw("SELECT * FROM service.Sources WITH (UPDLOCK, HOLDLOCK, INDEX(IX_Sources_IsSelf)) WHERE IsSelf = 1")
             .SingleOrDefaultAsync(token);
         if (source is null)
         {
@@ -20,8 +25,12 @@ internal sealed class SelfSourceProvider(IDbContextFactory<ServiceObservabilityD
             db.Sources.Add(source);
             await db.SaveChangesAsync(token);
         }
-        if (source.RevokedAt is not null) throw new InvalidOperationException("The internal telemetry source is revoked.");
+        AuthenticatedSource identity = ReadIdentity(source);
         await transaction.CommitAsync(token);
-        return new(source.Id, source.Version);
+        return identity;
     }
+
+    private static AuthenticatedSource ReadIdentity(ServiceSource source) => source.RevokedAt is null
+        ? new(source.Id, source.Version)
+        : throw new InvalidOperationException("The internal telemetry source is revoked.");
 }
