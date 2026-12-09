@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Net;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Vigiloom.Contracts.Resources;
 using Vigiloom.Observability.Application;
 using Vigiloom.Observability.Persistence;
@@ -15,10 +16,10 @@ internal sealed class RemoteCandidateObserver(HttpClient client, IDbContextFacto
     {
         if (source.Version is not { Length: 8 }) return CandidateObservation.SourceUnavailable;
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
-        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-        Domain.ServiceSource? current = await db.Sources.FromSql($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {source.SourceId}")
-            .SingleOrDefaultAsync(token);
-        if (current is null || current.RevokedAt is not null || !current.Version.AsSpan().SequenceEqual(source.Version))
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        // Discovery reads the credential version and never writes it. Hold the shared lock through the request.
+        if (!await ServiceReceptionAuthorization.LockSourceAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(),
+            source.SourceId, source.Version, token))
             return CandidateObservation.SourceUnavailable;
         CandidateObservation result = await ObserveAsync(source.SourceId, serviceKey, environment, displayName, token, serviceNamespace);
         await transaction.CommitAsync(token);

@@ -1,4 +1,7 @@
 using System.Data.Common;
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.Data.SqlClient;
 using OpenTelemetry.Proto.Collector.Metrics.V1;
 using OpenTelemetry.Proto.Common.V1;
 using OpenTelemetry.Proto.Metrics.V1;
@@ -7,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Vigiloom.BuildingBlocks.Operations;
 using Vigiloom.Contracts.Operations;
+using Vigiloom.Contracts.Resources;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Observability.Application;
 using Vigiloom.Observability.Application.Telemetry;
@@ -21,6 +25,52 @@ namespace Vigiloom.Observability.Tests;
 [TestCategory("Database")]
 public sealed class SourceCredentialsTests(TestContext context)
 {
+    [TestMethod]
+    [Timeout(120000, CooperativeCancellation = true)]
+    public Task ConcurrentCandidateReadsKeepTheCredentialVersionLocked() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
+                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
+            await using (ServiceObservabilityDbContext db = new(options)) await db.Database.MigrateAsync(token);
+            PooledDbContextFactory<ServiceObservabilityDbContext> factory = new(options);
+            Guid actor = Guid.CreateVersion7();
+            SourceAdministration admin = new(factory, new NoopAuditWriter());
+            SourceCredentialIssue issued = await admin.IssueAsync("shared collector", actor, token);
+            AuthenticatedSource? current = await new SourceCredentials(factory, TimeProvider.System).AuthenticateVersionedAsync(issued.Secret, token);
+            Assert.IsNotNull(current);
+            using GatedResources handler = new();
+            using HttpClient client = new(handler) { BaseAddress = new Uri("http://resources") };
+            RemoteCandidateObserver observer = new(client, factory);
+            Task<CandidateObservation>[] reads =
+            [
+                observer.ObserveAsync(current, "orders", "prod", "orders", token),
+                observer.ObserveAsync(current, "catalog", "prod", "catalog", token)
+            ];
+            CandidateObservation[] completed;
+            try
+            {
+                await handler.ConcurrentRequests.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+                await using ServiceObservabilityDbContext write = await factory.CreateDbContextAsync(token);
+                await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await write.Database.BeginTransactionAsync(token);
+                await write.Database.ExecuteSqlRawAsync("SET LOCK_TIMEOUT 0", token);
+                SqlException blocked = await Assert.ThrowsAsync<SqlException>(() => write.Database.ExecuteSqlAsync($"""
+                    UPDATE [service].[Sources] SET [RevokedAt] = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') WHERE [Id] = {issued.SourceId}
+                    """, token));
+                Assert.AreEqual(1222, blocked.Number);
+                await transaction.RollbackAsync(token);
+            }
+            finally
+            {
+                handler.Release.TrySetResult();
+                completed = await Task.WhenAll(reads);
+            }
+            Assert.AreSequenceEqual(new[] { CandidateObservation.AlreadyApproved, CandidateObservation.AlreadyApproved }, completed);
+            Assert.IsTrue(await admin.RevokeAsync(issued.SourceId, actor, token));
+            Assert.AreEqual(CandidateObservation.SourceUnavailable, await observer.ObserveAsync(current, "orders", "prod", "orders", token));
+            Assert.AreEqual(2, handler.RequestCount);
+        }, context.CancellationToken);
+
     [TestMethod]
     public Task IssueRotateAndRevokeSources() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
@@ -71,5 +121,20 @@ public sealed class SourceCredentialsTests(TestContext context)
     {
         public Task AppendAsync(DbConnection connection, DbTransaction transaction, OperationAudit audit, CancellationToken token) =>
             throw new InvalidOperationException("Injected audit failure.");
+    }
+
+    private sealed class GatedResources : HttpMessageHandler
+    {
+        private int requestCount;
+        internal int RequestCount => Volatile.Read(ref requestCount);
+        internal TaskCompletionSource ConcurrentRequests { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            if (Interlocked.Increment(ref requestCount) == 2) ConcurrentRequests.TrySetResult();
+            await Release.Task.WaitAsync(token);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(ApplicationObservationStatus.AlreadyApproved) };
+        }
     }
 }
