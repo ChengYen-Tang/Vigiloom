@@ -26,6 +26,20 @@ public sealed class SigmaEvaluatorTests(TestContext context)
     }
 
     [TestMethod]
+    public void Evaluate_CanOmitNonMatchesWithoutDiscardingUnknownResults()
+    {
+        SigmaRuleSet rules = new(Snapshot(SigmaAvailability.Ready),
+            [Rule("EventID", "1"), Rule("TargetUserName", "alice"), Rule("EventID", "4625")], []);
+        HostLogEntry log = Event();
+
+        SigmaEventEvaluation full = SigmaEvaluator.Evaluate(rules, log, context.CancellationToken);
+        SigmaEventEvaluation dispatch = SigmaEvaluator.Evaluate(rules, log, context.CancellationToken, includeNonMatches: false);
+
+        Assert.AreEqual(SigmaMatch.No, full.Rules[0].Result);
+        Assert.AreSequenceEqual(full.Rules.Skip(1).ToArray(), dispatch.Rules.ToArray());
+    }
+
+    [TestMethod]
     public void Evaluate_UnavailableSource_DoesNotReportRuleResults()
     {
         SigmaRuleSet rules = new(Snapshot(SigmaAvailability.Stale), [Rule("EventID", "4625")], []);

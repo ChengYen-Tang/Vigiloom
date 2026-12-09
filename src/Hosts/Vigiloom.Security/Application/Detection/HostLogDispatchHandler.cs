@@ -77,11 +77,10 @@ internal sealed class HostLogDispatchHandler(IDbContextFactory<SecurityAnalysisD
                     DeviceGeneration = dispatch.DeviceGeneration, MessageId = log.MessageId, Kind = 2, RecordedAt = now });
                 await FlushIfFullAsync();
             }
-            SigmaEventEvaluation evaluation = SigmaEvaluator.Evaluate(selection.Rules, log, cancellationToken, exceptions);
+            SigmaEventEvaluation evaluation = SigmaEvaluator.Evaluate(selection.Rules, log, cancellationToken, exceptions, includeNonMatches: false);
             foreach (SigmaRuleObservation? rule in evaluation.Rules)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (rule.Result == SigmaMatch.No) continue;
                 (SigmaEnabledRuleVersion version, string encoded) = versions[rule.Source.Path];
                 if (!existing.Add((log.MessageId, version.TestId, encoded))) continue;
                 db.SigmaDetectionResults.Add(new SigmaDetectionResult { AgentId = dispatch.AgentId, DeviceId = dispatch.DeviceId,

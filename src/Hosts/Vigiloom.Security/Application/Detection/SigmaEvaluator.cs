@@ -11,20 +11,20 @@ internal sealed record SigmaEventEvaluation(SigmaSnapshot Snapshot, Guid AgentId
 internal static class SigmaEvaluator
 {
     internal static SigmaEventEvaluation Evaluate(SigmaRuleSet ruleSet, HostLogEntry log, CancellationToken token = default,
-        IReadOnlyDictionary<string, IReadOnlyList<SigmaRuleException>>? exceptions = null)
+        IReadOnlyDictionary<string, IReadOnlyList<SigmaRuleException>>? exceptions = null, bool includeNonMatches = true)
     {
         if (ruleSet.Snapshot.Availability != SigmaAvailability.Ready)
             return new(ruleSet.Snapshot, log.AgentId, log.MessageId, []);
 
         HostEvent decoded = HostEventDecoder.Decode(log);
-        SigmaRuleObservation[]? results = new SigmaRuleObservation[ruleSet.Rules.Count];
-        for (int i = 0; i < results.Length; i++)
+        List<SigmaRuleObservation> results = new(includeNonMatches ? ruleSet.Rules.Count : 0);
+        foreach (SigmaCompiledEntry entry in ruleSet.Rules)
         {
             token.ThrowIfCancellationRequested();
-            SigmaCompiledEntry entry = ruleSet.Rules[i];
             IReadOnlyList<SigmaRuleException>? localExceptions = null;
             exceptions?.TryGetValue(entry.Source.Path, out localExceptions);
-            results[i] = new(entry.Source, SigmaExceptions.Apply(entry.Rule.Match(decoded), decoded, localExceptions));
+            SigmaMatch result = SigmaExceptions.Apply(entry.Rule.Match(decoded), decoded, localExceptions);
+            if (includeNonMatches || result != SigmaMatch.No) results.Add(new(entry.Source, result));
         }
         return new(ruleSet.Snapshot, log.AgentId, log.MessageId, results);
     }
