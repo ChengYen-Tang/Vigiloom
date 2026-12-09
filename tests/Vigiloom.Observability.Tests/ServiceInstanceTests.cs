@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Vigiloom.Observability.Application;
+using Vigiloom.Observability.Application.Telemetry;
 using Vigiloom.Observability.Domain;
 using Vigiloom.Observability.Persistence;
 using Vigiloom.Testing.SqlServer;
@@ -231,5 +232,52 @@ public sealed class ServiceInstanceTests(TestContext context)
             Assert.ContainsSingle(x => x.Status == InstanceResolutionStatus.CapacityReached, results);
             await using ServiceObservabilityDbContext check = new(options);
             Assert.AreEqual(1, await check.Instances.CountAsync(token));
+        }, context.CancellationToken);
+
+    [TestMethod]
+    [Timeout(120000, CooperativeCancellation = true)]
+    public Task BatchRecountsAtCapacityWhenAnotherServiceDeletesAnInstance() =>
+        Fixtures.ReusableServiceDatabase.ExecuteAsync(async (database, token) =>
+        {
+            DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
+                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            ServiceSource source = new("source", new byte[32], now);
+            MonitoredService first = new(new ServiceCandidate(source.Id, "first", "prod", "First", now), now);
+            MonitoredService second = new(new ServiceCandidate(source.Id, "second", "prod", "Second", now), now);
+            await using (ServiceObservabilityDbContext setup = new(options))
+            {
+                setup.Sources.Add(source);
+                setup.Services.AddRange(first, second);
+                setup.InstancePolicies.Add(new InstancePolicy { PerService = 10, Total = 2, CreatedAt = now, UpdatedAt = now });
+                await setup.SaveChangesAsync(token);
+                await using IDbContextTransaction create = await setup.Database.BeginTransactionAsync(token);
+                InstanceResolution initial = await ServiceInstanceResolver.ResolveAsync(setup.Database.GetDbConnection(), create.GetDbTransaction(),
+                    source.Id, "second", "prod", "original", token);
+                Assert.AreEqual(InstanceResolutionStatus.Resolved, initial.Status);
+                await create.CommitAsync(token);
+            }
+
+            await using ServiceObservabilityDbContext db = new(options);
+            await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+            ServiceKey key = new("first", "prod", "");
+            BatchAuthorizationResult authorization = await BatchAuthorization.LockAsync(db, transaction, source.Id, [key], token, source.Version);
+            Assert.IsNotNull(authorization.Instances);
+            BatchInstances batch = authorization.Instances;
+            Assert.AreEqual(InstanceResolutionStatus.Resolved, (await batch.ResolveAsync(key, "one", token)).Status);
+
+            await using (ServiceObservabilityDbContext deleting = new(options))
+            await using (IDbContextTransaction deletion = await deleting.Database.BeginTransactionAsync(token))
+            {
+                Assert.IsTrue(await ServiceInstanceResolver.LockServiceAsync(deleting.Database.GetDbConnection(), deletion.GetDbTransaction(), second.Id, token));
+                Assert.AreEqual(1, await deleting.Instances.Where(instance => instance.ServiceId == second.Id).ExecuteDeleteAsync(token));
+                await deletion.CommitAsync(token);
+            }
+            Assert.AreEqual(InstanceResolutionStatus.Resolved, (await batch.ResolveAsync(key, "two", token)).Status);
+            Assert.AreEqual(InstanceResolutionStatus.CapacityReached, (await batch.ResolveAsync(key, "three", token)).Status);
+            await transaction.CommitAsync(token);
+
+            await using ServiceObservabilityDbContext check = new(options);
+            Assert.AreEqual(2, await check.Instances.CountAsync(token));
         }, context.CancellationToken);
 }

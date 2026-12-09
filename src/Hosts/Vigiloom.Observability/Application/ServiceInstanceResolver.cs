@@ -38,7 +38,7 @@ public static class ServiceInstanceResolver
         if (!await LockServiceAsync(connection, transaction, service.ServiceId, token))
             return new(InstanceResolutionStatus.Busy, service, null);
 
-        return await ResolveLockedAsync(connection, transaction, authenticatedSourceId, service, limits, externalId, key, token);
+        return (await ResolveLockedAsync(connection, transaction, authenticatedSourceId, service, limits, externalId, key, null, token)).Instance;
     }
 
     internal static async Task<InstanceLimits> LockLimitsAsync(DbConnection connection, DbTransaction transaction, CancellationToken token)
@@ -52,14 +52,14 @@ public static class ServiceInstanceResolver
     }
 
     // The batch has already authorized the source and binding and acquired the policy and service locks.
-    internal static Task<InstanceResolution> ResolveLockedAsync(DbConnection connection, DbTransaction transaction,
-        Guid sourceId, ServiceReceptionBinding service, InstanceLimits limits, string? externalId, CancellationToken token) =>
-        ResolveLockedAsync(connection, transaction, sourceId, service, limits, externalId, EncodeInstanceId(externalId), token);
+    internal static Task<(InstanceResolution Instance, long? Total)> ResolveLockedAsync(DbConnection connection, DbTransaction transaction,
+        Guid sourceId, ServiceReceptionBinding service, InstanceLimits limits, string? externalId, long? countedTotal, CancellationToken token) =>
+        ResolveLockedAsync(connection, transaction, sourceId, service, limits, externalId, EncodeInstanceId(externalId), countedTotal, token);
 
-    private static async Task<InstanceResolution> ResolveLockedAsync(DbConnection connection, DbTransaction transaction,
-        Guid sourceId, ServiceReceptionBinding service, InstanceLimits limits, string? externalId, byte[]? key, CancellationToken token)
+    private static async Task<(InstanceResolution Instance, long? Total)> ResolveLockedAsync(DbConnection connection, DbTransaction transaction,
+        Guid sourceId, ServiceReceptionBinding service, InstanceLimits limits, string? externalId, byte[]? key, long? countedTotal, CancellationToken token)
     {
-        if (key is null) return new(InstanceResolutionStatus.Unidentified, service, null);
+        if (key is null) return (new(InstanceResolutionStatus.Unidentified, service, null), countedTotal);
         await using (DbCommand find = connection.CreateCommand())
         {
             find.Transaction = transaction;
@@ -69,23 +69,43 @@ public static class ServiceInstanceResolver
             Add(find, "@key", DbType.Binary, key, 512);
             await using DbDataReader reader = await find.ExecuteReaderAsync(token);
             if (await reader.ReadAsync(token))
-                return reader.IsDBNull(1) ? new(InstanceResolutionStatus.Resolved, service, reader.GetGuid(0)) : new(InstanceResolutionStatus.Retired, service, null);
+                return (reader.IsDBNull(1) ? new(InstanceResolutionStatus.Resolved, service, reader.GetGuid(0)) : new(InstanceResolutionStatus.Retired, service, null), countedTotal);
         }
 
-        if (!await LockAsync(connection, transaction, "Vigiloom.ServiceInstances.Admission", token))
-            return new(InstanceResolutionStatus.Busy, service, null);
         await using DbCommand insert = connection.CreateCommand();
         insert.Transaction = transaction;
         insert.CommandText = """
-            IF (SELECT COUNT_BIG(*) FROM [service].[Instances] WHERE [ServiceId] = @service) >= @serviceLimit
-               OR (SELECT COUNT_BIG(*) FROM [service].[Instances]) >= @totalLimit
-                SELECT CAST(NULL AS uniqueidentifier);
-            ELSE
+            IF @total IS NULL
             BEGIN
-                INSERT INTO [service].[Instances] ([Id], [ServiceId], [SourceScopeId], [ExternalInstanceId], [CreatedAt], [UpdatedAt])
-                VALUES (@id, @service, @source, @external, TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'), TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'));
-                SELECT @id;
+                DECLARE @lockResult int;
+                EXEC @lockResult = sys.sp_getapplock @Resource = N'Vigiloom.ServiceInstances.Admission', @LockMode = 'Exclusive',
+                    @LockOwner = 'Transaction', @LockTimeout = 5000;
+                IF @lockResult < 0
+                BEGIN
+                    SELECT CAST(-1 AS bigint);
+                    RETURN;
+                END
             END
+
+            IF (SELECT COUNT_BIG(*) FROM [service].[Instances] WHERE [ServiceId] = @service) >= @serviceLimit
+            BEGIN
+                SELECT CAST(NULL AS bigint);
+                RETURN;
+            END
+
+            -- Other transactions can delete instances while we hold the creation lock.
+            -- Recount before rejecting against the total limit so a freed slot remains usable.
+            IF @total IS NULL OR @total >= @totalLimit
+                SELECT @total = COUNT_BIG(*) FROM [service].[Instances];
+            IF @total >= @totalLimit
+            BEGIN
+                SELECT CAST(NULL AS bigint);
+                RETURN;
+            END
+
+            INSERT INTO [service].[Instances] ([Id], [ServiceId], [SourceScopeId], [ExternalInstanceId], [CreatedAt], [UpdatedAt])
+            VALUES (@id, @service, @source, @external, TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'), TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'));
+            SELECT @total + 1;
             """;
         Guid id = Guid.CreateVersion7();
         Add(insert, "@id", DbType.Guid, id);
@@ -94,8 +114,13 @@ public static class ServiceInstanceResolver
         Add(insert, "@external", DbType.String, externalId!, 256);
         Add(insert, "@serviceLimit", DbType.Int32, limits.PerService);
         Add(insert, "@totalLimit", DbType.Int32, limits.Total);
-        object? inserted = await insert.ExecuteScalarAsync(token);
-        return inserted is Guid created ? new(InstanceResolutionStatus.Resolved, service, created) : new(InstanceResolutionStatus.CapacityReached, service, null);
+        Add(insert, "@total", DbType.Int64, (object?)countedTotal ?? DBNull.Value);
+        return await insert.ExecuteScalarAsync(token) switch
+        {
+            long total when total >= 0 => (new(InstanceResolutionStatus.Resolved, service, id), total),
+            long => (new(InstanceResolutionStatus.Busy, service, null), countedTotal),
+            _ => (new(InstanceResolutionStatus.CapacityReached, service, null), countedTotal)
+        };
     }
 
     private static byte[]? EncodeInstanceId(string? externalId)

@@ -7,6 +7,8 @@ internal sealed class BatchInstances(DbConnection connection, DbTransaction tran
     Dictionary<ServiceKey, ServiceReceptionBinding?> bindings)
 {
     private readonly Dictionary<(Guid ServiceId, string? ExternalId), InstanceResolution> resolved = [];
+    // The first creation holds global admission until this transaction ends.
+    private long? countedTotal;
 
     internal ServiceReceptionBinding? GetBinding(ServiceKey key) => bindings[key];
 
@@ -17,8 +19,9 @@ internal sealed class BatchInstances(DbConnection connection, DbTransaction tran
         if (service is null) return new(InstanceResolutionStatus.Unauthorized, null, null);
         (Guid, string?) key = (service.ServiceId, externalId);
         if (resolved.TryGetValue(key, out InstanceResolution? existing)) return existing;
-        InstanceResolution instance = await ServiceInstanceResolver.ResolveLockedAsync(connection, transaction, sourceId,
-            service, limits, externalId, token);
+        (InstanceResolution instance, long? total) = await ServiceInstanceResolver.ResolveLockedAsync(connection, transaction, sourceId,
+            service, limits, externalId, countedTotal, token);
+        countedTotal = total;
         resolved.Add(key, instance);
         return instance;
     }
