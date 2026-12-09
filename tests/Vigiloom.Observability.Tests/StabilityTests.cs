@@ -31,6 +31,32 @@ public sealed class StabilityTests(TestContext context)
 {
     [TestMethod]
     [TestCategory("Integration")]
+    public async Task SharedBufferRecordsLatestReceptionForEachServiceAndSignal()
+    {
+        string? endpoint = Environment.GetEnvironmentVariable("VIGILOOM_TEST_GARNET");
+        if (string.IsNullOrWhiteSpace(endpoint)) Assert.Inconclusive("Set VIGILOOM_TEST_GARNET to an isolated Garnet endpoint.");
+        await using ConnectionMultiplexer connection = await ConnectionMultiplexer.ConnectAsync(endpoint);
+        await using ConnectionMultiplexer otherConnection = await ConnectionMultiplexer.ConnectAsync(endpoint);
+        CancellationToken token = context.CancellationToken;
+        DiagnosticBuffer writer = new(connection, new());
+        DiagnosticBuffer reader = new(otherConnection, new());
+        Guid first = Guid.CreateVersion7();
+        Guid second = Guid.CreateVersion7();
+        DateTimeOffset now = IncidentEvidenceWorker.FloorMinute(DateTimeOffset.UtcNow).AddSeconds(10);
+        DiagnosticBatch firstTrace = new(DiagnosticSignal.Trace, null, [1]);
+        DiagnosticBatch secondMetric = new(DiagnosticSignal.Metric, null, [2]);
+        DiagnosticBatch firstLog = new(DiagnosticSignal.Log, null, [3]);
+        await writer.AppendExportAsync([(first, firstTrace), (second, secondMetric), (first, firstTrace), (first, firstLog)], now, null, token);
+        await reader.AppendExportAsync([(first, firstTrace)], now.AddSeconds(-5), null, token);
+        Assert.AreEqual(now, await reader.LastReceivedAsync(first, DiagnosticSignal.Trace, token));
+        Assert.AreEqual(now, await reader.LastReceivedAsync(first, DiagnosticSignal.Log, token));
+        Assert.AreEqual(now, await reader.LastReceivedAsync(second, DiagnosticSignal.Metric, token));
+        Assert.IsNull(await reader.LastReceivedAsync(second, DiagnosticSignal.Trace, token));
+        Assert.HasCount(2, await reader.ReadMinuteAsync(first, now, token));
+    }
+
+    [TestMethod]
+    [TestCategory("Integration")]
     [TestCategory("Database")]
     public Task RepeatedCumulativeExportAndDailyCompactionPreserveTotals() =>
         ReusableServiceDatabase.ExecuteAsync(async (database, token) =>

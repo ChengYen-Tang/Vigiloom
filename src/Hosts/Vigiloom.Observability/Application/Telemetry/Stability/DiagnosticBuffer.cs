@@ -23,14 +23,13 @@ internal sealed class DiagnosticBuffer(IConnectionMultiplexer connection, Stabil
     {
         try
         {
+            HashSet<(Guid ServiceId, DiagnosticSignal Signal)> reception = [];
             foreach ((Guid serviceId, DiagnosticBatch batch) in batches)
-                await AppendAsync(serviceId, receivedAt, batch, token, policy);
-            foreach (Guid serviceId in batches.Select(batch => batch.ServiceId).Distinct())
             {
-                DiagnosticSignal[] signals = batches.Where(batch => batch.ServiceId == serviceId)
-                    .Select(batch => batch.Batch.Signal).Distinct().ToArray();
-                await MarkReceivedAsync(serviceId, receivedAt, signals, token);
+                await AppendAsync(serviceId, receivedAt, batch, token, policy);
+                reception.Add((serviceId, batch.Signal));
             }
+            if (reception.Count > 0) await MarkReceivedAsync(reception, receivedAt, token);
         }
         catch (RedisException error) when (!token.IsCancellationRequested)
         {
@@ -39,13 +38,13 @@ internal sealed class DiagnosticBuffer(IConnectionMultiplexer connection, Stabil
         }
     }
 
-    private async Task MarkReceivedAsync(Guid serviceId, DateTimeOffset receivedAt, DiagnosticSignal[] signals,
+    private async Task MarkReceivedAsync(IReadOnlyCollection<(Guid ServiceId, DiagnosticSignal Signal)> reception, DateTimeOffset receivedAt,
         CancellationToken token)
     {
         IBatch batch = connection.GetDatabase().CreateBatch();
-        List<Task> commands = [];
+        List<Task> commands = new(reception.Count * 3);
         long timestamp = receivedAt.ToUnixTimeMilliseconds();
-        foreach (DiagnosticSignal signal in signals)
+        foreach ((Guid serviceId, DiagnosticSignal signal) in reception)
         {
             RedisKey key = ReceptionKey(serviceId, signal);
             commands.Add(batch.SortedSetAddAsync(key, timestamp, timestamp));
