@@ -49,6 +49,29 @@ public sealed class OtlpBodyReaderTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task PreservesExactLimitBodyAcrossBufferGrowth(bool gzip)
+    {
+        // An opaque field allows the exact wire size without exceeding the protobuf object budget.
+        byte[] payload = new byte[OtlpBodyReader.MaximumBytes];
+        int length = payload.Length - 5;
+        CodedOutputStream header = new(payload);
+        header.WriteTag(9, WireFormat.WireType.LengthDelimited);
+        header.WriteLength(length);
+        header.Flush();
+        Assert.AreEqual(5L, header.Position);
+        payload[^1] = 0xff;
+
+        HttpRequest request = Request(gzip ? Compress(payload) : payload, gzip);
+        OtlpBody<ExportLogsServiceRequest> result = await OtlpBodyReader.ReadAsync(request, ExportLogsServiceRequest.Parser, CancellationToken.None);
+
+        Assert.AreEqual(OtlpBodyStatus.Success, result.Status);
+        Assert.IsNotNull(result.Message);
+        Assert.AreSequenceEqual(payload, result.Message.ToByteArray());
+    }
+
+    [TestMethod]
     public async Task RejectsChecksumAndUnsupportedEncodings()
     {
         byte[]? corrupt = Compress([0x0a, 0x00]);
