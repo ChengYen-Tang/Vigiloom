@@ -1,4 +1,6 @@
+using System.Data;
 using System.Data.Common;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Events;
 using Vigiloom.Infrastructure.Persistence;
@@ -56,9 +58,11 @@ public sealed class TimelineWriter
         }
         if (delivery.TraceId is byte[] correlation)
         {
+            // The filtered unique key keeps this range lock off ordinary, uncorrelated log rows.
+            SqlParameter traceKey = new("@traceId", SqlDbType.Binary, 16) { Value = correlation };
             TimelineRecord? trace = await db.TimelineRecords.FromSql($"""
-                SELECT * FROM [operations].[TimelineRecords] WITH (UPDLOCK, HOLDLOCK)
-                WHERE [ResourceId] = {entry.ResourceId} AND [TraceId] = {correlation} AND [TraceId] IS NOT NULL
+                SELECT * FROM [operations].[TimelineRecords] WITH (UPDLOCK, HOLDLOCK, INDEX(IX_TimelineRecords_ResourceId_TraceId), FORCESEEK)
+                WHERE [ResourceId] = {entry.ResourceId} AND [TraceId] = {traceKey} AND [TraceId] IS NOT NULL
                 """).SingleOrDefaultAsync(token);
             if (trace is not null)
             {

@@ -106,6 +106,39 @@ public sealed class TimelineTests(TestContext context)
         }, context.CancellationToken);
 
     [TestMethod]
+    public Task TraceCorrelationProceedsWhileAnUnrelatedLogRowIsLocked() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            DbContextOptions<OperationsDbContext> options = new DbContextOptionsBuilder<OperationsDbContext>()
+                .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
+            await using OperationsDbContext logDb = new(options);
+            await logDb.Database.MigrateAsync(token);
+            Guid service = Guid.CreateVersion7();
+            DateTimeOffset at = DateTimeOffset.UtcNow;
+            TimelineRecord log = new() { MessageId = Guid.CreateVersion7(), Source = "service-log", Time = at,
+                ResourceId = service, ResourceKind = "service", Summary = "Log", Evidence = "Log", Link = "/services" };
+            logDb.Set<TimelineRecord>().Add(log);
+            await logDb.SaveChangesAsync(token);
+
+            await using (IDbContextTransaction logTransaction = await logDb.Database.BeginTransactionAsync(token))
+            {
+                await logDb.Database.ExecuteSqlAsync($"""
+                    SELECT [RowId] FROM [operations].[TimelineRecords] WITH (XLOCK, ROWLOCK, INDEX(PK_TimelineRecords)) WHERE [RowId] = {log.RowId}
+                    """, token);
+                await using OperationsDbContext traceDb = new(options);
+                await using IDbContextTransaction traceTransaction = await traceDb.Database.BeginTransactionAsync(token);
+                await traceDb.Database.ExecuteSqlRawAsync("SET LOCK_TIMEOUT 1500", token);
+                byte[] traceId = new byte[16];
+                traceId[0] = 1;
+                EventTimelineDelivery delivery = new(Guid.CreateVersion7(),
+                    new("service-trace", at, service, "service", TraceTimelineSummary.Failed, "Trace", "/services")) { TraceId = traceId };
+                await new TimelineWriter().AppendAsync(delivery, traceDb.Database.GetDbConnection(), traceTransaction.GetDbTransaction(), token);
+                await traceTransaction.CommitAsync(token);
+            }
+            Assert.AreEqual(2, await logDb.Set<TimelineRecord>().CountAsync(token));
+        }, context.CancellationToken);
+
+    [TestMethod]
     public Task HealthTimelineCleanupPreservesRecentAndOtherSources() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
