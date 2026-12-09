@@ -17,6 +17,48 @@ public sealed class WorkHistoryRetentionTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
+    public Task DispatcherClaimsDueAndExpiredWorkInAvailabilityOrder() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            DbContextOptions<SchedulingDbContext> options = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(database.ConnectionString,
+                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
+            await using (SchedulingDbContext db = new(options)) await db.Database.MigrateAsync(token);
+            await using SqlConnection connection = new(database.ConnectionString);
+            await connection.OpenAsync(token);
+            Guid pendingFirst = Guid.CreateVersion7();
+            Guid expired = Guid.CreateVersion7();
+            Guid pendingSecond = Guid.CreateVersion7();
+            Guid future = Guid.CreateVersion7();
+            Guid active = Guid.CreateVersion7();
+            EventTestHandler handler = new() { Fail = false };
+            await using (SqlCommand setup = connection.CreateCommand())
+            {
+                setup.CommandText = """
+                    DECLARE @now datetimeoffset = SYSUTCDATETIME();
+                    INSERT scheduling.Outbox (MessageId, MessageType, Payload, CreatedAt, AvailableAt, State, Attempts, LeaseId, LeaseUntil)
+                    VALUES (@pendingFirst, @type, N'{}', @now, DATEADD(minute,-5,@now), 0, 0, NULL, NULL),
+                           (@expired, @type, N'{}', @now, DATEADD(minute,-5,@now), 1, 1, @lease, DATEADD(minute,-2,@now)),
+                           (@pendingSecond, @type, N'{}', @now, DATEADD(minute,-3,@now), 0, 0, NULL, NULL),
+                           (@future, @type, N'{}', @now, DATEADD(minute,5,@now), 0, 0, NULL, NULL),
+                           (@active, @type, N'{}', @now, DATEADD(minute,-10,@now), 1, 1, @lease, DATEADD(minute,5,@now));
+                    """;
+                setup.Parameters.AddWithValue("@pendingFirst", pendingFirst);
+                setup.Parameters.AddWithValue("@expired", expired);
+                setup.Parameters.AddWithValue("@pendingSecond", pendingSecond);
+                setup.Parameters.AddWithValue("@future", future);
+                setup.Parameters.AddWithValue("@active", active);
+                setup.Parameters.AddWithValue("@lease", Guid.CreateVersion7());
+                setup.Parameters.AddWithValue("@type", handler.MessageType);
+                await setup.ExecuteNonQueryAsync(token);
+            }
+
+            OutboxDispatcher dispatcher = new(database.ConnectionString, [handler], NullLogger<OutboxDispatcher>.Instance);
+            await dispatcher.DispatchAsync(token);
+
+            Assert.AreSequenceEqual(new[] { pendingFirst, expired, pendingSecond }, handler.DeliveredIds.ToArray());
+        }, TestContext.CancellationToken);
+
+    [TestMethod]
     public Task CompletedEventsReleasePayloadAfterSuccessfulDispatch() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
@@ -69,10 +111,12 @@ public sealed class WorkHistoryRetentionTests
         public bool ClearPayloadAfterCompletion => true;
         public bool Fail { get; set; } = true;
         public string? DeliveredPayload { get; private set; }
+        public List<Guid> DeliveredIds { get; } = [];
         public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken cancellationToken)
         {
             if (Fail) throw new InvalidOperationException("Simulated delivery failure.");
             DeliveredPayload = message.Payload;
+            DeliveredIds.Add(message.MessageId);
             return Task.CompletedTask;
         }
     }

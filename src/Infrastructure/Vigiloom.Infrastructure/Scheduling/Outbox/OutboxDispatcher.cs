@@ -62,21 +62,37 @@ public sealed class OutboxDispatcher(string connectionString, IEnumerable<IOutbo
         await connection.OpenAsync(token);
         await using SqlCommand command = connection.CreateCommand();
         command.CommandText = """
-            ;WITH candidate AS
+            ;WITH ready AS
             (
-                SELECT TOP (1) * FROM scheduling.Outbox WITH (UPDLOCK, READPAST, READCOMMITTEDLOCK)
-                WHERE (State = 0 AND AvailableAt <= TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'))
-                   OR (State = 1 AND LeaseUntil <= TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'))
+                SELECT TOP (1) RowId, AvailableAt FROM scheduling.Outbox WITH (UPDLOCK, READPAST, READCOMMITTEDLOCK)
+                WHERE State = 0 AND AvailableAt <= TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')
+                ORDER BY AvailableAt, RowId
+            ),
+            expired AS
+            (
+                SELECT TOP (1) RowId, AvailableAt FROM scheduling.Outbox WITH (UPDLOCK, READPAST, READCOMMITTEDLOCK)
+                WHERE State = 1 AND LeaseUntil <= TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')
+                ORDER BY AvailableAt, RowId
+            ),
+            candidate AS
+            (
+                SELECT TOP (1) RowId FROM
+                (
+                    SELECT RowId, AvailableAt FROM ready
+                    UNION ALL
+                    SELECT RowId, AvailableAt FROM expired
+                ) AS available
                 ORDER BY AvailableAt, RowId
             )
-            UPDATE candidate SET State = 1, LeaseId = @lease,
+            UPDATE claimed SET State = 1, LeaseId = @lease,
                 LeaseUntil = DATEADD(second, @seconds, TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')),
                 LastAttemptAt = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'),
                 Attempts = CASE WHEN Attempts = 2147483647 THEN Attempts
                     WHEN Attempts >= @max AND MessageType COLLATE Latin1_General_100_BIN2 NOT IN
                         (SELECT [value] COLLATE Latin1_General_100_BIN2 FROM OPENJSON(@keepRetryingTypes)) THEN Attempts
                     ELSE Attempts + 1 END
-            OUTPUT inserted.MessageId, inserted.MessageType, inserted.Payload, deleted.Attempts;
+            OUTPUT inserted.MessageId, inserted.MessageType, inserted.Payload, deleted.Attempts
+            FROM scheduling.Outbox claimed INNER JOIN candidate ON candidate.RowId = claimed.RowId;
             """;
         command.Parameters.Add("@lease", SqlDbType.UniqueIdentifier).Value = leaseId;
         command.Parameters.Add("@seconds", SqlDbType.Int).Value = LeaseSeconds;
