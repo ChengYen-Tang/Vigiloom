@@ -25,7 +25,9 @@ namespace Vigiloom.Web.Tests;
 public sealed class WorkspaceAggregationTests(TestContext context)
 {
     [TestMethod]
-    public Task LaterPageAbnormalDevicesAndIndependentServicesAreIncluded() =>
+    [DataRow(false)]
+    [DataRow(true)]
+    public Task LaterPageAbnormalDevicesAndIndependentServicesAreIncluded(bool pingFails) =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
@@ -33,6 +35,8 @@ public sealed class WorkspaceAggregationTests(TestContext context)
             Guid healthyService = Guid.CreateVersion7(); Guid waitingService = Guid.CreateVersion7(); Guid stoppedService = Guid.CreateVersion7();
             Devices devices = new(critical, host);
             Observations observations = new(healthyService, waitingService, stoppedService);
+            TaskCompletionSource agentStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Agents agents = new(agentStarted, pingFails);
             using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address); builder.UseSetting("Services:Resources:Url", "http://resources");
@@ -44,8 +48,8 @@ public sealed class WorkspaceAggregationTests(TestContext context)
                     services.AddHttpClient<RemoteGroupManagement>().ConfigurePrimaryHttpMessageHandler(() => new Groups());
                     services.AddHttpClient<RemoteServiceMembership>().ConfigurePrimaryHttpMessageHandler(() => new Membership(healthyService, waitingService, stoppedService));
                     services.AddHttpClient<PublicObservationClient>().ConfigurePrimaryHttpMessageHandler(() => observations);
-                    services.RemoveAll<IPingStatusReader>(); services.AddSingleton<IPingStatusReader>(new Ping(critical, host));
-                    services.RemoveAll<IAgentOverviewReader>(); services.AddSingleton<IAgentOverviewReader>(new Agents());
+                    services.RemoveAll<IPingStatusReader>(); services.AddSingleton<IPingStatusReader>(new Ping(critical, host, agentStarted.Task, pingFails));
+                    services.RemoveAll<IAgentOverviewReader>(); services.AddSingleton<IAgentOverviewReader>(agents);
                 });
             });
             using HttpClient anonymous = PingTestSite.Client(web); using HttpClient reader = PingTestSite.Client(web);
@@ -55,6 +59,14 @@ public sealed class WorkspaceAggregationTests(TestContext context)
             Assert.AreEqual(HttpStatusCode.OK, response.StatusCode); Assert.IsTrue(response.Headers.CacheControl?.NoStore);
             WorkspaceOverview? result = await response.Content.ReadFromJsonAsync<WorkspaceOverview>(cancellationToken: token);
             Assert.IsNotNull(result); Assert.IsTrue(devices.ReadSecondPage);
+            if (pingFails)
+            {
+                Assert.IsTrue(result.Ping.Unavailable);
+                Assert.IsTrue(result.Agents.Unavailable);
+                Assert.IsFalse(result.Services.Unavailable);
+                Assert.IsTrue(agents.Cancelled);
+                return;
+            }
             Assert.IsFalse(result.Ping.Unavailable); Assert.IsFalse(result.Agents.Unavailable); Assert.IsFalse(result.Services.Unavailable);
             Assert.AreEqual(12, result.Ping.Total); Assert.AreEqual(critical, result.Ping.Items[0].Id);
             Assert.HasCount(10, result.Ping.Items); Assert.DoesNotContain(x => x.Id == host, result.Ping.Items);
@@ -86,21 +98,38 @@ public sealed class WorkspaceAggregationTests(TestContext context)
             return Json(new DevicePage(items, second ? 2 : 1, 10, 12));
         }
     }
-    private sealed class Ping(Guid critical, Guid host) : IPingStatusReader
+    private sealed class Ping(Guid critical, Guid host, Task agentStarted, bool fail) : IPingStatusReader
     {
         public Task<DevicePingStatus> GetStatusAsync(Guid id, IReadOnlyList<string> targets, string version, CancellationToken token) => Task.FromResult(Status(id));
-        public Task<IReadOnlyDictionary<Guid, DevicePingStatus>> GetStatusesAsync(IReadOnlyList<PingDeviceSnapshot> devices, CancellationToken token) =>
-            Task.FromResult<IReadOnlyDictionary<Guid, DevicePingStatus>>(devices.ToDictionary(x => x.Id, x => Status(x.Id)));
+        public async Task<IReadOnlyDictionary<Guid, DevicePingStatus>> GetStatusesAsync(IReadOnlyList<PingDeviceSnapshot> devices, CancellationToken token)
+        {
+            if (devices.Any(device => device.Id == host))
+            {
+                await agentStarted.WaitAsync(TimeSpan.FromSeconds(5), token);
+                if (fail) throw new HttpRequestException("Network service unavailable");
+            }
+            return devices.ToDictionary(x => x.Id, x => Status(x.Id));
+        }
         private DevicePingStatus Status(Guid id)
         {
             Reachability state = id == critical ? Reachability.Unreachable : id == host ? Reachability.Reachable : Reachability.Unknown;
             return new(id, [new("host.example", null, "central", state, state.ToString(), null, null, DateTimeOffset.UtcNow, false)]);
         }
     }
-    private sealed class Agents : IAgentOverviewReader
+    private sealed class Agents(TaskCompletionSource started, bool waitForCancellation) : IAgentOverviewReader
     {
-        public Task<IReadOnlyDictionary<Guid, AgentConnectionStatus>> GetConnectionsAsync(IReadOnlyList<Guid> ids, CancellationToken token) =>
-            Task.FromResult<IReadOnlyDictionary<Guid, AgentConnectionStatus>>(ids.ToDictionary(id => id, id => new AgentConnectionStatus(id, AgentConnectionState.Offline, DateTimeOffset.UtcNow, 90)));
+        public bool Cancelled { get; private set; }
+
+        public async Task<IReadOnlyDictionary<Guid, AgentConnectionStatus>> GetConnectionsAsync(IReadOnlyList<Guid> ids, CancellationToken token)
+        {
+            if (ids.Count > 0) started.TrySetResult();
+            if (waitForCancellation)
+            {
+                try { await Task.Delay(TimeSpan.FromSeconds(5), token); }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { Cancelled = true; throw; }
+            }
+            return ids.ToDictionary(id => id, id => new AgentConnectionStatus(id, AgentConnectionState.Offline, DateTimeOffset.UtcNow, 90));
+        }
     }
     private sealed class Groups : HttpMessageHandler
     {
