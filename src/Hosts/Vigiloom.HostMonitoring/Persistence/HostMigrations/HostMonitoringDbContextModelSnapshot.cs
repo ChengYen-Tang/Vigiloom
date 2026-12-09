@@ -13,7 +13,7 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
     [DbContext(typeof(HostMonitoringDbContext))]
     partial class HostMonitoringDbContextModelSnapshot : ModelSnapshot
     {
-        public override string LastMigrationId => "20261208164019_AgentFeatureControls";
+        public override string LastMigrationId => "20261209204105_CoverAgentReceiptUsage";
 
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
@@ -1376,7 +1376,8 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
                     SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("RowId"));
 
                     b.HasIndex("AgentId", "BatchId")
-                        .IsUnique();
+                        .IsUnique()
+                        .IncludeProperties("ByteCount");
 
                     b.HasIndex("AgentId", "ReceivedAt", "RowId");
 

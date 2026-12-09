@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Operations;
@@ -15,6 +16,51 @@ namespace Vigiloom.HostMonitoring.Tests;
 [TestCategory("Database")]
 public sealed class HostObservationReceiverTests(TestContext context)
 {
+    [TestMethod]
+    public Task InitializesUsageWhileAnotherAgentsReceiptIsLocked() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            await HostTestDatabase.InitializeAsync(database.ConnectionString, token);
+            DbContextOptions<HostMonitoringDbContext> options = new DbContextOptionsBuilder<HostMonitoringDbContext>().UseSqlServer(database.ConnectionString,
+                sql => sql.MigrationsHistoryTable(HostMonitoringDbContext.MigrationHistory, "agent")).Options;
+            PooledDbContextFactory<HostMonitoringDbContext> factory = new(options);
+            RegisteredAgentIdentity identity = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
+            Guid otherAgent = Guid.CreateVersion7();
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            Guid lockedBatch = Guid.CreateVersion7();
+            await using (HostMonitoringDbContext seed = await factory.CreateDbContextAsync(token))
+            {
+                await seed.GetService<IMigrator>().MigrateAsync("20261208164019_AgentFeatureControls", token);
+                seed.ReceivedBatches.Add(new ReceivedBatch(otherAgent, lockedBatch, new byte[32], now, now, 1, 200));
+                for (int i = 0; i < 30; i++)
+                    seed.ReceivedBatches.Add(new ReceivedBatch(Guid.CreateVersion7(), Guid.CreateVersion7(), new byte[32], now, now, 1, 200));
+                seed.ReceivedBatches.Add(new ReceivedBatch(identity.AgentId, Guid.CreateVersion7(), new byte[32], now, now, 1, 123));
+                await seed.SaveChangesAsync(token);
+                await seed.Database.MigrateAsync(token);
+                await seed.Database.ExecuteSqlRawAsync("UPDATE STATISTICS [agent].[ReceivedBatches] WITH FULLSCAN", token);
+            }
+            HostObservationReceiver receiver = new(factory, TimeProvider.System);
+            AgentMetricPoint point = new(Guid.CreateVersion7(), now, AgentMetricKind.CpuTotalPercent, "cpu", null, 42);
+            byte[] payload = AgentMetricBatchCodec.Serialize(new AgentMetricBatch(AgentMetricBatchCodec.SchemaVersion, Guid.CreateVersion7(), now, [point]));
+            await using (HostMonitoringDbContext locked = await factory.CreateDbContextAsync(token))
+            await using (Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await locked.Database.BeginTransactionAsync(token))
+            {
+                Assert.AreEqual(1, await locked.Database.ExecuteSqlAsync($"""
+                    UPDATE [agent].[ReceivedBatches] WITH (ROWLOCK) SET [ByteCount] = 201
+                    WHERE [AgentId] = {otherAgent} AND [BatchId] = {lockedBatch}
+                    """, token));
+                using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+                deadline.CancelAfter(TimeSpan.FromSeconds(5));
+                Assert.AreEqual(BatchReceiptStatus.Accepted, await receiver.ReceiveAsync(identity, payload, deadline.Token));
+                Assert.AreEqual(BatchReceiptStatus.AlreadyAccepted, await receiver.ReceiveAsync(identity, payload, deadline.Token));
+                await transaction.RollbackAsync(token);
+            }
+            await using HostMonitoringDbContext snapshot = await factory.CreateDbContextAsync(token);
+            HostInboxState inbox = await snapshot.InboxStates.SingleAsync(x => x.Id == identity.AgentId, token);
+            Assert.AreEqual(2L, inbox.InboxReceiptCount);
+            Assert.AreEqual(123L + payload.Length, inbox.InboxReceiptPayloadBytes);
+        }, context.CancellationToken);
+
     [TestMethod]
     public Task StoresAndDeduplicatesBatchesAndTheirItems() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>

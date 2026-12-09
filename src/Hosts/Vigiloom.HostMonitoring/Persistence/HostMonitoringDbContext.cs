@@ -87,7 +87,7 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
         batch.Property(x => x.RowId).UseIdentityColumn();
         batch.Property(x => x.Digest).HasColumnType("binary(32)").IsRequired();
         batch.Property<bool>("PendingDelivery").HasDefaultValue(false);
-        batch.HasIndex(x => new { x.AgentId, x.BatchId }).IsUnique();
+        batch.HasIndex(x => new { x.AgentId, x.BatchId }).IsUnique().IncludeProperties(x => x.ByteCount);
         batch.HasIndex(x => new { x.AgentId, x.ReceivedAt, x.RowId });
 
         Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<HostLogMessageId> logId = modelBuilder.Entity<HostLogMessageId>();

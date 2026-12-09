@@ -56,10 +56,7 @@ public sealed class HostInboxCleanup(IDbContextFactory<HostMonitoringDbContext> 
         if (expired.Length == 0) return 0;
         if (state.InboxReceiptCount is null || state.InboxReceiptPayloadBytes is null)
         {
-            var usage = await db.ReceivedBatches.AsNoTracking().Where(x => x.AgentId == agentId).GroupBy(x => x.AgentId)
-                .Select(group => new { Count = group.LongCount(), Bytes = group.Sum(x => (long)x.ByteCount) }).SingleAsync(token);
-            state.InboxReceiptCount = usage.Count;
-            state.InboxReceiptPayloadBytes = usage.Bytes;
+            (state.InboxReceiptCount, state.InboxReceiptPayloadBytes) = await AgentReceiptUsage.ReadAsync(db, agentId, token);
         }
         Domain.ReceivedBatch? latest = await db.ReceivedBatches.AsNoTracking().Where(x => x.AgentId == agentId && !EF.Property<bool>(x, "PendingDelivery"))
             .OrderByDescending(x => x.ReceivedAt).ThenByDescending(x => x.RowId).FirstOrDefaultAsync(token);
