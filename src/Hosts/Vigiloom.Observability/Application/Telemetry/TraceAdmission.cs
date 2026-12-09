@@ -2,7 +2,6 @@ using System.Data;
 using System.Data.Common;
 using System.Text.Json;
 
-using Microsoft.Data.SqlClient;
 using Vigiloom.Infrastructure.LogAdmission;
 
 namespace Vigiloom.Observability.Application.Telemetry;
@@ -57,26 +56,29 @@ public sealed class TraceAdmission
     /// <summary>Charges the prepared demand once, as the last step before committing its writes.</summary>
     internal async Task<LogAdmissionResult> ChargeAsync(CancellationToken token)
     {
-        string keys = JsonSerializer.Serialize(demand.Select(entry => new { entry.SourceId, entry.ServiceId }));
-        BucketSnapshot? snapshot = await LockAndReadAsync(connection, transaction, keys, token);
-        if (snapshot is null) return new(LogAdmissionStatus.Busy);
-
-        BucketUpdate[] updates = new BucketUpdate[demand.Length];
-        long wait = 0;
-        for (int i = 0; i < demand.Length; i++)
+        await using DbCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        if (demand.Length == 2)
         {
-            Demand entry = demand[i];
-            int rate = i == 0 ? policy.GlobalRate : policy.SourceRate;
-            int capacity = i == 0 ? policy.GlobalBurst : policy.SourceBurst;
-            snapshot.Buckets.TryGetValue((entry.SourceId, entry.ServiceId), out TokenBucket.State? existing);
-            TokenBucket.State bucket = TokenBucket.Refill(existing, capacity, rate, policy.Version, policy.UpdatedAt, snapshot.Now);
-            long remaining = bucket.Tokens - entry.Microtokens;
-            wait = Math.Max(wait, TokenBucket.RetryMicroseconds(-remaining, rate, bucket.LastRefill, snapshot.Now));
-            updates[i] = new(entry.SourceId, entry.ServiceId, remaining, bucket.LastRefill, bucket.Exists);
+            Demand source = demand[1];
+            command.CommandText = SingleGroupChargeSql;
+            Add(command, "@source", DbType.Guid, source.SourceId);
+            Add(command, "@service", DbType.Guid, source.ServiceId);
+            Add(command, "@needed", DbType.Int64, source.Microtokens);
         }
-        if (wait > 0) return new(LogAdmissionStatus.RateLimited, TimeSpan.FromTicks(wait * 10));
-        await SaveAsync(connection, transaction, updates, policy.Version, token);
-        return new(LogAdmissionStatus.Accepted);
+        else
+        {
+            command.CommandText = BatchChargeSql;
+            Add(command, "@demand", DbType.String, JsonSerializer.Serialize(demand), -1);
+        }
+        Add(command, "@global", DbType.Guid, Guid.Empty);
+        Add(command, "@sourceCapacity", DbType.Int64, policy.SourceBurst * TokenBucket.Unit);
+        Add(command, "@sourceRate", DbType.Int32, policy.SourceRate);
+        Add(command, "@globalCapacity", DbType.Int64, policy.GlobalBurst * TokenBucket.Unit);
+        Add(command, "@globalRate", DbType.Int32, policy.GlobalRate);
+        Add(command, "@version", DbType.Binary, policy.Version, 8);
+        Add(command, "@updatedAt", DbType.DateTimeOffset, policy.UpdatedAt);
+        return await TokenBucketSql.ExecuteDebitAsync(command, token);
     }
 
     private static async Task<Policy> ReadPolicyAsync(DbConnection connection, DbTransaction transaction, CancellationToken token)
@@ -84,65 +86,100 @@ public sealed class TraceAdmission
         await using DbCommand command = connection.CreateCommand(); command.Transaction = transaction;
         command.CommandText = "SELECT [SourceRate],[SourceBurst],[GlobalRate],[GlobalBurst],[Version],[UpdatedAt] FROM [logquota].[TracePolicies] WITH (HOLDLOCK) WHERE [Name] = N'central'";
         await using DbDataReader reader = await command.ExecuteReaderAsync(token);
+        LogQuotaValues defaults = LogQuotaValues.TraceDefault;
         return await reader.ReadAsync(token) ? new(reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3), reader.GetFieldValue<byte[]>(4), reader.GetFieldValue<DateTimeOffset>(5))
-            : new(200, 1_000, 2_000, 4_000, [], DateTimeOffset.MinValue);
+            : new(defaults.SourceRate, defaults.SourceBurst, defaults.GlobalRate, defaults.GlobalBurst, [], DateTimeOffset.MinValue);
     }
 
-    private static async Task<BucketSnapshot?> LockAndReadAsync(DbConnection connection, DbTransaction transaction, string keys, CancellationToken token)
-    {
-        await using DbCommand command = connection.CreateCommand(); command.Transaction = transaction;
-        command.CommandText = """
-            DECLARE @lockResult int;
-            EXEC @lockResult = sys.sp_getapplock @Resource = N'Vigiloom.TraceAdmission',
-                @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 5000;
-            IF @lockResult < 0
-                SELECT CAST(NULL AS datetimeoffset);
-            ELSE
-            BEGIN
-                SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00');
-                SELECT bucket.[SourceId], bucket.[ServiceId], bucket.[Microtokens], bucket.[LastRefill], bucket.[PolicyVersion]
-                FROM OPENJSON(@keys) WITH (SourceId uniqueidentifier, ServiceId uniqueidentifier) demand
-                JOIN [logquota].[TraceBuckets] bucket
-                    ON bucket.[SourceId] = demand.SourceId AND bucket.[ServiceId] = demand.ServiceId;
-            END
-            """;
-        Add(command, "@keys", DbType.String, keys, -1);
-        await using DbDataReader reader = await command.ExecuteReaderAsync(token);
-        if (!await reader.ReadAsync(token) || reader.IsDBNull(0)) return null;
-        DateTimeOffset now = reader.GetFieldValue<DateTimeOffset>(0);
-        Dictionary<(Guid, Guid), TokenBucket.State> buckets = [];
-        await reader.NextResultAsync(token);
-        while (await reader.ReadAsync(token))
-            buckets.Add((reader.GetGuid(0), reader.GetGuid(1)),
-                new(reader.GetInt64(2), reader.GetFieldValue<DateTimeOffset>(3), reader.GetFieldValue<byte[]>(4), true));
-        return new(now, buckets);
-    }
+    private const string AcquireChargeLockSql = """
+        DECLARE @lockResult int;
+        EXEC @lockResult = sys.sp_getapplock @Resource = N'Vigiloom.TraceAdmission',
+            @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 5000;
+        IF @lockResult < 0
+        BEGIN
+            SELECT CAST(-1 AS bigint);
+            RETURN;
+        END;
+        DECLARE @now datetimeoffset(7) = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00');
+        """;
 
-    private static async Task SaveAsync(DbConnection connection, DbTransaction transaction, BucketUpdate[] updates, byte[] version, CancellationToken token)
-    {
-        await using DbBatch batch = connection.CreateBatch();
-        batch.Transaction = transaction;
-        foreach (BucketUpdate update in updates)
-        {
-            DbBatchCommand command = batch.CreateBatchCommand();
-            command.CommandText = update.AlreadyExists
-                ? """
-                    UPDATE [logquota].[TraceBuckets] SET [Microtokens] = @tokens, [LastRefill] = @last, [PolicyVersion] = @version
-                    WHERE [SourceId] = @source AND [ServiceId] = @service
-                    """
-                : """
-                    INSERT [logquota].[TraceBuckets] ([SourceId], [ServiceId], [Microtokens], [LastRefill], [PolicyVersion])
-                    VALUES (@source, @service, @tokens, @last, @version)
-                    """;
-            command.Parameters.Add(new SqlParameter("@source", SqlDbType.UniqueIdentifier) { Value = update.SourceId });
-            command.Parameters.Add(new SqlParameter("@service", SqlDbType.UniqueIdentifier) { Value = update.ServiceId });
-            command.Parameters.Add(new SqlParameter("@tokens", SqlDbType.BigInt) { Value = update.Microtokens });
-            command.Parameters.Add(new SqlParameter("@last", SqlDbType.DateTimeOffset) { Value = update.LastRefill });
-            command.Parameters.Add(new SqlParameter("@version", SqlDbType.VarBinary, 8) { Value = version });
-            batch.BatchCommands.Add(command);
-        }
-        await batch.ExecuteNonQueryAsync(token);
-    }
+    private const string SingleGroupChargeSql = $$"""
+        SET NOCOUNT ON;
+        {{AcquireChargeLockSql}}
+        DECLARE @minTime datetimeoffset(7) = '0001-01-01T00:00:00+00:00';
+        DECLARE @globalTokens bigint, @sourceTokens bigint, @globalLast datetimeoffset(7), @sourceLast datetimeoffset(7), @retry bigint;
+        SELECT @globalTokens = MAX(CASE WHEN limits.SourceId = @global THEN calculated.Remaining ELSE -@needed END),
+               @sourceTokens = MAX(CASE WHEN limits.SourceId = @source THEN calculated.Remaining ELSE -@needed END),
+               @globalLast = MAX(CASE WHEN limits.SourceId = @global THEN calculated.LastRefill ELSE @minTime END),
+               @sourceLast = MAX(CASE WHEN limits.SourceId = @source THEN calculated.LastRefill ELSE @minTime END),
+               @retry = MAX(calculated.RetryMicroseconds)
+        FROM (VALUES (@global, @global, @globalCapacity, @globalRate, @needed),
+                     (@source, @service, @sourceCapacity, @sourceRate, @needed)) limits(SourceId, ServiceId, Capacity, Rate, Needed)
+        LEFT JOIN [logquota].[TraceBuckets] AS bucket ON bucket.SourceId = limits.SourceId AND bucket.ServiceId = limits.ServiceId
+        {{TokenBucketSql.CalculateDebit}};
+
+        IF @retry > 0
+        BEGIN
+            SELECT @retry;
+            RETURN;
+        END;
+
+        UPDATE bucket SET Microtokens = charge.Remaining, LastRefill = charge.LastRefill, PolicyVersion = @version
+        FROM [logquota].[TraceBuckets] AS bucket
+        JOIN (VALUES (@global, @global, @globalTokens, @globalLast),
+                     (@source, @service, @sourceTokens, @sourceLast)) charge(SourceId, ServiceId, Remaining, LastRefill)
+            ON charge.SourceId = bucket.SourceId AND charge.ServiceId = bucket.ServiceId;
+        IF @@ROWCOUNT < 2
+            INSERT [logquota].[TraceBuckets] (SourceId, ServiceId, Microtokens, LastRefill, PolicyVersion)
+            SELECT charge.SourceId, charge.ServiceId, charge.Remaining, charge.LastRefill, @version
+            FROM (VALUES (@global, @global, @globalTokens, @globalLast),
+                         (@source, @service, @sourceTokens, @sourceLast)) charge(SourceId, ServiceId, Remaining, LastRefill)
+            WHERE NOT EXISTS (SELECT 1 FROM [logquota].[TraceBuckets] AS bucket
+                              WHERE bucket.SourceId = charge.SourceId AND bucket.ServiceId = charge.ServiceId);
+        SELECT CAST(0 AS bigint);
+        """;
+
+    private const string BatchChargeSql = $$"""
+        SET NOCOUNT ON;
+        DECLARE @charges TABLE (
+            SourceId uniqueidentifier NOT NULL, ServiceId uniqueidentifier NOT NULL,
+            Needed bigint NOT NULL, Remaining bigint NULL, LastRefill datetimeoffset(7) NULL, RetryMicroseconds bigint NULL,
+            PRIMARY KEY (SourceId, ServiceId)
+        );
+        INSERT @charges (SourceId, ServiceId, Needed)
+        SELECT SourceId, ServiceId, Microtokens
+        FROM OPENJSON(@demand) WITH (SourceId uniqueidentifier, ServiceId uniqueidentifier, Microtokens bigint);
+
+        {{AcquireChargeLockSql}}
+        UPDATE charge SET Remaining = calculated.Remaining, LastRefill = calculated.LastRefill,
+            RetryMicroseconds = calculated.RetryMicroseconds
+        FROM @charges AS charge
+        LEFT JOIN [logquota].[TraceBuckets] AS bucket ON bucket.SourceId = charge.SourceId AND bucket.ServiceId = charge.ServiceId
+        CROSS APPLY (VALUES (
+            CASE WHEN charge.SourceId = @global THEN @globalCapacity ELSE @sourceCapacity END,
+            CASE WHEN charge.SourceId = @global THEN @globalRate ELSE @sourceRate END,
+            charge.Needed
+        )) limits(Capacity, Rate, Needed)
+        {{TokenBucketSql.CalculateDebit}};
+
+        DECLARE @retry bigint = (SELECT MAX(RetryMicroseconds) FROM @charges);
+        IF @retry > 0
+        BEGIN
+            SELECT @retry;
+            RETURN;
+        END;
+
+        UPDATE bucket SET Microtokens = charge.Remaining, LastRefill = charge.LastRefill, PolicyVersion = @version
+        FROM [logquota].[TraceBuckets] AS bucket
+        JOIN @charges AS charge ON charge.SourceId = bucket.SourceId AND charge.ServiceId = bucket.ServiceId;
+        IF @@ROWCOUNT < (SELECT COUNT(*) FROM @charges)
+            INSERT [logquota].[TraceBuckets] (SourceId, ServiceId, Microtokens, LastRefill, PolicyVersion)
+            SELECT charge.SourceId, charge.ServiceId, charge.Remaining, charge.LastRefill, @version
+            FROM @charges AS charge
+            WHERE NOT EXISTS (SELECT 1 FROM [logquota].[TraceBuckets] AS bucket
+                              WHERE bucket.SourceId = charge.SourceId AND bucket.ServiceId = charge.ServiceId);
+        SELECT CAST(0 AS bigint);
+        """;
 
     private static void Add(DbCommand command, string name, DbType type, object value, int size = 0)
     {
@@ -153,6 +190,4 @@ public sealed class TraceAdmission
 
     private sealed record Policy(int SourceRate, int SourceBurst, int GlobalRate, int GlobalBurst, byte[] Version, DateTimeOffset UpdatedAt);
     private readonly record struct Demand(Guid SourceId, Guid ServiceId, long Microtokens);
-    private readonly record struct BucketUpdate(Guid SourceId, Guid ServiceId, long Microtokens, DateTimeOffset LastRefill, bool AlreadyExists);
-    private sealed record BucketSnapshot(DateTimeOffset Now, Dictionary<(Guid SourceId, Guid ServiceId), TokenBucket.State> Buckets);
 }

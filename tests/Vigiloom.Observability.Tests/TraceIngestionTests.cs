@@ -140,6 +140,16 @@ public sealed class TraceIngestionTests(TestContext context)
             Assert.AreSequenceEqual(new[] { 1_000_000L, 4_000_000L, 7_000_000L },
                 await db.Database.SqlQueryRaw<long>("SELECT [Microtokens] AS [Value] FROM [logquota].[TraceBuckets] ORDER BY [Microtokens]").ToArrayAsync(token));
 
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE [logquota].[TraceBuckets]
+                SET [Microtokens] = CASE WHEN [ServiceId] = {secondService} THEN 0 ELSE 8000000 END,
+                    [LastRefill] = TODATETIMEOFFSET(DATEADD(hour, 1, SYSUTCDATETIME()), '+00:00')
+                """, token);
+            Assert.AreEqual(LogAdmissionStatus.RateLimited, await AdmitAsync([
+                new(firstSource, firstService, 1), new(secondSource, secondService, 1), new(secondSource, Guid.CreateVersion7(), 1)]));
+            Assert.AreSequenceEqual(new[] { 0L, 8_000_000L, 8_000_000L },
+                await db.Database.SqlQueryRaw<long>("SELECT [Microtokens] AS [Value] FROM [logquota].[TraceBuckets] ORDER BY [Microtokens]").ToArrayAsync(token));
+
             await db.Database.ExecuteSqlRawAsync("UPDATE [logquota].[TraceBuckets] SET [Microtokens] = 4000000, [LastRefill] = TODATETIMEOFFSET(DATEADD(hour, 1, SYSUTCDATETIME()), '+00:00')", token);
             LogAdmissionStatus[] concurrent = await Task.WhenAll(
                 AdmitAsync([new(firstSource, firstService, 3)]),
@@ -153,7 +163,8 @@ public sealed class TraceIngestionTests(TestContext context)
                 await using LogAdmissionDbContext operation = new(options);
                 await using IDbContextTransaction tx = await operation.Database.BeginTransactionAsync(token);
                 LogAdmissionResult result = await TraceAdmission.AdmitAsync(operation.Database.GetDbConnection(), tx.GetDbTransaction(), demand, token);
-                if (result.Status == LogAdmissionStatus.Accepted) await tx.CommitAsync(token);
+                // Commit rejected attempts as well to verify the admission code never partially debits a batch.
+                await tx.CommitAsync(token);
                 return result.Status;
             }
         }, context.CancellationToken);

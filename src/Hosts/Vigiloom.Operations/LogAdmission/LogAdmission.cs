@@ -42,15 +42,7 @@ public static class LogAdmission
         Add(command, "@defaultSourceBurst", DbType.Int32, defaults.SourceBurst);
         Add(command, "@defaultGlobalRate", DbType.Int32, defaults.GlobalRate);
         Add(command, "@defaultGlobalBurst", DbType.Int32, defaults.GlobalBurst);
-        long result = (long)(await command.ExecuteScalarAsync(token)
-            ?? throw new InvalidOperationException("Log admission did not return a result."));
-        return result switch
-        {
-            -2 => new(LogAdmissionStatus.BatchTooLarge),
-            -1 => new(LogAdmissionStatus.Busy),
-            0 => new(LogAdmissionStatus.Accepted),
-            _ => new(LogAdmissionStatus.RateLimited, TimeSpan.FromTicks(result * 10))
-        };
+        return await TokenBucketSql.ExecuteDebitAsync(command, token);
     }
 
     private static void Add(DbCommand command, string name, DbType type, object value)
@@ -63,7 +55,7 @@ public static class LogAdmission
     }
 
     // Returns a positive retry delay in microseconds, zero for admission, or a negative rejection code.
-    private const string AdmitSql = """
+    private const string AdmitSql = $$"""
         SET NOCOUNT ON;
         DECLARE @minTime datetimeoffset(7) = '0001-01-01T00:00:00+00:00', @globalKind tinyint = 0;
         DECLARE @sourceRate int = @defaultSourceRate, @sourceBurst int = @defaultSourceBurst,
@@ -91,35 +83,15 @@ public static class LogAdmission
                 @needed bigint = @count * @unit;
         DECLARE @globalTokens bigint, @sourceTokens bigint, @globalLast datetimeoffset(7), @sourceLast datetimeoffset(7),
                 @retry bigint;
-        -- Keep refill and retry arithmetic aligned with TokenBucket, including the
-        -- elapsed floor and future wait ceiling at sub-microsecond boundaries.
-        SELECT @globalTokens = MAX(CASE WHEN limits.Kind = @globalKind THEN refill.Tokens ELSE 0 END),
-               @sourceTokens = MAX(CASE WHEN limits.Kind = @kind THEN refill.Tokens ELSE 0 END),
-               @globalLast = MAX(CASE WHEN limits.Kind = @globalKind THEN refill.LastRefill ELSE @minTime END),
-               @sourceLast = MAX(CASE WHEN limits.Kind = @kind THEN refill.LastRefill ELSE @minTime END),
-               @retry = MAX(CASE WHEN refill.Tokens >= @needed THEN 0
-                                 ELSE (@needed - refill.Tokens + limits.Rate - 1) / limits.Rate + elapsed.FutureWait END)
-        FROM (VALUES (@globalKind, @global, @globalBurst * @unit, @globalRate),
-                     (@kind, @source, @sourceBurst * @unit, @sourceRate)) limits(Kind, SourceId, Capacity, Rate)
+        SELECT @globalTokens = MAX(CASE WHEN limits.Kind = @globalKind THEN calculated.Remaining ELSE -@needed END),
+               @sourceTokens = MAX(CASE WHEN limits.Kind = @kind THEN calculated.Remaining ELSE -@needed END),
+               @globalLast = MAX(CASE WHEN limits.Kind = @globalKind THEN calculated.LastRefill ELSE @minTime END),
+               @sourceLast = MAX(CASE WHEN limits.Kind = @kind THEN calculated.LastRefill ELSE @minTime END),
+               @retry = MAX(calculated.RetryMicroseconds)
+        FROM (VALUES (@globalKind, @global, @globalBurst * @unit, @globalRate, @needed),
+                     (@kind, @source, @sourceBurst * @unit, @sourceRate, @needed)) limits(Kind, SourceId, Capacity, Rate, Needed)
         LEFT JOIN [logquota].[Buckets] AS bucket ON bucket.Kind = limits.Kind AND bucket.SourceId = limits.SourceId
-        CROSS APPLY (VALUES (
-            CASE WHEN bucket.PolicyVersion <> @version AND @updatedAt > bucket.LastRefill
-                 THEN @updatedAt ELSE COALESCE(bucket.LastRefill, @now) END,
-            CASE WHEN bucket.Microtokens < limits.Capacity THEN bucket.Microtokens ELSE limits.Capacity END
-        )) currentState(LastRefill, Tokens)
-        CROSS APPLY (VALUES (
-            CASE WHEN @now > currentState.LastRefill THEN DATEDIFF_BIG(microsecond, currentState.LastRefill, @now)
-                 - CASE WHEN DATEPART(nanosecond, @now) % 1000 < DATEPART(nanosecond, currentState.LastRefill) % 1000 THEN 1 ELSE 0 END
-                 ELSE 0 END,
-            CASE WHEN @now < currentState.LastRefill THEN DATEDIFF_BIG(microsecond, @now, currentState.LastRefill)
-                 + CASE WHEN DATEPART(nanosecond, @now) % 1000 < DATEPART(nanosecond, currentState.LastRefill) % 1000 THEN 1 ELSE 0 END
-                 ELSE 0 END
-        )) elapsed(RefillTime, FutureWait)
-        CROSS APPLY (VALUES (
-            CASE WHEN elapsed.RefillTime >= (limits.Capacity - currentState.Tokens + limits.Rate - 1) / limits.Rate
-                 THEN limits.Capacity ELSE currentState.Tokens + elapsed.RefillTime * limits.Rate END,
-            CASE WHEN @now > currentState.LastRefill THEN @now ELSE currentState.LastRefill END
-        )) refill(Tokens, LastRefill);
+        {{TokenBucketSql.CalculateDebit}};
 
         IF @retry > 0
         BEGIN
@@ -127,14 +99,14 @@ public static class LogAdmission
             RETURN;
         END;
 
-        UPDATE bucket SET [Microtokens] = debit.Tokens - @needed, [LastRefill] = debit.LastRefill, [PolicyVersion] = @version
+        UPDATE bucket SET [Microtokens] = debit.Tokens, [LastRefill] = debit.LastRefill, [PolicyVersion] = @version
         FROM [logquota].[Buckets] AS bucket
         JOIN (VALUES (@globalKind, @global, @globalTokens, @globalLast),
                      (@kind, @source, @sourceTokens, @sourceLast)) debit(Kind, SourceId, Tokens, LastRefill)
             ON bucket.Kind = debit.Kind AND bucket.SourceId = debit.SourceId;
         IF @@ROWCOUNT < 2
             INSERT INTO [logquota].[Buckets] ([Kind], [SourceId], [Microtokens], [LastRefill], [PolicyVersion])
-            SELECT debit.Kind, debit.SourceId, debit.Tokens - @needed, debit.LastRefill, @version
+            SELECT debit.Kind, debit.SourceId, debit.Tokens, debit.LastRefill, @version
             FROM (VALUES (@globalKind, @global, @globalTokens, @globalLast),
                          (@kind, @source, @sourceTokens, @sourceLast)) debit(Kind, SourceId, Tokens, LastRefill)
             WHERE NOT EXISTS (SELECT 1 FROM [logquota].[Buckets] AS bucket
