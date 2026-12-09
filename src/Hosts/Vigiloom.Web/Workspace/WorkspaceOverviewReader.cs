@@ -1,5 +1,6 @@
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Devices;
+using Vigiloom.Contracts.Groups;
 using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Resources;
 using Vigiloom.Contracts.Services;
@@ -136,10 +137,9 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
         List<WorkspaceItem> items = new();
         int count = 0; int attention = 0;
         int affected = 0, healthy = 0;
-        for (int page = 1; ; page++)
+        for (int page = 1; ;)
         {
-            Vigiloom.Contracts.Groups.GroupServicePage batch = await services.ListAsync(groupId, false,
-                groupId.HasValue ? true : null, null, page, token, excludeSelf: groupId is null);
+            GroupServiceOverviewPage batch = await services.ListForOverviewAsync(groupId, page, token);
             if (batch.Items.Count == 0) break;
             Guid[] ids = batch.Items.Select(x => x.Id).ToArray();
             IReadOnlyDictionary<Guid, PublicHealthOverview> states = await observation.StatusesAsync(ids, token);
@@ -157,7 +157,8 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
                     state.Status.State switch { ServiceHealthState.Healthy => "正常", ServiceHealthState.Degraded => "降級", ServiceHealthState.Unhealthy => "異常", _ => "未知或資料不足" };
                 Keep(items, new(service.Id, service.Name, service.Environment, name, state.LastEvaluatedAt, priority));
             }
-            if ((long)page * batch.PageSize >= batch.Total) break;
+            if (!batch.HasNextPage()) break;
+            page = batch.NextPage();
         }
         if (includeTelemetry && items.Count != 0)
         {

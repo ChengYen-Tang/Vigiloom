@@ -18,6 +18,13 @@ internal sealed class RemoteServiceMembership(HttpClient client) : IServiceMembe
             ["search"] = search, ["page"] = page.ToString(), ["excludeSelf"] = excludeSelf.ToString()
         }), token);
 
+    public Task<GroupServiceOverviewPage> ListForOverviewAsync(Guid? groupId, int page, CancellationToken token) =>
+        GetAsync<GroupServiceOverviewPage>(QueryHelpers.AddQueryString($"{Root}/services", new Dictionary<string, string?>
+        {
+            ["groupId"] = groupId?.ToString("D"), ["ungrouped"] = "false", ["member"] = groupId.HasValue ? "true" : null,
+            ["page"] = page.ToString(), ["excludeSelf"] = groupId.HasValue ? null : "true", ["overview"] = "true"
+        }), token);
+
     public async Task<GroupResult> ChangeAsync(Guid id, GroupMembershipChange change, Guid actor, CancellationToken token)
     {
         using HttpResponseMessage response = await client.PutAsJsonAsync($"{Root}/{id:D}/services", new GroupMembersRequest(change, actor), token);

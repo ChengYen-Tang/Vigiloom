@@ -25,15 +25,15 @@ public sealed class HealthStatusReader(IDbContextFactory<ServiceObservabilityDbC
         if (serviceIds.Count == 0) return new Dictionary<Guid, OverviewStatus>();
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         Guid[] ids = serviceIds.ToArray();
-        var existing = await (from service in db.Services.AsNoTracking()
-                              join source in db.Sources.AsNoTracking() on service.SourceId equals source.Id
-                              where ids.Contains(service.Id)
-                              select new { service.Id, source.IsSelf, CollectionStopped = service.RevokedAt != null, SourceRevoked = source.RevokedAt != null }).ToArrayAsync(token);
+        HealthService[] existing = await (from service in db.Services.AsNoTracking()
+                                         join source in db.Sources.AsNoTracking() on service.SourceId equals source.Id
+                                         where ids.Contains(service.Id)
+                                         select new HealthService(service.Id, source.IsSelf, service.RevokedAt != null,
+                                             source.RevokedAt != null, db.HealthTargets.Any(target => target.ServiceId == service.Id))).ToArrayAsync(token);
         Guid[] selfIds = existing.Where(x => x.IsSelf).Select(x => x.Id).ToArray();
-        var activeInstances = await db.Instances.AsNoTracking().Where(x => selfIds.Contains(x.ServiceId) && x.RetiredAt == null)
-            .Select(x => new { x.ServiceId, x.Id }).ToArrayAsync(token);
-        Guid[] configured = await db.HealthTargets.AsNoTracking().Where(x => ids.Contains(x.ServiceId))
-            .Select(x => x.ServiceId).Distinct().ToArrayAsync(token);
+        ActiveInstance[] activeInstances = selfIds.Length == 0 ? [] : await db.Instances.AsNoTracking()
+            .Where(x => selfIds.Contains(x.ServiceId) && x.RetiredAt == null)
+            .Select(x => new ActiveInstance(x.ServiceId, x.Id)).ToArrayAsync(token);
 
         // Targets have a per-service limit. A single query captures all versions together so
         // a new authorization or network policy cannot reuse evidence from an old one.
@@ -51,24 +51,27 @@ public sealed class HealthStatusReader(IDbContextFactory<ServiceObservabilityDbC
                               service.Version, service.RevokedAt, source.Version, source.RevokedAt,
                               target.InstanceId, instance == null ? null : instance.Version,
                               instance == null ? null : instance.RetiredAt,
-                              policy == null ? null : policy.Version, schedule)).ToArrayAsync(token);
+                              policy == null ? null : policy.Version, schedule == null ? null : new ScheduleEvidence(
+                                  schedule.Enabled, schedule.LastEvaluatedAt, schedule.EvidenceAt, schedule.SourceVersion,
+                                  schedule.ServiceVersion, schedule.TargetVersion, schedule.InstanceVersion, schedule.NetworkVersion,
+                                  schedule.State, schedule.Streak, schedule.StreakCount, schedule.StreakAt))).ToArrayAsync(token);
         DateTimeOffset now = await DiscoveryTransaction.NowAsync(db, token);
         ILookup<Guid, HealthRow> lookup = rows.ToLookup(row => row.ServiceId);
-        HashSet<Guid> configuredSet = configured.ToHashSet();
-        return existing.ToDictionary(x => x.Id, x => Evaluate(lookup[x.Id].ToArray(), configuredSet.Contains(x.Id), now,
-            x.CollectionStopped, x.SourceRevoked, x.IsSelf, activeInstances.Where(i => i.ServiceId == x.Id).Select(i => i.Id).ToArray()));
+        ILookup<Guid, Guid> instancesByService = activeInstances.ToLookup(instance => instance.ServiceId, instance => instance.Id);
+        return existing.ToDictionary(x => x.Id, x => Evaluate(lookup[x.Id].ToArray(), x.Configured, now,
+            x.CollectionStopped, x.SourceRevoked, x.IsSelf, instancesByService[x.Id]));
     }
 
-    private static OverviewStatus Evaluate(HealthRow[] rows, bool configured, DateTimeOffset now, bool collectionStopped, bool sourceRevoked, bool isSelf, Guid[] activeInstances)
+    private static OverviewStatus Evaluate(HealthRow[] rows, bool configured, DateTimeOffset now, bool collectionStopped, bool sourceRevoked, bool isSelf, IEnumerable<Guid> activeInstances)
     {
-        EvaluatedHealth[]? states = new EvaluatedHealth[rows.Length];
+        EvaluatedHealth[] states = new EvaluatedHealth[rows.Length];
         ServiceHealthUnknownReason reasons = ServiceHealthUnknownReason.None;
         if (rows.Length == 0)
             reasons = configured ? ServiceHealthUnknownReason.Disabled : ServiceHealthUnknownReason.NotConfigured;
         for (int i = 0; i < rows.Length; i++)
         {
-            HealthRow? row = rows[i];
-            HealthSchedule? schedule = row.Schedule;
+            HealthRow row = rows[i];
+            ScheduleEvidence? schedule = row.Schedule;
             if (schedule is null || !schedule.Enabled || row.ServiceRevoked is not null || row.SourceRevoked is not null ||
                 schedule.LastEvaluatedAt > now || schedule.EvidenceAt > now ||
                 (row.InstanceId is not null && (row.InstanceVersion is null || row.InstanceRetired is not null)) ||
@@ -92,16 +95,26 @@ public sealed class HealthStatusReader(IDbContextFactory<ServiceObservabilityDbC
                     states[i] = EvaluatedHealth.Unhealthy;
             }
         }
-        Dictionary<Guid, ServiceHealthState>? instanceStates = isSelf ? activeInstances.ToDictionary(id => id, id => (ServiceHealthState)HealthAggregation.Combine(
-            rows.Select((row, index) => (row, index)).Where(x => x.row.InstanceId == id).Select(x => states[x.index])).State) : null;
+        Dictionary<Guid, ServiceHealthState>? instanceStates = null;
+        if (isSelf)
+        {
+            ILookup<Guid?, EvaluatedHealth> byInstance = rows.Select((row, index) => (row.InstanceId, State: states[index]))
+                .ToLookup(row => row.InstanceId, row => row.State);
+            instanceStates = activeInstances.ToDictionary(id => id, id => (ServiceHealthState)HealthAggregation.Combine(byInstance[id]).State);
+        }
         HealthAggregate aggregate = isSelf ? HealthAggregation.Combine(instanceStates!.Values.Select(x => (EvaluatedHealth)x)) : HealthAggregation.Combine(states);
         return new(new((ServiceHealthState)aggregate.State, aggregate.Participants, aggregate.Unknown, reasons),
             rows.Max(x => x.Schedule?.LastEvaluatedAt), collectionStopped, sourceRevoked, instanceStates);
     }
 
+    private sealed record HealthService(Guid Id, bool IsSelf, bool CollectionStopped, bool SourceRevoked, bool Configured);
+    private readonly record struct ActiveInstance(Guid ServiceId, Guid Id);
     private sealed record HealthRow(Guid ServiceId, int IntervalSeconds, int TimeoutSeconds, byte[] TargetVersion, HealthCollectionMode Mode,
         byte[] ServiceVersion, DateTimeOffset? ServiceRevoked, byte[] SourceVersion, DateTimeOffset? SourceRevoked,
-        Guid? InstanceId, byte[]? InstanceVersion, DateTimeOffset? InstanceRetired, byte[]? PolicyVersion, HealthSchedule? Schedule);
+        Guid? InstanceId, byte[]? InstanceVersion, DateTimeOffset? InstanceRetired, byte[]? PolicyVersion, ScheduleEvidence? Schedule);
+    private sealed record ScheduleEvidence(bool Enabled, DateTimeOffset? LastEvaluatedAt, DateTimeOffset? EvidenceAt, byte[]? SourceVersion,
+        byte[]? ServiceVersion, byte[]? TargetVersion, byte[]? InstanceVersion, byte[]? NetworkVersion,
+        byte State, byte Streak, int StreakCount, DateTimeOffset? StreakAt);
 
     private static bool Same(byte[]? left, byte[]? right) =>
         left is null ? right is null : right is not null && left.AsSpan().SequenceEqual(right);

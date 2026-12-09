@@ -25,10 +25,38 @@ public sealed class ServiceGroupManagement(IDbContextFactory<ResourcesDbContext>
 
     public async Task<GroupServicePage> ListAsync(Guid? groupId, bool ungrouped, bool? member, string? search, int page, CancellationToken token, bool excludeSelf = false)
     {
-        page = Math.Clamp(page, 1, int.MaxValue / GroupManagement.PageSize);
-        search = search?.Trim();
+        const int pageSize = GroupLimits.PageSize;
+        page = Math.Clamp(page, 1, int.MaxValue / pageSize);
         await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
-        IQueryable<ApplicationService>? query = db.ApplicationServices.AsNoTracking();
+        IQueryable<ApplicationService> query = Filter(db, groupId, ungrouped, member, search, excludeSelf);
+        int total = await query.CountAsync(token);
+        GroupService[] items = await PageRows(db, query, groupId, (page - 1) * pageSize, pageSize).ToArrayAsync(token);
+        return new(items, page, pageSize, total);
+    }
+
+    public async Task<GroupServiceOverviewPage> ListForOverviewAsync(Guid? groupId, bool ungrouped, bool? member,
+        string? search, bool excludeSelf, int page, CancellationToken token)
+    {
+        const int pageSize = GroupServiceOverviewPage.MaximumPageSize;
+        const int defaultPageSize = GroupLimits.PageSize;
+        page = Math.Clamp(page, 1, int.MaxValue / defaultPageSize);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        IQueryable<ApplicationService> query = Filter(db, groupId, ungrouped, member, search, excludeSelf);
+        // The page starts on the legacy 50-row boundary even when returning 250 rows.
+        GroupService[] rows = await PageRows(db, query, groupId, (page - 1) * defaultPageSize, pageSize + 1).ToArrayAsync(token);
+        return new(rows.Length > pageSize ? rows[..pageSize] : rows, page, pageSize, HasMore: rows.Length > pageSize);
+    }
+
+    private static IQueryable<GroupService> PageRows(ResourcesDbContext db, IQueryable<ApplicationService> query, Guid? groupId, int skip, int take) =>
+        query.OrderBy(s => s.DisplayName).ThenBy(s => s.RowId).Skip(skip).Take(take)
+            .Select(s => new GroupService(s.Id, s.DisplayName, s.Environment,
+                groupId != null && db.ServiceGroups.Any(m => m.GroupId == groupId && m.ServiceId == s.Id)));
+
+    private static IQueryable<ApplicationService> Filter(ResourcesDbContext db, Guid? groupId, bool ungrouped, bool? member,
+        string? search, bool excludeSelf)
+    {
+        search = search?.Trim();
+        IQueryable<ApplicationService> query = db.ApplicationServices.AsNoTracking();
         if (!string.IsNullOrEmpty(search)) query = query.Where(s => s.DisplayName.Contains(search) || s.Environment.Contains(search));
         if (ungrouped) query = query.Where(s => !db.ServiceGroups.Any(m => m.ServiceId == s.Id));
         if (excludeSelf && groupId is null)
@@ -36,12 +64,7 @@ public sealed class ServiceGroupManagement(IDbContextFactory<ResourcesDbContext>
                 db.Groups.Any(g => g.Id == m.GroupId && g.Name == SelfServiceRegistration.GroupName)));
         if (groupId is not null && member is true) query = query.Where(s => db.ServiceGroups.Any(m => m.GroupId == groupId && m.ServiceId == s.Id));
         if (groupId is not null && member is false) query = query.Where(s => !db.ServiceGroups.Any(m => m.GroupId == groupId && m.ServiceId == s.Id));
-        int total = await query.CountAsync(token);
-        GroupService[] items = await query.OrderBy(s => s.DisplayName).ThenBy(s => s.RowId)
-            .Skip((page - 1) * GroupManagement.PageSize).Take(GroupManagement.PageSize)
-            .Select(s => new GroupService(s.Id, s.DisplayName, s.Environment,
-                groupId != null && db.ServiceGroups.Any(m => m.GroupId == groupId && m.ServiceId == s.Id))).ToArrayAsync(token);
-        return new(items, page, GroupManagement.PageSize, total);
+        return query;
     }
 
     public async Task<GroupResult> ChangeAsync(Guid id, GroupMembershipChange change, Guid actor, CancellationToken token)

@@ -17,6 +17,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Agent;
+using Vigiloom.Contracts.Groups;
 using Vigiloom.Contracts.Identity;
 using Vigiloom.Contracts.Resources;
 using Vigiloom.Contracts.Workspace;
@@ -36,6 +37,67 @@ namespace Vigiloom.Resources.Tests;
 public sealed class InternalApiTests
 {
     public TestContext TestContext { get; set; } = null!;
+
+    [TestMethod]
+    public Task ApplicationOverviewCanContinueAcrossOldAndNewPageSizes() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            using WebApplicationFactory<Program> host = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Development");
+                builder.UseSetting("ConnectionStrings:Resources", database.ConnectionString);
+                builder.ConfigureTestServices(services => services.RemoveAll<Microsoft.Extensions.Hosting.IHostedService>());
+            });
+            IDbContextFactory<ResourcesDbContext> contexts = host.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>();
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            Guid source = Guid.CreateVersion7();
+            Group group = new("Applications", now);
+            Group self = new("Self", now);
+            ApplicationService selfService = new(source, "self", "prod", "Self", "", now);
+            ApplicationService[] services = Enumerable.Range(0, 301).Select(index =>
+                new ApplicationService(source, $"app-{index:D3}", "prod", $"Application {index:D3}", "", now)).ToArray();
+            await using (ResourcesDbContext db = await contexts.CreateDbContextAsync(token))
+            {
+                await db.Database.MigrateAsync(token);
+                db.Groups.AddRange(group, self);
+                db.ApplicationServices.AddRange(services);
+                db.ApplicationServices.Add(selfService);
+                db.ServiceGroups.AddRange(new ServiceGroup(group.Id, services[0].Id), new(self.Id, selfService.Id));
+                await db.SaveChangesAsync(token);
+            }
+
+            using HttpClient client = host.CreateClient();
+            const string catalogue = "/internal/v1/group-management/services?ungrouped=false&excludeSelf=true";
+            GroupServiceOverviewPage? first = await client.GetFromJsonAsync<GroupServiceOverviewPage>($"{catalogue}&overview=true&page=1", token);
+            Assert.IsNotNull(first);
+            Assert.HasCount(250, first.Items);
+            Assert.IsNull(first.Total);
+            Assert.IsTrue(first.HasNextPage());
+
+            GroupServiceOverviewPage? legacy = await client.GetFromJsonAsync<GroupServiceOverviewPage>($"{catalogue}&page={first.NextPage()}", token);
+            Assert.IsNotNull(legacy);
+            Assert.HasCount(50, legacy.Items);
+            Assert.AreEqual(301, legacy.Total);
+            Assert.IsNull(legacy.HasMore);
+            Assert.IsTrue(legacy.HasNextPage());
+
+            GroupServiceOverviewPage? last = await client.GetFromJsonAsync<GroupServiceOverviewPage>(
+                $"{catalogue}&overview=true&page={legacy.NextPage()}", token);
+            Assert.IsNotNull(last);
+            Assert.HasCount(1, last.Items);
+            Assert.IsFalse(last.HasNextPage());
+            Assert.AreSequenceEqual(services.Select(service => service.Id), first.Items.Concat(legacy.Items).Concat(last.Items).Select(service => service.Id));
+
+            GroupServiceOverviewPage? members = await client.GetFromJsonAsync<GroupServiceOverviewPage>(
+                $"{catalogue}&groupId={group.Id:D}&member=true&page=1&overview=true", token);
+            Assert.IsNotNull(members);
+            Assert.AreEqual(services[0].Id, Assert.ContainsSingle(members.Items).Id);
+            Assert.IsTrue(members.Items[0].IsMember);
+            GroupServiceOverviewPage? selfMembers = await client.GetFromJsonAsync<GroupServiceOverviewPage>(
+                $"{catalogue}&groupId={self.Id:D}&member=true&page=1&overview=true", token);
+            Assert.IsNotNull(selfMembers);
+            Assert.AreEqual(selfService.Id, Assert.ContainsSingle(selfMembers.Items).Id);
+        }, TestContext.CancellationToken);
 
     [TestMethod]
     public Task MonitoringOverviewSelectsGroupAndCurrentAgentBinding() =>
