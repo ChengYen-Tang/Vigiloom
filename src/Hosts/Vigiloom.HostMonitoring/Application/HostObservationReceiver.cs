@@ -16,6 +16,14 @@ namespace Vigiloom.HostMonitoring.Application;
 public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbContext> contexts, TimeProvider clock,
     IHostLogSink? logs = null, IHostSecurityWorkWriter? security = null)
 {
+    private static readonly Func<HostMonitoringDbContext, Guid, Guid, IAsyncEnumerable<ReceiptLookup>> FindReceipt =
+        EF.CompileAsyncQuery((HostMonitoringDbContext db, Guid agentId, Guid batchId) =>
+            from _ in db.Database.SqlQueryRaw<int>("SELECT 1 AS [Value]")
+            from inbox in db.InboxStates.Where(x => x.Id == agentId).DefaultIfEmpty()
+            from previous in db.ReceivedBatches.Where(x => x.AgentId == agentId && x.BatchId == batchId).DefaultIfEmpty()
+            select new ReceiptLookup(inbox, previous == null ? null : previous.Digest,
+                previous != null && EF.Property<bool>(previous, "PendingDelivery")));
+
     public async Task<BatchReceiptStatus> ReceiveAsync(RegisteredAgentIdentity identity, ReadOnlyMemory<byte> payload, CancellationToken token) =>
         (await ReceiveDetailedAsync(identity, payload, token)).Status;
 
@@ -97,15 +105,14 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         await AgentDeviceLock.AcquireReceiptAsync(db, agentId, token);
         if (await HostDeviceDeletion.IsDeletedAsync(db, identity.DeviceId, token)) return BatchReceiptStatus.Unauthorized;
-        HostInboxState? state = await db.InboxStates.SingleOrDefaultAsync(x => x.Id == agentId, token);
+        ReceiptLookup lookup = await FindReceipt(db, agentId, batchId).SingleAsync(token);
+        HostInboxState? state = lookup.State;
         if (state is not null && (state.DeviceId != identity.DeviceId || state.DeviceGeneration != identity.DeviceGeneration))
             return BatchReceiptStatus.Unauthorized;
-        var prior = await db.ReceivedBatches.AsNoTracking().Where(x => x.AgentId == agentId && x.BatchId == batchId)
-            .Select(x => new { x.Digest, Pending = EF.Property<bool>(x, "PendingDelivery") }).SingleOrDefaultAsync(token);
-        if (prior is not null)
+        if (lookup.Digest is { } priorDigest)
         {
-            if (!CryptographicOperations.FixedTimeEquals(prior.Digest, digest)) return BatchReceiptStatus.Conflict;
-            if (!prior.Pending) return BatchReceiptStatus.AlreadyAccepted;
+            if (!CryptographicOperations.FixedTimeEquals(priorDigest, digest)) return BatchReceiptStatus.Conflict;
+            if (!lookup.PendingDelivery) return BatchReceiptStatus.AlreadyAccepted;
             if (logBatch is null) return BatchReceiptStatus.Conflict;
             await transaction.CommitAsync(token);
             return await DeliverLogAsync(identity, logBatch, digest, token);
@@ -113,7 +120,17 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
 
         AgentReplayPolicy policy = await db.ReplayPolicies.FromSqlRaw("SELECT * FROM [agent].[ReplayPolicies] WITH (HOLDLOCK) WHERE [Scope] = 1")
             .AsNoTracking().SingleAsync(token);
-        DateTimeOffset policyTime = await db.Database.SqlQuery<DateTimeOffset>($"SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
+        bool enforce = policy.Phase == AgentReplayPhase.Enforced;
+        // Sample SQL time after acquiring the policy lock and reuse it for prior generations.
+        ReplayClock[] clocks = await db.Database.SqlQuery<ReplayClock>($"""
+            DECLARE @now datetimeoffset(7) = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00');
+            SELECT @now AS [Now], CASE WHEN {enforce} = 1 THEN (
+                SELECT MAX([WindowSeconds]) FROM [agent].[ReplayGenerations]
+                WHERE [PolicyId] = {policy.Id} AND [ValidThrough] >= @now
+            ) END AS [PreviousWindow];
+            """).ToArrayAsync(token);
+        ReplayClock replayClock = clocks.Single();
+        DateTimeOffset policyTime = replayClock.Now;
         async Task<BatchReceiptStatus> RejectAsync(BatchReceiptStatus status, AgentReplayIssue issue, bool advanceClock)
         {
             state ??= db.InboxStates.Add(new HostInboxState { Id = agentId, DeviceId = identity.DeviceId, DeviceGeneration = identity.DeviceGeneration }).Entity;
@@ -132,11 +149,9 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
             return await RejectAsync(BatchReceiptStatus.ClockUncertain, AgentReplayIssue.ClockUncertain, false);
         if (state?.ReplayCleanedBefore is not null && policy.Phase != AgentReplayPhase.Enforced)
             return await RejectAsync(BatchReceiptStatus.ClockUncertain, AgentReplayIssue.ClockUncertain, false);
-        if (policy.Phase == AgentReplayPhase.Enforced)
+        if (enforce)
         {
-            int? previousWindow = await db.ReplayGenerations.AsNoTracking().Where(x => x.PolicyId == policy.Id && x.ValidThrough >= policyTime)
-                .MaxAsync(x => (int?)x.WindowSeconds, token);
-            int window = Math.Max(policy.ReplayWindowSeconds, previousWindow ?? 0);
+            int window = Math.Max(policy.ReplayWindowSeconds, replayClock.PreviousWindow ?? 0);
             BatchReceiptStatus? rejection = AgentReplayWindow.Classify(enqueuedAt, policyTime, TimeSpan.FromSeconds(window),
                 TimeSpan.FromSeconds(AgentInboxPolicyLimits.FutureSkewSeconds), state?.ReplayCleanedBefore);
             if (rejection is { } reason)
@@ -265,4 +280,6 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
         return BatchReceiptStatus.Accepted;
     }
 
+    private sealed record ReceiptLookup(HostInboxState? State, byte[]? Digest, bool PendingDelivery);
+    private sealed record ReplayClock(DateTimeOffset Now, int? PreviousWindow);
 }

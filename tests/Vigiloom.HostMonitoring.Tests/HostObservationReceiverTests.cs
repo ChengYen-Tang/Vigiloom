@@ -30,6 +30,8 @@ public sealed class HostObservationReceiverTests(TestContext context)
                 policy.InitializeFresh(policyTime);
                 policy.BeginCleanupCutover(policyTime);
                 db.ReplayPolicies.Add(policy);
+                AgentReplayGeneration previous = policy.ChangeInboxSettings(2 * 60 * 60, policy.ReceiptRetentionDays, policyTime)!;
+                db.ReplayGenerations.Add(previous);
                 await db.SaveChangesAsync(token);
             }
             HostObservationReceiver receiver = new(factory, TimeProvider.System);
@@ -56,6 +58,8 @@ public sealed class HostObservationReceiverTests(TestContext context)
             Assert.AreEqual(BatchReceiptStatus.Conflict, await receiver.ReceiveAsync(identity, changed, token));
             byte[] repeatedItem = AgentMetricBatchCodec.Serialize(batch with { BatchId = Guid.CreateVersion7() });
             Assert.AreEqual(BatchReceiptStatus.Accepted, await receiver.ReceiveAsync(identity, repeatedItem, token));
+            byte[] fromPreviousWindow = AgentMetricBatchCodec.Serialize(batch with { BatchId = Guid.CreateVersion7(), EnqueuedAt = now.AddHours(-3) });
+            Assert.AreEqual(BatchReceiptStatus.Accepted, await receiver.ReceiveAsync(identity, fromPreviousWindow, token));
             byte[] conflictingItem = AgentMetricBatchCodec.Serialize(batch with { BatchId = Guid.CreateVersion7(), Items = [item with { Value = 43 }] });
             Assert.AreEqual(BatchReceiptStatus.Conflict, await receiver.ReceiveAsync(identity, conflictingItem, token));
             byte[] concurrent = AgentMetricBatchCodec.Serialize(batch with { BatchId = Guid.CreateVersion7() });
@@ -68,7 +72,7 @@ public sealed class HostObservationReceiverTests(TestContext context)
             Assert.IsTrue(repeatedResults.All(result => result == BatchReceiptStatus.Accepted));
             await using HostMonitoringDbContext snapshot = await factory.CreateDbContextAsync(token);
             Assert.AreEqual(2, await snapshot.HostMetrics.CountAsync(token));
-            Assert.AreEqual(5, await snapshot.ReceivedBatches.CountAsync(token));
+            Assert.AreEqual(6, await snapshot.ReceivedBatches.CountAsync(token));
             Assert.IsTrue(await snapshot.ReceivedBatches.AllAsync(x => x.TrustedReceivedAt != null && x.RetainUntil != null, token));
             TestLogSink sink = new();
             HostObservationReceiver logReceiver = new(factory, TimeProvider.System, sink);
