@@ -53,20 +53,19 @@ internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContex
         System.Data.Common.DbTransaction transaction = tx.GetDbTransaction();
         BatchAuthorizationResult authorization = await BatchAuthorization.LockAsync(db, tx, authenticatedSourceId, keys, token, version);
         if (authorization.SourceUnavailable) return new(ExportStatus.Unauthorized, 0);
-        Dictionary<ServiceKey, ServiceReceptionBinding?>? bindings = authorization.Bindings;
-        if (bindings is null) return new(ExportStatus.Retry, 0);
+        BatchInstances? instances = authorization.Instances;
+        if (instances is null) return new(ExportStatus.Retry, 0);
         DateTimeOffset received = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
         List<TraceSource> quota = new();
         bool serviceNotAuthorized = false;
         List<(Group Group, InstanceResolution Instance)> accepted = [];
         List<(Guid ServiceId, DiagnosticBatch Batch)> buffered = [];
-        BatchInstances instances = new(connection, transaction, authenticatedSourceId);
         StabilityOptions? policy = diagnostics is null ? null :
             await StabilityPolicy.CurrentAsync(db, diagnostics.Options, token);
         foreach (Group group in groups)
         {
             ServiceKey key = ServiceKey.From(group.Identity);
-            ServiceReceptionBinding? binding = bindings[key];
+            ServiceReceptionBinding? binding = instances.GetBinding(key);
             if (binding is null)
             { rejected += group.Scope.Spans.Count; serviceNotAuthorized = true; continue; }
             if (TraceIngestion.CheckTimes(group.Scope, binding.ApprovedAt, received) != TraceIngestionStatus.Accepted)

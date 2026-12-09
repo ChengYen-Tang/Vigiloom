@@ -35,17 +35,35 @@ public static class ServiceReceptionAuthorization
         serviceKey = ServiceCandidate.ValidText(serviceKey, 128, nameof(serviceKey));
         environment = ServiceCandidate.ValidText(environment, 64, nameof(environment));
         byte[] namespaceBytes = Encoding.Unicode.GetBytes(ServiceCandidate.ValidNamespace(serviceNamespace));
+        if (!await LockSourceAsync(connection, transaction, authenticatedSourceId, version, token)) return null;
+        return await LockBindingAsync(connection, transaction, authenticatedSourceId, serviceKey, environment, namespaceBytes, token);
+    }
 
+    internal static async Task<bool> LockSourceAsync(DbConnection connection, DbTransaction transaction,
+        Guid authenticatedSourceId, byte[]? version, CancellationToken token)
+    {
+        if (authenticatedSourceId.Version != 7 || version is { Length: not 8 }) return false;
         // Lock the source first, matching discovery/approval/revocation order. HOLDLOCK retains
         // the lock until this same transaction commits or rolls back, including under RCSI.
-        await using (DbCommand source = connection.CreateCommand())
-        {
-            source.Transaction = transaction;
-            source.CommandText = "SELECT [Id] FROM [service].[Sources] WITH (HOLDLOCK) WHERE [Id] = @source AND [RevokedAt] IS NULL" + (version is null ? "" : " AND [Version] = @version");
-            Add(source, "@source", DbType.Guid, authenticatedSourceId);
-            if (version is not null) Add(source, "@version", DbType.Binary, version, 8);
-            if (await source.ExecuteScalarAsync(token) is null) return null;
-        }
+        await using DbCommand source = connection.CreateCommand();
+        source.Transaction = transaction;
+        source.CommandText = "SELECT [Id] FROM [service].[Sources] WITH (HOLDLOCK) WHERE [Id] = @source AND [RevokedAt] IS NULL" + (version is null ? "" : " AND [Version] = @version");
+        Add(source, "@source", DbType.Guid, authenticatedSourceId);
+        if (version is not null) Add(source, "@version", DbType.Binary, version, 8);
+        return await source.ExecuteScalarAsync(token) is not null;
+    }
+
+    // Only for a source already authorized by this transaction.
+    internal static Task<ServiceReceptionBinding?> LockBindingAsync(DbConnection connection, DbTransaction transaction,
+        Guid authenticatedSourceId, string serviceKey, string environment, string? serviceNamespace, CancellationToken token) =>
+        LockBindingAsync(connection, transaction, authenticatedSourceId,
+            ServiceCandidate.ValidText(serviceKey, 128, nameof(serviceKey)),
+            ServiceCandidate.ValidText(environment, 64, nameof(environment)),
+            Encoding.Unicode.GetBytes(ServiceCandidate.ValidNamespace(serviceNamespace)), token);
+
+    private static async Task<ServiceReceptionBinding?> LockBindingAsync(DbConnection connection, DbTransaction transaction,
+        Guid authenticatedSourceId, string serviceKey, string environment, byte[] namespaceBytes, CancellationToken token)
+    {
         await using DbCommand service = connection.CreateCommand();
         service.Transaction = transaction;
         service.CommandText = "SELECT [Id], [ApprovedAt] FROM [service].[Services] WITH (HOLDLOCK) WHERE [SourceId] = @source AND [ServiceNamespaceBytes] = @namespace AND [ServiceKey] = @key AND [Environment] = @environment AND [RevokedAt] IS NULL AND [ArchivedAt] IS NULL";

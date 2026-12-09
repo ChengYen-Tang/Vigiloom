@@ -8,6 +8,8 @@ public enum InstanceResolutionStatus { Resolved, Unidentified, Unauthorized, Ret
 
 public sealed record InstanceResolution(InstanceResolutionStatus Status, ServiceReceptionBinding? Service, Guid? InstanceId);
 
+internal readonly record struct InstanceLimits(int PerService, int Total);
+
 /// <summary>Resolves instance identity within an authenticated receiver's write transaction.</summary>
 public static class ServiceInstanceResolver
 {
@@ -24,41 +26,46 @@ public static class ServiceInstanceResolver
     internal static async Task<InstanceResolution> ResolveAsync(DbConnection connection, DbTransaction transaction,
         Guid authenticatedSourceId, string serviceKey, string environment, string? externalId, CancellationToken token, string? serviceNamespace = null)
     {
-        byte[]? key = null;
-        if (!string.IsNullOrEmpty(externalId))
-        {
-            if (externalId.Length > 256) throw new ArgumentException("Instance ID exceeds 256 UTF-16 code units.", nameof(externalId));
-            try { key = StrictUnicode.GetBytes(externalId); }
-            catch (EncoderFallbackException ex) { throw new ArgumentException("Instance ID must be valid Unicode.", nameof(externalId), ex); }
-        }
-
+        byte[]? key = EncodeInstanceId(externalId);
         ServiceReceptionBinding? service = await ServiceReceptionAuthorization.LockAsync(connection, transaction, authenticatedSourceId, serviceKey, environment, token, serviceNamespace);
         if (service is null) return new(InstanceResolutionStatus.Unauthorized, null, null);
         if (key is null) return new(InstanceResolutionStatus.Unidentified, service, null);
 
-        // Keep the effective policy stable until commit, including when the default has not yet
-        // been saved. The policy is central database state, never supplied by telemetry callers.
-        int serviceLimit = 1_000;
-        int totalLimit = 100_000;
-        await using (DbCommand policy = connection.CreateCommand())
-        {
-            policy.Transaction = transaction;
-            policy.CommandText = "SELECT [PerService], [Total] FROM [service].[InstancePolicies] WITH (HOLDLOCK) WHERE [Name] = N'central'";
-            await using DbDataReader reader = await policy.ExecuteReaderAsync(token);
-            if (await reader.ReadAsync(token)) { serviceLimit = reader.GetInt32(0); totalLimit = reader.GetInt32(1); }
-        }
+        InstanceLimits limits = await LockLimitsAsync(connection, transaction, token);
 
         // All instance mutations must use this same order: authorization, service lock, global
         // admission lock only for creation. Existing instances do not take the global lock.
         if (!await LockServiceAsync(connection, transaction, service.ServiceId, token))
             return new(InstanceResolutionStatus.Busy, service, null);
 
+        return await ResolveLockedAsync(connection, transaction, authenticatedSourceId, service, limits, externalId, key, token);
+    }
+
+    internal static async Task<InstanceLimits> LockLimitsAsync(DbConnection connection, DbTransaction transaction, CancellationToken token)
+    {
+        // Keep the effective policy stable until commit, including when the default has not yet been saved.
+        await using DbCommand policy = connection.CreateCommand();
+        policy.Transaction = transaction;
+        policy.CommandText = "SELECT [PerService], [Total] FROM [service].[InstancePolicies] WITH (HOLDLOCK) WHERE [Name] = N'central'";
+        await using DbDataReader reader = await policy.ExecuteReaderAsync(token);
+        return await reader.ReadAsync(token) ? new(reader.GetInt32(0), reader.GetInt32(1)) : new(1_000, 100_000);
+    }
+
+    // The batch has already authorized the source and binding and acquired the policy and service locks.
+    internal static Task<InstanceResolution> ResolveLockedAsync(DbConnection connection, DbTransaction transaction,
+        Guid sourceId, ServiceReceptionBinding service, InstanceLimits limits, string? externalId, CancellationToken token) =>
+        ResolveLockedAsync(connection, transaction, sourceId, service, limits, externalId, EncodeInstanceId(externalId), token);
+
+    private static async Task<InstanceResolution> ResolveLockedAsync(DbConnection connection, DbTransaction transaction,
+        Guid sourceId, ServiceReceptionBinding service, InstanceLimits limits, string? externalId, byte[]? key, CancellationToken token)
+    {
+        if (key is null) return new(InstanceResolutionStatus.Unidentified, service, null);
         await using (DbCommand find = connection.CreateCommand())
         {
             find.Transaction = transaction;
             find.CommandText = "SELECT TOP (1) [Id], [RetiredAt] FROM [service].[Instances] WHERE [ServiceId] = @service AND [SourceScopeId] = @source AND [ExternalInstanceIdBytes] = @key ORDER BY CASE WHEN [RetiredAt] IS NULL THEN 0 ELSE 1 END";
             Add(find, "@service", DbType.Guid, service.ServiceId);
-            Add(find, "@source", DbType.Guid, authenticatedSourceId);
+            Add(find, "@source", DbType.Guid, sourceId);
             Add(find, "@key", DbType.Binary, key, 512);
             await using DbDataReader reader = await find.ExecuteReaderAsync(token);
             if (await reader.ReadAsync(token))
@@ -83,12 +90,20 @@ public static class ServiceInstanceResolver
         Guid id = Guid.CreateVersion7();
         Add(insert, "@id", DbType.Guid, id);
         Add(insert, "@service", DbType.Guid, service.ServiceId);
-        Add(insert, "@source", DbType.Guid, authenticatedSourceId);
+        Add(insert, "@source", DbType.Guid, sourceId);
         Add(insert, "@external", DbType.String, externalId!, 256);
-        Add(insert, "@serviceLimit", DbType.Int32, serviceLimit);
-        Add(insert, "@totalLimit", DbType.Int32, totalLimit);
+        Add(insert, "@serviceLimit", DbType.Int32, limits.PerService);
+        Add(insert, "@totalLimit", DbType.Int32, limits.Total);
         object? inserted = await insert.ExecuteScalarAsync(token);
         return inserted is Guid created ? new(InstanceResolutionStatus.Resolved, service, created) : new(InstanceResolutionStatus.CapacityReached, service, null);
+    }
+
+    private static byte[]? EncodeInstanceId(string? externalId)
+    {
+        if (string.IsNullOrEmpty(externalId)) return null;
+        if (externalId.Length > 256) throw new ArgumentException("Instance ID exceeds 256 UTF-16 code units.", nameof(externalId));
+        try { return StrictUnicode.GetBytes(externalId); }
+        catch (EncoderFallbackException ex) { throw new ArgumentException("Instance ID must be valid Unicode.", nameof(externalId), ex); }
     }
 
     private static async Task<bool> LockAsync(DbConnection connection, DbTransaction transaction, string resource, CancellationToken token)

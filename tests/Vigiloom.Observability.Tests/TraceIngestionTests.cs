@@ -112,7 +112,10 @@ public sealed class TraceIngestionTests(TestContext context)
             PooledDbContextFactory<ServiceObservabilityDbContext> factory = new(options);
             TraceExport export = new(factory, new Fixtures.RecordingCandidateObserver());
             ExportTraceServiceRequest request = new() { ResourceSpans = { resource, otherResource } };
-            ExportResult denied = await export.WriteAsync(source.Id, request, token);
+            byte[] staleVersion = (byte[])source.Version.Clone();
+            staleVersion[^1] ^= 1;
+            Assert.AreEqual(ExportStatus.Unauthorized, (await export.WriteAsync(source.Id, request, token, staleVersion)).Status);
+            ExportResult denied = await export.WriteAsync(source.Id, request, token, source.Version);
             Assert.AreEqual(ExportStatus.Retry, denied.Status);
             Assert.IsNotNull(denied.RetryAfter);
             await using (ServiceObservabilityDbContext db = new(options))
@@ -126,7 +129,7 @@ public sealed class TraceIngestionTests(TestContext context)
                 Assert.AreEqual(2, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM [logquota].[TraceBuckets] WHERE [Microtokens] = 60000000").SingleAsync(token));
                 await db.Database.ExecuteSqlRawAsync("UPDATE [logquota].[TraceBuckets] SET [Microtokens] = 100000000", token);
             }
-            Assert.AreEqual(ExportStatus.Complete, (await export.WriteAsync(source.Id, request, token)).Status);
+            Assert.AreEqual(ExportStatus.Complete, (await export.WriteAsync(source.Id, request, token, source.Version)).Status);
             await using ServiceObservabilityDbContext check = new(options);
             Assert.AreEqual(100, await check.TraceSpans.CountAsync(token));
             Assert.AreEqual(2, await check.Instances.CountAsync(token));

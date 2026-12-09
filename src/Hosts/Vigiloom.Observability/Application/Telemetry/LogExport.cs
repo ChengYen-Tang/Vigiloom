@@ -59,13 +59,10 @@ internal sealed class LogExport(IDbContextFactory<ServiceObservabilityDbContext>
 
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
-        System.Data.Common.DbConnection connection = db.Database.GetDbConnection();
-        System.Data.Common.DbTransaction transaction = tx.GetDbTransaction();
         BatchAuthorizationResult authorization = await BatchAuthorization.LockAsync(db, tx, authenticatedSourceId, keys, token, version);
         if (authorization.SourceUnavailable) return new(ExportStatus.Unauthorized, 0);
-        Dictionary<ServiceKey, ServiceReceptionBinding?>? bindings = authorization.Bindings;
-        if (bindings is null) return new(ExportStatus.Retry, 0);
-        BatchInstances instances = new(connection, transaction, authenticatedSourceId);
+        BatchInstances? instances = authorization.Instances;
+        if (instances is null) return new(ExportStatus.Retry, 0);
 
         DateTimeOffset received = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
         int accepted = 0;
@@ -77,7 +74,7 @@ internal sealed class LogExport(IDbContextFactory<ServiceObservabilityDbContext>
         foreach (Group group in groups)
         {
             ServiceKey key = ServiceKey.From(group.Identity);
-            ServiceReceptionBinding? binding = bindings[key];
+            ServiceReceptionBinding? binding = instances.GetBinding(key);
             if (binding is null)
             { rejected += group.Scope.LogRecords.Count; serviceNotAuthorized = true; continue; }
             if (LogIngestion.CheckTimes(group.Scope, binding.ApprovedAt, received) != LogIngestionStatus.Accepted)
