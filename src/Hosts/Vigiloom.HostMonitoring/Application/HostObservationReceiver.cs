@@ -198,10 +198,7 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
 
         DateTimeOffset now = clock.GetUtcNow();
         state ??= db.InboxStates.Add(new HostInboxState { Id = agentId, DeviceId = identity.DeviceId, DeviceGeneration = identity.DeviceGeneration }).Entity;
-        state.ReplayClockFloor = policyTime;
-        state.LastReplayIssue = null;
-        state.LastReplayIssueAt = null;
-        ReceivedBatch? receipt = new(agentId, batchId, digest, enqueuedAt, now, securityKind is null && yaraStart is null ? ids.Length : securityItems, payload.Length,
+        ReceivedBatch receipt = new(agentId, batchId, digest, enqueuedAt, now, securityKind is null && yaraStart is null ? ids.Length : securityItems, payload.Length,
             policyTime, policyTime.AddDays(policy.ReceiptRetentionDays));
         db.ReceivedBatches.Add(receipt);
         if (logBatch is not null) db.Entry(receipt).Property("PendingDelivery").CurrentValue = true;
@@ -228,8 +225,15 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
             if (inventory is not null) await security!.WriteInventoryAsync(db, securityBatch, inventory, token);
             db.HostSecurityBatches.Add(securityBatch);
         }
-        await db.SaveChangesAsync(token);
-        if (logBatch is null) state.RecordCommittedBatch(receipt);
+        if (logBatch is null)
+        {
+            // The last accepted batch uses the receipt's database-generated RowId to break timestamp ties.
+            await db.SaveChangesAsync(token);
+            state.RecordCommittedBatch(receipt);
+        }
+        state.ReplayClockFloor = policyTime;
+        state.LastReplayIssue = null;
+        state.LastReplayIssueAt = null;
         if (policy.CleanupCutoverAt is not null)
         {
             state.InboxReceiptCount = checked(receiptCount + 1);

@@ -177,7 +177,12 @@ public sealed class HostObservationReceiverTests(TestContext context)
             AgentLogBatch log = new(AgentLogBatchCodec.SchemaVersion, Guid.CreateVersion7(), now,
                 Guid.CreateVersion7(), AgentLogSourceKind.Journal, "System", 1, [record]);
             byte[] logBytes = AgentLogBatchCodec.Serialize(log);
+            HostInboxState beforeLog = await snapshot.InboxStates.AsNoTracking().SingleAsync(token);
             Assert.AreEqual(BatchReceiptStatus.CapacityExceeded, await logReceiver.ReceiveAsync(identity, logBytes, token));
+            HostInboxState pendingLog = await snapshot.InboxStates.AsNoTracking().SingleAsync(token);
+            Assert.AreEqual(beforeLog.InboxReceiptCount + 1, pendingLog.InboxReceiptCount);
+            Assert.AreEqual(beforeLog.InboxReceiptPayloadBytes + logBytes.Length, pendingLog.InboxReceiptPayloadBytes);
+            Assert.AreEqual(beforeLog.LastBatchReceiptRowId, pendingLog.LastBatchReceiptRowId);
             byte[] changedLog = AgentLogBatchCodec.Serialize(log with { Items = [record with { Content = "changed" }] });
             Assert.AreEqual(BatchReceiptStatus.Conflict, await logReceiver.ReceiveAsync(identity, changedLog, token));
             byte[] crossType = AgentMetricBatchCodec.Serialize(batch with { BatchId = Guid.CreateVersion7(), Items = [item with { MessageId = logId }] });
@@ -186,6 +191,9 @@ public sealed class HostObservationReceiverTests(TestContext context)
             Assert.AreEqual(BatchReceiptStatus.AlreadyAccepted, await logReceiver.ReceiveAsync(identity, logBytes, token));
             Assert.AreEqual(2, sink.Calls);
             Assert.AreEqual(1, sink.StoredBatches);
+            HostInboxState deliveredLog = await snapshot.InboxStates.AsNoTracking().SingleAsync(token);
+            Assert.AreEqual(pendingLog.InboxReceiptCount, deliveredLog.InboxReceiptCount);
+            Assert.AreEqual(pendingLog.InboxReceiptPayloadBytes, deliveredLog.InboxReceiptPayloadBytes);
 
             AgentRuntimeMessage runtime = new(Guid.CreateVersion7(), AgentBatchCodec.RuntimeKind, now, "Linux", "X64", ".NET 11");
             AgentBatch runtimeBatch = new(AgentBatchCodec.SchemaVersion, Guid.CreateVersion7(), now, [runtime]);
