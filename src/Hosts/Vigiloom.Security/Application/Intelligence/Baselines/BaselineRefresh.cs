@@ -71,8 +71,9 @@ public sealed class BaselineRefresh(IDbContextFactory<SecurityAnalysisDbContext>
 
         byte[] artifact = definition.Artifact;
         byte[] digest = SHA256.HashData(artifact);
-        IntelligenceRevision? revision = await db.IntelligenceRevisions.SingleOrDefaultAsync(x => x.SourceId == source.Id && x.Digest == digest && x.MappingVersion == BaselineDefinitions.Mapping, token);
-        if (revision is { Revoked: true } || await db.IntelligenceRevisions.AnyAsync(x => x.SourceId == source.Id && x.Digest == digest && x.Revoked, token))
+        IQueryable<IntelligenceRevision> revisions = IntelligenceRevisionQueries.ForLockedSourceDigest(db, source.Id, digest);
+        IntelligenceRevision? revision = await revisions.SingleOrDefaultAsync(x => x.MappingVersion == BaselineDefinitions.Mapping, token);
+        if (revision is { Revoked: true } || await revisions.AnyAsync(x => x.Revoked, token))
         {
             source.LastError = "The reviewed baseline revision is revoked.";
             await db.SaveChangesAsync(token);

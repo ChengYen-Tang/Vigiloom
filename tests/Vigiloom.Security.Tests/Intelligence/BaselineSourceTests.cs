@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.IO.Compression;
 using System.Net;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Vigiloom.BuildingBlocks.Operations;
 using Vigiloom.Contracts.Intelligence;
 using Vigiloom.Contracts.Operations;
@@ -26,17 +27,7 @@ public sealed class BaselineSourceTests(TestContext context)
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options;
             Factory contexts = new(options);
             BaselineDefinition definition = BaselineDefinitions.Find(key)!;
-            await using Stream? fixture = typeof(BaselineSourceTests).Assembly.GetManifestResourceStream(
-                "Vigiloom.Security.Tests.Intelligence.Fixtures.Baseline." + file);
-            Assert.IsNotNull(fixture);
-            using MemoryStream buffer = new();
-            if (file.EndsWith(".gz", StringComparison.Ordinal))
-            {
-                await using GZipStream decompressed = new(fixture, CompressionMode.Decompress);
-                await decompressed.CopyToAsync(buffer, token);
-            }
-            else await fixture.CopyToAsync(buffer, token);
-            ClientFactory? client = new(buffer.ToArray());
+            ClientFactory client = new(await ReadFixtureAsync(file, token));
             BaselineRefresh refresh = new(contexts, client, TimeProvider.System);
             Assert.AreEqual(BaselineRefreshResult.Staged, await refresh.RunDueAsync(definition.Key, token));
             BaselineSource source = new(contexts, TimeProvider.System);
@@ -64,6 +55,30 @@ public sealed class BaselineSourceTests(TestContext context)
         }, context.CancellationToken);
 
     [TestMethod]
+    public Task IndependentSourcesCanStageTheirFirstRevisionsConcurrently() =>
+        ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
+        {
+            const string linux = "compliance-as-code-shadow";
+            const string windows = "powerstig-network-selection";
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+                .UseSqlServer(database.ConnectionString).AddInterceptors(new ConcurrentInserts()).Options;
+            Factory contexts = new(options);
+            await using SecurityAnalysisDbContext db = contexts.CreateDbContext();
+            db.IntelligenceSources.AddRange(new Domain.Intelligence.IntelligenceSource { Key = linux, Enabled = true },
+                new Domain.Intelligence.IntelligenceSource { Key = windows, Enabled = true });
+            await db.SaveChangesAsync(token);
+
+            BaselineRefresh linuxRefresh = new(contexts, new ClientFactory(await ReadFixtureAsync("shadow-rule.yml.gz", token)), TimeProvider.System);
+            BaselineRefresh windowsRefresh = new(contexts, new ClientFactory(await ReadFixtureAsync("windows-2022.xml.gz", token)), TimeProvider.System);
+            using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(20));
+            BaselineRefreshResult[] results = await Task.WhenAll(linuxRefresh.RunDueAsync(linux, deadline.Token),
+                windowsRefresh.RunDueAsync(windows, deadline.Token));
+            Assert.AreSequenceEqual(new[] { BaselineRefreshResult.Staged, BaselineRefreshResult.Staged }, results);
+            Assert.AreEqual(2, await db.IntelligenceRevisions.Select(x => x.SourceId).Distinct().CountAsync(token));
+        }, context.CancellationToken);
+
+    [TestMethod]
     public Task ModifiedArtifact_CannotBePublished() =>
         ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
@@ -84,6 +99,34 @@ public sealed class BaselineSourceTests(TestContext context)
             IntelligencePublication publication = new(contexts, new NoopAudit(), TimeProvider.System);
             Assert.AreEqual(IntelligencePublicationResult.Unavailable, await publication.ActivateAsync(source.Id, revision.Id, null, "", false, Guid.CreateVersion7(), token));
         }, context.CancellationToken);
+
+    private static async Task<byte[]> ReadFixtureAsync(string file, CancellationToken token)
+    {
+        await using Stream? fixture = typeof(BaselineSourceTests).Assembly.GetManifestResourceStream(
+            "Vigiloom.Security.Tests.Intelligence.Fixtures.Baseline." + file);
+        Assert.IsNotNull(fixture);
+        await using GZipStream decompressed = new(fixture, CompressionMode.Decompress);
+        using MemoryStream buffer = new();
+        await decompressed.CopyToAsync(buffer, token);
+        return buffer.ToArray();
+    }
+
+    private sealed class ConcurrentInserts : DbCommandInterceptor
+    {
+        private readonly TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int arrivals;
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("INSERT INTO [security].[IntelligenceRevisions]", StringComparison.Ordinal))
+            {
+                if (Interlocked.Increment(ref arrivals) == 2) ready.TrySetResult();
+                await ready.Task.WaitAsync(cancellationToken);
+            }
+            return result;
+        }
+    }
 
     private sealed class Factory(DbContextOptions<SecurityAnalysisDbContext> options) : IDbContextFactory<SecurityAnalysisDbContext>
     {

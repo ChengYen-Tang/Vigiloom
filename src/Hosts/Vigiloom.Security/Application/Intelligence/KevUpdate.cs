@@ -79,11 +79,11 @@ internal sealed class KevUpdate(IDbContextFactory<SecurityAnalysisDbContext> con
             !await db.IntelligenceRevisions.AnyAsync(x => x.SourceId == sourceId && x.Id == cached.RevisionId && !x.Revoked && x.Normalized && x.MappingVersion == MappingVersion &&
                 !db.IntelligenceRevisions.Any(other => other.SourceId == x.SourceId && other.Digest == x.Digest && other.Revoked), token)))
             return KevUpdateResult.Conflict;
-        var existing = download.Digest is null ? null : await db.IntelligenceRevisions.AsNoTracking()
-            .Where(x => x.SourceId == sourceId && x.Digest == download.Digest && x.MappingVersion == mappingVersion)
-            .Select(x => new { x.Id, x.Revoked, x.Normalized, x.ContentPurgedAt }).SingleOrDefaultAsync(token);
-        bool contentRevoked = download.Digest is not null && await db.IntelligenceRevisions.AsNoTracking()
-            .AnyAsync(x => x.SourceId == sourceId && x.Digest == download.Digest && x.Revoked, token);
+        IQueryable<IntelligenceRevision>? revisions = download.Digest is { } digest
+            ? IntelligenceRevisionQueries.ForLockedSourceDigest(db, sourceId, digest).AsNoTracking() : null;
+        ExistingRevision? existing = revisions is null ? null : await revisions.Where(x => x.MappingVersion == mappingVersion)
+            .Select(x => new ExistingRevision(x.Id, x.Normalized, x.ContentPurgedAt)).SingleOrDefaultAsync(token);
+        bool contentRevoked = revisions is not null && await revisions.AnyAsync(x => x.Revoked, token);
         if (contentRevoked || existing is { Normalized: false, ContentPurgedAt: null })
         {
             if (offlineActor is not null) return KevUpdateResult.Failed;
@@ -200,6 +200,8 @@ internal sealed class KevUpdate(IDbContextFactory<SecurityAnalysisDbContext> con
         try { await db.SaveChangesAsync(token); }
         catch (DbUpdateConcurrencyException) { }
     }
+
+    private sealed record ExistingRevision(Guid Id, bool Normalized, DateTimeOffset? ContentPurgedAt);
 }
 
 internal enum KevUpdateResult { Unavailable, Failed, Conflict, Unchanged, Staged, Busy, NotDue }
