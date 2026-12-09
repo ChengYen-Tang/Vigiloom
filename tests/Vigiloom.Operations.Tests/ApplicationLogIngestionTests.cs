@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Infrastructure.LogAdmission;
 using Vigiloom.Infrastructure.LogAdmission.Persistence;
@@ -16,6 +17,51 @@ namespace Vigiloom.Operations.Tests;
 [TestCategory("Database")]
 public sealed class ApplicationLogIngestionTests(TestContext context)
 {
+    [TestMethod]
+    public Task WaitingForTimelineDoesNotHoldTheSharedQuotaLock() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            DbContextOptions<CentralLogsDbContext> logsOptions = new DbContextOptionsBuilder<CentralLogsDbContext>().UseSqlServer(database.ConnectionString,
+                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory_CentralLogs", "logs")).Options;
+            DbContextOptions<LogAdmissionDbContext> quotaOptions = new DbContextOptionsBuilder<LogAdmissionDbContext>().UseSqlServer(database.ConnectionString,
+                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "logquota")).Options;
+            DbContextOptions<OperationsDbContext> operationsOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
+                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
+            await using (CentralLogsDbContext db = new(logsOptions)) await db.Database.MigrateAsync(token);
+            await using (LogAdmissionDbContext db = new(quotaOptions)) await db.Database.MigrateAsync(token);
+            await using OperationsDbContext blocker = new(operationsOptions);
+            await blocker.Database.MigrateAsync(token);
+            await using OperationsDbContext observer = new(operationsOptions);
+            await using IDbContextTransaction held = await blocker.Database.BeginTransactionAsync(token);
+            int session = await blocker.Database.SqlQueryRaw<int>("SELECT CONVERT(int, @@SPID) AS [Value]").SingleAsync(token);
+            await blocker.Database.ExecuteSqlRawAsync("SELECT COUNT_BIG(*) FROM operations.TimelineRecords WITH (TABLOCKX, HOLDLOCK)", token);
+
+            ApplicationLogIngestion ingestion = new(new PooledDbContextFactory<CentralLogsDbContext>(logsOptions), new TimelineWriter());
+            ApplicationLogSubmission submission = new(Guid.CreateVersion7(), Guid.CreateVersion7(), null, [], [], "", "",
+                [new(DateTimeOffset.UtcNow, false, false, null, null, [1])]);
+            Task<LogReceipt> waiting = ingestion.ReceiveAsync(submission, token);
+            try
+            {
+                using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+                deadline.CancelAfter(TimeSpan.FromSeconds(5));
+                while (!await observer.Database.SqlQuery<int>($"""
+                    SELECT COUNT(*) AS [Value] FROM sys.dm_exec_requests WHERE blocking_session_id = {session}
+                    """).AnyAsync(count => count > 0, deadline.Token))
+                    await Task.Delay(20, deadline.Token);
+
+                Assert.AreEqual(1, await observer.Database.SqlQueryRaw<int>("""
+                    SELECT APPLOCK_TEST(N'public', N'Vigiloom.LogAdmission', N'Exclusive', N'Session') AS [Value]
+                    """).SingleAsync(deadline.Token));
+                LogReceipt reservation = await ingestion.ReserveAsync(new(Guid.CreateVersion7(), 1), deadline.Token);
+                Assert.AreEqual(LogReceiptStatus.Accepted, reservation.Status);
+            }
+            finally
+            {
+                await held.RollbackAsync(token);
+                Assert.AreEqual(LogReceiptStatus.Accepted, (await waiting).Status);
+            }
+        }, context.CancellationToken);
+
     [TestMethod]
     public Task TimelineFailureRollsBackBothServicesAndQuota() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>

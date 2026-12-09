@@ -61,6 +61,15 @@ public sealed class HostLogIngestion(IDbContextFactory<CentralLogsDbContext> con
         }
         if (newIds.Count == 0) return new(LogReceiptStatus.Accepted);
         await db.SaveChangesAsync(token);
+        await timeline.AppendLocalAsync(entries.Select(item => (item.Entry, item.Log.RowId)), db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
+        HostLogDispatch dispatch = new(submission.AgentId, submission.DeviceId, submission.DeviceGeneration, newIds);
+        Guid deliveryId = Guid.CreateVersion7();
+        await events.WriteAsync(new ServiceEvent(deliveryId, HostLogDispatch.CombinedMessageType, JsonSerializer.Serialize(dispatch)), db, token);
+        db.HostLogSecurityReferences.AddRange(newIds.Select(id => new HostLogSecurityReference
+            { DeliveryId = deliveryId, AgentId = submission.AgentId, MessageId = id }));
+        await db.SaveChangesAsync(token);
+
+        // Quota rejection rolls back the Logs, timeline, and staged security event together.
         LogAdmissionResult admission = await Admission.AdmitAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(),
             new(LogSourceKind.Agent, submission.AgentId), newIds.Count, token);
         if (admission.Status != LogAdmissionStatus.Accepted)
@@ -70,13 +79,6 @@ public sealed class HostLogIngestion(IDbContextFactory<CentralLogsDbContext> con
                 LogAdmissionStatus.BatchTooLarge => LogReceiptStatus.BatchTooLarge,
                 _ => LogReceiptStatus.Busy
             }, admission.RetryAfter);
-        await timeline.AppendLocalAsync(entries.Select(item => (item.Entry, item.Log.RowId)), db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
-        HostLogDispatch dispatch = new(submission.AgentId, submission.DeviceId, submission.DeviceGeneration, newIds);
-        Guid deliveryId = Guid.CreateVersion7();
-        await events.WriteAsync(new ServiceEvent(deliveryId, HostLogDispatch.CombinedMessageType, JsonSerializer.Serialize(dispatch)), db, token);
-        db.HostLogSecurityReferences.AddRange(newIds.Select(id => new HostLogSecurityReference
-            { DeliveryId = deliveryId, AgentId = submission.AgentId, MessageId = id }));
-        await db.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
         return new(LogReceiptStatus.Accepted);
     }

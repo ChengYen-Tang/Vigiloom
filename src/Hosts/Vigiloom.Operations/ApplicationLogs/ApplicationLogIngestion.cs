@@ -95,14 +95,15 @@ public sealed class ApplicationLogIngestion(IDbContextFactory<CentralLogsDbConte
         }
         if (logs.Count == 0) return new(LogReceiptStatus.Accepted);
         await db.SaveChangesAsync(token);
-        LogAdmissionResult admission = await Admission.AdmitAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(),
-            new(LogSourceKind.Application, sourceId), logs.Count, token);
-        if (admission.Status != LogAdmissionStatus.Accepted)
-            return Receipt(admission);
         IEnumerable<(EventTimelineEntry, long RowId)> entries = logs.Select(item => (new EventTimelineEntry("service-log", item.OccurredAt, item.ServiceId, "service",
             "應用程式日誌", item.TraceId is { Length: > 0 } ? $"Trace {Convert.ToHexStringLower(item.TraceId)}" :
                 $"服務實例 {item.InstanceId?.ToString("D") ?? "未指定"}", $"/services/{item.ServiceId:D}"), item.RowId));
         await timeline.AppendLocalAsync(entries, db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
+        // Take the shared quota lock only when the transaction is ready to commit.
+        LogAdmissionResult admission = await Admission.AdmitAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(),
+            new(LogSourceKind.Application, sourceId), logs.Count, token);
+        if (admission.Status != LogAdmissionStatus.Accepted)
+            return Receipt(admission);
         await transaction.CommitAsync(token);
         return new(LogReceiptStatus.Accepted);
     }

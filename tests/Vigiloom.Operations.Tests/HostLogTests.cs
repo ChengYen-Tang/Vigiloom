@@ -121,6 +121,8 @@ public sealed class HostLogTests(TestContext context)
             await using CentralLogsDbContext logs = await provider.GetRequiredService<IDbContextFactory<CentralLogsDbContext>>().CreateDbContextAsync(token);
             Assert.AreEqual(1, await logs.HostLogs.CountAsync(token));
             Assert.AreEqual(3, await logs.LogRecords.CountAsync(token));
+            Assert.AreEqual(1, await logs.HostLogSecurityReferences.CountAsync(token));
+            Assert.AreEqual(1, await logs.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM scheduling.Outbox").SingleAsync(token));
             System.Text.Json.JsonElement latest = await client.GetFromJsonAsync<System.Text.Json.JsonElement>($"/internal/v1/application-logs/{appLog.ServiceId:D}/latest", token);
             Assert.IsGreaterThan(DateTimeOffset.UtcNow.AddMinutes(-1), latest.GetProperty("lastReceivedAt").GetDateTimeOffset());
             using HttpResponseMessage latestBatch = await client.PostAsJsonAsync("/internal/v1/application-logs/latest-by-service", new[] { appLog.ServiceId, Guid.CreateVersion7() }, token);
