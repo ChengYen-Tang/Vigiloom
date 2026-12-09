@@ -748,8 +748,6 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                 web.ConfigureTestServices(configured =>
                 {
                     HostWorkers.RemoveBackgroundWork(configured);
-                    configured.RemoveAll<IOutboxHandler>();
-                    configured.AddScoped<IOutboxHandler, TestOutboxHandler>();
                     configured.AddHttpClient("Resources").ConfigurePrimaryHttpMessageHandler(() => new IdentityHandler(identity));
                     configured.AddHttpClient("Observability").ConfigurePrimaryHttpMessageHandler(() => operationRetention);
                     configured.AddHttpClient<IdentityCookieValidator>().ConfigurePrimaryHttpMessageHandler(() => operationSession);

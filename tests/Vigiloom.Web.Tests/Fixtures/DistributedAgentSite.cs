@@ -67,6 +67,9 @@ internal sealed class DistributedAgentSite : IDisposable
             await MigrateAsync(new CentralLogsDbContext(new DbContextOptionsBuilder<CentralLogsDbContext>()
                 .UseSqlServer(operationsConnection, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory_CentralLogs", "logs")).Options), token);
 
+            await MigrateAsync(new SchedulingDbContext(new DbContextOptionsBuilder<SchedulingDbContext>()
+                .UseSqlServer(operationsConnection, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options), token);
+
             site.Resources = new WebApplicationFactory<ResourcesHost::Program>().WithWebHostBuilder(web =>
             {
                 web.UseUrls("http://127.0.0.1:0");

@@ -122,8 +122,9 @@ public sealed class LegacyWorkerRetirementTests(TestContext context)
             DirectoryInfo? root = new(AppContext.BaseDirectory);
             while (root is not null && !File.Exists(Path.Combine(root.FullName, "Vigiloom.slnx"))) root = root.Parent;
             Assert.IsNotNull(root);
-            string buildConfiguration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
-            string webDirectory = Path.Combine(root.FullName, "src", "Hosts", "Vigiloom.Web", "bin", buildConfiguration, "net10.0");
+            DirectoryInfo outputDirectory = new(AppContext.BaseDirectory);
+            string buildConfiguration = outputDirectory.Parent!.Name;
+            string webDirectory = Path.Combine(root.FullName, "src", "Hosts", "Vigiloom.Web", "bin", buildConfiguration, outputDirectory.Name);
             Assert.IsFalse(File.ReadAllText(Path.Combine(webDirectory, "Vigiloom.Web.deps.json")).Contains("Vigiloom.Worker/", StringComparison.Ordinal));
             Assert.IsFalse(File.Exists(Path.Combine(webDirectory, "Vigiloom.Worker.dll")));
             using TcpListener listener = new(IPAddress.Loopback, 0);

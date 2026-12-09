@@ -54,8 +54,9 @@ public sealed class CrossProcessTemporalTests
             {
                 await new OutboxDispatcher(source.ConnectionString, [handler], NullLogger<OutboxDispatcher>.Instance).DispatchAsync(token);
 
-                string configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
-                string probe = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../Vigiloom.MessagingProbe/bin", configuration, "net10.0/Vigiloom.MessagingProbe.dll"));
+                DirectoryInfo outputDirectory = new(AppContext.BaseDirectory);
+                string configuration = outputDirectory.Parent!.Name;
+                string probe = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../Vigiloom.MessagingProbe/bin", configuration, outputDirectory.Name, "Vigiloom.MessagingProbe.dll"));
                 ProcessStartInfo? start = new("dotnet") { UseShellExecute = false, CreateNoWindow = true };
                 start.ArgumentList.Add(probe);
                 start.Environment["VIGILOOM_TEST_TEMPORAL"] = address;

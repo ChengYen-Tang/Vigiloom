@@ -73,8 +73,9 @@ public sealed class DistributedAgentSiteTests(TestContext context)
             DirectoryInfo? root = new(AppContext.BaseDirectory);
             while (root is not null && !File.Exists(Path.Combine(root.FullName, "Vigiloom.slnx"))) root = root.Parent;
             Assert.IsNotNull(root);
-            string configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
-            string agentDll = Path.Combine(root.FullName, "src", "Agent", "Vigiloom.Agent", "bin", configuration, "net10.0", "Vigiloom.Agent.dll");
+            DirectoryInfo outputDirectory = new(AppContext.BaseDirectory);
+            string configuration = outputDirectory.Parent!.Name;
+            string agentDll = Path.Combine(root.FullName, "src", "Agent", "Vigiloom.Agent", "bin", configuration, outputDirectory.Name, "Vigiloom.Agent.dll");
             ProcessStartInfo start = new("dotnet") { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
             start.ArgumentList.Add(agentDll); start.ArgumentList.Add("install-register"); start.ArgumentList.Add(site.GatewayAddress.ToString());
             using Process? process = Process.Start(start);

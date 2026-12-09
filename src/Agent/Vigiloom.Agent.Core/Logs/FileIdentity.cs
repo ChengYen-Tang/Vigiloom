@@ -65,9 +65,11 @@ internal static partial class LinuxFileIdentity
         // O_NONBLOCK prevents a FIFO from blocking before the opened handle is classified.
         int fd = Open(path, 0x800 | 0x80000); // O_RDONLY | O_NONBLOCK | O_CLOEXEC
         if (fd < 0) throw new Win32Exception(Marshal.GetLastPInvokeError());
-        SafeFileHandle handle = new((nint)fd, ownsHandle: true);
-        try { return new FileStream(handle, FileAccess.Read, bufferSize, isAsync: false); }
-        catch { handle.Dispose(); throw; }
+        using SafeFileHandle handle = new((nint)fd, ownsHandle: true);
+        _ = Read(handle);
+        // Reopen the verified inode through .NET so it configures positional reads on the new handle.
+        return new FileStream(FormattableString.Invariant($"/proc/self/fd/{fd}"), FileMode.Open, FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete, bufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
     }
 
     internal static FileIdentity Read(SafeFileHandle handle)

@@ -6,20 +6,16 @@ using OtlpLog = OpenTelemetry.Proto.Logs.V1.LogRecord;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Events;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Infrastructure.Persistence;
-using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
-using Vigiloom.Infrastructure.Work;
 using Vigiloom.Operations.Persistence;
 using Vigiloom.Operations.Domain;
 using Vigiloom.Operations.Application.Timeline;
@@ -53,8 +49,6 @@ public sealed class HostLogTests(TestContext context)
                 web.ConfigureTestServices(services =>
                 {
                     HostWorkers.RemoveBackgroundWork(services);
-                    services.RemoveAll<IOutboxHandler>();
-                    services.AddScoped<IOutboxHandler, TestOutboxHandler>();
                 });
             });
             using HttpClient client = host.CreateClient();
@@ -220,11 +214,4 @@ public sealed class HostLogTests(TestContext context)
             Assert.AreEqual(AgentLogGapReason.InvalidEncoding, storedGap.Gap!.Reason);
             Assert.AreEqual(1L, storedGap.Gap.AffectedCount);
         }, context.CancellationToken);
-
-    private sealed class TestOutboxHandler : IOutboxHandler
-    {
-        public string MessageType => TemporalOutboxHandler.Type;
-        public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-    }
 }

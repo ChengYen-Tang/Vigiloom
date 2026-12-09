@@ -25,6 +25,12 @@ internal sealed class AgentTransportGate : IStartupFilter
     {
         app.Use(async (context, following) =>
         {
+            if (rejectSettings && context.Request.Path.StartsWithSegments("/api/v1/agent/channel"))
+            {
+                // The service restarts in this scenario and must retry settings through HTTP while the hub is unavailable.
+                context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                return;
+            }
             if (rejectSettings && context.Request.Method == "GET" && context.Request.Path == "/api/v1/agent/settings")
             {
                 Interlocked.Increment(ref settingsRejections);
