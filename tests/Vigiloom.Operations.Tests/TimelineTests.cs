@@ -139,6 +139,133 @@ public sealed class TimelineTests(TestContext context)
         }, context.CancellationToken);
 
     [TestMethod]
+    public Task LocalLogCanAppendWhileIncomingTraceWaitsForItsCorrelationKey() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            DbContextOptions<OperationsDbContext> options = new DbContextOptionsBuilder<OperationsDbContext>()
+                .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
+            await using OperationsDbContext blocker = new(options);
+            await blocker.Database.MigrateAsync(token);
+            Guid service = Guid.CreateVersion7();
+            byte[] correlation = new byte[16];
+            correlation[0] = 1;
+            DateTimeOffset at = DateTimeOffset.UtcNow;
+            EventTimelineDelivery trace = new(Guid.CreateVersion7(),
+                new("service-trace", at, service, "service", TraceTimelineSummary.Failed, "Trace", "/services")) { TraceId = correlation };
+            EventTimelineEntry log = new("service-log", at, service, "service", "Log", "Log", "/services");
+            TimelineWriter writer = new();
+
+            await using IDbContextTransaction traceFence = await blocker.Database.BeginTransactionAsync(token);
+            await blocker.Database.ExecuteSqlAsync($"""
+                SELECT ResourceId FROM operations.TimelineRecords WITH (UPDLOCK, HOLDLOCK, INDEX(IX_TimelineRecords_ResourceId_TraceId), FORCESEEK)
+                WHERE ResourceId = {service} AND TraceId = {correlation} AND TraceId IS NOT NULL
+                """, token);
+            Task waitingTrace = AppendDeliveryAsync(options, writer, trace, token);
+            try
+            {
+                await using OperationsDbContext local = new(options);
+                await WaitUntilBlockedAsync(blocker, local, token, waitingForCorrelation: true);
+                await using IDbContextTransaction write = await local.Database.BeginTransactionAsync(token);
+                await local.Database.ExecuteSqlRawAsync("SET LOCK_TIMEOUT 1500", token);
+                await writer.AppendLocalAsync([(log, 42L)], local.Database.GetDbConnection(), write.GetDbTransaction(), token);
+                await write.CommitAsync(token);
+            }
+            finally
+            {
+                await traceFence.RollbackAsync(CancellationToken.None);
+                await waitingTrace;
+            }
+
+            Assert.AreEqual(2, await blocker.Set<TimelineRecord>().CountAsync(token));
+            Assert.AreEqual(1, await blocker.Set<TimelineRecord>().CountAsync(row => row.LocalLogRowId == 42, token));
+        }, context.CancellationToken);
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public Task ConcurrentConflictingTraceDeliveryKeepsFirstMessage(bool previousWriter) =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            DbContextOptions<OperationsDbContext> options = new DbContextOptionsBuilder<OperationsDbContext>()
+                .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
+            await using OperationsDbContext first = new(options);
+            await first.Database.MigrateAsync(token);
+            Guid service = Guid.CreateVersion7();
+            byte[] correlation = new byte[16];
+            correlation[0] = 1;
+            EventTimelineDelivery delivery = new(Guid.CreateVersion7(),
+                new("service-trace", DateTimeOffset.UtcNow, service, "service", TraceTimelineSummary.Slow, "Original", "/services")) { TraceId = correlation };
+            TimelineWriter writer = new();
+            await using IDbContextTransaction held = await first.Database.BeginTransactionAsync(token);
+            if (previousWriter)
+            {
+                await first.Database.ExecuteSqlAsync($"""
+                    SELECT RowId FROM operations.TimelineRecords WITH (UPDLOCK, HOLDLOCK, INDEX(IX_TimelineRecords_ResourceId_TraceId), FORCESEEK)
+                    WHERE ResourceId = {service} AND TraceId = {correlation} AND TraceId IS NOT NULL;
+                    """, token);
+            }
+            else await writer.AppendAsync(delivery, first.Database.GetDbConnection(), held.GetDbTransaction(), token);
+
+            Task incoming = AppendDeliveryAsync(options, writer, delivery with
+            {
+                Entry = delivery.Entry with { Summary = TraceTimelineSummary.Failed, Evidence = "Conflicting" }
+            }, token);
+            bool committed = false;
+            try
+            {
+                await using OperationsDbContext observer = new(options);
+                await WaitUntilBlockedAsync(first, observer, token, waitingForCorrelation: previousWriter);
+                if (previousWriter)
+                {
+                    // Let the older writer claim the message after the new writer's first lookup.
+                    await first.Database.ExecuteSqlAsync($"""
+                        SELECT RowId FROM operations.TimelineRecords WITH (UPDLOCK, HOLDLOCK, INDEX(IX_TimelineRecords_MessageId), FORCESEEK)
+                        WHERE MessageId = {delivery.MessageId}
+                        """, token);
+                    first.Add(new TimelineRecord { MessageId = delivery.MessageId, ResourceId = service, TraceId = correlation,
+                        Source = delivery.Entry.Source, ResourceKind = delivery.Entry.ResourceKind, Time = delivery.Entry.Time,
+                        Summary = delivery.Entry.Summary, Evidence = delivery.Entry.Evidence, Link = delivery.Entry.Link });
+                    await first.SaveChangesAsync(token);
+                }
+                await held.CommitAsync(token);
+                committed = true;
+            }
+            finally
+            {
+                if (!committed) await held.RollbackAsync(CancellationToken.None);
+                InvalidOperationException conflict = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => incoming);
+                Assert.AreEqual("A different timeline event already uses this message ID.", conflict.Message);
+            }
+            TimelineRecord record = await first.Set<TimelineRecord>().AsNoTracking().SingleAsync(token);
+            Assert.AreEqual(TraceTimelineSummary.Slow, record.Summary);
+            Assert.AreEqual("Original", record.Evidence);
+        }, context.CancellationToken);
+
+    private static async Task AppendDeliveryAsync(DbContextOptions<OperationsDbContext> options, TimelineWriter writer,
+        EventTimelineDelivery delivery, CancellationToken token)
+    {
+        await using OperationsDbContext receiver = new(options);
+        await using IDbContextTransaction transaction = await receiver.Database.BeginTransactionAsync(token);
+        await writer.AppendAsync(delivery, receiver.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
+        await transaction.CommitAsync(token);
+    }
+
+    private static async Task WaitUntilBlockedAsync(OperationsDbContext blocker, OperationsDbContext observer, CancellationToken token,
+        bool waitingForCorrelation)
+    {
+        int session = await blocker.Database.SqlQueryRaw<int>("SELECT CONVERT(int, @@SPID) AS [Value]").SingleAsync(token);
+        using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(5));
+        while (await observer.Database.SqlQuery<int>($"""
+            SELECT COUNT(*) AS [Value] FROM sys.dm_exec_requests AS request
+            OUTER APPLY sys.dm_exec_sql_text(request.sql_handle) AS command
+            WHERE request.blocking_session_id = {session}
+                AND ({waitingForCorrelation} = 0 OR CHARINDEX('INDEX(IX_TimelineRecords_ResourceId_TraceId)', command.text) > 0)
+            """).SingleAsync(deadline.Token) == 0)
+            await Task.Delay(20, deadline.Token);
+    }
+
+    [TestMethod]
     public Task HealthTimelineCleanupPreservesRecentAndOtherSources() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
