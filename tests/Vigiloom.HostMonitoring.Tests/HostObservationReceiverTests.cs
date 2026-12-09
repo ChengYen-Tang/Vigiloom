@@ -87,6 +87,16 @@ public sealed class HostObservationReceiverTests(TestContext context)
             Assert.AreEqual(2, sink.Calls);
             Assert.AreEqual(1, sink.StoredBatches);
 
+            AgentRuntimeMessage runtime = new(Guid.CreateVersion7(), AgentBatchCodec.RuntimeKind, now, "Linux", "X64", ".NET 11");
+            AgentBatch runtimeBatch = new(AgentBatchCodec.SchemaVersion, Guid.CreateVersion7(), now, [runtime]);
+            Assert.AreEqual(BatchReceiptStatus.Accepted, await receiver.ReceiveAsync(identity, AgentBatchCodec.Serialize(runtimeBatch), token));
+            AgentBatch repeatedRuntime = runtimeBatch with { BatchId = Guid.CreateVersion7() };
+            Assert.AreEqual(BatchReceiptStatus.Accepted, await receiver.ReceiveAsync(identity, AgentBatchCodec.Serialize(repeatedRuntime), token));
+            AgentBatch runtimeWithLogId = repeatedRuntime with { BatchId = Guid.CreateVersion7(), Items = [runtime with { MessageId = logId }] };
+            Assert.AreEqual(BatchReceiptStatus.Conflict, await receiver.ReceiveAsync(identity, AgentBatchCodec.Serialize(runtimeWithLogId), token));
+            AgentMetricBatch metricsWithRuntimeId = batch with { BatchId = Guid.CreateVersion7(), Items = [item with { MessageId = runtime.MessageId }] };
+            Assert.AreEqual(BatchReceiptStatus.Conflict, await receiver.ReceiveAsync(identity, AgentMetricBatchCodec.Serialize(metricsWithRuntimeId), token));
+
             GateLogSink gate = new();
             HostObservationReceiver delayedReceiver = new(factory, TimeProvider.System, gate);
             AgentLogBatch delayed = log with { BatchId = Guid.CreateVersion7(), Items = [record with { MessageId = Guid.CreateVersion7() }] };

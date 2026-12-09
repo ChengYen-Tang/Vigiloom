@@ -146,25 +146,40 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
         Guid[] ids = runtimeItems is not null ? runtimeItems.Select(item => item.MessageId).ToArray() :
             metricItems is not null ? metricItems.Select(item => item.MessageId).ToArray() :
             logBatch is not null ? logBatch.Items.Select(item => item.MessageId).ToArray() : [];
-        Dictionary<Guid, RuntimeObservation> runtimes = ids.Length == 0 ? [] : await db.RuntimeObservations.AsNoTracking().Where(x => x.AgentId == agentId && ids.Contains(x.MessageId))
-            .ToDictionaryAsync(x => x.MessageId, token);
-        Dictionary<Guid, HostMetric> points = ids.Length == 0 ? [] : await db.HostMetrics.AsNoTracking().Where(x => x.AgentId == agentId && ids.Contains(x.MessageId))
-            .ToDictionaryAsync(x => x.MessageId, token);
-        HashSet<Guid> logIds = ids.Length == 0 ? [] : (await db.HostLogMessageIds.AsNoTracking().Where(x => x.AgentId == agentId && ids.Contains(x.MessageId))
-            .Select(x => x.MessageId).ToArrayAsync(token)).ToHashSet();
+        IQueryable<RuntimeObservation> existingRuntime = db.RuntimeObservations.AsNoTracking().Where(x => x.AgentId == agentId && ids.Contains(x.MessageId));
+        IQueryable<HostMetric> existingMetrics = db.HostMetrics.AsNoTracking().Where(x => x.AgentId == agentId && ids.Contains(x.MessageId));
+        IQueryable<Guid> existingLogs = db.HostLogMessageIds.AsNoTracking().Where(x => x.AgentId == agentId && ids.Contains(x.MessageId)).Select(x => x.MessageId);
+        HashSet<Guid> duplicates = [];
         if (runtimeItems is not null)
         {
-            foreach (AgentRuntimeMessage? item in runtimeItems)
-                if (points.ContainsKey(item.MessageId) || logIds.Contains(item.MessageId) || runtimes.TryGetValue(item.MessageId, out RuntimeObservation? found) && !found.Matches(item))
+            if (await existingMetrics.Select(x => x.MessageId).Concat(existingLogs).AnyAsync(token)) return BatchReceiptStatus.Conflict;
+            Dictionary<Guid, RuntimeObservation> runtimes = await existingRuntime.ToDictionaryAsync(x => x.MessageId, token);
+            foreach (AgentRuntimeMessage item in runtimeItems)
+            {
+                if (!runtimes.TryGetValue(item.MessageId, out RuntimeObservation? found)) continue;
+                if (!found.Matches(item))
                     return BatchReceiptStatus.Conflict;
+                duplicates.Add(item.MessageId);
+            }
         }
         else if (metricItems is not null)
         {
-            foreach (AgentMetricPoint? item in metricItems!)
-                if (runtimes.ContainsKey(item.MessageId) || logIds.Contains(item.MessageId) || points.TryGetValue(item.MessageId, out HostMetric? found) && !found.Matches(item))
+            if (await existingRuntime.Select(x => x.MessageId).Concat(existingLogs).AnyAsync(token)) return BatchReceiptStatus.Conflict;
+            Dictionary<Guid, HostMetric> points = await existingMetrics.ToDictionaryAsync(x => x.MessageId, token);
+            foreach (AgentMetricPoint item in metricItems)
+            {
+                if (!points.TryGetValue(item.MessageId, out HostMetric? found)) continue;
+                if (!found.Matches(item))
                     return BatchReceiptStatus.Conflict;
+                duplicates.Add(item.MessageId);
+            }
         }
-        else if (logBatch is not null && (runtimes.Count != 0 || points.Count != 0)) return BatchReceiptStatus.Conflict;
+        else if (logBatch is not null)
+        {
+            if (await existingRuntime.Select(x => x.MessageId).Concat(existingMetrics.Select(x => x.MessageId)).AnyAsync(token))
+                return BatchReceiptStatus.Conflict;
+            duplicates = (await existingLogs.ToArrayAsync(token)).ToHashSet();
+        }
 
         long receiptCount;
         long receiptBytes;
@@ -188,17 +203,17 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
         if (runtimeItems is not null)
         {
             for (int i = 0; i < runtimeItems.Count; i++)
-                if (!runtimes.ContainsKey(runtimeItems[i].MessageId)) db.RuntimeObservations.Add(new RuntimeObservation(agentId, batchId, i, runtimeItems[i], now));
+                if (!duplicates.Contains(runtimeItems[i].MessageId)) db.RuntimeObservations.Add(new RuntimeObservation(agentId, batchId, i, runtimeItems[i], now));
         }
         else if (metricItems is not null)
         {
-            for (int i = 0; i < metricItems!.Count; i++)
-                if (!points.ContainsKey(metricItems[i].MessageId)) db.HostMetrics.Add(new HostMetric(agentId, batchId, i, metricItems[i], now));
+            for (int i = 0; i < metricItems.Count; i++)
+                if (!duplicates.Contains(metricItems[i].MessageId)) db.HostMetrics.Add(new HostMetric(agentId, batchId, i, metricItems[i], now));
         }
         else if (logBatch is not null)
         {
             foreach (AgentLogRecord? item in logBatch.Items)
-                if (!logIds.Contains(item.MessageId)) db.HostLogMessageIds.Add(new HostLogMessageId { AgentId = agentId, MessageId = item.MessageId, ReceivedAt = now });
+                if (!duplicates.Contains(item.MessageId)) db.HostLogMessageIds.Add(new HostLogMessageId { AgentId = agentId, MessageId = item.MessageId, ReceivedAt = now });
         }
         HostSecurityBatch? securityBatch = null;
         if (securityKind is not null)
