@@ -12,10 +12,26 @@ public sealed record AgentRuntimeMessage(Guid MessageId, string Kind, DateTimeOf
 /// <summary>Bounds and validates the uncompressed, immutable wire representation.</summary>
 public static class AgentBatchCodec
 {
+    public const int SchemaVersion = 1;
     public const int MaximumBytes = 1024 * 1024;
     public const int MaximumItems = 1000;
     public const string RuntimeKind = "agent.runtime.v1";
     private static readonly JsonSerializerOptions Options = AgentBatchJson.CreateOptions<AgentRuntimeMessage>();
+
+    /// <summary>Identifies canonical batches without parsing items. The selected codec still validates the entire payload.</summary>
+    public static int? ReadLeadingSchemaVersion(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length is < 1 or > MaximumBytes) return null;
+        try
+        {
+            Utf8JsonReader reader = new(bytes);
+            return reader.Read() && reader.TokenType == JsonTokenType.StartObject &&
+                reader.Read() && reader.TokenType == JsonTokenType.PropertyName && reader.ValueTextEquals("schemaVersion"u8) &&
+                reader.Read() && reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int version)
+                ? version : null;
+        }
+        catch (JsonException) { return null; }
+    }
 
     public static byte[] Serialize(AgentBatch batch)
     {
@@ -40,7 +56,7 @@ public static class AgentBatchCodec
 
     private static bool IsValid(AgentBatch? batch)
     {
-        if (batch is null || batch.SchemaVersion != 1 || batch.BatchId.Version != 7 ||
+        if (batch is null || batch.SchemaVersion != SchemaVersion || batch.BatchId.Version != 7 ||
             batch.EnqueuedAt == default || batch.EnqueuedAt.Offset != TimeSpan.Zero ||
             batch.Items is not { Count: > 0 and <= MaximumItems }) return false;
         HashSet<Guid>? ids = new();

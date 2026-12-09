@@ -32,19 +32,20 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
         int securityItems = 0;
         Guid batchId;
         DateTimeOffset enqueuedAt;
-        if (AgentBatchCodec.TryRead(payload.Span, out AgentBatch? runtime))
+        int? schemaVersion = AgentBatchCodec.ReadLeadingSchemaVersion(payload.Span);
+        if ((schemaVersion is null or AgentBatchCodec.SchemaVersion) && AgentBatchCodec.TryRead(payload.Span, out AgentBatch? runtime))
         {
             batchId = runtime!.BatchId;
             enqueuedAt = runtime.EnqueuedAt;
             runtimeItems = runtime.Items;
         }
-        else if (AgentMetricBatchCodec.TryRead(payload.Span, out AgentMetricBatch? metrics))
+        else if ((schemaVersion is null or AgentMetricBatchCodec.SchemaVersion) && AgentMetricBatchCodec.TryRead(payload.Span, out AgentMetricBatch? metrics))
         {
             batchId = metrics!.BatchId;
             enqueuedAt = metrics.EnqueuedAt;
             metricItems = metrics.Items;
         }
-        else if (AgentLogBatchCodec.TryRead(payload.Span, out logBatch))
+        else if ((schemaVersion is null or AgentLogBatchCodec.SchemaVersion) && AgentLogBatchCodec.TryRead(payload.Span, out logBatch))
         {
             if (logs is null) return BatchReceiptStatus.CapacityExceeded;
             batchId = logBatch!.BatchId;
@@ -145,11 +146,11 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
         Guid[] ids = runtimeItems is not null ? runtimeItems.Select(item => item.MessageId).ToArray() :
             metricItems is not null ? metricItems.Select(item => item.MessageId).ToArray() :
             logBatch is not null ? logBatch.Items.Select(item => item.MessageId).ToArray() : [];
-        Dictionary<Guid, RuntimeObservation>? runtimes = await db.RuntimeObservations.AsNoTracking().Where(x => x.AgentId == agentId && ids.Contains(x.MessageId))
+        Dictionary<Guid, RuntimeObservation> runtimes = ids.Length == 0 ? [] : await db.RuntimeObservations.AsNoTracking().Where(x => x.AgentId == agentId && ids.Contains(x.MessageId))
             .ToDictionaryAsync(x => x.MessageId, token);
-        Dictionary<Guid, HostMetric>? points = await db.HostMetrics.AsNoTracking().Where(x => x.AgentId == agentId && ids.Contains(x.MessageId))
+        Dictionary<Guid, HostMetric> points = ids.Length == 0 ? [] : await db.HostMetrics.AsNoTracking().Where(x => x.AgentId == agentId && ids.Contains(x.MessageId))
             .ToDictionaryAsync(x => x.MessageId, token);
-        HashSet<Guid>? logIds = (await db.HostLogMessageIds.AsNoTracking().Where(x => x.AgentId == agentId && ids.Contains(x.MessageId))
+        HashSet<Guid> logIds = ids.Length == 0 ? [] : (await db.HostLogMessageIds.AsNoTracking().Where(x => x.AgentId == agentId && ids.Contains(x.MessageId))
             .Select(x => x.MessageId).ToArrayAsync(token)).ToHashSet();
         if (runtimeItems is not null)
         {
@@ -170,12 +171,7 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
         if (policy.CleanupCutoverAt is not null && state?.InboxReceiptCount is { } count && state.InboxReceiptPayloadBytes is { } bytes)
             (receiptCount, receiptBytes) = (count, bytes);
         else
-        {
-            var usage = await db.ReceivedBatches.AsNoTracking().Where(x => x.AgentId == agentId)
-                .GroupBy(x => x.AgentId).Select(group => new { Count = group.LongCount(), Bytes = group.Sum(x => (long)x.ByteCount) })
-                .SingleOrDefaultAsync(token);
-            (receiptCount, receiptBytes) = (usage?.Count ?? 0, usage?.Bytes ?? 0);
-        }
+            (receiptCount, receiptBytes) = await AgentReceiptUsage.ReadAsync(db, agentId, token);
         if (receiptCount >= AgentBatchReceiver.MaximumRetainedBatchesPerAgent ||
             payload.Length > AgentBatchReceiver.MaximumRetainedBytesPerAgent - receiptBytes)
             return BatchReceiptStatus.CapacityExceeded;

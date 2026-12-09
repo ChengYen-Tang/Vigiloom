@@ -152,15 +152,16 @@ public sealed class AgentBatchClient(HttpClient http, TimeProvider clock)
 
     internal static bool MatchesQueueEntry(QueuedBatch pending, out int schemaVersion)
     {
-        schemaVersion = 1;
-        if (AgentBatchCodec.TryRead(pending.Payload, out AgentBatch? runtime))
+        schemaVersion = AgentBatchCodec.SchemaVersion;
+        int? leadingSchema = AgentBatchCodec.ReadLeadingSchemaVersion(pending.Payload);
+        if ((leadingSchema is null or AgentBatchCodec.SchemaVersion) && AgentBatchCodec.TryRead(pending.Payload, out AgentBatch? runtime))
             return runtime!.BatchId == pending.BatchId && runtime.EnqueuedAt == pending.EnqueuedAt && runtime.Items.Count == pending.RecordCount;
-        if (AgentMetricBatchCodec.TryRead(pending.Payload, out AgentMetricBatch? metrics))
+        if ((leadingSchema is null or AgentMetricBatchCodec.SchemaVersion) && AgentMetricBatchCodec.TryRead(pending.Payload, out AgentMetricBatch? metrics))
         {
             schemaVersion = AgentMetricBatchCodec.SchemaVersion;
             return metrics!.BatchId == pending.BatchId && metrics.EnqueuedAt == pending.EnqueuedAt && metrics.Items.Count == pending.RecordCount;
         }
-        if (AgentLogBatchCodec.TryRead(pending.Payload, out AgentLogBatch? logs))
+        if ((leadingSchema is null or AgentLogBatchCodec.SchemaVersion) && AgentLogBatchCodec.TryRead(pending.Payload, out AgentLogBatch? logs))
         {
             schemaVersion = AgentLogBatchCodec.SchemaVersion;
             return logs!.BatchId == pending.BatchId && logs.EnqueuedAt == pending.EnqueuedAt && logs.Items.Count == pending.RecordCount;

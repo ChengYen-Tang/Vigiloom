@@ -9,6 +9,26 @@ namespace Vigiloom.Contracts.Tests;
 public sealed class AgentBatchTests
 {
     [TestMethod]
+    public void SchemaHintLeavesValidationAndLegacyPropertyOrderToTheCodec()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        AgentBatch batch = new(AgentBatchCodec.SchemaVersion, Guid.CreateVersion7(), now, [Runtime(now)]);
+        byte[] canonical = AgentBatchCodec.Serialize(batch);
+        Assert.AreEqual(AgentBatchCodec.SchemaVersion, AgentBatchCodec.ReadLeadingSchemaVersion(canonical));
+
+        using JsonDocument json = JsonDocument.Parse(canonical);
+        byte[] reordered = JsonSerializer.SerializeToUtf8Bytes(json.RootElement.EnumerateObject().Reverse()
+            .ToDictionary(property => property.Name, property => property.Value));
+        Assert.IsNull(AgentBatchCodec.ReadLeadingSchemaVersion(reordered));
+        Assert.IsTrue(AgentBatchCodec.TryRead(reordered, out _));
+
+        string duplicate = Encoding.UTF8.GetString(canonical).Replace("\"schemaVersion\":1", "\"schemaVersion\":1,\"schemaVersion\":2", StringComparison.Ordinal);
+        byte[] invalid = Encoding.UTF8.GetBytes(duplicate);
+        Assert.AreEqual(AgentBatchCodec.SchemaVersion, AgentBatchCodec.ReadLeadingSchemaVersion(invalid));
+        Assert.IsFalse(AgentBatchCodec.TryRead(invalid, out _));
+    }
+
+    [TestMethod]
     public void Codec_RoundTripsStableIdsAndOrderedMessages()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
