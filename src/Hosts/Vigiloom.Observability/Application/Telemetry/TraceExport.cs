@@ -80,9 +80,8 @@ internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContex
         }
         if (quota.Count > 0)
         {
-            LogAdmissionResult admission = await TraceAdmission.AdmitAsync(connection, transaction, quota, token);
-            if (admission.Status == LogAdmissionStatus.BatchTooLarge) return new(ExportStatus.BatchTooLarge, 0);
-            if (admission.Status != LogAdmissionStatus.Accepted) return new(ExportStatus.Retry, 0, admission.RetryAfter);
+            TraceAdmission? charge = await TraceAdmission.PrepareAsync(connection, transaction, quota, token);
+            if (charge is null) return new(ExportStatus.BatchTooLarge, 0);
 
             HashSet<(Guid ServiceId, ByteString TraceId)> retained = [];
             if (diagnostics is not null)
@@ -123,6 +122,8 @@ internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContex
                 foreach (((Guid serviceId, Guid? instanceId), List<Span> spans) in timelineSpans)
                     if (spans.Count > 0) await timeline.RecordAsync(serviceId, instanceId, spans, connection, transaction, token);
             await TraceIngestion.StoreSpansAsync(db, stored, traceContexts, received, token);
+            LogAdmissionResult admission = await charge.ChargeAsync(token);
+            if (admission.Status != LogAdmissionStatus.Accepted) return new(ExportStatus.Retry, 0, admission.RetryAfter);
             await tx.CommitAsync(token);
         }
         if (diagnostics is not null && buffered.Count > 0)

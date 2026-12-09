@@ -11,10 +11,26 @@ namespace Vigiloom.Observability.Application.Telemetry;
 public readonly record struct TraceSource(Guid SourceId, Guid ServiceId, int Count);
 
 /// <summary>Atomically admits trace spans against separate central and per-service-source budgets.</summary>
-public static class TraceAdmission
+public sealed class TraceAdmission
 {
-    /// <remarks>The caller must authenticate and revalidate each service in this transaction. Call once per transaction with the entire batch; keep the transaction open through the writes and commit.</remarks>
+    private readonly DbConnection connection;
+    private readonly DbTransaction transaction;
+    private readonly Policy policy;
+    private readonly Demand[] demand;
+
+    private TraceAdmission(DbConnection connection, DbTransaction transaction, Policy policy, Demand[] demand)
+        => (this.connection, this.transaction, this.policy, this.demand) = (connection, transaction, policy, demand);
+
+    /// <remarks>The caller must authenticate and revalidate each service in this transaction. Call once per transaction with the entire batch.</remarks>
     public static async Task<LogAdmissionResult> AdmitAsync(DbConnection connection, DbTransaction transaction,
+        IReadOnlyCollection<TraceSource> sources, CancellationToken token)
+    {
+        TraceAdmission? admission = await PrepareAsync(connection, transaction, sources, token);
+        return admission is null ? new(LogAdmissionStatus.BatchTooLarge) : await admission.ChargeAsync(token);
+    }
+
+    /// <summary>Validates the burst against a policy held stable until the caller's transaction ends.</summary>
+    internal static async Task<TraceAdmission?> PrepareAsync(DbConnection connection, DbTransaction transaction,
         IReadOnlyCollection<TraceSource> sources, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(connection);
@@ -30,11 +46,17 @@ public static class TraceAdmission
             .OrderBy(static group => group.SourceId).ThenBy(static group => group.ServiceId).ToArray();
         long total = groups.Sum(x => x.Count);
         Policy policy = await ReadPolicyAsync(connection, transaction, token);
-        if (total > policy.GlobalBurst || groups.Any(x => x.Count > policy.SourceBurst)) return new(LogAdmissionStatus.BatchTooLarge);
+        if (total > policy.GlobalBurst || groups.Any(x => x.Count > policy.SourceBurst)) return null;
         Demand[] demand = new Demand[groups.Length + 1];
         demand[0] = new(Guid.Empty, Guid.Empty, total * TokenBucket.Unit);
         for (int i = 0; i < groups.Length; i++)
             demand[i + 1] = new(groups[i].SourceId, groups[i].ServiceId, groups[i].Count * TokenBucket.Unit);
+        return new(connection, transaction, policy, demand);
+    }
+
+    /// <summary>Charges the prepared demand once, as the last step before committing its writes.</summary>
+    internal async Task<LogAdmissionResult> ChargeAsync(CancellationToken token)
+    {
         string keys = JsonSerializer.Serialize(demand.Select(entry => new { entry.SourceId, entry.ServiceId }));
         BucketSnapshot? snapshot = await LockAndReadAsync(connection, transaction, keys, token);
         if (snapshot is null) return new(LogAdmissionStatus.Busy);

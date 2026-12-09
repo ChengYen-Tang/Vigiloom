@@ -1,4 +1,5 @@
 using Google.Protobuf;
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using OpenTelemetry.Proto.Common.V1;
@@ -6,10 +7,15 @@ using OpenTelemetry.Proto.Resource.V1;
 using OpenTelemetry.Proto.Trace.V1;
 using OpenTelemetry.Proto.Collector.Trace.V1;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Configuration;
 using Vigiloom.Infrastructure.LogAdmission;
+using Vigiloom.Infrastructure.Messaging;
+using Vigiloom.Infrastructure.Scheduling.Outbox;
+using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Observability.Application;
 using Vigiloom.Observability.Application.Telemetry;
 using Vigiloom.Observability.Domain;
+using Vigiloom.Observability.Domain.Telemetry;
 using Vigiloom.Observability.Persistence;
 using Vigiloom.Infrastructure.LogAdmission.Persistence;
 using Vigiloom.Testing.SqlServer;
@@ -21,6 +27,94 @@ namespace Vigiloom.Observability.Tests;
 [TestCategory("Database")]
 public sealed class TraceIngestionTests(TestContext context)
 {
+    [TestMethod]
+    public Task WaitingForTraceTimelineDoesNotHoldTheSharedQuotaLock() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
+                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
+            DbContextOptions<LogAdmissionDbContext> quotaOptions = new DbContextOptionsBuilder<LogAdmissionDbContext>().UseSqlServer(database.ConnectionString,
+                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "logquota")).Options;
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            ServiceSource source = new("source", new byte[32], now);
+            MonitoredService service = new(new ServiceCandidate(source.Id, "api", "prod", "API", now), now.AddMinutes(-1));
+            await using (ServiceObservabilityDbContext db = new(options))
+            {
+                await db.Database.MigrateAsync(token);
+                db.Sources.Add(source);
+                db.Services.Add(service);
+                await db.SaveChangesAsync(token);
+            }
+            await using LogAdmissionDbContext observer = new(quotaOptions);
+            await observer.Database.MigrateAsync(token);
+            ulong nanos = (ulong)now.ToUnixTimeMilliseconds() * 1_000_000;
+            ExportTraceServiceRequest request = new()
+            {
+                ResourceSpans = { new ResourceSpans
+                {
+                    Resource = new Resource { Attributes =
+                    {
+                        new KeyValue { Key = "service.name", Value = new AnyValue { StringValue = "api" } },
+                        new KeyValue { Key = "deployment.environment.name", Value = new AnyValue { StringValue = "prod" } },
+                        new KeyValue { Key = "service.instance.id", Value = new AnyValue { StringValue = "new-instance" } }
+                    } },
+                    ScopeSpans = { new ScopeSpans { Spans = { new Span
+                    {
+                        TraceId = ByteString.CopyFrom(Enumerable.Repeat((byte)1, 16).ToArray()),
+                        SpanId = ByteString.CopyFrom(Enumerable.Repeat((byte)2, 8).ToArray()),
+                        StartTimeUnixNano = nanos, EndTimeUnixNano = nanos,
+                        Status = new Status { Code = Status.Types.StatusCode.Error }
+                    } } } }
+                } }
+            };
+            PausedTimeline sink = new();
+            TraceExport export = new(new PooledDbContextFactory<ServiceObservabilityDbContext>(options), new Fixtures.RecordingCandidateObserver(), sink);
+            Task<ExportResult> writing = export.WriteAsync(source.Id, request, token, source.Version);
+            try
+            {
+                await sink.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+                Assert.AreEqual(1, await observer.Database.SqlQueryRaw<int>("""
+                    SELECT APPLOCK_TEST(N'public', N'Vigiloom.TraceAdmission', N'Exclusive', N'Session') AS [Value]
+                    """).SingleAsync(token));
+            }
+            finally { sink.Release.TrySetResult(); await writing; }
+            Assert.AreEqual(ExportStatus.Complete, (await writing).Status);
+        }, context.CancellationToken);
+
+    [TestMethod]
+    public Task TraceContextLookupDoesNotWaitForAnotherService() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
+                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            ServiceSource source = new("source", new byte[32], now);
+            MonitoredService other = new(new ServiceCandidate(source.Id, "other", "prod", "Other", now), now);
+            MonitoredService service = new(new ServiceCandidate(source.Id, "api", "prod", "API", now), now);
+            await using ServiceObservabilityDbContext blocker = new(options);
+            await blocker.Database.MigrateAsync(token);
+            blocker.Sources.Add(source);
+            blocker.Services.AddRange(other, service);
+            TraceContext unrelated = new() { ServiceId = other.Id, ResourcePayload = [], ScopePayload = [],
+                ResourceSchemaUrl = "", ScopeSchemaUrl = "", ContentHash = new byte[32] };
+            blocker.TraceContexts.Add(unrelated);
+            await blocker.SaveChangesAsync(token);
+
+            await using IDbContextTransaction held = await blocker.Database.BeginTransactionAsync(token);
+            await blocker.Database.ExecuteSqlAsync($"""
+                SELECT [RowId] FROM [service].[TraceContexts] WITH (XLOCK, ROWLOCK, INDEX(PK_TraceContexts)) WHERE [RowId] = {unrelated.RowId}
+                """, token);
+            await using ServiceObservabilityDbContext writer = new(options);
+            await using IDbContextTransaction write = await writer.Database.BeginTransactionAsync(token);
+            await writer.Database.ExecuteSqlRawAsync("SET LOCK_TIMEOUT 1500", token);
+            TraceWriteGroup group = new(new ResourceSpans { Resource = new Resource() }, new ScopeSpans(),
+                new(InstanceResolutionStatus.Unidentified, new(service.Id, now), null));
+            TraceContext resolved = Assert.ContainsSingle(await TraceIngestion.ResolveContextsAsync(writer, [group], token));
+            Assert.AreEqual(service.Id, resolved.ServiceId);
+            await writer.SaveChangesAsync(token);
+            await write.CommitAsync(token);
+        }, context.CancellationToken);
+
     [TestMethod]
     public Task QuotaBatchUpdatesExistingAndNewBucketsAndSerializesTheSharedBudget() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
@@ -91,6 +185,9 @@ public sealed class TraceIngestionTests(TestContext context)
                 await tx.CommitAsync(token);
                 await db.Database.ExecuteSqlRawAsync("UPDATE [logquota].[TraceBuckets] SET [Microtokens] = 60000000, [LastRefill] = TODATETIMEOFFSET(DATEADD(hour, 1, SYSUTCDATETIME()), '+00:00')", token);
             }
+            DbContextOptions<SchedulingDbContext> scheduling = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(database.ConnectionString,
+                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
+            await using (SchedulingDbContext db = new(scheduling)) await db.Database.MigrateAsync(token);
             ResourceSpans resource = new() { Resource = new Resource() };
             resource.Resource.Attributes.Add(new KeyValue { Key = "service.name", Value = new AnyValue { StringValue = "api" } });
             resource.Resource.Attributes.Add(new KeyValue { Key = "deployment.environment.name", Value = new AnyValue { StringValue = "prod" } });
@@ -110,8 +207,12 @@ public sealed class TraceIngestionTests(TestContext context)
             sample.ParentSpanId = ByteString.CopyFrom(Enumerable.Repeat((byte)3, 8).ToArray());
             for (int i = 0; i < 80; i++) otherScope.Spans.Add(sample.Clone());
             otherResource.ScopeSpans.Add(otherScope);
+            resource.ScopeSpans[0].Spans[0].Status = new Status { Code = Status.Types.StatusCode.Error };
             PooledDbContextFactory<ServiceObservabilityDbContext> factory = new(options);
-            TraceExport export = new(factory, new Fixtures.RecordingCandidateObserver());
+            await using RabbitConnection rabbit = new(new ConfigurationBuilder().Build());
+            await using RabbitEventPublisher publisher = new(rabbit, new EventTopology("trace-test", []));
+            TraceExport export = new(factory, new Fixtures.RecordingCandidateObserver(),
+                new TraceTimelineSink(new OutboxWriter([new EventOutboxHandler(publisher)])));
             ExportTraceServiceRequest request = new() { ResourceSpans = { resource, otherResource } };
             byte[] staleVersion = (byte[])source.Version.Clone();
             staleVersion[^1] ^= 1;
@@ -124,6 +225,7 @@ public sealed class TraceIngestionTests(TestContext context)
                 Assert.AreEqual(0, await db.TraceSpans.CountAsync(token));
                 Assert.AreEqual(0, await db.TraceContexts.CountAsync(token));
                 Assert.AreEqual(0, await db.Instances.CountAsync(token));
+                Assert.AreEqual(0, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM [scheduling].[Outbox]").SingleAsync(token));
             }
             await using (LogAdmissionDbContext db = new(quotaOptions))
             {
@@ -139,6 +241,11 @@ public sealed class TraceIngestionTests(TestContext context)
                 .Select(instance => instance.Id).SingleAsync(token);
             Assert.AreEqual(320, await check.TraceSpans.CountAsync(span => span.InstanceId == first && span.ParentSpanId == null, token));
             Assert.AreEqual(80, await check.TraceSpans.CountAsync(span => span.InstanceId != first && span.ParentSpanId == sample.ParentSpanId.ToByteArray(), token));
+            Assert.AreEqual(1, await check.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM [scheduling].[Outbox]").SingleAsync(token));
+            resource.ScopeSpans.Add(resource.ScopeSpans[0]);
+            Assert.AreEqual(ExportStatus.BatchTooLarge, (await export.WriteAsync(source.Id, request, token, source.Version)).Status);
+            Assert.AreEqual(400, await check.TraceSpans.CountAsync(token));
+            Assert.AreEqual(1, await check.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM [scheduling].[Outbox]").SingleAsync(token));
         }, context.CancellationToken);
 
     [TestMethod]
@@ -221,4 +328,16 @@ public sealed class TraceIngestionTests(TestContext context)
             Assert.AreEqual(TraceIngestionStatus.RateLimited, await ingestion.WriteAsync(source.Id, resource, scope, token));
             Assert.AreEqual(4, await check.TraceSpans.CountAsync(token));
         }, context.CancellationToken);
+    private sealed class PausedTimeline : ITraceTimelineSink
+    {
+        internal TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task RecordAsync(Guid serviceId, Guid? instanceId, IEnumerable<Span> spans, DbConnection connection,
+            DbTransaction transaction, CancellationToken token)
+        {
+            Entered.TrySetResult();
+            return Release.Task.WaitAsync(token);
+        }
+    }
 }

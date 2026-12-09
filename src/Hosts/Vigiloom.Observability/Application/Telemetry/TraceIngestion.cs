@@ -49,18 +49,15 @@ internal sealed class TraceIngestion(IDbContextFactory<ServiceObservabilityDbCon
         DateTimeOffset received = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
         TraceIngestionStatus timing = CheckTimes(scope, binding.Service!.ApprovedAt, received);
         if (timing != TraceIngestionStatus.Accepted) return timing;
-        LogAdmissionResult admission = await TraceAdmission.AdmitAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(),
+        TraceAdmission? charge = await TraceAdmission.PrepareAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(),
             [new(authenticatedSourceId, binding.Service.ServiceId, scope.Spans.Count)], token);
-        if (admission.Status != LogAdmissionStatus.Accepted)
-            return admission.Status switch
-            {
-                LogAdmissionStatus.RateLimited => TraceIngestionStatus.RateLimited,
-                LogAdmissionStatus.BatchTooLarge => TraceIngestionStatus.BatchTooLarge,
-                _ => TraceIngestionStatus.Busy
-            };
+        if (charge is null) return TraceIngestionStatus.BatchTooLarge;
         TraceWriteGroup[] groups = [new(resource, scope, binding)];
         TraceContext[] shared = await ResolveContextsAsync(db, groups, token);
         await StoreSpansAsync(db, groups, shared, received, token);
+        LogAdmissionResult admission = await charge.ChargeAsync(token);
+        if (admission.Status != LogAdmissionStatus.Accepted)
+            return admission.Status == LogAdmissionStatus.RateLimited ? TraceIngestionStatus.RateLimited : TraceIngestionStatus.Busy;
         await tx.CommitAsync(token);
         return TraceIngestionStatus.Accepted;
     }
@@ -98,11 +95,14 @@ internal sealed class TraceIngestion(IDbContextFactory<ServiceObservabilityDbCon
         TraceContext[] proposals = groups.Select(CreateContext).ToArray();
         static (Guid ServiceId, string Hash) Key(TraceContext context) => (context.ServiceId, Convert.ToHexString(context.ContentHash!));
         string keys = JsonSerializer.Serialize(proposals.Select(Key).Distinct().Select(key => new { key.ServiceId, key.Hash }));
+        // Lock the requested service/hash ranges in the filtered index, including missing contexts.
         TraceContext[] existing = await db.TraceContexts.FromSql($"""
             SELECT context.* FROM OPENJSON({keys})
             WITH (ServiceId uniqueidentifier '$.ServiceId', Hash varchar(64) '$.Hash') requested
-            INNER JOIN [service].[TraceContexts] context WITH (UPDLOCK, HOLDLOCK)
+            INNER JOIN [service].[TraceContexts] context
+                WITH (UPDLOCK, HOLDLOCK, INDEX(IX_TraceContexts_ServiceId_ContentHash), FORCESEEK)
                 ON context.[ServiceId] = requested.ServiceId AND context.[ContentHash] = CONVERT(binary(32), requested.Hash, 2)
+            WHERE context.[ContentHash] IS NOT NULL
             """).AsNoTracking().ToArrayAsync(token);
         Dictionary<(Guid ServiceId, string Hash), List<TraceContext>> contexts = existing
             .GroupBy(Key).ToDictionary(group => group.Key, group => group.ToList());
