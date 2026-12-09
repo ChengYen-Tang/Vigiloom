@@ -2,7 +2,7 @@ using System.Threading.RateLimiting;
 
 namespace Vigiloom.Observability.Telemetry;
 
-internal sealed class OtlpConcurrency(int permitLimit = 4, int queueLimit = 32) : IDisposable
+internal sealed class OtlpConcurrency(int permitLimit, int queueLimit) : IDisposable
 {
     private readonly ConcurrencyLimiter limiter = new(new ConcurrencyLimiterOptions
     {

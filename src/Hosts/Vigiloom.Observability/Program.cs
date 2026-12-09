@@ -185,7 +185,13 @@ builder.Services.AddScoped(services => new TelemetryExports(
     Diagnostics = services.GetService<DiagnosticBuffer>()
 });
 builder.Services.AddScoped<ITraceTimelineSink, TraceTimelineSink>();
-builder.Services.AddSingleton<OtlpConcurrency>();
+builder.Services.AddSingleton(services =>
+{
+    IConfigurationSection transport = services.GetRequiredService<IConfiguration>().GetSection("Vigiloom:Otlp:Transport");
+    return new OtlpConcurrency(
+        Math.Clamp(transport.GetValue("MaxConcurrentRequests", 8), 1, 32),
+        Math.Clamp(transport.GetValue("MaxQueuedRequests", 96), 0, 512));
+});
 builder.Services.AddSingleton<IHealthTransitionSink, HealthTransitionDispatcher>();
 builder.Services.AddSingleton<HealthRunner>();
 builder.Services.AddScoped<HealthStore>();
