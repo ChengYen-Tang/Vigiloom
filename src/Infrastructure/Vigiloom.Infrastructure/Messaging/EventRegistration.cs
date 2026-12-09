@@ -21,21 +21,21 @@ public static class EventRegistration
             return services;
         }
 
-        public IServiceCollection AddVigiloomEventReceiver<THandler>(EventSubscription subscription)
+        public IServiceCollection AddVigiloomEventReceiver<THandler>(EventSubscription subscription, int consumerCount = 1)
             where THandler : class, IServiceEventHandler
         {
             services.AddScoped<IServiceEventHandler, THandler>();
             services.AddHostedService(provider => new RabbitEventReceiver(provider.GetRequiredService<RabbitConnection>(),
                 provider.GetRequiredService<EventTopology>(), subscription, provider.GetRequiredService<IServiceScopeFactory>(),
-                provider.GetRequiredService<ILogger<RabbitEventReceiver>>()));
+                provider.GetRequiredService<ILogger<RabbitEventReceiver>>(), consumerCount));
             return services;
         }
 
-        public IServiceCollection AddVigiloomEventWorkReceiver<THandler>(EventSubscription subscription)
+        public IServiceCollection AddVigiloomEventWorkReceiver<THandler>(EventSubscription subscription, int consumerCount = 1)
             where THandler : class, IServiceWorkHandler
         {
             services.AddScoped<THandler>();
-            return services.AddVigiloomEventReceiver<EventWorkAdapter<THandler>>(subscription);
+            return services.AddVigiloomEventReceiver<EventWorkAdapter<THandler>>(subscription, consumerCount);
         }
     }
 }

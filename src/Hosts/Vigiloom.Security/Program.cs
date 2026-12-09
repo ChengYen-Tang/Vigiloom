@@ -178,7 +178,8 @@ if (rabbitEnabled)
     Vigiloom.Infrastructure.Messaging.EventTopology eventTopology = Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.Create(builder.Configuration);
     Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEvents(builder.Services, eventTopology);
     Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEventWorkReceiver<SecurityWorkHandler>(builder.Services,
-        Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.For(eventTopology, builder.Configuration, "security"));
+        Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.For(eventTopology, builder.Configuration, "security"),
+        consumerCount: Math.Clamp(builder.Configuration.GetValue("RabbitMQ:SecurityConsumers", 4), 1, 16));
     builder.Services.AddScoped<IOperationAuditWriter<OperationAudit>, EventAuditWriter>();
     builder.Services.AddScoped<IntelligencePublication>();
     builder.Services.AddScoped<IntelligenceRevocation>();

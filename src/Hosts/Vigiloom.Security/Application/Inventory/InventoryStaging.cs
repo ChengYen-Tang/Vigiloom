@@ -26,8 +26,12 @@ internal static class InventoryStaging
         if (state is not null && chunk.Generation <= state.ClosedGeneration)
             return new(Disposition.Expired);
 
-        bool otherActive = await db.InventorySources.AnyAsync(x => x.AgentId == owner.AgentId &&
-            x.ActiveGeneration != null && x.Source != chunk.Source, cancellationToken);
+        // A clustered scan can wait on another Agent's uncommitted source despite the per-Agent lock.
+        bool otherActive = await db.InventorySources.FromSql($"""
+            SELECT * FROM [security].[InventorySources]
+            WITH (FORCESEEK ([AK_InventorySources_AgentId_Source] ([AgentId])))
+            WHERE [AgentId] = {owner.AgentId}
+            """).AnyAsync(x => x.ActiveGeneration != null && x.Source != chunk.Source, cancellationToken);
         if (otherActive) return new(Disposition.Busy);
         if (state?.ActiveGeneration is long active && chunk.Generation < active)
             return new(Disposition.Expired);

@@ -9,9 +9,15 @@ namespace Vigiloom.Infrastructure.Messaging;
 
 /// <summary>Consumes one service queue, acknowledging only after the handler succeeds.</summary>
 public sealed class RabbitEventReceiver(RabbitConnection connections, EventTopology topology, EventSubscription subscription,
-    IServiceScopeFactory scopes, ILogger<RabbitEventReceiver> logger) : BackgroundService
+    IServiceScopeFactory scopes, ILogger<RabbitEventReceiver> logger, int consumerCount = 1) : BackgroundService
 {
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(consumerCount);
+        return Task.WhenAll(Enumerable.Range(0, consumerCount).Select(_ => ConsumeAsync(stoppingToken)));
+    }
+
+    private async Task ConsumeAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
         {
