@@ -10,9 +10,10 @@ namespace Vigiloom.Network.Tests.Fixtures;
 internal sealed class TestDevicePingSource(IDbContextFactory<ResourcesDbContext> contexts) : IDevicePingSource
 {
     private readonly DevicePingSource source = new(contexts);
-    public IAsyncEnumerable<PingDeviceSnapshot> ReadEnabledAsync(CancellationToken token) => source.ReadEnabledAsync(token);
-    public async Task<bool> IsCurrentAsync(Guid id, byte[] version, string target, CancellationToken token) =>
-        await source.VerifyAsync(new(id, version, target), token) is not null;
+    public IAsyncEnumerable<PingDeviceSnapshot> ReadEnabledAsync(CancellationToken token, Guid? deviceId = null) =>
+        source.ReadEnabledAsync(token, deviceId);
+    public Task<bool> IsCurrentAsync(Guid id, byte[] version, string target, CancellationToken token) =>
+        source.IsCurrentAsync(new(id, version, target), token);
     public Task<DeviceMonitoringContext> GetContextAsync(Guid id, CancellationToken token) => source.GetContextAsync(id, token);
     public Task<DeviceMonitoringContext?> VerifyAsync(PingTargetVerification target, CancellationToken token) => source.VerifyAsync(target, token);
 }

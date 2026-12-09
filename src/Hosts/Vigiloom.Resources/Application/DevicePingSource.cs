@@ -23,43 +23,59 @@ public sealed class DevicePingSource(IDbContextFactory<ResourcesDbContext> conte
         await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         DbConnection connection = db.Database.GetDbConnection();
-        bool current = await IsCurrentAsync(target.DeviceId, target.Version, target.Target, connection, transaction.GetDbTransaction(), token);
+        bool current = await IsCurrentAsync(target, connection, transaction.GetDbTransaction(), token);
         if (!current) return null;
         return await GetContextAsync(target.DeviceId, connection, transaction.GetDbTransaction(), token);
     }
 
-    public async IAsyncEnumerable<PingDeviceSnapshot> ReadEnabledAsync([EnumeratorCancellation] CancellationToken token)
+    public async Task<bool> IsCurrentAsync(PingTargetVerification target, CancellationToken token)
+    {
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        await db.Database.OpenConnectionAsync(token);
+        return await IsCurrentAsync(target, db.Database.GetDbConnection(), null, token);
+    }
+
+    public async IAsyncEnumerable<PingDeviceSnapshot> ReadEnabledAsync([EnumeratorCancellation] CancellationToken token, Guid? deviceId = null)
     {
         long after = 0;
         while (true)
         {
             await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
-            var devices = await db.Devices.AsNoTracking().Where(x => x.RowId > after && x.IsEnabled && !x.IsArchived)
-                .OrderBy(x => x.RowId).Take(250).Select(x => new { x.Id, x.RowId, x.Address, x.Version }).ToArrayAsync(token);
+            IQueryable<Domain.Device> enabled = db.Devices.AsNoTracking().Where(x => x.RowId > after && x.IsEnabled && !x.IsArchived);
+            if (deviceId is { } id) enabled = enabled.Where(x => x.Id == id);
+            const int pageSize = 250;
+            DeviceRow[] devices = await enabled.OrderBy(x => x.RowId).Take(deviceId.HasValue ? 1 : pageSize)
+                .Select(x => new DeviceRow(x.Id, x.RowId, x.Address, x.Version)).ToArrayAsync(token);
             if (devices.Length == 0) yield break;
             after = devices[^1].RowId;
             Guid[] ids = devices.Select(x => x.Id).ToArray();
-            Domain.DeviceTarget[] targets = await db.DeviceTargets.AsNoTracking().Where(x => ids.Contains(x.DeviceId)).ToArrayAsync(token);
+            IQueryable<Domain.DeviceTarget> targetQuery = db.DeviceTargets.AsNoTracking();
+            Domain.DeviceTarget[] targets = await (deviceId is { } targetDeviceId
+                ? targetQuery.Where(x => x.DeviceId == targetDeviceId)
+                : targetQuery.Where(x => ids.Contains(x.DeviceId))).ToArrayAsync(token);
             ILookup<Guid, string> lookup = targets.ToLookup(x => x.DeviceId, x => x.Address);
-            foreach (var device in devices)
+            foreach (DeviceRow device in devices)
                 yield return new(device.Id, device.Version, lookup[device.Id].Prepend(device.Address).Distinct(StringComparer.Ordinal).ToArray());
+            if (deviceId.HasValue || devices.Length < pageSize) yield break;
         }
     }
 
-    public async Task<bool> IsCurrentAsync(Guid id, byte[] version, string target, DbConnection connection, DbTransaction transaction, CancellationToken token)
+    private static async Task<bool> IsCurrentAsync(PingTargetVerification target, DbConnection connection, DbTransaction? transaction, CancellationToken token)
     {
         await using DbCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-            SELECT COUNT(*) FROM resources.Devices d WITH (HOLDLOCK)
-            WHERE d.Id = @id AND d.Version = @version AND d.IsEnabled = 1 AND d.IsArchived = 0
-              AND (d.Address = @target OR EXISTS
-                   (SELECT 1 FROM resources.DeviceTargets t WITH (HOLDLOCK) WHERE t.DeviceId = d.Id AND t.Address = @target))
+            SELECT CAST(CASE WHEN EXISTS (
+                SELECT 1 FROM resources.Devices d WITH (HOLDLOCK)
+                WHERE d.Id = @id AND d.Version = @version AND d.IsEnabled = 1 AND d.IsArchived = 0
+                  AND (d.Address = @target OR EXISTS
+                       (SELECT 1 FROM resources.DeviceTargets t WITH (HOLDLOCK) WHERE t.DeviceId = d.Id AND t.Address = @target))
+            ) THEN 1 ELSE 0 END AS bit)
             """;
-        Add(command, "@id", DbType.Guid, id);
-        Add(command, "@version", DbType.Binary, version);
-        Add(command, "@target", DbType.String, target);
-        return Convert.ToInt32(await command.ExecuteScalarAsync(token)) == 1;
+        Add(command, "@id", DbType.Guid, target.DeviceId);
+        Add(command, "@version", DbType.Binary, target.Version);
+        Add(command, "@target", DbType.String, target.Target);
+        return await command.ExecuteScalarAsync(token) is true;
     }
 
     public async Task<DeviceMonitoringContext> GetContextAsync(Guid id, DbConnection connection, DbTransaction transaction, CancellationToken token)
@@ -83,4 +99,6 @@ public sealed class DevicePingSource(IDbContextFactory<ResourcesDbContext> conte
         DbParameter? parameter = command.CreateParameter(); parameter.ParameterName = name; parameter.DbType = type; parameter.Value = value;
         command.Parameters.Add(parameter);
     }
+
+    private sealed record DeviceRow(Guid Id, long RowId, string Address, byte[] Version);
 }

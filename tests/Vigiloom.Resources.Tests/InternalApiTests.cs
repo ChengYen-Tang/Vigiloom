@@ -38,6 +38,57 @@ public sealed class InternalApiTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
+    public Task PingEndpointsCanReturnOnlyTheRequestedDeviceOrVerificationStatus() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            using WebApplicationFactory<Program> host = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Development");
+                builder.UseSetting("ConnectionStrings:Resources", database.ConnectionString);
+                builder.ConfigureTestServices(services => services.RemoveAll<Microsoft.Extensions.Hosting.IHostedService>());
+            });
+            IDbContextFactory<ResourcesDbContext> contexts = host.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>();
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            Device active = new("Active", "active.example", true, now);
+            Device other = new("Other", "other.example", true, now);
+            Device disabled = new("Disabled", "disabled.example", true, now);
+            disabled.Update(disabled.Name, disabled.Address, disabled.DeepMonitoring, false, now);
+            Group group = new("Servers", now);
+            await using (ResourcesDbContext db = await contexts.CreateDbContextAsync(token))
+            {
+                await db.Database.MigrateAsync(token);
+                db.Devices.AddRange(active, other, disabled);
+                db.Groups.Add(group);
+                db.DeviceGroups.Add(new DeviceGroup(group.Id, active.Id));
+                db.DeviceTargets.Add(new DeviceTarget(active.Id, "extra.example"));
+                await db.SaveChangesAsync(token);
+            }
+
+            using HttpClient client = host.CreateClient();
+            PingDeviceSnapshot[]? filtered = await client.GetFromJsonAsync<PingDeviceSnapshot[]>($"/internal/v1/ping-targets?deviceId={active.Id:D}", token);
+            Assert.IsNotNull(filtered);
+            PingDeviceSnapshot device = Assert.ContainsSingle(filtered);
+            Assert.AreEqual(active.Id, device.Id);
+            Assert.AreSequenceEqual(new[] { "active.example", "extra.example" }, device.Targets.ToArray());
+            PingDeviceSnapshot[]? inactive = await client.GetFromJsonAsync<PingDeviceSnapshot[]>($"/internal/v1/ping-targets?deviceId={disabled.Id:D}", token);
+            Assert.IsNotNull(inactive);
+            Assert.IsEmpty(inactive);
+
+            const string verify = "/internal/v1/ping-targets/verify";
+            PingTargetVerification target = new(active.Id, active.Version, "extra.example");
+            using HttpResponseMessage status = await client.PostAsJsonAsync(verify + "?statusOnly=true", target, token);
+            Assert.AreEqual(HttpStatusCode.NoContent, status.StatusCode);
+            using HttpResponseMessage stale = await client.PostAsJsonAsync(verify + "?statusOnly=true", target with { Version = new byte[8] }, token);
+            Assert.AreEqual(HttpStatusCode.NotFound, stale.StatusCode);
+            using HttpResponseMessage legacy = await client.PostAsJsonAsync(verify, target, token);
+            Assert.AreEqual(HttpStatusCode.OK, legacy.StatusCode);
+            DeviceMonitoringContext? monitoring = await legacy.Content.ReadFromJsonAsync<DeviceMonitoringContext>(cancellationToken: token);
+            Assert.IsNotNull(monitoring);
+            Assert.AreEqual(active.Name, monitoring.Name);
+            Assert.AreEqual(group.Id, Assert.ContainsSingle(monitoring.Groups).Id);
+        }, TestContext.CancellationToken);
+
+    [TestMethod]
     public async Task ReturnsEnabledTargetsAndCurrentAgentEligibility()
     {
         string? temporal = Environment.GetEnvironmentVariable("VIGILOOM_TEST_TEMPORAL");

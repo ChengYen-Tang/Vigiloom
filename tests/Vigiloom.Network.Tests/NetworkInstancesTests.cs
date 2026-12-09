@@ -167,8 +167,12 @@ public sealed class NetworkInstancesTests(TestContext context)
 
     private sealed class Source(PingDeviceSnapshot[] devices) : IDevicePingSource
     {
-        public async IAsyncEnumerable<PingDeviceSnapshot> ReadEnabledAsync([EnumeratorCancellation] CancellationToken token)
-        { foreach (PingDeviceSnapshot? device in devices) yield return device; await Task.CompletedTask; }
+        public async IAsyncEnumerable<PingDeviceSnapshot> ReadEnabledAsync([EnumeratorCancellation] CancellationToken token, Guid? deviceId = null)
+        {
+            foreach (PingDeviceSnapshot device in devices)
+                if (deviceId is null || device.Id == deviceId) yield return device;
+            await Task.CompletedTask;
+        }
         public Task<bool> IsCurrentAsync(Guid id, byte[] version, string target, CancellationToken token) => Task.FromResult(true);
         public Task<DeviceMonitoringContext> GetContextAsync(Guid id, CancellationToken token) => Task.FromResult(new DeviceMonitoringContext("Device", []));
     }

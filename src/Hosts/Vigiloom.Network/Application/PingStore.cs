@@ -33,9 +33,8 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
 
     public async Task RefreshDeviceAsync(Guid deviceId, byte[] version, PingSettingsSnapshot settings, CancellationToken token)
     {
-        await foreach (PingDeviceSnapshot? device in devices.ReadEnabledAsync(token))
+        await foreach (PingDeviceSnapshot device in devices.ReadEnabledAsync(token, deviceId))
         {
-            if (device.Id != deviceId) continue;
             await ReconcileBatchAsync([device], settings, token, retryConflicts: true);
             return;
         }

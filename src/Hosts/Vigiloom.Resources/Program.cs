@@ -149,9 +149,12 @@ internalApi.MapPost("/application-services/{id:guid}/deployments", (Guid id, Cre
     links.CreateAsync(id, command, token));
 internalApi.MapPost("/application-services/{id:guid}/deployments/{linkId:guid}/end", (Guid id, Guid linkId, EndDeploymentLinkCommand command, ResourceDeploymentLinks links, CancellationToken token) =>
     links.EndAsync(id, linkId, command, token));
-internalApi.MapGet("/ping-targets", (DevicePingSource source, CancellationToken token) => source.ReadEnabledAsync(token));
-internalApi.MapPost("/ping-targets/verify", async (PingTargetVerification target, DevicePingSource source, CancellationToken token) =>
-    await source.VerifyAsync(target, token) is { } context ? Results.Ok(context) : Results.NotFound());
+internalApi.MapGet("/ping-targets", (Guid? deviceId, DevicePingSource source, CancellationToken token) => source.ReadEnabledAsync(token, deviceId));
+internalApi.MapPost("/ping-targets/verify", async (PingTargetVerification target, bool? statusOnly, DevicePingSource source, CancellationToken token) =>
+{
+    if (statusOnly == true) return await source.IsCurrentAsync(target, token) ? Results.NoContent() : Results.NotFound();
+    return await source.VerifyAsync(target, token) is { } context ? Results.Ok(context) : Results.NotFound();
+});
 internalApi.MapGet("/devices/{id:guid}/monitoring-context", (Guid id, DevicePingSource source, CancellationToken token) => source.GetContextAsync(id, token));
 internalApi.MapGet("/devices/{id:guid}/agent", async (Guid id, DeviceAgentSource source, CancellationToken token) =>
     await source.GetAsync(id, token) is { } device ? Results.Ok(device) : Results.NotFound());
