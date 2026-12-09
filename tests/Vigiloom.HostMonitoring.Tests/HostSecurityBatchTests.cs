@@ -22,6 +22,66 @@ namespace Vigiloom.HostMonitoring.Tests;
 public sealed class HostSecurityBatchTests(TestContext context)
 {
     [TestMethod]
+    public Task CombinesInventoryChunksWhileUnrelatedDeliveryIsLocked() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            await HostTestDatabase.InitializeAsync(database.ConnectionString, token);
+            DbContextOptions<HostMonitoringDbContext> options = new DbContextOptionsBuilder<HostMonitoringDbContext>()
+                .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable(HostMonitoringDbContext.MigrationHistory, "agent")).Options;
+            PooledDbContextFactory<HostMonitoringDbContext> factory = new(options);
+            HostSecurityWorkWriter writer = new(new EventOutbox(new OutboxWriter([new EventHandler()])));
+            HostObservationReceiver receiver = new(factory, TimeProvider.System, security: writer);
+            RegisteredAgentIdentity other = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
+            RegisteredAgentIdentity agent = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            InventoryEntry[] firstItems = [new("a", "First package", "1", "x64")];
+            InventoryEntry[] secondItems = [new("b", "Second package", "1", "x64")];
+            (int Bytes, byte[] Digest) first = InventoryDigest.MeasureChunk(firstItems);
+            (int Bytes, byte[] Digest) second = InventoryDigest.MeasureChunk(secondItems);
+            InventoryChunk chunk = new(InventoryChunkCodec.SchemaVersion, Guid.CreateVersion7(), now,
+                Guid.CreateVersion7(), 1, InventorySource.LinuxDpkg, now, InventoryOutcome.Complete,
+                0, 2, 2, first.Bytes + second.Bytes, InventoryDigest.Combine([first.Digest, second.Digest]), firstItems);
+            Assert.AreEqual(BatchReceiptStatus.Accepted, await receiver.ReceiveAsync(other, InventoryChunkCodec.Serialize(chunk), token));
+            InventoryChunk agentFirst = chunk with { BatchId = Guid.CreateVersion7(), SnapshotId = Guid.CreateVersion7() };
+            InventoryChunk agentSecond = agentFirst with { BatchId = Guid.CreateVersion7(), ChunkIndex = 1, Items = secondItems };
+
+            await using HostMonitoringDbContext locked = await factory.CreateDbContextAsync(token);
+            Guid? otherDelivery = await locked.HostSecurityBatches.Where(batch => batch.AgentId == other.AgentId)
+                .Select(batch => batch.InventoryDeliveryId).SingleAsync(token);
+            Assert.IsNotNull(otherDelivery);
+            await locked.Database.ExecuteSqlAsync($"""
+                UPDATE scheduling.Outbox SET AvailableAt = DATEADD(minute, 3, SYSDATETIMEOFFSET())
+                WHERE MessageId = {otherDelivery.Value}
+                """, token);
+            await using (Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await locked.Database.BeginTransactionAsync(token))
+            {
+                Assert.AreEqual(1, await locked.Database.ExecuteSqlAsync($"""
+                    UPDATE scheduling.Outbox WITH (ROWLOCK) SET Attempts = Attempts + 1
+                    WHERE MessageId = {otherDelivery.Value}
+                    """, token));
+                using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+                deadline.CancelAfter(TimeSpan.FromSeconds(5));
+                Assert.AreEqual(BatchReceiptStatus.Accepted,
+                    await receiver.ReceiveAsync(agent, InventoryChunkCodec.Serialize(agentFirst), deadline.Token));
+                await using HostMonitoringDbContext projection = await factory.CreateDbContextAsync(deadline.Token);
+                // Keep the batching window open while the test checks receipt and dispatch independently.
+                await projection.Database.ExecuteSqlAsync($"""
+                    UPDATE scheduling.Outbox SET AvailableAt = DATEADD(minute, 3, SYSDATETIMEOFFSET())
+                    WHERE MessageId = (SELECT InventoryDeliveryId FROM agent.HostSecurityBatches WHERE AgentId = {agent.AgentId})
+                    """, deadline.Token);
+                Assert.AreEqual(BatchReceiptStatus.Accepted,
+                    await receiver.ReceiveAsync(agent, InventoryChunkCodec.Serialize(agentSecond), deadline.Token));
+                await transaction.RollbackAsync(token);
+            }
+            Guid?[] deliveries = await locked.HostSecurityBatches.Where(batch => batch.AgentId == agent.AgentId)
+                .Select(batch => batch.InventoryDeliveryId).ToArrayAsync(token);
+            Assert.HasCount(2, deliveries);
+            Assert.IsNotNull(deliveries[0]);
+            Assert.AreEqual(deliveries[0], deliveries[1]);
+            Assert.AreNotEqual(otherDelivery, deliveries[0]);
+        }, context.CancellationToken);
+
+    [TestMethod]
     public Task CommitsReceiptPayloadAndDeliveryTogether() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
