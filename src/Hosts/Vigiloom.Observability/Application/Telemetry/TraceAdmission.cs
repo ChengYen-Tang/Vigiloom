@@ -1,6 +1,8 @@
 using System.Data;
 using System.Data.Common;
+using System.Text.Json;
 
+using Microsoft.Data.SqlClient;
 using Vigiloom.Infrastructure.LogAdmission;
 
 namespace Vigiloom.Observability.Application.Telemetry;
@@ -29,30 +31,29 @@ public static class TraceAdmission
         long total = groups.Sum(x => x.Count);
         Policy policy = await ReadPolicyAsync(connection, transaction, token);
         if (total > policy.GlobalBurst || groups.Any(x => x.Count > policy.SourceBurst)) return new(LogAdmissionStatus.BatchTooLarge);
-        await using (DbCommand guard = connection.CreateCommand())
+        Demand[] demand = new Demand[groups.Length + 1];
+        demand[0] = new(Guid.Empty, Guid.Empty, total * TokenBucket.Unit);
+        for (int i = 0; i < groups.Length; i++)
+            demand[i + 1] = new(groups[i].SourceId, groups[i].ServiceId, groups[i].Count * TokenBucket.Unit);
+        string keys = JsonSerializer.Serialize(demand.Select(entry => new { entry.SourceId, entry.ServiceId }));
+        BucketSnapshot? snapshot = await LockAndReadAsync(connection, transaction, keys, token);
+        if (snapshot is null) return new(LogAdmissionStatus.Busy);
+
+        BucketUpdate[] updates = new BucketUpdate[demand.Length];
+        long wait = 0;
+        for (int i = 0; i < demand.Length; i++)
         {
-            guard.Transaction = transaction;
-            guard.CommandText = "DECLARE @r int; EXEC @r = sys.sp_getapplock @Resource = N'Vigiloom.TraceAdmission', @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 5000; SELECT @r";
-            if (Convert.ToInt32(await guard.ExecuteScalarAsync(token)) < 0) return new(LogAdmissionStatus.Busy);
-        }
-        DateTimeOffset now = await NowAsync(connection, transaction, token);
-        TokenBucket.State central = TokenBucket.Refill(await ReadAsync(connection, transaction, Guid.Empty, Guid.Empty, token),
-            policy.GlobalBurst, policy.GlobalRate, policy.Version, policy.UpdatedAt, now);
-        List<(Guid Source, Guid Service, long Needed, TokenBucket.State Bucket)> leaves = new(groups.Length);
-        long needed = total * TokenBucket.Unit;
-        long wait = TokenBucket.RetryMicroseconds(needed - central.Tokens, policy.GlobalRate, central.LastRefill, now);
-        foreach ((Guid SourceId, Guid ServiceId, long Count) group in groups)
-        {
-            TokenBucket.State leaf = TokenBucket.Refill(await ReadAsync(connection, transaction, group.SourceId, group.ServiceId, token),
-                policy.SourceBurst, policy.SourceRate, policy.Version, policy.UpdatedAt, now);
-            long leafNeeded = group.Count * TokenBucket.Unit;
-            wait = Math.Max(wait, TokenBucket.RetryMicroseconds(leafNeeded - leaf.Tokens, policy.SourceRate, leaf.LastRefill, now));
-            leaves.Add((group.SourceId, group.ServiceId, leafNeeded, leaf));
+            Demand entry = demand[i];
+            int rate = i == 0 ? policy.GlobalRate : policy.SourceRate;
+            int capacity = i == 0 ? policy.GlobalBurst : policy.SourceBurst;
+            snapshot.Buckets.TryGetValue((entry.SourceId, entry.ServiceId), out TokenBucket.State? existing);
+            TokenBucket.State bucket = TokenBucket.Refill(existing, capacity, rate, policy.Version, policy.UpdatedAt, snapshot.Now);
+            long remaining = bucket.Tokens - entry.Microtokens;
+            wait = Math.Max(wait, TokenBucket.RetryMicroseconds(-remaining, rate, bucket.LastRefill, snapshot.Now));
+            updates[i] = new(entry.SourceId, entry.ServiceId, remaining, bucket.LastRefill, bucket.Exists);
         }
         if (wait > 0) return new(LogAdmissionStatus.RateLimited, TimeSpan.FromTicks(wait * 10));
-        await SaveAsync(connection, transaction, Guid.Empty, Guid.Empty, central with { Tokens = central.Tokens - needed }, token);
-        foreach ((Guid Source, Guid Service, long Needed, TokenBucket.State Bucket) leaf in leaves)
-            await SaveAsync(connection, transaction, leaf.Source, leaf.Service, leaf.Bucket with { Tokens = leaf.Bucket.Tokens - leaf.Needed }, token);
+        await SaveAsync(connection, transaction, updates, policy.Version, token);
         return new(LogAdmissionStatus.Accepted);
     }
 
@@ -65,32 +66,60 @@ public static class TraceAdmission
             : new(200, 1_000, 2_000, 4_000, [], DateTimeOffset.MinValue);
     }
 
-    private static async Task<DateTimeOffset> NowAsync(DbConnection connection, DbTransaction transaction, CancellationToken token)
+    private static async Task<BucketSnapshot?> LockAndReadAsync(DbConnection connection, DbTransaction transaction, string keys, CancellationToken token)
     {
         await using DbCommand command = connection.CreateCommand(); command.Transaction = transaction;
-        command.CommandText = "SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')";
-        return (DateTimeOffset)(await command.ExecuteScalarAsync(token))!;
-    }
-
-    private static async Task<TokenBucket.State?> ReadAsync(DbConnection connection, DbTransaction transaction, Guid source, Guid service, CancellationToken token)
-    {
-        await using DbCommand command = connection.CreateCommand(); command.Transaction = transaction;
-        command.CommandText = "SELECT [Microtokens],[LastRefill],[PolicyVersion] FROM [logquota].[TraceBuckets] WHERE [SourceId] = @source AND [ServiceId] = @service";
-        Add(command, "@source", DbType.Guid, source); Add(command, "@service", DbType.Guid, service);
+        command.CommandText = """
+            DECLARE @lockResult int;
+            EXEC @lockResult = sys.sp_getapplock @Resource = N'Vigiloom.TraceAdmission',
+                @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 5000;
+            IF @lockResult < 0
+                SELECT CAST(NULL AS datetimeoffset);
+            ELSE
+            BEGIN
+                SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00');
+                SELECT bucket.[SourceId], bucket.[ServiceId], bucket.[Microtokens], bucket.[LastRefill], bucket.[PolicyVersion]
+                FROM OPENJSON(@keys) WITH (SourceId uniqueidentifier, ServiceId uniqueidentifier) demand
+                JOIN [logquota].[TraceBuckets] bucket
+                    ON bucket.[SourceId] = demand.SourceId AND bucket.[ServiceId] = demand.ServiceId;
+            END
+            """;
+        Add(command, "@keys", DbType.String, keys, -1);
         await using DbDataReader reader = await command.ExecuteReaderAsync(token);
-        return await reader.ReadAsync(token) ? new(reader.GetInt64(0), reader.GetFieldValue<DateTimeOffset>(1), reader.GetFieldValue<byte[]>(2), true) : null;
+        if (!await reader.ReadAsync(token) || reader.IsDBNull(0)) return null;
+        DateTimeOffset now = reader.GetFieldValue<DateTimeOffset>(0);
+        Dictionary<(Guid, Guid), TokenBucket.State> buckets = [];
+        await reader.NextResultAsync(token);
+        while (await reader.ReadAsync(token))
+            buckets.Add((reader.GetGuid(0), reader.GetGuid(1)),
+                new(reader.GetInt64(2), reader.GetFieldValue<DateTimeOffset>(3), reader.GetFieldValue<byte[]>(4), true));
+        return new(now, buckets);
     }
 
-    private static async Task SaveAsync(DbConnection connection, DbTransaction transaction, Guid source, Guid service, TokenBucket.State bucket, CancellationToken token)
+    private static async Task SaveAsync(DbConnection connection, DbTransaction transaction, BucketUpdate[] updates, byte[] version, CancellationToken token)
     {
-        await using DbCommand command = connection.CreateCommand(); command.Transaction = transaction;
-        command.CommandText = bucket.Exists
-            ? "UPDATE [logquota].[TraceBuckets] SET [Microtokens]=@tokens,[LastRefill]=@last,[PolicyVersion]=@version WHERE [SourceId]=@source AND [ServiceId]=@service"
-            : "INSERT INTO [logquota].[TraceBuckets] ([SourceId],[ServiceId],[Microtokens],[LastRefill],[PolicyVersion]) VALUES (@source,@service,@tokens,@last,@version)";
-        Add(command, "@source", DbType.Guid, source); Add(command, "@service", DbType.Guid, service);
-        Add(command, "@tokens", DbType.Int64, bucket.Tokens); Add(command, "@last", DbType.DateTimeOffset, bucket.LastRefill);
-        Add(command, "@version", DbType.Binary, bucket.PolicyVersion, 8);
-        await command.ExecuteNonQueryAsync(token);
+        await using DbBatch batch = connection.CreateBatch();
+        batch.Transaction = transaction;
+        foreach (BucketUpdate update in updates)
+        {
+            DbBatchCommand command = batch.CreateBatchCommand();
+            command.CommandText = update.AlreadyExists
+                ? """
+                    UPDATE [logquota].[TraceBuckets] SET [Microtokens] = @tokens, [LastRefill] = @last, [PolicyVersion] = @version
+                    WHERE [SourceId] = @source AND [ServiceId] = @service
+                    """
+                : """
+                    INSERT [logquota].[TraceBuckets] ([SourceId], [ServiceId], [Microtokens], [LastRefill], [PolicyVersion])
+                    VALUES (@source, @service, @tokens, @last, @version)
+                    """;
+            command.Parameters.Add(new SqlParameter("@source", SqlDbType.UniqueIdentifier) { Value = update.SourceId });
+            command.Parameters.Add(new SqlParameter("@service", SqlDbType.UniqueIdentifier) { Value = update.ServiceId });
+            command.Parameters.Add(new SqlParameter("@tokens", SqlDbType.BigInt) { Value = update.Microtokens });
+            command.Parameters.Add(new SqlParameter("@last", SqlDbType.DateTimeOffset) { Value = update.LastRefill });
+            command.Parameters.Add(new SqlParameter("@version", SqlDbType.VarBinary, 8) { Value = version });
+            batch.BatchCommands.Add(command);
+        }
+        await batch.ExecuteNonQueryAsync(token);
     }
 
     private static void Add(DbCommand command, string name, DbType type, object value, int size = 0)
@@ -101,4 +130,7 @@ public static class TraceAdmission
     }
 
     private sealed record Policy(int SourceRate, int SourceBurst, int GlobalRate, int GlobalBurst, byte[] Version, DateTimeOffset UpdatedAt);
+    private readonly record struct Demand(Guid SourceId, Guid ServiceId, long Microtokens);
+    private readonly record struct BucketUpdate(Guid SourceId, Guid ServiceId, long Microtokens, DateTimeOffset LastRefill, bool AlreadyExists);
+    private sealed record BucketSnapshot(DateTimeOffset Now, Dictionary<(Guid SourceId, Guid ServiceId), TokenBucket.State> Buckets);
 }

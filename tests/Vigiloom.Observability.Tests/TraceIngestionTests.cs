@@ -22,6 +22,49 @@ namespace Vigiloom.Observability.Tests;
 public sealed class TraceIngestionTests(TestContext context)
 {
     [TestMethod]
+    public Task QuotaBatchUpdatesExistingAndNewBucketsAndSerializesTheSharedBudget() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            DbContextOptions<LogAdmissionDbContext> options = new DbContextOptionsBuilder<LogAdmissionDbContext>().UseSqlServer(database.ConnectionString,
+                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "logquota")).Options;
+            Guid firstSource = Guid.CreateVersion7();
+            Guid firstService = Guid.CreateVersion7();
+            Guid secondSource = Guid.CreateVersion7();
+            Guid secondService = Guid.CreateVersion7();
+            await using LogAdmissionDbContext db = new(options);
+            await db.Database.MigrateAsync(token);
+            Guid id = Guid.CreateVersion7();
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT [logquota].[TracePolicies] ([Id], [Name], [SourceRate], [SourceBurst], [GlobalRate], [GlobalBurst], [CreatedAt], [UpdatedAt])
+                VALUES ({id}, N'central', 1, 10, 1, 10, TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'), TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'))
+                """, token);
+
+            Assert.AreEqual(LogAdmissionStatus.Accepted, await AdmitAsync([new(firstSource, firstService, 1)]));
+            await db.Database.ExecuteSqlRawAsync("UPDATE [logquota].[TraceBuckets] SET [Microtokens] = 6000000, [LastRefill] = TODATETIMEOFFSET(DATEADD(hour, 1, SYSUTCDATETIME()), '+00:00')", token);
+            Assert.AreEqual(LogAdmissionStatus.Accepted, await AdmitAsync([
+                new(firstSource, firstService, 1), new(secondSource, secondService, 3), new(firstSource, firstService, 1)]));
+            Assert.AreSequenceEqual(new[] { 1_000_000L, 4_000_000L, 7_000_000L },
+                await db.Database.SqlQueryRaw<long>("SELECT [Microtokens] AS [Value] FROM [logquota].[TraceBuckets] ORDER BY [Microtokens]").ToArrayAsync(token));
+
+            await db.Database.ExecuteSqlRawAsync("UPDATE [logquota].[TraceBuckets] SET [Microtokens] = 4000000, [LastRefill] = TODATETIMEOFFSET(DATEADD(hour, 1, SYSUTCDATETIME()), '+00:00')", token);
+            LogAdmissionStatus[] concurrent = await Task.WhenAll(
+                AdmitAsync([new(firstSource, firstService, 3)]),
+                AdmitAsync([new(secondSource, secondService, 3)]));
+            Assert.AreSequenceEqual(new[] { LogAdmissionStatus.Accepted, LogAdmissionStatus.RateLimited }, concurrent, SequenceOrder.InAnyOrder);
+            Assert.AreSequenceEqual(new[] { 1_000_000L, 1_000_000L, 4_000_000L },
+                await db.Database.SqlQueryRaw<long>("SELECT [Microtokens] AS [Value] FROM [logquota].[TraceBuckets] ORDER BY [Microtokens]").ToArrayAsync(token));
+
+            async Task<LogAdmissionStatus> AdmitAsync(TraceSource[] demand)
+            {
+                await using LogAdmissionDbContext operation = new(options);
+                await using IDbContextTransaction tx = await operation.Database.BeginTransactionAsync(token);
+                LogAdmissionResult result = await TraceAdmission.AdmitAsync(operation.Database.GetDbConnection(), tx.GetDbTransaction(), demand, token);
+                if (result.Status == LogAdmissionStatus.Accepted) await tx.CommitAsync(token);
+                return result.Status;
+            }
+        }, context.CancellationToken);
+
+    [TestMethod]
     [Timeout(120000, CooperativeCancellation = true)]
     public Task TraceExport_QuotaRetryRollsBackWholeBatchAndThenSucceeds() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
