@@ -29,7 +29,9 @@ public sealed class HostMetricMaintenance(IDbContextFactory<HostMonitoringDbCont
         while (elapsed.Elapsed < TimeSpan.FromSeconds(45))
         {
             await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
-            (int Samples, int Rollups) removed = await HostMetricRetentionCore.RunBatchAsync(db, token);
+            (int Samples, int Rollups)? batch = await HostMetricRetentionCore.RunBatchAsync(db, token);
+            if (batch is null) continue;
+            (int Samples, int Rollups) removed = batch.Value;
             samples += removed.Samples;
             rollups += removed.Rollups;
             if (removed.Samples < HostMetricRetentionCore.BatchSize && removed.Rollups < HostMetricRetentionCore.BatchSize) break;
