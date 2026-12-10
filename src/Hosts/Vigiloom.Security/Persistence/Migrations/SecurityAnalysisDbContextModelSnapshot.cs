@@ -13,12 +13,14 @@ namespace Vigiloom.Security.Persistence.Migrations
     [DbContext(typeof(SecurityAnalysisDbContext))]
     partial class SecurityAnalysisDbContextModelSnapshot : ModelSnapshot
     {
+        public override string LastMigrationId => "20261210024859_IndexRevokedIntelligenceDigests";
+
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("security")
-                .HasAnnotation("ProductVersion", "10.0.14")
+                .HasAnnotation("ProductVersion", "11.0.0")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -1414,6 +1416,10 @@ namespace Vigiloom.Security.Persistence.Migrations
                         .IsUnique();
 
                     SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("RowId"));
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("SourceId", "Digest")
+                        .HasDatabaseName("IX_IntelligenceRevisions_RevokedDigest")
+                        .HasFilter("[Revoked] = 1"), false);
 
                     b.HasIndex("SourceId", "Digest", "MappingVersion")
                         .IsUnique();

@@ -39,6 +39,54 @@ public sealed class IntelligenceSchemaTests(TestContext context)
         }, context.CancellationToken);
 
     [TestMethod]
+    public Task RevokedDigestIndexUpgradesExistingRevisionsAndCanBeRemovedWithoutLosingThem() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+                .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
+                    .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
+            await using SecurityAnalysisDbContext db = new(options);
+            string previous = db.Database.GetMigrations().Single(x => x.EndsWith("_AccommodateLargerYaraFiles", StringComparison.Ordinal));
+            string current = db.Database.GetMigrations().Single(x => x.EndsWith("_IndexRevokedIntelligenceDigests", StringComparison.Ordinal));
+            IMigrator migrator = db.GetService<IMigrator>();
+            await migrator.MigrateAsync(previous, token);
+
+            IntelligenceSource source = new() { Key = "retained" };
+            byte[] digest = new byte[32];
+            db.IntelligenceSources.Add(source);
+            db.IntelligenceRevisions.AddRange(Revision("first"), Revision("second"));
+            await db.SaveChangesAsync(token);
+            await migrator.MigrateAsync(current, token);
+
+            Assert.AreEqual(1, await db.Database.SqlQueryRaw<int>("""
+                SELECT COUNT(*) AS [Value] FROM sys.indexes
+                WHERE object_id = OBJECT_ID(N'[security].[IntelligenceRevisions]')
+                    AND name = N'IX_IntelligenceRevisions_RevokedDigest'
+                    AND is_unique = 0 AND [type] = 2 AND has_filter = 1
+                """).SingleAsync(token));
+            IntelligenceRevision newer = Revision("third");
+            newer.Revoked = false;
+            db.IntelligenceRevisions.Add(newer);
+            await db.SaveChangesAsync(token);
+            Assert.AreEqual(2, await db.IntelligenceRevisions.CountAsync(x => x.SourceId == source.Id && x.Digest == digest && x.Revoked, token));
+
+            await migrator.MigrateAsync(previous, token);
+            Assert.AreEqual(0, await db.Database.SqlQueryRaw<int>("""
+                SELECT COUNT(*) AS [Value] FROM sys.indexes
+                WHERE object_id = OBJECT_ID(N'[security].[IntelligenceRevisions]')
+                    AND name = N'IX_IntelligenceRevisions_RevokedDigest'
+                """).SingleAsync(token));
+            Assert.AreEqual(3, await db.IntelligenceRevisions.CountAsync(x => x.SourceId == source.Id && x.Digest == digest, token));
+
+            IntelligenceRevision Revision(string mapping) => new()
+            {
+                SourceId = source.Id, UpstreamVersion = "v1", RetrievedAt = DateTimeOffset.UtcNow,
+                Digest = digest, Artifact = [1], SchemaVersion = "test", MappingVersion = mapping,
+                LicenseEvidence = "fixture", Revoked = true
+            };
+        }, context.CancellationToken);
+
+    [TestMethod]
     public Task Migration_EmptyDowngradeWorks_AndRetainedSourcesPreventDowngrade() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {

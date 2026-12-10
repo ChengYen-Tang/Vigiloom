@@ -45,6 +45,8 @@ internal static class IntelligenceModel
         revision.Property(x => x.Digest).HasColumnType("binary(32)").IsRequired();
         revision.Property(x => x.Artifact).IsRequired();
         revision.HasIndex(x => new { x.SourceId, x.Digest, x.MappingVersion }).IsUnique();
+        revision.HasIndex(x => new { x.SourceId, x.Digest }).HasDatabaseName("IX_IntelligenceRevisions_RevokedDigest")
+            .HasFilter("[Revoked] = 1").IsClustered(false);
         revision.HasOne<IntelligenceSource>().WithMany().HasForeignKey(x => x.SourceId).OnDelete(DeleteBehavior.NoAction);
         Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<IntelligenceActivation> activation = model.Entity<IntelligenceActivation>();
         activation.ToTable("IntelligenceActivations");
