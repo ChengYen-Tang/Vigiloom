@@ -31,6 +31,27 @@ public sealed class TimelineWriter
 
     public async Task AppendAsync(EventTimelineDelivery delivery, DbConnection connection, DbTransaction transaction, CancellationToken token)
     {
+        ValidateDelivery(delivery);
+        await using OperationsDbContext db = new(Options(connection));
+        await db.Database.UseTransactionAsync(transaction, token);
+        await AppendCoreAsync(db, delivery, token);
+    }
+
+    internal async Task AppendBatchAsync(EventTimelineDelivery[] deliveries, DbConnection connection, DbTransaction transaction, CancellationToken token)
+    {
+        if (deliveries.Length == 0) return;
+        await using OperationsDbContext db = new(Options(connection));
+        await db.Database.UseTransactionAsync(transaction, token);
+        foreach (EventTimelineDelivery delivery in deliveries)
+        {
+            ValidateDelivery(delivery);
+            await AppendCoreAsync(db, delivery, token);
+            db.ChangeTracker.Clear();
+        }
+    }
+
+    private static void ValidateDelivery(EventTimelineDelivery delivery)
+    {
         ArgumentNullException.ThrowIfNull(delivery);
         EventTimelineEntry entry = delivery.Entry;
         if (delivery.MessageId.Version != 7 || entry is null || entry.ResourceId.Version != 7 || entry.Time == default ||
@@ -39,8 +60,11 @@ public sealed class TimelineWriter
             (delivery.InstanceId is Guid owner && (owner.Version != 7 || delivery.TraceId is null)) ||
             (delivery.TraceId is { } traceId && (entry.Source != "service-trace" || traceId.Length != 16 || traceId.AsSpan().IndexOfAnyExcept((byte)0) < 0)))
             throw new ArgumentException("Invalid timeline event.", nameof(delivery));
-        await using OperationsDbContext db = new(Options(connection));
-        await db.Database.UseTransactionAsync(transaction, token);
+    }
+
+    private static async Task AppendCoreAsync(OperationsDbContext db, EventTimelineDelivery delivery, CancellationToken token)
+    {
+        EventTimelineEntry entry = delivery.Entry;
         if (delivery.TraceId is byte[] correlation)
         {
             await AppendTraceAsync(db, delivery, correlation, token);

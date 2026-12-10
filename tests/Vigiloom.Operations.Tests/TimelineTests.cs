@@ -49,13 +49,20 @@ public sealed class TimelineTests(TestContext context)
             string payload = JsonSerializer.Serialize(delivery);
             await handler.ExecuteAsync(new(EventTimelineWork.BatchKind, payload, Guid.CreateVersion7().ToString("D")), token);
             await handler.ExecuteAsync(new(EventTimelineWork.BatchKind, payload, Guid.CreateVersion7().ToString("D")), token);
-            EventTimelineDelivery? correlated = delivery.Items[0] with { MessageId = Guid.CreateVersion7(), TraceId = new byte[16] };
+            EventTimelineDelivery first = delivery.Items[0] with { MessageId = Guid.CreateVersion7() };
+            EventTimelineBatch conflicting = new([first, first with { Entry = first.Entry with { Evidence = "Different evidence" } }]);
+            ServiceWork conflictingWork = new(EventTimelineWork.BatchKind, JsonSerializer.Serialize(conflicting), Guid.CreateVersion7().ToString("D"));
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => handler.ExecuteAsync(conflictingWork, token));
+            EventTimelineDelivery correlated = delivery.Items[0] with { MessageId = Guid.CreateVersion7(), TraceId = new byte[16],
+                Entry = delivery.Items[0].Entry with { Summary = TraceTimelineSummary.Slow } };
             correlated.TraceId[0] = 1;
-            foreach (EventTimelineDelivery? item in new[] { correlated, correlated with { MessageId = Guid.CreateVersion7() } })
-                await handler.ExecuteAsync(new(EventTimelineWork.Kind, JsonSerializer.Serialize(item), Guid.CreateVersion7().ToString("D")), token);
+            EventTimelineDelivery upgraded = correlated with { MessageId = Guid.CreateVersion7(),
+                Entry = correlated.Entry with { Summary = TraceTimelineSummary.Failed } };
+            EventTimelineBatch correlatedBatch = new([correlated, upgraded, correlated]);
+            await handler.ExecuteAsync(new(EventTimelineWork.BatchKind, JsonSerializer.Serialize(correlatedBatch), Guid.CreateVersion7().ToString("D")), token);
             await using OperationsDbContext verify = await contexts.CreateDbContextAsync(token);
             Assert.AreEqual(34, await verify.Set<TimelineRecord>().CountAsync(token));
-            Assert.AreEqual(1, await verify.Set<TimelineRecord>().CountAsync(x => x.TraceId != null, token));
+            Assert.AreEqual(TraceTimelineSummary.Failed, (await verify.Set<TimelineRecord>().SingleAsync(x => x.TraceId != null, token)).Summary);
             string beforeCompression = (await verify.Database.GetAppliedMigrationsAsync(token))
                 .TakeWhile(x => !x.EndsWith("_CompressTimelineRecords", StringComparison.Ordinal)).Last();
             IMigrator migrator = verify.GetService<IMigrator>();

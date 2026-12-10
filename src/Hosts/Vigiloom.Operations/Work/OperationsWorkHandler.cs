@@ -54,7 +54,7 @@ public sealed class OperationsWorkHandler(IConfiguration configuration, Notifica
             {
                 EventTimelineBatch batch = JsonSerializer.Deserialize<EventTimelineBatch>(item.Payload)
                     ?? throw new InvalidOperationException("Timeline batch is empty.");
-                foreach (EventTimelineDelivery? delivery in batch.Items) await timeline.AppendAsync(delivery, db, transaction, token);
+                await timeline.AppendBatchAsync(batch.Items, db, transaction, token);
             }
             else if (item.Kind == PingTransitionDelivery.Kind)
             {
