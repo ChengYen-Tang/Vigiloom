@@ -60,7 +60,7 @@ public sealed class EventAuditIntegrationTests(TestContext context)
             builder.Services.AddScoped<TimelineWriter>();
             builder.Services.AddSingleton<DeliveryTracker>();
             builder.Services.AddScoped<OperationsWorkHandler>();
-            builder.Services.AddVigiloomEventReceiver<TrackingHandler>(subscription);
+            builder.Services.AddVigiloomEventReceiver<TrackingHandler>(subscription, consumerCount: 2);
             using IHost host = builder.Build();
             IDbContextFactory<OperationsDbContext> factory = host.Services.GetRequiredService<IDbContextFactory<OperationsDbContext>>();
             await using (OperationsDbContext db = await factory.CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
@@ -79,8 +79,12 @@ public sealed class EventAuditIntegrationTests(TestContext context)
                     EventOutbox events = scope.ServiceProvider.GetRequiredService<EventOutbox>();
                     PingTransition ping = new(Guid.CreateVersion7(), "router.example", 5, audit.OccurredAt,
                         Reachability.Reachable, Reachability.Unreachable, new DeviceMonitoringContext("Router", []));
+                    PingTransition recovered = ping with { Generation = 6, OccurredAt = audit.OccurredAt.AddSeconds(1),
+                        Previous = Reachability.Unreachable, Current = Reachability.Reachable };
                     HealthTransition health = new(Guid.CreateVersion7(), Guid.CreateVersion7(), null, 6,
                         ServiceHealthState.Unhealthy, audit.OccurredAt, "Orders", "production");
+                    await events.WriteAsync(new(Guid.CreateVersion7(), PingTransitionDelivery.Kind,
+                        JsonSerializer.Serialize(new PingTransitionDelivery(recovered, 5))), sql, tx, token);
                     await events.WriteAsync(new(Guid.CreateVersion7(), PingTransitionDelivery.Kind,
                         JsonSerializer.Serialize(new PingTransitionDelivery(ping, 0))), sql, tx, token);
                     await events.WriteAsync(new(Guid.CreateVersion7(), HealthTransitionDelivery.Kind,
@@ -104,7 +108,7 @@ public sealed class EventAuditIntegrationTests(TestContext context)
                     await retry.DispatchAsync(token);
                 }
                 select.CommandText = "SELECT COUNT(*) FROM scheduling.Outbox WHERE State = 0 AND Attempts = 1";
-                Assert.AreEqual(4, (int)(await select.ExecuteScalarAsync(token))!);
+                Assert.AreEqual(5, (int)(await select.ExecuteScalarAsync(token))!);
                 // Advance the retry time only in this isolated test database.
                 select.CommandText = "UPDATE scheduling.Outbox SET AvailableAt = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')";
                 await select.ExecuteNonQueryAsync(token);
@@ -120,10 +124,10 @@ public sealed class EventAuditIntegrationTests(TestContext context)
                 while (true)
                 {
                     await using OperationsDbContext targetDb = await factory.CreateDbContextAsync(timeout.Token);
-                    int pingCount = await targetDb.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM operations.PingAlerts").SingleAsync(timeout.Token);
+                    bool pingRecovered = await targetDb.Set<PingAlert>().AnyAsync(item => item.RecoveredAt != null, timeout.Token);
                     int healthCount = await targetDb.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM operations.ServiceHealthAlerts").SingleAsync(timeout.Token);
                     bool securitySaved = await targetDb.Set<Notification>().AnyAsync(item => item.MessageId == securityNotification.MessageId, timeout.Token);
-                    if (pingCount == 1 && healthCount == 1 && securitySaved) break;
+                    if (pingRecovered && healthCount == 1 && securitySaved) break;
                     await Task.Delay(100, timeout.Token);
                 }
                 // A repeated delivery must not duplicate the business record.
@@ -132,6 +136,9 @@ public sealed class EventAuditIntegrationTests(TestContext context)
                 OperationAuditPage result = await new OperationAuditQueryService(factory).QueryGroupsAsync(query, token);
                 Assert.HasCount(1, result.Items);
                 Assert.AreEqual(audit.ActorId, result.Items.Single().ActorId);
+                await using OperationsDbContext applied = await factory.CreateDbContextAsync(token);
+                Assert.AreEqual(6L, (await applied.Set<PingTransitionCursor>().SingleAsync(token)).Generation);
+                Assert.AreEqual(1, await applied.Set<PingAlert>().CountAsync(token));
             }
             finally
             {

@@ -34,6 +34,7 @@ public sealed class TimelineWriter
         ValidateDelivery(delivery);
         await using OperationsDbContext db = new(Options(connection));
         await db.Database.UseTransactionAsync(transaction, token);
+        if (delivery.TraceId is not null) await LockTraceWritesAsync(db, token);
         await AppendCoreAsync(db, delivery, token);
     }
 
@@ -42,6 +43,7 @@ public sealed class TimelineWriter
         if (deliveries.Length == 0) return;
         await using OperationsDbContext db = new(Options(connection));
         await db.Database.UseTransactionAsync(transaction, token);
+        if (Array.Exists(deliveries, static delivery => delivery?.TraceId is not null)) await LockTraceWritesAsync(db, token);
         foreach (EventTimelineDelivery delivery in deliveries)
         {
             ValidateDelivery(delivery);
@@ -49,6 +51,15 @@ public sealed class TimelineWriter
             db.ChangeTracker.Clear();
         }
     }
+
+    // Trace batches hold correlation-index ranges until commit. Take this lock before any timeline row locks
+    // so trace writers cannot hold one index range while waiting for another across batches or service replicas.
+    private static Task<int> LockTraceWritesAsync(OperationsDbContext db, CancellationToken token) => db.Database.ExecuteSqlRawAsync("""
+        DECLARE @result int;
+        EXEC @result = sys.sp_getapplock @Resource = N'Vigiloom.Timeline.TraceWrites', @LockMode = 'Exclusive',
+            @LockOwner = 'Transaction', @LockTimeout = 5000;
+        IF @result < 0 THROW 51000, 'Trace timeline writes are temporarily busy.', 1;
+        """, token);
 
     private static void ValidateDelivery(EventTimelineDelivery delivery)
     {

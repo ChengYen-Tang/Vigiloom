@@ -42,7 +42,8 @@ public sealed class TimelineTests(TestContext context)
             await using (OperationsDbContext db = await contexts.CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
             await using (SchedulingDbContext db = await provider.GetRequiredService<IDbContextFactory<SchedulingDbContext>>().CreateDbContextAsync(token)) await db.Database.MigrateAsync(token);
             IConfigurationRoot config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Operations"] = database.ConnectionString }).Build();
-            OperationsWorkHandler handler = new(config, new NotificationWriter(), new OperationAuditWriter(), new TimelineWriter());
+            TimelineWriter writer = new();
+            OperationsWorkHandler handler = new(config, new NotificationWriter(), new OperationAuditWriter(), writer);
             Guid service = Guid.CreateVersion7();
             EventTimelineBatch delivery = new(Enumerable.Range(0, 33).Select(i => new EventTimelineDelivery(Guid.CreateVersion7(),
                 new EventTimelineEntry("service-trace", DateTimeOffset.UtcNow, service, "service", $"Trace {i}", "evidence", "/services"))).ToArray());
@@ -59,7 +60,25 @@ public sealed class TimelineTests(TestContext context)
             EventTimelineDelivery upgraded = correlated with { MessageId = Guid.CreateVersion7(),
                 Entry = correlated.Entry with { Summary = TraceTimelineSummary.Failed } };
             EventTimelineBatch correlatedBatch = new([correlated, upgraded, correlated]);
-            await handler.ExecuteAsync(new(EventTimelineWork.BatchKind, JsonSerializer.Serialize(correlatedBatch), Guid.CreateVersion7().ToString("D")), token);
+            ServiceWork correlatedWork = new(EventTimelineWork.BatchKind, JsonSerializer.Serialize(correlatedBatch), Guid.CreateVersion7().ToString("D"));
+            await using (OperationsDbContext blocker = await contexts.CreateDbContextAsync(token))
+            {
+                await using IDbContextTransaction held = await blocker.Database.BeginTransactionAsync(token);
+                await writer.AppendAsync(correlated, blocker.Database.GetDbConnection(), held.GetDbTransaction(), token);
+                Task<string?> waiting = handler.ExecuteAsync(correlatedWork, token);
+                try
+                {
+                    await using OperationsDbContext observer = await contexts.CreateDbContextAsync(token);
+                    await WaitUntilBlockedAsync(blocker, observer, token, "", "APPLICATION:%");
+                    EventTimelineBatch unrelated = new([delivery.Items[0]]);
+                    await handler.ExecuteAsync(new(EventTimelineWork.BatchKind, JsonSerializer.Serialize(unrelated), Guid.CreateVersion7().ToString("D")), token);
+                }
+                finally
+                {
+                    await held.CommitAsync(CancellationToken.None);
+                    await waiting;
+                }
+            }
             await using OperationsDbContext verify = await contexts.CreateDbContextAsync(token);
             Assert.AreEqual(34, await verify.Set<TimelineRecord>().CountAsync(token));
             Assert.AreEqual(TraceTimelineSummary.Failed, (await verify.Set<TimelineRecord>().SingleAsync(x => x.TraceId != null, token)).Summary);
@@ -171,7 +190,7 @@ public sealed class TimelineTests(TestContext context)
             try
             {
                 await using OperationsDbContext local = new(options);
-                await WaitUntilBlockedAsync(blocker, local, token, waitingForCorrelation: true);
+                await WaitUntilBlockedAsync(blocker, local, token, "INDEX(IX_TimelineRecords_ResourceId_TraceId)");
                 await using IDbContextTransaction write = await local.Database.BeginTransactionAsync(token);
                 await local.Database.ExecuteSqlRawAsync("SET LOCK_TIMEOUT 1500", token);
                 await writer.AppendLocalAsync([(log, 42L)], local.Database.GetDbConnection(), write.GetDbTransaction(), token);
@@ -221,7 +240,7 @@ public sealed class TimelineTests(TestContext context)
             try
             {
                 await using OperationsDbContext observer = new(options);
-                await WaitUntilBlockedAsync(first, observer, token, waitingForCorrelation: previousWriter);
+                await WaitUntilBlockedAsync(first, observer, token, previousWriter ? "INDEX(IX_TimelineRecords_ResourceId_TraceId)" : "");
                 if (previousWriter)
                 {
                     // Let the older writer claim the message after the new writer's first lookup.
@@ -258,7 +277,7 @@ public sealed class TimelineTests(TestContext context)
     }
 
     private static async Task WaitUntilBlockedAsync(OperationsDbContext blocker, OperationsDbContext observer, CancellationToken token,
-        bool waitingForCorrelation)
+        string waitingStatement, string waitingResource = "%")
     {
         int session = await blocker.Database.SqlQueryRaw<int>("SELECT CONVERT(int, @@SPID) AS [Value]").SingleAsync(token);
         using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -267,7 +286,8 @@ public sealed class TimelineTests(TestContext context)
             SELECT COUNT(*) AS [Value] FROM sys.dm_exec_requests AS request
             OUTER APPLY sys.dm_exec_sql_text(request.sql_handle) AS command
             WHERE request.blocking_session_id = {session}
-                AND ({waitingForCorrelation} = 0 OR CHARINDEX('INDEX(IX_TimelineRecords_ResourceId_TraceId)',
+                AND request.wait_resource LIKE {waitingResource}
+                AND ({waitingStatement} = '' OR CHARINDEX({waitingStatement},
                     SUBSTRING(command.text, request.statement_start_offset / 2 + 1,
                         (CASE WHEN request.statement_end_offset = -1 THEN DATALENGTH(command.text)
                             ELSE request.statement_end_offset END - request.statement_start_offset) / 2 + 1)) > 0)
