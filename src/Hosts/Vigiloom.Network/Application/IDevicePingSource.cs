@@ -16,6 +16,11 @@ public interface IDevicePingSource : IDeviceContextSource
     }
 
     Task<bool> IsCurrentAsync(Guid id, byte[] version, string target, CancellationToken token);
+    async Task<DeviceMonitoringContext?> VerifyAsync(PingTargetVerification target, CancellationToken token) =>
+        await IsCurrentAsync(target.DeviceId, target.Version, target.Target, token)
+            ? await GetContextAsync(target.DeviceId, token)
+            : null;
+
     Task<bool[]> GetCurrentAsync(IReadOnlyList<PingTargetVerification> targets, CancellationToken token) =>
         Task.WhenAll(targets.Select(target => IsCurrentAsync(target.DeviceId, target.Version, target.Target, token)));
 }

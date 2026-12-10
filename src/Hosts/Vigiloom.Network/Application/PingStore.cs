@@ -287,7 +287,6 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
         if (Convert.ToBase64String(current.Version) != settings.Version) return false;
         PingTargetState? state = await db.PingTargets.FromSql($"SELECT * FROM [network].[PingTargets] WITH (UPDLOCK, HOLDLOCK) WHERE [DeviceId] = {lease.DeviceId} AND [Target] = {lease.Target} AND [Generation] = {lease.Generation} AND [Enabled] = 1 AND [LeaseUntil] > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')").SingleOrDefaultAsync(token);
         if (state is null) return false;
-        if (!await devices.IsCurrentAsync(lease.DeviceId, lease.DeviceVersion, lease.Target, token)) return false;
         Reachability previous = state.State;
         if (IsStale(state.MeasuredAt, measuredAt, settings.IntervalSeconds))
         {
@@ -295,6 +294,14 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
             state.Successes = state.Failures = 0;
         }
         PingStateMachine.Apply(state, measurement, settings);
+        DeviceMonitoringContext? context = null;
+        if (previous != state.State && transitionSinks?.Any() == true)
+        {
+            context = await devices.VerifyAsync(new(lease.DeviceId, lease.DeviceVersion, lease.Target), token);
+            if (context is null) return false;
+        }
+        else if (!await devices.IsCurrentAsync(lease.DeviceId, lease.DeviceVersion, lease.Target, token)) return false;
+
         state.MeasuredAt = measuredAt.ToUniversalTime(); state.Location = location;
         DateTimeOffset receivedAt = await DatabaseNowAsync(db, token);
         state.DueAt = receivedAt.AddSeconds(settings.IntervalSeconds);
@@ -306,11 +313,10 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
         {
             db.PingStateEvents.Add(new PingStateEvent { DeviceId = lease.DeviceId, Target = lease.Target, Generation = lease.Generation,
                 OccurredAt = measuredAt.ToUniversalTime(), Previous = previous, Current = state.State });
-            if (transitionSinks is not null && transitionSinks.Any())
+            if (context is not null)
             {
-                DeviceMonitoringContext context = await devices.GetContextAsync(lease.DeviceId, token);
                 PingTransition transition = new(lease.DeviceId, lease.Target, lease.Generation, measuredAt.ToUniversalTime(), previous, state.State, context, state.LastTransitionGeneration);
-                foreach (IPingTransitionSink? sink in transitionSinks)
+                foreach (IPingTransitionSink sink in transitionSinks!)
                     await sink.RecordAsync(transition, db.Database.GetDbConnection(), tx.GetDbTransaction(), token);
                 state.LastTransitionGeneration = lease.Generation;
             }

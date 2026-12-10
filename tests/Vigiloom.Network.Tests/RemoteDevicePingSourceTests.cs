@@ -16,8 +16,10 @@ public sealed class RemoteDevicePingSourceTests
         Guid id = Guid.CreateVersion7();
         Guid other = Guid.CreateVersion7();
         byte[] version = [1, 2, 3];
+        int requests = 0;
         Handler handler = new(async request =>
         {
+            requests++;
             if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == "/internal/v1/ping-targets")
             {
                 Assert.IsTrue(request.RequestUri.Query is "" || request.RequestUri.Query == $"?deviceId={id:D}");
@@ -29,12 +31,17 @@ public sealed class RemoteDevicePingSourceTests
             }
             if (request.Method == HttpMethod.Post)
             {
-                Assert.AreEqual("/internal/v1/ping-targets/verify?statusOnly=true", request.RequestUri!.PathAndQuery);
+                Assert.AreEqual("/internal/v1/ping-targets/verify", request.RequestUri!.AbsolutePath);
                 PingTargetVerification? target = await request.Content!.ReadFromJsonAsync<PingTargetVerification>(cancellationToken: TestContext.CancellationToken);
                 Assert.IsNotNull(target);
                 Assert.AreEqual(id, target.DeviceId);
                 Assert.AreSequenceEqual(version, target.Version);
-                return new HttpResponseMessage(target.Target == "example.org" ? HttpStatusCode.NoContent : HttpStatusCode.NotFound);
+                if (request.RequestUri.Query == "?statusOnly=true")
+                    return new HttpResponseMessage(target.Target == "example.org" ? HttpStatusCode.NoContent : HttpStatusCode.NotFound);
+                Assert.AreEqual("", request.RequestUri.Query);
+                return target.Target == "example.org"
+                    ? new(HttpStatusCode.OK) { Content = JsonContent.Create(new DeviceMonitoringContext("Verified", [])) }
+                    : new(HttpStatusCode.NotFound);
             }
             Assert.AreEqual($"/internal/v1/devices/{id:D}/monitoring-context", request.RequestUri!.AbsolutePath);
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new DeviceMonitoringContext("Example", [])) };
@@ -49,6 +56,12 @@ public sealed class RemoteDevicePingSourceTests
         Assert.AreEqual(id, Assert.ContainsSingle(found).Id);
         Assert.IsTrue(await source.IsCurrentAsync(id, version, "example.org", TestContext.CancellationToken));
         Assert.IsFalse(await source.IsCurrentAsync(id, version, "old.example.org", TestContext.CancellationToken));
+        int previousRequests = requests;
+        DeviceMonitoringContext? verified = await source.VerifyAsync(new(id, version, "example.org"), TestContext.CancellationToken);
+        Assert.IsNotNull(verified);
+        Assert.AreEqual("Verified", verified.Name);
+        Assert.IsNull(await source.VerifyAsync(new(id, version, "old.example.org"), TestContext.CancellationToken));
+        Assert.AreEqual(previousRequests + 2, requests);
         Assert.AreEqual("Example", (await source.GetContextAsync(id, TestContext.CancellationToken)).Name);
     }
 

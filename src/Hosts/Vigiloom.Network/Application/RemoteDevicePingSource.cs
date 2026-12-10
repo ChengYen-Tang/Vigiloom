@@ -64,6 +64,15 @@ public sealed class RemoteDevicePingSource(HttpClient client) : IDevicePingSourc
         return true;
     }
 
+    public async Task<DeviceMonitoringContext?> VerifyAsync(PingTargetVerification target, CancellationToken token)
+    {
+        using HttpResponseMessage response = await client.PostAsJsonAsync("internal/v1/ping-targets/verify", target, token);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<DeviceMonitoringContext>(cancellationToken: token)
+            ?? throw new InvalidOperationException("The resource service returned an empty device context.");
+    }
+
     public async Task<bool[]> GetCurrentAsync(IReadOnlyList<PingTargetVerification> targets, CancellationToken token)
     {
         if (targets.Count == 1)

@@ -12,12 +12,12 @@ namespace Vigiloom.Resources.Application;
 
 public sealed class DevicePingSource(IDbContextFactory<ResourcesDbContext> contexts)
 {
-    private const string CurrentTarget = """
-        EXISTS (SELECT 1 FROM resources.Devices d WITH (HOLDLOCK)
-                WHERE d.Id = request.DeviceId AND d.Version = request.Version AND d.IsEnabled = 1 AND d.IsArchived = 0
-                  AND (d.Address = request.Target OR EXISTS
-                       (SELECT 1 FROM resources.DeviceTargets t WITH (HOLDLOCK) WHERE t.DeviceId = d.Id AND t.Address = request.Target)))
+    private const string CurrentDevice = """
+        d.Id = request.DeviceId AND d.Version = request.Version AND d.IsEnabled = 1 AND d.IsArchived = 0
+        AND (d.Address = request.Target OR EXISTS
+            (SELECT 1 FROM resources.DeviceTargets t WITH (HOLDLOCK) WHERE t.DeviceId = d.Id AND t.Address = request.Target))
         """;
+    private const string CurrentTarget = "EXISTS (SELECT 1 FROM resources.Devices d WITH (HOLDLOCK) WHERE " + CurrentDevice + ")";
 
     public async Task<DeviceMonitoringContext> GetContextAsync(Guid id, CancellationToken token)
     {
@@ -29,11 +29,27 @@ public sealed class DevicePingSource(IDbContextFactory<ResourcesDbContext> conte
     public async Task<DeviceMonitoringContext?> VerifyAsync(PingTargetVerification target, CancellationToken token)
     {
         await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
-        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-        DbConnection connection = db.Database.GetDbConnection();
-        bool current = await IsCurrentAsync(target, connection, transaction.GetDbTransaction(), token);
-        if (!current) return null;
-        return await GetContextAsync(target.DeviceId, connection, transaction.GetDbTransaction(), token);
+        await db.Database.OpenConnectionAsync(token);
+        await using DbCommand command = db.Database.GetDbConnection().CreateCommand();
+        command.CommandText = $"""
+            SELECT d.Name, g.Id, g.Name
+            FROM (VALUES (@id, @version, @target)) AS request(DeviceId, Version, Target)
+            INNER JOIN resources.Devices d WITH (HOLDLOCK) ON {CurrentDevice}
+            LEFT JOIN resources.DeviceGroups membership ON membership.DeviceId = d.Id
+            LEFT JOIN resources.Groups g ON g.Id = membership.GroupId
+            ORDER BY g.Name
+            """;
+        AddTarget(command, target);
+        await using DbDataReader reader = await command.ExecuteReaderAsync(token);
+        if (!await reader.ReadAsync(token)) return null;
+        string name = reader.GetString(0);
+        List<ResourceGroupSnapshot> groups = [];
+        do
+        {
+            if (!reader.IsDBNull(1)) groups.Add(new(reader.GetGuid(1), reader.GetString(2)));
+        }
+        while (await reader.ReadAsync(token));
+        return new(name, groups);
     }
 
     public async Task<bool> IsCurrentAsync(PingTargetVerification target, CancellationToken token)
@@ -121,10 +137,15 @@ public sealed class DevicePingSource(IDbContextFactory<ResourcesDbContext> conte
             SELECT CAST(CASE WHEN {CurrentTarget} THEN 1 ELSE 0 END AS bit)
             FROM (VALUES (@id, @version, @target)) AS request(DeviceId, Version, Target)
             """;
+        AddTarget(command, target);
+        return await command.ExecuteScalarAsync(token) is true;
+    }
+
+    private static void AddTarget(DbCommand command, PingTargetVerification target)
+    {
         Add(command, "@id", DbType.Guid, target.DeviceId);
         Add(command, "@version", DbType.Binary, target.Version);
         Add(command, "@target", DbType.String, target.Target);
-        return await command.ExecuteScalarAsync(token) is true;
     }
 
     public async Task<DeviceMonitoringContext> GetContextAsync(Guid id, DbConnection connection, DbTransaction transaction, CancellationToken token)
