@@ -132,7 +132,9 @@ public sealed class SpeedSqlTests
     });
 
     [TestMethod]
-    public Task ScheduleConcurrencyCancellationAndRecovery() => WithDatabase(async (factory, token) =>
+    [DataRow(false)]
+    [DataRow(true)]
+    public Task ScheduleConcurrencyCancellationAndRecovery(bool snapshotReads) => WithDatabase(async (factory, token) =>
     {
         SpeedQueue queue = new(factory); SpeedSettings settings = new(factory, new OperationAuditWriter());
         Guid actor = Guid.CreateVersion7(); Guid request = Guid.CreateVersion7();
@@ -165,7 +167,7 @@ public sealed class SpeedSqlTests
         Assert.IsNull(await queue.ClaimAsync(token));
         Assert.IsFalse(await queue.CompleteAsync(abandoned, new(SpeedTestState.Success), token));
         Assert.AreEqual(SpeedTestState.Interrupted, (await new SpeedHistory(factory).GetAsync(next.RunId!.Value, token))!.Summary.State);
-    });
+    }, snapshotReads);
 
     [TestMethod]
     public Task AutomaticSchedule_ClaimsOnceAndStopsWhenDisabled() => WithDatabase(async (factory, token) =>
@@ -410,8 +412,13 @@ public sealed class SpeedSqlTests
             throw new InvalidOperationException("The probe should only stop through cancellation.");
         }
     }
-    private Task WithDatabase(Func<Factory, CancellationToken, Task> action) =>
-        ReusableNetworkDatabase.ExecuteAsync((database, token) => RunTest(database.ConnectionString, token, false, action), TestContext.CancellationToken);
+    private Task WithDatabase(Func<Factory, CancellationToken, Task> action, bool snapshotReads = false)
+    {
+        Task RunAsync(SqlTestDatabase database, CancellationToken token) => RunTest(database.ConnectionString, token, false, action);
+        return snapshotReads
+            ? ReusableNetworkDatabase.ExecuteSnapshotAsync(RunAsync, TestContext.CancellationToken)
+            : ReusableNetworkDatabase.ExecuteAsync(RunAsync, TestContext.CancellationToken);
+    }
 
     private Task WithIsolatedDatabase(Func<Factory, CancellationToken, Task> action) =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), (database, token) => RunTest(database.ConnectionString, token, true, action), TestContext.CancellationToken);
