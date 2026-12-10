@@ -187,8 +187,7 @@ public sealed class GroupManagementTests(TestContext context)
         {
             IResponse result = await page.RunAndWaitForResponseAsync(
                 () => page.GetByRole(AriaRole.Dialog).GetByRole(AriaRole.Button, new() { Name = "儲存", Exact = true }).ClickAsync(),
-                response => response.Request.Method == "POST");
-            Assert.AreEqual(new Uri(editUrl).PathAndQuery, new Uri(result.Url).PathAndQuery);
+                response => response.Request.Method == "POST" && response.Url == editUrl);
             Assert.AreEqual(302, result.Status);
         }
     }
