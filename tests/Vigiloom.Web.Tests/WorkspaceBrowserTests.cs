@@ -45,9 +45,32 @@ public sealed class WorkspaceBrowserTests
             await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
             await Assertions.Expect(page).ToHaveURLAsync(baseAddress + "/?hours=1");
             await OpenAccountMenuAsync(page);
-            await page.GetByRole(AriaRole.Link, new() { Name = "登入與安全", Exact = true }).ClickAsync();
+            const string startScript = "**/start*.js";
+            TaskCompletionSource startRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource releaseStart = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            await page.RouteAsync(startScript, async route =>
+            {
+                startRequested.TrySetResult();
+                await releaseStart.Task;
+                await route.ContinueAsync();
+            });
+            Task openDialog = page.GetByRole(AriaRole.Link, new() { Name = "登入與安全", Exact = true }).ClickAsync();
+            try
+            {
+                await startRequested.Task.WaitAsync(TimeSpan.FromSeconds(15), token);
+                ILocator closedDialog = page.Locator("[data-workspace-dialog]:not([open])");
+                await Assertions.Expect(closedDialog).ToBeAttachedAsync();
+                await Assertions.Expect(closedDialog).ToBeHiddenAsync();
+            }
+            finally
+            {
+                releaseStart.TrySetResult();
+                await openDialog;
+                await page.UnrouteAsync(startScript);
+            }
 
             ILocator dialog = page.GetByRole(AriaRole.Dialog, new() { Name = "登入與安全", Exact = true });
+            await Assertions.Expect(page.Locator("[data-workspace-dialog]:modal")).ToBeVisibleAsync();
             await Assertions.Expect(dialog).ToBeVisibleAsync();
             await Assertions.Expect(page.Locator("[inert] main h1")).ToHaveTextAsync("監控總覽");
             await dialog.Locator("[data-dialog-close]").PressAsync("Escape");

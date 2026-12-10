@@ -217,6 +217,7 @@ fieldset { min-width: 0; border: 1px solid var(--border); border-radius: 7px; pa
 .overlay { position: fixed; inset: 0; display: grid; place-items: center; background: #080a10bd; padding: 16px; z-index: 10; }
 .dialog { width: min(100%, 770px); max-height: 90dvh; overflow: auto; }
 .workspace-dialog { position: fixed; inset: 0; box-sizing: border-box; width: min(calc(100% - 32px), 700px); max-width: none; max-height: 90dvh; padding: 0; color: var(--text); overflow: visible; }
+.workspace-dialog:not([open]) { display: none; }
 .workspace-dialog.wide { width: min(calc(100% - 32px), 770px); }
 .workspace-dialog::backdrop { background: #080a10bd; }
 .workspace-dialog-body { display: grid; align-content: start; gap: 16px; max-height: 89dvh; overflow: auto; padding: 20px; }
