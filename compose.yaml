@@ -2,6 +2,8 @@ x-platform-env: &platform-env
   VIGILOOM_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME}
   ASPNETCORE_URLS: http://+:8080
   Logging__Console__LogLevel__Microsoft.EntityFrameworkCore.Database.Command: ${VIGILOOM_EF_COMMAND_CONSOLE_LEVEL:-Warning}
+  Logging__Console__LogLevel__Microsoft.AspNetCore: ${VIGILOOM_HTTP_CONSOLE_LEVEL:-Warning}
+  Logging__Console__LogLevel__System.Net.Http.HttpClient: ${VIGILOOM_HTTP_CONSOLE_LEVEL:-Warning}
   Services__Identity__Url: http://vigiloom-identity:8080
   Services__Resources__Url: http://vigiloom-resources:8080
   Services__Network__Url: http://vigiloom-network:8080
