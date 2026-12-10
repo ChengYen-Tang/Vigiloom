@@ -46,6 +46,11 @@ Monitor SQL Server version-store usage after enabling the options. To revert
 either option, use the same maintenance procedure with `OFF`. With snapshot
 isolation disabled, the history query uses its existing shared lock.
 
+Compose writes EF Core SQL command warnings and errors to the service console
+by default. For SQL troubleshooting, set
+`VIGILOOM_EF_COMMAND_CONSOLE_LEVEL=Information` in the Compose environment and
+recreate the services whose executed commands you need to inspect.
+
 The operator creates the database, provisions secrets and persistent storage,
 and runs Migrator before starting Web and Worker. Back up the database together
 with the key ring, certificates and package library; see [recovery](recovery.md)
