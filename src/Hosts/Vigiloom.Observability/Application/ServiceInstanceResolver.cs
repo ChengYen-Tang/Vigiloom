@@ -67,7 +67,12 @@ public static class ServiceInstanceResolver
         await using (DbCommand find = connection.CreateCommand())
         {
             find.Transaction = transaction;
-            find.CommandText = "SELECT TOP (1) [Id], [RetiredAt] FROM [service].[Instances] WHERE [ServiceId] = @service AND [SourceScopeId] = @source AND [ExternalInstanceIdBytes] = @key ORDER BY CASE WHEN [RetiredAt] IS NULL THEN 0 ELSE 1 END";
+            // SQL Server sorts NULL first. The existing index can stop at the first match.
+            find.CommandText = """
+                SELECT TOP (1) [Id], [RetiredAt] FROM [service].[Instances]
+                WHERE [ServiceId] = @service AND [SourceScopeId] = @source AND [ExternalInstanceIdBytes] = @key
+                ORDER BY [RetiredAt] ASC
+                """;
             Add(find, "@service", DbType.Guid, service.ServiceId);
             Add(find, "@source", DbType.Guid, sourceId);
             Add(find, "@key", DbType.Binary, key, 512);
