@@ -52,17 +52,16 @@ internal sealed class TraceExport(IDbContextFactory<ServiceObservabilityDbContex
         await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
         System.Data.Common.DbConnection connection = db.Database.GetDbConnection();
         System.Data.Common.DbTransaction transaction = tx.GetDbTransaction();
-        BatchAuthorizationResult authorization = await BatchAuthorization.LockAsync(db, tx, authenticatedSourceId, keys, token, version);
+        BatchAuthorizationResult authorization = await BatchAuthorization.LockAsync(db, tx, authenticatedSourceId, keys, token, version, diagnostics?.Options);
         if (authorization.SourceUnavailable) return new(ExportStatus.Unauthorized, 0);
         BatchInstances? instances = authorization.Instances;
         if (instances is null) return new(ExportStatus.Retry, 0);
-        DateTimeOffset received = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
+        DateTimeOffset received = authorization.ReceivedAt;
         List<TraceSource> quota = new();
         bool serviceNotAuthorized = false;
         List<(Group Group, InstanceResolution Instance)> accepted = [];
         List<(Guid ServiceId, DiagnosticBatch Batch)> buffered = [];
-        StabilityOptions? policy = diagnostics is null ? null :
-            await StabilityPolicy.CurrentAsync(db, diagnostics.Options, token);
+        StabilityOptions? policy = authorization.Policy;
         foreach (Group group in groups)
         {
             ServiceKey key = ServiceKey.From(group.Identity);

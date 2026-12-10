@@ -40,7 +40,7 @@ internal sealed class StabilityPolicy(IDbContextFactory<ServiceObservabilityDbCo
         return true;
     }
 
-    private static StabilityOptions Resolve(StabilityOptions defaults, string? json) => json is null ? defaults :
+    internal static StabilityOptions Resolve(StabilityOptions defaults, string? json) => json is null ? defaults :
         defaults.WithSettings(JsonSerializer.Deserialize<StabilitySettings>(json)
             ?? throw new InvalidOperationException("Invalid saved stability settings."));
 }

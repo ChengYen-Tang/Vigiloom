@@ -59,18 +59,17 @@ internal sealed class LogExport(IDbContextFactory<ServiceObservabilityDbContext>
 
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
-        BatchAuthorizationResult authorization = await BatchAuthorization.LockAsync(db, tx, authenticatedSourceId, keys, token, version);
+        BatchAuthorizationResult authorization = await BatchAuthorization.LockAsync(db, tx, authenticatedSourceId, keys, token, version, diagnostics?.Options);
         if (authorization.SourceUnavailable) return new(ExportStatus.Unauthorized, 0);
         BatchInstances? instances = authorization.Instances;
         if (instances is null) return new(ExportStatus.Retry, 0);
 
-        DateTimeOffset received = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
+        DateTimeOffset received = authorization.ReceivedAt;
         int accepted = 0;
         bool serviceNotAuthorized = false;
         Dictionary<ResourceLogs, List<ApplicationLogScope>>? remoteGroups = new(ReferenceEqualityComparer.Instance);
         List<(Guid ServiceId, DiagnosticBatch Batch)> buffered = [];
-        StabilityOptions? policy = diagnostics is null ? null :
-            await StabilityPolicy.CurrentAsync(db, diagnostics.Options, token);
+        StabilityOptions? policy = authorization.Policy;
         foreach (Group group in groups)
         {
             ServiceKey key = ServiceKey.From(group.Identity);

@@ -86,7 +86,7 @@ public static class ServiceReceptionAuthorization
 
     // Keep the same source -> binding -> instance policy -> service lock order as the multi-service path.
     internal static async Task<LockedReceptionBinding> LockSingleBatchAsync(DbConnection connection, DbTransaction transaction,
-        Guid sourceId, byte[] version, string serviceKey, string environment, string serviceNamespace, CancellationToken token)
+        Guid sourceId, byte[] version, string serviceKey, string environment, string serviceNamespace, bool readStability, CancellationToken token)
     {
         if (sourceId.Version != 7 || version.Length != 8) return new(ReceptionBindingStatus.SourceUnavailable);
         await using DbCommand command = connection.CreateCommand();
@@ -115,7 +115,11 @@ public static class ServiceReceptionAuthorization
                     RETURN;
                 END;
             END;
-            SELECT 2, @serviceId, @approvedAt, @perService, @total;
+            DECLARE @received datetimeoffset(7) = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00');
+            DECLARE @stability nvarchar(max);
+            IF @readStability = 1
+                SELECT @stability = [StabilitySettingsJson] FROM [service].[TelemetryRetentionSettings] WHERE [Slot] = 1;
+            SELECT 2, @serviceId, @approvedAt, @perService, @total, @received, @stability;
             """;
         Add(command, "@source", DbType.Guid, sourceId);
         Add(command, "@version", DbType.Binary, version, 8);
@@ -124,12 +128,14 @@ public static class ServiceReceptionAuthorization
         Add(command, "@environment", DbType.String, ServiceCandidate.ValidText(environment, 64, nameof(environment)), 64);
         Add(command, "@defaultPerService", DbType.Int32, ServiceInstanceResolver.DefaultLimits.PerService);
         Add(command, "@defaultTotal", DbType.Int32, ServiceInstanceResolver.DefaultLimits.Total);
+        Add(command, "@readStability", DbType.Boolean, readStability);
         await using DbDataReader reader = await command.ExecuteReaderAsync(token);
         if (!await reader.ReadAsync(token)) throw new InvalidOperationException("Missing telemetry authorization result.");
         ReceptionBindingStatus status = (ReceptionBindingStatus)reader.GetInt32(0);
         if (status != ReceptionBindingStatus.Ready) return new(status);
         ServiceReceptionBinding? binding = reader.IsDBNull(1) ? null : new(reader.GetGuid(1), reader.GetFieldValue<DateTimeOffset>(2));
-        return new(status, binding, new(reader.GetInt32(3), reader.GetInt32(4)));
+        return new(status, binding, new(reader.GetInt32(3), reader.GetInt32(4)), reader.GetFieldValue<DateTimeOffset>(5),
+            reader.IsDBNull(6) ? null : reader.GetString(6));
     }
 
     // Only for a source already authorized by this transaction.
@@ -170,6 +176,6 @@ internal enum DiscoveryBindingStatus { SourceUnavailable = 0, Known = 1, Unknown
 internal enum ReceptionBindingStatus { SourceUnavailable = 0, Busy = 1, Ready = 2 }
 
 internal readonly record struct LockedReceptionBinding(ReceptionBindingStatus Status, ServiceReceptionBinding? Binding = null,
-    InstanceLimits Limits = default);
+    InstanceLimits Limits = default, DateTimeOffset ReceivedAt = default, string? StabilitySettingsJson = null);
 
 public sealed record ServiceReceptionBinding(Guid ServiceId, DateTimeOffset ApprovedAt);

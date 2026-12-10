@@ -60,16 +60,15 @@ internal sealed class MetricExport(IDbContextFactory<ServiceObservabilityDbConte
         if (groups.Count == 0) return new(rejected == 0 ? ExportStatus.Complete : ExportStatus.Partial, rejected);
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
-        BatchAuthorizationResult authorization = await BatchAuthorization.LockAsync(db, tx, authenticatedSourceId, keys, token, version);
+        BatchAuthorizationResult authorization = await BatchAuthorization.LockAsync(db, tx, authenticatedSourceId, keys, token, version, diagnostics?.Options);
         if (authorization.SourceUnavailable) return new(ExportStatus.Unauthorized, 0);
         BatchInstances? instances = authorization.Instances;
         if (instances is null) return new(ExportStatus.Retry, 0);
-        DateTimeOffset received = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
+        DateTimeOffset received = authorization.ReceivedAt;
         int accepted = 0;
         Dictionary<Guid, HashSet<DateTimeOffset>>? changes = new();
         List<(Guid ServiceId, DiagnosticBatch Batch)> buffered = [];
-        StabilityOptions? policy = diagnostics is null ? null :
-            await StabilityPolicy.CurrentAsync(db, diagnostics.Options, token);
+        StabilityOptions? policy = authorization.Policy;
         bool serviceNotAuthorized = false;
         foreach (Group? group in groups)
         {
