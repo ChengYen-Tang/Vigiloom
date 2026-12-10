@@ -1,14 +1,20 @@
 using System.Data.Common;
+using System.Diagnostics;
+using System.Net.Http.Json;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Vigiloom.BuildingBlocks.Operations;
 using Vigiloom.Contracts.Operations;
+using Vigiloom.Infrastructure.Scheduling.Outbox;
 using Vigiloom.Infrastructure.Scheduling.Persistence;
 using Vigiloom.Operations.Application.Line;
 using Vigiloom.Operations.Application;
 using Vigiloom.Operations.Application.Retention;
+using Vigiloom.Operations.Domain;
 using Vigiloom.Operations.Persistence;
+using Vigiloom.Operations.Retention;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Operations.Tests;
@@ -163,6 +169,76 @@ public sealed class AuditRetentionSqlTests(TestContext context)
             Assert.AreEqual("pending", (await status.GetAsync(leased, token))?.Status);
             Assert.AreEqual("failed", (await status.GetAsync(recentFailed, token))?.Status);
         }, context.CancellationToken);
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public Task LineCanQueueWhileRetentionWaitsForAnotherService(bool preview) =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            DbContextOptions<OperationsDbContext> options = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
+                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
+            Notification notice = new() { MessageId = Guid.CreateVersion7(), Source = "ping", OccurredAt = DateTimeOffset.UtcNow,
+                Title = "Offline", Detail = "One device is unavailable" };
+            await using (OperationsDbContext setup = new(options))
+            {
+                await setup.Database.MigrateAsync(token);
+                setup.AddRange(new LineSettings { Enabled = true, AggregationSeconds = 0 },
+                    new LineGroup { ExternalId = "test-group", Approved = true, LastSeenAt = notice.OccurredAt }, notice);
+                await setup.SaveChangesAsync(token);
+            }
+            await using (SchedulingDbContext setup = new(new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(database.ConnectionString,
+                sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options)) await setup.Database.MigrateAsync(token);
+
+            PooledDbContextFactory<OperationsDbContext> factory = new(options);
+            WaitingHistoryHandler remote = new();
+            using HttpClient client = new(remote) { BaseAddress = new Uri("http://work-history.test") };
+            IBackgroundHistorySource[] histories = [new RemoteWorkHistory(client)];
+            AuditRetentionSettings settings = new(factory, new OperationAuditWriter(), new EphemeralDataProtectionProvider(), [], histories);
+            AuditRetentionSnapshot policy = await settings.GetAsync(token);
+            LineDeliveryQueue queue = new(factory, new OutboxWriter([new LineOutboxType()]), TimeProvider.System);
+
+            Task retention = preview
+                ? settings.PreviewAsync(new(30, policy.Version), Guid.CreateVersion7(), token)
+                : new AuditRetentionCleanup(factory, settings, [], histories).RunAsync(token);
+            Task? enqueued = null;
+            try
+            {
+                await remote.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+                Stopwatch timer = Stopwatch.StartNew();
+                enqueued = queue.EnqueueNewAsync(token);
+                await enqueued.WaitAsync(TimeSpan.FromSeconds(5), token);
+                context.WriteLine($"LINE queue committed in {timer.Elapsed.TotalMilliseconds:F0} ms while the remote service was still waiting.");
+                await using OperationsDbContext verify = new(options);
+                Assert.AreEqual(notice.Id, await verify.Set<LineDelivery>().Select(delivery => delivery.NotificationId).SingleAsync(token));
+            }
+            finally
+            {
+                remote.Release.TrySetResult();
+                await retention;
+                if (enqueued is not null) await enqueued;
+            }
+        }, context.CancellationToken);
+
+    private sealed class WaitingHistoryHandler : HttpMessageHandler
+    {
+        internal TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Entered.TrySetResult();
+            await Release.Task.WaitAsync(cancellationToken);
+            return new HttpResponseMessage { Content = JsonContent.Create(new BackgroundHistoryResult("other/service", 0)) };
+        }
+    }
+
+    private sealed class LineOutboxType : IOutboxHandler
+    {
+        public string MessageType => LineDeliveryHandler.Type;
+        public Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("This test only queues notifications.");
+    }
 
     private sealed class FailingAuditWriter : IOperationAuditWriter<OperationAudit>
     {
