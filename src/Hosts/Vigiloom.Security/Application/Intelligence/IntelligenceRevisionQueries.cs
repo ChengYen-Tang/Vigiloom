@@ -14,4 +14,12 @@ internal static class IntelligenceRevisionQueries
                 (READCOMMITTEDLOCK, FORCESEEK (IX_IntelligenceRevisions_SourceId_Digest_MappingVersion (SourceId, Digest)))
             WHERE [SourceId] = {sourceId} AND [Digest] = CONVERT(binary(32), {digest})
             """);
+
+    // The caller already holds the source write lock, including when no matching revision exists.
+    internal static IQueryable<IntelligenceRevision> PurgedForLockedSource(SecurityAnalysisDbContext db, Guid sourceId) =>
+        db.IntelligenceRevisions.FromSql($"""
+            SELECT * FROM [security].[IntelligenceRevisions] WITH
+                (READCOMMITTEDLOCK, FORCESEEK (AK_IntelligenceRevisions_SourceId_Id (SourceId)))
+            WHERE [SourceId] = {sourceId} AND [ContentPurgedAt] IS NOT NULL
+            """);
 }

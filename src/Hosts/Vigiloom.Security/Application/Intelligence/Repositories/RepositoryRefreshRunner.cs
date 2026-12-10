@@ -93,8 +93,8 @@ internal sealed class RepositoryRefreshRunner(IDbContextFactory<SecurityAnalysis
         IntelligenceSource? source = await db.IntelligenceSources.FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {observed.Id}")
             .SingleOrDefaultAsync(token);
         if (source is null || !source.Enabled || source.Key != spec.SourceKey || !source.Version.AsSpan().SequenceEqual(observed.Version)) return RepositoryRefreshResult.Conflict;
-        IntelligenceRevision? revision = await db.IntelligenceRevisions.SingleOrDefaultAsync(x => x.SourceId == source.Id && x.UpstreamVersion == commit &&
-            x.SchemaVersion == spec.SchemaVersion && x.MappingVersion == spec.MappingVersion && x.ContentPurgedAt != null, token);
+        IntelligenceRevision? revision = await IntelligenceRevisionQueries.PurgedForLockedSource(db, source.Id)
+            .SingleOrDefaultAsync(x => x.UpstreamVersion == commit && x.SchemaVersion == spec.SchemaVersion && x.MappingVersion == spec.MappingVersion, token);
         byte[]? previousDigest = revision?.Digest;
         if (revision is { Revoked: true }) return RepositoryRefreshResult.Failed;
         if (revision is not null)

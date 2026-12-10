@@ -1,9 +1,11 @@
 using System.Net;
 using System.Data.Common;
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Vigiloom.Contracts.Intelligence;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.BuildingBlocks.Operations;
@@ -22,6 +24,49 @@ namespace Vigiloom.Security.Tests.Intelligence;
 public sealed class SignatureRefreshTests(TestContext context)
 {
     private const string First = "eb8c53cb08ed103d031fe9c98d1d23e94904839d";
+
+    [TestMethod]
+    public Task Refresh_AllowsAnotherSourceToInsertItsFirstRevision() => ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
+    {
+        RevisionInsertGate pending = new();
+        DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+            .UseSqlServer(database.ConnectionString).Options;
+        Factory contexts = new(new DbContextOptionsBuilder<SecurityAnalysisDbContext>(options).AddInterceptors(pending).Options);
+        IntelligenceSource signature = new() { Key = "signature-base", Enabled = true };
+        IntelligenceSource other = new() { Key = "cisa-kev", Enabled = true };
+        await using SecurityAnalysisDbContext writer = new(options);
+        writer.IntelligenceSources.AddRange(signature, other);
+        await writer.SaveChangesAsync(token);
+
+        using MemoryStream archive = SignatureArchiveTests.Archive(commit: First);
+        byte[] bytes = archive.ToArray();
+        ClientFactory clients = new(request => request.RequestUri!.Host == "api.github.com"
+            ? new(HttpStatusCode.OK) { Content = new StringContent($"{{\"sha\":\"{First}\"}}") }
+            : new(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) });
+        Task<SignatureRefreshResult> refresh = new SignatureRefresh(contexts, clients, TimeProvider.System).RunDueAsync(token);
+        Task<int>? insert = null;
+        try
+        {
+            await pending.Entered.Task.WaitAsync(TimeSpan.FromSeconds(15), token);
+            writer.IntelligenceRevisions.Add(new IntelligenceRevision
+            {
+                SourceId = other.Id, UpstreamVersion = "perf-fixture", RetrievedAt = DateTimeOffset.UtcNow,
+                Digest = SHA256.HashData([1]), Artifact = [1], SchemaVersion = "fixture", MappingVersion = "fixture", LicenseEvidence = "fixture"
+            });
+            long started = Stopwatch.GetTimestamp();
+            insert = writer.SaveChangesAsync(token);
+            Assert.AreEqual(1, await insert.WaitAsync(TimeSpan.FromSeconds(5), token));
+            context.WriteLine($"Independent revision inserted in {Stopwatch.GetElapsedTime(started).TotalMilliseconds:F0} ms while repository staging was open.");
+        }
+        finally
+        {
+            pending.Release.TrySetResult();
+            if (insert is not null) await Task.WhenAll(refresh, insert);
+            else await refresh;
+        }
+        Assert.AreEqual(SignatureRefreshResult.Staged, await refresh);
+        Assert.AreEqual(2, await writer.IntelligenceRevisions.Select(x => x.SourceId).Distinct().CountAsync(token));
+    }, context.CancellationToken);
 
     [TestMethod]
     public Task Refresh_RestoresPurgedUpstreamRevision() => ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
@@ -432,6 +477,23 @@ public sealed class SignatureRefreshTests(TestContext context)
 
     private sealed class Factory(DbContextOptions<SecurityAnalysisDbContext> options) : IDbContextFactory<SecurityAnalysisDbContext>
     { public SecurityAnalysisDbContext CreateDbContext() => new(options); }
+
+    private sealed class RevisionInsertGate : DbCommandInterceptor
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("INSERT INTO [security].[IntelligenceRevisions]", StringComparison.Ordinal))
+            {
+                Entered.TrySetResult();
+                await Release.Task.WaitAsync(cancellationToken);
+            }
+            return result;
+        }
+    }
 
     private sealed class TestClock(DateTimeOffset now) : TimeProvider
     {
