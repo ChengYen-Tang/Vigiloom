@@ -244,6 +244,44 @@ public sealed class HostObservationReceiverTests(TestContext context)
             Assert.IsTrue(await final.ReceivedBatches.AnyAsync(x => x.BatchId == delayed.BatchId && EF.Property<bool>(x, "PendingDelivery"), token));
         }, context.CancellationToken);
 
+    [TestMethod]
+    public Task MetricInsertsRollBackWhenTheReceiptCannotBeSaved() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            await HostTestDatabase.InitializeAsync(database.ConnectionString, token);
+            DbContextOptions<HostMonitoringDbContext> options = new DbContextOptionsBuilder<HostMonitoringDbContext>().UseSqlServer(database.ConnectionString,
+                sql => sql.MigrationsHistoryTable(HostMonitoringDbContext.MigrationHistory, "agent")).Options;
+            PooledDbContextFactory<HostMonitoringDbContext> factory = new(options);
+            HostObservationReceiver receiver = new(factory, TimeProvider.System);
+            RegisteredAgentIdentity identity = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            AgentMetricPoint[] points = Enumerable.Range(0, 65).Select(ordinal => ordinal % 2 == 0
+                ? new AgentMetricPoint(Guid.CreateVersion7(), now.AddTicks(ordinal), AgentMetricKind.CpuTotalPercent, "CPU", null, ordinal + 0.125)
+                : new AgentMetricPoint(Guid.CreateVersion7(), now.AddTicks(ordinal), AgentMetricKind.DiskReadBytesPerSecond, "磁碟", "資料磁碟", ordinal + 0.125)).ToArray();
+            Guid batchId = Guid.CreateVersion7();
+            byte[] payload = AgentMetricBatchCodec.Serialize(new(AgentMetricBatchCodec.SchemaVersion, batchId, now, points));
+            await using HostMonitoringDbContext snapshot = await factory.CreateDbContextAsync(token);
+            await snapshot.Database.ExecuteSqlRawAsync("""
+                ALTER TABLE [agent].[ReceivedBatches] ADD CONSTRAINT [CK_TestReceiptFailure] CHECK ([ByteCount] = 0);
+                """, token);
+
+            await Assert.ThrowsExactlyAsync<DbUpdateException>(() => receiver.ReceiveAsync(identity, payload, token));
+            Assert.IsFalse(await snapshot.HostMetrics.AnyAsync(token));
+            Assert.IsFalse(await snapshot.ReceivedBatches.AnyAsync(token));
+
+            await snapshot.Database.ExecuteSqlRawAsync("ALTER TABLE [agent].[ReceivedBatches] DROP CONSTRAINT [CK_TestReceiptFailure];", token);
+            Assert.AreEqual(BatchReceiptStatus.Accepted, await receiver.ReceiveAsync(identity, payload, token));
+            HostMetric[] saved = await snapshot.HostMetrics.AsNoTracking().Where(metric => metric.BatchId == batchId)
+                .OrderBy(metric => metric.Ordinal).ToArrayAsync(token);
+            Assert.HasCount(points.Length, saved);
+            for (int ordinal = 0; ordinal < points.Length; ordinal++)
+            {
+                Assert.AreEqual(ordinal, saved[ordinal].Ordinal);
+                Assert.AreEqual(points[ordinal].MessageId, saved[ordinal].MessageId);
+                Assert.IsTrue(saved[ordinal].Matches(points[ordinal]));
+            }
+        }, context.CancellationToken);
+
     private sealed class TestLogSink : IHostLogSink
     {
         public int Calls { get; private set; }

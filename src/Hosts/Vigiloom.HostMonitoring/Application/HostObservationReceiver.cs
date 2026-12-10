@@ -10,6 +10,7 @@ using Vigiloom.Contracts.Agent.Inventory;
 using Vigiloom.Contracts.Agent.Integrity;
 using Vigiloom.Contracts.Agent.Baseline;
 using Vigiloom.Contracts.Agent.Security;
+using Vigiloom.HostMonitoring.Application.HostMetrics;
 using Vigiloom.HostMonitoring.Domain;
 using Vigiloom.HostMonitoring.Persistence;
 
@@ -225,10 +226,7 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
                 if (!duplicates.Contains(runtimeItems[i].MessageId)) db.RuntimeObservations.Add(new RuntimeObservation(agentId, batchId, i, runtimeItems[i], now));
         }
         else if (metricItems is not null)
-        {
-            for (int i = 0; i < metricItems.Count; i++)
-                if (!duplicates.Contains(metricItems[i].MessageId)) db.HostMetrics.Add(new HostMetric(agentId, batchId, i, metricItems[i], now));
-        }
+            await HostMetricInserter.WriteAsync(db, agentId, batchId, now, metricItems, duplicates, token);
         else if (logBatch is not null)
         {
             foreach (AgentLogRecord? item in logBatch.Items)
