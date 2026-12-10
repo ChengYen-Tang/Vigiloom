@@ -18,11 +18,11 @@ public sealed class ApplicationLogIngestion(IDbContextFactory<CentralLogsDbConte
     public async Task<LogReceipt> ReserveAsync(ApplicationLogReservation input, CancellationToken token)
     {
         if (input.SourceId.Version != 7 || input.Count is < 1 or > 10_000) return new(LogReceiptStatus.Invalid);
+        if (System.Transactions.Transaction.Current is not null)
+            throw new InvalidOperationException("Log reservation requires an independent transaction.");
         await using CentralLogsDbContext db = await contexts.CreateDbContextAsync(token);
-        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-        LogAdmissionResult admission = await Admission.AdmitAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(),
-            new(LogSourceKind.Application, input.SourceId), input.Count, token);
-        if (admission.Status == LogAdmissionStatus.Accepted) await transaction.CommitAsync(token);
+        await db.Database.OpenConnectionAsync(token);
+        LogAdmissionResult admission = await Admission.ReserveAsync(db.Database.GetDbConnection(), input.SourceId, input.Count, token);
         return Receipt(admission);
     }
 

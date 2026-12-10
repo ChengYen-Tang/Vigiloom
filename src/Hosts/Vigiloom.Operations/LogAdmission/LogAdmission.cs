@@ -17,22 +17,32 @@ public static class LogAdmission
     /// and deduplication before this call. Keep the same transaction through data persistence and
     /// commit. Call once per transaction, for one source. Never acknowledge an uncommitted write.
     /// </remarks>
-    public static async Task<LogAdmissionResult> AdmitAsync(DbConnection connection, DbTransaction transaction,
+    public static Task<LogAdmissionResult> AdmitAsync(DbConnection connection, DbTransaction transaction,
         LogSource source, int count, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(transaction);
         if (connection.State != ConnectionState.Open || !ReferenceEquals(transaction.Connection, connection))
             throw new InvalidOperationException("An open connection and its active transaction are required.");
+        return DebitAsync(connection, transaction, AdmitSql, source, count, token);
+    }
+
+    // A reservation writes only the buckets. Keep its transaction and commit in the same SQL command.
+    internal static Task<LogAdmissionResult> ReserveAsync(DbConnection connection, Guid sourceId, int count, CancellationToken token) =>
+        DebitAsync(connection, null, ReserveSql, new(LogSourceKind.Application, sourceId), count, token);
+
+    private static async Task<LogAdmissionResult> DebitAsync(DbConnection connection, DbTransaction? transaction,
+        string sql, LogSource source, int count, CancellationToken token)
+    {
         if (source.Kind is not (LogSourceKind.Agent or LogSourceKind.Application) || source.Id.Version != 7 || count <= 0)
             throw new ArgumentException("A trusted source and positive record count are required.");
 
         // Run the read, refill and debit together so the shared lock never waits for a
-        // client-side read/modify/write round trip. The caller still owns commit and rollback.
+        // client-side read/modify/write round trip.
         LogQuotaValues defaults = LogQuotaValues.Default;
         await using DbCommand command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = AdmitSql;
+        command.CommandText = sql;
         Add(command, "@global", DbType.Guid, Guid.Empty);
         Add(command, "@kind", DbType.Byte, (byte)source.Kind);
         Add(command, "@source", DbType.Guid, source.Id);
@@ -54,9 +64,28 @@ public static class LogAdmission
         command.Parameters.Add(parameter);
     }
 
-    // Returns a positive retry delay in microseconds, zero for admission, or a negative rejection code.
-    private const string AdmitSql = $$"""
+    private const string AdmitSql = DebitSql + "\nSELECT @debitResult;";
+
+    private const string ReserveSql = """
+        IF @@TRANCOUNT <> 0 THROW 51000, 'Log reservation requires an independent transaction.', 1;
+        SET XACT_ABORT ON;
+        BEGIN TRY
+            BEGIN TRANSACTION;
+        """ + "\n" + DebitSql + "\n" + """
+            IF @debitResult = 0 COMMIT TRANSACTION;
+            ELSE ROLLBACK TRANSACTION;
+            SELECT @debitResult;
+        END TRY
+        BEGIN CATCH
+            IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+            THROW;
+        END CATCH;
+        """;
+
+    // Positive values are retry delays in microseconds, zero is admission, and negatives are rejection codes.
+    private const string DebitSql = $$"""
         SET NOCOUNT ON;
+        DECLARE @debitResult bigint;
         DECLARE @minTime datetimeoffset(7) = '0001-01-01T00:00:00+00:00', @globalKind tinyint = 0;
         DECLARE @sourceRate int = @defaultSourceRate, @sourceBurst int = @defaultSourceBurst,
                 @globalRate int = @defaultGlobalRate, @globalBurst int = @defaultGlobalBurst,
@@ -66,8 +95,8 @@ public static class LogAdmission
         FROM [logquota].[Policies] WITH (HOLDLOCK) WHERE [Name] = N'central';
         IF @count > @sourceBurst OR @count > @globalBurst
         BEGIN
-            SELECT CAST(-2 AS bigint);
-            RETURN;
+            SET @debitResult = -2;
+            GOTO DebitFinished;
         END;
 
         DECLARE @lockResult int;
@@ -75,8 +104,8 @@ public static class LogAdmission
              @LockOwner = 'Transaction', @LockTimeout = 5000;
         IF @lockResult < 0
         BEGIN
-            SELECT CAST(-1 AS bigint);
-            RETURN;
+            SET @debitResult = -1;
+            GOTO DebitFinished;
         END;
 
         DECLARE @now datetimeoffset(7) = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'),
@@ -95,8 +124,8 @@ public static class LogAdmission
 
         IF @retry > 0
         BEGIN
-            SELECT @retry;
-            RETURN;
+            SET @debitResult = @retry;
+            GOTO DebitFinished;
         END;
 
         UPDATE bucket SET [Microtokens] = debit.Tokens, [LastRefill] = debit.LastRefill, [PolicyVersion] = @version
@@ -111,6 +140,7 @@ public static class LogAdmission
                          (@kind, @source, @sourceTokens, @sourceLast)) debit(Kind, SourceId, Tokens, LastRefill)
             WHERE NOT EXISTS (SELECT 1 FROM [logquota].[Buckets] AS bucket
                               WHERE bucket.Kind = debit.Kind AND bucket.SourceId = debit.SourceId);
-        SELECT CAST(0 AS bigint);
+        SET @debitResult = 0;
+        DebitFinished:
         """;
 }

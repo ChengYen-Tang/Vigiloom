@@ -2,9 +2,13 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
+using Vigiloom.Contracts.Operations;
 using Vigiloom.Infrastructure.LogAdmission;
 using Vigiloom.Infrastructure.LogAdmission.Persistence;
+using Vigiloom.Operations.Application.Timeline;
+using Vigiloom.Operations.ApplicationLogs;
 using Vigiloom.Operations.LogAdmission;
+using Vigiloom.Operations.Persistence;
 using Vigiloom.Testing.SqlServer;
 using Admission = Vigiloom.Operations.LogAdmission.LogAdmission;
 
@@ -103,6 +107,70 @@ public sealed class LogAdmissionTests(TestContext context)
             long minimumWait = TokenBucket.RetryMicroseconds(TokenBucket.Unit, 1, refillAt, after);
             long maximumWait = TokenBucket.RetryMicroseconds(TokenBucket.Unit, 1, refillAt, before);
             Assert.IsInRange(TimeSpan.FromMicroseconds(minimumWait), TimeSpan.FromMicroseconds(maximumWait), denied.RetryAfter!.Value);
+            Bucket[] buckets = await db.Database.SqlQueryRaw<Bucket>("SELECT Kind, Microtokens, LastRefill, PolicyVersion FROM logquota.Buckets").ToArrayAsync(token);
+            Assert.HasCount(2, buckets);
+            Assert.IsTrue(buckets.All(bucket => bucket.Microtokens == 0));
+        }, context.CancellationToken);
+
+    [TestMethod]
+    public Task Reserve_CancelledWhileWaiting_LeavesQuotaAvailableForAgent() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            PooledDbContextFactory<LogAdmissionDbContext> contexts = CreateFactory(database.ConnectionString);
+            await using LogAdmissionDbContext db = await contexts.CreateDbContextAsync(token);
+            await db.Database.MigrateAsync(token);
+            Assert.IsNotNull(await QuotaPolicyStore.UpdateLogAsync(contexts, new(1, 1, 1, 1), "", Guid.CreateVersion7(),
+                (_, _, _, _) => Task.CompletedTask, token));
+            await db.Database.ExecuteSqlRawAsync("""
+                INSERT INTO logquota.Buckets (Kind, SourceId, Microtokens, LastRefill, PolicyVersion)
+                SELECT 0, '00000000-0000-0000-0000-000000000000', 1000000, DATEADD(hour, 1, SYSDATETIMEOFFSET()), Version
+                FROM logquota.Policies;
+                """, token);
+
+            ApplicationLogIngestion ingestion = new(new PooledDbContextFactory<CentralLogsDbContext>(
+                new DbContextOptionsBuilder<CentralLogsDbContext>().UseSqlServer(database.ConnectionString).Options), new TimelineWriter());
+            Guid applicationId = Guid.CreateVersion7();
+            Assert.AreEqual(LogReceiptStatus.BatchTooLarge, (await ingestion.ReserveAsync(new(applicationId, 2), token)).Status);
+            await using (IDbContextTransaction blocker = await db.Database.BeginTransactionAsync(token))
+            {
+                await db.Database.ExecuteSqlRawAsync("""
+                    DECLARE @result int;
+                    EXEC @result = sys.sp_getapplock @Resource = N'Vigiloom.LogAdmission', @LockMode = 'Exclusive',
+                        @LockOwner = 'Transaction', @LockTimeout = 0;
+                    IF @result < 0 THROW 51000, 'Could not acquire test quota lock.', 1;
+                    """, token);
+                using CancellationTokenSource request = CancellationTokenSource.CreateLinkedTokenSource(token);
+                Task<LogReceipt> reservation = ingestion.ReserveAsync(new(applicationId, 1), request.Token);
+                try
+                {
+                    using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    deadline.CancelAfter(TimeSpan.FromSeconds(4));
+                    while (await db.Database.SqlQueryRaw<int>("""
+                        SELECT COUNT(*) AS [Value] FROM sys.dm_tran_locks
+                        WHERE resource_database_id = DB_ID() AND resource_type = 'APPLICATION' AND request_status = 'WAIT'
+                        """).SingleAsync(deadline.Token) != 1)
+                        await Task.Delay(10, deadline.Token);
+                }
+                finally
+                {
+                    await request.CancelAsync();
+                    try
+                    {
+                        await reservation;
+                        Assert.Fail("The cancelled reservation returned a quota result.");
+                    }
+                    catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+                    catch (SqlException error) when (request.IsCancellationRequested && error.Number == 0) { }
+                }
+                await blocker.RollbackAsync(token);
+            }
+
+            LogSource agent = new(LogSourceKind.Agent, Guid.CreateVersion7());
+            SqlConnectionStringBuilder freshSession = new(database.ConnectionString) { Pooling = false };
+            Assert.AreEqual(LogAdmissionStatus.Accepted, (await AdmitAsync(freshSession.ConnectionString, agent, 1, token)).Status);
+            LogReceipt denied = await ingestion.ReserveAsync(new(applicationId, 1), token);
+            Assert.AreEqual(LogReceiptStatus.RateLimited, denied.Status);
+            Assert.IsGreaterThan(TimeSpan.FromMinutes(55), denied.RetryAfter!.Value);
             Bucket[] buckets = await db.Database.SqlQueryRaw<Bucket>("SELECT Kind, Microtokens, LastRefill, PolicyVersion FROM logquota.Buckets").ToArrayAsync(token);
             Assert.HasCount(2, buckets);
             Assert.IsTrue(buckets.All(bucket => bucket.Microtokens == 0));
