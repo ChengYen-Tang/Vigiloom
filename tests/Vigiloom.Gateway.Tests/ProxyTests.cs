@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Identity;
 using System.Net;
 using Microsoft.AspNetCore.Builder;
@@ -98,7 +99,9 @@ public sealed class ProxyTests
     }
 
     [TestMethod]
-    public async Task HostAgentTransportKeepsPerAgentRateLimit()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task HostAgentTransportKeepsPerAgentRateLimit(bool legacyIdentity)
     {
         await using WebApplication host = await StartUpstreamAsync("host-monitoring", TestContext.CancellationToken);
         WebApplicationBuilder identityBuilder = WebApplication.CreateBuilder();
@@ -113,15 +116,24 @@ public sealed class ProxyTests
             "Bearer other-agent" => Results.Json(new { AgentId = secondAgentId, DeviceId = deviceId }),
             _ => Results.Unauthorized()
         });
+        identity.MapPost("/internal/v1/agents/authenticate", (AgentCredentialCommand command, HttpContext context) =>
+            context.Request.Headers.ContainsKey("Authorization") ? Results.BadRequest() : command.Credential switch
+            {
+                "valid-agent" => Results.Ok(new RegisteredAgentIdentity(agentId, deviceId, 0)),
+                "other-agent" => Results.Ok(new RegisteredAgentIdentity(secondAgentId, deviceId, 0)),
+                _ => Results.Unauthorized()
+            });
         await identity.StartAsync(TestContext.CancellationToken);
         static string Address(WebApplication app) => app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
         using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(web => web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["ReverseProxy:Clusters:host-monitoring:Destinations:host-monitoring:Address"] = Address(host),
-            ["Vigiloom:Gateway:AgentIdentityAddress"] = Address(identity),
+            [legacyIdentity ? "Vigiloom:Gateway:AgentIdentityAddress" : "Services:vigiloom-resources:http:0"] = Address(identity),
             ["Vigiloom:Agent:Transport:RequestsPerMinute"] = "1"
         })));
         using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        using (HttpResponseMessage internalCall = await client.PostAsJsonAsync("/internal/v1/agents/authenticate", new AgentCredentialCommand("valid-agent"), TestContext.CancellationToken))
+            Assert.AreEqual(HttpStatusCode.NotFound, internalCall.StatusCode);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "invalid-agent");
         using (HttpResponseMessage invalid = await client.PostAsync("/api/v1/agent/heartbeat", null, TestContext.CancellationToken)) Assert.AreEqual(HttpStatusCode.Unauthorized, invalid.StatusCode);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "valid-agent");

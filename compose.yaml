@@ -149,7 +149,6 @@ services:
       Vigiloom__Gateway__AutoCertificate: ${VIGILOOM_GATEWAY_AUTO_CERTIFICATE:-false}
       Vigiloom__Gateway__CertificatePath: /data/keys/gateway.pfx
       Vigiloom__Gateway__CertificatePassword: ${VIGILOOM_TLS_CERT_PASSWORD:-}
-      Vigiloom__Gateway__AgentIdentityAddress: http://vigiloom-host-monitoring:8080
       Vigiloom__Gateway__SourceIdentityAddress: http://vigiloom-observability:8080
       Services__vigiloom-web__http__0: vigiloom-web:8080
       Services__vigiloom-agent__http__0: vigiloom-web:8080

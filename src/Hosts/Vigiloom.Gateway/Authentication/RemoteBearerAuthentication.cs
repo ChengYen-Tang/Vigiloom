@@ -15,6 +15,8 @@ internal abstract class RemoteBearerAuthentication(IOptionsMonitor<Authenticatio
     protected abstract string ClientName { get; }
     protected abstract string IdentityPath { get; }
     protected virtual bool VerifyRejectedRequests => false;
+    protected virtual HttpRequestMessage CreateRequest(AuthenticationHeaderValue? authorization) =>
+        new(HttpMethod.Get, IdentityPath) { Headers = { Authorization = authorization } };
     protected virtual void ConfigureRequest(HttpRequestMessage request) { }
     protected abstract Task<Claim[]?> ReadIdentityAsync(HttpResponseMessage response, CancellationToken token);
 
@@ -24,8 +26,7 @@ internal abstract class RemoteBearerAuthentication(IOptionsMonitor<Authenticatio
             string.Equals(authorization.Scheme, "Bearer", StringComparison.OrdinalIgnoreCase) &&
             !string.IsNullOrWhiteSpace(authorization.Parameter);
         if (!hasBearer && !VerifyRejectedRequests) return AuthenticateResult.NoResult();
-        using HttpRequestMessage request = new(HttpMethod.Get, IdentityPath);
-        if (hasBearer) request.Headers.Authorization = authorization;
+        using HttpRequestMessage request = CreateRequest(hasBearer ? authorization : null);
         ConfigureRequest(request);
         request.Headers.TryAddWithoutValidation("X-Forwarded-Proto", Request.Scheme);
         if (Context.Connection.RemoteIpAddress is { } address)

@@ -148,7 +148,7 @@ public sealed class AgentVersionServicesTests(TestContext context)
             using WebApplicationFactory<GatewayHost::Program> gateway = new WebApplicationFactory<GatewayHost::Program>().WithWebHostBuilder(web =>
                 web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
-                    ["Vigiloom:Gateway:AgentIdentityAddress"] = hostClient.BaseAddress!.ToString(),
+                    ["Services:Resources:Url"] = resourceClient.BaseAddress!.ToString(),
                     ["ReverseProxy:Clusters:host-monitoring:Destinations:host-monitoring:Address"] = hostClient.BaseAddress!.ToString()
                 })));
             using HttpClient gatewayClient = gateway.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
