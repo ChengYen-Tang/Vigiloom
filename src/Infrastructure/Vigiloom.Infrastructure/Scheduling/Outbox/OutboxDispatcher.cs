@@ -16,14 +16,23 @@ public sealed class OutboxDispatcher(string connectionString, IEnumerable<IOutbo
     private readonly Dictionary<string, IOutboxHandler> handlersByType = handlers.ToDictionary(handler => handler.MessageType, StringComparer.Ordinal);
 
     [Queue("web")]
-    public async Task DispatchAsync(CancellationToken cancellationToken = default)
+    public Task DispatchAsync(CancellationToken cancellationToken = default) => DispatchCoreAsync(null, cancellationToken);
+
+    public Task DispatchMessageTypeAsync(string messageType, CancellationToken cancellationToken = default)
+    {
+        if (!handlersByType.ContainsKey(messageType))
+            throw new ArgumentException("The message type must have a registered handler.", nameof(messageType));
+        return DispatchCoreAsync(messageType, cancellationToken);
+    }
+
+    private async Task DispatchCoreAsync(string? messageType, CancellationToken cancellationToken)
     {
         long started = Stopwatch.GetTimestamp();
         while (Stopwatch.GetElapsedTime(started) < DispatchBudget)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Guid leaseId = Guid.CreateVersion7();
-            (OutboxMessage Message, int PreviousAttempts)? claim = await ClaimAsync(leaseId, cancellationToken);
+            (OutboxMessage Message, int PreviousAttempts)? claim = await ClaimAsync(leaseId, messageType, cancellationToken);
             if (claim is null) return;
             OutboxMessage? message = claim.Value.Message;
             if (!handlersByType.TryGetValue(message.MessageType, out IOutboxHandler? handler))
@@ -56,7 +65,7 @@ public sealed class OutboxDispatcher(string connectionString, IEnumerable<IOutbo
         }
     }
 
-    private async Task<(OutboxMessage Message, int PreviousAttempts)?> ClaimAsync(Guid leaseId, CancellationToken token)
+    private async Task<(OutboxMessage Message, int PreviousAttempts)?> ClaimAsync(Guid leaseId, string? messageType, CancellationToken token)
     {
         await using SqlConnection connection = new(connectionString);
         await connection.OpenAsync(token);
@@ -66,12 +75,14 @@ public sealed class OutboxDispatcher(string connectionString, IEnumerable<IOutbo
             (
                 SELECT TOP (1) RowId, AvailableAt FROM scheduling.Outbox WITH (UPDLOCK, READPAST, READCOMMITTEDLOCK)
                 WHERE State = 0 AND AvailableAt <= TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')
+                    AND (@type IS NULL OR (MessageType COLLATE Latin1_General_100_BIN2 = @type AND DATALENGTH(MessageType) = DATALENGTH(@type)))
                 ORDER BY AvailableAt, RowId
             ),
             expired AS
             (
                 SELECT TOP (1) RowId, AvailableAt FROM scheduling.Outbox WITH (UPDLOCK, READPAST, READCOMMITTEDLOCK)
                 WHERE State = 1 AND LeaseUntil <= TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')
+                    AND (@type IS NULL OR (MessageType COLLATE Latin1_General_100_BIN2 = @type AND DATALENGTH(MessageType) = DATALENGTH(@type)))
                 ORDER BY AvailableAt, RowId
             ),
             candidate AS
@@ -95,6 +106,7 @@ public sealed class OutboxDispatcher(string connectionString, IEnumerable<IOutbo
             FROM scheduling.Outbox claimed INNER JOIN candidate ON candidate.RowId = claimed.RowId;
             """;
         command.Parameters.Add("@lease", SqlDbType.UniqueIdentifier).Value = leaseId;
+        command.Parameters.Add("@type", SqlDbType.NVarChar, 128).Value = (object?)messageType ?? DBNull.Value;
         command.Parameters.Add("@seconds", SqlDbType.Int).Value = LeaseSeconds;
         command.Parameters.Add("@max", SqlDbType.Int).Value = MaxAttempts;
         command.Parameters.Add("@keepRetryingTypes", SqlDbType.NVarChar, -1).Value =
