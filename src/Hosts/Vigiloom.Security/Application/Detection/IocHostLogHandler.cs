@@ -38,6 +38,11 @@ internal sealed class IocHostLogHandler(IIocSource source, IHostLogReader logs, 
         }
         IReadOnlyList<HostLogEntry> events = await logs.ReadAsync(dispatch.AgentId, dispatch.MessageIds, cancellationToken);
         IocMatcher matcher = selection.Matcher?.Value ?? new(selection.Hashes!.Content, selection.Addresses!.Content);
+        // Decoding and rule matching only use the selected source snapshot.
+        List<(HostLogEntry Log, IocMatch Match)>? matches = null;
+        foreach (HostLogEntry log in events)
+            foreach (IocMatch match in matcher.Match(HostEventDecoder.Decode(log)).Distinct())
+                (matches ??= []).Add((log, match));
         DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
             .UseSqlServer(connection, sql => sql.UseCompatibilityLevel(SqlServerRegistration.CompatibilityLevel)
                 .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
@@ -49,6 +54,7 @@ internal sealed class IocHostLogHandler(IIocSource source, IHostLogReader logs, 
         if (current is null || !current.Enabled || !current.IocDetectionEnabled) return;
         if (active is null || active.RevisionId != revisionId || Convert.ToBase64String(active.Version) != activationVersion)
             throw new InvalidOperationException("The active IOC source changed during evaluation.");
+        if (matches is null) return;
         Guid[] messageIds = dispatch.MessageIds.ToArray();
         HashSet<(Guid MessageId, string Kind, int SourceLine, string Field)>? existing = (await db.IocDetections.AsNoTracking()
             .Where(x => x.AgentId == dispatch.AgentId && x.RevisionId == revisionId && messageIds.Contains(x.MessageId))
@@ -57,34 +63,31 @@ internal sealed class IocHostLogHandler(IIocSource source, IHostLogReader logs, 
         DateTimeOffset now = clock.GetUtcNow();
         List<NotificationRequest> notices = new();
         List<EventTimelineEntry> timelineEntries = new();
-        foreach (HostLogEntry? log in events)
+        foreach ((HostLogEntry log, IocMatch match) in matches)
         {
-            foreach (IocMatch? match in matcher.Match(HostEventDecoder.Decode(log)).Distinct())
+            if (!existing.Add((log.MessageId, match.Kind, match.SourceLine, match.Field))) continue;
+            db.IocDetections.Add(new IocDetection
             {
-                if (!existing.Add((log.MessageId, match.Kind, match.SourceLine, match.Field))) continue;
-                db.IocDetections.Add(new IocDetection
+                AgentId = dispatch.AgentId, DeviceId = dispatch.DeviceId, MessageId = log.MessageId,
+                SourceId = sourceId, RevisionId = revisionId, Kind = match.Kind, Value = match.Value,
+                Field = match.Field, SourceLine = match.SourceLine, OccurredAt = log.OccurredAt,
+                ReceivedAt = log.ReceivedAt, EvaluatedAt = now
+            });
+            if (timeline is not null)
+            {
+                timelineEntries.Add(new("ioc", log.ReceivedAt, dispatch.DeviceId, "device",
+                    $"IOC 比對線索：{match.Kind} {match.Value}", $"版本 {revisionId:D}；事件 {dispatch.AgentId:D}/{log.MessageId:D}",
+                    $"/devices/{dispatch.DeviceId:D}"));
+                if (timelineEntries.Count == 8)
                 {
-                    AgentId = dispatch.AgentId, DeviceId = dispatch.DeviceId, MessageId = log.MessageId,
-                    SourceId = sourceId, RevisionId = revisionId, Kind = match.Kind, Value = match.Value,
-                    Field = match.Field, SourceLine = match.SourceLine, OccurredAt = log.OccurredAt,
-                    ReceivedAt = log.ReceivedAt, EvaluatedAt = now
-                });
-                if (timeline is not null)
-                {
-                    timelineEntries.Add(new("ioc", log.ReceivedAt, dispatch.DeviceId, "device",
-                        $"IOC 比對線索：{match.Kind} {match.Value}", $"版本 {revisionId:D}；事件 {dispatch.AgentId:D}/{log.MessageId:D}",
-                        $"/devices/{dispatch.DeviceId:D}"));
-                    if (timelineEntries.Count == 8)
-                    {
-                        await timeline.WriteAsync(db, timelineEntries, cancellationToken);
-                        timelineEntries.Clear();
-                    }
+                    await timeline.WriteAsync(db, timelineEntries, cancellationToken);
+                    timelineEntries.Clear();
                 }
-                if (notifications is not null)
-                    notices.Add(new(Guid.CreateVersion7(), "ioc", log.OccurredAt ?? log.ReceivedAt, "IOC match",
-                        $"{match.Kind}: {match.Value}; Field: {match.Field}; Intelligence version: {revisionId:D}; Event: {log.AgentId:D}/{log.MessageId:D}. Further investigation is required.",
-                        ResourceId: dispatch.DeviceId, EvidenceOwnerId: log.AgentId, EvidenceId: log.MessageId));
             }
+            if (notifications is not null)
+                notices.Add(new(Guid.CreateVersion7(), "ioc", log.OccurredAt ?? log.ReceivedAt, "IOC match",
+                    $"{match.Kind}: {match.Value}; Field: {match.Field}; Intelligence version: {revisionId:D}; Event: {log.AgentId:D}/{log.MessageId:D}. Further investigation is required.",
+                    ResourceId: dispatch.DeviceId, EvidenceOwnerId: log.AgentId, EvidenceId: log.MessageId));
         }
         await db.SaveChangesAsync(cancellationToken);
         if (timeline is not null && timelineEntries.Count > 0)
