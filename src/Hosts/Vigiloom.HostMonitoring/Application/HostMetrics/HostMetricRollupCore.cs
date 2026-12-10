@@ -1,72 +1,91 @@
-using System.Text;
 using System.Data;
+using System.Data.Common;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
-using Vigiloom.HostMonitoring.Domain;
-using Vigiloom.HostMonitoring.Persistence;
 
 namespace Vigiloom.HostMonitoring.Application.HostMetrics;
 
 internal static class HostMetricRollupCore
 {
+    internal const int BatchSize = 250;
+
     internal static async Task<int> RunBatchAsync(DbContext db, CancellationToken token)
     {
-        await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
-        await using System.Data.Common.DbCommand command = db.Database.GetDbConnection().CreateCommand();
-        command.Transaction = tx.GetDbTransaction();
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        await using DbCommand command = db.Database.GetDbConnection().CreateCommand();
+        command.Transaction = transaction.GetDbTransaction();
+        command.CommandTimeout = db.Database.GetCommandTimeout() ?? command.CommandTimeout;
+        command.Parameters.Add(new SqlParameter("@batchSize", SqlDbType.Int) { Value = BatchSize });
         command.CommandText = """
-            DECLARE @result int;
-            EXEC @result = sys.sp_getapplock @Resource = N'Vigiloom.HostMetricRollupBackfill',
+            SET NOCOUNT ON;
+            DECLARE @lock int;
+            EXEC @lock = sys.sp_getapplock @Resource = N'Vigiloom.HostMetricRollupBackfill',
                 @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 0;
-            SELECT @result;
+            IF @lock < 0
+            BEGIN
+                SELECT 0;
+                RETURN;
+            END;
+
+            DECLARE @points TABLE (
+                AgentId uniqueidentifier NOT NULL, Kind int NOT NULL, [Source] varbinary(256) NOT NULL,
+                Dimension varbinary(512) NULL, OccurredAt datetimeoffset(7) NOT NULL, [Value] float NOT NULL
+            );
+            WITH pending AS (
+                SELECT TOP (@batchSize) * FROM [agent].[HostMetrics] WITH (UPDLOCK, READPAST, READCOMMITTEDLOCK)
+                WHERE Aggregated = 0 ORDER BY RowId
+            )
+            UPDATE pending SET Aggregated = 1
+            OUTPUT inserted.AgentId, inserted.Kind, CONVERT(varbinary(256), inserted.Source),
+                CONVERT(varbinary(512), inserted.Dimension), inserted.OccurredAt, inserted.[Value] INTO @points;
+            DECLARE @processed int = @@ROWCOUNT;
+
+            IF @processed > 0
+            BEGIN
+                DECLARE @buckets TABLE (
+                    AgentId uniqueidentifier NOT NULL, Kind int NOT NULL, [Source] varbinary(256) NOT NULL,
+                    Dimension varbinary(512) NULL, WindowStart datetimeoffset(7) NOT NULL, LastOccurredAt datetimeoffset(7) NOT NULL,
+                    [Count] bigint NOT NULL, Minimum float NOT NULL, Maximum float NOT NULL, [Sum] float NOT NULL
+                );
+                INSERT @buckets
+                SELECT point.AgentId, point.Kind, point.Source, point.Dimension, bucket.StartAt, MAX(point.OccurredAt),
+                    COUNT_BIG(*), MIN(point.[Value]), MAX(point.[Value]), SUM(point.[Value])
+                FROM @points AS point
+                CROSS APPLY (VALUES (SWITCHOFFSET(point.OccurredAt, '+00:00'))) utc(OccurredAt)
+                CROSS APPLY (VALUES (DATETIMEOFFSETFROMPARTS(
+                    YEAR(utc.OccurredAt), MONTH(utc.OccurredAt), DAY(utc.OccurredAt),
+                    DATEPART(hour, utc.OccurredAt), DATEPART(minute, utc.OccurredAt) / 5 * 5, 0, 0, 0, 0, 7
+                ))) bucket(StartAt)
+                GROUP BY point.AgentId, point.Kind, point.Source, point.Dimension, bucket.StartAt;
+
+                UPDATE rollup SET
+                    LastOccurredAt = CASE WHEN bucket.LastOccurredAt > rollup.LastOccurredAt THEN bucket.LastOccurredAt ELSE rollup.LastOccurredAt END,
+                    [Count] = rollup.[Count] + bucket.[Count],
+                    Minimum = CASE WHEN bucket.Minimum < rollup.Minimum THEN bucket.Minimum ELSE rollup.Minimum END,
+                    Maximum = CASE WHEN bucket.Maximum > rollup.Maximum THEN bucket.Maximum ELSE rollup.Maximum END,
+                    [Sum] = rollup.[Sum] + bucket.[Sum]
+                FROM @buckets bucket
+                INNER JOIN [agent].[HostMetricRollups] rollup
+                    ON rollup.AgentId = bucket.AgentId AND rollup.Kind = bucket.Kind
+                    AND rollup.WindowStart = bucket.WindowStart AND rollup.SourceBytes = bucket.Source
+                    AND (rollup.DimensionBytes = bucket.Dimension OR (rollup.DimensionBytes IS NULL AND bucket.Dimension IS NULL));
+
+                INSERT [agent].[HostMetricRollups] (AgentId, Kind, [Source], Dimension, WindowStart, LastOccurredAt, [Count], Minimum, Maximum, [Sum])
+                SELECT bucket.AgentId, bucket.Kind, CONVERT(nvarchar(128), bucket.Source), CONVERT(nvarchar(256), bucket.Dimension),
+                    bucket.WindowStart, bucket.LastOccurredAt, bucket.[Count], bucket.Minimum, bucket.Maximum, bucket.[Sum]
+                FROM @buckets bucket
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM [agent].[HostMetricRollups] rollup
+                    WHERE rollup.AgentId = bucket.AgentId AND rollup.Kind = bucket.Kind
+                        AND rollup.WindowStart = bucket.WindowStart AND rollup.SourceBytes = bucket.Source
+                        AND (rollup.DimensionBytes = bucket.Dimension OR (rollup.DimensionBytes IS NULL AND bucket.Dimension IS NULL))
+                );
+            END;
+            SELECT @processed;
             """;
-        if (Convert.ToInt32(await command.ExecuteScalarAsync(token)) < 0) return 0;
-        HostMetric[] points = await db.Set<HostMetric>().FromSqlRaw("""
-            SELECT TOP (100) * FROM [agent].[HostMetrics] WITH (UPDLOCK, READPAST, READCOMMITTEDLOCK)
-            WHERE [Aggregated] = 0 ORDER BY [RowId]
-            """).ToArrayAsync(token);
-        IGrouping<(Guid AgentId, Contracts.Agent.AgentMetricKind Kind, string Source, string? Dimension, DateTimeOffset Start), HostMetric>[] groups = points.GroupBy(point => (point.AgentId, point.Kind, point.Source, point.Dimension, Start: WindowStart(point.OccurredAt))).ToArray();
-        if (groups.Length == 0) return 0;
-        StringBuilder sql = new("SELECT * FROM [agent].[HostMetricRollups] WHERE ");
-        List<object> parameters = new(groups.Length * 5);
-        for (int i = 0; i < groups.Length; i++)
-        {
-            if (i > 0) sql.Append(" OR ");
-            (Guid AgentId, Contracts.Agent.AgentMetricKind Kind, string Source, string? Dimension, DateTimeOffset Start) key = groups[i].Key;
-            sql.Append($"([AgentId] = @agent{i} AND [Kind] = @kind{i} AND [WindowStart] = @start{i} AND [SourceBytes] = @source{i} AND ");
-            parameters.Add(new SqlParameter($"@agent{i}", SqlDbType.UniqueIdentifier) { Value = key.AgentId });
-            parameters.Add(new SqlParameter($"@kind{i}", SqlDbType.Int) { Value = (int)key.Kind });
-            parameters.Add(new SqlParameter($"@start{i}", SqlDbType.DateTimeOffset) { Value = key.Start });
-            parameters.Add(new SqlParameter($"@source{i}", SqlDbType.VarBinary, 256) { Value = Encoding.Unicode.GetBytes(key.Source) });
-            if (key.Dimension is null) sql.Append("[DimensionBytes] IS NULL)");
-            else
-            {
-                sql.Append($"[DimensionBytes] = @dimension{i})");
-                parameters.Add(new SqlParameter($"@dimension{i}", SqlDbType.VarBinary, 512) { Value = Encoding.Unicode.GetBytes(key.Dimension) });
-            }
-        }
-        // The transaction-owned application lock serializes all rollup writers.
-        Dictionary<(Guid AgentId, Contracts.Agent.AgentMetricKind Kind, string Source, string? Dimension, DateTimeOffset Start), HostMetricRollup>? existing = (await db.Set<HostMetricRollup>().FromSqlRaw(sql.ToString(), parameters.ToArray()).ToArrayAsync(token))
-            .ToDictionary(x => (x.AgentId, x.Kind, x.Source, x.Dimension, Start: x.WindowStart));
-        foreach (IGrouping<(Guid AgentId, Contracts.Agent.AgentMetricKind Kind, string Source, string? Dimension, DateTimeOffset Start), HostMetric>? group in groups)
-        {
-            if (!existing.TryGetValue(group.Key, out HostMetricRollup? bucket))
-            {
-                bucket = new HostMetricRollup(group.First(), group.Key.Start);
-                db.Set<HostMetricRollup>().Add(bucket);
-            }
-            foreach (HostMetric? point in group) bucket.Add(point);
-        }
-        await db.SaveChangesAsync(token);
-        await tx.CommitAsync(token);
-        return points.Length;
-    }
-
-
-    private static DateTimeOffset WindowStart(DateTimeOffset value)
-    {
-        long ticks = value.ToUniversalTime().Ticks;
-        return new(ticks - ticks % TimeSpan.FromMinutes(5).Ticks, TimeSpan.Zero);
+        int processed = Convert.ToInt32(await command.ExecuteScalarAsync(token));
+        await transaction.CommitAsync(token);
+        return processed;
     }
 }

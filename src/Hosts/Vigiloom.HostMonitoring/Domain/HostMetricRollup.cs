@@ -7,9 +7,6 @@ public sealed class HostMetricRollup
 {
     private HostMetricRollup() { }
 
-    internal HostMetricRollup(HostMetric point, DateTimeOffset start)
-        => (AgentId, Kind, Source, Dimension, WindowStart) = (point.AgentId, point.Kind, point.Source, point.Dimension, start);
-
     public long RowId { get; private set; }
     public Guid AgentId { get; private set; }
     public AgentMetricKind Kind { get; private set; }
@@ -23,22 +20,4 @@ public sealed class HostMetricRollup
     public double Minimum { get; private set; }
     public double Maximum { get; private set; }
     public double Sum { get; private set; }
-
-    internal void Add(HostMetric point)
-    {
-        if (Count == 0)
-        {
-            LastOccurredAt = point.OccurredAt;
-            Minimum = Maximum = point.Value;
-        }
-        else
-        {
-            if (point.OccurredAt > LastOccurredAt) LastOccurredAt = point.OccurredAt;
-            Minimum = Math.Min(Minimum, point.Value);
-            Maximum = Math.Max(Maximum, point.Value);
-        }
-        Count = checked(Count + 1);
-        Sum += point.Value;
-        point.MarkAggregated();
-    }
 }

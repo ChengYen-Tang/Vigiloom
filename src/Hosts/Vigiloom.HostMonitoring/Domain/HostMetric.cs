@@ -27,8 +27,6 @@ public sealed class HostMetric
     public double Value { get; private set; }
     public bool Aggregated { get; private set; }
 
-    internal void MarkAggregated() => Aggregated = true;
-
     public bool Matches(AgentMetricPoint point) => OccurredAt == point.OccurredAt && Kind == point.Kind &&
         string.Equals(Source, point.Source, StringComparison.Ordinal) &&
         string.Equals(Dimension, point.Dimension, StringComparison.Ordinal) && Value == point.Value;

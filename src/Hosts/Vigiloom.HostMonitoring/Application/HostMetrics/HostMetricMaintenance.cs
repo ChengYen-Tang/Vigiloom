@@ -17,7 +17,7 @@ public sealed class HostMetricMaintenance(IDbContextFactory<HostMonitoringDbCont
         while (elapsed.Elapsed < TimeSpan.FromSeconds(45))
         {
             await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
-            if (await HostMetricRollupCore.RunBatchAsync(db, token) < 100) break;
+            if (await HostMetricRollupCore.RunBatchAsync(db, token) < HostMetricRollupCore.BatchSize) break;
         }
     }
 
