@@ -205,6 +205,19 @@ public sealed class HostObservationReceiverTests(TestContext context)
             AgentMetricBatch metricsWithRuntimeId = batch with { BatchId = Guid.CreateVersion7(), Items = [item with { MessageId = runtime.MessageId }] };
             Assert.AreEqual(BatchReceiptStatus.Conflict, await receiver.ReceiveAsync(identity, AgentMetricBatchCodec.Serialize(metricsWithRuntimeId), token));
 
+            // A full batch reuses one metric ID on this Agent and a different Agent's runtime ID.
+            RegisteredAgentIdentity other = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
+            AgentRuntimeMessage otherRuntime = runtime with { MessageId = Guid.CreateVersion7() };
+            Assert.AreEqual(BatchReceiptStatus.Accepted, await receiver.ReceiveAsync(other, AgentBatchCodec.Serialize(
+                runtimeBatch with { Items = [otherRuntime] }), token));
+            AgentMetricPoint[] largeItems = [item, .. Enumerable.Range(0, AgentBatchCodec.MaximumItems - 2)
+                .Select(_ => item with { MessageId = Guid.CreateVersion7() }), item with { MessageId = otherRuntime.MessageId }];
+            AgentMetricBatch large = batch with { BatchId = Guid.CreateVersion7(), Items = largeItems };
+            Assert.AreEqual(BatchReceiptStatus.Accepted, await receiver.ReceiveAsync(identity, AgentMetricBatchCodec.Serialize(large), token));
+            Assert.AreEqual(AgentBatchCodec.MaximumItems - 1, await snapshot.HostMetrics.CountAsync(x => x.BatchId == large.BatchId, token));
+            Assert.AreEqual(BatchReceiptStatus.Conflict, await receiver.ReceiveAsync(other, AgentMetricBatchCodec.Serialize(large), token));
+            Assert.IsFalse(await snapshot.ReceivedBatches.AnyAsync(x => x.AgentId == other.AgentId && x.BatchId == large.BatchId, token));
+
             GateLogSink gate = new();
             HostObservationReceiver delayedReceiver = new(factory, TimeProvider.System, gate);
             AgentLogBatch delayed = log with { BatchId = Guid.CreateVersion7(), Items = [record with { MessageId = Guid.CreateVersion7() }] };

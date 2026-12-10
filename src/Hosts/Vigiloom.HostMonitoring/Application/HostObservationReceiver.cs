@@ -151,9 +151,14 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
         Guid[] ids = runtimeItems is not null ? runtimeItems.Select(item => item.MessageId).ToArray() :
             metricItems is not null ? metricItems.Select(item => item.MessageId).ToArray() :
             logBatch is not null ? logBatch.Items.Select(item => item.MessageId).ToArray() : [];
-        IQueryable<RuntimeObservation> existingRuntime = db.RuntimeObservations.AsNoTracking().Where(x => x.AgentId == agentId && ids.Contains(x.MessageId));
-        IQueryable<HostMetric> existingMetrics = db.HostMetrics.AsNoTracking().Where(x => x.AgentId == agentId && ids.Contains(x.MessageId));
-        IQueryable<Guid> existingLogs = db.HostLogMessageIds.AsNoTracking().Where(x => x.AgentId == agentId && ids.Contains(x.MessageId)).Select(x => x.MessageId);
+        // Complete receipt benchmarks favored an array parameter from 64 items.
+        bool useArrayParameter = ids.Length >= 64;
+        IQueryable<RuntimeObservation> existingRuntime = db.RuntimeObservations.AsNoTracking().Where(x => x.AgentId == agentId &&
+            (useArrayParameter ? EF.Parameter(ids).Contains(x.MessageId) : ids.Contains(x.MessageId)));
+        IQueryable<HostMetric> existingMetrics = db.HostMetrics.AsNoTracking().Where(x => x.AgentId == agentId &&
+            (useArrayParameter ? EF.Parameter(ids).Contains(x.MessageId) : ids.Contains(x.MessageId)));
+        IQueryable<Guid> existingLogs = db.HostLogMessageIds.AsNoTracking().Where(x => x.AgentId == agentId &&
+            (useArrayParameter ? EF.Parameter(ids).Contains(x.MessageId) : ids.Contains(x.MessageId))).Select(x => x.MessageId);
         HashSet<Guid> duplicates = [];
         if (runtimeItems is not null)
         {
