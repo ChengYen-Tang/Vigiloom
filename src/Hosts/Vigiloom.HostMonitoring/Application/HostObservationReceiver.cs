@@ -103,8 +103,8 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
         byte[]? digest = SHA256.HashData(payload.Span);
         await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-        await AgentDeviceLock.AcquireReceiptAsync(db, agentId, token);
-        if (await HostDeviceDeletion.IsDeletedAsync(db, identity.DeviceId, token)) return BatchReceiptStatus.Unauthorized;
+        if (!await AgentDeviceLock.AcquireReceiptForDeviceAsync(db, agentId, identity.DeviceId, token))
+            return BatchReceiptStatus.Unauthorized;
         ReceiptLookup lookup = await FindReceipt(db, agentId, batchId).SingleAsync(token);
         HostInboxState? state = lookup.State;
         if (state is not null && (state.DeviceId != identity.DeviceId || state.DeviceGeneration != identity.DeviceGeneration))

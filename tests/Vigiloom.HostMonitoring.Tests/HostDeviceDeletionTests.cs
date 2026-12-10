@@ -1,4 +1,7 @@
+using System.Data.Common;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Operations;
@@ -15,6 +18,52 @@ namespace Vigiloom.HostMonitoring.Tests;
 [TestCategory("Database")]
 public sealed class HostDeviceDeletionTests(TestContext context)
 {
+    [TestMethod]
+    public Task HeartbeatHoldsDeletionFenceUntilItsWriteCommits() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            HeartbeatWriteGate gate = new();
+            DbContextOptions<HostMonitoringDbContext> options = new DbContextOptionsBuilder<HostMonitoringDbContext>()
+                .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable(HostMonitoringDbContext.MigrationHistory, "agent"))
+                .AddInterceptors(gate).Options;
+            PooledDbContextFactory<HostMonitoringDbContext> factory = new(options);
+            RegisteredAgentIdentity target = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
+            await using HostMonitoringDbContext deleting = await factory.CreateDbContextAsync(token);
+            await deleting.Database.MigrateAsync(token);
+            HostHeartbeat heartbeat = new(factory, TimeProvider.System);
+            Guid epoch = Guid.CreateVersion7();
+            Assert.AreEqual(AgentIdentityStatus.Success, await heartbeat.BeginSessionAsync(target, new(null, epoch), token));
+
+            Task<AgentIdentityStatus> writing = heartbeat.RecordAsync(target, new(1, epoch, 1, null), token);
+            AgentIdentityStatus result;
+            try
+            {
+                await gate.Reached.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+                SqlException blocked = await Assert.ThrowsExactlyAsync<SqlException>(() => deleting.Database.ExecuteSqlAsync($"""
+                    SET LOCK_TIMEOUT 250;
+                    BEGIN TRY
+                        INSERT INTO [agent].[DeletedHostDevices] ([DeviceId]) VALUES ({target.DeviceId});
+                    END TRY
+                    BEGIN CATCH
+                        SET LOCK_TIMEOUT -1;
+                        THROW;
+                    END CATCH;
+                    SET LOCK_TIMEOUT -1;
+                    """, token));
+                Assert.AreEqual(1222, blocked.Number);
+            }
+            finally
+            {
+                gate.Release.TrySetResult();
+                result = await writing;
+            }
+
+            Assert.AreEqual(AgentIdentityStatus.Success, result);
+            await HostDeviceDeletion.ExecuteAsync(deleting, new(target.DeviceId, [target.AgentId]), token);
+            Assert.AreEqual(AgentIdentityStatus.Invalid, await heartbeat.RecordAsync(target, null, token));
+            Assert.IsFalse(await deleting.AgentStatuses.AnyAsync(token));
+        }, context.CancellationToken);
+
     [TestMethod]
     public Task RemovesOnlyOwnedDataAndKeepsThresholdAuditReadableAfterRedelivery() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
@@ -65,4 +114,21 @@ public sealed class HostDeviceDeletionTests(TestContext context)
             Assert.AreEqual(new HostMetricThresholdAuditDetails(threshold.Id, target.AgentId, (int)threshold.Kind, "cpu",
                 "core0", true, (int)threshold.Comparison, 80, 60, threshold.Version), entry.MetricThreshold);
         }, context.CancellationToken);
+
+    private sealed class HeartbeatWriteGate : DbCommandInterceptor
+    {
+        internal TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData,
+            InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("UPDATE [agent].[HostAgentStatuses]", StringComparison.Ordinal))
+            {
+                Reached.TrySetResult();
+                await Release.Task.WaitAsync(cancellationToken);
+            }
+            return result;
+        }
+    }
 }

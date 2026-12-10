@@ -21,8 +21,8 @@ public sealed class HostUpdateResults(IDbContextFactory<HostMonitoringDbContext>
             return AgentUpdateResultStatus.Conflict;
         await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-        await AgentDeviceLock.AcquireReceiptAsync(db, identity.AgentId, token);
-        if (await HostDeviceDeletion.IsDeletedAsync(db, identity.DeviceId, token)) return AgentUpdateResultStatus.Conflict;
+        if (!await AgentDeviceLock.AcquireReceiptForDeviceAsync(db, identity.AgentId, identity.DeviceId, token))
+            return AgentUpdateResultStatus.Conflict;
         AgentUpdateReceipt? existing = await db.UpdateReceipts.AsNoTracking().SingleOrDefaultAsync(x => x.AgentId == identity.AgentId && x.MessageId == report.MessageId, token);
         if (existing is not null) return AgentUpdateResults.Same(existing, report) ? AgentUpdateResultStatus.Success : AgentUpdateResultStatus.Conflict;
         if (await db.UpdateReceipts.AnyAsync(x => x.UpdateId == report.UpdateId && x.Sequence == report.Sequence, token)) return AgentUpdateResultStatus.Conflict;

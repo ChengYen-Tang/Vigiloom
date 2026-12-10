@@ -13,8 +13,7 @@ public sealed class HostHeartbeat(IDbContextFactory<HostMonitoringDbContext> con
         if (report is not null && !report.IsValid()) throw new ArgumentException("Invalid Agent heartbeat report.", nameof(report));
         await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-        await AgentDeviceLock.AcquireReceiptAsync(db, identity.AgentId, token);
-        HostAgentStatus? agent = await GetOrCreateAsync(db, identity, token);
+        HostAgentStatus? agent = await LockAndGetOrCreateAsync(db, identity, token);
         if (agent is null) return AgentIdentityStatus.Invalid;
         DateTimeOffset now = clock.GetUtcNow();
         agent.RecordHeartbeat(now);
@@ -48,8 +47,7 @@ public sealed class HostHeartbeat(IDbContextFactory<HostMonitoringDbContext> con
         if (request.Epoch.Version != 7 || request.ExpectedEpoch == request.Epoch) return AgentIdentityStatus.Invalid;
         await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-        await AgentDeviceLock.AcquireReceiptAsync(db, identity.AgentId, token);
-        HostAgentStatus? agent = await GetOrCreateAsync(db, identity, token);
+        HostAgentStatus? agent = await LockAndGetOrCreateAsync(db, identity, token);
         if (agent is null) return AgentIdentityStatus.Invalid;
         if (agent.QueueReportEpoch == request.Epoch) return AgentIdentityStatus.Success;
         if (agent.QueueReportEpoch != request.ExpectedEpoch) return AgentIdentityStatus.Conflict;
@@ -59,9 +57,9 @@ public sealed class HostHeartbeat(IDbContextFactory<HostMonitoringDbContext> con
         return AgentIdentityStatus.Success;
     }
 
-    internal async Task<HostAgentStatus?> GetOrCreateAsync(HostMonitoringDbContext db, RegisteredAgentIdentity identity, CancellationToken token)
+    internal async Task<HostAgentStatus?> LockAndGetOrCreateAsync(HostMonitoringDbContext db, RegisteredAgentIdentity identity, CancellationToken token)
     {
-        if (await HostDeviceDeletion.IsDeletedAsync(db, identity.DeviceId, token)) return null;
+        if (!await AgentDeviceLock.AcquireReceiptForDeviceAsync(db, identity.AgentId, identity.DeviceId, token)) return null;
         HostAgentStatus? agent = await db.AgentStatuses.SingleOrDefaultAsync(x => x.Id == identity.AgentId, token);
         if (agent is not null) return agent.DeviceId == identity.DeviceId && agent.DeviceGeneration == identity.DeviceGeneration ? agent : null;
         return db.AgentStatuses.Add(new HostAgentStatus(identity.AgentId, identity.DeviceId, identity.DeviceGeneration, clock.GetUtcNow())).Entity;

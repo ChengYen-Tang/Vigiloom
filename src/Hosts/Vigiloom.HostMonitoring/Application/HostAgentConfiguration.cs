@@ -50,8 +50,7 @@ public sealed class HostAgentConfiguration(IDbContextFactory<HostMonitoringDbCon
     {
         await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-        await AgentDeviceLock.AcquireReceiptAsync(db, identity.AgentId, token);
-        HostAgentStatus? agent = await heartbeat.GetOrCreateAsync(db, identity, token);
+        HostAgentStatus? agent = await heartbeat.LockAndGetOrCreateAsync(db, identity, token);
         if (agent is null) return null;
         List<AgentSetting> rows = await db.Set<AgentSetting>().FromSql($"SELECT * FROM [agent].[Settings] WITH (HOLDLOCK) WHERE [DeviceId] IS NULL OR [DeviceId] = {identity.DeviceId}")
             .AsNoTracking().ToListAsync(token);
