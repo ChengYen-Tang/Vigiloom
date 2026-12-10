@@ -144,10 +144,11 @@ public sealed class HostLogSecurityIntegrationTests(TestContext context)
 
     private sealed class Source(IocSourceSnapshot selection) : IIocSource
     {
-        public Task<IocSourceSnapshot> GetActiveAsync(CancellationToken token) => Task.FromResult(selection);
-        public Task<IocSourceFile> ReadFileAsync(IocSourceSnapshot snapshot, string path, CancellationToken token) =>
-            Task.FromResult(new IocSourceFile(IocSourceAvailability.Ready, path, null, null, null, null, null,
-                path.Contains("c2", StringComparison.Ordinal) ? "192.0.2.1"u8.ToArray() : []));
+        public Task<IocSourceSnapshot> GetActiveAsync(CancellationToken token) => Task.FromResult(selection with
+        {
+            Hashes = new("iocs/hash-iocs.txt", "", "", "", "", "", []),
+            Addresses = new("iocs/c2-iocs.txt", "", "", "", "", "", "192.0.2.1"u8.ToArray())
+        });
     }
 
     private sealed class CountCompletions(HttpMessageHandler inner, Action completed) : DelegatingHandler(inner)

@@ -56,6 +56,10 @@ public sealed class IocHostLogTests(TestContext context)
                 OutboxMessage message = new(Guid.CreateVersion7(), HostLogDispatch.IocMessageType, JsonSerializer.Serialize(dispatch));
                 IocHostLogHandler unavailable = new(new Source(selection with { Availability = IocSourceAvailability.Stale }), new Logs(log), TimeProvider.System, NullLogger<IocHostLogHandler>.Instance);
                 await Assert.ThrowsAsync<InvalidOperationException>(() => unavailable.HandleAsync(message, connection, transaction, token));
+                IocHostLogHandler replaced = new(new Source(selection with { ActivationVersion = "superseded" }), new Logs(log), TimeProvider.System, NullLogger<IocHostLogHandler>.Instance, notices, timeline);
+                await Assert.ThrowsAsync<InvalidOperationException>(() => replaced.HandleAsync(message, connection, transaction, token));
+                Assert.IsEmpty(notices.Items);
+                Assert.IsEmpty(timeline.Items);
                 await handler.HandleAsync(message, connection, transaction, token);
                 await transaction.CommitAsync(token);
             }
@@ -99,10 +103,11 @@ public sealed class IocHostLogTests(TestContext context)
 
     private sealed class Source(IocSourceSnapshot selection) : IIocSource
     {
-        public Task<IocSourceSnapshot> GetActiveAsync(CancellationToken cancellationToken) => Task.FromResult(selection);
-        public Task<IocSourceFile> ReadFileAsync(IocSourceSnapshot snapshot, string path, CancellationToken cancellationToken) =>
-            Task.FromResult(new IocSourceFile(IocSourceAvailability.Ready, path, null, null, null, null, null,
-                path.Contains("c2", StringComparison.Ordinal) ? "192.0.2.1"u8.ToArray() : []));
+        public Task<IocSourceSnapshot> GetActiveAsync(CancellationToken cancellationToken) => Task.FromResult(selection with
+        {
+            Hashes = new("iocs/hash-iocs.txt", "", "", "", "", "", []),
+            Addresses = new("iocs/c2-iocs.txt", "", "", "", "", "", "192.0.2.1"u8.ToArray())
+        });
     }
 
     private sealed class Notices : INotificationWriter

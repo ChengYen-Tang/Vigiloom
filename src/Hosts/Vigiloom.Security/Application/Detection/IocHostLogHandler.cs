@@ -3,12 +3,10 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Vigiloom.Contracts.Agent;
-using Vigiloom.Contracts.Intelligence;
 using Vigiloom.Contracts.Notifications;
 using Vigiloom.Contracts.Events;
 using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
-using Vigiloom.Security.Application.Intelligence.SignatureBase;
 using Vigiloom.Security.Domain.Detection;
 using Vigiloom.Security.Persistence;
 
@@ -31,20 +29,12 @@ internal sealed class IocHostLogHandler(IIocSource source, IHostLogReader logs, 
         IocSourceSnapshot selection = await source.GetActiveAsync(cancellationToken);
         if (selection.Availability == IocSourceAvailability.Disabled) return;
         if (selection.Availability != IocSourceAvailability.Ready || selection.SourceId is not { } sourceId ||
-            selection.RevisionId is not { } revisionId || selection.ActivationVersion is null)
+            selection.RevisionId is not { } revisionId || selection.ActivationVersion is not { } activationVersion ||
+            selection.Hashes is not { } hashes || selection.Addresses is not { } addresses)
         {
             if (!await IsEnabledAsync()) return;
             logger.LogWarning("IOC source is unavailable: {Status}.", selection.Availability);
             throw new InvalidOperationException("The active IOC source is unavailable.");
-        }
-        IocSourceFile hashes = await source.ReadFileAsync(selection, IocSourceEligibility.HashPath, cancellationToken);
-        IocSourceFile addresses = await source.ReadFileAsync(selection, IocSourceEligibility.C2Path, cancellationToken);
-        if (hashes.Availability != IocSourceAvailability.Ready || addresses.Availability != IocSourceAvailability.Ready ||
-            hashes.Content is null || addresses.Content is null)
-        {
-            if (!await IsEnabledAsync()) return;
-            logger.LogWarning("IOC source changed or became unavailable while reading its files.");
-            throw new InvalidOperationException("The IOC source changed or became unavailable.");
         }
         IReadOnlyList<HostLogEntry> events = await logs.ReadAsync(dispatch.AgentId, dispatch.MessageIds, cancellationToken);
         IocMatcher matcher = new(hashes.Content, addresses.Content);
@@ -57,7 +47,7 @@ internal sealed class IocHostLogHandler(IIocSource source, IHostLogReader logs, 
             .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         Domain.Intelligence.IntelligenceActivation? active = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId, cancellationToken);
         if (current is null || !current.Enabled || !current.IocDetectionEnabled) return;
-        if (active is null || active.RevisionId != revisionId || Convert.ToBase64String(active.Version) != selection.ActivationVersion)
+        if (active is null || active.RevisionId != revisionId || Convert.ToBase64String(active.Version) != activationVersion)
             throw new InvalidOperationException("The active IOC source changed during evaluation.");
         Guid[] messageIds = dispatch.MessageIds.ToArray();
         HashSet<(Guid MessageId, string Kind, int SourceLine, string Field)>? existing = (await db.IocDetections.AsNoTracking()

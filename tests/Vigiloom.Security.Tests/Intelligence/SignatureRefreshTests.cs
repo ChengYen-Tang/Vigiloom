@@ -235,12 +235,10 @@ public sealed class SignatureRefreshTests(TestContext context)
             IocSource consumer = new(contexts, clock);
             IocSourceSnapshot selection = await consumer.GetActiveAsync(token);
             Assert.AreEqual(IocSourceAvailability.Ready, selection.Availability);
-            IocSourceFile? content = await consumer.ReadFileAsync(selection, IocSourceEligibility.HashPath, token);
-            Assert.AreEqual(IocSourceAvailability.Ready, content.Availability);
-            Assert.AreEqual("c11894bdde311ce0deebcdf29bfa1d6dcad9fc545af2a1fc7dbc748a6b1eabfa", Convert.ToHexStringLower(SHA256.HashData(content.Content!)));
-            IocSourceFile? c2 = await consumer.ReadFileAsync(selection, IocSourceEligibility.C2Path, token);
-            Assert.AreEqual(IocSourceAvailability.Ready, c2.Availability);
-            Assert.AreEqual("d7116ac4aa0d7521376a6fd56f05194eacedefac54eefcff7ca49a0db233cc86", Convert.ToHexStringLower(SHA256.HashData(c2.Content!)));
+            Assert.IsNotNull(selection.Hashes);
+            Assert.IsNotNull(selection.Addresses);
+            Assert.AreEqual("c11894bdde311ce0deebcdf29bfa1d6dcad9fc545af2a1fc7dbc748a6b1eabfa", Convert.ToHexStringLower(SHA256.HashData(selection.Hashes.Content)));
+            Assert.AreEqual("d7116ac4aa0d7521376a6fd56f05194eacedefac54eefcff7ca49a0db233cc86", Convert.ToHexStringLower(SHA256.HashData(selection.Addresses.Content)));
         }, context.CancellationToken);
 
     [TestMethod]
@@ -292,10 +290,10 @@ public sealed class SignatureRefreshTests(TestContext context)
             IocSource catalog = new(contexts, clock);
             IocSourceSnapshot selection = await catalog.GetActiveAsync(token);
             Assert.AreEqual(1, selection.ValidCount);
-            Assert.AreEqual(IocSourceAvailability.SelectionChanged,
-                (await catalog.ReadFileAsync(selection with { ActivationVersion = version }, IocSourceEligibility.C2Path, token)).Availability);
-            Assert.AreEqual(IocSourceAvailability.Unavailable,
-                (await catalog.ReadFileAsync(selection with { ManifestSha256 = new string('0', 64) }, IocSourceEligibility.C2Path, token)).Availability);
+            Assert.AreEqual(reduced.Id, selection.RevisionId);
+            Assert.AreNotEqual(version, selection.ActivationVersion);
+            Assert.IsNotNull(selection.Addresses);
+            Assert.Contains("new.example.org", Encoding.UTF8.GetString(selection.Addresses.Content));
 
             IntelligenceRevision AddRevision(string label, string c2, string hashes = "# no hashes")
             {
@@ -342,20 +340,23 @@ public sealed class SignatureRefreshTests(TestContext context)
             IocSource catalog = new(contexts, clock);
             IocSourceSnapshot selection = await catalog.GetActiveAsync(token);
             Assert.AreEqual(IocSourceAvailability.Ready, selection.Availability);
-            IocSourceFile content = await catalog.ReadFileAsync(selection, IocSourceEligibility.HashPath, token);
-            Assert.AreEqual(IocSourceAvailability.Ready, content.Availability);
+            IocSourceFile? content = selection.Hashes;
+            Assert.IsNotNull(content);
+            Assert.IsNotNull(selection.Addresses);
+            Assert.AreEqual(IocSourceEligibility.HashPath, content.Path);
+            Assert.AreEqual(IocSourceEligibility.C2Path, selection.Addresses.Path);
             Assert.AreSequenceEqual("hash;description"u8.ToArray(), content.Content);
             Assert.AreEqual("DRL-1.1", content.License);
             Assert.AreEqual($"https://github.com/Neo23x0/signature-base/blob/{First}/LICENSE", content.LicenseUrl);
-            Assert.AreEqual(IocSourceAvailability.SelectionChanged,
-                (await catalog.ReadFileAsync(selection with { ActivationVersion = "invalid" }, IocSourceEligibility.HashPath, token)).Availability);
-            await Assert.ThrowsAsync<ArgumentException>(() => catalog.ReadFileAsync(selection, "yara/example.yar", token));
             SignatureFile? file = await db.SignatureFiles.SingleAsync(x => x.Path == IocSourceEligibility.HashPath, token);
             byte[] original = file.Content;
             file.Content = [1];
             await db.SaveChangesAsync(token);
             Assert.IsFalse(await IocSourceEligibility.IsEligibleAsync(db, source.Id, revision.Id, token));
-            Assert.AreEqual(IocSourceAvailability.Unavailable, (await catalog.ReadFileAsync(selection, IocSourceEligibility.HashPath, token)).Availability);
+            IocSourceSnapshot corrupt = await catalog.GetActiveAsync(token);
+            Assert.AreEqual(IocSourceAvailability.Unavailable, corrupt.Availability);
+            Assert.IsNull(corrupt.Hashes);
+            Assert.IsNull(corrupt.Addresses);
             file.Content = original;
             SignatureFile exception = new()
             { RevisionId = revision.Id, Path = "iocs/LICENSE.extra", Kind = 2,
@@ -370,17 +371,18 @@ public sealed class SignatureRefreshTests(TestContext context)
             Assert.IsTrue(await IocSourceEligibility.IsEligibleAsync(db, source.Id, revision.Id, token));
             revision.Revoked = true;
             await db.SaveChangesAsync(token);
-            Assert.AreEqual(IocSourceAvailability.Unavailable, (await catalog.ReadFileAsync(selection, IocSourceEligibility.HashPath, token)).Availability);
+            Assert.AreEqual(IocSourceAvailability.Unavailable, (await catalog.GetActiveAsync(token)).Availability);
             revision.Revoked = false;
             source.Enabled = false;
             await db.SaveChangesAsync(token);
-            Assert.AreEqual(IocSourceAvailability.Disabled, (await catalog.ReadFileAsync(selection, IocSourceEligibility.HashPath, token)).Availability);
+            Assert.AreEqual(IocSourceAvailability.Disabled, (await catalog.GetActiveAsync(token)).Availability);
             source.Enabled = true;
             await db.SaveChangesAsync(token);
             clock.Advance(TimeSpan.FromDays(31));
-            IocSourceFile stale = await catalog.ReadFileAsync(selection, IocSourceEligibility.HashPath, token);
+            IocSourceSnapshot stale = await catalog.GetActiveAsync(token);
             Assert.AreEqual(IocSourceAvailability.Stale, stale.Availability);
-            Assert.IsNull(stale.Content);
+            Assert.IsNull(stale.Hashes);
+            Assert.IsNull(stale.Addresses);
         }, context.CancellationToken);
 
     [TestMethod]

@@ -30,17 +30,19 @@ internal static class IocSourceEligibility
             await db.SignatureFiles.CountAsync(x => x.RevisionId == revisionId, token) != revision.RecordCount ||
             await db.SignatureFiles.AnyAsync(x => x.RevisionId == revisionId && x.Kind == (int)SignatureFileKind.LicenseEvidence && x.Path.StartsWith("iocs/"), token)) return null;
 
-        var files = await db.SignatureFiles.AsNoTracking().Where(x => x.RevisionId == revisionId &&
+        ReviewedIocFile[] files = await db.SignatureFiles.AsNoTracking().Where(x => x.RevisionId == revisionId &&
             (x.Path == "LICENSE" || x.Path == "README.md" || x.Path == HashPath || x.Path == C2Path))
-            .OrderBy(x => x.Path).Select(x => new { x.Path, x.Kind, x.Content, x.Digest }).ToArrayAsync(token);
+            .OrderBy(x => x.Path).Select(x => new ReviewedIocFile(x.Path, x.Kind, x.Content, x.Digest)).ToArrayAsync(token);
         if (files.Length != 4) return null;
         HashSet<string> indicators = new(StringComparer.OrdinalIgnoreCase);
         int unsupported = 0;
         int hashCount = 0;
         int c2Count = 0;
+        ReviewedIocFile? hashes = null;
+        ReviewedIocFile? addresses = null;
         using IncrementalHash digestBuilder = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         digestBuilder.AppendData(Encoding.UTF8.GetBytes(PolicyVersion + "\0" + revision.UpstreamVersion));
-        foreach (var file in files)
+        foreach (ReviewedIocFile file in files)
         {
             byte[]? digest = SHA256.HashData(file.Content);
             if (!CryptographicOperations.FixedTimeEquals(digest, file.Digest)) return null;
@@ -54,8 +56,16 @@ internal static class IocSourceEligibility
                     int before = indicators.Count;
                     foreach (IocLine? entry in IocParser.Parse(file.Path, file.Content))
                         if (entry.Reason is null) indicators.Add(entry.Kind + ":" + entry.Value); else unsupported++;
-                    if (file.Path == HashPath) hashCount = indicators.Count - before;
-                    else c2Count = indicators.Count - before;
+                    if (file.Path == HashPath)
+                    {
+                        hashes = file;
+                        hashCount = indicators.Count - before;
+                    }
+                    else
+                    {
+                        addresses = file;
+                        c2Count = indicators.Count - before;
+                    }
                 }
                 catch (InvalidDataException) { return null; }
             }
@@ -63,15 +73,16 @@ internal static class IocSourceEligibility
             digestBuilder.AppendData(digest);
         }
         int valid = indicators.Count;
-        if (valid == 0 || !files.Any(x => x.Path == "LICENSE") || !files.Any(x => x.Path == "README.md") ||
-            !files.Any(x => x.Path == HashPath) || !files.Any(x => x.Path == C2Path)) return null;
+        if (valid == 0 || hashes is null || addresses is null || !files.Any(x => x.Path == "LICENSE") ||
+            !files.Any(x => x.Path == "README.md")) return null;
         Span<byte> counts = stackalloc byte[16];
         BinaryPrimitives.WriteInt32BigEndian(counts, valid);
         BinaryPrimitives.WriteInt32BigEndian(counts[4..], unsupported);
         BinaryPrimitives.WriteInt32BigEndian(counts[8..], hashCount);
         BinaryPrimitives.WriteInt32BigEndian(counts[12..], c2Count);
         digestBuilder.AppendData(counts);
-        return new(valid, unsupported, hashCount, c2Count, Convert.ToHexStringLower(digestBuilder.GetHashAndReset()));
+        return new(valid, unsupported, hashCount, c2Count, Convert.ToHexStringLower(digestBuilder.GetHashAndReset()),
+            revision.UpstreamVersion, hashes, addresses);
     }
 
     // Repository terms govern IOC data. A new explicit licensing notice needs review; normal attribution is preserved.
@@ -97,4 +108,7 @@ internal static class IocSourceEligibility
     }
 }
 
-internal sealed record IocAssessment(int ValidCount, int UnsupportedCount, int HashCount, int C2Count, string ManifestSha256);
+internal sealed record IocAssessment(int ValidCount, int UnsupportedCount, int HashCount, int C2Count,
+    string ManifestSha256, string Commit, ReviewedIocFile Hashes, ReviewedIocFile Addresses);
+
+internal sealed record ReviewedIocFile(string Path, int Kind, byte[] Content, byte[] Digest);

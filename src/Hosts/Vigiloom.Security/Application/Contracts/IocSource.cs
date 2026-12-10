@@ -1,17 +1,14 @@
-using Vigiloom.Contracts.Agent.Inventory;
-using Vigiloom.Contracts.Agent.Integrity;
-using Vigiloom.Contracts.Agent.Baseline;
-using Vigiloom.Contracts.Intelligence;
 namespace Vigiloom.Security.Application.Contracts;
 
 /// <summary>Availability of the reviewed IOC source files, independently of any matcher or YARA rules.</summary>
-public enum IocSourceAvailability { Ready, Stale, Disabled, NoActiveRevision, Unavailable, SelectionChanged }
+public enum IocSourceAvailability { Ready, Stale, Disabled, NoActiveRevision, Unavailable }
 
 public sealed record IocSourceSnapshot(IocSourceAvailability Availability, Guid? SourceId, Guid? RevisionId,
-    string? ActivationVersion, string? Commit, string? ManifestSha256, int ValidCount, int UnsupportedCount);
+    string? ActivationVersion, string? Commit, string? ManifestSha256, int ValidCount, int UnsupportedCount,
+    IocSourceFile? Hashes = null, IocSourceFile? Addresses = null);
 
-public sealed record IocSourceFile(IocSourceAvailability Availability, string? Path, string? Sha256,
-    string? SourceUrl, string? License, string? LicenseUrl, string? LicenseEvidenceUrl, byte[]? Content);
+public sealed record IocSourceFile(string Path, string Sha256, string SourceUrl, string License, string LicenseUrl,
+    string LicenseEvidenceUrl, byte[] Content);
 
 /// <summary>
 /// Provides reviewed original IOC files, including source comments and attribution. Consumers own parsing,
@@ -20,5 +17,4 @@ public sealed record IocSourceFile(IocSourceAvailability Availability, string? P
 public interface IIocSource
 {
     Task<IocSourceSnapshot> GetActiveAsync(CancellationToken cancellationToken);
-    Task<IocSourceFile> ReadFileAsync(IocSourceSnapshot selection, string path, CancellationToken cancellationToken);
 }
