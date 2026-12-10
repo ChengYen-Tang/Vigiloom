@@ -190,7 +190,7 @@ builder.Services.AddSingleton(services =>
     IConfigurationSection transport = services.GetRequiredService<IConfiguration>().GetSection("Vigiloom:Otlp:Transport");
     return new OtlpConcurrency(
         Math.Clamp(transport.GetValue("MaxConcurrentRequests", 8), 1, 32),
-        Math.Clamp(transport.GetValue("MaxQueuedRequests", 96), 0, 512));
+        Math.Clamp(transport.GetValue("MaxQueuedRequests", 192), 0, 512));
 });
 builder.Services.AddSingleton<IHealthTransitionSink, HealthTransitionDispatcher>();
 builder.Services.AddSingleton<HealthRunner>();
