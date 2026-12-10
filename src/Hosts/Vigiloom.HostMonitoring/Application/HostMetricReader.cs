@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Agent;
+using Vigiloom.HostMonitoring.Domain;
 using Vigiloom.HostMonitoring.Persistence;
 
 namespace Vigiloom.HostMonitoring.Application;
@@ -12,6 +13,37 @@ public sealed class HostMetricReader(IDbContextFactory<HostMonitoringDbContext> 
         await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
         return await new HostMetricHistoryCore(db, db.InboxStates.AsNoTracking().Where(x => x.DeviceId == deviceId).Select(x => x.Id), clock)
             .GetAsync(deviceId, from, until, cursor, kind, token);
+    }
+
+    public async Task<HostMetricValue[]> GetPerformanceAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, CancellationToken token)
+    {
+        from = from.ToUniversalTime();
+        until = until.ToUniversalTime();
+        TimeSpan retention = TimeSpan.FromHours(HostMetricRetention.Hours);
+        if (deviceId == Guid.Empty || until <= from || until - from > retention)
+            throw new ArgumentException("Invalid metric time range.");
+        DateTimeOffset cutoff = clock.GetUtcNow() - retention;
+        if (until <= cutoff) return [];
+        if (from < cutoff) from = cutoff;
+
+        await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
+        IQueryable<Guid> agents = db.InboxStates.AsNoTracking().Where(state => state.DeviceId == deviceId).Select(state => state.Id);
+        IQueryable<HostMetric> samples = db.HostMetrics.AsNoTracking()
+            .Where(sample => agents.Contains(sample.AgentId) && sample.OccurredAt >= from && sample.OccurredAt < until);
+
+        return await Latest(AgentMetricKind.CpuTotalPercent)
+            .Concat(Latest(AgentMetricKind.MemoryTotalBytes))
+            .Concat(Latest(AgentMetricKind.MemoryAvailableBytes))
+            .Concat(Latest(AgentMetricKind.VolumeTotalBytes))
+            .Concat(Latest(AgentMetricKind.VolumeAvailableBytes))
+            .OrderByDescending(sample => sample.OccurredAt).ThenByDescending(sample => sample.RowId)
+            .Select(sample => new HostMetricValue(sample.OccurredAt, sample.ReceivedAt, sample.Kind, sample.Source, sample.Dimension, sample.Value)
+            {
+                AgentId = sample.AgentId
+            }).ToArrayAsync(token);
+
+        IQueryable<HostMetric> Latest(AgentMetricKind kind) => samples.Where(sample => sample.Kind == kind)
+            .OrderByDescending(sample => sample.OccurredAt).ThenByDescending(sample => sample.RowId).Take(HostMetricHistoryCore.PageSize);
     }
 
     public async Task<HostMetricSeriesPage?> GetSeriesAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, AgentMetricKind kind, int page, CancellationToken token)

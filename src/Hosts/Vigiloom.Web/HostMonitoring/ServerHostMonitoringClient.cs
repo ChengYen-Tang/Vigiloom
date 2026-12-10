@@ -13,7 +13,7 @@ namespace Vigiloom.Web.HostMonitoring;
 
 internal sealed class ServerHostMonitoringClient(AuthenticationStateProvider authentication, WorkspaceIdentityService identities,
     IDeviceInventoryAgent ownership, InventoryAccess inventory, IHostMetricHistory metrics, IHostMetricThresholds thresholds, IHostLogHistory logs,
-    IntegrityAccess integrity, DetectionAccess detections, Vigiloom.Web.ServiceDetails.TelemetryRetentionAccess retention, EventTimelineAudit audit) : IHostMonitoringClient
+    IntegrityAccess integrity, DetectionAccess detections, Vigiloom.Web.ServiceDetails.TelemetryRetentionAccess retention, EventTimelineAudit audit) : IHostMonitoringClient, IHostPerformanceReader
 {
     public async Task<DeviceInventoryView?> GetInventoryAsync(Guid deviceId, CancellationToken token)
     {
@@ -37,6 +37,11 @@ internal sealed class ServerHostMonitoringClient(AuthenticationStateProvider aut
     {
         await AuthorizeAsync(token);
         return await metrics.GetAsync(deviceId, from, until, cursor, kind, token);
+    }
+    public async Task<HostMetricValue[]?> GetPerformanceAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, CancellationToken token)
+    {
+        await AuthorizeAsync(token);
+        return await metrics.GetPerformanceAsync(deviceId, from, until, token);
     }
     public async Task<HostMetricSeriesPage?> GetMetricSeriesAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, AgentMetricKind kind, int page, CancellationToken token)
     {

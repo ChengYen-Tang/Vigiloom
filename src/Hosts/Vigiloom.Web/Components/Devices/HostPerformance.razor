@@ -1,6 +1,8 @@
 @using Vigiloom.Contracts.Agent
 @using Vigiloom.Web.Client.Components
+@using Vigiloom.Web.HostMonitoring
 @inject IHostMonitoringClient Host
+@inject IHostPerformanceReader Performance
 @inject TimeProvider Clock
 @inject NavigationManager Navigation
 @inject ILogger<HostPerformance> Logger
@@ -76,21 +78,23 @@
         minutes = int.TryParse(HttpContext.Request.Query["minutes"], out int requested) && Intervals.Contains(requested) ? requested : 30;
         DateTimeOffset from = until.AddMinutes(-minutes);
         CancellationToken token = HttpContext.RequestAborted;
-        Task<HostMetricPage?> cpuTask = Read(AgentMetricKind.CpuTotalPercent);
-        Task<HostMetricPage?> totalMemoryTask = Read(AgentMetricKind.MemoryTotalBytes);
-        Task<HostMetricPage?> freeMemoryTask = Read(AgentMetricKind.MemoryAvailableBytes);
-        Task<HostMetricPage?> totalVolumeTask = Read(AgentMetricKind.VolumeTotalBytes);
-        Task<HostMetricPage?> freeVolumeTask = Read(AgentMetricKind.VolumeAvailableBytes);
-        await Task.WhenAll(cpuTask, totalMemoryTask, freeMemoryTask, totalVolumeTask, freeVolumeTask);
-        HostMetricPage? cpuPage = await cpuTask;
-        cpu = cpuPage?.Items.FirstOrDefault();
+        HostMetricValue[]? samples;
+        try { samples = await Performance.GetPerformanceAsync(Id, from, until, token); }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogWarning(exception, "Could not read host performance metrics for device {DeviceId}.", Id);
+            samples = null;
+        }
+        ILookup<AgentMetricKind, HostMetricValue> byKind = (samples ?? []).ToLookup(item => item.Kind);
+        IEnumerable<HostMetricValue> cpuSamples = byKind[AgentMetricKind.CpuTotalPercent];
+        cpu = cpuSamples.FirstOrDefault();
         cpuThreshold = null;
         if (cpu is { AgentId: { Version: 7 } } latest)
         {
             try { cpuThreshold = (await Host.GetMetricThresholdAsync(Id, latest.AgentId, latest.Kind, latest.Source, latest.Dimension, token))?.State; }
             catch (Exception exception) when (!token.IsCancellationRequested) { Logger.LogWarning(exception, "Could not read CPU threshold status."); }
         }
-        points = cpu is null ? [] : (cpuPage?.Items ?? []).Where(item => item.AgentId == cpu.AgentId && item.Source == cpu.Source && item.Dimension == cpu.Dimension)
+        points = cpu is null ? [] : cpuSamples.Where(item => item.AgentId == cpu.AgentId && item.Source == cpu.Source && item.Dimension == cpu.Dimension)
             .OrderBy(item => item.OccurredAt).Select(item => new TimeSeriesPoint(item.OccurredAt, item.Value)).ToArray();
         if (minutes >= 360 && cpu is { AgentId: { Version: 7 } } series)
         {
@@ -113,29 +117,19 @@
                 Logger.LogWarning(exception, "Could not read the full CPU trend.");
             }
         }
-        (HostMetricValue Total, double Used)[] ram = Usage(await totalMemoryTask, await freeMemoryTask);
+        (HostMetricValue Total, double Used)[] ram = Usage(byKind[AgentMetricKind.MemoryTotalBytes], byKind[AgentMetricKind.MemoryAvailableBytes]);
         if (ram.FirstOrDefault() is { Total: { } total, Used: double used })
         {
             capacity = total.Value / 1_073_741_824;
             memory = used / 1_073_741_824;
             memoryAt = total.OccurredAt;
         }
-        (HostMetricValue Total, double Used)[] volumes = Usage(await totalVolumeTask, await freeVolumeTask);
+        (HostMetricValue Total, double Used)[] volumes = Usage(byKind[AgentMetricKind.VolumeTotalBytes], byKind[AgentMetricKind.VolumeAvailableBytes]);
         if (volumes.OrderByDescending(item => item.Used / item.Total.Value).FirstOrDefault() is { Total: { } volumeSample, Used: double usedVolume })
         {
             disk = 100 * usedVolume / volumeSample.Value;
             volume = volumeSample.Dimension;
             diskAt = volumeSample.OccurredAt;
-        }
-
-        async Task<HostMetricPage?> Read(AgentMetricKind kind)
-        {
-            try { return await Host.GetMetricsAsync(Id, from, until, null, kind, token); }
-            catch (HttpRequestException exception)
-            {
-                Logger.LogWarning(exception, "Could not read host metric {MetricKind} for device {DeviceId}.", kind, Id);
-                return null;
-            }
         }
     }
 
@@ -146,11 +140,11 @@
     private string DeviceLink(string suffix, string? tab = null) => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString($"/devices/{Id:D}{suffix}",
         new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["tab"] = tab });
 
-    private static (HostMetricValue Total, double Used)[] Usage(HostMetricPage? totals, HostMetricPage? available)
+    private static (HostMetricValue Total, double Used)[] Usage(IEnumerable<HostMetricValue> totals, IEnumerable<HostMetricValue> available)
     {
-        ILookup<(Guid Agent, string? Dimension, DateTimeOffset Time), HostMetricValue> indexed = (available?.Items ?? [])
+        ILookup<(Guid Agent, string? Dimension, DateTimeOffset Time), HostMetricValue> indexed = available
             .ToLookup(item => (item.AgentId, item.Dimension, item.OccurredAt));
-        return (totals?.Items ?? []).Where(item => item.Value > 0)
+        return totals.Where(item => item.Value > 0)
             .Select(item => (Total: item, Available: indexed[(item.AgentId, item.Dimension, item.OccurredAt)].FirstOrDefault()))
             .Where(pair => pair.Available is not null && pair.Available.Value <= pair.Total.Value)
             .DistinctBy(pair => (pair.Total.AgentId, pair.Total.Dimension))

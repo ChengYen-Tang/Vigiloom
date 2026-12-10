@@ -4,10 +4,31 @@ using Vigiloom.Contracts.Agent;
 
 namespace Vigiloom.Web.HostMonitoring;
 
-internal sealed class RemoteHostMetrics(HttpClient client) : IHostMetricHistory
+internal sealed class RemoteHostMetrics(HttpClient client, ILogger<RemoteHostMetrics> logger) : IHostMetricHistory
 {
     public Task<HostMetricPage?> GetAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, AgentMetricKind? kind, CancellationToken token) =>
         ReadAsync<HostMetricPage>($"internal/v1/devices/{deviceId:D}/host-metrics?from={Escape(from)}&until={Escape(until)}{(cursor is null ? "" : $"&cursor={Escape(cursor)}")}{(kind is null ? "" : $"&kind={(int)kind}")}", token);
+
+    public async Task<HostMetricValue[]?> GetPerformanceAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, CancellationToken token)
+    {
+        HostMetricValue[]? samples = await ReadAsync<HostMetricValue[]>(
+            $"internal/v1/devices/{deviceId:D}/host-metrics/performance?from={Escape(from)}&until={Escape(until)}", token);
+        if (samples is not null) return samples;
+        // An older Host service exposes only the individual pages during a rolling update.
+        HostMetricPage?[] pages = await Task.WhenAll(Read(AgentMetricKind.CpuTotalPercent), Read(AgentMetricKind.MemoryTotalBytes),
+            Read(AgentMetricKind.MemoryAvailableBytes), Read(AgentMetricKind.VolumeTotalBytes), Read(AgentMetricKind.VolumeAvailableBytes));
+        return pages.SelectMany(page => page?.Items ?? []).ToArray();
+
+        async Task<HostMetricPage?> Read(AgentMetricKind kind)
+        {
+            try { return await GetAsync(deviceId, from, until, null, kind, token); }
+            catch (HttpRequestException exception)
+            {
+                logger.LogWarning(exception, "Could not read host metric {MetricKind} for device {DeviceId}.", kind, deviceId);
+                return null;
+            }
+        }
+    }
 
     public Task<HostMetricSeriesPage?> GetSeriesAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, AgentMetricKind kind, int page, CancellationToken token) =>
         ReadAsync<HostMetricSeriesPage>($"internal/v1/devices/{deviceId:D}/host-metrics/series?from={Escape(from)}&until={Escape(until)}&kind={(int)kind}&page={page}", token);

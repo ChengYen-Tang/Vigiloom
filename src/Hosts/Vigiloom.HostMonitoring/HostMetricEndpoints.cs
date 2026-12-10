@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http.HttpResults;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.HostMonitoring.Application;
 
@@ -18,6 +19,19 @@ internal static class HostMetricEndpoints
         group.MapGet("", ReadAsync).Produces<HostMetricPage>().ProducesProblem(400).ProducesProblem(404);
         group.MapGet("/series", SeriesAsync).Produces<HostMetricSeriesPage>().ProducesProblem(400).ProducesProblem(404);
         group.MapGet("/aggregate", AggregateAsync).Produces<HostMetricAggregate>().ProducesProblem(400).ProducesProblem(404);
+        if (!external) group.MapGet("/performance", ReadPerformanceAsync);
+    }
+
+    private static async Task<Results<Ok<HostMetricValue[]>, NotFound, ProblemHttpResult>> ReadPerformanceAsync(Guid deviceId,
+        DateTimeOffset from, DateTimeOffset until, HostMetricReader history, IHttpClientFactory clients, HttpContext context, CancellationToken token)
+    {
+        context.Response.Headers.CacheControl = "private, no-store";
+        try
+        {
+            if (!await ResourceDevices.ExistsAsync(clients, deviceId, token)) return TypedResults.NotFound();
+            return TypedResults.Ok(await history.GetPerformanceAsync(deviceId, from, until, token));
+        }
+        catch (ArgumentException) { return TypedResults.Problem(statusCode: 400, title: "Invalid metric time range"); }
     }
 
     private static async Task<IResult> ReadAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor,

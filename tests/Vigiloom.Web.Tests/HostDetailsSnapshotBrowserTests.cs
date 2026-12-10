@@ -27,6 +27,7 @@ using ResourcesHost::Vigiloom.Resources.Domain;
 using ResourcesHost::Vigiloom.Resources.Persistence;
 using Vigiloom.Web.Tests.Fixtures;
 using Vigiloom.Web.Devices;
+using Vigiloom.Web.HostMonitoring;
 using Vigiloom.Testing.SqlServer;
 
 namespace Vigiloom.Web.Tests;
@@ -90,6 +91,7 @@ public sealed class HostDetailsSnapshotBrowserTests
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<IHostMonitoringClient>(); services.AddSingleton<IHostMonitoringClient>(client);
+                services.RemoveAll<IHostPerformanceReader>(); services.AddSingleton<IHostPerformanceReader>(client);
                 services.RemoveAll<IPingStatusReader>(); services.AddSingleton<IPingStatusReader>(new SnapshotStatus());
                 services.RemoveAll<IAgentStatusReader>(); services.AddSingleton<IAgentStatusReader>(new SnapshotStatus());
                 services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotDevice(deviceId));
@@ -114,7 +116,7 @@ public sealed class HostDetailsSnapshotBrowserTests
             Task.FromResult<IReadOnlyDictionary<Guid, DevicePingStatus>>(new Dictionary<Guid, DevicePingStatus>());
     }
 
-    private sealed class SnapshotClient : IHostMonitoringClient
+    private sealed class SnapshotClient : IHostMonitoringClient, IHostPerformanceReader
     {
         private readonly Guid agent = Guid.CreateVersion7();
         private readonly DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -123,6 +125,8 @@ public sealed class HostDetailsSnapshotBrowserTests
         public Task<HostMetricPage?> GetMetricsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, AgentMetricKind? kind, CancellationToken token) =>
             Task.FromResult<HostMetricPage?>(new(kind == AgentMetricKind.CpuTotalPercent
                 ? [new HostMetricValue(now, now, AgentMetricKind.CpuTotalPercent, "cpu-a", null, 15) { AgentId = agent }] : [], null));
+        public Task<HostMetricValue[]?> GetPerformanceAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, CancellationToken token) =>
+            Task.FromResult<HostMetricValue[]?>([new HostMetricValue(now, now, AgentMetricKind.CpuTotalPercent, "cpu-a", null, 15) { AgentId = agent }]);
         public Task<HostLogPage?> GetLogsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token, HostLogFilter? filter = null) =>
             Task.FromResult<HostLogPage?>(new([new(agent, Guid.CreateVersion7(), Guid.CreateVersion7(), AgentLogSourceKind.TextFile,
                 "log", 1, now, now, cursor is null ? "latest log" : "older log", null, null, null, null, null, null)], cursor is null ? "next" : null));

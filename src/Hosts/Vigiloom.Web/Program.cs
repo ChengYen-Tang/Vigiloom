@@ -312,7 +312,9 @@ builder.Services.AddHttpClient<Vigiloom.Web.Network.RemotePingHistory>((services
 builder.Services.AddHttpClient<Vigiloom.Web.SpeedTests.RemoteSpeedHistory>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>()["Services:Network:Url"]!.TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<Vigiloom.Contracts.Agent.IHostMonitoringClient, Vigiloom.Web.HostMonitoring.ServerHostMonitoringClient>();
+builder.Services.AddScoped<Vigiloom.Web.HostMonitoring.ServerHostMonitoringClient>();
+builder.Services.AddScoped<Vigiloom.Contracts.Agent.IHostMonitoringClient>(services => services.GetRequiredService<Vigiloom.Web.HostMonitoring.ServerHostMonitoringClient>());
+builder.Services.AddScoped<Vigiloom.Web.HostMonitoring.IHostPerformanceReader>(services => services.GetRequiredService<Vigiloom.Web.HostMonitoring.ServerHostMonitoringClient>());
 builder.Services.AddScoped<Vigiloom.Contracts.Vulnerabilities.IVulnerabilityClient, Vigiloom.Web.HostMonitoring.ServerVulnerabilityClient>();
 builder.Services.AddScoped<Vigiloom.Contracts.Services.IServiceDetailsClient, Vigiloom.Web.ServiceDetails.ServerServiceDetailsClient>();
 builder.Services.AddHttpClient<Vigiloom.Web.ServiceDetails.ServiceQueries>((services, client) =>
