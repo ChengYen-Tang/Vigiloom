@@ -582,6 +582,41 @@ public sealed class PingSqlTests
     });
 
     [TestMethod]
+    public Task ConcurrentDeviceRefreshDoesNotDiscardTheRestOfTheCatalogPage() => WithReusableDatabase(async (resources, network, token) =>
+    {
+        TestClock clock = new();
+        (Device router, Device server) = await SeedAsync(resources, token);
+        PingSettings settings = new(network, clock, new OperationAuditWriter());
+        await settings.EnsureAsync(token);
+        PingSettingsSnapshot policy = await settings.GetAsync(token);
+        await using NetworkDbContext setup = network.CreateDbContext();
+        PauseReconciliation gate = new();
+        Factory<NetworkDbContext> paused = new(() => new NetworkDbContext(new DbContextOptionsBuilder<NetworkDbContext>()
+            .UseSqlServer(setup.Database.GetConnectionString(), sql => sql.UseCompatibilityLevel(150))
+            .AddInterceptors(gate).Options));
+        TestDevicePingSource source = new(resources);
+        PingStore full = new(paused, source, clock);
+        PingStore refresh = new(network, source, clock);
+        Task<string?> reconciliation = full.ReconcileAsync(policy, token);
+        try
+        {
+            await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(15), token);
+            await refresh.RefreshDeviceAsync(router.Id, router.Version, policy, token);
+        }
+        finally
+        {
+            gate.Release.TrySetResult();
+            await reconciliation;
+        }
+        await using NetworkDbContext check = network.CreateDbContext();
+        PingTargetState[] persisted = await check.PingTargets.AsNoTracking().ToArrayAsync(token);
+        Assert.HasCount(3, persisted);
+        Assert.AreEqual(router.Address, Assert.ContainsSingle(persisted.Where(x => x.DeviceId == router.Id)).Target);
+        Assert.AreEqual(2, persisted.Count(x => x.DeviceId == server.Id && x.Enabled));
+        Assert.IsTrue(persisted.All(x => x.Generation == 0));
+    });
+
+    [TestMethod]
     public Task ReconciliationDetectsConcurrentTransition() => WithReusableDatabase(async (resources, network, token) =>
     {
         TestClock clock = new();
@@ -601,6 +636,21 @@ public sealed class PingSqlTests
         old.Generation++;
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => stale.SaveChangesAsync(token));
     });
+
+    private sealed class PauseReconciliation : DbTransactionInterceptor
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask<InterceptionResult<System.Data.Common.DbTransaction>> TransactionStartingAsync(
+            System.Data.Common.DbConnection connection, TransactionStartingEventData eventData,
+            InterceptionResult<System.Data.Common.DbTransaction> result, CancellationToken cancellationToken = default)
+        {
+            Entered.TrySetResult();
+            await Release.Task.WaitAsync(cancellationToken);
+            return result;
+        }
+    }
 
     [TestMethod]
     public Task ChangedDevicePublishesUnknownTransition() => WithReusableDatabase(async (resources, network, token) =>

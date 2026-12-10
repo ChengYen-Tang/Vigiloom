@@ -120,10 +120,11 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
             await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
             // A Resources snapshot may have been read before permanent deletion.
             // Only new rows could recreate a target; updates already use optimistic concurrency.
-            Guid[] newDevices = db.ChangeTracker.Entries<PingTargetState>().Where(entry => entry.State == EntityState.Added)
-                .Select(entry => entry.Entity.DeviceId).Distinct().ToArray();
-            if (newDevices.Length > 0)
+            EntityEntry<PingTargetState>[] additions = db.ChangeTracker.Entries<PingTargetState>()
+                .Where(entry => entry.State == EntityState.Added).ToArray();
+            if (additions.Length > 0)
             {
+                Guid[] newDevices = additions.Select(entry => entry.Entity.DeviceId).Distinct().ToArray();
                 Guid[] deletedIds = await db.Database.SqlQuery<Guid>($"""
                     SELECT d.DeviceId AS [Value] FROM OPENJSON({JsonSerializer.Serialize(newDevices)})
                     WITH (Id uniqueidentifier '$') ids JOIN network.DeletedPingDevices d WITH (HOLDLOCK) ON d.DeviceId=ids.Id
@@ -135,6 +136,7 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
                         if (deleted.Contains(entry.Entity.DeviceId)) entry.State = EntityState.Detached;
                     unknown.RemoveAll(item => deleted.Contains(item.State.DeviceId));
                 }
+                await IgnoreConcurrentInsertsAsync(db, additions, token);
             }
             foreach ((PingTargetState state, Reachability previous) in unknown)
             {
@@ -156,6 +158,37 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
         catch (DbUpdateConcurrencyException) when (!retryConflicts) { return false; }
         catch (DbUpdateException ex) when (!retryConflicts && ex.InnerException is SqlException { Number: 2601 or 2627 }) { return false; }
     }
+
+    private static async Task IgnoreConcurrentInsertsAsync(NetworkDbContext db, EntityEntry<PingTargetState>[] additions, CancellationToken token)
+    {
+        EntityEntry<PingTargetState>[] pending = additions.Where(entry => entry.State == EntityState.Added).ToArray();
+        if (pending.Length == 0) return;
+
+        // Keep sought keys and gaps locked until SaveChanges. Acquire these locks after the
+        // deletion fence, in the same order as permanent device deletion.
+        string keys = JsonSerializer.Serialize(pending.Select(entry => new { entry.Entity.DeviceId, entry.Entity.Target }));
+        ConcurrentTarget[] existing = await db.Database.SqlQuery<ConcurrentTarget>($"""
+            SELECT proposed.DeviceId, proposed.Target, currentTarget.DeviceVersion, currentTarget.Enabled
+            FROM OPENJSON({keys}) WITH (DeviceId uniqueidentifier, Target nvarchar(253)) AS proposed
+            INNER JOIN network.PingTargets AS currentTarget WITH (UPDLOCK, HOLDLOCK, FORCESEEK)
+                ON currentTarget.DeviceId = proposed.DeviceId AND currentTarget.Target = proposed.Target
+            """).ToArrayAsync(token);
+        if (existing.Length == 0) return;
+
+        Dictionary<(Guid, string), EntityEntry<PingTargetState>> byKey = pending.ToDictionary(entry => (entry.Entity.DeviceId, entry.Entity.Target));
+        foreach (ConcurrentTarget inserted in existing)
+        {
+            EntityEntry<PingTargetState> entry = byKey[(inserted.DeviceId, inserted.Target)];
+            int versionOrder = inserted.DeviceVersion.AsSpan().SequenceCompareTo(entry.Entity.DeviceVersion);
+            if (versionOrder < 0 || (versionOrder == 0 && !inserted.Enabled))
+                throw new DbUpdateConcurrencyException("The Ping target needs reconciliation against its current state.");
+
+            // A concurrent writer has already applied this or a newer device version.
+            entry.State = EntityState.Detached;
+        }
+    }
+
+    private sealed record ConcurrentTarget(Guid DeviceId, string Target, byte[] DeviceVersion, bool Enabled);
 
     internal async Task DeleteDeviceAsync(Guid deviceId, CancellationToken token)
     {
