@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Groups;
@@ -62,10 +63,8 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
         int pingCount = 0; int pingAttention = 0; int agentCount = 0; int agentAttention = 0;
         int pingAffected = 0, agentAffected = 0, pingHealthy = 0, agentHealthy = 0;
         bool agentUnavailable = false;
-        for (int page = 1; ; page++)
+        await foreach (DeviceOverviewPage batch in ReadDevicePagesAsync(groupId, !includeSelf && groupId is null, token))
         {
-            DeviceOverviewPage batch = await devices.ReadMonitoringOverviewAsync(page, token, groupId, excludeSelf: !includeSelf && groupId is null);
-            if (batch.Items.Count == 0) break;
             PingDeviceSnapshot[] snapshots = batch.Items.Where(x => x.Enabled).Select(x => new PingDeviceSnapshot(x.Id,
                 x.Version, new[] { x.Address }.Concat(x.AdditionalTargets).ToArray())).ToArray();
             DeviceOverviewItem[] agentDevices = agentUnavailable ? [] : batch.Items.Where(x => x.DeepMonitoring).ToArray();
@@ -111,10 +110,40 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
                 if (agent.State == AgentConnectionState.Online) agentHealthy++;
                 Keep(agentItems, new(device.Id, device.Name, device.Address, AgentName(agent.State), agent.LastHeartbeatAt, priority));
             }
-            if (!batch.HasNextPage()) break;
         }
         return (new(pingCount, pingAttention, pingItems) { Affected = pingAffected, Healthy = pingHealthy },
             agentUnavailable ? Empty(true) : new(agentCount, agentAttention, agentItems) { Affected = agentAffected, Healthy = agentHealthy });
+    }
+
+    private async IAsyncEnumerable<DeviceOverviewPage> ReadDevicePagesAsync(Guid? groupId, bool excludeSelf,
+        [EnumeratorCancellation] CancellationToken token)
+    {
+        using CancellationTokenSource pageRead = CancellationTokenSource.CreateLinkedTokenSource(token);
+        int page = 1;
+        Task<DeviceOverviewPage>? pending = devices.ReadMonitoringOverviewAsync(page, pageRead.Token, groupId, excludeSelf);
+        try
+        {
+            while (pending is not null)
+            {
+                Task<DeviceOverviewPage> current = pending;
+                pending = null;
+                DeviceOverviewPage batch = await current;
+                if (batch.Items.Count == 0) yield break;
+                // Fetch one confirmed next page while the current page reads Ping and Agent status.
+                if (batch.HasNextPage())
+                    pending = devices.ReadMonitoringOverviewAsync(++page, pageRead.Token, groupId, excludeSelf);
+                yield return batch;
+            }
+        }
+        finally
+        {
+            if (pending is not null)
+            {
+                await pageRead.CancelAsync();
+                try { await pending; }
+                catch (Exception) { /* The consumer abandoned the prefetched page. */ }
+            }
+        }
     }
 
     private async Task<IReadOnlyDictionary<Guid, AgentConnectionStatus>?> ReadAgentConnectionsAsync(DeviceOverviewItem[] devices, CancellationToken token)

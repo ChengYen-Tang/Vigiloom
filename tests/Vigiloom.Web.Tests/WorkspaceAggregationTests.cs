@@ -33,7 +33,7 @@ public sealed class WorkspaceAggregationTests(TestContext context)
             using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
             Guid critical = Guid.CreateVersion7(); Guid host = Guid.CreateVersion7();
             Guid healthyService = Guid.CreateVersion7(); Guid waitingService = Guid.CreateVersion7(); Guid stoppedService = Guid.CreateVersion7();
-            Devices devices = new(critical, host);
+            Devices devices = new(critical, host, pingFails);
             Observations observations = new(healthyService, waitingService, stoppedService);
             TaskCompletionSource agentStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
             Agents agents = new(agentStarted, pingFails);
@@ -48,7 +48,7 @@ public sealed class WorkspaceAggregationTests(TestContext context)
                     services.AddHttpClient<RemoteGroupManagement>().ConfigurePrimaryHttpMessageHandler(() => new Groups());
                     services.AddHttpClient<RemoteServiceMembership>().ConfigurePrimaryHttpMessageHandler(() => new Membership(healthyService, waitingService, stoppedService));
                     services.AddHttpClient<PublicObservationClient>().ConfigurePrimaryHttpMessageHandler(() => observations);
-                    services.RemoveAll<IPingStatusReader>(); services.AddSingleton<IPingStatusReader>(new Ping(critical, host, agentStarted.Task, pingFails));
+                    services.RemoveAll<IPingStatusReader>(); services.AddSingleton<IPingStatusReader>(new Ping(critical, host, devices.SecondPageStarted, agentStarted.Task, pingFails));
                     services.RemoveAll<IAgentOverviewReader>(); services.AddSingleton<IAgentOverviewReader>(agents);
                 });
             });
@@ -65,6 +65,7 @@ public sealed class WorkspaceAggregationTests(TestContext context)
                 Assert.IsTrue(result.Agents.Unavailable);
                 Assert.IsFalse(result.Services.Unavailable);
                 Assert.IsTrue(agents.Cancelled);
+                Assert.IsTrue(devices.CancelledThirdPage);
                 return;
             }
             Assert.IsFalse(result.Ping.Unavailable); Assert.IsFalse(result.Agents.Unavailable); Assert.IsFalse(result.Services.Unavailable);
@@ -84,21 +85,32 @@ public sealed class WorkspaceAggregationTests(TestContext context)
             Assert.HasCount(2, result.Groups);
         }, context.CancellationToken);
 
-    private sealed class Devices(Guid critical, Guid host) : HttpMessageHandler
+    private sealed class Devices(Guid critical, Guid host, bool waitOnThirdPage) : HttpMessageHandler
     {
         private readonly Guid[] first = Enumerable.Range(0, 10).Select(_ => Guid.CreateVersion7()).ToArray();
+        private readonly TaskCompletionSource secondPageStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task SecondPageStarted => secondPageStarted.Task;
         public bool ReadSecondPage { get; private set; }
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        public bool CancelledThirdPage { get; private set; }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            bool second = request.RequestUri!.Query.Contains("page=2", StringComparison.Ordinal);
+            string query = request.RequestUri!.Query;
+            if (query.Contains("page=3", StringComparison.Ordinal))
+            {
+                try { await Task.Delay(Timeout.InfiniteTimeSpan, token); }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { CancelledThirdPage = true; throw; }
+                throw new InvalidOperationException("The abandoned device page returned.");
+            }
+            bool second = query.Contains("page=2", StringComparison.Ordinal);
             ReadSecondPage |= second;
+            if (second) secondPageStarted.TrySetResult();
             Guid[] ids = second ? [critical, host] : first;
             DateTimeOffset now = DateTimeOffset.UtcNow;
             DeviceDetails[] items = ids.Select(id => new DeviceDetails(id, id == critical ? "Critical" : id == host ? "Host" : "Router", "host.example", [], id == host, true, false, now, now, Convert.ToBase64String(new byte[8]))).ToArray();
-            return Json(new DevicePage(items, second ? 2 : 1, 10, 12));
+            return await Json(new DevicePage(items, second ? 2 : 1, 10, waitOnThirdPage ? 21 : 12));
         }
     }
-    private sealed class Ping(Guid critical, Guid host, Task agentStarted, bool fail) : IPingStatusReader
+    private sealed class Ping(Guid critical, Guid host, Task secondPageStarted, Task agentStarted, bool fail) : IPingStatusReader
     {
         public Task<DevicePingStatus> GetStatusAsync(Guid id, IReadOnlyList<string> targets, string version, CancellationToken token) => Task.FromResult(Status(id));
         public async Task<IReadOnlyDictionary<Guid, DevicePingStatus>> GetStatusesAsync(IReadOnlyList<PingDeviceSnapshot> devices, CancellationToken token)
@@ -108,6 +120,7 @@ public sealed class WorkspaceAggregationTests(TestContext context)
                 await agentStarted.WaitAsync(TimeSpan.FromSeconds(5), token);
                 if (fail) throw new HttpRequestException("Network service unavailable");
             }
+            else await secondPageStarted.WaitAsync(TimeSpan.FromSeconds(5), token);
             return devices.ToDictionary(x => x.Id, x => Status(x.Id));
         }
         private DevicePingStatus Status(Guid id)
