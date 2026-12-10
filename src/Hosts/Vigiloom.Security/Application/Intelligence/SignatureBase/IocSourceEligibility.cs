@@ -12,7 +12,6 @@ internal static class IocSourceEligibility
     internal const string HashPath = "iocs/hash-iocs.txt";
     internal const string C2Path = "iocs/c2-iocs.txt";
     internal const string PolicyVersion = "signature-base-ioc-v1";
-    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private static readonly string[] LicenseNotices = ["license", "licence", "spdx", "all rights reserved", "non-commercial", "noncommercial",
         "not for commercial", "no redistribution", "do not redistribute", "gpl-", "gpl ", "cc-by", "cc by", "apache-2.0", "bsd-3-clause"];
 
@@ -21,14 +20,16 @@ internal static class IocSourceEligibility
 
     internal static async Task<IocAssessment?> AssessAsync(SecurityAnalysisDbContext db, Guid sourceId, Guid revisionId, CancellationToken token)
     {
-        Domain.Intelligence.IntelligenceRevision? revision = await db.IntelligenceRevisions.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId && x.Id == revisionId, token);
-        if (revision is null || revision.Revoked || !revision.Normalized || revision.SchemaVersion != SignatureRefresh.SchemaVersion ||
+        Domain.Intelligence.IntelligenceRevision? revision = await db.IntelligenceRevisions.AsNoTracking()
+            .Where(x => x.SourceId == sourceId && x.Id == revisionId && !x.Revoked && x.Normalized)
+            .Where(x => !db.IntelligenceRevisions.Any(other => other.SourceId == sourceId && other.Digest == x.Digest && other.Revoked) &&
+                db.SignatureFiles.Count(file => file.RevisionId == x.Id) == x.RecordCount &&
+                !db.SignatureFiles.Any(file => file.RevisionId == x.Id && file.Kind == (int)SignatureFileKind.LicenseEvidence && file.Path.StartsWith("iocs/")))
+            .SingleOrDefaultAsync(token);
+        if (revision is null || revision.SchemaVersion != SignatureRefresh.SchemaVersion ||
             revision.MappingVersion != SignatureRefresh.MappingVersion || revision.LicenseEvidence != SignatureRefresh.LicenseEvidence ||
             revision.UpstreamVersion.Length != 40 || !revision.UpstreamVersion.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f') ||
-            !CryptographicOperations.FixedTimeEquals(SHA256.HashData(revision.Artifact), revision.Digest) ||
-            await db.IntelligenceRevisions.AnyAsync(x => x.SourceId == sourceId && x.Digest == revision.Digest && x.Revoked, token) ||
-            await db.SignatureFiles.CountAsync(x => x.RevisionId == revisionId, token) != revision.RecordCount ||
-            await db.SignatureFiles.AnyAsync(x => x.RevisionId == revisionId && x.Kind == (int)SignatureFileKind.LicenseEvidence && x.Path.StartsWith("iocs/"), token)) return null;
+            !CryptographicOperations.FixedTimeEquals(SHA256.HashData(revision.Artifact), revision.Digest)) return null;
 
         ReviewedIocFile[] files = await db.SignatureFiles.AsNoTracking().Where(x => x.RevisionId == revisionId &&
             (x.Path == "LICENSE" || x.Path == "README.md" || x.Path == HashPath || x.Path == C2Path))
@@ -50,11 +51,13 @@ internal static class IocSourceEligibility
             if (file.Path == "README.md" && (file.Kind != (int)SignatureFileKind.LicenseEvidence || Convert.ToHexStringLower(digest) != SignatureArchive.ReadmeHash)) return null;
             if (file.Path is HashPath or C2Path)
             {
-                if (file.Kind != (int)SignatureFileKind.Ioc || ContainsLicenseNotice(file.Path, file.Content)) return null;
+                if (file.Kind != (int)SignatureFileKind.Ioc) return null;
                 try
                 {
+                    string text = IocParser.Decode(file.Content);
+                    if (ContainsLicenseNotice(file.Path, text)) return null;
                     int before = indicators.Count;
-                    foreach (IocLine? entry in IocParser.Parse(file.Path, file.Content))
+                    foreach (IocLine entry in IocParser.ParseText(file.Path, text))
                         if (entry.Reason is null) indicators.Add(entry.Kind + ":" + entry.Value); else unsupported++;
                     if (file.Path == HashPath)
                     {
@@ -86,15 +89,12 @@ internal static class IocSourceEligibility
     }
 
     // Repository terms govern IOC data. A new explicit licensing notice needs review; normal attribution is preserved.
-    private static bool ContainsLicenseNotice(string path, byte[] content)
+    private static bool ContainsLicenseNotice(string path, string text)
     {
-        string text;
-        try { text = StrictUtf8.GetString(content); }
-        catch (DecoderFallbackException) { return true; }
-        using StringReader lines = new(text);
-        while (lines.ReadLine() is { } line)
+        int offset = 0;
+        while (offset < text.Length)
         {
-            ReadOnlySpan<char> trimmed = line.AsSpan().TrimStart();
+            ReadOnlySpan<char> trimmed = IocParser.ReadLine(text, ref offset).TrimStart();
             if (!trimmed.StartsWith("#", StringComparison.Ordinal))
             {
                 int separator = path == HashPath ? trimmed.IndexOf(';') : -1;

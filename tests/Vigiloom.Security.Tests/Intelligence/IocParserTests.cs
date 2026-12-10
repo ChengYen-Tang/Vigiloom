@@ -40,4 +40,18 @@ public sealed class IocParserTests
         Assert.AreEqual("ip", entries[4].Kind);
         Assert.AreEqual("2001:db8::1", entries[4].Value);
     }
+
+    [TestMethod]
+    public void Parse_PreservesSourceLineNumbersAndDomainCasing()
+    {
+        IocLine[] entries = IocParser.Parse("iocs/c2-iocs.txt",
+            "# comment\r\nExample.ORG\r192.0.2.1\n\r\ninvalid\u2028domain.example"u8.ToArray()).ToArray();
+
+        Assert.AreSequenceEqual(new[]
+        {
+            new IocLine(2, "domain", "Example.ORG", null),
+            new IocLine(3, "ip", "192.0.2.1", null),
+            new IocLine(5, "unsupported", "invalid\u2028domain.example", "invalid-c2")
+        }, entries);
+    }
 }

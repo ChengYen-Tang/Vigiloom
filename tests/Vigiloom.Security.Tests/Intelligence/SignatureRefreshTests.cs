@@ -369,6 +369,16 @@ public sealed class SignatureRefreshTests(TestContext context)
             revision.RecordCount--;
             await db.SaveChangesAsync(token);
             Assert.IsTrue(await IocSourceEligibility.IsEligibleAsync(db, source.Id, revision.Id, token));
+            IntelligenceRevision revokedDigest = new()
+            {
+                SourceId = source.Id, UpstreamVersion = revision.UpstreamVersion, RetrievedAt = clock.GetUtcNow(),
+                Digest = revision.Digest, Artifact = revision.Artifact, SchemaVersion = revision.SchemaVersion,
+                MappingVersion = "signature-base-previous", LicenseEvidence = revision.LicenseEvidence, Normalized = true, Revoked = true
+            };
+            db.IntelligenceRevisions.Add(revokedDigest);
+            await db.SaveChangesAsync(token);
+            Assert.AreEqual(IocSourceAvailability.Unavailable, (await catalog.GetActiveAsync(token)).Availability);
+            db.IntelligenceRevisions.Remove(revokedDigest);
             revision.Revoked = true;
             await db.SaveChangesAsync(token);
             Assert.AreEqual(IocSourceAvailability.Unavailable, (await catalog.GetActiveAsync(token)).Availability);
