@@ -135,7 +135,7 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
         metric.HasIndex(x => new { x.AgentId, x.OccurredAt, x.RowId });
         metric.HasIndex(x => new { x.AgentId, x.Kind, x.OccurredAt, x.RowId });
         metric.HasIndex(x => x.RowId).HasFilter("[Aggregated] = 0").HasDatabaseName("IX_HostMetrics_Unaggregated");
-        metric.HasIndex(x => new { x.OccurredAt, x.RowId }).HasFilter("[Aggregated] = 1").HasDatabaseName("IX_HostMetrics_Retention");
+        metric.HasIndex(x => new { x.OccurredAt, x.RowId }).HasDatabaseName("IX_HostMetrics_Retention");
 
         Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<HostMetricRollup> rollup = modelBuilder.Entity<HostMetricRollup>();
         rollup.ToTable("HostMetricRollups");

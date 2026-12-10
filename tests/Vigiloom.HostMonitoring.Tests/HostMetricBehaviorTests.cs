@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.HostMonitoring.Application;
@@ -67,6 +68,10 @@ public sealed class HostMetricBehaviorTests(TestContext context)
                 await migrator.MigrateAsync(null, token);
                 Assert.AreEqual(0, await db.Database.SqlQueryRaw<int>(
                     "SELECT COUNT(*) AS [Value] FROM sys.partitions WHERE object_id = OBJECT_ID('agent.HostMetrics') AND index_id > 0 AND data_compression_desc <> 'PAGE'").SingleAsync(token));
+                Assert.IsFalse(await db.Database.SqlQueryRaw<bool>("""
+                    SELECT [has_filter] AS [Value] FROM sys.indexes
+                    WHERE [object_id] = OBJECT_ID('agent.HostMetrics') AND [name] = 'IX_HostMetrics_Retention'
+                    """).SingleAsync(token));
                 Assert.AreEqual(0, await db.Database.SqlQueryRaw<int>(
                     "SELECT COUNT(*) AS [Value] FROM sys.partitions WHERE object_id = OBJECT_ID('agent.HostMetricRollups') AND index_id > 0 AND data_compression_desc <> 'PAGE'").SingleAsync(token));
                 Assert.AreEqual(6, await db.HostMetrics.CountAsync(token));
@@ -168,7 +173,17 @@ public sealed class HostMetricBehaviorTests(TestContext context)
             Assert.AreEqual(20d, Assert.ContainsSingle(aggregate.Buckets).Average);
             await Assert.ThrowsAsync<ArgumentException>(() => history.GetAsync(device, now.AddHours(-25), now, null, null, token));
 
-            await maintenance.RetainAsync(token);
+            await using (HostMonitoringDbContext writer = await factory.CreateDbContextAsync(token))
+            await using (IDbContextTransaction transaction = await writer.Database.BeginTransactionAsync(token))
+            {
+                writer.HostMetrics.Add(new HostMetric(agent, batch, 3,
+                    new(Guid.CreateVersion7(), now, AgentMetricKind.CpuCorePercent, "cpu", null, 40), now));
+                await writer.SaveChangesAsync(token);
+                using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+                deadline.CancelAfter(TimeSpan.FromSeconds(5));
+                await maintenance.RetainAsync(deadline.Token);
+                await transaction.RollbackAsync(token);
+            }
             await using HostMonitoringDbContext result = await factory.CreateDbContextAsync(token);
             Assert.IsFalse(await result.HostMetrics.AnyAsync(x => x.MessageId == oldId, token));
             Assert.IsFalse(await result.HostMetrics.AnyAsync(x => x.MessageId == delayedId, token));

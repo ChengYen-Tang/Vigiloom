@@ -23,15 +23,9 @@ internal static class HostMetricRetentionCore
         DateTimeOffset now = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
         DateTimeOffset cutoff = now.AddHours(-HostMetricRetention.Hours);
         IQueryable<HostMetric> expired = db.Set<HostMetric>().Where(x => x.OccurredAt < cutoff);
-        IQueryable<long> sampleIds = expired.Where(x => x.Aggregated)
-            .OrderBy(x => x.OccurredAt).ThenBy(x => x.RowId).Select(x => x.RowId).Take(BatchSize);
+        IQueryable<long> sampleIds = expired.OrderBy(x => x.OccurredAt).ThenBy(x => x.RowId)
+            .Select(x => x.RowId).Take(BatchSize);
         int removedSamples = await expired.Where(x => sampleIds.Contains(x.RowId)).ExecuteDeleteAsync(token);
-        if (removedSamples < BatchSize)
-        {
-            IQueryable<long> unaggregated = expired.Where(x => !x.Aggregated).OrderBy(x => x.RowId)
-                .Select(x => x.RowId).Take(BatchSize - removedSamples);
-            removedSamples += await expired.Where(x => unaggregated.Contains(x.RowId)).ExecuteDeleteAsync(token);
-        }
         // Queries can read retained raw samples for a bucket crossing the cutoff.
         IQueryable<long> rollupIds = db.Set<HostMetricRollup>().Where(x => x.WindowStart < cutoff)
             .OrderBy(x => x.WindowStart).ThenBy(x => x.RowId).Select(x => x.RowId).Take(BatchSize);

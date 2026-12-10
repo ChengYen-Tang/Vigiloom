@@ -3,6 +3,7 @@ using System;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Vigiloom.HostMonitoring.Persistence;
 
@@ -13,7 +14,7 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
     [DbContext(typeof(HostMonitoringDbContext))]
     partial class HostMonitoringDbContextModelSnapshot : ModelSnapshot
     {
-        public override string LastMigrationId => "20261209204105_CoverAgentReceiptUsage";
+        public override string LastMigrationId => "20261210063501_SeekExpiredHostMetrics";
 
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
@@ -1064,8 +1065,7 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
                         .IsUnique();
 
                     b.HasIndex("OccurredAt", "RowId")
-                        .HasDatabaseName("IX_HostMetrics_Retention")
-                        .HasFilter("[Aggregated] = 1");
+                        .HasDatabaseName("IX_HostMetrics_Retention");
 
                     b.HasIndex("AgentId", "OccurredAt", "RowId");
 
@@ -1275,7 +1275,7 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
 
             modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.HostSecurityBatch", b =>
                 {
-                    var rowId = b.Property<long>("RowId")
+                    PropertyBuilder<long> rowId = b.Property<long>("RowId")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bigint");
 
@@ -1314,7 +1314,7 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
                     b.Property<DateTimeOffset>("ReceivedAt")
                         .HasColumnType("datetimeoffset");
 
-                    var key = b.HasKey("RowId");
+                    KeyBuilder key = b.HasKey("RowId");
 
                     SqlServerKeyBuilderExtensions.IsClustered(key);
 
