@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
+using Vigiloom.Security.Domain.Intelligence;
 using Vigiloom.Security.Persistence;
 
 namespace Vigiloom.Security.Application.Intelligence.SignatureBase;
@@ -18,7 +19,8 @@ internal static class IocSourceEligibility
     internal static async Task<bool> IsEligibleAsync(SecurityAnalysisDbContext db, Guid sourceId, Guid revisionId, CancellationToken token) =>
         await AssessAsync(db, sourceId, revisionId, token) is not null;
 
-    internal static async Task<IocAssessment?> AssessAsync(SecurityAnalysisDbContext db, Guid sourceId, Guid revisionId, CancellationToken token)
+    internal static async Task<IocAssessment?> AssessAsync(SecurityAnalysisDbContext db, Guid sourceId, Guid revisionId,
+        CancellationToken token, IocAssessment? cached = null)
     {
         Domain.Intelligence.IntelligenceRevision? revision = await db.IntelligenceRevisions.AsNoTracking()
             .Where(x => x.SourceId == sourceId && x.Id == revisionId && !x.Revoked && x.Normalized)
@@ -31,9 +33,18 @@ internal static class IocSourceEligibility
             revision.UpstreamVersion.Length != 40 || !revision.UpstreamVersion.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f') ||
             !CryptographicOperations.FixedTimeEquals(SHA256.HashData(revision.Artifact), revision.Digest)) return null;
 
-        ReviewedIocFile[] files = await db.SignatureFiles.AsNoTracking().Where(x => x.RevisionId == revisionId &&
+        IOrderedQueryable<SignatureFile> reviewedFiles = db.SignatureFiles.AsNoTracking().Where(x => x.RevisionId == revisionId &&
             (x.Path == "LICENSE" || x.Path == "README.md" || x.Path == HashPath || x.Path == C2Path))
-            .OrderBy(x => x.Path).Select(x => new ReviewedIocFile(x.Path, x.Kind, x.Content, x.Digest)).ToArrayAsync(token);
+            .OrderBy(x => x.Path);
+        if (cached is not null && cached.RevisionId == revision.Id && cached.Commit == revision.UpstreamVersion)
+        {
+            // The serializable source read proves the current rows still contain the reviewed bytes.
+            IocFileFingerprint[] fingerprints = await reviewedFiles.Where(x => x.Digest == x.ContentFingerprint)
+                .Select(x => new IocFileFingerprint(x.Path, x.Kind, x.Digest)).ToArrayAsync(token);
+            if (cached.Matches(fingerprints)) return cached;
+        }
+
+        ReviewedIocFile[] files = await reviewedFiles.Select(x => new ReviewedIocFile(x.Path, x.Kind, x.Content, x.Digest)).ToArrayAsync(token);
         if (files.Length != 4) return null;
         HashSet<string> indicators = new(StringComparer.OrdinalIgnoreCase);
         int unsupported = 0;
@@ -84,8 +95,8 @@ internal static class IocSourceEligibility
         BinaryPrimitives.WriteInt32BigEndian(counts[8..], hashCount);
         BinaryPrimitives.WriteInt32BigEndian(counts[12..], c2Count);
         digestBuilder.AppendData(counts);
-        return new(valid, unsupported, hashCount, c2Count, Convert.ToHexStringLower(digestBuilder.GetHashAndReset()),
-            revision.UpstreamVersion, hashes, addresses);
+        return new(revision.Id, valid, unsupported, hashCount, c2Count, Convert.ToHexStringLower(digestBuilder.GetHashAndReset()),
+            revision.UpstreamVersion, hashes, addresses, files.Select(x => new IocFileFingerprint(x.Path, x.Kind, x.Digest)).ToArray());
     }
 
     // Repository terms govern IOC data. A new explicit licensing notice needs review; normal attribution is preserved.
@@ -108,7 +119,23 @@ internal static class IocSourceEligibility
     }
 }
 
-internal sealed record IocAssessment(int ValidCount, int UnsupportedCount, int HashCount, int C2Count,
-    string ManifestSha256, string Commit, ReviewedIocFile Hashes, ReviewedIocFile Addresses);
+internal sealed record IocAssessment(Guid RevisionId, int ValidCount, int UnsupportedCount, int HashCount, int C2Count,
+    string ManifestSha256, string Commit, ReviewedIocFile Hashes, ReviewedIocFile Addresses, IocFileFingerprint[] Fingerprints)
+{
+    internal bool Matches(IocFileFingerprint[] current)
+    {
+        if (current.Length != Fingerprints.Length) return false;
+        for (int index = 0; index < current.Length; index++)
+        {
+            IocFileFingerprint expected = Fingerprints[index];
+            IocFileFingerprint actual = current[index];
+            if (expected.Path != actual.Path || expected.Kind != actual.Kind ||
+                !CryptographicOperations.FixedTimeEquals(expected.Digest, actual.Digest)) return false;
+        }
+        return true;
+    }
+}
+
+internal sealed record IocFileFingerprint(string Path, int Kind, byte[] Digest);
 
 internal sealed record ReviewedIocFile(string Path, int Kind, byte[] Content, byte[] Digest);

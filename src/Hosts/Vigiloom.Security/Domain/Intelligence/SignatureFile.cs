@@ -12,4 +12,5 @@ public sealed class SignatureFile
     public int Kind { get; set; }
     public required byte[] Digest { get; set; }
     public required byte[] Content { get; set; }
+    internal byte[]? ContentFingerprint { get; private set; }
 }

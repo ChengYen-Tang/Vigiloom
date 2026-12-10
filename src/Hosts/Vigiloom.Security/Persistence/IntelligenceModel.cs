@@ -234,6 +234,8 @@ internal static class IntelligenceModel
         sigmaManifest.HasOne<IntelligenceRevision>().WithMany().HasForeignKey(x => x.RevisionId).OnDelete(DeleteBehavior.NoAction);
 
         Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<SignatureFile> signature = model.Entity<SignatureFile>();
+        signature.Property(x => x.ContentFingerprint).HasColumnType("binary(32)")
+            .HasComputedColumnSql("CASE WHEN [Path] IN (N'LICENSE', N'README.md', N'iocs/hash-iocs.txt', N'iocs/c2-iocs.txt') THEN CONVERT(binary(32), HASHBYTES('SHA2_256', [Content])) END", stored: true);
         signature.ToTable("SignatureFiles", t =>
         {
             t.HasCheckConstraint("CK_SignatureFiles_Content",

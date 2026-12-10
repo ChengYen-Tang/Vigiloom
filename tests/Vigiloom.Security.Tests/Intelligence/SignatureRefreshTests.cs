@@ -348,8 +348,19 @@ public sealed class SignatureRefreshTests(TestContext context)
             Assert.AreSequenceEqual("hash;description"u8.ToArray(), content.Content);
             Assert.AreEqual("DRL-1.1", content.License);
             Assert.AreEqual($"https://github.com/Neo23x0/signature-base/blob/{First}/LICENSE", content.LicenseUrl);
+            IIocSource matching = catalog;
+            IocSourceSnapshot firstMatch = await matching.GetActiveForMatchingAsync(token);
+            Assert.IsNotNull(firstMatch.Matcher);
+            Assert.IsNull(firstMatch.Hashes);
+            Assert.IsNull(firstMatch.Addresses);
+            content.Content[0] ^= 0xff;
+            IocSourceSnapshot sameContent = await catalog.GetActiveAsync(token);
+            Assert.IsNotNull(sameContent.Hashes);
+            Assert.AreSequenceEqual("hash;description"u8.ToArray(), sameContent.Hashes.Content);
+            Assert.AreSame(firstMatch.Matcher.Value, (await matching.GetActiveForMatchingAsync(token)).Matcher!.Value);
             SignatureFile? file = await db.SignatureFiles.SingleAsync(x => x.Path == IocSourceEligibility.HashPath, token);
             byte[] original = file.Content;
+            byte[] originalDigest = file.Digest;
             file.Content = [1];
             await db.SaveChangesAsync(token);
             Assert.IsFalse(await IocSourceEligibility.IsEligibleAsync(db, source.Id, revision.Id, token));
@@ -357,7 +368,16 @@ public sealed class SignatureRefreshTests(TestContext context)
             Assert.AreEqual(IocSourceAvailability.Unavailable, corrupt.Availability);
             Assert.IsNull(corrupt.Hashes);
             Assert.IsNull(corrupt.Addresses);
+            Assert.AreEqual(IocSourceAvailability.Unavailable, (await matching.GetActiveForMatchingAsync(token)).Availability);
+            file.Content = Encoding.UTF8.GetBytes(new string('a', 64));
+            file.Digest = SHA256.HashData(file.Content);
+            await db.SaveChangesAsync(token);
+            IocSourceSnapshot changedMatch = await matching.GetActiveForMatchingAsync(token);
+            Assert.IsNotNull(changedMatch.Matcher);
+            Assert.AreNotSame(firstMatch.Matcher.Value, changedMatch.Matcher.Value);
+            Assert.AreEqual(firstMatch.ValidCount + 1, changedMatch.ValidCount);
             file.Content = original;
+            file.Digest = originalDigest;
             SignatureFile exception = new()
             { RevisionId = revision.Id, Path = "iocs/LICENSE.extra", Kind = 2,
                 Content = [1], Digest = SHA256.HashData([1]) };

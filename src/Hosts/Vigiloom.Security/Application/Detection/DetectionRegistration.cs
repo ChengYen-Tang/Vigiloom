@@ -13,7 +13,7 @@ public static class DetectionRegistration
 {
     public static IServiceCollection AddHostDetection(this IServiceCollection services)
     {
-        services.TryAddScoped<IIocSource, IocSource>();
+        services.TryAddSingleton<IIocSource, IocSource>();
         services.AddScoped<SigmaCatalog>();
         services.AddScoped<SigmaRuleSetLoader>();
         services.AddScoped<SigmaEnabledRules>();

@@ -13,7 +13,7 @@ namespace Vigiloom.Security.Persistence.Migrations
     [DbContext(typeof(SecurityAnalysisDbContext))]
     partial class SecurityAnalysisDbContextModelSnapshot : ModelSnapshot
     {
-        public override string LastMigrationId => "20261210024859_IndexRevokedIntelligenceDigests";
+        public override string LastMigrationId => "20261210041421_FingerprintReviewedSignatureFiles";
 
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
@@ -1936,6 +1936,11 @@ namespace Vigiloom.Security.Persistence.Migrations
                     b.Property<byte[]>("Content")
                         .IsRequired()
                         .HasColumnType("varbinary(max)");
+
+                    b.Property<byte[]>("ContentFingerprint")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("binary(32)")
+                        .HasComputedColumnSql("CASE WHEN [Path] IN (N'LICENSE', N'README.md', N'iocs/hash-iocs.txt', N'iocs/c2-iocs.txt') THEN CONVERT(binary(32), HASHBYTES('SHA2_256', [Content])) END", true);
 
                     b.Property<byte[]>("Digest")
                         .IsRequired()

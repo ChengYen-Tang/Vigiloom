@@ -26,18 +26,18 @@ internal sealed class IocHostLogHandler(IIocSource source, IHostLogReader logs, 
             dispatch.MessageIds.Any(x => x.Version != 7)) throw new InvalidDataException("Invalid host log dispatch.");
         if (await DeviceHistoryDeletion.IsDeletedAsync(connection, transaction, dispatch.DeviceId, cancellationToken)) return;
 
-        IocSourceSnapshot selection = await source.GetActiveAsync(cancellationToken);
+        IocSourceSnapshot selection = await source.GetActiveForMatchingAsync(cancellationToken);
         if (selection.Availability == IocSourceAvailability.Disabled) return;
         if (selection.Availability != IocSourceAvailability.Ready || selection.SourceId is not { } sourceId ||
             selection.RevisionId is not { } revisionId || selection.ActivationVersion is not { } activationVersion ||
-            selection.Hashes is not { } hashes || selection.Addresses is not { } addresses)
+            selection.Matcher is null && (selection.Hashes is null || selection.Addresses is null))
         {
             if (!await IsEnabledAsync()) return;
             logger.LogWarning("IOC source is unavailable: {Status}.", selection.Availability);
             throw new InvalidOperationException("The active IOC source is unavailable.");
         }
         IReadOnlyList<HostLogEntry> events = await logs.ReadAsync(dispatch.AgentId, dispatch.MessageIds, cancellationToken);
-        IocMatcher matcher = new(hashes.Content, addresses.Content);
+        IocMatcher matcher = selection.Matcher?.Value ?? new(selection.Hashes!.Content, selection.Addresses!.Content);
         DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
             .UseSqlServer(connection, sql => sql.UseCompatibilityLevel(SqlServerRegistration.CompatibilityLevel)
                 .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;

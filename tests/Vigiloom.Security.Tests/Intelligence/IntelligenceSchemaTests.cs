@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using System.Security.Cryptography;
 using Vigiloom.Security.Domain.Intelligence;
 using Vigiloom.Security.Persistence;
 using Vigiloom.Security.Tests.Fixtures;
@@ -84,6 +85,54 @@ public sealed class IntelligenceSchemaTests(TestContext context)
                 Digest = digest, Artifact = [1], SchemaVersion = "test", MappingVersion = mapping,
                 LicenseEvidence = "fixture", Revoked = true
             };
+        }, context.CancellationToken);
+
+    [TestMethod]
+    public Task SignatureFileFingerprint_UpgradesExistingReviewedFilesAndTracksContentEdits() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+                .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
+                    .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
+            await using SecurityAnalysisDbContext db = new(options);
+            string previous = db.Database.GetMigrations().Single(x => x.EndsWith("_IndexRevokedIntelligenceDigests", StringComparison.Ordinal));
+            IMigrator migrator = db.GetService<IMigrator>();
+            await migrator.MigrateAsync(previous, token);
+
+            IntelligenceSource source = new() { Key = "signature-base" };
+            IntelligenceRevision revision = new()
+            {
+                SourceId = source.Id, UpstreamVersion = "v1", RetrievedAt = DateTimeOffset.UtcNow,
+                Digest = new byte[32], Artifact = [1], SchemaVersion = "test", MappingVersion = "test", LicenseEvidence = "fixture"
+            };
+            db.IntelligenceSources.Add(source);
+            db.IntelligenceRevisions.Add(revision);
+            await db.SaveChangesAsync(token);
+            byte[] original = [1, 2];
+            string reviewedPath = "iocs/hash-iocs.txt";
+            string unrelatedPath = "yara/other.yar";
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO security.SignatureFiles (RevisionId, Path, Kind, Digest, Content)
+                VALUES ({revision.Id}, {reviewedPath}, 0, {revision.Digest}, {original}),
+                       ({revision.Id}, {unrelatedPath}, 1, {revision.Digest}, {original})
+                """, token);
+
+            await migrator.MigrateAsync(null, token);
+            Assert.AreSequenceEqual(SHA256.HashData(original), await FingerprintAsync(reviewedPath));
+            Assert.IsNull(await FingerprintAsync(unrelatedPath));
+            byte[] replacement = [3, 4, 5];
+            await db.Database.ExecuteSqlAsync($"UPDATE security.SignatureFiles SET Content = {replacement} WHERE Path = {reviewedPath}", token);
+            Assert.AreSequenceEqual(SHA256.HashData(replacement), await FingerprintAsync(reviewedPath));
+
+            await migrator.MigrateAsync(previous, token);
+            byte[] retained = await db.Database.SqlQuery<byte[]>($"SELECT Content AS [Value] FROM security.SignatureFiles WHERE Path = {reviewedPath}").SingleAsync(token);
+            Assert.AreSequenceEqual(replacement, retained);
+            Assert.AreEqual(0, await db.Database.SqlQueryRaw<int>("""
+                SELECT CASE WHEN COL_LENGTH('security.SignatureFiles', 'ContentFingerprint') IS NULL THEN 0 ELSE 1 END AS [Value]
+                """).SingleAsync(token));
+
+            Task<byte[]?> FingerprintAsync(string path) => db.SignatureFiles.AsNoTracking().Where(x => x.Path == path)
+                .Select(x => x.ContentFingerprint).SingleAsync(token);
         }, context.CancellationToken);
 
     [TestMethod]
