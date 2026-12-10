@@ -8,6 +8,14 @@ namespace Vigiloom.Observability.Application;
 /// <summary>Locks the current source and approved binding for the caller's telemetry transaction.</summary>
 public static class ServiceReceptionAuthorization
 {
+    private const string ActiveSource = """
+        FROM [service].[Sources] WITH (HOLDLOCK) WHERE [Id] = @source AND [RevokedAt] IS NULL
+        """;
+    private const string ApprovedBinding = """
+        WHERE [SourceId] = @source AND [ServiceNamespaceBytes] = @namespace AND [ServiceKey] = @key
+            AND [Environment] = @environment AND [RevokedAt] IS NULL AND [ArchivedAt] IS NULL
+        """;
+
     /// <summary>
     /// The source ID must come from a successfully authenticated source credential. The caller must
     /// retain the same open connection and transaction through its telemetry write and commit.
@@ -47,10 +55,33 @@ public static class ServiceReceptionAuthorization
         // the lock until this same transaction commits or rolls back, including under RCSI.
         await using DbCommand source = connection.CreateCommand();
         source.Transaction = transaction;
-        source.CommandText = "SELECT [Id] FROM [service].[Sources] WITH (HOLDLOCK) WHERE [Id] = @source AND [RevokedAt] IS NULL" + (version is null ? "" : " AND [Version] = @version");
+        source.CommandText = "SELECT [Id] " + ActiveSource + (version is null ? "" : " AND [Version] = @version");
         Add(source, "@source", DbType.Guid, authenticatedSourceId);
         if (version is not null) Add(source, "@version", DbType.Binary, version, 8);
         return await source.ExecuteScalarAsync(token) is not null;
+    }
+
+    // Discovery may call Resources after this command. Keep only the source lock across that call.
+    internal static async Task<DiscoveryBindingStatus> ReadForDiscoveryAsync(DbConnection connection, DbTransaction transaction,
+        AuthenticatedSource source, string? key, string environment, byte[] namespaceBytes, CancellationToken token)
+    {
+        if (source.SourceId.Version != 7 || source.Version is not { Length: 8 }) return DiscoveryBindingStatus.SourceUnavailable;
+        await using DbCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $$"""
+            IF NOT EXISTS (SELECT 1 {{ActiveSource}} AND [Version] = @version)
+                SELECT 0;
+            ELSE IF @key IS NOT NULL AND EXISTS (SELECT 1 FROM [service].[Services] WITH (READCOMMITTED) {{ApprovedBinding}})
+                SELECT 1;
+            ELSE
+                SELECT 2;
+            """;
+        Add(command, "@source", DbType.Guid, source.SourceId);
+        Add(command, "@version", DbType.Binary, source.Version, 8);
+        Add(command, "@namespace", DbType.Binary, namespaceBytes, 256);
+        Add(command, "@key", DbType.String, (object?)key ?? DBNull.Value, 128);
+        Add(command, "@environment", DbType.String, environment, 64);
+        return (DiscoveryBindingStatus)Convert.ToInt32(await command.ExecuteScalarAsync(token));
     }
 
     // Only for a source already authorized by this transaction.
@@ -66,7 +97,7 @@ public static class ServiceReceptionAuthorization
     {
         await using DbCommand service = connection.CreateCommand();
         service.Transaction = transaction;
-        service.CommandText = "SELECT [Id], [ApprovedAt] FROM [service].[Services] WITH (HOLDLOCK) WHERE [SourceId] = @source AND [ServiceNamespaceBytes] = @namespace AND [ServiceKey] = @key AND [Environment] = @environment AND [RevokedAt] IS NULL AND [ArchivedAt] IS NULL";
+        service.CommandText = "SELECT [Id], [ApprovedAt] FROM [service].[Services] WITH (HOLDLOCK) " + ApprovedBinding;
         Add(service, "@source", DbType.Guid, authenticatedSourceId);
         Add(service, "@namespace", DbType.Binary, namespaceBytes, 256);
         Add(service, "@key", DbType.String, serviceKey, 128);
@@ -85,5 +116,7 @@ public static class ServiceReceptionAuthorization
         command.Parameters.Add(parameter);
     }
 }
+
+internal enum DiscoveryBindingStatus { SourceUnavailable = 0, Known = 1, Unknown = 2 }
 
 public sealed record ServiceReceptionBinding(Guid ServiceId, DateTimeOffset ApprovedAt);

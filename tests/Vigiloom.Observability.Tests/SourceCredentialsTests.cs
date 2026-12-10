@@ -14,6 +14,7 @@ using Vigiloom.Contracts.Resources;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Observability.Application;
 using Vigiloom.Observability.Application.Telemetry;
+using Vigiloom.Observability.Domain;
 using Vigiloom.Observability.Persistence;
 using Vigiloom.Observability.Tests.Fixtures;
 using Vigiloom.Testing.SqlServer;
@@ -69,6 +70,54 @@ public sealed class SourceCredentialsTests(TestContext context)
             Assert.IsTrue(await admin.RevokeAsync(issued.SourceId, actor, token));
             Assert.AreEqual(CandidateObservation.SourceUnavailable, await observer.ObserveAsync(current, "orders", "prod", "orders", token));
             Assert.AreEqual(2, handler.RequestCount);
+        }, context.CancellationToken);
+
+    [TestMethod]
+    public Task OnlyAnActiveBindingWithTheCurrentCredentialCanSkipRemoteDiscovery() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>()
+                .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
+            PooledDbContextFactory<ServiceObservabilityDbContext> factory = new(options);
+            await using ServiceObservabilityDbContext db = await factory.CreateDbContextAsync(token);
+            await db.Database.MigrateAsync(token);
+            Guid actor = Guid.CreateVersion7();
+            SourceAdministration admin = new(factory, new NoopAuditWriter());
+            SourceCredentialIssue issue = await admin.IssueAsync("collector", actor, token);
+            AuthenticatedSource? credential = await new SourceCredentials(factory, TimeProvider.System).AuthenticateVersionedAsync(issue.Secret, token);
+            Assert.IsNotNull(credential);
+
+            MonitoredService service = MonitoredService.FromResource(Guid.CreateVersion7(), issue.SourceId,
+                "orders", "prod", "Orders", DateTimeOffset.UtcNow, "namespace-a");
+            db.Services.Add(service);
+            await db.SaveChangesAsync(token);
+
+            using UnavailableResources handler = new();
+            using HttpClient client = new(handler) { BaseAddress = new Uri("http://resources") };
+            RemoteCandidateObserver observer = new(client, factory);
+            Assert.AreEqual(CandidateObservation.AlreadyApproved,
+                await observer.ObserveAsync(credential, "orders", "prod", "Orders", token, "namespace-a"));
+            Assert.AreEqual(0, handler.RequestCount);
+            Assert.AreEqual(CandidateObservation.Busy,
+                await observer.ObserveAsync(credential, "orders", "prod", "Orders", token, "Namespace-a"));
+            Assert.AreEqual(1, handler.RequestCount);
+            Assert.AreEqual(CandidateObservation.Busy,
+                await observer.ObserveAsync(credential, "orders", "prod", "", token, "namespace-a"));
+            Assert.AreEqual(2, handler.RequestCount);
+
+            service.Revoke(DateTimeOffset.UtcNow);
+            await db.SaveChangesAsync(token);
+            Assert.AreEqual(CandidateObservation.Busy,
+                await observer.ObserveAsync(credential, "orders", "prod", "Orders", token, "namespace-a"));
+            Assert.AreEqual(3, handler.RequestCount);
+
+            service.Resume(DateTimeOffset.UtcNow);
+            await db.SaveChangesAsync(token);
+            SourceRotationResult rotation = await admin.RotateAsync(issue.SourceId, credential.Version, actor, token);
+            Assert.AreEqual(SourceRotationStatus.Rotated, rotation.Status);
+            Assert.AreEqual(CandidateObservation.SourceUnavailable,
+                await observer.ObserveAsync(credential, "orders", "prod", "Orders", token, "namespace-a"));
+            Assert.AreEqual(3, handler.RequestCount);
         }, context.CancellationToken);
 
     [TestMethod]
@@ -135,6 +184,17 @@ public sealed class SourceCredentialsTests(TestContext context)
             if (Interlocked.Increment(ref requestCount) == 2) ConcurrentRequests.TrySetResult();
             await Release.Task.WaitAsync(token);
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(ApplicationObservationStatus.AlreadyApproved) };
+        }
+    }
+
+    private sealed class UnavailableResources : HttpMessageHandler
+    {
+        internal int RequestCount { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            RequestCount++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
         }
     }
 }
