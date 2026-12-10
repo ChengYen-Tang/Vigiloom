@@ -13,6 +13,10 @@ internal readonly record struct InstanceLimits(int PerService, int Total);
 /// <summary>Resolves instance identity within an authenticated receiver's write transaction.</summary>
 public static class ServiceInstanceResolver
 {
+    internal const string ServiceLockPrefix = "Vigiloom.ServiceInstances.";
+    internal const string CentralPolicy = "FROM [service].[InstancePolicies] WITH (HOLDLOCK) WHERE [Name] = N'central'";
+    internal static readonly InstanceLimits DefaultLimits = new(1_000, 100_000);
+
     private static readonly Encoding StrictUnicode = new UnicodeEncoding(false, false, true);
 
     /// <remarks>
@@ -46,9 +50,9 @@ public static class ServiceInstanceResolver
         // Keep the effective policy stable until commit, including when the default has not yet been saved.
         await using DbCommand policy = connection.CreateCommand();
         policy.Transaction = transaction;
-        policy.CommandText = "SELECT [PerService], [Total] FROM [service].[InstancePolicies] WITH (HOLDLOCK) WHERE [Name] = N'central'";
+        policy.CommandText = "SELECT [PerService], [Total] " + CentralPolicy;
         await using DbDataReader reader = await policy.ExecuteReaderAsync(token);
-        return await reader.ReadAsync(token) ? new(reader.GetInt32(0), reader.GetInt32(1)) : new(1_000, 100_000);
+        return await reader.ReadAsync(token) ? new(reader.GetInt32(0), reader.GetInt32(1)) : DefaultLimits;
     }
 
     // The batch has already authorized the source and binding and acquired the policy and service locks.
@@ -141,7 +145,7 @@ public static class ServiceInstanceResolver
     }
 
     internal static Task<bool> LockServiceAsync(DbConnection connection, DbTransaction transaction, Guid serviceId, CancellationToken token) =>
-        LockAsync(connection, transaction, $"Vigiloom.ServiceInstances.{serviceId:D}", token);
+        LockAsync(connection, transaction, $"{ServiceLockPrefix}{serviceId:D}", token);
 
     private static void Add(DbCommand command, string name, DbType type, object value, int size = 0)
     {

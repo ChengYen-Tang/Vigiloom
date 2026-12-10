@@ -269,6 +269,11 @@ public sealed class ServiceInstanceTests(TestContext context)
             await using (ServiceObservabilityDbContext deleting = new(options))
             await using (IDbContextTransaction deletion = await deleting.Database.BeginTransactionAsync(token))
             {
+                string firstLock = $"Vigiloom.ServiceInstances.{first.Id:D}";
+                int canLockFirst = await deleting.Database.SqlQuery<int>($"""
+                    SELECT APPLOCK_TEST(N'public', {firstLock}, 'Exclusive', 'Transaction') AS [Value]
+                    """).SingleAsync(token);
+                Assert.AreEqual(0, canLockFirst);
                 Assert.IsTrue(await ServiceInstanceResolver.LockServiceAsync(deleting.Database.GetDbConnection(), deletion.GetDbTransaction(), second.Id, token));
                 Assert.AreEqual(1, await deleting.Instances.Where(instance => instance.ServiceId == second.Id).ExecuteDeleteAsync(token));
                 await deletion.CommitAsync(token);

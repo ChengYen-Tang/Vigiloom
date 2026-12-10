@@ -24,6 +24,20 @@ internal static class BatchAuthorization
     {
         DbConnection connection = db.Database.GetDbConnection();
         DbTransaction transaction = tx.GetDbTransaction();
+        if (keys.Count == 1 && version is { Length: 8 })
+        {
+            ServiceKey key = keys[0];
+            LockedReceptionBinding single = await ServiceReceptionAuthorization.LockSingleBatchAsync(connection, transaction, sourceId,
+                version, key.Name, key.Environment, key.Namespace, token);
+            return single.Status switch
+            {
+                ReceptionBindingStatus.SourceUnavailable => new(true, null),
+                ReceptionBindingStatus.Ready => new(false, new BatchInstances(connection, transaction, sourceId,
+                    single.Limits, new Dictionary<ServiceKey, ServiceReceptionBinding?>(1) { [key] = single.Binding })),
+                _ => new(false, null)
+            };
+        }
+
         bool sourceAuthorized = await ServiceReceptionAuthorization.LockSourceAsync(connection, transaction, sourceId, version, token);
         if (!sourceAuthorized && version is not null) return new(true, null);
         Dictionary<ServiceKey, ServiceReceptionBinding?> bindings = new(keys.Count);

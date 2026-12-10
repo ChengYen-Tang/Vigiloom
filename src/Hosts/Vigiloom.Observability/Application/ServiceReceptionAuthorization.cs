@@ -84,6 +84,54 @@ public static class ServiceReceptionAuthorization
         return (DiscoveryBindingStatus)Convert.ToInt32(await command.ExecuteScalarAsync(token));
     }
 
+    // Keep the same source -> binding -> instance policy -> service lock order as the multi-service path.
+    internal static async Task<LockedReceptionBinding> LockSingleBatchAsync(DbConnection connection, DbTransaction transaction,
+        Guid sourceId, byte[] version, string serviceKey, string environment, string serviceNamespace, CancellationToken token)
+    {
+        if (sourceId.Version != 7 || version.Length != 8) return new(ReceptionBindingStatus.SourceUnavailable);
+        await using DbCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $$"""
+            IF NOT EXISTS (SELECT 1 {{ActiveSource}} AND [Version] = @version)
+            BEGIN
+                SELECT 0;
+                RETURN;
+            END;
+
+            DECLARE @serviceId uniqueidentifier, @approvedAt datetimeoffset(7);
+            SELECT @serviceId = [Id], @approvedAt = [ApprovedAt] FROM [service].[Services] WITH (HOLDLOCK) {{ApprovedBinding}};
+
+            DECLARE @perService int = @defaultPerService, @total int = @defaultTotal;
+            SELECT @perService = [PerService], @total = [Total] {{ServiceInstanceResolver.CentralPolicy}};
+            IF @serviceId IS NOT NULL
+            BEGIN
+                DECLARE @resource nvarchar(255) = N'{{ServiceInstanceResolver.ServiceLockPrefix}}' + LOWER(CONVERT(nvarchar(36), @serviceId));
+                DECLARE @lockResult int;
+                EXEC @lockResult = sys.sp_getapplock @Resource = @resource, @LockMode = 'Exclusive',
+                    @LockOwner = 'Transaction', @LockTimeout = 5000;
+                IF @lockResult < 0
+                BEGIN
+                    SELECT 1;
+                    RETURN;
+                END;
+            END;
+            SELECT 2, @serviceId, @approvedAt, @perService, @total;
+            """;
+        Add(command, "@source", DbType.Guid, sourceId);
+        Add(command, "@version", DbType.Binary, version, 8);
+        Add(command, "@namespace", DbType.Binary, Encoding.Unicode.GetBytes(ServiceCandidate.ValidNamespace(serviceNamespace)), 256);
+        Add(command, "@key", DbType.String, ServiceCandidate.ValidText(serviceKey, 128, nameof(serviceKey)), 128);
+        Add(command, "@environment", DbType.String, ServiceCandidate.ValidText(environment, 64, nameof(environment)), 64);
+        Add(command, "@defaultPerService", DbType.Int32, ServiceInstanceResolver.DefaultLimits.PerService);
+        Add(command, "@defaultTotal", DbType.Int32, ServiceInstanceResolver.DefaultLimits.Total);
+        await using DbDataReader reader = await command.ExecuteReaderAsync(token);
+        if (!await reader.ReadAsync(token)) throw new InvalidOperationException("Missing telemetry authorization result.");
+        ReceptionBindingStatus status = (ReceptionBindingStatus)reader.GetInt32(0);
+        if (status != ReceptionBindingStatus.Ready) return new(status);
+        ServiceReceptionBinding? binding = reader.IsDBNull(1) ? null : new(reader.GetGuid(1), reader.GetFieldValue<DateTimeOffset>(2));
+        return new(status, binding, new(reader.GetInt32(3), reader.GetInt32(4)));
+    }
+
     // Only for a source already authorized by this transaction.
     internal static Task<ServiceReceptionBinding?> LockBindingAsync(DbConnection connection, DbTransaction transaction,
         Guid authenticatedSourceId, string serviceKey, string environment, string? serviceNamespace, CancellationToken token) =>
@@ -118,5 +166,10 @@ public static class ServiceReceptionAuthorization
 }
 
 internal enum DiscoveryBindingStatus { SourceUnavailable = 0, Known = 1, Unknown = 2 }
+
+internal enum ReceptionBindingStatus { SourceUnavailable = 0, Busy = 1, Ready = 2 }
+
+internal readonly record struct LockedReceptionBinding(ReceptionBindingStatus Status, ServiceReceptionBinding? Binding = null,
+    InstanceLimits Limits = default);
 
 public sealed record ServiceReceptionBinding(Guid ServiceId, DateTimeOffset ApprovedAt);
