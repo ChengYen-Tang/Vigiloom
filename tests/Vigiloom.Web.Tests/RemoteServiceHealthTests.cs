@@ -1,8 +1,18 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Vigiloom.Contracts.Identity;
 using Vigiloom.Contracts.Services;
+using Vigiloom.Infrastructure.Authentication;
+using Vigiloom.Web.Authentication;
 using Vigiloom.Web.ServiceDetails;
+using ServiceDetailsDto = Vigiloom.Contracts.Services.ServiceDetails;
 
 namespace Vigiloom.Web.Tests;
 
@@ -26,6 +36,92 @@ public sealed class RemoteServiceHealthTests(TestContext context)
         Assert.AreEqual("available", (await query.MetricsAsync(id, start, end, context.CancellationToken)).State);
         Assert.IsEmpty((await query.LogsAsync(id, start, end, 2, "0123456789abcdef0123456789abcdef", context.CancellationToken)).Items);
         Assert.IsEmpty((await query.TracesAsync(id, start, end, 2, context.CancellationToken)).Items);
+    }
+
+    [TestMethod]
+    public async Task ApplicationWorkspaceAuthorizesEachReadOnceAndStopsBeforeDownstreamQueriesWhenUnavailable()
+    {
+        Guid id = Guid.CreateVersion7();
+        Guid missing = Guid.CreateVersion7();
+        Guid account = Guid.CreateVersion7();
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        DateTimeOffset databaseTime = now.AddSeconds(-1);
+        bool allowed = true;
+        int validations = 0;
+        using HttpClient identity = new(new ResponseHandler(request =>
+        {
+            Assert.AreEqual("/internal/identity/sessions/validate", request.RequestUri!.AbsolutePath);
+            validations++;
+            return allowed ? new(HttpStatusCode.OK) { Content = JsonContent.Create(new ValidatedSessionResponse(account, "reader", ["Read only"])) }
+                : new(HttpStatusCode.Unauthorized);
+        })) { BaseAddress = new Uri("http://identity/") };
+        List<string> calls = [];
+        using HttpClient observability = new(new ResponseHandler(request =>
+        {
+            Uri uri = request.RequestUri!;
+            string path = uri.AbsolutePath;
+            calls.Add(path);
+            object? value = path switch
+            {
+                string target when target == $"/internal/v1/services/{id:D}" => new ServiceDetailsDto(id, "API", "api", "", "prod", now, false, false, null, null, null, databaseTime),
+                string target when target == $"/internal/v1/services/{id:D}/instances" => new ServiceInstancePage([], false),
+                string target when target == $"/internal/v1/health/{id:D}/status" => new ServiceHealthStatus(ServiceHealthState.Healthy, 1, 0),
+                string target when target == $"/internal/v1/health/{id:D}/history" => new ServiceHealthHistory([], 1, 1),
+                string target when target == $"/internal/v1/services/{id:D}/http-metrics" => new ServiceHttpMetrics("available", null, null, null, null, null),
+                string target when target == $"/internal/v1/services/{missing:D}" => null,
+                _ => throw new InvalidOperationException($"Unexpected application request {path}.")
+            };
+            if (value is ServiceHealthHistory or ServiceHttpMetrics)
+            {
+                Assert.AreEqual(databaseTime.AddMinutes(-30), DateTimeOffset.Parse(QueryHelpers.ParseQuery(uri.Query)["from"].ToString(), CultureInfo.InvariantCulture));
+                Assert.AreEqual(databaseTime, DateTimeOffset.Parse(QueryHelpers.ParseQuery(uri.Query)["to"].ToString(), CultureInfo.InvariantCulture));
+            }
+            return value is null ? new(HttpStatusCode.NotFound) : new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
+        })) { BaseAddress = new Uri("http://observability/") };
+        IdentityOptions options = new();
+        ClaimsPrincipal user = new(new ClaimsIdentity([
+            new Claim(options.ClaimsIdentity.UserIdClaimType, account.ToString("D")),
+            new Claim(options.ClaimsIdentity.SecurityStampClaimType, "test-stamp"),
+            new Claim(SessionLifetime.ExpirationClaim, now.AddHours(1).ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture))
+        ], "test"));
+        await using ServiceProvider provider = new ServiceCollection()
+            .AddSingleton(new RemoteWorkspaceIdentity(identity, Options.Create(options))).BuildServiceProvider();
+        ApplicationWorkspaceReader reader = new(new ReaderState(user), new WorkspaceIdentityService(provider.GetRequiredService<IServiceScopeFactory>()),
+            new ServiceQueries(observability), TimeProvider.System);
+
+        ApplicationWorkspaceData? result = await reader.ReadAsync(id, "instances", 2, null, null, context.CancellationToken);
+        Assert.IsNotNull(result);
+        Assert.AreEqual(id, result.Detail.Id);
+        Assert.AreEqual(ServiceHealthState.Healthy, result.Health?.State);
+        Assert.IsNotNull(result.Instances);
+        Assert.AreEqual(1, validations);
+        Assert.HasCount(3, calls);
+
+        calls.Clear();
+        Assert.IsNotNull(await reader.ReadAsync(id, "health", 1, null, null, context.CancellationToken));
+        Assert.AreEqual(2, validations);
+        Assert.HasCount(4, calls);
+
+        calls.Clear();
+        Assert.IsNull(await reader.ReadAsync(missing, "health", 1, null, null, context.CancellationToken));
+        Assert.AreEqual(3, validations);
+        Assert.AreSequenceEqual(new[] { $"/internal/v1/services/{missing:D}" }, calls);
+
+        calls.Clear();
+        allowed = false;
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => reader.ReadAsync(id, "instances", 2, null, null, context.CancellationToken));
+        Assert.AreEqual(4, validations);
+        Assert.IsEmpty(calls);
+    }
+
+    private sealed class ReaderState(ClaimsPrincipal user) : AuthenticationStateProvider
+    {
+        public override Task<AuthenticationState> GetAuthenticationStateAsync() => Task.FromResult(new AuthenticationState(user));
+    }
+
+    private sealed class ResponseHandler(Func<HttpRequestMessage, HttpResponseMessage> response) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(response(request));
     }
 
     private sealed class Handler(Guid id, DateTimeOffset start, DateTimeOffset end) : HttpMessageHandler

@@ -1,10 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Globalization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Primitives;
 using Microsoft.Playwright;
 using Vigiloom.Contracts.Groups;
 using Vigiloom.Contracts.Services;
@@ -27,7 +29,8 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
     public Task ReaderCanOpenRelatedLogsAndTracesForAService() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
     {
         using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-        Guid id = Guid.CreateVersion7(); Details data = new(id);
+        Guid id = Guid.CreateVersion7();
+        ServiceHandler data = new(id);
         using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseUrls("http://127.0.0.1:0");
@@ -35,8 +38,7 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
             builder.UseSetting("Services:Observability:Url", "http://observability"); builder.UseSetting("Hangfire:Enabled", "false");
             builder.ConfigureTestServices(services =>
             {
-                services.RemoveAll<IServiceDetailsClient>(); services.AddSingleton<IServiceDetailsClient>(data);
-                services.AddHttpClient<ServiceQueries>().ConfigurePrimaryHttpMessageHandler(() => new ServiceHandler(id));
+                services.AddHttpClient<ServiceQueries>().ConfigurePrimaryHttpMessageHandler(() => data);
                 services.AddHttpClient<RemoteServiceMembership>().ConfigurePrimaryHttpMessageHandler(() => new Groups());
             });
         });
@@ -59,49 +61,64 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
 
     private sealed class ServiceHandler(Guid id) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
-        {
-            DateTimeOffset now = DateTimeOffset.UtcNow;
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new ServiceDetailsDto(id, "Orders", "orders", "test", "prod", now, false, false, null, null, null, now)) });
-        }
-    }
-    private sealed class Groups : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(
-            new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new ServiceGroupLinkPage([new(Guid.CreateVersion7(), "Associated group")], false)) });
-    }
-    private sealed class Details(Guid service) : IServiceDetailsClient
-    {
         public const string TraceId = "01010101010101010101010101010101";
+        private readonly TaskCompletionSource evidenceStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int evidenceReads;
         public string? LastTraceId { get; private set; }
         public int LastTracePage { get; private set; }
         public DateTimeOffset LastTraceFrom { get; private set; }
         public DateTimeOffset LastTraceTo { get; private set; }
         public DateTimeOffset LastLogFrom { get; private set; }
         public DateTimeOffset LastLogTo { get; private set; }
-        public Task<ServiceDetailsDto?> GetServiceAsync(Guid id, CancellationToken token) { DateTimeOffset now = DateTimeOffset.UtcNow; return Task.FromResult<ServiceDetailsDto?>(new(service, "Orders", "orders", "test", "prod", now, false, false, null, null, null, now)); }
-        public Task<ServiceInstancePage?> GetInstancesAsync(Guid id, int page, CancellationToken token) => Task.FromResult<ServiceInstancePage?>(new([], false));
-        public Task<DeploymentLinkPage?> GetDeploymentsAsync(Guid id, int page, CancellationToken token) => Task.FromResult<DeploymentLinkPage?>(new([], false));
-        public Task<ServiceHealthStatus?> GetHealthAsync(Guid id, CancellationToken token) => Task.FromResult<ServiceHealthStatus?>(new(ServiceHealthState.Unknown, 0, 0));
-        public Task<HealthObservationPage> GetHealthEvidenceAsync(Guid id, int page, CancellationToken token) => Task.FromResult(new HealthObservationPage([], false));
-        public Task<ServiceHealthHistory?> GetHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token) =>
-            Task.FromResult<ServiceHealthHistory?>(new([new(from.AddMinutes(1), from.AddMinutes(2), ServiceHealthState.Unhealthy, 0)], null, 1));
-        public Task<ServiceHttpMetrics> GetHttpMetricsAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token) =>
-            Task.FromResult(new ServiceHttpMetrics("Missing", null, null, null, null, null));
-        public Task<ServiceEvidencePage<ServiceLogEvidence>> GetLogsAsync(Guid id, DateTimeOffset from, DateTimeOffset to, int page, string? traceId, CancellationToken token)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            LastTraceId = traceId; LastLogFrom = from; LastLogTo = to; DateTimeOffset now = DateTimeOffset.UtcNow;
-            ServiceLogEvidence log = new(now, now, true, false, null, "info", "correlated log", false, TraceId, "0202020202020202")
-            {
-                ReceivedTimeApproximate = true
-            };
-            return Task.FromResult(new ServiceEvidencePage<ServiceLogEvidence>([log], false, false) { Incomplete = true });
-        }
-        public Task<ServiceEvidencePage<ServiceTraceEvidence>> GetTracesAsync(Guid id, DateTimeOffset from, DateTimeOffset to, int page, CancellationToken token)
-        {
-            LastTracePage = page; LastTraceFrom = from; LastTraceTo = to;
+            Uri uri = request.RequestUri!;
             DateTimeOffset now = DateTimeOffset.UtcNow;
-            return Task.FromResult(new ServiceEvidencePage<ServiceTraceEvidence>([new(now, now, now, null, "order request", "ok", TraceId, "0202020202020202", null)], page == 1, false));
+            Dictionary<string, StringValues> query = QueryHelpers.ParseQuery(uri.Query);
+            object data = uri.AbsolutePath.TrimEnd('/') switch
+            {
+                string path when path == $"/internal/v1/services/{id:D}" => new ServiceDetailsDto(id, "Orders", "orders", "test", "prod", now, false, false, null, null, null, now),
+                string path when path == $"/internal/v1/health/{id:D}/status" => new ServiceHealthStatus(ServiceHealthState.Unknown, 0, 0),
+                string path when path == $"/internal/v1/health/{id:D}/history" => new ServiceHealthHistory([], null, 1),
+                string path when path == $"/internal/v1/services/{id:D}/http-metrics" => new ServiceHttpMetrics("Missing", null, null, null, null, null),
+                string path when path == $"/internal/v1/services/{id:D}/health-observations" => new HealthObservationPage([], false),
+                string path when path == $"/internal/v1/services/{id:D}/logs" => await LogsAsync(query, now, token),
+                string path when path == $"/internal/v1/services/{id:D}/traces" => await TracesAsync(query, now, token),
+                _ => throw new InvalidOperationException($"Unexpected application request {uri.AbsolutePath}.")
+            };
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(data) };
         }
+
+        private async Task<ServiceEvidencePage<ServiceLogEvidence>> LogsAsync(Dictionary<string, StringValues> query, DateTimeOffset now, CancellationToken token)
+        {
+            LastTraceId = query.TryGetValue("traceId", out StringValues value) ? value.ToString() : null;
+            (LastLogFrom, LastLogTo) = Range(query);
+            await WaitForEvidenceAsync(token);
+            ServiceLogEvidence log = new(now, now, true, false, null, "info", "correlated log", false, TraceId, "0202020202020202") { ReceivedTimeApproximate = true };
+            return new([log], false, false) { Incomplete = true };
+        }
+
+        private async Task<ServiceEvidencePage<ServiceTraceEvidence>> TracesAsync(Dictionary<string, StringValues> query, DateTimeOffset now, CancellationToken token)
+        {
+            LastTracePage = int.Parse(query["page"].ToString(), CultureInfo.InvariantCulture);
+            (LastTraceFrom, LastTraceTo) = Range(query);
+            await WaitForEvidenceAsync(token);
+            return new([new(now, now, now, null, "order request", "ok", TraceId, "0202020202020202", null)], LastTracePage == 1, false);
+        }
+
+        private Task WaitForEvidenceAsync(CancellationToken token)
+        {
+            if (Interlocked.Increment(ref evidenceReads) == 2) evidenceStarted.TrySetResult();
+            return evidenceStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+        }
+
+        private static (DateTimeOffset From, DateTimeOffset To) Range(Dictionary<string, StringValues> query) =>
+            (DateTimeOffset.Parse(query["from"].ToString(), CultureInfo.InvariantCulture), DateTimeOffset.Parse(query["to"].ToString(), CultureInfo.InvariantCulture));
+    }
+
+    private sealed class Groups : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new ServiceGroupLinkPage([new(Guid.CreateVersion7(), "Associated group")], false)) });
     }
 }
