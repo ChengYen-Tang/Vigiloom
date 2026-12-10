@@ -221,7 +221,12 @@ app.MapPost("/internal/v1/host-log-work/completed", async (Guid[] deliveryIds, I
     if (deliveryIds.Length == 0) return Results.Ok(Array.Empty<Guid>());
     await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
     string ids = System.Text.Json.JsonSerializer.Serialize(deliveryIds);
-    Guid[] completed = await db.Database.SqlQuery<Guid>($"SELECT r.[MessageId] AS [Value] FROM [scheduling].[WorkReceipts] AS r INNER JOIN OPENJSON({ids}) WITH ([id] uniqueidentifier '$') AS input ON input.[id] = r.[MessageId]").ToArrayAsync(token);
+    // A worker may have reserved a receipt but not committed it. Retention checks it again later.
+    Guid[] completed = await db.Database.SqlQuery<Guid>($"""
+        SELECT r.[MessageId] AS [Value]
+        FROM [scheduling].[WorkReceipts] AS r WITH (READPAST, READCOMMITTEDLOCK)
+        INNER JOIN OPENJSON({ids}) WITH ([id] uniqueidentifier '$') AS input ON input.[id] = r.[MessageId]
+        """).ToArrayAsync(token);
     return Results.Ok(completed);
 });
 ForwardedHeadersOptions? forwardedHeaders = TrustedProxyForwarding.Create(builder.Configuration);

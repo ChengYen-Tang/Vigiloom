@@ -93,4 +93,43 @@ public sealed class TransactionalWorkTests
             count.CommandText = "SELECT COUNT(*) FROM scheduling.TestWorkEffects";
             Assert.AreEqual(1, (int)(await count.ExecuteScalarAsync(token))!);
         }, TestContext.CancellationToken);
+
+    [TestMethod]
+    public Task IndependentDeliveryCanCommitWhileAnotherDeliveryIsRunning() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            DbContextOptions<SchedulingDbContext> options = new DbContextOptionsBuilder<SchedulingDbContext>()
+                .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
+            await using (SchedulingDbContext db = new(options)) await db.Database.MigrateAsync(token);
+
+            ServiceWork first = new("inventory", "first", Guid.CreateVersion7().ToString("D"));
+            ServiceWork second = new("inventory", "second", Guid.CreateVersion7().ToString("D"));
+            TaskCompletionSource firstStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource releaseFirst = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TransactionalWorkHandler handler = new(database.ConnectionString, async (work, _, _, ct) =>
+            {
+                if (work.DeliveryId == first.DeliveryId)
+                {
+                    firstStarted.SetResult();
+                    await releaseFirst.Task.WaitAsync(ct);
+                }
+                return work.Payload;
+            });
+
+            Task<string?> firstRun = handler.ExecuteAsync(first, token);
+            Task<string?>? secondRun = null;
+            try
+            {
+                await firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+                secondRun = handler.ExecuteAsync(second, token);
+                Assert.AreEqual(second.Payload, await secondRun.WaitAsync(TimeSpan.FromSeconds(5), token));
+            }
+            finally
+            {
+                releaseFirst.TrySetResult();
+                await firstRun;
+                if (secondRun is not null) await secondRun;
+            }
+            Assert.AreEqual(first.Payload, await firstRun);
+        }, TestContext.CancellationToken);
 }
