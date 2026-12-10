@@ -20,11 +20,10 @@ public sealed class HostLogIngestion(IDbContextFactory<CentralLogsDbContext> con
 {
     public async Task<LogReceipt> ReceiveAsync(HostLogSubmission submission, CancellationToken token)
     {
-        if (submission.AgentId.Version != 7 || submission.DeviceId.Version != 7 || submission.DeviceGeneration < 0 || submission.Batch is null)
+        AgentLogBatch batch = submission.Batch;
+        if (submission.AgentId.Version != 7 || submission.DeviceId.Version != 7 || submission.DeviceGeneration < 0 ||
+            !AgentLogBatchCodec.TryValidate(batch))
             return new(LogReceiptStatus.Invalid);
-        try { _ = AgentLogBatchCodec.Serialize(submission.Batch); }
-        catch (ArgumentException) { return new(LogReceiptStatus.Invalid); }
-        AgentLogBatch? batch = submission.Batch;
         await using CentralLogsDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         if (await DeviceHistoryDeletion.IsDeletedAsync(db, submission.DeviceId, token)) return new(LogReceiptStatus.Invalid);

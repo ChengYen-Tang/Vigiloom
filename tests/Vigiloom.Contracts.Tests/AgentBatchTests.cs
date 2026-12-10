@@ -83,6 +83,26 @@ public sealed class AgentBatchTests
         Assert.IsFalse(AgentBatchCodec.TryRead(raw, out _));
     }
 
+    [TestMethod]
+    public void LogValidationMatchesTheEncodedSizeLimitAndChecksMessageIdentity()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        AgentLogRecord log = new(Guid.CreateVersion7(), now, new string('x', 65_000), null, null, null, null, null);
+        AgentLogRecord[] records = [.. Enumerable.Range(0, 16).Select(_ => log with { MessageId = Guid.CreateVersion7() }),
+            log with { Content = "漢字\n\"\\" }];
+        AgentLogBatch batch = new(AgentLogBatchCodec.SchemaVersion, Guid.CreateVersion7(), now,
+            Guid.CreateVersion7(), AgentLogSourceKind.TextFile, "host", 1, records);
+        int remainingBytes = AgentBatchCodec.MaximumBytes - AgentLogBatchCodec.Serialize(batch).Length;
+        records[^1] = records[^1] with { Content = records[^1].Content + new string('x', remainingBytes) };
+        Assert.HasCount(AgentBatchCodec.MaximumBytes, AgentLogBatchCodec.Serialize(batch));
+        Assert.IsTrue(AgentLogBatchCodec.TryValidate(batch));
+
+        records[^1] = records[^1] with { Content = records[^1].Content + "x" };
+        Assert.IsFalse(AgentLogBatchCodec.TryValidate(batch));
+        Assert.IsFalse(AgentLogBatchCodec.TryValidate(batch with { Items = [log, log] }));
+        Assert.IsFalse(AgentLogBatchCodec.TryValidate(null));
+    }
+
     private static AgentRuntimeMessage Runtime(DateTimeOffset at) =>
         new(Guid.CreateVersion7(), AgentBatchCodec.RuntimeKind, at, "Example OS", "X64", ".NET 10");
 }

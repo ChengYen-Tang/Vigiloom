@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Vigiloom.Contracts.Agent.Inventory;
 
 namespace Vigiloom.Contracts.Agent.Integrity;
 

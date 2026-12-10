@@ -2,7 +2,7 @@ using System.Buffers;
 using System.Security.Cryptography;
 using System.Text.Json;
 
-namespace Vigiloom.Contracts.Agent.Inventory;
+namespace Vigiloom.Contracts.Agent;
 
 /// <summary>Bounds the buffer used by the serializer, not just the final destination.</summary>
 internal static class BoundedJson

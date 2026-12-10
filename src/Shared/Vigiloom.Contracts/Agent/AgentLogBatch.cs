@@ -32,6 +32,18 @@ public static class AgentLogBatchCodec
         return bytes.Length <= AgentBatchCodec.MaximumBytes ? bytes : throw new ArgumentException("Agent log batch is too large.", nameof(batch));
     }
 
+    /// <summary>Validates the same content and encoded size as <see cref="Serialize"/> without retaining the bytes.</summary>
+    public static bool TryValidate(AgentLogBatch? batch)
+    {
+        if (batch is null || !IsValid(batch)) return false;
+        try { return BoundedJson.Measure(batch, Options) <= AgentBatchCodec.MaximumBytes; }
+        catch (ArgumentException)
+        {
+            // A writer can ask for more space than it uses. Check the exact encoded length at the boundary.
+            return JsonSerializer.SerializeToUtf8Bytes(batch, Options).Length <= AgentBatchCodec.MaximumBytes;
+        }
+    }
+
     public static bool TryRead(ReadOnlySpan<byte> bytes, out AgentLogBatch? batch)
     {
         batch = null;
