@@ -20,17 +20,23 @@ public sealed class PingAlertSink : IPingTransitionSink
                 .MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
         await using OperationsDbContext db = new(options);
         await db.Database.UseTransactionAsync(transaction, token);
+        if (await StageAsync(transition, db, token)) await db.SaveChangesAsync(token);
+    }
+
+    internal static async Task<bool> StageAsync(PingTransition transition, OperationsDbContext db, CancellationToken token)
+    {
+        if (transition.Current is not (Reachability.Unreachable or Reachability.Reachable)) return false;
         PingAlert? alert = await db.PingAlerts.SingleOrDefaultAsync(x => x.DeviceId == transition.DeviceId &&
             x.Target == transition.Target && x.RecoveredAt == null, token);
         if (transition.Current == Reachability.Unreachable)
         {
-            if (alert is not null) return;
+            if (alert is not null) return false;
             alert = new PingAlert { DeviceId = transition.DeviceId, Target = transition.Target, OpenedAt = transition.OccurredAt };
             db.PingAlerts.Add(alert);
         }
         else
         {
-            if (alert is null) return;
+            if (alert is null) return false;
             alert.RecoveredAt = transition.OccurredAt;
         }
         PingAlertEvent alertEvent = new()
@@ -42,6 +48,6 @@ public sealed class PingAlertSink : IPingTransitionSink
         string title = transition.Current == Reachability.Reachable ? "Ping recovered" : "Ping unreachable";
         NotificationWriter.Add(db, new NotificationRequest(alertEvent.MessageId, "ping", transition.OccurredAt, title,
             $"Device: {transition.Device.Name}; Target: {transition.Target}; Groups: {groups}", ResourceId: transition.DeviceId));
-        await db.SaveChangesAsync(token);
+        return true;
     }
 }

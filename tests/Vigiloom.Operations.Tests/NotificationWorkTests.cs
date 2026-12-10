@@ -97,6 +97,17 @@ public sealed class NotificationWorkTests(TestContext context)
             ServiceWork downWork = new(PingTransitionDelivery.Kind, JsonSerializer.Serialize(new PingTransitionDelivery(down, 0)), Guid.CreateVersion7().ToString("D"));
             ServiceWork upWork = new(PingTransitionDelivery.Kind, JsonSerializer.Serialize(new PingTransitionDelivery(up, 5)), Guid.CreateVersion7().ToString("D"));
             await Assert.ThrowsAsync<InvalidOperationException>(() => handler.ExecuteAsync(upWork, token));
+            await using (OperationsDbContext failure = await factory.CreateDbContextAsync(token))
+            {
+                await failure.Database.ExecuteSqlRawAsync("ALTER TABLE operations.Notifications ADD CONSTRAINT CK_TestRejectPing CHECK ([Source] <> N'ping');", token);
+                await Assert.ThrowsAsync<DbUpdateException>(() => handler.ExecuteAsync(downWork, token));
+                Assert.IsFalse(await failure.Set<PingTransitionCursor>().AnyAsync(token));
+                Assert.IsFalse(await failure.Set<PingAlert>().AnyAsync(token));
+                Assert.IsFalse(await failure.Set<PingAlertEvent>().AnyAsync(token));
+                Assert.IsFalse(await failure.Set<Notification>().AnyAsync(token));
+                Assert.AreEqual(0, await failure.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM scheduling.WorkReceipts").SingleAsync(token));
+                await failure.Database.ExecuteSqlRawAsync("ALTER TABLE operations.Notifications DROP CONSTRAINT CK_TestRejectPing;", token);
+            }
             await handler.ExecuteAsync(downWork, token);
             await handler.ExecuteAsync(upWork, token);
             await handler.ExecuteAsync(downWork, token);

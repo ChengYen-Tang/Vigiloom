@@ -35,7 +35,7 @@ public sealed class PingTransitionReceiver
             db.Add(cursor);
         }
         cursor.Generation = transition.Generation;
+        await PingAlertSink.StageAsync(transition, db, token);
         await db.SaveChangesAsync(token);
-        await new PingAlertSink().RecordAsync(transition, connection, transaction, token);
     }
 }
