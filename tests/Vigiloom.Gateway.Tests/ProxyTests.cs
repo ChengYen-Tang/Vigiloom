@@ -146,7 +146,9 @@ public sealed class ProxyTests
         Assert.AreEqual(HttpStatusCode.OK, other.StatusCode);
     }
     [TestMethod]
-    public async Task AgentTransportLimitsConcurrencyBeforeAuthenticationAndReleasesPermit()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task AgentTransportLimitsConcurrencyBeforeAuthenticationAndReleasesPermit(bool batch)
     {
         CancellationToken token = TestContext.CancellationToken;
         await using WebApplication host = await StartUpstreamAsync("host-monitoring", token);
@@ -173,20 +175,27 @@ public sealed class ProxyTests
         {
             ["ReverseProxy:Clusters:host-monitoring:Destinations:host-monitoring:Address"] = Address(host),
             ["Vigiloom:Gateway:AgentIdentityAddress"] = Address(identity),
-            ["Vigiloom:Agent:Transport:MaxConcurrentRequests"] = "1",
+            ["Vigiloom:Agent:Transport:MaxConcurrentRequests"] = batch ? "2" : "1",
+            ["Vigiloom:Agent:Transport:MaxConcurrentBatchRequests"] = "1",
             ["Vigiloom:Agent:Transport:MaxQueuedRequests"] = "0"
         })));
         using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "valid-agent");
-        Task<HttpResponseMessage> first = client.PostAsync("/api/v1/agent/heartbeat", null, token);
+        string path = batch ? "/api/v1/agent/batches" : "/api/v1/agent/heartbeat";
+        Task<HttpResponseMessage> first = client.PostAsync(path, null, token);
         HttpStatusCode? firstStatus = null;
         try
         {
             await entered.Task.WaitAsync(token);
-            using HttpResponseMessage denied = await client.PostAsync("/api/v1/agent/heartbeat", null, token);
+            using HttpResponseMessage denied = await client.PostAsync(path, null, token);
             Assert.AreEqual(HttpStatusCode.TooManyRequests, denied.StatusCode);
-            Assert.IsNotNull(denied.Headers.RetryAfter);
+            Assert.AreEqual("5", denied.Headers.RetryAfter?.ToString());
             Assert.AreEqual(1, Volatile.Read(ref calls));
+            if (batch)
+            {
+                using HttpResponseMessage heartbeat = await client.PostAsync("/api/v1/agent/heartbeat", null, token);
+                Assert.AreEqual(HttpStatusCode.OK, heartbeat.StatusCode);
+            }
         }
         finally
         {
@@ -195,7 +204,7 @@ public sealed class ProxyTests
             firstStatus = completed.StatusCode;
         }
         Assert.AreEqual(HttpStatusCode.OK, firstStatus);
-        using HttpResponseMessage next = await client.PostAsync("/api/v1/agent/heartbeat", null, token);
+        using HttpResponseMessage next = await client.PostAsync(path, null, token);
         Assert.AreEqual(HttpStatusCode.OK, next.StatusCode);
     }
     [TestMethod]
