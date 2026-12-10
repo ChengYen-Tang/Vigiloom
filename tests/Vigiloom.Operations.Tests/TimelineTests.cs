@@ -260,7 +260,10 @@ public sealed class TimelineTests(TestContext context)
             SELECT COUNT(*) AS [Value] FROM sys.dm_exec_requests AS request
             OUTER APPLY sys.dm_exec_sql_text(request.sql_handle) AS command
             WHERE request.blocking_session_id = {session}
-                AND ({waitingForCorrelation} = 0 OR CHARINDEX('INDEX(IX_TimelineRecords_ResourceId_TraceId)', command.text) > 0)
+                AND ({waitingForCorrelation} = 0 OR CHARINDEX('INDEX(IX_TimelineRecords_ResourceId_TraceId)',
+                    SUBSTRING(command.text, request.statement_start_offset / 2 + 1,
+                        (CASE WHEN request.statement_end_offset = -1 THEN DATALENGTH(command.text)
+                            ELSE request.statement_end_offset END - request.statement_start_offset) / 2 + 1)) > 0)
             """).SingleAsync(deadline.Token) == 0)
             await Task.Delay(20, deadline.Token);
     }

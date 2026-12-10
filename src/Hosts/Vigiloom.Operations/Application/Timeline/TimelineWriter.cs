@@ -41,8 +41,11 @@ public sealed class TimelineWriter
             throw new ArgumentException("Invalid timeline event.", nameof(delivery));
         await using OperationsDbContext db = new(Options(connection));
         await db.Database.UseTransactionAsync(transaction, token);
-        if (delivery.InstanceId is Guid instanceId &&
-            (await InstanceHistoryDeletion.FindDeletedAsync(db, [instanceId], token)).Length != 0) return;
+        if (delivery.TraceId is byte[] correlation)
+        {
+            await AppendTraceAsync(db, delivery, correlation, token);
+            return;
+        }
         if (entry.ResourceKind == "device" && await DeviceHistoryDeletion.IsDeletedAsync(db, entry.ResourceId, token)) return;
         TimelineRecord? existing = await LockMessageAsync(db, delivery.MessageId, token);
         if (existing is not null)
@@ -50,57 +53,87 @@ public sealed class TimelineWriter
             EnsureSameMessage(existing, delivery);
             return;
         }
-        if (delivery.TraceId is byte[] correlation)
-        {
-            // The filtered unique key keeps this range lock off ordinary, uncorrelated log rows.
-            SqlParameter traceKey = new("@traceId", SqlDbType.Binary, 16) { Value = correlation };
-            TimelineRecord? trace = await db.TimelineRecords.FromSql($"""
-                SELECT * FROM [operations].[TimelineRecords] WITH (UPDLOCK, HOLDLOCK, INDEX(IX_TimelineRecords_ResourceId_TraceId), FORCESEEK)
-                WHERE [ResourceId] = {entry.ResourceId} AND [TraceId] = {traceKey} AND [TraceId] IS NOT NULL
-                """).SingleOrDefaultAsync(token);
-            if (trace is not null)
-            {
-                // A writer from before the message lock was introduced may have committed while we waited.
-                TimelineRecord? raced = trace.MessageId == delivery.MessageId ? trace : await db.TimelineRecords.FromSql($"""
-                    SELECT * FROM [operations].[TimelineRecords] WITH (UPDLOCK, INDEX(IX_TimelineRecords_MessageId), FORCESEEK)
-                    WHERE [MessageId] = {delivery.MessageId}
-                    """).AsNoTracking().SingleOrDefaultAsync(token);
-                if (raced is not null)
-                {
-                    EnsureSameMessage(raced, delivery);
-                    return;
-                }
-                if (IsTraceUpgrade(trace.Summary, entry.Summary)) trace.Summary = entry.Summary;
-                IQueryable<TraceFailureInstance> owners = db.Set<TraceFailureInstance>().Where(x => x.TimelineRowId == trace.RowId);
-                // No owners means the trace includes unattributed or legacy evidence.
-                if (delivery.InstanceId is not Guid contributor)
-                    await owners.ExecuteDeleteAsync(token);
-                else if (await owners.AnyAsync(token) && !await owners.AnyAsync(x => x.InstanceId == contributor, token))
-                    db.Add(new TraceFailureInstance { TimelineRowId = trace.RowId, InstanceId = contributor });
-                await db.SaveChangesAsync(token);
-                return;
-            }
-        }
         TimelineRecord record = new() { MessageId = delivery.MessageId, Source = entry.Source, Time = entry.Time.ToUniversalTime(),
             ResourceId = entry.ResourceId, ResourceKind = entry.ResourceKind, Summary = entry.Summary, Evidence = entry.Evidence,
-            Link = entry.Link, RuleLink = entry.RuleLink, TraceId = delivery.TraceId };
+            Link = entry.Link, RuleLink = entry.RuleLink };
         db.TimelineRecords.Add(record);
         await db.SaveChangesAsync(token);
-        if (delivery.InstanceId is Guid firstContributor)
+    }
+
+    private static async Task AppendTraceAsync(OperationsDbContext db, EventTimelineDelivery delivery, byte[] correlation, CancellationToken token)
+    {
+        TimelineRecord? trace = await InsertTraceOrReadExistingAsync(db, delivery, correlation, token);
+        if (trace is null) return;
+
+        // A previous-version writer might have committed this message while we waited for its trace key.
+        TimelineRecord? replay = trace.MessageId == delivery.MessageId ? trace : await db.TimelineRecords.FromSql($"""
+            SELECT * FROM [operations].[TimelineRecords] WITH (UPDLOCK, INDEX(IX_TimelineRecords_MessageId), FORCESEEK)
+            WHERE [MessageId] = {delivery.MessageId}
+            """).AsNoTracking().SingleOrDefaultAsync(token);
+        if (replay is not null)
         {
-            db.Add(new TraceFailureInstance { TimelineRowId = record.RowId, InstanceId = firstContributor });
-            await db.SaveChangesAsync(token);
+            EnsureSameMessage(replay, delivery);
+            return;
         }
+        if (IsTraceUpgrade(trace.Summary, delivery.Entry.Summary)) trace.Summary = delivery.Entry.Summary;
+        IQueryable<TraceFailureInstance> owners = db.Set<TraceFailureInstance>().Where(x => x.TimelineRowId == trace.RowId);
+        // No owners means the trace includes unattributed or legacy evidence.
+        if (delivery.InstanceId is not Guid contributor)
+            await owners.ExecuteDeleteAsync(token);
+        else if (await owners.AnyAsync(token) && !await owners.AnyAsync(x => x.InstanceId == contributor, token))
+            db.Add(new TraceFailureInstance { TimelineRowId = trace.RowId, InstanceId = contributor });
+        await db.SaveChangesAsync(token);
+    }
+
+    private static async Task<TimelineRecord?> InsertTraceOrReadExistingAsync(OperationsDbContext db, EventTimelineDelivery delivery,
+        byte[] correlation, CancellationToken token)
+    {
+        EventTimelineEntry entry = delivery.Entry;
+        SqlParameter traceKey = new("@traceId", SqlDbType.Binary, 16) { Value = correlation };
+        SqlParameter instanceKey = new("@instanceId", SqlDbType.UniqueIdentifier) { Value = (object?)delivery.InstanceId ?? DBNull.Value };
+        // Hold the deletion fence, message lock and filtered trace key in the caller's transaction.
+        await using IAsyncEnumerator<TimelineRecord> rows = db.TimelineRecords.FromSql($"""
+            SET NOCOUNT ON;
+            DECLARE @existing bigint;
+            DECLARE @instance uniqueidentifier = {instanceKey}, @message uniqueidentifier = {delivery.MessageId},
+                @service uniqueidentifier = {entry.ResourceId}, @trace binary(16) = {traceKey};
+            IF @instance IS NULL OR NOT EXISTS
+                (SELECT 1 FROM [operations].[DeletedServiceInstances] WITH (HOLDLOCK) WHERE [InstanceId] = @instance)
+            BEGIN
+                DECLARE @result int;
+                EXEC @result = sys.sp_getapplock @Resource = {MessageLock(delivery.MessageId)}, @LockMode = 'Exclusive',
+                    @LockOwner = 'Transaction', @LockTimeout = 5000;
+                IF @result < 0 THROW 51000, 'Timeline message is temporarily busy.', 1;
+
+                SELECT @existing = [RowId] FROM [operations].[TimelineRecords]
+                    WITH (UPDLOCK, INDEX(IX_TimelineRecords_MessageId), FORCESEEK) WHERE [MessageId] = @message;
+                IF @existing IS NULL
+                    SELECT @existing = [RowId] FROM [operations].[TimelineRecords]
+                        WITH (UPDLOCK, HOLDLOCK, INDEX(IX_TimelineRecords_ResourceId_TraceId), FORCESEEK)
+                        WHERE [ResourceId] = @service AND [TraceId] = @trace AND [TraceId] IS NOT NULL;
+                IF @existing IS NULL
+                BEGIN
+                    INSERT [operations].[TimelineRecords]
+                        ([MessageId], [Source], [Time], [ResourceId], [ResourceKind], [Summary], [Evidence], [Link], [RuleLink], [TraceId])
+                    VALUES (@message, {entry.Source}, {entry.Time.ToUniversalTime()}, @service, {entry.ResourceKind},
+                        {entry.Summary}, {entry.Evidence}, {entry.Link}, {entry.RuleLink}, @trace);
+                    IF @instance IS NOT NULL
+                        INSERT [operations].[TraceFailureInstances] ([TimelineRowId], [InstanceId])
+                        VALUES (CONVERT(bigint, SCOPE_IDENTITY()), @instance);
+                END
+            END;
+            SELECT * FROM [operations].[TimelineRecords] WITH (UPDLOCK) WHERE [RowId] = @existing;
+            """).AsAsyncEnumerable().GetAsyncEnumerator(token);
+        return await rows.MoveNextAsync() ? rows.Current : null;
     }
 
     private static async Task<TimelineRecord?> LockMessageAsync(OperationsDbContext db, Guid messageId, CancellationToken token)
     {
         // A missing MessageId must not lock the index gap where unrelated local logs are inserted.
-        string resource = $"Vigiloom.Timeline.MessageId:{messageId:D}";
         await using IAsyncEnumerator<TimelineRecord> rows = db.TimelineRecords.FromSql($"""
             SET NOCOUNT ON;
             DECLARE @result int;
-            EXEC @result = sys.sp_getapplock @Resource = {resource}, @LockMode = 'Exclusive',
+            EXEC @result = sys.sp_getapplock @Resource = {MessageLock(messageId)}, @LockMode = 'Exclusive',
                 @LockOwner = 'Transaction', @LockTimeout = 5000;
             IF @result < 0 THROW 51000, 'Timeline message is temporarily busy.', 1;
             SELECT * FROM [operations].[TimelineRecords] WITH (UPDLOCK, INDEX(IX_TimelineRecords_MessageId), FORCESEEK)
@@ -108,6 +141,8 @@ public sealed class TimelineWriter
             """).AsNoTracking().AsAsyncEnumerable().GetAsyncEnumerator(token);
         return await rows.MoveNextAsync() ? rows.Current : null;
     }
+
+    private static string MessageLock(Guid messageId) => $"Vigiloom.Timeline.MessageId:{messageId:D}";
 
     private static void EnsureSameMessage(TimelineRecord existing, EventTimelineDelivery delivery)
     {
