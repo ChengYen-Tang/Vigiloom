@@ -1,4 +1,7 @@
+using System.Data;
 using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Devices;
@@ -155,8 +158,17 @@ public sealed class HostObservationReceiver(IDbContextFactory<HostMonitoringDbCo
         bool useArrayParameter = ids.Length >= 64;
         IQueryable<RuntimeObservation> existingRuntime = db.RuntimeObservations.AsNoTracking().Where(x => x.AgentId == agentId &&
             (useArrayParameter ? EF.Parameter(ids).Contains(x.MessageId) : ids.Contains(x.MessageId)));
-        IQueryable<HostMetric> existingMetrics = db.HostMetrics.AsNoTracking().Where(x => x.AgentId == agentId &&
-            (useArrayParameter ? EF.Parameter(ids).Contains(x.MessageId) : ids.Contains(x.MessageId)));
+        // The default plan can scan metric history when selecting every column for replay comparison.
+        IQueryable<HostMetric> existingMetrics = (metricItems is not null && useArrayParameter
+            ? db.HostMetrics.FromSqlRaw("""
+                SELECT metric.* FROM OPENJSON(@ids) WITH (Id uniqueidentifier '$') AS requested
+                INNER JOIN [agent].[HostMetrics] AS metric
+                    WITH (FORCESEEK (IX_HostMetrics_AgentId_MessageId (AgentId, MessageId)))
+                    ON metric.AgentId = @agentId AND metric.MessageId = requested.Id
+                """, new SqlParameter("@ids", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(ids) },
+                new SqlParameter("@agentId", SqlDbType.UniqueIdentifier) { Value = agentId })
+            : db.HostMetrics.Where(x => x.AgentId == agentId &&
+                (useArrayParameter ? EF.Parameter(ids).Contains(x.MessageId) : ids.Contains(x.MessageId)))).AsNoTracking();
         IQueryable<Guid> existingLogs = db.HostLogMessageIds.AsNoTracking().Where(x => x.AgentId == agentId &&
             (useArrayParameter ? EF.Parameter(ids).Contains(x.MessageId) : ids.Contains(x.MessageId))).Select(x => x.MessageId);
         HashSet<Guid> duplicates = [];

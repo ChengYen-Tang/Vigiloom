@@ -215,6 +215,13 @@ public sealed class HostObservationReceiverTests(TestContext context)
             AgentMetricBatch large = batch with { BatchId = Guid.CreateVersion7(), Items = largeItems };
             Assert.AreEqual(BatchReceiptStatus.Accepted, await receiver.ReceiveAsync(identity, AgentMetricBatchCodec.Serialize(large), token));
             Assert.AreEqual(AgentBatchCodec.MaximumItems - 1, await snapshot.HostMetrics.CountAsync(x => x.BatchId == large.BatchId, token));
+            AgentMetricBatch conflictingLarge = large with
+            {
+                BatchId = Guid.CreateVersion7(),
+                Items = [item with { Value = 43 }, .. largeItems.AsSpan(1)]
+            };
+            Assert.AreEqual(BatchReceiptStatus.Conflict, await receiver.ReceiveAsync(identity, AgentMetricBatchCodec.Serialize(conflictingLarge), token));
+            Assert.IsFalse(await snapshot.ReceivedBatches.AnyAsync(x => x.AgentId == identity.AgentId && x.BatchId == conflictingLarge.BatchId, token));
             Assert.AreEqual(BatchReceiptStatus.Conflict, await receiver.ReceiveAsync(other, AgentMetricBatchCodec.Serialize(large), token));
             Assert.IsFalse(await snapshot.ReceivedBatches.AnyAsync(x => x.AgentId == other.AgentId && x.BatchId == large.BatchId, token));
 
