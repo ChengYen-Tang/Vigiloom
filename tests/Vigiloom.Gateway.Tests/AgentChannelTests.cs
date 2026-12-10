@@ -42,6 +42,8 @@ public sealed class AgentChannelTests
         await using HubConnection connection = Connect(firstClient.BaseAddress!, "first");
         connection.On("UpdateAvailable", () => received.TrySetResult());
         await connection.StartAsync(TestContext.CancellationToken);
+        // The handshake can finish before the hub subscribes this connection to the Agent group.
+        Assert.AreEqual(401, await connection.InvokeCoreAsync<int>("Heartbeat", ["invalid", null], TestContext.CancellationToken));
         HostMonitoring::Vigiloom.HostMonitoring.AgentChangeHandler handler = new(
             second.Services.GetRequiredService<IHubContext<HostMonitoring::Vigiloom.HostMonitoring.AgentChannel>>(),
             second.Services.GetRequiredService<IDbContextFactory<HostMonitoringDbContext>>());

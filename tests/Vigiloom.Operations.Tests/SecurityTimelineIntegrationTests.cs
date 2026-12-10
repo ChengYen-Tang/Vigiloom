@@ -55,18 +55,20 @@ public sealed class SecurityTimelineIntegrationTests(TestContext context)
                     web.UseSetting("Hangfire:Enabled", "false");
                     web.UseSetting("Work:OperationsQueue", queue);
                     web.UseSetting("Work:AuditQueue", queue + "-audit");
+                    web.UseSetting("Temporal:Address", address);
                     foreach ((string key, string? value) in rabbit.Settings) web.UseSetting(key, value);
                     web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
-                    { ["ConnectionStrings:Operations"] = operationsDb.ConnectionString, ["Temporal:Address"] = address }));
+                    { ["ConnectionStrings:Operations"] = operationsDb.ConnectionString }));
                 });
                 using HttpClient operationsClient = operations.CreateClient();
                 using WebApplicationFactory<SecurityHost::Program> security = new WebApplicationFactory<SecurityHost::Program>().WithWebHostBuilder(web =>
                 {
                     web.UseSetting("Work:SecurityQueue", queue + "-security");
                     web.UseSetting("Work:SecurityLogQueue", queue + "-logs");
+                    web.UseSetting("Temporal:Address", address);
                     foreach ((string key, string? value) in rabbit.Settings) web.UseSetting(key, value);
                     web.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
-                    { ["ConnectionStrings:Security"] = securityDb.ConnectionString, ["Temporal:Address"] = address,
+                    { ["ConnectionStrings:Security"] = securityDb.ConnectionString,
                         ["Work:OperationsQueue"] = queue, ["Work:AgentQueue"] = queue + "-agent" }));
                 });
                 using HttpClient securityClient = security.CreateClient();

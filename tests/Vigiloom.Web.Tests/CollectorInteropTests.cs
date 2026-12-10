@@ -192,14 +192,21 @@ public sealed class CollectorInteropTests(TestContext context)
                 using GrpcChannel channel = GrpcChannel.ForAddress($"https://localhost:{grpcPort}", new GrpcChannelOptions { HttpHandler = grpcHandler });
                 LogsService.LogsServiceClient grpc = new(channel);
                 await grpc.ExportAsync(Payload("collector-grpc"), new Metadata { { "authorization", $"Bearer {ingressB}" } }, cancellationToken: token);
+                bool sourceARejected = false;
                 for (int i = 0; i < 120; i++)
                 {
                     await using CentralLogsDbContext db = await logs.CreateDbContextAsync(token);
                     if (await db.LogRecords.CountAsync(token) >= 2)
                     {
+                        // The Collector acknowledges ingress before forwarding it. Wait for the rejected export too.
+                        string deliveryLog = await DockerAsync(token, true, "logs", name);
+                        sourceARejected = deliveryLog.Split('\n').Any(line =>
+                            line.Contains("Partial success response", StringComparison.Ordinal) &&
+                            line.Contains("\"otelcol.component.id\": \"otlp_http/source-a\"", StringComparison.Ordinal) &&
+                            line.Contains("\"dropped_log_records\": 1}", StringComparison.Ordinal));
+                        if (!sourceARejected) { await Task.Delay(250, token); continue; }
                         await using ResourcesDbContext candidates = await resourceContexts.CreateDbContextAsync(token);
-                        if (!await candidates.ApplicationCandidates.AnyAsync(x => x.SourceId == sourceA.SourceId && x.ServiceKey == "billing", token))
-                        { await Task.Delay(250, token); continue; }
+                        Assert.IsFalse(await candidates.ApplicationCandidates.AnyAsync(x => x.SourceId == sourceA.SourceId && x.ServiceKey == "billing", token));
                         await using ServiceObservabilityDbContext observationDbContext = await observations.CreateDbContextAsync(token);
                         Guid billingId = await observationDbContext.Services.Where(x => x.SourceId == sourceB.SourceId && x.ServiceKey == "billing")
                             .Select(x => x.Id).SingleAsync(token);
@@ -215,7 +222,7 @@ public sealed class CollectorInteropTests(TestContext context)
                 await using CentralLogsDbContext failureDb = await logs.CreateDbContextAsync(token);
                 int failureCount = await failureDb.LogRecords.CountAsync(token);
                 string collectorLogs = await DockerAsync(token, true, "logs", name);
-                Assert.Fail($"Collector did not deliver both records to Operations; stored records: {failureCount}; collector logs: {collectorLogs}");
+                Assert.Fail($"Collector delivery did not converge; stored records: {failureCount}; source A export rejected: {sourceARejected}; collector logs: {collectorLogs}");
             }
             finally
             {
