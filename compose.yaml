@@ -62,6 +62,8 @@ services:
               CREATE DATABASE [$$db];
               ALTER DATABASE [$$db] SET AUTO_SHRINK ON;
               ALTER DATABASE [$$db] SET RECOVERY SIMPLE;
+              IF N'$$db' = N'VigiloomHost'
+                ALTER DATABASE [$$db] SET READ_COMMITTED_SNAPSHOT ON WITH NO_WAIT;
             END
             GO"
         done | /opt/mssql-tools18/bin/sqlcmd -S sqlserver -U sa -d master -C -b
