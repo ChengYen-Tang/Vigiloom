@@ -53,16 +53,18 @@ services:
     entrypoint: ["/bin/bash", "-ec"]
     command:
       - |
+        set -o pipefail
         until /opt/mssql-tools18/bin/sqlcmd -S sqlserver -U sa -C -b -Q 'SELECT 1' > /dev/null 2>&1; do sleep 3; done
         for db in Vigiloom VigiloomIdentity VigiloomResources VigiloomNetwork VigiloomHost VigiloomObservability VigiloomOperations VigiloomSecurity; do
-          /opt/mssql-tools18/bin/sqlcmd -S sqlserver -U sa -d master -C -b -Q "
+          printf '%s\n' "
             IF DB_ID(N'$$db') IS NULL
             BEGIN
               CREATE DATABASE [$$db];
               ALTER DATABASE [$$db] SET AUTO_SHRINK ON;
               ALTER DATABASE [$$db] SET RECOVERY SIMPLE;
-            END"
-        done
+            END
+            GO"
+        done | /opt/mssql-tools18/bin/sqlcmd -S sqlserver -U sa -d master -C -b
 
   postgres:
     image: postgres:16
