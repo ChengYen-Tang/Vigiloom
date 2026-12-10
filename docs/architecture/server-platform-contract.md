@@ -28,18 +28,23 @@ Record the actual operating system, architecture and package version for each
 deployment run. The separate [Agent platform contract](agent-platform-contract.md)
 describes the Agent, including the owner's Windows x86 acceptance policy.
 
-New Compose deployments enable `READ_COMMITTED_SNAPSHOT` on the Host Monitoring
-database to reduce blocking during Agent ingestion. To apply it to an existing
-dedicated Host Monitoring database, stop clients connected to that database
-during a maintenance window. Run the following from `master` as a database
-administrator, substituting the configured Host Monitoring database name.
+New Compose deployments enable both SQL Server snapshot options on the Host
+Monitoring database. `READ_COMMITTED_SNAPSHOT` reduces blocking during Agent
+ingestion. `ALLOW_SNAPSHOT_ISOLATION` lets a history query read raw samples and
+rollups from the same committed snapshot while background work continues. To
+apply these options to an existing dedicated Host Monitoring database, stop
+clients connected to that database during a maintenance window. Run the
+following from `master` as a database administrator, substituting the configured
+Host Monitoring database name.
 
 ```sql
+ALTER DATABASE [VigiloomHost] SET ALLOW_SNAPSHOT_ISOLATION ON;
 ALTER DATABASE [VigiloomHost] SET READ_COMMITTED_SNAPSHOT ON WITH NO_WAIT;
 ```
 
-Monitor SQL Server version-store usage after enabling the setting. To revert it,
-use the same maintenance procedure with `READ_COMMITTED_SNAPSHOT OFF`.
+Monitor SQL Server version-store usage after enabling the options. To revert
+either option, use the same maintenance procedure with `OFF`. With snapshot
+isolation disabled, the history query uses its existing shared lock.
 
 The operator creates the database, provisions secrets and persistent storage,
 and runs Migrator before starting Web and Worker. Back up the database together

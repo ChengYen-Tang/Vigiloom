@@ -1,3 +1,4 @@
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -125,6 +126,66 @@ public sealed class HostMetricBehaviorTests(TestContext context)
             Assert.HasCount(2, clipped.Buckets);
             Assert.AreEqual(20d, clipped.Buckets[0].Average);
             Assert.IsFalse(clipped.HasIncompleteBuckets);
+        }, context.CancellationToken);
+
+    [TestMethod]
+    [DataRow(300)]
+    [DataRow(60)]
+    public Task SnapshotHistoryReadsCommittedSamplesDuringAnInProgressRollup(int bucketSeconds) =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            SqlConnectionStringBuilder master = new(database.ConnectionString) { InitialCatalog = "master", Pooling = false };
+            await using (SqlConnection connection = new(master.ConnectionString))
+            {
+                await connection.OpenAsync(token);
+                await using SqlCommand enable = connection.CreateCommand();
+                // SqlTestDatabase generates and owns this database name.
+                enable.CommandText = $"ALTER DATABASE [{database.DatabaseName}] SET ALLOW_SNAPSHOT_ISOLATION ON";
+                await enable.ExecuteNonQueryAsync(token);
+            }
+            await HostTestDatabase.InitializeAsync(database.ConnectionString, token);
+            PooledDbContextFactory<HostMonitoringDbContext> factory = new(Options(database.ConnectionString));
+            DateTimeOffset start = new(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
+            DateTimeOffset end = start.AddMinutes(5);
+            DateTimeOffset first = start.AddMinutes(1);
+            DateTimeOffset second = start.AddMinutes(2);
+            Guid device = Guid.CreateVersion7();
+            Guid agent = Guid.CreateVersion7();
+            Guid batch = Guid.CreateVersion7();
+            Guid firstMetric = Guid.CreateVersion7();
+            await using HostMonitoringDbContext writer = await factory.CreateDbContextAsync(token);
+            writer.InboxStates.Add(new HostInboxState { Id = agent, DeviceId = device, DeviceGeneration = 1 });
+            writer.HostMetrics.AddRange(
+                new HostMetric(agent, batch, 0, new(firstMetric, first, AgentMetricKind.CpuCorePercent, "cpu", null, 10), start),
+                new HostMetric(agent, batch, 1, new(Guid.CreateVersion7(), second, AgentMetricKind.CpuCorePercent, "cpu", null, 30), start));
+            await writer.SaveChangesAsync(token);
+
+            await using IDbContextTransaction rollup = await writer.Database.BeginTransactionAsync(token);
+            await writer.Database.ExecuteSqlAsync($"""
+                DECLARE @result int;
+                EXEC @result = sys.sp_getapplock @Resource = N'Vigiloom.HostMetricRollupBackfill',
+                    @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 0;
+                IF @result < 0 THROW 51000, 'Failed to set up the rollup writer lock.', 1;
+                UPDATE agent.HostMetrics SET Aggregated = 1 WHERE AgentId = {agent} AND MessageId = {firstMetric};
+                INSERT agent.HostMetricRollups (AgentId, Kind, Source, WindowStart, LastOccurredAt, [Count], Minimum, Maximum, [Sum])
+                VALUES ({agent}, {(int)AgentMetricKind.CpuCorePercent}, N'cpu', {start}, {first}, 1, 10, 10, 10);
+                """, token);
+            HostMetricReader reader = new(factory, new FixedClock(end));
+            using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(3));
+            HostMetricAggregate? during = await reader.AggregateAsync(device, agent, start, end,
+                AgentMetricKind.CpuCorePercent, "cpu", null, bucketSeconds, deadline.Token);
+            await rollup.CommitAsync(token);
+            HostMetricAggregate? after = await reader.AggregateAsync(device, agent, start, end,
+                AgentMetricKind.CpuCorePercent, "cpu", null, bucketSeconds, token);
+
+            Assert.IsNotNull(during);
+            Assert.IsNotNull(after);
+            Assert.IsFalse(during.HasIncompleteBuckets);
+            Assert.IsFalse(after.HasIncompleteBuckets);
+            Assert.AreEqual(2L, during.Buckets.Sum(bucket => bucket.Samples));
+            Assert.AreEqual(40d, during.Buckets.Sum(bucket => bucket.Average * bucket.Samples));
+            Assert.AreSequenceEqual(during.Buckets, after.Buckets);
         }, context.CancellationToken);
 
     [TestMethod]

@@ -1,3 +1,5 @@
+using System.Data;
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Vigiloom.Contracts.Agent;
@@ -14,17 +16,26 @@ internal static class HostMetricRollupQuery
         DateTimeOffset from, DateTimeOffset until, AgentMetricKind kind, string source, string? dimension,
         int bucketSeconds, DateTimeOffset anchor, DateTimeOffset cutoff, CancellationToken token)
     {
-        await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
-        await using System.Data.Common.DbCommand command = db.Database.GetDbConnection().CreateCommand();
-        command.Transaction = tx.GetDbTransaction();
-        command.CommandText = """
-            DECLARE @result int;
-            EXEC @result = sys.sp_getapplock @Resource = N'Vigiloom.HostMetricRollupBackfill',
-                @LockMode = 'Shared', @LockOwner = 'Transaction', @LockTimeout = 5000;
-            SELECT @result;
-            """;
-        if (Convert.ToInt32(await command.ExecuteScalarAsync(token)) < 0)
-            throw new InvalidOperationException("Could not acquire the host metric history lock.");
+        bool snapshot = await db.Database.SqlQueryRaw<int>("""
+            SELECT CONVERT(int, snapshot_isolation_state) AS [Value]
+            FROM sys.databases WHERE database_id = DB_ID()
+            """).SingleAsync(token) == 1;
+        // Raw samples, summaries, and retention checks must all see the same committed data.
+        await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(
+            snapshot ? IsolationLevel.Snapshot : IsolationLevel.ReadCommitted, token);
+        if (!snapshot)
+        {
+            await using DbCommand command = db.Database.GetDbConnection().CreateCommand();
+            command.Transaction = tx.GetDbTransaction();
+            command.CommandText = """
+                DECLARE @result int;
+                EXEC @result = sys.sp_getapplock @Resource = N'Vigiloom.HostMetricRollupBackfill',
+                    @LockMode = 'Shared', @LockOwner = 'Transaction', @LockTimeout = 5000;
+                SELECT @result;
+                """;
+            if (Convert.ToInt32(await command.ExecuteScalarAsync(token)) < 0)
+                throw new InvalidOperationException("Could not acquire the host metric history lock.");
+        }
 
         DateTimeOffset startWindow = FloorWindow(from);
         DateTimeOffset endWindow = FloorWindow(until);
