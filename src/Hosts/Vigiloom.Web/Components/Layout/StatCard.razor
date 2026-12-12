@@ -1,4 +1,5 @@
 <section class="card stat">
+    @if (Href is not null) { <a class="stat-target" aria-label="@Title" href="@Href" aria-haspopup="dialog"></a> }
     <div class="heading"><small>@Title</small><span class="@Tone" aria-hidden="true">●</span></div>
     <strong class="@($"value {Tone}")">@Value</strong>
     @if (!string.IsNullOrWhiteSpace(Detail)) { <small>@Detail</small> }
@@ -9,4 +10,5 @@
     [Parameter, EditorRequired] public string Value { get; set; } = "";
     [Parameter] public string? Detail { get; set; }
     [Parameter] public string Tone { get; set; } = "";
+    [Parameter] public string? Href { get; set; }
 }

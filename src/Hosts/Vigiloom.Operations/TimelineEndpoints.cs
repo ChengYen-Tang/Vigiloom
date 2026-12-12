@@ -10,12 +10,13 @@ internal static class TimelineEndpoints
 {
     internal static void MapTimelineEndpoints(this WebApplication app) =>
         app.MapGet("/internal/v1/events", async (DateTimeOffset from, DateTimeOffset until, Guid? groupId, string? source,
-            int? page, bool? excludeSelf, bool? securityOnly, Guid? resourceId, string? search, HttpContext context, TimelineReader reader, IHttpClientFactory clients, CancellationToken token) =>
+            int? page, bool? excludeSelf, bool? securityOnly, bool? recovered, Guid? resourceId, string? search, HttpContext context, TimelineReader reader, IHttpClientFactory clients, CancellationToken token) =>
         {
             EventTimelineQuery query = new(from, until, groupId, source, page ?? 1)
             {
                 ExcludeSelf = groupId is null && excludeSelf == true,
                 SecurityOnly = securityOnly == true,
+                Recovered = recovered,
                 ResourceId = resourceId,
                 Search = search
             };

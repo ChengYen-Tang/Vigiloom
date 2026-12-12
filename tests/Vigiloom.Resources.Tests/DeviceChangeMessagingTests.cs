@@ -440,6 +440,15 @@ public sealed class DeviceChangeMessagingTests
                         Assert.AreEqual(ApplicationStateChangeStatus.SourceUnavailable, await lifecycle.ChangeAsync(applicationService.Id, new(await VersionAsync(), "resume", actor), token));
                         sources.Active = true;
                         Assert.AreEqual(ApplicationStateChangeStatus.Updated, await lifecycle.ChangeAsync(applicationService.Id, new(await VersionAsync(), "resume", actor), token));
+                        string versionBeforeRelink = await VersionAsync();
+                        Assert.AreEqual(ApplicationStateChangeStatus.Conflict, await lifecycle.ChangeAsync(applicationService.Id,
+                            new(versionBeforeRelink, "relink", actor, applicationService.SourceId), token));
+                        Guid availableSource = Guid.CreateVersion7();
+                        Assert.AreEqual(ApplicationStateChangeStatus.Updated, await lifecycle.ChangeAsync(applicationService.Id,
+                            new(versionBeforeRelink, "relink", actor, availableSource), token));
+                        Assert.AreEqual(availableSource, (await catalog.GetAsync(applicationService.Id, token))?.SourceId);
+                        Assert.AreEqual(ApplicationStateChangeStatus.Conflict, await lifecycle.ChangeAsync(applicationService.Id,
+                            new(versionBeforeRelink, "relink", actor, Guid.CreateVersion7()), token));
                     }
                     Device rolledBack = new("Rollback", "rollback.example", true, DateTimeOffset.UtcNow);
                     await using (AsyncServiceScope scope = host.Services.CreateAsyncScope())

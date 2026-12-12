@@ -23,8 +23,21 @@
         @if (failed) { <p class="bad" role="alert">@T("暫時無法取得排程資料", "暂时无法取得调度数据", "Job information is temporarily unavailable")</p> }
         else
         {
-            <div class="table"><table><thead><tr><th>UTC</th><th>@T("工作", "任务", "Job")</th><th>@T("結果", "结果", "Result")</th></tr></thead>
-            <tbody>@foreach (WorkEntry item in jobs?.Recent ?? []) { <tr><td>@ConsoleText.Time(item.OccurredAt)</td><td>@item.Name</td><td>@item.Result</td></tr> }</tbody></table></div>
+            <div class="table job-table"><table><thead><tr><th>UTC</th><th>@T("工作", "任务", "Job")</th><th>@T("結果", "结果", "Result")</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
+            <tbody>@foreach (WorkEntry item in jobs?.Recent ?? [])
+            {
+                <tr><td>@ConsoleText.Time(item.OccurredAt)</td><td>@item.Name</td><td>@item.Result</td><td>
+                    <DetailDialog Label="@T("查看明細", "查看明细", "Details")" Title="@($"{T("工作明細", "工作明细", "Job details")} · {item.Name}")"
+                                  Subtitle="@($"{ConsoleText.Time(item.OccurredAt)} UTC")" Back="@T("回到最近工作", "回到最近工作", "Back to recent jobs")">
+                        <StatCard Title="@T("結果", "结果", "Result")" Value="@item.Result" Tone="@(item.Result.Contains("fail", StringComparison.OrdinalIgnoreCase) ? "bad" : "blue")" />
+                        <dl class="detail-fields">
+                            <div><dt>@T("工作", "任务", "Job")</dt><dd>@item.Name</dd></div>
+                            @if (item.Detail is not null) { <div><dt>@T("摘要", "摘要", "Summary")</dt><dd>@item.Detail</dd></div> }
+                            @if (item.Reference is not null) { <div><dt>@T("參考", "参考", "Reference")</dt><dd>@item.Reference</dd></div> }
+                        </dl>
+                    </DetailDialog>
+                </td></tr>
+            }</tbody></table></div>
         }
     </section>
 </SettingsDialog>

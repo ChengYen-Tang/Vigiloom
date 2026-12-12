@@ -19,4 +19,5 @@ public sealed record LineGroupInfo(Guid Id, string ExternalId, string? Name, boo
 public sealed record LineDeliveryInfo(Guid Id, string Status, string? FailureCode, DateTimeOffset CreatedAt, DateTimeOffset? CompletedAt);
 
 /// <summary>Recent LINE delivery status with its group name.</summary>
-public sealed record LineDeliveryInfoSummary(Guid Id, string GroupName, string Status, string? FailureCode, DateTimeOffset CreatedAt, bool? IsTest = null);
+public sealed record LineDeliveryInfoSummary(Guid Id, string GroupName, string Status, string? FailureCode, DateTimeOffset CreatedAt, bool? IsTest = null,
+    DateTimeOffset? FirstAttemptAt = null, DateTimeOffset? CompletedAt = null, string? Message = null);

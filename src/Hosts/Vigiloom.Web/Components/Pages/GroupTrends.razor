@@ -1,9 +1,10 @@
 @page "/workspace/trends"
-@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.MonitoringRead)]
+@attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
 @using System.Globalization
 @using Microsoft.AspNetCore.WebUtilities
 @using Vigiloom.Web.Client.Components
 @using Vigiloom.Web.Workspace
+@inject Microsoft.AspNetCore.Authorization.IAuthorizationService Authorization
 @inject WorkspaceAlertHistory History
 @inject WorkspaceOverviewReader Overview
 @inject TimeProvider Clock
@@ -15,10 +16,14 @@
         <div><small>@T("監控工作區", "监控工作区", "Monitoring workspace")</small><h1>@Title</h1></div>
         <div class="actions page-tools">
             <MonitoringFilters Path="/workspace/trends" Group="Group" />
-            <small>@start.ToString("MM/dd") – @today.ToString("MM/dd") UTC</small><a class="button" href="@Link("/")">@T("回到總覽", "回到总览", "Back to overview")</a>
+            @if (canRead) { <small>@start.ToString("MM/dd") – @today.ToString("MM/dd") UTC</small> }<a class="button" href="@Link("/")">@T("回到總覽", "回到总览", "Back to overview")</a>
         </div>
     </div>
-    @if (failed)
+    @if (!canRead)
+    {
+        <PublishedTrends Group="Group" />
+    }
+    else if (failed)
     {
         <p class="card" role="alert">@T("暫時無法取得群組趨勢", "暂时无法取得群组趋势", "Group trends are temporarily unavailable")</p>
     }
@@ -77,6 +82,7 @@
     [SupplyParameterFromQuery] private Guid? Group { get; set; }
     [SupplyParameterFromQuery] private string? Day { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private bool canRead;
     private bool failed;
     private DateOnly start;
     private DateOnly today;
@@ -94,6 +100,8 @@
 
     protected override async Task OnParametersSetAsync()
     {
+        canRead = (await Authorization.AuthorizeAsync(HttpContext.User, null, AccessPolicies.MonitoringRead)).Succeeded;
+        if (!canRead) return;
         DateTimeOffset now = Clock.GetUtcNow();
         today = DateOnly.FromDateTime(now.UtcDateTime);
         start = today.AddDays(-6);

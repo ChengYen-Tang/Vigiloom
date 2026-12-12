@@ -9,7 +9,7 @@ internal sealed class ApplicationWorkspaceReader(AuthenticationStateProvider aut
     ServiceQueries services, TimeProvider clock)
 {
     internal async Task<ApplicationWorkspaceData?> ReadAsync(Guid id, string tab, int page, long? fromUnix, long? toUnix,
-        CancellationToken token)
+        CancellationToken token, Guid? instanceId = null, string? traceId = null, int instancePage = 1)
     {
         AuthenticationState state = await authentication.GetCurrentStateAsync();
         if (!SessionLifetime.IsCurrent(state.User) || await identities.GetAsync(state.User, token) is null)
@@ -34,11 +34,13 @@ internal sealed class ApplicationWorkspaceReader(AuthenticationStateProvider aut
                     from = DateTimeOffset.FromUnixTimeSeconds(fromUnix.Value);
                     until = DateTimeOffset.FromUnixTimeSeconds(toUnix.Value);
                 }
+                Task<ServiceInstancePage?> choices = services.InstancesAsync(id, instancePage, token);
+                Task<ServiceHttpMetrics> evidenceMetrics = services.MetricsAsync(id, from, until, token);
                 Task<HealthObservationPage> probes = services.ObservationsAsync(id, page, token);
-                Task<ServiceEvidencePage<ServiceLogEvidence>> logs = services.LogsAsync(id, from, until, page, null, token);
-                Task<ServiceEvidencePage<ServiceTraceEvidence>> traces = services.TracesAsync(id, from, until, page, token);
-                await Task.WhenAll(health, probes, logs, traces);
-                return new(detail, await health) { Probes = await probes, Logs = await logs, Traces = await traces };
+                Task<ServiceEvidencePage<ServiceLogEvidence>> logs = services.LogsAsync(id, from, until, page, traceId, token, instanceId);
+                Task<ServiceEvidencePage<ServiceTraceEvidence>> traces = services.TracesAsync(id, from, until, page, token, instanceId, traceId);
+                await Task.WhenAll(health, evidenceMetrics, probes, logs, traces, choices);
+                return new(detail, await health) { Instances = await choices, Metrics = await evidenceMetrics, From = from, Until = until, Probes = await probes, Logs = await logs, Traces = await traces };
             default:
                 // Health history rejects windows ahead of SQL Server's clock.
                 DateTimeOffset healthEnd = detail.ServerTime;
@@ -51,10 +53,12 @@ internal sealed class ApplicationWorkspaceReader(AuthenticationStateProvider aut
     }
 }
 
-internal sealed record ApplicationWorkspaceData(ServiceDetailsDto Detail, ServiceHealthStatus? Health)
+public sealed record ApplicationWorkspaceData(ServiceDetailsDto Detail, ServiceHealthStatus? Health)
 {
     internal ServiceInstancePage? Instances { get; init; }
+    internal DateTimeOffset? From { get; init; }
     internal HealthObservationPage? Probes { get; init; }
+    internal DateTimeOffset? Until { get; init; }
     internal ServiceEvidencePage<ServiceLogEvidence>? Logs { get; init; }
     internal ServiceEvidencePage<ServiceTraceEvidence>? Traces { get; init; }
     internal ServiceHttpMetrics? Metrics { get; init; }

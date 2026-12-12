@@ -1,0 +1,79 @@
+@using Vigiloom.Contracts.Publishing
+@using Vigiloom.Web.Publishing
+@using Vigiloom.Web.Client.Components
+@inject IPublicStatusClient Published
+@inject TimeProvider Clock
+@inject ILogger<PublishedTrends> Logger
+
+@if (summary is { } status)
+{
+    <div class="cards published-trends">
+        <StatCard Title="@T("設備可達", "设备可达", "Devices reachable")" Value="@($"{status.ReachableDevices} / {status.Devices}")" Tone="@Tone(status.ReachableDevices, status.Devices)" />
+        <StatCard Title="@T("服務正常", "服务正常", "Healthy services")" Value="@($"{status.HealthyServices} / {status.Services}")" Tone="@Tone(status.HealthyServices, status.Services)" />
+    </div>
+    <section class="card">
+        <div class="heading"><h2>@Title (ms)</h2><small>@T("過去 1 小時 · 每 5 分鐘平均", "过去 1 小时 · 每 5 分钟平均", "Last hour · 5-minute averages") UTC</small></div>
+        @if (points.Length > 0)
+        {
+            <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Title" Unit="ms" Points="points" Height="190px" ShowDataTable="false" />
+        }
+        else if (!failed) { <p class="muted">@T("此群組沒有公開的延遲歷史", "此群组没有公开的延迟历史", "No public latency history for this group")</p> }
+    </section>
+}
+@if (failed) { <p class="card" role="alert">@T("暫時無法取得公開趨勢", "暂时无法获取公开趋势", "Public trends are temporarily unavailable")</p> }
+
+@code {
+    [Parameter] public Guid? Group { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private static string Title => T("公開設備 Ping 延遲", "公开设备 Ping 延迟", "Public device Ping latency");
+    private static string Tone(int? healthy, int total) => total == 0 ? "neutral" : healthy == total ? "good" : "warn";
+    private PublicStatusSummary? summary;
+    private TimeSeriesPoint[] points = [];
+    private bool failed;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        summary = null;
+        failed = false;
+        points = [];
+        CancellationToken token = HttpContext.RequestAborted;
+        try
+        {
+            Task<PublicDevice[]> devices = PublishedConsole.ReadAllAsync((page, ct) => Published.DevicesAsync(null, page, Group, ct), item => item.Id, token);
+            Task<PublicService[]> services = PublishedConsole.ReadAllAsync((page, ct) => Published.ServicesAsync(null, page, Group, ct), item => item.Id, token);
+            await Task.WhenAll(devices, services);
+            PublicDevice[] visible = await devices;
+            summary = PublicStatusSummary.From(visible, await services);
+            TimeSpan step = TimeSpan.FromMinutes(5);
+            DateTimeOffset now = Clock.GetUtcNow();
+            DateTimeOffset end = now.AddTicks(-(now.UtcTicks % step.Ticks));
+            DateTimeOffset start = end.AddHours(-1);
+            using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(8));
+            double[] totals = new double[12];
+            int[] counts = new int[12];
+            foreach (PublicDevice[] batch in visible.Where(device => device.HasPublicHistory).Chunk(4))
+            {
+                PublicDeviceHistory?[] histories = await Task.WhenAll(batch.Select(device => Published.DeviceHistoryAsync(device.Id, start, end, timeout.Token)));
+                foreach (PublicDeviceHistory? history in histories)
+                {
+                    foreach (PublicDeviceHistoryPoint point in history?.Points ?? [])
+                    {
+                        if (point.From < start || point.From >= end || point.AverageLatencyMilliseconds is not double latency) continue;
+                        int index = (int)((point.From - start).Ticks / step.Ticks);
+                        totals[index] += latency;
+                        counts[index]++;
+                    }
+                }
+            }
+            if (counts.Any(count => count > 0))
+                points = Enumerable.Range(0, counts.Length).Select(i => new TimeSeriesPoint(start.AddTicks(step.Ticks * i),
+                    counts[i] == 0 ? null : totals[i] / counts[i])).ToArray();
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested)
+        {
+            Logger.LogWarning(exception, "Could not load published trends.");
+            failed = true;
+        }
+    }
+}

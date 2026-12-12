@@ -64,6 +64,12 @@ public sealed class LineSettingsPageTests(TestContext context)
             await group.GetByRole(AriaRole.Button, new() { Name = "傳送測試" }).ClickAsync();
             await page.GetByText("測試通知已排入派送。", new() { Exact = true }).WaitForAsync();
             Assert.IsTrue(line.TestQueued);
+            ILocator details = page.Locator(".line-recent [data-detail-open]");
+            await details.ClickAsync();
+            await Assertions.Expect(page.Locator(".line-recent dialog")).ToBeVisibleAsync();
+            await page.Keyboard.PressAsync("Escape");
+            await Assertions.Expect(details).ToBeFocusedAsync();
+            await Assertions.Expect(page.Locator("dialog[data-workspace-dialog]")).ToBeVisibleAsync();
 
             Task<IResponse> SaveGroupAsync() => page.RunAndWaitForResponseAsync(
                 () => saveGroup.ClickAsync(), response => response.Request.Method == "GET" &&

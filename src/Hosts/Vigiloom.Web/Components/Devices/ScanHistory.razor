@@ -30,25 +30,61 @@
             <tbody>
                 @foreach (YaraScanJob job in jobs)
                 {
-                    <tr @key="job.Id"><td>@ConsoleText.Time(job.RequestedAt)</td><td><a href="@($"{Url}?scan={job.Id:D}")">@job.Request.FilePath</a></td><td>@JobState(job)</td>
+                    <tr @key="job.Id"><td>@ConsoleText.Time(job.RequestedAt)</td><td><a href="@ScanLink(job.Id)">@job.Request.FilePath</a></td><td>@JobState(job)</td>
                         <td>@if (job.Result is null)
                         {
                             <AuthorizeView Roles="@WorkspaceAccess.Administrator" Context="administrator">
-                                <form method="post" @formname="@($"yara-cancel-{job.Id:D}")" @onsubmit="@(() => CancelAsync(job.Id))">
-                                    <AntiforgeryToken /><button class="button" type="submit">@T("取消掃描", "取消扫描", "Cancel scan")</button>
-                                </form>
+                                <DetailDialog Label="@T("取消掃描", "取消扫描", "Cancel scan")" Title="@T("取消 YARA 掃描", "取消 YARA 扫描", "Cancel YARA scan")"
+                                              Subtitle="@($"{device?.Name} · {ConsoleText.Time(job.RequestedAt)} UTC · {job.Request.FilePath}")" Back="@T("繼續掃描", "继续扫描", "Continue scan")">
+                                    <ChildContent><div class="detail-note">@T("Agent 收到取消要求後會停止此掃描。", "Agent 收到取消请求后会停止此扫描。", "The Agent will stop the scan when it receives the cancellation request.")</div></ChildContent>
+                                    <Actions>
+                                        <form method="post" @formname="@($"yara-cancel-{job.Id:D}")" @onsubmit="@(() => CancelAsync(job.Id))">
+                                            <AntiforgeryToken /><button class="button primary" type="submit">@T("確認取消", "确认取消", "Confirm cancellation")</button>
+                                        </form>
+                                    </Actions>
+                                </DetailDialog>
                             </AuthorizeView>
                         }</td></tr>
                 }
             </tbody>
         </table></div>
         @if (jobs.Count == 0) { <p class="muted">@T("尚無掃描紀錄", "暂无扫描记录", "No scan history")</p> }
-        @if (Scan.HasValue && jobs.Count == 1 && jobs[0].Result is { } report)
+        @if (Scan.HasValue && jobs.Count == 1)
         {
-            <details open><summary>@T("掃描結果", "扫描结果", "Scan result")</summary>
-                <div class="log-text">@report.Output</div>
-                @if (report.Error.Length > 0) { <div class="log-text bad">@report.Error</div> }
-            </details>
+            YaraScanJob selected = jobs[0];
+            <section class="card detail-stack">
+                <div><h2>@(selected.Result?.Outcome == YaraScanOutcome.Cancelled ? T("YARA 掃描已取消", "YARA 扫描已取消", "YARA scan cancelled")
+                    : selected.Result is null ? T("YARA 掃描進度", "YARA 扫描进度", "YARA scan progress") : T("YARA 掃描結果", "YARA 扫描结果", "YARA scan result"))</h2>
+                    <small>@device?.Name · @selected.Request.FilePath</small>
+                </div>
+                <dl class="detail-fields">
+                    <div><dt>@T("狀態", "状态", "Status")</dt><dd>@JobState(selected)</dd></div>
+                    <div><dt>@T("開始", "开始", "Started") UTC</dt><dd>@ConsoleText.Time(selected.StartedAt)</dd></div>
+                </dl>
+                @if (selected.Result is { } report)
+                {
+                    <small>@ConsoleText.Time(report.CompletedAt) UTC · @report.EngineVersion</small>
+                    @if (report.Outcome == YaraScanOutcome.Completed && !report.OutputTruncated && ParseMatches(report.Output) is { } matches)
+                    {
+                        <StatCard Title="@T("命中", "命中", "Matches")" Value="@matches.Length.ToString()" Tone="@(matches.Length > 0 ? "warn" : "good")" />
+                        @if (matches.Length > 0)
+                        {
+                            <div class="table"><table>
+                                <thead><tr><th>@T("規則", "规则", "Rule")</th><th>@T("位置", "位置", "Location")</th><th>UTC</th></tr></thead>
+                                <tbody>@foreach (string match in matches)
+                                {
+                                    int separator = match.IndexOf(' ');
+                                    <tr><td>@match[..separator]</td><td class="log-text">@match[(separator + 1)..]</td><td>@ConsoleText.Time(report.CompletedAt, "HH:mm:ss")</td></tr>
+                                }</tbody>
+                            </table></div>
+                        }
+                    }
+                    else if (report.Output.Length > 0) { <div class="detail-note">@report.Output@(report.OutputTruncated ? "…" : "")</div> }
+                    @if (report.Error.Length > 0) { <div class="log-text bad">@report.Error</div> }
+                }
+                else { <a class="button" href="@ScanLink(selected.Id)" data-enhance-nav="false">@T("更新進度", "更新进度", "Refresh progress")</a> }
+                <a class="button" href="@Url">@T("返回掃描紀錄", "返回扫描记录", "Back to scans")</a>
+            </section>
         }
     </section>
     @if (Create && device is { Archived: false, DeepMonitoring: true, Enabled: true })
@@ -131,11 +167,25 @@
     private async Task CancelAsync(Guid id)
     {
         if (!HttpContext.User.IsInRole(WorkspaceAccess.Administrator) || !jobs.Any(job => job.Id == id && job.Result is null)) return;
-        if (await Scans.CancelAsync(Id, id, HttpContext.RequestAborted)) Navigation.NavigateTo(Url, forceLoad: true);
+        if (await Scans.CancelAsync(Id, id, HttpContext.RequestAborted)) Navigation.NavigateTo(ScanLink(id), forceLoad: true);
         else message = T("掃描已結束或不存在。", "扫描已结束或不存在。", "The scan has ended or is unavailable.");
     }
 
-    private static string JobState(YaraScanJob item) => item.Result is { } result ? result.Outcome.ToString()
+    private static string[]? ParseMatches(string output)
+    {
+        string[] lines = output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return lines.All(line => line.IndexOf(' ') > 0) ? lines : null;
+    }
+
+    private string ScanLink(Guid id) => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(Url, "scan", id.ToString("D"));
+    private static string JobState(YaraScanJob item) => item.Result?.Outcome == YaraScanOutcome.Cancelled ? T("已取消", "已取消", "Cancelled") : item.Result is { } result ? result.Outcome switch
+        {
+            YaraScanOutcome.Completed => T("已完成", "已完成", "Completed"),
+            YaraScanOutcome.FileTooLarge => T("檔案過大", "文件过大", "File too large"),
+            YaraScanOutcome.TimedOut => T("逾時", "超时", "Timed out"),
+            YaraScanOutcome.Unavailable => T("無法執行", "无法执行", "Unavailable"),
+            _ => T("失敗", "失败", "Failed")
+        }
         : item.StartedAt.HasValue ? T("執行中", "运行中", "Running") : T("等待執行", "等待运行", "Queued");
     private sealed class Entry
     {

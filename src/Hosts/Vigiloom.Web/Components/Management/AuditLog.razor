@@ -29,10 +29,10 @@
         else if (result is { Items.Count: > 0 })
         {
             <div class="table">
-                <table><thead><tr><th>UTC</th><th>@T("操作者", "操作者", "Actor")</th><th>@T("操作", "操作", "Action")</th><th>@T("對象", "对象", "Subject")</th><th>@T("結果", "结果", "Result")</th></tr></thead>
+                <table><thead><tr><th>UTC</th><th>@T("操作者", "操作者", "Actor")</th><th>@T("操作", "操作", "Action")</th><th>@T("對象", "对象", "Subject")</th><th>@T("結果", "结果", "Result")</th><th>@T("明細", "明细", "Details")</th></tr></thead>
                 <tbody>@foreach (AuditFeedEntry item in result.Items)
                 {
-                    <tr><td>@ConsoleText.Time(item.OccurredAt)</td><td>@item.ActorId</td><td><span class="badge">@item.Action</span></td><td>@item.SubjectId</td><td>@item.Outcome</td></tr>
+                    <tr><td>@ConsoleText.Time(item.OccurredAt)</td><td>@item.ActorId</td><td><span class="badge">@item.Action</span></td><td>@item.SubjectId</td><td>@item.Outcome</td><td><AuditDetails Entry="item" Source="result.Source" /></td></tr>
                 }</tbody></table>
             </div>
             <nav class="actions" aria-label="Pagination">

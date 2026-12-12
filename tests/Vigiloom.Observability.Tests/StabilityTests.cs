@@ -485,7 +485,9 @@ public sealed class StabilityTests(TestContext context)
                 .UseSqlServer(database.ConnectionString).Options);
             await using ServiceObservabilityDbContext db = factory.CreateDbContext();
             DateTimeOffset minute = IncidentEvidenceWorker.FloorMinute(DateTimeOffset.UtcNow.AddMinutes(-5));
-            (_, MonitoredService service) = await AddServiceAsync(db, minute.AddMinutes(-5), token);
+            (ServiceSource source, MonitoredService service) = await AddServiceAsync(db, minute.AddMinutes(-5), token);
+            Guid archiveNode = await AddInstanceAsync(db, source.Id, "archive-node", token);
+            Guid legacyNode = await AddInstanceAsync(db, source.Id, "legacy-node", token);
             ByteString trace = ByteString.CopyFrom(Enumerable.Repeat((byte)2, 16).ToArray());
             string traceHex = Convert.ToHexStringLower(trace.Span);
             ScopeLogs scope = new();
@@ -497,7 +499,7 @@ public sealed class StabilityTests(TestContext context)
                 });
             ExportLogsServiceRequest archive = new() { ResourceLogs = { new ResourceLogs { ScopeLogs = { scope } } } };
             byte[] payload = archive.ToByteArray();
-            db.IncidentEvidence.Add(new() { ServiceId = service.Id, Minute = minute.AddMinutes(2),
+            db.IncidentEvidence.Add(new() { ServiceId = service.Id, InstanceId = archiveNode, Minute = minute.AddMinutes(2),
                 Signal = (byte)DiagnosticSignal.Log, Payload = payload,
                 FirstLogAt = minute.AddSeconds(1), LastLogAt = minute.AddSeconds(25) });
             DateTimeOffset later = minute.AddMinutes(3);
@@ -512,9 +514,15 @@ public sealed class StabilityTests(TestContext context)
                     Signal = (byte)DiagnosticSignal.Log, Payload = unrelated, FirstLogAt = later, LastLogAt = later });
             await db.SaveChangesAsync(token);
             OpenTelemetry.Proto.Logs.V1.LogRecord oldRecord = new() { Body = new() { StringValue = "legacy" } };
-            TelemetryLog old = new(null, minute.AddSeconds(26), minute.AddSeconds(26), false, false, traceHex, null,
+            TelemetryLog old = new(legacyNode, minute.AddSeconds(26), minute.AddSeconds(26), false, false, traceHex, null,
                 0, oldRecord.ToByteArray());
             ServiceEvidenceReader reader = new(new TelemetryHistory(factory), new LegacyLogs([old]), factory);
+            ServiceEvidencePage<ServiceLogEvidence> archived = await reader.LogsAsync(service.Id, minute, minute.AddMinutes(1), 1, traceHex, token, archiveNode);
+            Assert.HasCount(25, archived.Items);
+            Assert.IsTrue(archived.Items.All(item => item.InstanceId == archiveNode));
+            Assert.IsFalse(archived.HasMore);
+            ServiceEvidencePage<ServiceLogEvidence> legacy = await reader.LogsAsync(service.Id, minute, minute.AddMinutes(1), 1, traceHex, token, legacyNode);
+            Assert.AreEqual("legacy", Assert.ContainsSingle(legacy.Items).Body);
             ServiceEvidencePage<ServiceLogEvidence> first = await reader.LogsAsync(service.Id, minute, minute.AddMinutes(1), 1, traceHex, token);
             Assert.HasCount(25, first.Items);
             Assert.AreEqual("legacy", first.Items[0].Body);
@@ -765,9 +773,9 @@ public sealed class StabilityTests(TestContext context)
     private sealed class LegacyLogs(IReadOnlyList<TelemetryLog> logs) : IApplicationLogHistory
     {
         public Task<TelemetryPage<TelemetryLog, TelemetryContext>> LogsAsync(Guid serviceId, DateTimeOffset from,
-            DateTimeOffset to, int page, byte[]? traceId, CancellationToken token) =>
+            DateTimeOffset to, int page, byte[]? traceId, CancellationToken token, Guid? instanceId = null) =>
             Task.FromResult(new TelemetryPage<TelemetryLog, TelemetryContext>(page == 1
-                ? logs.Where(log => log.OccurredAt >= from && log.OccurredAt < to &&
+                ? logs.Where(log => (!instanceId.HasValue || instanceId == log.InstanceId) && log.OccurredAt >= from && log.OccurredAt < to &&
                     (traceId is null || log.TraceId == Convert.ToHexStringLower(traceId))).ToArray()
                 : [], [], false, false));
     }

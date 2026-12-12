@@ -31,7 +31,7 @@ public sealed class ApplicationLogHistory(IDbContextFactory<CentralLogsDbContext
             .MaxAsync(row => (DateTimeOffset?)row.ReceivedAt, token);
     }
     public async Task<TelemetryPage<TelemetryLog, TelemetryContext>> GetAsync(Guid serviceId, DateTimeOffset from,
-        DateTimeOffset to, int page, string? traceId, CancellationToken token)
+        DateTimeOffset to, int page, string? traceId, CancellationToken token, Guid? instanceId = null)
     {
         byte[]? trace = null;
         if (traceId is not null)
@@ -46,6 +46,7 @@ public sealed class ApplicationLogHistory(IDbContextFactory<CentralLogsDbContext
         await using CentralLogsDbContext db = await contexts.CreateDbContextAsync(token);
         IQueryable<Domain.Logs.LogRecord>? query = db.LogRecords.AsNoTrackingWithIdentityResolution().Include(x => x.Context)
             .Where(x => x.ServiceId == serviceId && x.OccurredAt >= from && x.OccurredAt < to);
+        if (instanceId.HasValue) query = query.Where(x => x.InstanceId == instanceId);
         if (trace is not null) query = query.Where(x => x.TraceId == trace);
         Domain.Logs.LogRecord[] rows = await query.OrderByDescending(x => x.OccurredAt).ThenByDescending(x => x.RowId)
             .Skip((page - 1) * 25).Take(26).ToArrayAsync(token);

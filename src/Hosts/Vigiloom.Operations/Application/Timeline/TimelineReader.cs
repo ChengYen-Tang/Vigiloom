@@ -30,6 +30,14 @@ public sealed class TimelineReader(IDbContextFactory<OperationsDbContext> contex
         DateTimeOffset until = query.Until.ToUniversalTime();
         IQueryable<Domain.TimelineRecord>? selected = db.TimelineRecords.AsNoTracking().Where(x => x.Time >= from && x.Time < until);
         if (!string.IsNullOrEmpty(query.Source)) selected = selected.Where(x => x.Source == query.Source);
+        if (query.Recovered is bool recovered)
+        {
+            // The health receiver stores these two exact transition labels, including for migrated checks.
+            selected = selected.Where(x => x.Source == "service-health" &&
+                (recovered ? x.Summary == "服務健康檢查：Healthy" || x.Summary == "服務指標：Healthy"
+                    : x.Summary != "服務健康檢查：Healthy" && x.Summary != "服務指標：Healthy" &&
+                      x.Summary != "服務健康檢查：Unknown" && x.Summary != "服務指標：Unknown"));
+        }
         if (query.SecurityOnly) selected = selected.Where(x => SecuritySources.Contains(x.Source));
         if (query.ResourceId is Guid resource) selected = selected.Where(x => x.ResourceId == resource);
         if (query.Search is { Length: > 0 } search) selected = selected.Where(x => x.Summary.Contains(search));

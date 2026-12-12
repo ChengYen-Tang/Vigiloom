@@ -9,6 +9,7 @@ public sealed record EventTimelinePage(IReadOnlyList<EventTimelineEntry> Items, 
 public sealed record EventTimelineQuery(DateTimeOffset From, DateTimeOffset Until, Guid? GroupId = null, string? Source = null, int Page = 1)
 {
     public bool ExcludeSelf { get; init; }
+    public bool? Recovered { get; init; }
     public bool SecurityOnly { get; init; }
     public Guid? ResourceId { get; init; }
     public string? Search { get; init; }

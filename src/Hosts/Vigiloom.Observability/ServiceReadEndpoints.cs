@@ -24,17 +24,17 @@ internal static class ServiceReadEndpoints
     private static void MapEvidence(RouteGroupBuilder group)
     {
         group.MapGet("/logs", async (Guid id, DateTimeOffset from, DateTimeOffset to, ServiceEvidenceReader reader,
-            HttpContext context, CancellationToken token, int page = 1, string? traceId = null) =>
+            HttpContext context, CancellationToken token, int page = 1, string? traceId = null, Guid? instanceId = null) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            try { return Results.Ok(await reader.LogsAsync(id, from.ToUniversalTime(), to.ToUniversalTime(), page, traceId, token)); }
+            try { return Results.Ok(await reader.LogsAsync(id, from.ToUniversalTime(), to.ToUniversalTime(), page, traceId, token, instanceId)); }
             catch (ArgumentException) { return Results.BadRequest(); }
         }).Produces<ServiceEvidencePage<ServiceLogEvidence>>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).WithSummary("Read retained service log evidence");
         group.MapGet("/traces", async (Guid id, DateTimeOffset from, DateTimeOffset to, ServiceEvidenceReader reader,
-            HttpContext context, CancellationToken token, int page = 1) =>
+            HttpContext context, CancellationToken token, int page = 1, string? traceId = null, Guid? instanceId = null) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            try { return Results.Ok(await reader.TracesAsync(id, from.ToUniversalTime(), to.ToUniversalTime(), page, token)); }
+            try { return Results.Ok(await reader.TracesAsync(id, from.ToUniversalTime(), to.ToUniversalTime(), page, token, instanceId, traceId)); }
             catch (ArgumentException) { return Results.BadRequest(); }
         }).Produces<ServiceEvidencePage<ServiceTraceEvidence>>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).WithSummary("Read retained service trace evidence");
         group.MapGet("/http-metrics", async (Guid id, ServiceHttpMetricsReader reader, HttpMetricRangeReader ranges, StabilityReader stability,

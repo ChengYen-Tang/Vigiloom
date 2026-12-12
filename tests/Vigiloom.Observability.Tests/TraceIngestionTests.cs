@@ -250,6 +250,9 @@ public sealed class TraceIngestionTests(TestContext context)
             Assert.AreEqual(2, await check.TraceContexts.CountAsync(token));
             Guid first = await check.Instances.Where(instance => instance.ExternalInstanceIdBytes == System.Text.Encoding.Unicode.GetBytes("node"))
                 .Select(instance => instance.Id).SingleAsync(token);
+            TelemetryHistory history = new(factory);
+            Assert.IsTrue((await history.TracesAsync(service.Id, now.AddMinutes(-1), now.AddMinutes(1), 1,
+                sample.TraceId.ToByteArray(), token, first)).Items is { Count: 25 } filtered && filtered.All(span => span.InstanceId == first));
             Assert.AreEqual(320, await check.TraceSpans.CountAsync(span => span.InstanceId == first && span.ParentSpanId == null, token));
             Assert.AreEqual(80, await check.TraceSpans.CountAsync(span => span.InstanceId != first && span.ParentSpanId == sample.ParentSpanId.ToByteArray(), token));
             Assert.AreEqual(1, await check.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM [scheduling].[Outbox]").SingleAsync(token));

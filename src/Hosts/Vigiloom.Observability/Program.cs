@@ -311,7 +311,7 @@ internalApi.MapGet("/observation-sources/{id:guid}/active", async (Guid id,
 {
     await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
     ApplicationSourceStatus? source = await db.Sources.AsNoTracking().Where(x => x.Id == id)
-        .Select(x => new ApplicationSourceStatus(x.RevokedAt == null, x.Name)).SingleOrDefaultAsync(token);
+        .Select(x => new ApplicationSourceStatus(x.RevokedAt == null, x.Name, x.IsSelf, db.Services.Any(service => service.SourceId == x.Id))).SingleOrDefaultAsync(token);
     return Results.Ok(source ?? new ApplicationSourceStatus(false, null));
 });
 app.MapHealthReads();

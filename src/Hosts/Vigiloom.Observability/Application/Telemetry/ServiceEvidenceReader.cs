@@ -13,35 +13,37 @@ namespace Vigiloom.Observability.Application.Telemetry;
 public interface IApplicationLogHistory
 {
     Task<TelemetryPage<TelemetryLog, TelemetryContext>> LogsAsync(Guid serviceId, DateTimeOffset from, DateTimeOffset to,
-        int page, byte[]? traceId, CancellationToken token);
+        int page, byte[]? traceId, CancellationToken token, Guid? instanceId = null);
 }
 
 public sealed class ServiceEvidenceReader(TelemetryHistory history, IApplicationLogHistory remoteLogs,
     IDbContextFactory<ServiceObservabilityDbContext> contexts)
 {
+    private static byte[]? ParseTrace(string? traceId)
+    {
+        if (traceId is null) return null;
+        if (traceId.Length != 32) throw new ArgumentException("Invalid trace identifier.", nameof(traceId));
+        try { return Convert.FromHexString(traceId); }
+        catch (FormatException) { throw new ArgumentException("Invalid trace identifier.", nameof(traceId)); }
+    }
+
     private const int LogPageSize = 25;
     private const int MaxLogPage = 100;
 
-    public async Task<ServiceEvidencePage<ServiceLogEvidence>> LogsAsync(Guid serviceId, DateTimeOffset from, DateTimeOffset to, int page, string? traceId, CancellationToken token)
+    public async Task<ServiceEvidencePage<ServiceLogEvidence>> LogsAsync(Guid serviceId, DateTimeOffset from, DateTimeOffset to, int page, string? traceId, CancellationToken token, Guid? instanceId = null)
     {
-        byte[]? traceBytes = null;
-        if (traceId is not null)
-        {
-            if (traceId.Length != 32) throw new ArgumentException("Invalid trace identifier.", nameof(traceId));
-            try { traceBytes = Convert.FromHexString(traceId); }
-            catch (FormatException) { throw new ArgumentException("Invalid trace identifier.", nameof(traceId)); }
-        }
+        byte[]? traceBytes = ParseTrace(traceId);
         if (serviceId.Version != 7 || from >= to || to - from > TimeSpan.FromDays(31) || page is < 1 or > MaxLogPage ||
             (traceBytes is not null && traceBytes.AsSpan().IndexOfAnyExcept((byte)0) < 0))
             throw new ArgumentException("Invalid application Log query.");
 
         int skip = (page - 1) * LogPageSize;
         int take = page * LogPageSize + 1;
-        (List<ServiceLogEvidence> archive, bool incomplete) = await ArchivedLogsAsync(serviceId, from, to, traceBytes, take, token);
+        (List<ServiceLogEvidence> archive, bool incomplete) = await ArchivedLogsAsync(serviceId, from, to, traceBytes, take, token, instanceId);
         if (archive.Count == 0)
         {
             TelemetryPage<TelemetryLog, TelemetryContext> original =
-                await remoteLogs.LogsAsync(serviceId, from, to, page, traceBytes, token);
+                await remoteLogs.LogsAsync(serviceId, from, to, page, traceBytes, token, instanceId);
             return new(original.Items.Select(ToEvidence).ToArray(), original.HasMore, original.Truncated) { Incomplete = incomplete };
         }
 
@@ -52,7 +54,7 @@ public sealed class ServiceEvidenceReader(TelemetryHistory history, IApplication
         for (int current = 1; ; current++)
         {
             TelemetryPage<TelemetryLog, TelemetryContext> previous =
-                await remoteLogs.LogsAsync(serviceId, from, to, current, traceBytes, token);
+                await remoteLogs.LogsAsync(serviceId, from, to, current, traceBytes, token, instanceId);
             legacy.AddRange(previous.Items.Select(ToEvidence));
             legacyMore = previous.HasMore;
             truncated |= previous.Truncated;
@@ -65,13 +67,14 @@ public sealed class ServiceEvidenceReader(TelemetryHistory history, IApplication
     }
 
     private async Task<(List<ServiceLogEvidence> Items, bool Incomplete)> ArchivedLogsAsync(Guid serviceId,
-        DateTimeOffset from, DateTimeOffset to, byte[]? traceId, int take, CancellationToken token)
+        DateTimeOffset from, DateTimeOffset to, byte[]? traceId, int take, CancellationToken token, Guid? instanceId)
     {
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         // Reports may arrive after the query window. They cannot precede their event by more than five minutes.
         DateTimeOffset firstReceipt = IncidentEvidenceWorker.FloorMinute(from < DateTimeOffset.UnixEpoch.AddMinutes(5)
             ? DateTimeOffset.UnixEpoch : from.AddMinutes(-5));
         IQueryable<IncidentEvidence> serviceEvidence = db.IncidentEvidence.AsNoTracking().Where(x => x.ServiceId == serviceId);
+        if (instanceId.HasValue) serviceEvidence = serviceEvidence.Where(x => x.InstanceId == instanceId || x.Signal == 0);
         // A missing batch has no event time and may contain late data for the selected range.
         bool incomplete = await serviceEvidence.AnyAsync(x => x.Signal == 0 && x.Minute >= firstReceipt &&
             x.Payload == new byte[] { 1 }, token);
@@ -123,9 +126,10 @@ public sealed class ServiceEvidenceReader(TelemetryHistory history, IApplication
     public static (string Text, bool Truncated) FormatLogBody(byte[] payload) =>
         LogBodyFormatter.Format(OtlpLog.Parser.ParseFrom(payload).Body);
 
-    public async Task<ServiceEvidencePage<ServiceTraceEvidence>> TracesAsync(Guid serviceId, DateTimeOffset from, DateTimeOffset to, int page, CancellationToken token)
+    public async Task<ServiceEvidencePage<ServiceTraceEvidence>> TracesAsync(Guid serviceId, DateTimeOffset from, DateTimeOffset to, int page, CancellationToken token, Guid? instanceId = null, string? traceId = null)
     {
-        TelemetryPage<TelemetrySpan, TelemetryContext> result = await history.TracesAsync(serviceId, from, to, page, null, token);
+        byte[]? trace = ParseTrace(traceId);
+        TelemetryPage<TelemetrySpan, TelemetryContext> result = await history.TracesAsync(serviceId, from, to, page, trace, token, instanceId);
         List<ServiceTraceEvidence> items = new(result.Items.Count);
         foreach (TelemetrySpan? item in result.Items)
         {

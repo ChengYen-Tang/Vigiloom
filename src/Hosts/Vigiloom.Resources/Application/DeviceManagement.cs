@@ -7,6 +7,7 @@ using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Publishing;
 using Vigiloom.Contracts.Resources;
+using Vigiloom.Resources.Application.Publishing;
 using Vigiloom.Resources.Domain;
 using Vigiloom.Resources.Persistence;
 
@@ -14,7 +15,7 @@ namespace Vigiloom.Resources.Application;
 
 /// <summary>Owns device state and SQL transactions. Callers must authorize the current principal.</summary>
 public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> contexts, TimeProvider clock, IOperationAuditWriter<OperationAudit>? audit = null,
-    ILogger<DeviceManagement>? logger = null, DeviceChangeOutbox? changes = null, GroupAuditOutbox? groupAudit = null) : IDeviceManagement
+    ILogger<DeviceManagement>? logger = null, DeviceChangeOutbox? changes = null, GroupAuditOutbox? groupAudit = null, ResourceWork? work = null) : IDeviceManagement
 {
     public const int PageSize = 50;
     public const int MaxAdditionalTargets = 16;
@@ -169,7 +170,7 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
         Device? device = await db.Devices.SingleOrDefaultAsync(x => x.Id == id, token);
         if (device is null) return new(DeviceResultStatus.NotFound);
         if (device.IsArchived) return new(DeviceResultStatus.Conflict);
-        if (device.IsPublic && device.Name != validation.Name && !PublicationPolicy.TryValidateName(validation.Name, out _))
+        if (device.IsPublic && input.Publication is not { Public: false } && device.Name != validation.Name && !PublicationPolicy.TryValidateName(validation.Name, out _))
         {
             validation.Errors["name"] = ["公開設備的名稱不能包含 IP 位址或控制字元。"];
             return new(DeviceResultStatus.Invalid, Errors: validation.Errors);
@@ -182,17 +183,32 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
         db.DeviceTargets.AddRange(desired.Where(x => !current.Contains(x)).Select(x => new DeviceTarget(id, x)));
         DateTimeOffset now = clock.GetUtcNow();
         device.Update(validation.Name, validation.Address, input.DeepMonitoring, input.Enabled, now);
+        PublicationSettingAudit? publicationAudit = null;
+        if (input.Publication is { } publication)
+        {
+            if (work is null) return new(DeviceResultStatus.Conflict);
+            PublicationSettingsManager.DeviceEdit edit = await PublicationSettingsManager.ApplyDeviceAsync(db, device, publication, actor, now, token);
+            if (edit.Status == PublicationSaveStatus.Invalid) return new(DeviceResultStatus.Invalid,
+                Errors: new Dictionary<string, string[]> { ["public"] = ["公開設定或設備名稱無效。"] });
+            if (edit.Status != PublicationSaveStatus.Updated) return new(DeviceResultStatus.Conflict);
+            publicationAudit = edit.Audit;
+        }
         db.DeviceAudits.Add(new DeviceAudit(id, actor, "updated", now));
         try
         {
             if (input.GroupEdits is { } membership && !await ApplyGroupEditsAsync(db, id, membership, actor, now, token))
                 return new(DeviceResultStatus.Conflict);
             await db.SaveChangesAsync(token);
+            if (publicationAudit is not null) await work!.PublishAsync(db, publicationAudit, token);
             if (changes is null) await transaction.CommitAsync(token);
             else await changes.CommitAsync(db, device, token);
         }
         catch (DbUpdateConcurrencyException) { return new(DeviceResultStatus.Conflict); }
-        return new(DeviceResultStatus.Success, Map(device, validation.Targets));
+        DeviceDetails result = Map(device, validation.Targets);
+        if (device.PublicSince == Device.PendingPublicSince &&
+            await DevicePublicationPeriod.ConfirmAsync(contexts, id, device.Version, logger, token) is byte[] confirmed)
+            result = result with { Version = Convert.ToBase64String(confirmed) };
+        return new(DeviceResultStatus.Success, result);
     }
 
     private async Task<bool> ApplyGroupEditsAsync(ResourcesDbContext db, Guid deviceId, DeviceGroupEdits edits,

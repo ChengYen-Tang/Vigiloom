@@ -20,9 +20,9 @@ public sealed class TelemetryHistory(IDbContextFactory<ServiceObservabilityDbCon
         new MetricRollupHistory(contexts).PayloadAsync(serviceId, start, version, page, position, instanceId, token);
 
     public async Task<TelemetryPage<TelemetrySpan, TelemetryContext>> TracesAsync(Guid serviceId, DateTimeOffset from, DateTimeOffset to,
-        int page, byte[]? traceId, CancellationToken token)
+        int page, byte[]? traceId, CancellationToken token, Guid? instanceId = null)
     {
-        TraceHistory.Page rows = await new TraceHistory(contexts).QueryAsync(serviceId, from, to, page, token, traceId);
+        TraceHistory.Page rows = await new TraceHistory(contexts).QueryAsync(serviceId, from, to, page, token, traceId, instanceId);
         Dictionary<long, int>? indexes = new();
         List<TelemetryContext> shared = new();
         List<TelemetrySpan> items = new(rows.Items.Count);

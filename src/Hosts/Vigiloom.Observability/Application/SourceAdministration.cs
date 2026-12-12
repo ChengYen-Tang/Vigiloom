@@ -51,9 +51,9 @@ public sealed class SourceAdministration(IDbContextFactory<ServiceObservabilityD
         ArgumentOutOfRangeException.ThrowIfLessThan(page, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(page, 200);
         await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
-        var rows = await db.Sources.AsNoTracking().OrderByDescending(x => x.RowId).Skip((page - 1) * 50).Take(50)
-            .Select(x => new { x.Id, x.Name, x.CreatedAt, x.RevokedAt, x.Version }).ToArrayAsync(token);
-        return rows.Select(x => new ServiceSourceSummary(x.Id, x.Name, x.CreatedAt, x.RevokedAt, Convert.ToBase64String(x.Version))).ToArray();
+        return await db.Sources.AsNoTracking().OrderByDescending(x => x.RowId).Skip((page - 1) * 50).Take(50)
+            .Select(x => new ServiceSourceSummary(x.Id, x.Name, x.CreatedAt, x.RevokedAt, Convert.ToBase64String(x.Version),
+                x.IsSelf, db.Services.Any(service => service.SourceId == x.Id))).ToArrayAsync(token);
     }
 
     /// <summary>Atomically changes one source credential and audits the action; old versions cease authorizing new transactions.</summary>
@@ -65,7 +65,7 @@ public sealed class SourceAdministration(IDbContextFactory<ServiceObservabilityD
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         Domain.ServiceSource? source = await db.Sources.FromSql($"SELECT * FROM [service].[Sources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
             .SingleOrDefaultAsync(token);
-        if (source is null) return new(SourceRotationStatus.NotFound);
+        if (source is null || source.IsSelf) return new(SourceRotationStatus.NotFound);
         if (source.RevokedAt is not null) return new(SourceRotationStatus.Revoked);
         if (!source.Version.AsSpan().SequenceEqual(expectedVersion)) return new(SourceRotationStatus.Conflict);
         DateTimeOffset now = await DiscoveryTransaction.NowAsync(db, token);

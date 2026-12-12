@@ -1,0 +1,66 @@
+@using Vigiloom.Contracts.Vulnerabilities
+@inject IVulnerabilityClient Vulnerabilities
+@inject TimeProvider Clock
+@inject NavigationManager Navigation
+
+<section class="card">
+    <div class="heading">
+        <h2>@T("修補紀錄", "修复记录", "Remediation history")</h2>
+        <small>@end.AddDays(-365).ToString("yyyy-MM-dd") – @end.ToString("yyyy-MM-dd") UTC</small>
+    </div>
+    @if (failed) { <p role="alert">@T("無法取得修補紀錄", "无法获取修复记录", "Cannot load remediation history")</p> }
+    else if (history is { Items.Count: > 0 })
+    {
+        <div class="table"><table>
+            <thead><tr><th>UTC</th><th>@T("狀態", "状态", "Status")</th><th>@T("版本", "版本", "Version")</th><th>@T("修補版本", "修复版本", "Fixed version")</th><th>@T("來源", "来源", "Source")</th></tr></thead>
+            <tbody>
+                @foreach (VulnerabilityHistoryEntry row in history.Items)
+                {
+                    <tr><td>@ConsoleText.Time(row.EvaluatedAt)</td><td>@Status(row.State)</td><td>@(row.BinaryVersion ?? row.SourceVersion ?? "—")</td><td>@(row.FixedVersion ?? "—")</td><td>@row.Ecosystem · @row.MatcherVersion</td></tr>
+                }
+            </tbody>
+        </table></div>
+    }
+    else { <p class="muted">@T("此期間沒有修補紀錄", "此期间没有修复记录", "No records in this period")</p> }
+    <nav class="actions">
+        <a class="button" href="@Close">@T("返回漏洞清單", "返回漏洞列表", "Back to findings")</a>
+        @if (history?.NextCursor is string next)
+        {
+            <a class="button primary" href="@Navigation.GetUriWithQueryParameters(new Dictionary<string, object?> { ["cursor"] = next, ["untilUnix"] = end.ToUnixTimeSeconds() })">@T("更早紀錄", "更早记录", "Older records")</a>
+        }
+    </nav>
+</section>
+
+@code {
+    [Parameter] public Guid DeviceId { get; set; }
+    [Parameter] public Guid FindingId { get; set; }
+    [Parameter, EditorRequired] public string Close { get; set; } = "";
+    [SupplyParameterFromQuery] private string? Cursor { get; set; }
+    [SupplyParameterFromQuery] private long? UntilUnix { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private DateTimeOffset end;
+    private VulnerabilityHistoryPage? history;
+    private bool failed;
+    internal static string Status(int state) => state switch
+    {
+        0 => T("待修補", "待修复", "Affected"),
+        1 => T("已修補", "已修复", "Fixed"),
+        2 => T("未受影響", "未受影响", "Not affected"),
+        4 => T("不支援", "不支持", "Unsupported"),
+        5 => T("尚未評估", "尚未评估", "Not evaluated"),
+        _ => T("未知", "未知", "Unknown")
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        failed = false;
+        history = null;
+        long now = Clock.GetUtcNow().ToUnixTimeSeconds();
+        end = DateTimeOffset.FromUnixTimeSeconds(UntilUnix is > 0 && UntilUnix <= now ? UntilUnix.Value : now);
+        try
+        {
+            history = await Vulnerabilities.GetHistoryAsync(DeviceId, FindingId, end.AddDays(-365), end, Cursor, HttpContext.RequestAborted);
+        }
+        catch (HttpRequestException) { failed = true; }
+    }
+}

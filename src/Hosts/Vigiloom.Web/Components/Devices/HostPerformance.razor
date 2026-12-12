@@ -13,6 +13,14 @@
     <StatCard Title="@T("磁碟使用", "磁盘使用", "Disk used")" Value="@ConsoleText.Number(disk, "%")" Tone="blue" Detail="@DiskDetail" />
     <StatCard Title="@T("最後心跳", "最后心跳", "Last heartbeat")" Value="@ConsoleText.Time(Connection?.LastHeartbeatAt, "HH:mm")" Tone="@HeartbeatTone" Detail="UTC" />
 </div>
+<section class="card analysis">
+    <div class="heading"><h2>@T("最後回報的資源使用率", "最后上报的资源使用率", "Last reported resource usage")</h2><small>@SampleAt(new[] { cpu?.OccurredAt, memoryAt, diskAt }.Max())</small></div>
+    <div class="usage">
+        <div>CPU <AnalysisBar Value="cpu?.Value" Text="@ConsoleText.Number(cpu?.Value, "%")" /></div>
+        <div>@T("記憶體", "内存", "Memory") <AnalysisBar Value="MemoryPercent" Text="@ConsoleText.Number(MemoryPercent, "%")" /></div>
+        <div>@T("磁碟", "磁盘", "Disk") <AnalysisBar Value="disk" Text="@ConsoleText.Number(disk, "%")" /></div>
+    </div>
+</section>
 <section class="card">
     <div class="heading">
         <h2>@Cpu</h2>
@@ -56,6 +64,7 @@
     private HostMetricValue? cpu;
     private double? memory;
     private double? capacity;
+    private double? MemoryPercent => capacity > 0 ? 100 * memory / capacity : null;
     private double? disk;
     private string? volume;
     private DateTimeOffset? memoryAt;

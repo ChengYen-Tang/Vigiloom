@@ -43,13 +43,27 @@ internal sealed class RemotePasswordLogin(HttpClient client, IOptions<IdentityOp
         return SignInResult.Success;
     }
 
-    public async Task<SignInResult> PasswordAsync(HttpContext context, string userName, string password, bool remember, CancellationToken token)
+    public async Task<Guid?> ConfirmAsync(ClaimsPrincipal principal, string password, CancellationToken token)
+    {
+        if (principal.Identity?.Name is not string name || password.Length is 0 or > 1024) return null;
+        IdentityActor actor = IdentityActorFactory.Create(principal, options.Value);
+        PasswordLoginResponse? login = await CheckAsync(name, password, token);
+        return login?.AccountId == actor.AccountId && login.SecurityStamp == actor.SecurityStamp ? actor.AccountId : null;
+    }
+
+    private async Task<PasswordLoginResponse?> CheckAsync(string userName, string password, CancellationToken token)
     {
         using HttpResponseMessage response = await client.PostAsJsonAsync("internal/identity/password-login", new PasswordLoginRequest(userName, password), token);
-        if (response.StatusCode == HttpStatusCode.Unauthorized) return SignInResult.Failed;
+        if (response.StatusCode == HttpStatusCode.Unauthorized) return null;
         response.EnsureSuccessStatusCode();
-        PasswordLoginResponse login = await response.Content.ReadFromJsonAsync<PasswordLoginResponse>(cancellationToken: token)
+        return await response.Content.ReadFromJsonAsync<PasswordLoginResponse>(cancellationToken: token)
             ?? throw new InvalidOperationException("Identity service returned an empty login response.");
+    }
+
+    public async Task<SignInResult> PasswordAsync(HttpContext context, string userName, string password, bool remember, CancellationToken token)
+    {
+        PasswordLoginResponse? login = await CheckAsync(userName, password, token);
+        if (login is null) return SignInResult.Failed;
         if (login.RequiresTwoFactor)
         {
             ClaimsIdentity challenge = new(IdentityConstants.TwoFactorUserIdScheme);

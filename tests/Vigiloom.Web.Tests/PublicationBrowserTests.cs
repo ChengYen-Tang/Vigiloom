@@ -72,15 +72,26 @@ public sealed class PublicationBrowserTests(TestContext context)
         await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
         IPage page = await browser.NewPageAsync();
         await OpenPublicationAsync(page, publicationUrl);
-        await page.GetByLabel("公開", new() { Exact = true }).CheckAsync();
-        ILocator templateSelect = page.Locator("form.visibility-form").GetByRole(AriaRole.Combobox);
+        await page.GotoAsync($"{deviceUrl}?edit=true");
+        ILocator editor = page.Locator("form.device-editor");
+        ILocator templateSelect = editor.Locator("select[name='Input.Template']");
+        Assert.IsFalse(await templateSelect.IsVisibleAsync());
+        await editor.Locator("#device-name").FillAsync("Router north");
+        await editor.Locator(".device-visibility").SelectOptionAsync("public");
         await templateSelect.SelectOptionAsync(template.Id.ToString("D"));
-        await page.GetByRole(AriaRole.Button, new() { Name = "儲存", Exact = true }).ClickAsync();
-        await page.WaitForURLAsync(deviceUrl);
+        await editor.GetByRole(AriaRole.Button, new() { Name = "預覽" }).ClickAsync();
+        await editor.GetByText("Router north", new() { Exact = true }).WaitForAsync();
+        await editor.GetByRole(AriaRole.Button, new() { Name = "返回編輯" }).ClickAsync();
+        await editor.GetByRole(AriaRole.Button, new() { Name = "儲存", Exact = true }).WaitForAsync();
+        Assert.AreEqual(template.Id.ToString("D"), await templateSelect.InputValueAsync());
+        await using (ResourcesDbContext pending = await contexts.CreateDbContextAsync(token))
+            Assert.IsFalse(await pending.Devices.AnyAsync(x => x.IsPublic, token));
+        await editor.GetByRole(AriaRole.Button, new() { Name = "儲存", Exact = true }).ClickAsync();
+        await page.WaitForURLAsync($"{deviceUrl}?tab=device");
 
         await page.GotoAsync(publicationUrl);
         Assert.IsTrue(await page.GetByLabel("公開", new() { Exact = true }).IsCheckedAsync());
-        Assert.AreEqual(template.Id.ToString("D"), await templateSelect.InputValueAsync());
+        Assert.AreEqual(template.Id.ToString("D"), await page.Locator("form.visibility-form select").InputValueAsync());
         await page.GetByLabel("公開", new() { Exact = true }).UncheckAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "儲存", Exact = true }).ClickAsync();
         await page.WaitForURLAsync(deviceUrl);
@@ -88,7 +99,7 @@ public sealed class PublicationBrowserTests(TestContext context)
         await using ResourcesDbContext verify = await contexts.CreateDbContextAsync(token);
         Device saved = await verify.Devices.SingleAsync(x => x.Id == device.Id, token);
         Assert.IsFalse(saved.IsPublic);
-        Assert.AreEqual("Router", saved.Name);
+        Assert.AreEqual("Router north", saved.Name);
         Assert.AreEqual(template.Id, saved.PublicTemplateId);
     }, context.CancellationToken);
 

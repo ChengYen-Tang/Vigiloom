@@ -9,4 +9,4 @@ public sealed record ServiceInstanceDeleted(Guid ServiceId, Guid InstanceId)
 {
     public Guid[] HealthTargetIds { get; init; } = [];
 }
-public sealed record ManagedServiceSummary(Guid Id, string Name, string Environment, Guid SourceId, DateTimeOffset? StoppedAt, string Version, string? SourceName = null, DateTimeOffset? ArchivedAt = null);
+public sealed record ManagedServiceSummary(Guid Id, string Name, string Environment, Guid SourceId, DateTimeOffset? StoppedAt, string Version, string? SourceName = null, DateTimeOffset? ArchivedAt = null, bool IsSelf = false);

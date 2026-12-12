@@ -8,9 +8,16 @@
 <PageTitle>@Title - Vigiloom</PageTitle>
 <HostDialog Id="Id" Tab="security" Title="@Title" Size="wide">
     <div><small><a href="@Back">@device?.Name</a></small><h1>@Title</h1></div>
+    @if (device is not null && Finding is Guid key && key.Version == 7)
+    {
+        <FindingHistory DeviceId="Id" FindingId="key" Close="@Navigation.GetUriWithQueryParameters(new Dictionary<string, object?> { ["finding"] = null, ["cursor"] = null, ["untilUnix"] = null })" />
+    }
+    else
+    {
     <section class="card">
         <div class="heading"><h2>@T("漏洞紀錄", "漏洞记录", "Findings")</h2>
             <form class="actions" method="get">
+                @if (Group.HasValue) { <input type="hidden" name="group" value="@Group" /> }
                 <input aria-label="@T("搜尋漏洞", "搜索漏洞", "Search vulnerabilities")" name="search" value="@Search" maxlength="100" />
                 <button class="button" type="submit">@T("搜尋", "搜索", "Search")</button>
             </form>
@@ -18,10 +25,29 @@
         @if (page is { } view)
         {
             <div class="table"><table>
-                <thead><tr><th>@T("漏洞", "漏洞", "Advisory")</th><th>@T("套件", "软件包", "Package")</th><th>@T("目前版本", "当前版本", "Installed")</th><th>@T("修補版本", "修复版本", "Fixed")</th><th>UTC</th></tr></thead>
+                <thead><tr><th>@T("漏洞", "漏洞", "Advisory")</th><th>@T("套件", "软件包", "Package")</th><th>@T("目前版本", "当前版本", "Installed")</th><th>@T("修補版本", "修复版本", "Fixed")</th><th>UTC</th><th>@T("明細", "明细", "Details")</th></tr></thead>
                 <tbody>@foreach (CurrentVulnerability row in view.Items)
                 {
-                    <tr @key="row.Id"><td>@row.AdvisoryId</td><td>@row.PackageKey</td><td>@row.BinaryVersion</td><td>@(row.FixedVersion ?? "—")</td><td>@ConsoleText.Time(row.LastEvaluatedAt)</td></tr>
+                    <tr @key="row.Id"><td>@row.AdvisoryId</td><td>@row.PackageKey</td><td>@row.BinaryVersion</td><td>@(row.FixedVersion ?? "—")</td><td>@ConsoleText.Time(row.LastEvaluatedAt)</td><td>
+                        <DetailDialog Label="@T("查看明細", "查看明细", "Details")" Title="@($"{T("漏洞詳情", "漏洞详情", "Vulnerability details")} · {row.AdvisoryId}")"
+                                      Subtitle="@($"{device?.Name} · {ConsoleText.Time(row.LastEvaluatedAt)} UTC")" Back="@T("返回漏洞清單", "返回漏洞列表", "Back to findings")">
+                            <ChildContent>
+                            <div class="cards">
+                                <StatCard Title="@T("嚴重度", "严重程度", "Severity")" Value="@(row.WindowsDetails?.MicrosoftSeverity ?? row.UbuntuPriority ?? "—")" />
+                                <StatCard Title="@T("修補狀態", "修复状态", "Remediation")" Value="@FindingHistory.Status(row.State)" Tone="@(row.State == 0 ? "warn" : row.State is 1 or 2 ? "good" : "neutral")" />
+                            </div>
+                            <dl class="detail-fields">
+                                <div><dt>@T("套件", "软件包", "Package")</dt><dd>@row.PackageKey</dd></div>
+                                <div><dt>@T("目前版本", "当前版本", "Installed")</dt><dd>@row.BinaryVersion</dd></div>
+                                <div><dt>@T("修補版本", "修复版本", "Fixed")</dt><dd>@(row.FixedVersion ?? "—")</dd></div>
+                                <div><dt>EPSS</dt><dd>@(row.EpssProbability?.ToString("P2") ?? "—")</dd></div>
+                                @if (row.WindowsDetails is { } windows) { <div><dt>KB</dt><dd>@string.Join(", ", windows.ObservedKbs)</dd></div> }
+                                <div><dt>@T("來源", "来源", "Source")</dt><dd>@(view.SourceProvider ?? "—")</dd></div>
+                            </dl>
+                            </ChildContent>
+                            <Actions><a class="button primary" href="@Navigation.GetUriWithQueryParameter("finding", row.Id)">@T("查看修補紀錄", "查看修复记录", "Remediation history")</a></Actions>
+                        </DetailDialog>
+                    </td></tr>
                 }</tbody>
             </table></div>
             @if (view.Items.Count == 0) { <p class="muted">@T("沒有符合條件的紀錄", "没有符合条件的记录", "No matching findings")</p> }
@@ -32,12 +58,14 @@
         }
         else { <p class="muted">@T("尚無可用的漏洞資料", "暂无可用的漏洞数据", "No vulnerability data available")</p> }
     </section>
+    }
 </HostDialog>
 
 @code {
     [SupplyParameterFromQuery] private Guid? Group { get; set; }
     private string Back => HostDialog.Back(Id, "security", Group);
     [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromQuery] private Guid? Finding { get; set; }
     [SupplyParameterFromQuery] private int? Page { get; set; }
     [SupplyParameterFromQuery] private string? Search { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
@@ -48,7 +76,8 @@
     {
         CancellationToken token = HttpContext.RequestAborted;
         device = await Devices.GetAsync(Id, token);
-        if (device is not null)
+        page = null;
+        if (device is not null && Finding is not { Version: 7 })
             page = await Vulnerabilities.GetCurrentAsync(Id, Math.Clamp(Page ?? 1, 1, 10000), Search is { Length: <= 100 } ? Search : null, null, token);
     }
 }

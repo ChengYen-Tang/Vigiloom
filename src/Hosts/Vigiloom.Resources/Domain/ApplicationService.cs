@@ -43,6 +43,14 @@ public sealed class ApplicationService
     public string? PublicPolicyVersion { get; private set; }
     public byte[] Version { get; private set; } = [];
 
+    public void Relink(Guid sourceId, DateTimeOffset now)
+    {
+        if (sourceId.Version != 7 || ArchivedAt is not null) throw new InvalidOperationException("Invalid source change.");
+        SourceId = sourceId;
+        CandidateId = null;
+        ApprovedAt = UpdatedAt = now.ToUniversalTime();
+    }
+
     public void Stop(DateTimeOffset now)
     {
         if (RevokedAt is not null) return;

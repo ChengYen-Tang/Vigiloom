@@ -263,13 +263,46 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 AngleSharp.Html.Dom.IHtmlDocument? page = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(webToken), webToken);
                 Assert.Contains("Self", page.Body!.TextContent);
                 Assert.Contains("Vigiloom.Web", page.Body.TextContent);
-                AngleSharp.Dom.IElement? serviceLink = page.QuerySelector($"a[href='/services/{serviceId:D}?group={selfGroupId:D}']");
+                AngleSharp.Dom.IElement? serviceLink = page.QuerySelector($"tbody tr a[href='/services/{serviceId:D}?group={selfGroupId:D}']");
                 Assert.IsNotNull(serviceLink);
                 AngleSharp.Dom.IElement? row = serviceLink.Closest("tr");
                 Assert.IsNotNull(row);
                 string status = row.QuerySelector(".badge")?.TextContent.Trim() ?? "";
                 Assert.IsFalse(string.IsNullOrWhiteSpace(status));
                 Assert.AreNotEqual("無法讀取", status);
+
+                await using AsyncServiceScope scope = observation.Services.CreateAsyncScope();
+                SourceCredentialIssue issued = await scope.ServiceProvider.GetRequiredService<SourceAdministration>()
+                    .IssueAsync("Rotation test", Guid.CreateVersion7(), webToken);
+                string rotation = $"/account/api-credentials?otlp=true&rotate={issued.SourceId:D}";
+                using HttpResponseMessage denied = await webClient.GetAsync(rotation, webToken);
+                Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
+                using HttpClient admin = PingTestSite.Client(webFactory);
+                await PingTestSite.LoginAsync(admin, "admin", webToken);
+                using HttpResponseMessage confirmation = await admin.GetAsync(rotation, webToken);
+                confirmation.EnsureSuccessStatusCode();
+                AngleSharp.Html.Dom.IHtmlDocument prompt = await new HtmlParser().ParseDocumentAsync(await confirmation.Content.ReadAsStringAsync(webToken), webToken);
+                AngleSharp.Dom.IElement? form = prompt.QuerySelector("input[name='version']")?.Closest("form");
+                Assert.IsNotNull(form);
+                Dictionary<string, string> fields = form.QuerySelectorAll("input[type=hidden][name]")
+                    .ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
+                fields["password"] = "wrong";
+                using HttpResponseMessage rejected = await admin.PostAsync(rotation, new FormUrlEncodedContent(fields), webToken);
+                Assert.Contains("role=\"alert\"", await rejected.Content.ReadAsStringAsync(webToken));
+                fields["password"] = "Strong-Password-123";
+                using HttpResponseMessage rotated = await admin.PostAsync(rotation, new FormUrlEncodedContent(fields), webToken);
+                rotated.EnsureSuccessStatusCode();
+                Assert.IsTrue(rotated.Headers.CacheControl?.NoStore);
+                AngleSharp.Html.Dom.IHtmlDocument success = await new HtmlParser().ParseDocumentAsync(await rotated.Content.ReadAsStringAsync(webToken), webToken);
+                string? next = success.QuerySelector("textarea[readonly]")?.TextContent;
+                Assert.IsFalse(string.IsNullOrWhiteSpace(next));
+                using HttpResponseMessage before = await PostExternalMetricsAsync(gatewayClient, issued.Secret, webToken);
+                Assert.AreEqual(HttpStatusCode.Unauthorized, before.StatusCode);
+                using HttpResponseMessage after = await PostExternalMetricsAsync(gatewayClient, next, webToken);
+                Assert.AreEqual(HttpStatusCode.OK, after.StatusCode);
+                using HttpResponseMessage replay = await admin.PostAsync(rotation, new FormUrlEncodedContent(fields), webToken);
+                replay.EnsureSuccessStatusCode();
+                Assert.Contains("role=\"alert\"", await replay.Content.ReadAsStringAsync(webToken));
             }, identityToken), token);
             Device device = new("Test host", "host.example", true, DateTimeOffset.UtcNow);
             await using (ResourcesDbContext db = await resourceContexts.CreateDbContextAsync(token))
@@ -509,7 +542,27 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 else Assert.AreEqual(1L, result.PartialSuccess.RejectedDataPoints);
             }
             await using (AsyncServiceScope scope = observation.Services.CreateAsyncScope())
-                Assert.IsTrue(await scope.ServiceProvider.GetRequiredService<SourceAdministration>().RevokeAsync(externalSource.SourceId, Guid.CreateVersion7(), token));
+            {
+                SourceAdministration administration = scope.ServiceProvider.GetRequiredService<SourceAdministration>();
+                SourceCredentialIssue replacement = await administration.IssueAsync("Replacement", Guid.CreateVersion7(), token);
+                IReadOnlyList<ServiceSourceSummary> choices = await administration.ListAsync(1, token);
+                Assert.IsTrue(choices.Single(item => item.Id == externalSource.SourceId).InUse);
+                Assert.IsFalse(choices.Single(item => item.Id == replacement.SourceId).InUse);
+                string path = $"/internal/v1/application-services/{registration.ServiceId:D}";
+                ManagedServiceSummary? original = await resourcesClient.GetFromJsonAsync<ManagedServiceSummary>(path, token);
+                Assert.IsNotNull(original);
+                using HttpResponseMessage changed = await resourcesClient.PostAsJsonAsync(path + "/state",
+                    new ApplicationStateChange(original.Version, "relink", Guid.CreateVersion7(), replacement.SourceId), token);
+                changed.EnsureSuccessStatusCode();
+                Assert.AreEqual(ApplicationStateChangeStatus.Updated, await changed.Content.ReadFromJsonAsync<ApplicationStateChangeStatus>(cancellationToken: token));
+                await ProjectAsync(registration.ServiceId, nameof(ApplicationStateChanged));
+                using HttpResponseMessage oldReport = await PostExternalMetricsAsync(gatewayClient, externalSource.Secret, token);
+                Assert.AreEqual(1L, ExportMetricsServiceResponse.Parser.ParseFrom(await oldReport.Content.ReadAsByteArrayAsync(token)).PartialSuccess.RejectedDataPoints);
+                using HttpResponseMessage newReport = await PostExternalMetricsAsync(gatewayClient, replacement.Secret, token);
+                Assert.IsNull(ExportMetricsServiceResponse.Parser.ParseFrom(await newReport.Content.ReadAsByteArrayAsync(token)).PartialSuccess);
+                Assert.AreEqual(66, await verify.TraceSpans.CountAsync(token));
+                Assert.IsTrue(await administration.RevokeAsync(externalSource.SourceId, Guid.CreateVersion7(), token));
+            }
             using (HttpResponseMessage revoked = await PostExternalMetricsAsync(gatewayClient, externalSource.Secret, token))
                 Assert.AreEqual(HttpStatusCode.Unauthorized, revoked.StatusCode);
             gatewayClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", externalSource.Secret);

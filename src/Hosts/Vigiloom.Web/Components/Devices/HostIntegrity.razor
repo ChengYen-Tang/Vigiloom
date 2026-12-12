@@ -21,11 +21,11 @@
             {
                 <tr><td>@ConsoleText.Time(change.ObservedAt, "HH:mm")</td><td>@ItemKey(change)</td><td>@T("完整性", "完整性", "Integrity")</td>
                     <td><span class="badge warn">@ChangeLabel(change.Kind)</span></td>
-                    <td><details><summary>@T("查看", "查看", "View")</summary>
+                    <td><DetailDialog Label="@T("查看", "查看", "View")" Title="@ChangeLabel(change.Kind)" Back="@T("返回完整性紀錄", "返回完整性记录", "Back to integrity records")">
                         <small>@T("變更時間", "变更时间", "Time changed") · @ConsoleText.Time(change.ObservedAt) UTC</small>
                         <p class="log-text">@ItemKey(change)</p>
                         @if (change.CoverageGap) { <small>@T("此時段有採集缺口", "此时段有采集缺口", "Collection gap in this period")</small> }
-                    </details></td></tr>
+                    </DetailDialog></td></tr>
             }
             @foreach (IntegrityScopeMonitoringView scope in recordedScopes)
             {

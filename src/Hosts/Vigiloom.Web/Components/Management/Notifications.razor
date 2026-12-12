@@ -25,6 +25,7 @@
             @if (notifications?.HasMore == true) { <a class="button" href="@Navigation.GetUriWithQueryParameter("deliveryPage", Number + 1)">@T("下一頁", "下一页", "Next")</a> }
         </nav>
     </section>
+    <AuthorizeView Roles="@WorkspaceAccess.Administrator"><LineDeliveries /></AuthorizeView>
     </ChildContent>
 </WorkspaceDialog>
 
@@ -36,6 +37,6 @@
     private int Number => Math.Clamp(Page ?? 1, 1, 1000);
     private static string Title => T("通知與派送", "通知与派送", "Notifications and delivery");
     private string Back => QueryHelpers.AddQueryString(Security ? "/security" : "/events",
-        HttpContext.Request.Query.Where(pair => pair.Key is "group" or "source" or "page" or "selection" or "until" or "resource" or "search"));
+        HttpContext.Request.Query.Where(pair => pair.Key is "group" or "source" or "page" or "selection" or "until" or "resource" or "search" or "phase"));
     protected override async Task OnParametersSetAsync() => notifications = await Reader.GetRecentAsync(new(Number), HttpContext.RequestAborted);
 }

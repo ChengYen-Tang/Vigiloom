@@ -16,6 +16,7 @@ using ResourcesHost::Vigiloom.Resources.Persistence;
 using ResourcesHost::Vigiloom.Resources.Domain;
 using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Groups;
+using Vigiloom.Contracts.Publishing;
 using Vigiloom.Web.Tests.Fixtures;
 
 namespace Vigiloom.Web.Tests;
@@ -113,6 +114,17 @@ public sealed class GroupManagementTests(TestContext context)
             Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
             DeviceDetails grouped = (await devices.FindAddressMatchesAsync(["grouped.example"], null, token)).Single();
             Assert.AreEqual(group.Id, (await groups.ListForDeviceAsync(grouped.Id, 1, token)).Items.Single().Id);
+
+            // A missing destination group must roll back both the rename and the publication change.
+            DeviceInput move = new("Renamed device", grouped.Address, [], false, Version: grouped.Version,
+                GroupEdits: new([Guid.CreateVersion7()], [group.Id]),
+                Publication: new(true, PublicationPolicy.BaselineVersion, grouped.Version));
+            Assert.AreEqual(DeviceResultStatus.Conflict, (await devices.UpdateAsync(grouped.Id, move, actor, token)).Status);
+            await using ResourcesDbContext verify = await resources.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token);
+            Device unchanged = await verify.Devices.SingleAsync(item => item.Id == grouped.Id, token);
+            Assert.AreEqual(grouped.Name, unchanged.Name);
+            Assert.IsFalse(unchanged.IsPublic);
+            Assert.IsTrue(await verify.DeviceGroups.AnyAsync(item => item.DeviceId == grouped.Id && item.GroupId == group.Id, token));
         }
         DeviceInput invalidGroup = new("Missing group", "rejected.example", [], false, GroupEdits: new([Guid.CreateVersion7()], []));
         Assert.AreEqual(DeviceResultStatus.Invalid, (await devices.CreateAsync(invalidGroup, actor, token)).Status);

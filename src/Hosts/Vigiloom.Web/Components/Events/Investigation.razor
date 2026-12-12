@@ -36,7 +36,20 @@
         {
             <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" href="/settings/intelligence">@T("規則與情報來源", "规则与情报来源", "Rules and sources")</a></AuthorizeView>
         }
+        @if (!Security && Filter is null or "service-health")
+        {
+            <details class="navigation-select">
+                <summary>@PhaseLabel(ActivePhase)</summary>
+                <nav>
+                    @foreach (string phase in new[] { "all", "abnormal", "recovered" })
+                    {
+                        <a href="@Link(phase: phase)">@PhaseLabel(phase)</a>
+                    }
+                </nav>
+            </details>
+        }
         <form class="actions" method="get" action="@Route">
+            @if (ActivePhase != "all") { <input type="hidden" name="phase" value="@ActivePhase" /> }
             @if (Group is Guid group) { <input type="hidden" name="group" value="@group" /> }
             @if (Filter is { } selectedSource) { <input type="hidden" name="source" value="@selectedSource" /> }
             @if (Resource is Guid resource) { <input type="hidden" name="resource" value="@resource" /> }
@@ -49,23 +62,8 @@
     @if (failed) { <p role="alert" class="card bad">@T("暫時無法取得事件", "暂时无法取得事件", "Events are temporarily unavailable")</p> }
     else if (Security)
     {
-        <section class="card">
-            <div class="heading"><h2>@T("優先處理", "优先处理", "Priorities")</h2><small>@T("過去 7 天", "过去 7 天", "Last 7 days")</small></div>
-            @if (items.Length == 0) { <p class="muted">@T("這段時間沒有安全事件", "这段时间没有安全事件", "No security events in this period")</p> }
-            else
-            {
-                <div class="table"><table>
-                    <thead><tr><th>@T("問題", "问题", "Issue")</th><th>@T("來源", "来源", "Source")</th><th>@T("最近更新", "最近更新", "Latest update") (UTC)</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
-                    <tbody>
-                        @for (int index = 0; index < items.Length; index++)
-                        {
-                            EventTimelineEntry entry = items[index];
-                            <tr><td>@entry.Summary</td><td>@SourceLabel(entry.Source)</td><td>@ConsoleText.Time(entry.Time, "MM/dd HH:mm")</td>
-                                <td><a class="button" href="@Link(Number, index)">@T("查看證據", "查看证据", "View evidence")</a></td></tr>
-                        }
-                    </tbody>
-                </table></div>
-            }
+        <VulnerabilityDistribution Events="items" Group="Group" ShowDistribution="@(Filter is null or "vulnerability")" EvidenceLink="@(index => Link(Number, index))" />
+        <section>
             <nav class="actions" aria-label="@T("分頁", "分页", "Pages")">
                 @if (Number > 1) { <a class="button" href="@Link(Number - 1)">@T("上一頁", "上一页", "Previous")</a> }
                 @if (data?.HasMore == true && Number < 20) { <a class="button" href="@Link(Number + 1)">@T("下一頁", "下一页", "Next")</a> }
@@ -90,27 +88,49 @@
     }
     else
     {
-        <div class="split investigation-split">
-            <section class="card">
-                <div class="heading"><h2>@T("時間線", "时间线", "Timeline")</h2><small>@(Security ? T("過去 7 天", "过去 7 天", "Last 7 days") : T("過去 24 小時", "过去 24 小时", "Last 24 hours"))</small></div>
-                <ul class="list">
-                    @for (int index = 0; index < items.Length; index++)
-                    {
-                        EventTimelineEntry entry = items[index];
-                        <li><a href="@Link(Number, index)" aria-current="@(index == Selected ? "true" : null)">@entry.Summary</a><br /><small>@ConsoleText.Time(entry.Time, "HH:mm") UTC · @SourceLabel(entry.Source)</small></li>
-                    }
-                </ul>
-                @if (items.Length == 0) { <p class="muted">@T("這段時間沒有事件", "这段时间没有事件", "No events in this period")</p> }
-                <nav class="actions" aria-label="Pagination">
-                    @if (Number > 1) { <a class="button" href="@Link(Number - 1)">@T("上一頁", "上一页", "Previous")</a> }
-                    @if (data?.HasMore == true && Number < 20) { <a class="button" href="@Link(Number + 1)">@T("下一頁", "下一页", "Next")</a> }
-                </nav>
-            </section>
-            @if (items.Length > 0)
+        <section class="card analysis">
+            <div class="heading"><h2>@T("最近事件時間軸", "最近事件时间轴", "Recent event timeline")</h2><small>UTC</small></div>
+            @if (items.Length == 0)
             {
-                <InvestigationDetails Event="items[Selected]" Group="Group" />
+                <p class="muted">@T("這段時間沒有事件", "这段时间没有事件", "No events in this period")</p>
             }
-        </div>
+            else
+            {
+                <div class="event-rail">
+                    @for (int index = Math.Min(items.Length, 5) - 1; index >= 0; index--)
+                    {
+                        EventTimelineEntry point = items[index];
+                        <a class="@TransitionTone(point)" href="@Link(Number, index)" aria-current="@(Selected == index ? "true" : null)">
+                            <time>@ConsoleText.Time(point.Time, "HH:mm")</time><span>@point.Summary</span>
+                        </a>
+                    }
+                </div>
+            }
+        </section>
+        @if (items.Length > 0 || Number > 1)
+        {
+            <div class="split investigation-split">
+                <section class="card">
+                    <div class="heading"><h2>@T("時間線", "时间线", "Timeline")</h2><small>@(Security ? T("過去 7 天", "过去 7 天", "Last 7 days") : T("過去 24 小時", "过去 24 小时", "Last 24 hours"))</small></div>
+                    <ul class="list">
+                        @for (int index = 0; index < items.Length; index++)
+                        {
+                            EventTimelineEntry entry = items[index];
+                            <li><a href="@Link(Number, index)" aria-current="@(index == Selected ? "true" : null)">@entry.Summary</a><br /><small>@ConsoleText.Time(entry.Time, "HH:mm") UTC · @SourceLabel(entry.Source)</small></li>
+                        }
+                    </ul>
+                    @if (items.Length == 0) { <p class="muted">@T("這段時間沒有事件", "这段时间没有事件", "No events in this period")</p> }
+                    <nav class="actions" aria-label="Pagination">
+                        @if (Number > 1) { <a class="button" href="@Link(Number - 1)">@T("上一頁", "上一页", "Previous")</a> }
+                        @if (data?.HasMore == true && Number < 20) { <a class="button" href="@Link(Number + 1)">@T("下一頁", "下一页", "Next")</a> }
+                    </nav>
+                </section>
+                @if (items.Length > 0)
+                {
+                    <InvestigationDetails Event="items[Selected]" Group="Group" />
+                }
+            </div>
+        }
     }
 </main>
 
@@ -124,6 +144,15 @@
     [Parameter, SupplyParameterFromQuery] public string? Until { get; set; }
     [Parameter, SupplyParameterFromQuery] public Guid? Resource { get; set; }
     [Parameter, SupplyParameterFromQuery] public string? Search { get; set; }
+    [SupplyParameterFromQuery] private string? Phase { get; set; }
+    private string ActivePhase => !Security && (Filter is null or "service-health") && Phase is "abnormal" or "recovered" ? Phase : "all";
+    private bool? Recovered => ActivePhase switch { "recovered" => true, "abnormal" => false, _ => null };
+    private static string PhaseLabel(string phase) => phase switch
+    {
+        "abnormal" => T("服務異常", "服务异常", "Service incidents"),
+        "recovered" => T("服務恢復", "服务恢复", "Service recoveries"),
+        _ => T("異常與恢復", "异常与恢复", "Incidents & recoveries")
+    };
     [Parameter] public bool SecurityView { get; set; }
     [Parameter] public bool IsDialogBackground { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
@@ -154,6 +183,7 @@
         {
             ExcludeSelf = Group is null && Resource is null,
             SecurityOnly = Security,
+            Recovered = Recovered,
             ResourceId = Resource is { Version: 7 } ? Resource : null,
             Search = Search?.Trim() is { Length: > 0 and <= 100 } search ? search : null
         };
@@ -171,15 +201,22 @@
         }
     }
 
-    private string Link(int page = 1, int? selection = null, string? source = null, bool resetSource = false) => QueryHelpers.AddQueryString(Route,
+    private string Link(int page = 1, int? selection = null, string? source = null, bool resetSource = false, string? phase = null) => QueryHelpers.AddQueryString(Route,
         new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["source"] = resetSource ? source : source ?? Filter,
             ["page"] = page.ToString(CultureInfo.InvariantCulture), ["selection"] = selection?.ToString(CultureInfo.InvariantCulture), ["until"] = until.ToString("O"),
+            ["phase"] = source is not null and not "service-health" || (phase ?? ActivePhase) == "all" ? null : phase ?? ActivePhase,
             ["resource"] = Resource?.ToString("D"), ["search"] = Search });
     private string ExportLink => QueryHelpers.AddQueryString("/api/v1/events/export",
         new Dictionary<string, string?> { ["groupId"] = Group?.ToString("D"), ["source"] = Filter, ["page"] = Number.ToString(CultureInfo.InvariantCulture),
-            ["from"] = from.ToString("O"), ["until"] = until.ToString("O"), ["excludeSelf"] = Resource is null ? "true" : null, ["localizedHeaders"] = "true", ["resourceId"] = Resource?.ToString("D"), ["search"] = Search });
+            ["from"] = from.ToString("O"), ["until"] = until.ToString("O"), ["excludeSelf"] = Resource is null ? "true" : null, ["recovered"] = Recovered?.ToString(), ["localizedHeaders"] = "true", ["resourceId"] = Resource?.ToString("D"), ["search"] = Search });
     private string NotificationLink => QueryHelpers.AddQueryString("/notifications" + Link(Number, Selection)[Route.Length..],
         "security", Security ? "true" : "false");
+    private static string TransitionTone(EventTimelineEntry entry) => entry.Source switch
+    {
+        "service-health" when entry.Summary is "服務健康檢查：Healthy" or "服務指標：Healthy" => "good",
+        "service-health" or "service-trace" => "bad",
+        _ => ""
+    };
     internal static string SourceLabel(string source) => source switch
     {
         "host-log" => T("主機日誌", "主机日志", "Host logs"),

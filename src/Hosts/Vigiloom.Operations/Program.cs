@@ -277,9 +277,9 @@ app.MapPost("/internal/v1/application-logs/grouped", async (ApplicationLogBatch 
 app.MapPost("/internal/v1/application-logs/reservations", async (ApplicationLogReservation input, ApplicationLogIngestion ingestion, CancellationToken token) =>
     MapReceipt(await ingestion.ReserveAsync(input, token)));
 app.MapGet("/internal/v1/application-logs/{serviceId:guid}", async (Guid serviceId, DateTimeOffset from, DateTimeOffset to,
-    int? page, string? traceId, ApplicationLogHistory history, CancellationToken token) =>
+    int? page, string? traceId, Guid? instanceId, ApplicationLogHistory history, CancellationToken token) =>
 {
-    try { return Results.Ok(await history.GetAsync(serviceId, from, to, page ?? 1, traceId, token)); }
+    try { return Results.Ok(await history.GetAsync(serviceId, from, to, page ?? 1, traceId, token, instanceId)); }
     catch (ArgumentException) { return Results.BadRequest(); }
 });
 app.MapGet("/internal/v1/application-logs/{serviceId:guid}/latest", async (Guid serviceId, ApplicationLogHistory history, CancellationToken token) =>

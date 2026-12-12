@@ -31,7 +31,6 @@
                     <details class="navigation-select">
                         <summary>@T("管理", "管理", "Manage")</summary>
                         <nav>
-                            <a href="@Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString($"/settings/publication/devices/{Id:D}", new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["tab"] = Active })">@T("公開設定", "公开设置", "Publication settings")</a>
                             <a href="@LifecycleLink(device.Archived ? "restore" : "archive")">@(device.Archived ? T("恢復", "恢复", "Restore") : T("封存", "归档", "Archive"))</a>
                             <a href="@LifecycleLink("delete")">@T("永久刪除", "永久删除", "Permanently delete")</a>
                         </nav>

@@ -4,6 +4,7 @@
 @page "/services/{Id:guid}/incident-evidence"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.MonitoringRead)]
 @using Vigiloom.Contracts.Services
+@using Vigiloom.Web.Components.Events
 @using Vigiloom.Web.Client.Components
 @using Vigiloom.Web.ServiceDetails
 @inject ApplicationWorkspaceReader Applications
@@ -17,6 +18,9 @@
         <div class="heading">
             <div><small><a href="@Back">@T("應用服務", "应用服务", "Applications")</a> / @workspace.Detail.Environment</small><h1>@workspace.Detail.Name</h1></div>
             <div class="actions">
+                <AuthorizeView Roles="@WorkspaceAccess.Administrator">
+                    <a class="button" aria-haspopup="dialog" href="@Navigation.GetUriWithQueryParameter("sources", true)">@T("健康與遙測來源", "健康与遥测来源", "Health & telemetry sources")</a>
+                </AuthorizeView>
                 <span class="badge @ApplicationList.Tone(State)">@ApplicationList.Label(State)</span>
                 <AuthorizeView Roles="@WorkspaceAccess.Administrator">
                     <a class="button primary" href="@Navigation.GetUriWithQueryParameter("edit", true)">@T("編輯服務", "编辑服务", "Edit application")</a>
@@ -27,7 +31,8 @@
         <nav class="tabs" aria-label="@T("應用服務", "应用服务", "Applications")">
             <a href="@Link("health")" aria-current="@(Active == "health" ? "page" : null)">@T("健康與穩定性", "健康与稳定性", "Health & stability")</a>
             <a href="@Link("instances")" aria-current="@(Active == "instances" ? "page" : null)">@T("實例", "实例", "Instances")</a>
-            <a href="@Link("events")" aria-current="@(Active == "events" ? "page" : null)">@T("相關事件", "相关事件", "Related events")</a>
+            <a href="@RelatedLink" aria-haspopup="dialog">@T("相關事件", "相关事件", "Related events")</a>
+            <a href="@Link("events")" aria-current="@(Active == "events" ? "page" : null)">@T("關聯證據", "关联证据", "Related evidence")</a>
         </nav>
         @if (Active == "instances")
         {
@@ -53,25 +58,29 @@
         }
         else if (Active == "events")
         {
-            <section class="card">
-                <h2>@T("健康檢查", "健康检查", "Health checks")</h2>
+            <EvidenceTables Workspace="workspace" Group="Group" InstanceId="EvidenceInstance" TraceId="@TraceFilter" InstancePage="InstancePage" PageNumber="Number">
+                <div class="cards">
+                    <StatCard Title="@T("HTTP 錯誤率", "HTTP 错误率", "HTTP error rate")" Value="@ConsoleText.Number(workspace.Metrics?.ErrorRatio * 100, "%")" Tone="warn" />
+                    <StatCard Title="@Latency" Value="@ConsoleText.Number(workspace.Metrics?.P95Milliseconds, "ms")" />
+                    <StatCard Title="@T("已保存證據", "已保存证据", "Saved evidence")" Value="@($"{workspace.Logs?.Items.Count}{(workspace.Logs?.HasMore == true ? "+" : "")} Logs · {workspace.Traces?.Items.Count}{(workspace.Traces?.HasMore == true ? "+" : "")} Spans")" />
+                </div>
+                <section class="card">
+                    <div class="heading"><h2>@Latency</h2><small>@T("服務整體", "服务整体", "Entire service") · @ConsoleText.Time(workspace.From) – @ConsoleText.Time(workspace.Until) UTC</small></div>
+                    <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Latency" Points="points" Unit="ms" ShowSymbols="false" Height="190px" />
+                </section>
+            </EvidenceTables>
+            <details class="card">
+                <summary>@T("近期健康檢查", "近期健康检查", "Recent health checks")</summary>
                 <ul class="list">@foreach (HealthCheckObservation check in workspace.Probes?.Items ?? []) { <li class="heading"><span>@check.Kind</span><small>@ConsoleText.Time(check.ObservedAt) UTC</small></li> }</ul>
                 @if (workspace.Probes?.Items.Count is null or 0) { <p class="muted">@T("尚無健康檢查資料", "暂无健康检查数据", "No health check data")</p> }
-            </section>
-            <section class="card">
-                <h2>@T("關聯日誌", "关联日志", "Related logs")</h2>
-                <div class="table"><table><thead><tr><th>UTC</th><th>@T("嚴重度", "严重程度", "Severity")</th><th>@T("訊息", "消息", "Message")</th></tr></thead><tbody>
-                    @foreach (ServiceLogEvidence log in workspace.Logs?.Items ?? []) { <tr><td>@ConsoleText.Time(log.OccurredAt)</td><td>@log.Severity</td><td class="log-text">@log.Body</td></tr> }
-                </tbody></table></div>
-                @if (workspace.Logs?.Items.Count is null or 0) { <p class="muted">@T("這段時間沒有關聯日誌", "这段时间没有关联日志", "No logs in this period")</p> }
-            </section>
-            <section class="card">
-                <h2>Trace</h2>
-                <div class="table"><table><thead><tr><th>UTC</th><th>Span</th><th>@T("結果", "结果", "Result")</th><th>ms</th></tr></thead><tbody>
-                    @foreach (ServiceTraceEvidence trace in workspace.Traces?.Items ?? []) { <tr><td>@ConsoleText.Time(trace.StartedAt)</td><td>@trace.Name</td><td>@trace.Status</td><td>@ConsoleText.Number((trace.EndedAt - trace.StartedAt).TotalMilliseconds)</td></tr> }
-                </tbody></table></div>
-                <small>@T("完整 Trace 檢視 · Coming soon", "完整 Trace 查看 · Coming soon", "Full trace view · Coming soon")</small>
-            </section>
+            </details>
+            <nav class="actions">
+                @if (Number > 1) { <a class="button" href="@Link("events", Number - 1)">@T("上一頁", "上一页", "Previous")</a> }
+                @if (Number < 100 && (workspace.Logs?.HasMore == true || workspace.Traces?.HasMore == true))
+                {
+                    <a class="button" href="@Link("events", Number + 1)">@T("下一頁", "下一页", "Next")</a>
+                }
+            </nav>
         }
         else
         {
@@ -88,7 +97,7 @@
                 <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Latency" Points="points" Unit="ms" ShowSymbols="false" Height="190px" />
             </section>
             <section class="card">
-                <div class="heading"><h2>@T("健康歷史", "健康历史", "Health history")</h2><a class="button" href="@Link("events")">@T("相關事件", "相关事件", "Related events")</a></div>
+                <div class="heading"><h2>@T("健康歷史", "健康历史", "Health history")</h2><a class="button" href="@RelatedLink">@T("相關事件", "相关事件", "Related events")</a></div>
                 @if (workspace.History is { Intervals.Count: > 0 } history)
                 {
                     <div class="history-strip">
@@ -102,7 +111,15 @@
             </section>
         }
     }
-    @if (!IsDialogBackground && data is not null && Edit)
+    @if (!IsDialogBackground && data is not null && Related)
+    {
+        <RelatedEvents Title="@data.Detail.Name" Scope="@T("相關事件 · 過去 24 小時", "相关事件 · 过去 24 小时", "Related events · Last 24 hours")" Path="@RelatedLink" Close="@Link(Active, Number)" Group="Group" Service="Id" />
+    }
+    else if (!IsDialogBackground && data is not null && Sources)
+    {
+        <AuthorizeView Roles="@WorkspaceAccess.Administrator"><ApplicationSources Workspace="data" Close="@Link(Active, Number)" /></AuthorizeView>
+    }
+    else if (!IsDialogBackground && data is not null && Edit)
     {
         <AuthorizeView Roles="@WorkspaceAccess.Administrator"><ApplicationHealthForm Id="Id" Target="Target" Close="@Link(Active, Number)" /></AuthorizeView>
     }
@@ -119,6 +136,14 @@
     [Parameter] public bool IsDialogBackground { get; set; }
     private string PublicationLink => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(
         $"/settings/publication/services/{Id:D}", new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["tab"] = Active });
+    [SupplyParameterFromQuery] private bool Related { get; set; }
+    private string RelatedLink => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(Link(Active, Number), "related", "true");
+    [SupplyParameterFromQuery] private bool Sources { get; set; }
+    [SupplyParameterFromQuery] private Guid? EvidenceInstance { get; set; }
+    [SupplyParameterFromQuery] private string? TraceId { get; set; }
+    [SupplyParameterFromQuery] private int? Choices { get; set; }
+    private int InstancePage => Math.Clamp(Choices ?? 1, 1, 100);
+    private string? TraceFilter => TraceId is { Length: 32 } value && value.All(char.IsAsciiHexDigit) && value.Any(c => c != '0') ? value : null;
     [SupplyParameterFromQuery] private bool Edit { get; set; }
     [SupplyParameterFromQuery] private Guid? Target { get; set; }
     [SupplyParameterFromQuery] private Guid? Instance { get; set; }
@@ -129,7 +154,7 @@
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private ApplicationWorkspaceData? data;
     private TimeSeriesPoint[] points = [];
-    private int Number => Math.Clamp(Page ?? 1, 1, 10000);
+    private int Number => Math.Clamp(Page ?? 1, 1, Active == "events" ? 100 : 10000);
     private string Active => Tab is "instances" or "events" ? Tab
         : new Uri(Navigation.Uri).AbsolutePath.EndsWith("/instances", StringComparison.Ordinal) ? "instances" : new Uri(Navigation.Uri).AbsolutePath.EndsWith("/incident-evidence", StringComparison.Ordinal) ? "events" : "health";
     private ServiceHealthState State => data?.Health?.State ?? ServiceHealthState.Unknown;
@@ -138,7 +163,7 @@
 
     protected override async Task OnParametersSetAsync()
     {
-        data = await Applications.ReadAsync(Id, Active, Number, FromUnix, ToUnix, HttpContext.RequestAborted);
+        data = await Applications.ReadAsync(Id, Active, Number, FromUnix, ToUnix, HttpContext.RequestAborted, EvidenceInstance, TraceFilter, InstancePage);
         points = data?.Metrics is { } measured ? ChartPoints(measured.Buckets) : [];
     }
 
@@ -156,5 +181,8 @@
     }
 
     private string Link(string tab, int page = 1) => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString($"/services/{Id:D}",
-        new Dictionary<string, string?> { ["tab"] = tab, ["group"] = Group?.ToString("D"), ["page"] = page == 1 ? null : page.ToString() });
+        new Dictionary<string, string?> { ["tab"] = tab, ["fromUnix"] = tab == "events" ? data?.From?.ToUnixTimeSeconds().ToString() : null,
+            ["evidenceInstance"] = tab == "events" ? EvidenceInstance?.ToString("D") : null,
+            ["traceId"] = tab == "events" ? TraceFilter : null, ["choices"] = tab == "events" ? Choices?.ToString() : null,
+            ["toUnix"] = tab == "events" ? data?.Until?.ToUnixTimeSeconds().ToString() : null, ["group"] = Group?.ToString("D"), ["page"] = page == 1 ? null : page.ToString() });
 }

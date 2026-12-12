@@ -55,9 +55,11 @@ public sealed class ApplicationStateProjection(IDbContextFactory<ServiceObservab
         ManagedServiceSummary current = await loadCurrent(id, token) ?? throw new InvalidOperationException("Application not found in the resource service.");
         bool archived = current.ArchivedAt is not null;
         bool stopped = current.StoppedAt is not null;
-        if ((service.ArchivedAt is not null) == archived && (service.RevokedAt is not null) == stopped) return;
+        bool relink = service.SourceId != current.SourceId;
+        bool stateChanged = (service.ArchivedAt is not null) != archived || (service.RevokedAt is not null) != stopped;
+        if (!stateChanged && !relink) return;
         DateTimeOffset now = await DiscoveryTransaction.NowAsync(db, token);
-        await HealthPublicationCoordinator.InvalidateAsync(db, service.Id, now, token, transitions);
+        if (stateChanged) await HealthPublicationCoordinator.InvalidateAsync(db, service.Id, now, token, transitions);
         if (archived)
         {
             if (service.ArchivedAt is null) service.Archive(now);
@@ -69,6 +71,12 @@ public sealed class ApplicationStateProjection(IDbContextFactory<ServiceObservab
             if (!stopped && service.RevokedAt is not null) service.Resume(now);
         }
         await db.SaveChangesAsync(token);
+        if (relink)
+        {
+            // SourceId is part of the instance FK's alternate key. Update it in SQL in this transaction.
+            await db.Services.Where(s => s.Id == id).ExecuteUpdateAsync(setters => setters
+                .SetProperty(s => s.SourceId, current.SourceId).SetProperty(s => s.ApprovedAt, now).SetProperty(s => s.UpdatedAt, now), token);
+        }
         await tx.CommitAsync(token);
     }
 }

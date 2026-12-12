@@ -1,0 +1,22 @@
+@if (!Ping.Unavailable && Ping.Total > 0 && Ping.Healthy is int reachable && Ping.Affected is int offline)
+{
+    int unknown = Ping.Total - reachable - offline;
+    <section class="card analysis">
+        <h2>@T("設備連線分布", "设备连接分布", "Device connectivity")</h2>
+        <div class="segments" aria-hidden="true">
+            <span class="mint" style="flex:@reachable"></span>
+            <span class="coral" style="flex:@offline"></span>
+            @if (unknown > 0) { <span style="flex:@unknown"></span> }
+        </div>
+        <div class="distribution-key">
+            <span class="mint">@reachable @T("台可達", "台可达", "reachable") · @Share(reachable)</span>
+            @if (unknown > 0) { <span>@unknown @T("台未知", "台未知", "unknown") · @Share(unknown)</span> }
+            <span class="coral">@offline @T("台離線", "台离线", "offline") · @Share(offline)</span>
+        </div>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public WorkspaceSection Ping { get; set; } = default!;
+    private string Share(int value) => $"{100d * value / Ping.Total:0.##}%";
+}

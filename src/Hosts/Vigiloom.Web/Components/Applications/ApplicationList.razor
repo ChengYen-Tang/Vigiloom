@@ -34,6 +34,31 @@
     {
         <p class="card warn" role="status">@T("暫時無法取得服務健康與效能資料", "暂时无法获取服务健康与性能数据", "Application health and performance are temporarily unavailable")</p>
     }
+    @if (canRead && rows.Length > 0)
+    {
+        double peakError = rows.Max(row => row.Summary?.ErrorRatio) ?? 0;
+        double peakLatency = rows.Max(row => row.Summary?.P95Milliseconds) ?? 0;
+        <section class="card analysis">
+            <div class="comparison" tabindex="0" role="region" aria-label="@T("服務效能比較", "服务性能比较", "Service performance comparison")">
+                <div class="compare-row"><h2>@T("服務效能比較", "服务性能比较", "Service performance comparison")</h2><small>@T("請求錯誤率", "请求错误率", "Request error rate")</small><small>@T("P95 延遲", "P95 延迟", "P95 latency")</small><small>@T("健康實例", "健康实例", "Healthy instances")</small></div>
+                @foreach (ApplicationRow row in rows.OrderByDescending(row => row.Summary?.ErrorRatio).ThenByDescending(row => row.Summary?.P95Milliseconds).Take(4))
+                {
+                    ApplicationListSummary? metric = row.Summary;
+                    string tone = row.State switch
+                    {
+                        ServiceHealthState.Healthy => "mint", ServiceHealthState.Unhealthy => "coral",
+                        ServiceHealthState.Degraded => "warn", _ => "muted"
+                    };
+                    <div class="compare-row @tone" @key="row.Id">
+                        <a href="@WithGroup($"/services/{row.Id:D}")">@row.Name</a>
+                        <AnalysisBar Value="metric?.ErrorRatio" Maximum="peakError" Text="@ConsoleText.Number(metric?.ErrorRatio * 100, "%")" Tone="@tone" />
+                        <AnalysisBar Value="metric?.P95Milliseconds" Maximum="peakLatency" Text="@ConsoleText.Number(metric?.P95Milliseconds, "ms")" Tone="@tone" />
+                        <span>@(metric is { ActiveInstances: > 0, HealthyInstances: int healthy } ? $"{healthy} / {metric.ActiveInstances}" : "—") @MetricCoverage(metric)</span>
+                    </div>
+                }
+            </div>
+        </section>
+    }
     <section class="card">
         <div class="heading">
             <div>
@@ -97,7 +122,7 @@
     {
         <section class="card heading application-highlight">
             <div><strong><span class="bad" aria-hidden="true">●</span> @affected.Name</strong><br /><small>@if (affected.ObservedAt.HasValue) { <text>@ConsoleText.Time(affected.ObservedAt, "HH:mm") UTC · </text> }@affected.State</small></div>
-            @if (canRead) { <a class="button" href="@WithGroup($"/services/{affected.Id:D}/incident-evidence")">@T("查看事件", "查看事件", "View incident")</a> }
+            @if (canRead) { <a class="button" href="@Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(WithGroup($"/services/{affected.Id:D}"), "related", "true")">@T("查看事件", "查看事件", "View incident")</a> }
             else if (affectedHistory) { <a class="button" href="@PublishedConsole.HistoryLink(Link(Number), affected.Id)">@T("查看歷史", "查看历史", "View history")</a> }
         </section>
     }

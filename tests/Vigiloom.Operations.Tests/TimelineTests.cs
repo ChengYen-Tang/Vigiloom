@@ -338,7 +338,7 @@ public sealed class TimelineTests(TestContext context)
             Guid groupId = Guid.CreateVersion7();
             DateTimeOffset now = DateTimeOffset.UtcNow;
             EventTimelineDelivery hostEntry = new(Guid.CreateVersion7(), new("host-log", now, device, "device", "Host event", "reference", $"/devices/{device:D}"));
-            EventTimelineDelivery serviceEntry = new(Guid.CreateVersion7(), new("service-health", now, service, "service", "Health event", "reference", $"/services/{service:D}"));
+            EventTimelineDelivery serviceEntry = new(Guid.CreateVersion7(), new("service-health", now, service, "service", "服務健康檢查：Healthy", "reference", $"/services/{service:D}"));
             foreach (EventTimelineDelivery? item in new[] { hostEntry, serviceEntry })
             {
                 ServiceWork delivery = new(EventTimelineWork.Kind, JsonSerializer.Serialize(item), Guid.CreateVersion7().ToString("D"));
@@ -367,6 +367,10 @@ public sealed class TimelineTests(TestContext context)
             Assert.AreEqual(device, filtered!.Items.Single().ResourceId);
             EventTimelinePage? outsideSelf = await client.GetFromJsonAsync<EventTimelinePage>($"/internal/v1/events?from={from}&until={until}&excludeSelf=true", token);
             Assert.AreEqual(service, Assert.ContainsSingle(outsideSelf!.Items).ResourceId);
+            EventTimelinePage? recovered = await client.GetFromJsonAsync<EventTimelinePage>($"/internal/v1/events?from={from}&until={until}&recovered=true", token);
+            Assert.AreEqual(service, Assert.ContainsSingle(recovered!.Items).ResourceId);
+            EventTimelinePage? incidents = await client.GetFromJsonAsync<EventTimelinePage>($"/internal/v1/events?from={from}&until={until}&recovered=false", token);
+            Assert.IsEmpty(incidents!.Items);
             Guid actor = Guid.CreateVersion7();
             OperationAudit access = new(actor, actor, now, new EventTimelineAccessed(now.AddMinutes(-1), now.AddMinutes(1), groupId, null, 1, 1, false));
             using (HttpResponseMessage saved = await client.PostAsJsonAsync("/internal/v1/audit/event-access", access, token))

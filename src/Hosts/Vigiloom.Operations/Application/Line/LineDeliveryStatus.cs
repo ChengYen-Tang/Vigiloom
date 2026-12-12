@@ -5,7 +5,8 @@ using Vigiloom.Operations.Persistence;
 namespace Vigiloom.Operations.Application.Line;
 
 public sealed record LineDeliveryView(Guid Id, string Status, string? FailureCode, DateTimeOffset CreatedAt, DateTimeOffset? CompletedAt);
-public sealed record LineDeliverySummary(Guid Id, string GroupName, string Status, string? FailureCode, DateTimeOffset CreatedAt, bool IsTest);
+public sealed record LineDeliverySummary(Guid Id, string GroupName, string Status, string? FailureCode, DateTimeOffset CreatedAt, bool IsTest,
+    DateTimeOffset? FirstAttemptAt, DateTimeOffset? CompletedAt, string? Message);
 
 public sealed class LineDeliveryStatus(IDbContextFactory<OperationsDbContext> contexts)
 {
@@ -16,7 +17,8 @@ public sealed class LineDeliveryStatus(IDbContextFactory<OperationsDbContext> co
         await using System.Data.Common.DbCommand command = db.Database.GetDbConnection().CreateCommand();
         command.CommandText = """
             SELECT TOP (20) d.Id, g.Name, d.CreatedAt, d.CompletedAt, d.FailureCode, o.State, o.LastFailureCode,
-                   CAST(CASE WHEN d.NotificationId IS NULL THEN 1 ELSE 0 END AS bit)
+                   CAST(CASE WHEN d.NotificationId IS NULL THEN 1 ELSE 0 END AS bit), d.FirstAttemptAt,
+                   CASE WHEN d.RemainingNotificationIds IS NULL THEN d.Text END
             FROM operations.LineDeliveries d
             LEFT JOIN operations.LineGroups g ON g.Id = d.GroupId
             LEFT JOIN scheduling.Outbox o ON o.MessageId = d.Id
@@ -32,7 +34,9 @@ public sealed class LineDeliveryStatus(IDbContextFactory<OperationsDbContext> co
             string? outboxFailure = reader.IsDBNull(6) ? null : reader.GetString(6);
             string status = completed ? failure is null ? "accepted" : "failed" : state == 3 ? "failed" : state == -1 ? "unknown" : "pending";
             result.Add(new(reader.GetGuid(0), reader.IsDBNull(1) ? "未命名群組" : reader.GetString(1), status,
-                failure ?? (state == 3 ? outboxFailure : null), reader.GetFieldValue<DateTimeOffset>(2), reader.GetBoolean(7)));
+                failure ?? (state == 3 ? outboxFailure : null), reader.GetFieldValue<DateTimeOffset>(2), reader.GetBoolean(7),
+                reader.IsDBNull(8) ? null : reader.GetFieldValue<DateTimeOffset>(8),
+                completed ? reader.GetFieldValue<DateTimeOffset>(3) : null, reader.IsDBNull(9) ? null : reader.GetString(9)));
         }
         return result;
     }

@@ -3,6 +3,12 @@ const retry = connectionNotice.querySelector("[data-reconnect]");
 
 const nestedDialogSelector = ".overlay [role=dialog]";
 
+document.addEventListener("click", event => {
+    const button = event.target.closest("button");
+    if (button?.hasAttribute("data-detail-open")) button.nextElementSibling.showModal();
+    if (button?.hasAttribute("data-detail-close")) button.closest("dialog").close();
+});
+
 function openWorkspaceDialog() {
     const dialog = document.querySelector("[data-workspace-dialog]");
     if (!dialog) return;

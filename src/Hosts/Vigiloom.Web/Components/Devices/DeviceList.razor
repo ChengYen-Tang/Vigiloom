@@ -33,6 +33,7 @@
             <StatCard Title="@T("離線", "离线", "Offline")" Value="@ConsoleText.Number(counts.Ping.Affected)" Tone="bad" Detail="@T("已確認無法連線", "已确认无法连接", "Confirmed unreachable")" />
             @if (canRead) { <StatCard Title="@T("已註冊 Agent", "已注册 Agent", "Registered Agents")" Value="@(counts.Agents.Unavailable ? "—" : counts.Agents.Total.ToString())" /> }
         </div>
+        <ConnectionDistribution Ping="counts.Ping" />
     }
     <section class="card">
         <div class="heading">
