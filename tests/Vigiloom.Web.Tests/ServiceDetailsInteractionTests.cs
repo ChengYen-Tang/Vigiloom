@@ -51,12 +51,20 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
         await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
-        await page.GetByRole(AriaRole.Link, new() { Name = "相關事件", Exact = true }).First.ClickAsync();
-        await Assertions.Expect(page.GetByText("correlated log", new() { Exact = true })).ToBeVisibleAsync();
-        await Assertions.Expect(page.GetByText("order request", new() { Exact = true })).ToBeVisibleAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "關聯證據", Exact = true }).ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Cell, new() { Name = "correlated log", Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Cell, new() { Name = "order request", Exact = true })).ToBeVisibleAsync();
         Assert.AreEqual((data.LastLogFrom, data.LastLogTo), (data.LastTraceFrom, data.LastTraceTo));
         Assert.AreEqual(1, data.LastTracePage);
         Assert.IsNull(data.LastTraceId);
+        ILocator dialog = page.GetByRole(AriaRole.Dialog);
+        foreach (string action in new[] { "檢視日誌", "檢視 Trace" })
+        {
+            await page.GetByRole(AriaRole.Button, new() { Name = action, Exact = true }).ClickAsync();
+            await Assertions.Expect(dialog.GetByText(ServiceHandler.TraceId, new() { Exact = true })).ToBeVisibleAsync();
+            await dialog.GetByRole(AriaRole.Button, new() { Name = "返回證據" }).ClickAsync();
+            await Assertions.Expect(dialog).ToBeHiddenAsync();
+        }
     }, context.CancellationToken);
 
     private sealed class ServiceHandler(Guid id) : HttpMessageHandler
@@ -82,6 +90,7 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
                 string path when path == $"/internal/v1/health/{id:D}/history" => new ServiceHealthHistory([], null, 1),
                 string path when path == $"/internal/v1/services/{id:D}/http-metrics" => new ServiceHttpMetrics("Missing", null, null, null, null, null),
                 string path when path == $"/internal/v1/services/{id:D}/health-observations" => new HealthObservationPage([], false),
+                string path when path == $"/internal/v1/services/{id:D}/instances" => new ServiceInstancePage([], false),
                 string path when path == $"/internal/v1/services/{id:D}/logs" => await LogsAsync(query, now, token),
                 string path when path == $"/internal/v1/services/{id:D}/traces" => await TracesAsync(query, now, token),
                 _ => throw new InvalidOperationException($"Unexpected application request {uri.AbsolutePath}.")

@@ -58,7 +58,10 @@ public sealed class HostDetailsSnapshotBrowserTests
         await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
         ILocator host = page.Locator(".host-workspace");
         await Assertions.Expect(host.GetByRole(AriaRole.Heading, new() { Name = "CPU 使用率", Exact = true })).ToBeVisibleAsync();
-        await Assertions.Expect(host.GetByText("15 %", new() { Exact = true })).ToBeVisibleAsync();
+        ILocator cpuCard = host.Locator(".stat").Filter(new() { HasText = "CPU 使用率" });
+        await Assertions.Expect(cpuCard.GetByText("15 %", new() { Exact = true })).ToBeVisibleAsync();
+        ILocator cpuUsage = host.Locator(".usage > div").Filter(new() { HasText = "CPU" });
+        await Assertions.Expect(cpuUsage.GetByText("15 %", new() { Exact = true })).ToBeVisibleAsync();
         await Assertions.Expect(host.Locator("figure.time-series-chart")).ToHaveCountAsync(1);
         Assert.AreEqual(0, await host.GetByRole(AriaRole.Link, new() { Name = "調整閾值" }).CountAsync());
         ILocator range = host.Locator(".navigation-select summary");
