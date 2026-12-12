@@ -7,12 +7,12 @@ internal sealed class AgentIdentityAuditFeed(AuditQueryReader audit)
 {
     public async Task<AuditFeedPage> QueryAsync(OperationAuditQuery query, CancellationToken token)
     {
-        var page = await audit.QueryAgentRegistrationAsync(query, token);
-        var entries = page.Items.Select(item =>
+        OperationAuditPage page = await audit.QueryAgentRegistrationAsync(query, token);
+        AuditFeedEntry[] entries = page.Items.Select(item =>
         {
-            var registration = item.AgentRegistration;
-            var assignment = item.AgentAssignment;
-            var action = registration?.Action switch
+            AgentRegistrationRecorded? registration = item.AgentRegistration;
+            AgentVersionAssigned? assignment = item.AgentAssignment;
+            AuditFeedAction action = registration?.Action switch
             {
                 AgentRegistrationAction.EnrollmentIssued => AuditFeedAction.EnrollmentIssued,
                 AgentRegistrationAction.EnrollmentRevoked => AuditFeedAction.EnrollmentRevoked,

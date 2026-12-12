@@ -11,20 +11,20 @@ internal sealed class PublicationPreviewReader(IDeviceManagement devices, IPingS
 {
     public async Task<PublicationPreview?> ReadAsync(PublicationResourceKind kind, Guid id, CancellationToken token)
     {
-        var name = kind switch { PublicationResourceKind.Device => "devices", PublicationResourceKind.Service => "services", PublicationResourceKind.Group => "groups", _ => "" };
+        string name = kind switch { PublicationResourceKind.Device => "devices", PublicationResourceKind.Service => "services", PublicationResourceKind.Group => "groups", _ => "" };
         if (await settings.GetAsync(name, id, token) is null) return null;
         if (kind == PublicationResourceKind.Device)
         {
-            var device = await devices.GetAsync(id, token);
+            DeviceDetails? device = await devices.GetAsync(id, token);
             if (device is null || device.Archived) return null;
             if (!device.Enabled) return new("Unknown", null);
-            var status = (await ping.GetStatusAsync(id, [device.Address], device.Version, token)).Targets[0];
+            PingTargetStatus? status = (await ping.GetStatusAsync(id, [device.Address], device.Version, token)).Targets[0];
             return new(status.State switch { Reachability.Reachable => "Operational", Reachability.Unreachable => "Unavailable", _ => "Unknown" },
                 status.State == Reachability.Reachable && status.LastOutcome == PingOutcome.Success && !status.Stale ? status.LatencyMilliseconds : null, status.MeasuredAt);
         }
         if (kind == PublicationResourceKind.Service)
         {
-            var result = await services.StatusAsync(id, token);
+            ServiceHealthStatus? result = await services.StatusAsync(id, token);
             return result is null ? null : new(result.State switch
             { ServiceHealthState.Healthy => "Healthy", ServiceHealthState.Degraded => "Degraded", ServiceHealthState.Unhealthy => "Unhealthy", _ => "Unknown" }, null);
         }

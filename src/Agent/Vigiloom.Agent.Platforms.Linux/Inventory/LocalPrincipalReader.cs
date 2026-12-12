@@ -25,21 +25,21 @@ public static class LocalPrincipalReader
     {
         try
         {
-            await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 8192, FileOptions.Asynchronous);
-            if (!FileIdentity.TryRead(file.SafeFileHandle, path, out var initial)) return new(InventoryReadStatus.Error, []);
-            using var content = new MemoryStream();
-            var buffer = new byte[8192];
+            await using FileStream file = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 8192, FileOptions.Asynchronous);
+            if (!FileIdentity.TryRead(file.SafeFileHandle, path, out FileIdentity.Stamp initial)) return new(InventoryReadStatus.Error, []);
+            using MemoryStream content = new();
+            byte[] buffer = new byte[8192];
             while (true)
             {
-                var read = await file.ReadAsync(buffer, token);
+                int read = await file.ReadAsync(buffer, token);
                 if (read == 0) break;
                 if (content.Length + read > MaximumBytes) return new(InventoryReadStatus.Partial, []);
                 await content.WriteAsync(buffer.AsMemory(0, read), token);
             }
             content.Position = 0;
-            using var reader = new StreamReader(content, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: false);
-            var parsed = Parse(reader, group, token);
-            return !FileIdentity.TryRead(file.SafeFileHandle, path, out var final) || initial != final
+            using StreamReader reader = new(content, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: false);
+            InventoryReadResult<LocalPrincipal> parsed = Parse(reader, group, token);
+            return !FileIdentity.TryRead(file.SafeFileHandle, path, out FileIdentity.Stamp final) || initial != final
                 ? parsed with { Status = InventoryReadStatus.Partial } : parsed;
         }
         catch (UnauthorizedAccessException) { return new(InventoryReadStatus.PermissionDenied, []); }
@@ -48,20 +48,20 @@ public static class LocalPrincipalReader
 
     internal static InventoryReadResult<LocalPrincipal> Parse(TextReader reader, bool group, CancellationToken token)
     {
-        var items = new List<LocalPrincipal>();
-        var names = new HashSet<string>(StringComparer.Ordinal);
-        var groups = new Dictionary<string, GroupMembers>(StringComparer.Ordinal);
-        var partial = false;
-        var memberCount = 0;
-        var limitReached = false;
+        List<LocalPrincipal> items = new();
+        HashSet<string>? names = new(StringComparer.Ordinal);
+        Dictionary<string, GroupMembers>? groups = new(StringComparer.Ordinal);
+        bool partial = false;
+        int memberCount = 0;
+        bool limitReached = false;
         while (reader.ReadLine() is { } line)
         {
             token.ThrowIfCancellationRequested();
             if (string.IsNullOrWhiteSpace(line) || line.StartsWith('#')) continue;
             if (line.Length > MaximumLineLength) { partial = true; continue; }
-            var fields = line.Split(':');
+            string[]? fields = line.Split(':');
             if (fields.Length != (group ? 4 : 7) || !ValidName(fields[0]) ||
-                !uint.TryParse(fields[2], NumberStyles.None, CultureInfo.InvariantCulture, out var id))
+                !uint.TryParse(fields[2], NumberStyles.None, CultureInfo.InvariantCulture, out uint id))
             {
                 partial = true;
                 continue;
@@ -69,21 +69,21 @@ public static class LocalPrincipalReader
             if (!group)
             {
                 if (items.Count >= MaximumEntries || !names.Add(fields[0]) ||
-                    !uint.TryParse(fields[3], NumberStyles.None, CultureInfo.InvariantCulture, out var gid)) { partial = true; continue; }
+                    !uint.TryParse(fields[3], NumberStyles.None, CultureInfo.InvariantCulture, out uint gid)) { partial = true; continue; }
                 items.Add(new(fields[0], id, gid, []));
             }
             else
             {
-                var members = fields[3].Length == 0 ? [] : fields[3].Split(',');
+                string[] members = fields[3].Length == 0 ? [] : fields[3].Split(',');
                 if (members.Any(member => !ValidName(member))) { partial = true; continue; }
-                if (!groups.TryGetValue(fields[0], out var existing))
+                if (!groups.TryGetValue(fields[0], out GroupMembers? existing))
                 {
                     if (groups.Count >= MaximumEntries) { partial = true; continue; }
                     existing = new(id);
                     groups.Add(fields[0], existing);
                 }
                 if (existing.Id != id) { partial = true; continue; }
-                foreach (var member in members)
+                foreach (string? member in members)
                 {
                     if (existing.Members.Count >= InventoryChunkCodec.MaximumMembers && !existing.Members.Contains(member)) { partial = true; continue; }
                     if (!existing.Members.Contains(member) && memberCount >= InventoryChunkCodec.MaximumSnapshotMembers)
@@ -98,7 +98,7 @@ public static class LocalPrincipalReader
             }
         }
         if (group)
-            foreach (var (name, value) in groups) items.Add(new(name, value.Id, null, value.Members.ToArray()));
+            foreach ((string name, GroupMembers value) in groups) items.Add(new(name, value.Id, null, value.Members.ToArray()));
         return new(partial ? InventoryReadStatus.Partial : InventoryReadStatus.Complete, items);
     }
 

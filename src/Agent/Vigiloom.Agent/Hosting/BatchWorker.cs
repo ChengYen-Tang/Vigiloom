@@ -16,8 +16,8 @@ internal sealed class BatchWorker(AgentBatchClient client, AgentSettingsRuntime 
         TimeSpan delay;
         try { delay = await NormalDelayAsync(stoppingToken); }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
-        var failures = 0;
-        var consecutiveDelivered = 0;
+        int failures = 0;
+        int consecutiveDelivered = 0;
         string? previous = null;
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -28,9 +28,9 @@ internal sealed class BatchWorker(AgentBatchClient client, AgentSettingsRuntime 
             string? failureType = null;
             try
             {
-                var directory = configuration["Vigiloom:Agent:StateDirectory"];
-                var server = configuration["Vigiloom:Agent:Server"];
-                outcome = string.IsNullOrWhiteSpace(directory) || !Uri.TryCreate(server, UriKind.Absolute, out var uri)
+                string? directory = configuration["Vigiloom:Agent:StateDirectory"];
+                string? server = configuration["Vigiloom:Agent:Server"];
+                outcome = string.IsNullOrWhiteSpace(directory) || !Uri.TryCreate(server, UriKind.Absolute, out Uri? uri)
                     ? new(BatchSendResult.NotRegistered)
                     : await client.SendNextAsync(new IdentityVault(directory), uri, stoppingToken);
             }
@@ -41,7 +41,7 @@ internal sealed class BatchWorker(AgentBatchClient client, AgentSettingsRuntime 
                 failureType = ex.GetType().Name;
             }
 
-            var status = failureType is null ? outcome.Status.ToString() : $"{outcome.Status} ({failureType})";
+            string? status = failureType is null ? outcome.Status.ToString() : $"{outcome.Status} ({failureType})";
             if (!string.Equals(previous, status, StringComparison.Ordinal))
             {
                 if (outcome.Status is BatchSendResult.Delivered or BatchSendResult.NoPendingBatch)
@@ -53,7 +53,7 @@ internal sealed class BatchWorker(AgentBatchClient client, AgentSettingsRuntime 
             {
                 consecutiveDelivered = 0;
                 failures = Math.Min(failures + 1, 7);
-                var seconds = Math.Min(300, 5 * (1 << (failures - 1)));
+                int seconds = Math.Min(300, 5 * (1 << (failures - 1)));
                 delay = TimeSpan.FromSeconds(Math.Min(300, seconds * (1 + Random.Shared.NextDouble() * 0.2)));
                 if (outcome.RetryAfter is { } requested && requested > delay) delay = requested;
             }
@@ -83,14 +83,14 @@ internal sealed class BatchWorker(AgentBatchClient client, AgentSettingsRuntime 
 
     private async Task<TimeSpan> NormalDelayAsync(CancellationToken token)
     {
-        var directory = configuration["Vigiloom:Agent:StateDirectory"];
-        var server = configuration["Vigiloom:Agent:Server"];
-        if (string.IsNullOrWhiteSpace(directory) || !Uri.TryCreate(server, UriKind.Absolute, out var uri)) settings.Bind(null);
+        string? directory = configuration["Vigiloom:Agent:StateDirectory"];
+        string? server = configuration["Vigiloom:Agent:Server"];
+        if (string.IsNullOrWhiteSpace(directory) || !Uri.TryCreate(server, UriKind.Absolute, out Uri? uri)) settings.Bind(null);
         else
         {
             try
             {
-                var owner = await AgentSettingsClient.GetOwnerAsync(new IdentityVault(directory), uri, token);
+                AgentSettingsOwner? owner = await AgentSettingsClient.GetOwnerAsync(new IdentityVault(directory), uri, token);
                 if (!string.Equals(directory, configuration["Vigiloom:Agent:StateDirectory"], StringComparison.Ordinal) ||
                     !string.Equals(server, configuration["Vigiloom:Agent:Server"], StringComparison.Ordinal)) settings.Bind(null);
                 else settings.Bind(owner);
@@ -109,7 +109,7 @@ internal sealed class BatchWorker(AgentBatchClient client, AgentSettingsRuntime 
     private static async Task DelayAsync(TimeSpan delay, TimeProvider clock, CancellationToken token)
     {
         // Very large Retry-After values exceed the maximum supported by a single timer.
-        var maximumSlice = TimeSpan.FromDays(1);
+        TimeSpan maximumSlice = TimeSpan.FromDays(1);
         while (delay > maximumSlice)
         {
             await Task.Delay(maximumSlice, clock, token);

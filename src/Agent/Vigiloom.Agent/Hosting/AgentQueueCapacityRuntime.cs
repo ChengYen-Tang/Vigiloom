@@ -11,7 +11,7 @@ internal sealed class AgentQueueCapacityRuntime
     {
         while (true)
         {
-            var current = Volatile.Read(ref state);
+            State current = Volatile.Read(ref state);
             if (current.Owner == owner) return;
             if (ReferenceEquals(Interlocked.CompareExchange(ref state, new(owner, null), current), current)) return;
         }
@@ -20,14 +20,14 @@ internal sealed class AgentQueueCapacityRuntime
     {
         while (true)
         {
-            var current = Volatile.Read(ref state);
+            State current = Volatile.Read(ref state);
             if (current.Owner != owner) return;
             if (ReferenceEquals(Interlocked.CompareExchange(ref state, new(owner, failure), current), current)) return;
         }
     }
     public AgentQueueCapacityObservation? Report()
     {
-        var current = Volatile.Read(ref state);
+        State current = Volatile.Read(ref state);
         return current.Owner is null ? null : new(current.Owner, current.Failure);
     }
     private sealed record State(AgentSettingsOwner? Owner, AgentConfigurationFailure? Failure);

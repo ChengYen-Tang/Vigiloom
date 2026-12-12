@@ -23,7 +23,7 @@ internal sealed class RemoteIdentityAuditReader(HttpClient client)
     public Task<Dictionary<Guid, string>> NamesAsync(IdentityAuditNamesRequest request, CancellationToken token) => SendAsync<IdentityAuditNamesRequest, Dictionary<Guid, string>>("names", request, token);
     private async Task<TResponse> SendAsync<TRequest, TResponse>(string action, TRequest request, CancellationToken token)
     {
-        using var response = await client.PostAsJsonAsync("internal/identity/audit/" + action, request, token);
+        using HttpResponseMessage response = await client.PostAsJsonAsync("internal/identity/audit/" + action, request, token);
         if (response.StatusCode == HttpStatusCode.Forbidden) throw new UnauthorizedAccessException();
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<TResponse>(cancellationToken: token)

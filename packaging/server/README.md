@@ -2,15 +2,22 @@
 
 The package contains the Web, Migrator, Gateway and service hosts. The
 Linux archive includes `compose.microservices.yaml`, which starts the services,
-Temporal and PostgreSQL. SQL Server databases must be created separately with
+RabbitMQ, Temporal, PostgreSQL and Garnet. Garnet is an in-memory cache available
+to services at `garnet:6379` through `ConnectionStrings:Garnet`.
+SQL Server databases must be created separately with
 compatibility level 150 or higher. The self-contained binaries include the .NET
 runtime but still require operating-system dependencies such as ICU on Linux.
 
 ## Container deployment
 
 Copy `container.env.example` to `.env` and configure the platform and service
-SQL connections, Gateway options, setup token, and Temporal
-database password. Protect `.env`, certificates and the persistent data folder.
+SQL connections, Gateway options, setup token, Temporal database password, and
+`VIGILOOM_RABBITMQ_PASSWORD`. Preserve the RabbitMQ volume during updates.
+After initialization, change RabbitMQ credentials in the broker before updating `.env`.
+During an upgrade from Temporal-based event delivery, keep the existing Temporal
+database and workers running so previously queued events can finish. New events
+use RabbitMQ; Temporal continues to run tracked jobs.
+Protect `.env`, certificates and the persistent data folder.
 The Web and Resources services share the Agent package directory; all service
 instances share the Data Protection key ring and application name.
 
@@ -49,8 +56,8 @@ and `vigiloom-identity`. Gateway is the only service with a published port.
 For the first migration from a single-database installation, stop writers,
 back up the database and persistent files, then use the corresponding
 `migrate-*` commands with empty destination databases. For later upgrades of
-an already split deployment, run the Migrator without arguments for the
-platform database and `initialize-*` for each existing service database;
+an already split deployment, run the Migrator with `fresh-install` to apply
+migrations to the platform and each existing service database;
 these commands apply migrations without copying the old data again. Preserve
 the platform database. Before upgrading from a release that included the
 legacy Worker, stop the existing deployment and its orphaned containers with
@@ -58,3 +65,32 @@ legacy Worker, stop the existing deployment and its orphaned containers with
 
 The full fresh-install Compose startup has been checked with isolated SQL
 databases. Upgrades and backup restoration still require deployment validation.
+
+## Self monitoring on Windows and in clusters
+
+Self uses `Vigiloom:SelfTelemetry:InstanceId` to keep a service replica's history
+across replacements. The supplied Compose files use Docker's replica name.
+Keep the Compose project name stable during updates. Use distinct project names
+when multiple Docker hosts report identically named services to the same platform.
+
+For an active-active IIS farm, set the following variable under the
+application's `aspNetCore/environmentVariables` in `web.config` on every node:
+
+```xml
+<environmentVariable name="Vigiloom__SelfTelemetry__InstanceId"
+                     value="orders-site/{MachineName}" />
+```
+
+Vigiloom expands `{MachineName}` at startup. Use a distinct site/application label
+for each independently monitored installation of the same service on one node.
+An app pool recycle retains the node's history. Adding another server with the
+same site configuration creates another monitored replica. This monitors each
+site on each node as a unit, including during overlapped recycling.
+
+For a single active role that moves between primary and standby, configure the
+same fixed ID on its eligible nodes when its history should follow that role.
+Only the current role owner should run the reporting service with that ID.
+If both nodes run the service and report readiness, use the node-specific pattern
+even when the load balancer sends traffic to only one of them.
+For Kubernetes StatefulSets, inject the pod name using the Downward API and
+include a cluster/namespace prefix if deployments share one monitoring platform.

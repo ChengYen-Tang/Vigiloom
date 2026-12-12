@@ -22,7 +22,7 @@ public static class FileScopeReader
         { return new(ex is UnauthorizedAccessException || ex is Win32Exception { NativeErrorCode: 5 } ? IntegrityScanOutcome.PermissionDenied : IntegrityScanOutcome.Error, [], false); }
         using (root)
         {
-            var scan = new Scan(scope, root);
+            Scan scan = new(scope, root);
             return await scan.RunAsync(token);
         }
     }
@@ -39,13 +39,13 @@ public static class FileScopeReader
 
         public async Task<IntegrityReadResult> RunAsync(CancellationToken token)
         {
-            var initial = WindowsFiles.ReadStamp(root);
+            WindowsFiles.Stamp initial = WindowsFiles.ReadStamp(root);
             await ReadDirectoryAsync(root, [], 0, initial, token);
             try
             {
-                using var reopened = WindowsFiles.OpenScope(scope.Root);
+                using SafeFileHandle reopened = WindowsFiles.OpenScope(scope.Root);
                 if (WindowsFiles.ReadStamp(reopened) != initial) reasons |= IntegrityPartialReason.ChangedDuringScan;
-                foreach (var (parts, stamp) in directories)
+                foreach ((string[] parts, WindowsFiles.Stamp stamp) in directories)
                 {
                     token.ThrowIfCancellationRequested();
                     if (!MatchesDirectory(parts, stamp)) reasons |= IntegrityPartialReason.ChangedDuringScan;
@@ -62,23 +62,23 @@ public static class FileScopeReader
             try
             {
                 directories.Add((parts, initial));
-                var security = WindowsFiles.ReadSecurity(directory);
+                (string Digest, string Owner) security = WindowsFiles.ReadSecurity(directory);
                 if (!Add(new(IntegrityKey.Create(IntegrityItemKind.Directory, parts), IntegrityItemKind.Directory,
                     SecurityDigest: security.Digest, Owner: security.Owner))) return;
-                var restart = true;
+                bool restart = true;
                 while (visited <= scope.MaximumEntries && WindowsFiles.ReadNames(directory, buffer, restart) is { } names)
                 {
                     restart = false;
-                    foreach (var name in names)
+                    foreach (string? name in names)
                     {
                         token.ThrowIfCancellationRequested();
                         if (++visited > scope.MaximumEntries) { reasons |= IntegrityPartialReason.LimitReached; break; }
-                        var childParts = parts.Append(name).ToArray();
+                        string[]? childParts = parts.Append(name).ToArray();
                         if (!matcher.Match(string.Join('/', childParts)).HasMatches) continue;
                         try
                         {
-                            using var child = WindowsFiles.OpenChild(directory, name);
-                            var stamp = WindowsFiles.ReadStamp(child);
+                            using SafeFileHandle child = WindowsFiles.OpenChild(directory, name);
+                            WindowsFiles.Stamp stamp = WindowsFiles.ReadStamp(child);
                             if ((stamp.Attributes & WindowsFiles.ReparsePoint) != 0) continue;
                             if (stamp.Volume != initial.Volume) { reasons |= IntegrityPartialReason.SourceUnavailable; continue; }
                             if ((stamp.Attributes & WindowsFiles.Directory) != 0)
@@ -89,9 +89,9 @@ public static class FileScopeReader
                             }
                             if (stamp.Size > (ulong)scope.MaximumFileBytes || stamp.Size > (ulong)Math.Max(0, scope.MaximumScanBytes - bytesRead))
                             { reasons |= IntegrityPartialReason.LimitReached; continue; }
-                            var fileSecurity = WindowsFiles.ReadSecurity(child);
-                            await using var stream = new FileStream(child, FileAccess.Read, 64 * 1024, isAsync: false);
-                            var hash = await IntegrityHash.FileAsync(stream, (long)stamp.Size, token);
+                            (string Digest, string Owner) fileSecurity = WindowsFiles.ReadSecurity(child);
+                            await using FileStream stream = new(child, FileAccess.Read, 64 * 1024, isAsync: false);
+                            (byte[]? Digest, long BytesRead) hash = await IntegrityHash.FileAsync(stream, (long)stamp.Size, token);
                             bytesRead += hash.BytesRead;
                             if (hash.Digest is null || hash.BytesRead != (long)stamp.Size || WindowsFiles.ReadStamp(child) != stamp)
                             { reasons |= IntegrityPartialReason.ChangedDuringScan; continue; }
@@ -111,14 +111,14 @@ public static class FileScopeReader
             SafeFileHandle? previous = null;
             try
             {
-                var parent = root;
-                foreach (var part in parts)
+                SafeFileHandle? parent = root;
+                foreach (string? part in parts)
                 {
-                    var child = WindowsFiles.OpenChild(parent, part);
+                    SafeFileHandle child = WindowsFiles.OpenChild(parent, part);
                     previous?.Dispose();
                     previous = child;
                     parent = child;
-                    var stamp = WindowsFiles.ReadStamp(child);
+                    WindowsFiles.Stamp stamp = WindowsFiles.ReadStamp(child);
                     if ((stamp.Attributes & (WindowsFiles.Directory | WindowsFiles.ReparsePoint)) != WindowsFiles.Directory || stamp.Volume != expected.Volume)
                         return false;
                 }
@@ -136,9 +136,9 @@ public static class FileScopeReader
 
         private static Matcher CreateMatcher(IntegrityScope policy)
         {
-            var result = new Matcher(StringComparison.OrdinalIgnoreCase);
+            Matcher result = new(StringComparison.OrdinalIgnoreCase);
             result.AddInclude("**/*");
-            foreach (var exclusion in policy.Exclusions) result.AddExclude(exclusion);
+            foreach (string? exclusion in policy.Exclusions) result.AddExclude(exclusion);
             return result;
         }
         private static bool IsReadError(Exception ex) => ex is IOException or UnauthorizedAccessException or Win32Exception or ArgumentException or DecoderFallbackException;

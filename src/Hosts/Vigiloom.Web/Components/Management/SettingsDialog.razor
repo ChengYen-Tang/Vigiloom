@@ -1,0 +1,25 @@
+@using Microsoft.AspNetCore.WebUtilities
+
+<WorkspaceDialog Title="@Title" CloseUrl="@Destination" Size="@Size">
+    <Background>
+        @if (Background is null) { <SettingsDirectory Search="@SettingsSearch" /> }
+        else { @Background }
+    </Background>
+    <ChildContent>@ChildContent</ChildContent>
+</WorkspaceDialog>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+    [Parameter] public string? CloseUrl { get; set; }
+    [Parameter] public string? Size { get; set; }
+    [Parameter] public RenderFragment? Background { get; set; }
+    [SupplyParameterFromQuery] private string? SettingsSearch { get; set; }
+    private string Destination => CloseUrl ?? Home(SettingsSearch);
+
+    internal static string Home(string? search) =>
+        string.IsNullOrWhiteSpace(search) ? "/settings" : QueryHelpers.AddQueryString("/settings", "search", search);
+
+    internal static string Link(string path, string? search) =>
+        string.IsNullOrWhiteSpace(search) ? path : QueryHelpers.AddQueryString(path, "settingsSearch", search);
+}

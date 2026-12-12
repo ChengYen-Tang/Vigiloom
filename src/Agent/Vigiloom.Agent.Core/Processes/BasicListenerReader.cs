@@ -11,13 +11,13 @@ public static class BasicListenerReader
         try
         {
             token.ThrowIfCancellationRequested();
-            var properties = IPGlobalProperties.GetIPGlobalProperties();
-            var tcp = properties.GetActiveTcpListeners();
-            var udp = properties.GetActiveUdpListeners();
-            var result = new List<ListenerObservation>(Math.Min(tcp.Length + udp.Length, 20_000));
-            foreach (var (protocol, endpoints) in new[] { ("tcp", tcp), ("udp", udp) })
+            IPGlobalProperties properties = IPGlobalProperties.GetIPGlobalProperties();
+            System.Net.IPEndPoint[] tcp = properties.GetActiveTcpListeners();
+            System.Net.IPEndPoint[] udp = properties.GetActiveUdpListeners();
+            List<ListenerObservation> result = new(Math.Min(tcp.Length + udp.Length, 20_000));
+            foreach ((string protocol, System.Net.IPEndPoint[] endpoints) in new[] { ("tcp", tcp), ("udp", udp) })
             {
-                foreach (var endpoint in endpoints)
+                foreach (System.Net.IPEndPoint? endpoint in endpoints)
                 {
                     token.ThrowIfCancellationRequested();
                     if (result.Count == 20_000) return new(InventoryReadStatus.Partial, result);

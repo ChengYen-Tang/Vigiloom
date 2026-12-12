@@ -9,7 +9,7 @@ public sealed class AgentHeartbeatLimits : IDisposable
 
     public AgentHeartbeatLimits(IConfiguration configuration)
     {
-        var count = Math.Clamp(configuration.GetValue("Vigiloom:Agent:Transport:RequestsPerMinute", 120), 1, 10000);
+        int count = Math.Clamp(configuration.GetValue("Vigiloom:Agent:Transport:RequestsPerMinute", 120), 1, 10000);
         concurrent = new(new ConcurrencyLimiterOptions
         {
             PermitLimit = Math.Clamp(configuration.GetValue("Vigiloom:Agent:Transport:MaxConcurrentRequests", 128), 1, 1024),

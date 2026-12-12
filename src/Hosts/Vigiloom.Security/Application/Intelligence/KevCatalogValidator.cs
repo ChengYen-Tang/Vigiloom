@@ -22,27 +22,27 @@ internal static class KevCatalogValidator
         try
         {
             _ = new UTF8Encoding(false, true).GetCharCount(content.Span);
-            using var document = JsonDocument.Parse(content, new JsonDocumentOptions { MaxDepth = 64, AllowDuplicateProperties = false });
-            var root = document.RootElement;
+            using JsonDocument document = JsonDocument.Parse(content, new JsonDocumentOptions { MaxDepth = 64, AllowDuplicateProperties = false });
+            JsonElement root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object ||
-                !root.TryGetProperty("vulnerabilities", out var records) || records.ValueKind != JsonValueKind.Array ||
-                !root.TryGetProperty("count", out var declared) || declared.ValueKind != JsonValueKind.Number ||
-                !declared.TryGetInt32(out var declaredCount) || declaredCount != records.GetArrayLength() || declaredCount > maximumRecords)
+                !root.TryGetProperty("vulnerabilities", out JsonElement records) || records.ValueKind != JsonValueKind.Array ||
+                !root.TryGetProperty("count", out JsonElement declared) || declared.ValueKind != JsonValueKind.Number ||
+                !declared.TryGetInt32(out int declaredCount) || declaredCount != records.GetArrayLength() || declaredCount > maximumRecords)
                 throw new InvalidDataException("KEV catalog count is invalid or exceeds the allowed limit.");
             if (!Schema.Value.Evaluate(root).IsValid) throw new InvalidDataException("KEV catalog does not match the supported schema.");
-            var version = root.GetProperty("catalogVersion").GetString();
-            var release = root.GetProperty("dateReleased");
-            var releaseText = release.GetString();
+            string? version = root.GetProperty("catalogVersion").GetString();
+            JsonElement release = root.GetProperty("dateReleased");
+            string? releaseText = release.GetString();
             if (string.IsNullOrWhiteSpace(version) || version.Length > 128 || releaseText is null ||
                 !(releaseText.EndsWith('Z') || (releaseText.Length >= 6 &&
                     (releaseText[^6] == '+' || releaseText[^6] == '-') && releaseText[^3] == ':')) ||
-                !release.TryGetDateTimeOffset(out var releasedAt))
+                !release.TryGetDateTimeOffset(out DateTimeOffset releasedAt))
                 throw new InvalidDataException("KEV catalog version or release time is invalid.");
-            var count = records.GetArrayLength();
-            var ids = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var record in records.EnumerateArray())
+            int count = records.GetArrayLength();
+            HashSet<string>? ids = new(StringComparer.Ordinal);
+            foreach (JsonElement record in records.EnumerateArray())
             {
-                var id = record.GetProperty("cveID").GetString()!;
+                string? id = record.GetProperty("cveID").GetString()!;
                 if (!ids.Add(id) || !ValidDate(record.GetProperty("dateAdded")) || !ValidDate(record.GetProperty("dueDate")))
                     throw new InvalidDataException("KEV catalog contains a duplicate CVE or invalid date.");
             }
@@ -63,9 +63,9 @@ internal static class KevCatalogValidator
 
     private static JsonSchema LoadSchema()
     {
-        using var stream = typeof(KevCatalogValidator).Assembly.GetManifestResourceStream(SchemaResource)
+        using Stream stream = typeof(KevCatalogValidator).Assembly.GetManifestResourceStream(SchemaResource)
             ?? throw new InvalidOperationException("The pinned KEV schema is unavailable.");
-        using var document = JsonDocument.Parse(stream);
+        using JsonDocument document = JsonDocument.Parse(stream);
         return JsonSchema.Build(document.RootElement.Clone());
     }
 }

@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Vigiloom.Contracts.Agent.Baseline;
 using Vigiloom.Contracts.Intelligence;
-using Vigiloom.Web.Components.Pages;
+using Vigiloom.Web.Components.Devices;
 using Vigiloom.Web.HostMonitoring;
 
 namespace Vigiloom.Web.Tests;
@@ -20,14 +20,15 @@ public sealed class BaselinePanelTests
     [TestMethod]
     public async Task UnavailableSecurityServiceShowsErrorInsteadOfBreakingPage()
     {
-        var services = new ServiceCollection();
+        ServiceCollection services = new();
         services.AddLogging(); services.AddLocalization();
+        services.AddSingleton<NavigationManager, BaselineNavigation>();
         services.AddHttpClient("security", client => client.BaseAddress = new Uri("http://security/"))
             .ConfigurePrimaryHttpMessageHandler(() => new UnavailableHandler());
         services.AddScoped<BaselineAccess>();
-        await using var provider = services.BuildServiceProvider();
-        await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
-        var html = await renderer.Dispatcher.InvokeAsync(async () =>
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        await using HtmlRenderer renderer = new(provider, provider.GetRequiredService<ILoggerFactory>());
+        string html = await renderer.Dispatcher.InvokeAsync(async () =>
             (await renderer.RenderComponentAsync<BaselinePanel>(ParameterView.FromDictionary(new Dictionary<string, object?> { ["DeviceId"] = Guid.CreateVersion7() }))).ToHtmlString());
         Assert.Contains("role=\"alert\"", html);
     }
@@ -38,34 +39,40 @@ public sealed class BaselinePanelTests
     [DataRow("zh-Hant", "安全設定基準", "密碼檔案權限")]
     public async Task ShowsLocalizedPrivateEvidence(string culture, string title, string checkTitle)
     {
-        var previous = CultureInfo.CurrentUICulture;
+        CultureInfo previous = CultureInfo.CurrentUICulture;
         try
         {
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(culture);
-            var device = Guid.CreateVersion7(); var revision = Guid.CreateVersion7(); var now = DateTimeOffset.UtcNow;
-            var source = Guid.CreateVersion7();
-            var check = new BaselineCheckView(BaselineSources.LinuxShadow, BaselineSources.LinuxShadowCheck, "check",
+            Guid device = Guid.CreateVersion7(); Guid revision = Guid.CreateVersion7(); DateTimeOffset now = DateTimeOffset.UtcNow;
+            Guid source = Guid.CreateVersion7();
+            BaselineCheckView check = new(BaselineSources.LinuxShadow, BaselineSources.LinuxShadowCheck, "check",
                 BaselineSourceAvailability.Ready, "version", new BaselineEvidence(revision, now, "linux", BaselineOutcome.Fail, "test evidence", true),
                 SourceId: source, ActiveRevisionId: revision,
                 Notes: [new(source, revision, BaselineSources.LinuxShadowCheck, "Temporary maintenance", Guid.CreateVersion7(), now)]);
-            var view = new DeviceBaselineView(device, Guid.CreateVersion7(), 300, [check]);
-            var services = new ServiceCollection();
+            DeviceBaselineView view = new(device, Guid.CreateVersion7(), 300, [check]);
+            ServiceCollection services = new();
             services.AddLogging(); services.AddLocalization();
+            services.AddSingleton<NavigationManager, BaselineNavigation>();
             services.AddAuthorizationCore(options => options.AddPolicy("Administrator", policy => policy.RequireRole("Administrator")));
             services.AddCascadingAuthenticationState();
             services.AddSingleton<AuthenticationStateProvider, ReaderState>();
             services.AddHttpClient("security", client => client.BaseAddress = new Uri("https://security.invalid/"))
                 .ConfigurePrimaryHttpMessageHandler(() => new ResponseHandler(view));
             services.AddScoped<BaselineAccess>();
-            await using var provider = services.BuildServiceProvider();
-            await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
-            var html = await renderer.Dispatcher.InvokeAsync(async () =>
+            await using ServiceProvider provider = services.BuildServiceProvider();
+            await using HtmlRenderer renderer = new(provider, provider.GetRequiredService<ILoggerFactory>());
+            string? html = await renderer.Dispatcher.InvokeAsync(async () =>
                 (await renderer.RenderComponentAsync<BaselinePanel>(ParameterView.FromDictionary(new Dictionary<string, object?> { ["DeviceId"] = device }))).ToHtmlString());
             html = WebUtility.HtmlDecode(html);
             Assert.Contains(title, html); Assert.Contains(checkTitle, html); Assert.Contains("test evidence", html); Assert.Contains("Temporary maintenance", html);
             Assert.DoesNotContain("baseline-exception", html);
         }
         finally { CultureInfo.CurrentUICulture = previous; }
+    }
+
+    private sealed class BaselineNavigation : NavigationManager
+    {
+        public BaselineNavigation() => Initialize("https://vigiloom.invalid/", "https://vigiloom.invalid/devices");
     }
 
     private sealed class ReaderState : AuthenticationStateProvider

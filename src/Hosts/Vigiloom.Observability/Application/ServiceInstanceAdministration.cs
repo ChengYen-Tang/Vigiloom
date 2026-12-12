@@ -1,11 +1,14 @@
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using System.Text.Json;
 using Vigiloom.BuildingBlocks.Operations;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Services;
+using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Observability.Persistence;
 using Vigiloom.Observability.Application.Health;
+using Vigiloom.Observability.Domain.Health;
 
 namespace Vigiloom.Observability.Application;
 
@@ -15,7 +18,7 @@ public sealed class ServiceInstanceAdministration(IDbContextFactory<ServiceObser
     public async Task<IReadOnlyList<ManagedServiceSummary>> ListServicesAsync(int page, CancellationToken token)
     {
         if (page is < 1 or > 1000) throw new ArgumentException("A valid page is required.");
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         var rows = await (from service in db.Services.AsNoTracking()
                           join source in db.Sources.AsNoTracking() on service.SourceId equals source.Id
                           orderby service.RowId
@@ -27,7 +30,7 @@ public sealed class ServiceInstanceAdministration(IDbContextFactory<ServiceObser
     public async Task<ManagedServiceSummary?> GetServiceAsync(Guid serviceId, CancellationToken token)
     {
         if (serviceId.Version != 7) return null;
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         var row = await (from service in db.Services.AsNoTracking()
                          join source in db.Sources.AsNoTracking() on service.SourceId equals source.Id
                          where service.Id == serviceId
@@ -39,7 +42,7 @@ public sealed class ServiceInstanceAdministration(IDbContextFactory<ServiceObser
     {
         if (serviceId.Version != 7 || ids.Count > 51) throw new ArgumentException("A valid service and at most 51 instances are required.");
         if (ids.Count == 0) return [];
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         var rows = await db.Instances.AsNoTracking().Where(x => x.ServiceId == serviceId && ids.Contains(x.Id))
             .Select(x => new { x.Id, x.ServiceId, x.ExternalInstanceId, x.CreatedAt, x.RetiredAt, x.Version }).ToArrayAsync(token);
         return rows.Select(x => new ServiceInstanceSummary(x.Id, x.ServiceId, x.ExternalInstanceId,
@@ -50,7 +53,7 @@ public sealed class ServiceInstanceAdministration(IDbContextFactory<ServiceObser
     public async Task<Guid[]> GetInstanceIdsAsync(Guid serviceId, CancellationToken token)
     {
         if (serviceId.Version != 7) throw new ArgumentException("A valid service is required.");
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         return await db.Instances.AsNoTracking().Where(instance => instance.ServiceId == serviceId)
             .Select(instance => instance.Id).ToArrayAsync(token);
     }
@@ -58,12 +61,28 @@ public sealed class ServiceInstanceAdministration(IDbContextFactory<ServiceObser
     public async Task<IReadOnlyList<ServiceInstanceSummary>> ListAsync(Guid serviceId, int page, CancellationToken token)
     {
         if (serviceId.Version != 7 || page is < 1 or > 1000) throw new ArgumentException("A valid service and page are required.");
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         var rows = await db.Instances.AsNoTracking().Where(x => x.ServiceId == serviceId)
             .OrderBy(x => x.RowId).Skip((page - 1) * 50).Take(50)
             .Select(x => new { x.Id, x.ServiceId, x.ExternalInstanceId, x.CreatedAt, x.RetiredAt, x.Version }).ToArrayAsync(token);
+        IReadOnlyDictionary<Guid, ServiceHealthState>? states = (await new HealthStatusReader(contexts).ReadManyAsync([serviceId], token)).GetValueOrDefault(serviceId)?.InstanceStates;
         return rows.Select(x => new ServiceInstanceSummary(x.Id, x.ServiceId, x.ExternalInstanceId,
-            x.CreatedAt, x.RetiredAt, Convert.ToBase64String(x.Version))).ToArray();
+            x.CreatedAt, x.RetiredAt, Convert.ToBase64String(x.Version),
+            states is not null && states.TryGetValue(x.Id, out ServiceHealthState state) ? state : null)).ToArray();
+    }
+
+    internal async Task<InstanceChangeStatus> DeleteAsync(Guid serviceId, Guid instanceId, string version, Guid actor,
+        EventOutbox events, CancellationToken token)
+    {
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        (InstanceChangeStatus result, Guid[] targets) = await ServiceInstanceDeletion.ApplyAsync(db, serviceId, instanceId, version, actor, audit, token);
+        if (result != InstanceChangeStatus.Updated) return result;
+        ServiceInstanceDeleted deleted = new(serviceId, instanceId) { HealthTargetIds = targets };
+        await events.WriteAsync(new ServiceEvent(Guid.CreateVersion7(), nameof(ServiceInstanceDeleted),
+            JsonSerializer.Serialize(deleted)), db, token);
+        await transaction.CommitAsync(token);
+        return result;
     }
 
     public async Task<InstanceChangeStatus> SetRetiredAsync(Guid instanceId, string version, bool retired, Guid actor, CancellationToken token)
@@ -73,15 +92,15 @@ public sealed class ServiceInstanceAdministration(IDbContextFactory<ServiceObser
         try { expected = Convert.FromBase64String(version ?? ""); }
         catch (FormatException) { return InstanceChangeStatus.Conflict; }
         if (expected.Length != 8) return InstanceChangeStatus.Conflict;
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var tx = await db.Database.BeginTransactionAsync(token);
-        var serviceId = await db.Instances.AsNoTracking().Where(x => x.Id == instanceId).Select(x => (Guid?)x.ServiceId).SingleOrDefaultAsync(token);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
+        Guid? serviceId = await db.Instances.AsNoTracking().Where(x => x.Id == instanceId).Select(x => (Guid?)x.ServiceId).SingleOrDefaultAsync(token);
         if (serviceId is null) return InstanceChangeStatus.NotFound;
         if (await HealthTargetAdministration.LockServiceAsync(db, serviceId.Value, null, false, token) != HealthTargetStatus.Saved)
             return InstanceChangeStatus.NotFound;
         if (!await ServiceInstanceResolver.LockServiceAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(), serviceId.Value, token))
             return InstanceChangeStatus.Busy;
-        var now = await DiscoveryTransaction.NowAsync(db, token);
+        DateTimeOffset now = await DiscoveryTransaction.NowAsync(db, token);
         int affected;
         try
         {
@@ -92,9 +111,38 @@ public sealed class ServiceInstanceAdministration(IDbContextFactory<ServiceObser
         if (affected == 0) return InstanceChangeStatus.Conflict;
         await HealthInvalidation.InstanceAsync(db, serviceId.Value, instanceId, now, token, transitions);
         await db.SaveChangesAsync(token);
+        Domain.MonitoredService service = db.Services.Local.Single(x => x.Id == serviceId.Value);
+        Domain.ServiceSource source = db.Sources.Local.Single(x => x.Id == service.SourceId);
+        if (source.IsSelf) await MarkSelfInstanceAsync(db, service, instanceId, retired, now, token);
         await audit.AppendAsync(db.Database.GetDbConnection(), tx.GetDbTransaction(),
             new OperationAudit(actor, instanceId, now, new ServiceInstanceChanged(retired ? ServiceInstanceAction.Retired : ServiceInstanceAction.Restored, serviceId.Value)), token);
         await tx.CommitAsync(token);
         return InstanceChangeStatus.Updated;
+    }
+
+    private async Task MarkSelfInstanceAsync(ServiceObservabilityDbContext db, Domain.MonitoredService service,
+        Guid instanceId, bool retired, DateTimeOffset at, CancellationToken token)
+    {
+        HealthTarget[] targets = await db.HealthTargets.Where(x => x.ServiceId == service.Id && x.InstanceId == instanceId).ToArrayAsync(token);
+        foreach (HealthTarget? target in targets)
+        {
+            DateTimeOffset boundary = at;
+            if (target.Enabled)
+            {
+                HealthStateInterval interval = await db.HealthStateIntervals.SingleAsync(x => x.TargetId == target.Id && x.EndedAt == null, token);
+                boundary = at < interval.StartedAt ? interval.StartedAt : at;
+                interval.Close(boundary);
+                db.HealthStateIntervals.Add(new HealthStateInterval(target.Id, retired ? (byte)4 : (byte)0, 9, boundary));
+            }
+            if (!retired || transitions is null) continue;
+            HealthSchedule? schedule = await db.HealthSchedules.SingleAsync(x => x.TargetId == target.Id, token);
+            schedule.AdvanceGeneration();
+            HealthTransition transition = new(target.Id, service.Id, instanceId, schedule.Generation,
+                ServiceHealthState.Unknown, boundary, service.DisplayName, service.Environment, schedule.LastTransitionGeneration, InstanceRetired: true);
+            foreach (IHealthTransitionSink? sink in transitions)
+                await sink.RecordAsync(transition, db.Database.GetDbConnection(), db.Database.CurrentTransaction!.GetDbTransaction(), token);
+            schedule.LastTransitionGeneration = schedule.Generation;
+        }
+        await db.SaveChangesAsync(token);
     }
 }

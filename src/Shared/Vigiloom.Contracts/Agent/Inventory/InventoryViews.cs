@@ -14,6 +14,9 @@ public sealed record InventorySourceView(InventorySource Source, DateTimeOffset?
 public sealed record InventorySnapshotChunkView(Guid SnapshotId, InventorySource Source, DateTimeOffset ObservedAt,
     int ChunkIndex, int ChunkCount, IReadOnlyList<InventoryEntry> Items);
 
+public sealed record InventorySoftwareItem(InventorySource Source, string Name, string? Version, string? Architecture);
+public sealed record InventorySoftwarePage(IReadOnlyList<InventorySoftwareItem> Items, bool HasMore);
+
 public enum InventoryChangeType { Added = 1, Modified = 2, Removed = 3, NewlyObserved = 4, ObservedModified = 5 }
 
 /// <summary>A change between complete snapshots or an observation from a partial snapshot.</summary>

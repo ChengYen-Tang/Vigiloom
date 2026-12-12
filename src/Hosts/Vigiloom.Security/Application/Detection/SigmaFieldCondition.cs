@@ -35,17 +35,17 @@ internal sealed class SigmaFieldCondition
     {
         if (log.Status != HostEventStatus.Ready) return SigmaMatch.Unknown;
         if (field is null) return EvaluateKeywords(log);
-        var found = log.Fields.TryGetValue(field, out var values);
+        bool found = log.Fields.TryGetValue(field, out List<string>? values);
         if (exists is { } required)
         {
             if (!found && log.HasOpaqueFields) return SigmaMatch.Unknown;
             return found == required ? SigmaMatch.Yes : SigmaMatch.No;
         }
         if (!found) return SigmaMatch.Unknown;
-        foreach (var pattern in patterns)
+        foreach (SigmaPattern? pattern in patterns)
         {
-            var matched = false;
-            foreach (var value in values!)
+            bool matched = false;
+            foreach (string? value in values!)
                 if (pattern.Matches(value)) { matched = true; break; }
             if (matched != all) return matched ? SigmaMatch.Yes : SigmaMatch.No;
         }
@@ -58,9 +58,9 @@ internal sealed class SigmaFieldCondition
             return SigmaMatch.Unknown;
         if (log.SourceKind != Vigiloom.Contracts.Agent.AgentLogSourceKind.Journal && log.RawText is null)
             return SigmaMatch.Unknown;
-        foreach (var pattern in patterns)
+        foreach (SigmaPattern? pattern in patterns)
         {
-            var matched = false;
+            bool matched = false;
             if (log.SourceKind != Vigiloom.Contracts.Agent.AgentLogSourceKind.Journal)
                 matched = pattern.Matches(log.RawText!);
             else
@@ -69,7 +69,7 @@ internal sealed class SigmaFieldCondition
 
             bool MatchValues(List<string> values)
             {
-                foreach (var value in values) if (pattern.Matches(value)) return true;
+                foreach (string? value in values) if (pattern.Matches(value)) return true;
                 return false;
             }
         }

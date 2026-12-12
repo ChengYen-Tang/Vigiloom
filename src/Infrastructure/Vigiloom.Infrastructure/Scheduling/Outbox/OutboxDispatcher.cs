@@ -16,17 +16,26 @@ public sealed class OutboxDispatcher(string connectionString, IEnumerable<IOutbo
     private readonly Dictionary<string, IOutboxHandler> handlersByType = handlers.ToDictionary(handler => handler.MessageType, StringComparer.Ordinal);
 
     [Queue("web")]
-    public async Task DispatchAsync(CancellationToken cancellationToken = default)
+    public Task DispatchAsync(CancellationToken cancellationToken = default) => DispatchCoreAsync(null, cancellationToken);
+
+    public Task DispatchMessageTypeAsync(string messageType, CancellationToken cancellationToken = default)
     {
-        var started = Stopwatch.GetTimestamp();
+        if (!handlersByType.ContainsKey(messageType))
+            throw new ArgumentException("The message type must have a registered handler.", nameof(messageType));
+        return DispatchCoreAsync(messageType, cancellationToken);
+    }
+
+    private async Task DispatchCoreAsync(string? messageType, CancellationToken cancellationToken)
+    {
+        long started = Stopwatch.GetTimestamp();
         while (Stopwatch.GetElapsedTime(started) < DispatchBudget)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var leaseId = Guid.CreateVersion7();
-            var claim = await ClaimAsync(leaseId, cancellationToken);
+            Guid leaseId = Guid.CreateVersion7();
+            (OutboxMessage Message, int PreviousAttempts)? claim = await ClaimAsync(leaseId, messageType, cancellationToken);
             if (claim is null) return;
-            var message = claim.Value.Message;
-            if (!handlersByType.TryGetValue(message.MessageType, out var handler))
+            OutboxMessage? message = claim.Value.Message;
+            if (!handlersByType.TryGetValue(message.MessageType, out IOutboxHandler? handler))
             {
                 await FailAsync(message.MessageId, leaseId, "unknown_type", terminal: true, keepRetrying: false, cancellationToken);
                 continue;
@@ -36,7 +45,7 @@ public sealed class OutboxDispatcher(string connectionString, IEnumerable<IOutbo
                 await FailAsync(message.MessageId, leaseId, "attempts_exhausted", terminal: true, keepRetrying: false, cancellationToken);
                 continue;
             }
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(handlerTimeout ?? TimeSpan.FromSeconds(90));
             try
             {
@@ -56,34 +65,53 @@ public sealed class OutboxDispatcher(string connectionString, IEnumerable<IOutbo
         }
     }
 
-    private async Task<(OutboxMessage Message, int PreviousAttempts)?> ClaimAsync(Guid leaseId, CancellationToken token)
+    private async Task<(OutboxMessage Message, int PreviousAttempts)?> ClaimAsync(Guid leaseId, string? messageType, CancellationToken token)
     {
-        await using var connection = new SqlConnection(connectionString);
+        await using SqlConnection connection = new(connectionString);
         await connection.OpenAsync(token);
-        await using var command = connection.CreateCommand();
+        await using SqlCommand command = connection.CreateCommand();
         command.CommandText = """
-            ;WITH candidate AS
+            ;WITH ready AS
             (
-                SELECT TOP (1) * FROM scheduling.Outbox WITH (UPDLOCK, READPAST, READCOMMITTEDLOCK)
-                WHERE (State = 0 AND AvailableAt <= TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'))
-                   OR (State = 1 AND LeaseUntil <= TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'))
+                SELECT TOP (1) RowId, AvailableAt FROM scheduling.Outbox WITH (UPDLOCK, READPAST, READCOMMITTEDLOCK)
+                WHERE State = 0 AND AvailableAt <= TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')
+                    AND (@type IS NULL OR (MessageType COLLATE Latin1_General_100_BIN2 = @type AND DATALENGTH(MessageType) = DATALENGTH(@type)))
+                ORDER BY AvailableAt, RowId
+            ),
+            expired AS
+            (
+                SELECT TOP (1) RowId, AvailableAt FROM scheduling.Outbox WITH (UPDLOCK, READPAST, READCOMMITTEDLOCK)
+                WHERE State = 1 AND LeaseUntil <= TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')
+                    AND (@type IS NULL OR (MessageType COLLATE Latin1_General_100_BIN2 = @type AND DATALENGTH(MessageType) = DATALENGTH(@type)))
+                ORDER BY AvailableAt, RowId
+            ),
+            candidate AS
+            (
+                SELECT TOP (1) RowId FROM
+                (
+                    SELECT RowId, AvailableAt FROM ready
+                    UNION ALL
+                    SELECT RowId, AvailableAt FROM expired
+                ) AS available
                 ORDER BY AvailableAt, RowId
             )
-            UPDATE candidate SET State = 1, LeaseId = @lease,
+            UPDATE claimed SET State = 1, LeaseId = @lease,
                 LeaseUntil = DATEADD(second, @seconds, TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')),
                 LastAttemptAt = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'),
                 Attempts = CASE WHEN Attempts = 2147483647 THEN Attempts
                     WHEN Attempts >= @max AND MessageType COLLATE Latin1_General_100_BIN2 NOT IN
                         (SELECT [value] COLLATE Latin1_General_100_BIN2 FROM OPENJSON(@keepRetryingTypes)) THEN Attempts
                     ELSE Attempts + 1 END
-            OUTPUT inserted.MessageId, inserted.MessageType, inserted.Payload, deleted.Attempts;
+            OUTPUT inserted.MessageId, inserted.MessageType, inserted.Payload, deleted.Attempts
+            FROM scheduling.Outbox claimed INNER JOIN candidate ON candidate.RowId = claimed.RowId;
             """;
         command.Parameters.Add("@lease", SqlDbType.UniqueIdentifier).Value = leaseId;
+        command.Parameters.Add("@type", SqlDbType.NVarChar, 128).Value = (object?)messageType ?? DBNull.Value;
         command.Parameters.Add("@seconds", SqlDbType.Int).Value = LeaseSeconds;
         command.Parameters.Add("@max", SqlDbType.Int).Value = MaxAttempts;
         command.Parameters.Add("@keepRetryingTypes", SqlDbType.NVarChar, -1).Value =
             JsonSerializer.Serialize(handlersByType.Values.Where(handler => handler.KeepRetrying).Select(handler => handler.MessageType));
-        await using var reader = await command.ExecuteReaderAsync(token);
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(token);
         return await reader.ReadAsync(token)
             ? (new OutboxMessage(reader.GetGuid(0), reader.GetString(1), reader.GetString(2)), reader.GetInt32(3))
             : null;
@@ -91,10 +119,10 @@ public sealed class OutboxDispatcher(string connectionString, IEnumerable<IOutbo
 
     private async Task ProcessAsync(OutboxMessage message, Guid leaseId, IOutboxHandler handler, CancellationToken token)
     {
-        await using var connection = new SqlConnection(connectionString);
+        await using SqlConnection connection = new(connectionString);
         await connection.OpenAsync(token);
-        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(token);
-        await using (var claim = connection.CreateCommand())
+        await using SqlTransaction transaction = (SqlTransaction)await connection.BeginTransactionAsync(token);
+        await using (SqlCommand claim = connection.CreateCommand())
         {
             claim.Transaction = transaction;
             claim.CommandText = """
@@ -107,17 +135,19 @@ public sealed class OutboxDispatcher(string connectionString, IEnumerable<IOutbo
             if (await claim.ExecuteScalarAsync(token) is null) return;
         }
         await handler.HandleAsync(message, connection, transaction, token);
-        await using (var complete = connection.CreateCommand())
+        await using (SqlCommand complete = connection.CreateCommand())
         {
             complete.Transaction = transaction;
             complete.CommandText = """
                 UPDATE scheduling.Outbox SET State = 2, CompletedAt = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'),
-                    LeaseId = NULL, LeaseUntil = NULL, LastFailureCode = NULL
+                    LeaseId = NULL, LeaseUntil = NULL, LastFailureCode = NULL,
+                    Payload = CASE WHEN @clearPayload = 1 THEN N'{}' ELSE Payload END
                 WHERE MessageId = @id AND State = 1 AND LeaseId = @lease
                   AND LeaseUntil > TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')
                 """;
             complete.Parameters.Add("@id", SqlDbType.UniqueIdentifier).Value = message.MessageId;
             complete.Parameters.Add("@lease", SqlDbType.UniqueIdentifier).Value = leaseId;
+            complete.Parameters.Add("@clearPayload", SqlDbType.Bit).Value = handler.ClearPayloadAfterCompletion;
             if (await complete.ExecuteNonQueryAsync(token) != 1) return;
         }
         await transaction.CommitAsync(token);
@@ -125,9 +155,9 @@ public sealed class OutboxDispatcher(string connectionString, IEnumerable<IOutbo
 
     private async Task FailAsync(Guid messageId, Guid leaseId, string code, bool terminal, bool keepRetrying, CancellationToken token)
     {
-        await using var connection = new SqlConnection(connectionString);
+        await using SqlConnection connection = new(connectionString);
         await connection.OpenAsync(token);
-        await using var command = connection.CreateCommand();
+        await using SqlCommand command = connection.CreateCommand();
         command.CommandText = """
             UPDATE scheduling.Outbox
             SET State = CASE WHEN @terminal = 1 OR (Attempts >= @max AND @keepRetrying = 0) THEN 3 ELSE 0 END,

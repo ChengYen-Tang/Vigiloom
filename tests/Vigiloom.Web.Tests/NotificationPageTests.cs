@@ -1,4 +1,5 @@
 using System.Net;
+using AngleSharp.Dom;
 using AngleSharp.Html.Parser;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -17,36 +18,35 @@ namespace Vigiloom.Web.Tests;
 public sealed class NotificationPageTests(TestContext context)
 {
     [TestMethod]
-    public Task ReaderCanFilterNotificationsWithoutRenderingHtml() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+    public Task ReaderCanPageNotificationsWithoutRenderingHtml() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
     {
-        using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-        var data = new Notifications();
-        using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+        Notifications data = new();
+        using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Services:Identity:Url", identity.Address);
             builder.UseSetting("Hangfire:Enabled", "false");
-            builder.ConfigureTestServices(services => { services.RemoveAll<INotificationReader>(); services.AddSingleton<INotificationReader>(data); });
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<INotificationReader>();
+                services.AddSingleton<INotificationReader>(data);
+            });
         });
-        using var anonymous = PingTestSite.Client(web);
-        using (var denied = await anonymous.GetAsync("/notifications", token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
-        using var reader = PingTestSite.Client(web);
+        using HttpClient anonymous = PingTestSite.Client(web);
+        using (HttpResponseMessage denied = await anonymous.GetAsync("/notifications", token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
+        using HttpClient reader = PingTestSite.Client(web);
         await PingTestSite.LoginAsync(reader, "reader", token);
-        using var ping = await reader.GetAsync("/notifications?source=ping", token);
-        Assert.AreEqual(HttpStatusCode.OK, ping.StatusCode);
-        var document = await new HtmlParser().ParseDocumentAsync(await ping.Content.ReadAsStringAsync(token), token);
-        Assert.Contains("Ping 無法連線", document.Body!.TextContent);
-        Assert.DoesNotContain("行為規則命中", document.Body.TextContent);
-        Assert.IsNull(document.QuerySelector(".notifications-table script"));
-        Assert.Contains("<script>alert(1)</script>", document.Body.TextContent);
-        Assert.Contains("192.0.2.1", document.Body.TextContent);
-        Assert.Contains("此處的紀錄不代表通知已送達", document.Body.TextContent);
-        Assert.Contains("尚未恢復", document.Body.TextContent);
-        using var sigma = await reader.GetAsync("/notifications?source=sigma", token);
-        var sigmaDocument = await new HtmlParser().ParseDocumentAsync(await sigma.Content.ReadAsStringAsync(token), token);
-        Assert.IsNotNull(sigmaDocument.QuerySelector($"a[href='/devices/{data.Device:D}/host-logs/{data.Agent:D}/{data.Message:D}']"));
-        Assert.IsNotNull(sigmaDocument.QuerySelector($"a[href='/events/rules/{data.Rule:D}']"));
-        using var invalid = await reader.GetAsync("/notifications?from=2026-11-03&to=2026-11-01", token);
-        Assert.Contains("開始日期不能晚於結束日期", (await new HtmlParser().ParseDocumentAsync(await invalid.Content.ReadAsStringAsync(token), token)).Body!.TextContent);
+        using HttpResponseMessage response = await reader.GetAsync("/notifications?deliveryPage=2", token);
+        response.EnsureSuccessStatusCode();
+        IDocument document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
+        IElement? table = document.QuerySelector("[data-workspace-dialog] table");
+        Assert.IsNotNull(table);
+        Assert.Contains("Ping 無法連線", table.TextContent);
+        Assert.Contains("行為規則命中", table.TextContent);
+        Assert.IsNull(table.QuerySelector("script"));
+        Assert.Contains("<script>alert(1)</script>", table.TextContent);
+        Assert.AreEqual(2, data.RequestedPage);
+        Assert.IsNotNull(document.QuerySelector("a[href$='deliveryPage=1']"));
     }, context.CancellationToken);
 
     private sealed class Notifications : INotificationReader
@@ -55,14 +55,17 @@ public sealed class NotificationPageTests(TestContext context)
         public Guid Agent { get; } = Guid.CreateVersion7();
         public Guid Message { get; } = Guid.CreateVersion7();
         public Guid Rule { get; } = Guid.CreateVersion7();
+        public int RequestedPage { get; private set; }
         public Task<NotificationPage> GetRecentAsync(NotificationQuery query, CancellationToken token)
         {
-            var now = DateTimeOffset.UtcNow;
+            RequestedPage = query.Page;
+            DateTimeOffset now = DateTimeOffset.UtcNow;
             NotificationView[] records = [new(Guid.CreateVersion7(), Guid.CreateVersion7(), "ping", now, "Ping 無法連線", "<script>alert(1)</script>", Device, null, null, null),
                 new(Guid.CreateVersion7(), Guid.CreateVersion7(), "sigma", now, "行為規則命中", "需要調查", Device, Agent, Message, Rule)];
             return Task.FromResult(new NotificationPage(records.Where(x => query.Source is null || x.Source == query.Source).ToArray(), query.Page, false));
         }
-        public Task<AlertEpisodePage> GetEpisodesAsync(NotificationQuery query, CancellationToken token) => Task.FromResult(new AlertEpisodePage(
-            [new(Guid.CreateVersion7(), "ping", Device, "192.0.2.1", null, DateTimeOffset.UtcNow, null, null)], query.Page, false));
+        public Task<AlertEpisodePage> GetEpisodesAsync(NotificationQuery query, CancellationToken token) =>
+            Task.FromResult(new AlertEpisodePage(
+                [new(Guid.CreateVersion7(), "ping", Device, "192.0.2.1", null, DateTimeOffset.UtcNow, null, null)], query.Page, false));
     }
 }

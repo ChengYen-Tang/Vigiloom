@@ -13,9 +13,9 @@ public sealed class ReceptionRejectionBufferTests
     [TestMethod]
     public async Task MissingFactoryConfiguration_DoesNotStopDiagnosticsOrReplay()
     {
-        var attempts = 0;
-        var logger = new CaptureLogger();
-        var diagnostics = new ReceptionRejectionDiagnostics(() =>
+        int attempts = 0;
+        CaptureLogger logger = new();
+        ReceptionRejectionDiagnostics diagnostics = new(() =>
         {
             attempts++;
             throw new InvalidOperationException("sensitive configuration");
@@ -31,9 +31,9 @@ public sealed class ReceptionRejectionBufferTests
     [TestMethod]
     public async Task FailedFlush_DoesNotRetryAnUncertainDelta()
     {
-        var factory = new FailingFactory();
-        var logger = new CaptureLogger();
-        var diagnostics = new ReceptionRejectionDiagnostics(() => factory, logger);
+        FailingFactory factory = new();
+        CaptureLogger logger = new();
+        ReceptionRejectionDiagnostics diagnostics = new(() => factory, logger);
         Assert.Throws<ArgumentException>(() => diagnostics.Record(ReceptionRejectionKind.CredentialRejected, ReceptionIngress.Otlp, Guid.CreateVersion7()));
         diagnostics.Record(ReceptionRejectionKind.CredentialRejected, ReceptionIngress.Otlp);
         await diagnostics.FlushAsync(CancellationToken.None);

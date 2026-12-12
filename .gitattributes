@@ -16,3 +16,4 @@ tests/Vigiloom.Updater.Tests/linux-replacement-integration.sh text eol=lf
 tests/Vigiloom.Web.Tests/Fixtures/linux-systemd-agent.sh text eol=lf
 src/Updater/Vigiloom.Updater/Maintenance/replace-linux.sh text eol=lf
 tests/Vigiloom.Security.Tests/Intelligence/Fixtures/SignatureBase/* -text
+packaging/server/compose-instance.sh text eol=lf

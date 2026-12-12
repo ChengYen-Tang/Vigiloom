@@ -7,7 +7,7 @@ internal static class PublicLineSettingsEndpoints
 {
     internal static void MapPublicLineSettings(this WebApplication app)
     {
-        var admin = app.MapGroup("/api/v1/admin/line").RequireAuthorization("Administrator").RequireRateLimiting("api-client");
+        RouteGroupBuilder admin = app.MapGroup("/api/v1/admin/line").RequireAuthorization("Administrator").RequireRateLimiting("api-client");
         admin.MapGet("/", async (HttpContext context, LineChannel channel, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "no-store";

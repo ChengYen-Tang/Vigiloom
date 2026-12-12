@@ -6,77 +6,68 @@
 @using System.ComponentModel.DataAnnotations
 @using Microsoft.AspNetCore.Http.HttpResults
 @using Microsoft.AspNetCore.Identity
-@inject Vigiloom.Web.Authentication.AccountLogin AccountLogin
+@using Vigiloom.Web.Authentication
+@inject AccountLogin Accounts
+@inject AccountPasswordOperations Passwords
 @inject NavigationManager Navigation
 @inject Microsoft.Extensions.Localization.IStringLocalizer<LoginText> L
 
 <PageTitle>@L["PageTitle"] - Vigiloom</PageTitle>
-<section class="account-card" aria-labelledby="login-title">
-    <h1 id="login-title">@L["Heading"]</h1>
-    <p class="account-description">@L["Description"]</p>
-    @if ((Setup == "complete" || Password == "changed") && error is null)
-    {
-        <p class="account-success" role="status">@L["SetupComplete"]</p>
-    }
-    @if (error is not null)
-    {
-        <p class="account-error" role="alert">@error</p>
-    }
-    <EditForm Model="Input" FormName="login" method="post" OnValidSubmit="LoginAsync">
+<section class="card sign-in-card" aria-labelledby="sign-in">
+    <h1 id="sign-in">@L["Heading"]</h1>
+    @if (Setup == "complete") { <p class="good" role="status">@L["SetupComplete"]</p> }
+    @if (Password == "changed") { <p class="good" role="status">@L["PasswordChanged"]</p> }
+    <EditForm Model="Input" FormName="login" method="post" OnValidSubmit="SubmitAsync" class="form-grid">
         <DataAnnotationsValidator />
-        <div class="account-field">
-            <label for="login-name">@L["UserName"]</label>
-            <InputText id="login-name" @bind-Value="Input.UserName" autocomplete="username" maxlength="256" required />
+        @if (failed) { <p class="bad" role="alert">@L["LoginFailed"]</p> }
+        <label>@L["UserName"]
+            <InputText @bind-Value="Input.UserName" autocomplete="username" maxlength="256" placeholder="@T("輸入帳號", "输入账号", "Enter username")" required />
             <ValidationMessage For="() => Input.UserName" />
-        </div>
-        <div class="account-field">
-            <label for="login-password">@L["Password"]</label>
-            <input id="login-password" name="Input.Password" type="password" autocomplete="current-password" maxlength="1024" required />
+        </label>
+        <label>@L["Password"]
+            <input name="Input.Password" type="password" autocomplete="current-password" maxlength="1024" placeholder="@T("輸入密碼", "输入密码", "Enter password")" required />
             <ValidationMessage For="() => Input.Password" />
+        </label>
+        <div class="sign-in-actions">
+            <button class="button primary" type="submit">@L["SignIn"]</button>
+            <label class="check"><InputCheckbox @bind-Value="Input.RememberMe" />@L["RememberMe"]</label>
         </div>
-        <label class="account-checkbox"><InputCheckbox @bind-Value="Input.RememberMe" /> @L["RememberMe"]</label>
-        <button class="account-primary" type="submit">@L["SignIn"]</button>
+        <a class="sign-in-recovery" href="@AccountNavigation.WithReturnUrl("/account/reset-password", ReturnUrl)">@L["ResetPassword"]</a>
     </EditForm>
-    <p class="account-footer"><a href="/account/reset-password">@L["ResetPassword"]</a> · <a href="/account/setup">@L["FirstSetup"]</a></p>
+    @if (setup) { <a class="button" href="@AccountNavigation.WithReturnUrl("/account/setup", ReturnUrl)">@L["FirstSetup"]</a> }
 </section>
 
 @code {
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
-    private string? error;
-    [SupplyParameterFromForm] private LoginInput Input { get; set; } = default!;
+    [SupplyParameterFromForm] private Credentials Input { get; set; } = default!;
     [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
     [SupplyParameterFromQuery] private string? Setup { get; set; }
     [SupplyParameterFromQuery] private string? Password { get; set; }
+    private bool failed;
+    private bool setup;
 
-    protected override void OnInitialized() => Input ??= new();
-
-    private async Task LoginAsync()
+    protected override async Task OnInitializedAsync()
     {
-        var result = await AccountLogin.PasswordAsync(HttpContext, Input.UserName, Input.Password, Input.RememberMe, HttpContext.RequestAborted);
-        Input.Password = string.Empty;
-        if (result.RequiresTwoFactor)
-        {
-            var destination = RedirectHttpResult.IsLocalUrl(ReturnUrl) ? ReturnUrl! : "/";
-            Navigation.NavigateTo($"/account/two-factor?returnUrl={Uri.EscapeDataString(destination)}&remember={Input.RememberMe}", forceLoad: true);
-            return;
-        }
-        if (result.Succeeded)
-        {
-            var destination = RedirectHttpResult.IsLocalUrl(ReturnUrl) ? ReturnUrl! : "/";
-            Navigation.NavigateTo(destination, forceLoad: true);
-            return;
-        }
-        error = L["LoginFailed"];
+        Input ??= new();
+        setup = await Passwords.GetSetupRequiredAsync(HttpContext.RequestAborted) == true;
     }
 
-    private sealed class LoginInput
+    private async Task SubmitAsync()
     {
-        [Required(ErrorMessageResourceType = typeof(LoginText), ErrorMessageResourceName = nameof(LoginText.RequiredUserName))]
-        [StringLength(256, ErrorMessageResourceType = typeof(LoginText), ErrorMessageResourceName = nameof(LoginText.UserNameLength))]
-        public string UserName { get; set; } = "";
-        [Required(ErrorMessageResourceType = typeof(LoginText), ErrorMessageResourceName = nameof(LoginText.RequiredPassword))]
-        [StringLength(1024, ErrorMessageResourceType = typeof(LoginText), ErrorMessageResourceName = nameof(LoginText.PasswordLength))]
-        public string Password { get; set; } = "";
+        SignInResult result = await Accounts.PasswordAsync(HttpContext, Input.UserName, Input.Password, remember: Input.RememberMe, HttpContext.RequestAborted);
+        Input.Password = "";
+        string destination = RedirectHttpResult.IsLocalUrl(ReturnUrl) ? ReturnUrl! : "/";
+        if (result.RequiresTwoFactor)
+            Navigation.NavigateTo(AccountNavigation.WithReturnUrl($"/account/two-factor?remember={Input.RememberMe}", destination), forceLoad: true);
+        else if (result.Succeeded)
+            Navigation.NavigateTo(destination, forceLoad: true);
+        else failed = true;
+    }
+
+    private sealed class Credentials
+    {
+        [Required(ErrorMessageResourceType = typeof(LoginText), ErrorMessageResourceName = nameof(LoginText.RequiredUserName)), StringLength(256)] public string UserName { get; set; } = "";
+        [Required(ErrorMessageResourceType = typeof(LoginText), ErrorMessageResourceName = nameof(LoginText.RequiredPassword)), StringLength(1024)] public string Password { get; set; } = "";
         public bool RememberMe { get; set; }
     }
 }

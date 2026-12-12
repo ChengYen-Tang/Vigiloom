@@ -1,0 +1,22 @@
+@using Vigiloom.Contracts.Operations
+<DetailDialog Label="@T("查看明細", "查看明细", "Details")" Title="@($"{T("稽核明細", "审计明细", "Audit details")} · {Entry.Action}")"
+              Subtitle="@($"{ConsoleText.Time(Entry.OccurredAt)} UTC · {Entry.ActorId}")" Back="@T("返回查詢", "返回查询", "Back to results")">
+    <dl class="detail-fields">
+        <div><dt>@T("對象", "对象", "Subject")</dt><dd>@Source · @Entry.SubjectId</dd></div>
+        <div><dt>@T("結果", "结果", "Outcome")</dt><dd>@Entry.Outcome</dd></div>
+        @if (Entry.Reference is not null) { <div><dt>@T("參考", "参考", "Reference")</dt><dd>@Entry.Reference</dd></div> }
+        @if (Entry.AgentId is Guid id) { <div><dt>Agent</dt><dd>@id</dd></div> }
+        @if (Entry.AgentSettings is { } agent) { <div><dt>@T("心跳 / 同步 / 批次", "心跳 / 同步 / 批次", "Heartbeat / sync / batch")</dt><dd>@agent.EffectiveHeartbeatSeconds s / @agent.EffectiveSettingsPollSeconds s / @agent.EffectiveBatchIntervalSeconds s</dd></div> }
+        @if (Entry.AgentVersion is { } version) { <div><dt>@T("套件", "软件包", "Package")</dt><dd>@version.PreviousPackageId → @version.PackageId</dd></div> }
+        @if (Entry.QueueCapacity is { } queue) { <div><dt>@T("佇列容量", "队列容量", "Queue capacity")</dt><dd>@queue.EffectivePayloadBytes B · @queue.EffectiveBatchCount</dd></div> }
+        @if (Entry.MetricSettings is { } metrics) { <div><dt>@T("主機 / 程序", "主机 / 进程", "Host / process")</dt><dd>@metrics.EffectiveHostIntervalSeconds s / @metrics.EffectiveProcessIntervalSeconds s</dd></div> }
+        @if (Entry.MetricThreshold is { } threshold) { <div><dt>@threshold.Source · @threshold.Dimension</dt><dd>@threshold.Value</dd></div> }
+        @if (Entry.InventorySettings is { } inventory) { <div><dt>@T("盤點間隔", "盘点间隔", "Inventory interval")</dt><dd>@inventory.EffectiveScanIntervalSeconds s</dd></div> }
+        @if (Entry.HostLogSource is { } log) { <div><dt>@log.SourceId</dt><dd>@log.Enabled</dd></div> }
+    </dl>
+</DetailDialog>
+
+@code {
+    [Parameter, EditorRequired] public AuditFeedEntry Entry { get; set; } = default!;
+    [Parameter] public AuditFeedSource Source { get; set; }
+}

@@ -7,12 +7,12 @@ internal static class HealthAggregation
 {
     internal static HealthAggregate Combine(IEnumerable<EvaluatedHealth> states)
     {
-        var total = 0;
-        var unknown = 0;
-        var healthy = 0;
-        var unhealthy = 0;
-        var degraded = 0;
-        foreach (var state in states)
+        int total = 0;
+        int unknown = 0;
+        int healthy = 0;
+        int unhealthy = 0;
+        int degraded = 0;
+        foreach (EvaluatedHealth state in states)
         {
             total++;
             switch (state)
@@ -24,7 +24,7 @@ internal static class HealthAggregation
                 default: throw new ArgumentOutOfRangeException(nameof(states), "Unknown health state.");
             }
         }
-        var aggregate = degraded > 0 || (healthy > 0 && unhealthy > 0) ? EvaluatedHealth.Degraded
+        EvaluatedHealth aggregate = degraded > 0 || (healthy > 0 && unhealthy > 0) ? EvaluatedHealth.Degraded
             : total == 0 || unknown > 0 ? EvaluatedHealth.Unknown
             : unhealthy > 0 ? EvaluatedHealth.Unhealthy : EvaluatedHealth.Healthy;
         return new(aggregate, total, unknown);

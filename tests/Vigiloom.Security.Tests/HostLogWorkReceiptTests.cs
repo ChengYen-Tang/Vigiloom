@@ -20,17 +20,17 @@ public sealed class HostLogWorkReceiptTests(TestContext context)
     public Task RetriedAcknowledgementDoesNotRepeatSecurityAnalysis() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(database.ConnectionString,
+            DbContextOptions<SchedulingDbContext> options = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
-            await using (var db = new SchedulingDbContext(options)) await db.Database.MigrateAsync(token);
-            var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            await using (SchedulingDbContext db = new(options)) await db.Database.MigrateAsync(token);
+            IConfigurationRoot settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
                 { ["ConnectionStrings:Security"] = database.ConnectionString }).Build();
-            var sigma = new TestHandler(HostLogDispatch.MessageType);
-            var ioc = new TestHandler(HostLogDispatch.IocMessageType);
-            var operations = new TestClients();
-            var handler = new SecurityWorkHandler(settings, operations, [sigma, ioc]);
-            var delivery = Guid.CreateVersion7();
-            var work = new ServiceWork(HostLogDispatch.CombinedMessageType, "{}", delivery.ToString("D"));
+            TestHandler sigma = new(HostLogDispatch.MessageType);
+            TestHandler ioc = new(HostLogDispatch.IocMessageType);
+            TestClients operations = new();
+            SecurityWorkHandler handler = new(settings, operations, [sigma, ioc]);
+            Guid delivery = Guid.CreateVersion7();
+            ServiceWork work = new(HostLogDispatch.CombinedMessageType, "{}", delivery.ToString("D"));
             await Assert.ThrowsExactlyAsync<HttpRequestException>(() => handler.ExecuteAsync(work, token));
             await handler.ExecuteAsync(work, token);
             Assert.AreEqual(1, sigma.Calls);

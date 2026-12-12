@@ -9,7 +9,7 @@ public sealed class ServiceGroupsReader(IDbContextFactory<ResourcesDbContext> co
 {
     public async Task<IReadOnlyList<ResourceGroupSnapshot>> ReadAsync(Guid serviceId, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         return await ServiceGroupSource.Query(db, serviceId).ToArrayAsync(token);
     }
 }

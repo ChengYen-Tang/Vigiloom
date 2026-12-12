@@ -9,7 +9,7 @@ internal sealed class InventorySettingsAccess(IHttpClientFactory clients)
 
     public async Task<InventorySettingsView?> GetAsync(Guid? deviceId, CancellationToken token)
     {
-        using var response = await clients.CreateClient("security").GetAsync(Path(deviceId), token);
+        using HttpResponseMessage response = await clients.CreateClient("security").GetAsync(Path(deviceId), token);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<InventorySettingsView>(cancellationToken: token)
@@ -18,7 +18,7 @@ internal sealed class InventorySettingsAccess(IHttpClientFactory clients)
 
     public async Task<InventorySettingsView?> UpdateAsync(Guid? deviceId, InventorySettingsUpdate update, Guid actor, CancellationToken token)
     {
-        using var response = await clients.CreateClient("security").PutAsJsonAsync(Path(deviceId), new { Update = update, ActorId = actor }, token);
+        using HttpResponseMessage response = await clients.CreateClient("security").PutAsJsonAsync(Path(deviceId), new { Update = update, ActorId = actor }, token);
         if (response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<InventorySettingsView>(cancellationToken: token)

@@ -1,0 +1,22 @@
+<button type="button" class="button" aria-haspopup="dialog" data-detail-open>@Label</button>
+<dialog class="card detail-dialog @Size" aria-label="@Title">
+    <div class="detail-stack">
+        <div class="detail-close"><button type="button" class="button" data-detail-close>@T("關閉", "关闭", "Close")</button></div>
+        <div><h2>@Title</h2><small>@Subtitle</small></div>
+        @ChildContent
+        <div class="actions">
+            <button type="button" class="button @(Actions is null ? "primary" : null)" data-detail-close>@Back</button>
+            @Actions
+        </div>
+    </div>
+</dialog>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public string Back { get; set; } = "";
+    [Parameter] public string? Subtitle { get; set; }
+    [Parameter] public string? Size { get; set; }
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+    [Parameter] public RenderFragment? Actions { get; set; }
+}

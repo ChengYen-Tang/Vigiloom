@@ -15,7 +15,7 @@ internal sealed class SelfCandidateObserver(HttpClient resources) : ICandidateOb
     public async Task<CandidateObservation> ObserveAsync(Guid sourceId, string serviceKey, string environment,
         string displayName, CancellationToken token, string? serviceNamespace = null)
     {
-        using var response = await resources.PostAsJsonAsync("internal/v1/self-services/register",
+        using HttpResponseMessage response = await resources.PostAsJsonAsync("internal/v1/self-services/register",
             new ApplicationObservation(sourceId, serviceKey, environment, displayName, serviceNamespace ?? ""), token);
         if (response.StatusCode == HttpStatusCode.BadRequest) return CandidateObservation.SourceUnavailable;
         response.EnsureSuccessStatusCode();

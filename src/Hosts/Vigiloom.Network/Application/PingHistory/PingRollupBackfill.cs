@@ -11,9 +11,9 @@ public sealed class PingRollupBackfill(IDbContextFactory<NetworkDbContext> conte
 
     public async Task<int> RunBatchAsync(CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
-        await using var command = db.Database.GetDbConnection().CreateCommand();
+        await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        await using System.Data.Common.DbCommand command = db.Database.GetDbConnection().CreateCommand();
         command.Transaction = transaction.GetDbTransaction();
         command.CommandText = """
             DECLARE @result int;
@@ -21,13 +21,13 @@ public sealed class PingRollupBackfill(IDbContextFactory<NetworkDbContext> conte
                 @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 0;
             SELECT @result;
             """;
-        var locked = (int)(await command.ExecuteScalarAsync(token) ?? -1);
+        int locked = (int)(await command.ExecuteScalarAsync(token) ?? -1);
         if (locked < 0) return 0;
-        var samples = await db.PingSamples.FromSqlRaw("""
+        List<Domain.PingSample> samples = await db.PingSamples.FromSqlRaw("""
             SELECT TOP (50) * FROM [network].[PingSamples] WITH (UPDLOCK, READPAST, READCOMMITTEDLOCK)
             WHERE [Aggregated] = 0 ORDER BY [RowId]
             """).ToListAsync(token);
-        foreach (var sample in samples)
+        foreach (Domain.PingSample? sample in samples)
         {
             await PingRollupWriter.AddAsync(db, sample, token);
             // Subsequent samples in this batch can belong to the same bucket.

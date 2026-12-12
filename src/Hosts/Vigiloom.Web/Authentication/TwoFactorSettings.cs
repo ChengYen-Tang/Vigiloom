@@ -25,7 +25,7 @@ internal sealed class TwoFactorSettings(RemoteTwoFactorSettings client, IOptions
 
     private async Task<TwoFactorResult> InvokeAsync(string action, TwoFactorSettingsRequest request, CancellationToken token)
     {
-        var response = await client.SendAsync<TwoFactorSettingsResponse>(action, request, token);
+        TwoFactorSettingsResponse response = await client.SendAsync<TwoFactorSettingsResponse>(action, request, token);
         renewalClaims = response.Claims;
         return new((TwoFactorStatus)response.Status, response.Key, response.RecoveryCodes);
     }
@@ -33,10 +33,10 @@ internal sealed class TwoFactorSettings(RemoteTwoFactorSettings client, IOptions
     public async Task RenewCookieAsync(HttpContext context, bool persistent)
     {
         if (renewalClaims is null) throw new InvalidOperationException("Identity service did not return a renewed identity.");
-        var claims = renewalClaims.Select(claim => new Claim(claim.Type, claim.Value, claim.ValueType, claim.Issuer, claim.OriginalIssuer));
-        var identity = new ClaimsIdentity(claims, IdentityConstants.ApplicationScheme,
+        IEnumerable<Claim> claims = renewalClaims.Select(claim => new Claim(claim.Type, claim.Value, claim.ValueType, claim.Issuer, claim.OriginalIssuer));
+        ClaimsIdentity identity = new(claims, IdentityConstants.ApplicationScheme,
             options.Value.ClaimsIdentity.UserNameClaimType, options.Value.ClaimsIdentity.RoleClaimType);
-        var principal = new ClaimsPrincipal(identity);
+        ClaimsPrincipal principal = new(identity);
         await context.SignInAsync(IdentityConstants.ApplicationScheme, principal, new AuthenticationProperties { IsPersistent = persistent });
         context.User = principal;
     }
@@ -46,7 +46,7 @@ internal sealed class RemoteTwoFactorSettings(HttpClient client)
 {
     public async Task<T> SendAsync<T>(string action, TwoFactorSettingsRequest request, CancellationToken token)
     {
-        using var response = await client.PostAsJsonAsync("internal/identity/two-factor/settings/" + action, request, token);
+        using HttpResponseMessage response = await client.PostAsJsonAsync("internal/identity/two-factor/settings/" + action, request, token);
         if (response.StatusCode == HttpStatusCode.Forbidden) throw new UnauthorizedAccessException();
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken: token)

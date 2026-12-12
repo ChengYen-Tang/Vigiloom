@@ -19,15 +19,15 @@ internal sealed class NetworkDiagnostics(TimeProvider clock)
     {
         lock (gate)
         {
-            var current = isPing ? ping : speed;
-            var kind = error switch
+            ScannerDiagnosticInfo current = isPing ? ping : speed;
+            ScannerDiagnosticFailure kind = error switch
             {
                 null => ScannerDiagnosticFailure.None,
                 Microsoft.Data.SqlClient.SqlException => ScannerDiagnosticFailure.Database,
                 TimeoutException or OperationCanceledException => ScannerDiagnosticFailure.Timeout,
                 _ => ScannerDiagnosticFailure.Other
             };
-            var next = error is null
+            ScannerDiagnosticInfo next = error is null
                 ? current with { LastSuccess = clock.GetUtcNow(), ConsecutiveFailures = 0, FailureKind = kind }
                 : current with { LastFailure = clock.GetUtcNow(), ConsecutiveFailures = current.ConsecutiveFailures == int.MaxValue ? int.MaxValue : current.ConsecutiveFailures + 1, FailureKind = kind };
             if (isPing) ping = next; else speed = next;

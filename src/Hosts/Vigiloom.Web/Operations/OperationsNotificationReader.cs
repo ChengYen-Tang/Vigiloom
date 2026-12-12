@@ -25,7 +25,7 @@ internal sealed class RemoteNotificationReader(HttpClient client)
 {
     public async Task<T> ReadAsync<T>(string category, NotificationQuery query, CancellationToken token) where T : notnull
     {
-        var path = QueryHelpers.AddQueryString($"internal/v1/history/{category}", new Dictionary<string, string?>
+        string path = QueryHelpers.AddQueryString($"internal/v1/history/{category}", new Dictionary<string, string?>
         {
             ["page"] = query.Page.ToString(CultureInfo.InvariantCulture), ["source"] = query.Source,
             ["start"] = query.Start?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),

@@ -17,16 +17,16 @@ public sealed class GitHubAgentReleases(HttpClient client)
     public async Task<AgentReleasePage> GetAsync(int page, CancellationToken cancellationToken)
     {
         if (page < 1) throw new ArgumentOutOfRangeException(nameof(page));
-        var releases = await client.GetFromJsonAsync<Release[]>(
+        Release[] releases = await client.GetFromJsonAsync<Release[]>(
             $"{Repository}/releases?per_page={PageSize}&page={page}", cancellationToken) ?? [];
-        var items = releases.Select(ToAgentRelease).OfType<AgentRelease>().ToArray();
+        AgentRelease[] items = releases.Select(ToAgentRelease).OfType<AgentRelease>().ToArray();
         return new(items, page, releases.Length == PageSize);
     }
 
     public async Task<AgentReleaseAsset?> GetAssetAsync(string version, string runtimeIdentifier, CancellationToken cancellationToken)
     {
         if (!PackageRules.TryVersion(version, out _) || !PackageRules.IsRuntime(runtimeIdentifier)) return null;
-        var release = await client.GetFromJsonAsync<Release>(
+        Release? release = await client.GetFromJsonAsync<Release>(
             $"{Repository}/releases/tags/{Uri.EscapeDataString("agent-v" + version)}", cancellationToken);
         return ToAgentRelease(release)?.Assets.FirstOrDefault(asset => asset.RuntimeIdentifier == runtimeIdentifier);
     }
@@ -37,14 +37,14 @@ public sealed class GitHubAgentReleases(HttpClient client)
     public async Task<AgentReleaseAsset?> GetInstallerAssetAsync(string version, string runtimeIdentifier, CancellationToken cancellationToken)
     {
         if (!PackageRules.TryVersion(version, out _) || !PackageRules.IsRuntime(runtimeIdentifier)) return null;
-        var release = await client.GetFromJsonAsync<Release>(
+        Release? release = await client.GetFromJsonAsync<Release>(
             $"{Repository}/releases/tags/{Uri.EscapeDataString("agent-v" + version)}", cancellationToken);
         if (release is null || release.Draft) return null;
-        var asset = release.Assets?.FirstOrDefault(item => item.Name == InstallerName(runtimeIdentifier));
-        var digest = asset?.Digest is { } value && value.StartsWith("sha256:", StringComparison.Ordinal) ? value[7..] : null;
+        Asset? asset = release.Assets?.FirstOrDefault(item => item.Name == InstallerName(runtimeIdentifier));
+        string? digest = asset?.Digest is { } value && value.StartsWith("sha256:", StringComparison.Ordinal) ? value[7..] : null;
         if (asset is null || asset.Size <= 0 || !PackageRules.IsHash(digest)) return null;
-        var script = runtimeIdentifier.StartsWith("win-", StringComparison.Ordinal) ? "windows/install.ps1" : "linux/install.sh";
-        var source = await client.GetFromJsonAsync<ReleaseSource>(
+        string script = runtimeIdentifier.StartsWith("win-", StringComparison.Ordinal) ? "windows/install.ps1" : "linux/install.sh";
+        ReleaseSource? source = await client.GetFromJsonAsync<ReleaseSource>(
             $"{Repository}/contents/packaging/agent/{script}?ref={Uri.EscapeDataString("agent-v" + version)}", cancellationToken);
         if (source?.Content is null || source.Encoding != "base64") return null;
         try
@@ -68,20 +68,20 @@ public sealed class GitHubAgentReleases(HttpClient client)
 
     private async Task DownloadFileAsync(string version, AgentReleaseAsset asset, string name, string destination, CancellationToken cancellationToken)
     {
-        var tag = Uri.EscapeDataString("agent-v" + version);
-        var url = $"https://github.com/ChengYen-Tang/Vigiloom/releases/download/{tag}/{name}";
-        using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        string tag = Uri.EscapeDataString("agent-v" + version);
+        string url = $"https://github.com/ChengYen-Tang/Vigiloom/releases/download/{tag}/{name}";
+        using HttpResponseMessage response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         response.EnsureSuccessStatusCode();
-        await using var source = await response.Content.ReadAsStreamAsync(cancellationToken);
-        await using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        var buffer = ArrayPool<byte>.Shared.Rent(81920);
+        await using Stream source = await response.Content.ReadAsStreamAsync(cancellationToken);
+        await using FileStream output = new(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(81920);
         try
         {
             long length = 0;
             while (true)
             {
-                var count = await source.ReadAsync(buffer.AsMemory(), cancellationToken);
+                int count = await source.ReadAsync(buffer.AsMemory(), cancellationToken);
                 if (count == 0) break;
                 length += count;
                 if (length > asset.Size) throw new InvalidDataException("Downloaded package exceeds its GitHub size.");
@@ -98,20 +98,20 @@ public sealed class GitHubAgentReleases(HttpClient client)
     {
         if (release is null || release.Draft || release.TagName is not { Length: > 7 } tag ||
             !tag.StartsWith("agent-v", StringComparison.Ordinal) || !PackageRules.TryVersion(tag[7..], out _)) return null;
-        var assets = (release.Assets ?? []).Select(ToAgentAsset).OfType<AgentReleaseAsset>().ToArray();
+        AgentReleaseAsset[] assets = (release.Assets ?? []).Select(ToAgentAsset).OfType<AgentReleaseAsset>().ToArray();
         return new(tag[7..], release.Prerelease, release.PublishedAt, assets);
     }
 
     private static AgentReleaseAsset? ToAgentAsset(Asset asset)
     {
-        var rid = asset.Name switch
+        string? rid = asset.Name switch
         {
             "agent-win-x64.zip" => "win-x64",
             "agent-win-x86.zip" => "win-x86",
             "agent-linux-x64.zip" => "linux-x64",
             _ => null
         };
-        var digest = asset.Digest is { } value && value.StartsWith("sha256:", StringComparison.Ordinal) ? value[7..] : null;
+        string? digest = asset.Digest is { } value && value.StartsWith("sha256:", StringComparison.Ordinal) ? value[7..] : null;
         return rid is not null && asset.Size > 0 && PackageRules.IsHash(digest)
             ? new(rid, asset.Size, digest!) : null;
     }

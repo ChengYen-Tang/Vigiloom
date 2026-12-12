@@ -8,7 +8,7 @@ internal static class HealthTargetEndpoints
 {
     internal static void MapHealthTargetEndpoints(this WebApplication app)
     {
-        var networks = app.MapGroup("/api/v1/service-health/networks")
+        RouteGroupBuilder networks = app.MapGroup("/api/v1/service-health/networks")
             .RequireAuthorization(AccessPolicies.Administrator).RequireRateLimiting("api-client");
         networks.MapGet("/", async (HealthAdmin policy, HttpContext context, CancellationToken token) =>
         {
@@ -27,7 +27,7 @@ internal static class HealthTargetEndpoints
             {
                 try
                 {
-                    var saved = await policy.UpdateNetworksAsync(input, actor, token);
+                    HealthNetworkPolicySnapshot? saved = await policy.UpdateNetworksAsync(input, actor, token);
                     return saved is null ? Results.Conflict() : Results.Ok(saved);
                 }
                 catch (ArgumentException) { return Results.BadRequest(); }
@@ -35,7 +35,7 @@ internal static class HealthTargetEndpoints
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(8192))
             .WithSummary("Update allowed health check networks")
             .Produces<HealthNetworkPolicySnapshot>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(409).ProducesProblem(413).ProducesProblem(429);
-        var group = app.MapGroup("/api/v1/service-health/targets")
+        RouteGroupBuilder group = app.MapGroup("/api/v1/service-health/targets")
             .RequireAuthorization(AccessPolicies.Administrator).RequireRateLimiting("api-client");
         group.MapGet("/", async (Guid serviceId, int? page, HealthAdmin service, HttpContext context, CancellationToken token) =>
         {
@@ -54,14 +54,14 @@ internal static class HealthTargetEndpoints
         group.MapGet("/{id:guid}", async (Guid id, HealthAdmin service, HttpContext context, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            var target = await service.GetTargetAsync(id, token);
+            HealthTargetSnapshot? target = await service.GetTargetAsync(id, token);
             return target is null ? Results.NotFound() : Results.Ok(target);
         }).WithSummary("Get a configured health check")
             .Produces<HealthTargetSnapshot>().ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(429);
         group.MapPost("/", async (CreateHealthTargetInput input, HttpContext context, HealthAdmin service, CancellationToken token) =>
             await ApiMutation.ExecuteAsync(context, async actor =>
             {
-                var result = await service.CreateAsync(input, actor, token);
+                HealthTargetResult? result = await service.CreateAsync(input, actor, token);
                 return result.Status == HealthTargetStatus.Saved
                     ? Results.Created($"/api/v1/service-health/targets/{result.Target!.Id:D}", result.Target)
                     : Error(result.Status);
@@ -72,7 +72,7 @@ internal static class HealthTargetEndpoints
         group.MapPut("/{id:guid}", async (Guid id, HealthTargetInput input, HttpContext context, HealthAdmin service, CancellationToken token) =>
             await ApiMutation.ExecuteAsync(context, async actor =>
             {
-                var result = await service.UpdateAsync(id, input, actor, token);
+                HealthTargetResult result = await service.UpdateAsync(id, input, actor, token);
                 return result.Status == HealthTargetStatus.Saved ? Results.Ok(result.Target) : Error(result.Status);
             }, allowApiCredential: false))
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4096))

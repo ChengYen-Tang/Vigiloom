@@ -10,30 +10,30 @@ public sealed class IdentityAuditRetention : IAuditRetentionSource
 {
     public async Task<long> CountAsync(DbConnection connection, DbTransaction transaction, DateTimeOffset cutoff, CancellationToken token)
     {
-        await using var db = await OpenAsync(connection, transaction, token);
-        var accounts = await db.AccountAuditEvents.LongCountAsync(x => x.OccurredAt < cutoff && x.Action != "InitialAdministratorCreated", token);
-        var credentials = await db.ApiCredentialAuditEvents.LongCountAsync(x => x.OccurredAt < cutoff, token);
+        await using IdentityAccessDbContext db = await OpenAsync(connection, transaction, token);
+        long accounts = await db.AccountAuditEvents.LongCountAsync(x => x.OccurredAt < cutoff && x.Action != "InitialAdministratorCreated", token);
+        long credentials = await db.ApiCredentialAuditEvents.LongCountAsync(x => x.OccurredAt < cutoff, token);
         return accounts + credentials;
     }
 
     public async Task<int> DeleteBatchAsync(DbConnection connection, DbTransaction transaction, DateTimeOffset cutoff, int batchSize, CancellationToken token)
     {
-        await using var db = await OpenAsync(connection, transaction, token);
-        var accountIds = db.AccountAuditEvents.Where(x => x.OccurredAt < cutoff && x.Action != "InitialAdministratorCreated")
+        await using IdentityAccessDbContext db = await OpenAsync(connection, transaction, token);
+        IQueryable<long> accountIds = db.AccountAuditEvents.Where(x => x.OccurredAt < cutoff && x.Action != "InitialAdministratorCreated")
             .OrderBy(x => x.OccurredAt).ThenBy(x => x.RowId).Select(x => x.RowId).Take(batchSize);
-        var accounts = await db.AccountAuditEvents.Where(x => accountIds.Contains(x.RowId)).ExecuteDeleteAsync(token);
+        int accounts = await db.AccountAuditEvents.Where(x => accountIds.Contains(x.RowId)).ExecuteDeleteAsync(token);
         if (accounts == batchSize) return accounts;
-        var credentialIds = db.ApiCredentialAuditEvents.Where(x => x.OccurredAt < cutoff)
+        IQueryable<long> credentialIds = db.ApiCredentialAuditEvents.Where(x => x.OccurredAt < cutoff)
             .OrderBy(x => x.OccurredAt).ThenBy(x => x.RowId).Select(x => x.RowId).Take(batchSize - accounts);
-        var credentials = await db.ApiCredentialAuditEvents.Where(x => credentialIds.Contains(x.RowId)).ExecuteDeleteAsync(token);
+        int credentials = await db.ApiCredentialAuditEvents.Where(x => credentialIds.Contains(x.RowId)).ExecuteDeleteAsync(token);
         return accounts + credentials;
     }
 
     private static async Task<IdentityAccessDbContext> OpenAsync(DbConnection connection, DbTransaction transaction, CancellationToken token)
     {
-        var options = new DbContextOptionsBuilder<IdentityAccessDbContext>().UseSqlServer(connection,
+        DbContextOptions<IdentityAccessDbContext> options = new DbContextOptionsBuilder<IdentityAccessDbContext>().UseSqlServer(connection,
             sql => sql.UseCompatibilityLevel(150).MigrationsHistoryTable("__EFMigrationsHistory", "identity")).Options;
-        var db = new IdentityAccessDbContext(options);
+        IdentityAccessDbContext db = new(options);
         await db.Database.UseTransactionAsync(transaction, token);
         return db;
     }

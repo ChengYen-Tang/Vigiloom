@@ -29,7 +29,7 @@ public static class ObservabilityDataMigration
         new("service", "MetricContexts", "service", "MetricContexts"),
         new("service", "MetricPoints", "service", "MetricPoints"),
         new("service", "MetricRollupWindows", "service", "MetricRollupWindows"),
-        new("service", "MetricRollupSeries", "service", "MetricRollupSeries")
+        new("service", "MetricRollupSeries", "service", "MetricRollupSeries", OptionalSourceColumns: ["UncompressedPayloadBytes"])
     ];
 
     public static Task CopyAsync(string source, string target, CancellationToken token = default) =>
@@ -37,7 +37,7 @@ public static class ObservabilityDataMigration
 
     private static async Task RemoveInitialCountersAsync(SqlConnection target, SqlTransaction transaction, CancellationToken token)
     {
-        await using var command = new SqlCommand("""
+        await using SqlCommand command = new("""
             IF (SELECT COUNT(*) FROM service.ReceptionRejections) <> 3 OR EXISTS
                 (SELECT 1 FROM service.ReceptionRejections WHERE Kind NOT IN (1, 2, 3) OR ObservedCount <> 0
                     OR FirstRecordedAt IS NOT NULL OR LastRecordedAt IS NOT NULL OR ExampleIngress IS NOT NULL OR ExampleSourceId IS NOT NULL)

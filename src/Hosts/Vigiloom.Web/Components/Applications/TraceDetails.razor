@@ -1,0 +1,45 @@
+@using Vigiloom.Contracts.Services
+@using System.Globalization
+<DetailDialog Label="@T("檢視 Trace", "查看 Trace", "View trace")" Title="@($"Trace · {Selected.Name}")" Size="wide"
+              Subtitle="@($"{ConsoleText.Time(Selected.StartedAt, "HH:mm:ss")} UTC · {Instance} · {Selected.Status}")" Back="@T("返回證據", "返回证据", "Back to evidence")">
+    <ChildContent>
+        <section class="card">
+            <h3>@T("Span 時間軸（ms）", "Span 时间轴（ms）", "Span timeline (ms)")</h3>
+            @foreach (ServiceTraceEvidence span in ordered)
+            {
+                <div class="span-row">
+                    <span title="@span.Name">@(span.ParentSpanId is null ? "" : "└ ")@span.Name</span>
+                    <div><i class="@(span.Status == "Error" ? "warn" : null)" style="@Bar(span)"></i></div>
+                </div>
+            }
+            <div class="span-row"><span></span><small class="heading"><span>0</span><span>@ConsoleText.Number(duration, "ms")</span></small></div>
+            @if (More) { <small>@T("僅顯示本頁保存的 Span", "仅显示本页保存的 Span", "Showing retained spans on this page")</small> }
+        </section>
+        <dl class="detail-fields"><div><dt>Trace ID</dt><dd>@Selected.TraceId</dd></div><div><dt>Span ID</dt><dd>@Selected.SpanId</dd></div></dl>
+        <section class="card"><h3>@T("選取的 Span", "选中的 Span", "Selected span")</h3>
+            <div class="table"><table><thead><tr><th>Span</th><th>@T("耗時", "耗时", "Duration")</th><th>@T("結果", "结果", "Result")</th></tr></thead>
+            <tbody><tr><td>@Selected.Name</td><td>@ConsoleText.Number((Selected.EndedAt - Selected.StartedAt).TotalMilliseconds, "ms")</td><td>@Selected.Status</td></tr></tbody></table></div>
+        </section>
+    </ChildContent>
+    <Actions><a class="button primary" href="@Related">@T("查看關聯日誌", "查看关联日志", "View related logs")</a></Actions>
+</DetailDialog>
+
+@code {
+    [Parameter, EditorRequired] public ServiceTraceEvidence Selected { get; set; } = default!;
+    [Parameter, EditorRequired] public IEnumerable<ServiceTraceEvidence> Spans { get; set; } = [];
+    [Parameter] public string Instance { get; set; } = "";
+    [Parameter] public string Related { get; set; } = "";
+    [Parameter] public bool More { get; set; }
+    private ServiceTraceEvidence[] ordered = [];
+    private double duration;
+    protected override void OnParametersSet()
+    {
+        ordered = Spans.OrderBy(s => s.StartedAt).ToArray();
+        duration = (ordered.Max(s => s.EndedAt) - ordered[0].StartedAt).TotalMilliseconds;
+    }
+    private string Bar(ServiceTraceEvidence span)
+    {
+        double scale = duration > 0 ? 100 / duration : 0;
+        return FormattableString.Invariant($"margin-left:{(span.StartedAt - ordered[0].StartedAt).TotalMilliseconds * scale:0.###}%;width:{(span.EndedAt - span.StartedAt).TotalMilliseconds * scale:0.###}%");
+    }
+}

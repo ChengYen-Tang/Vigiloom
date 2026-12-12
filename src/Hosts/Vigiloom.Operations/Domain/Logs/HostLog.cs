@@ -9,7 +9,7 @@ public sealed class HostLog
 
     public HostLog(Guid agentId, AgentLogBatch batch, int ordinal, DateTimeOffset receivedAt)
     {
-        var item = batch.Items[ordinal];
+        AgentLogRecord item = batch.Items[ordinal];
         AgentId = agentId; BatchId = batch.BatchId; Ordinal = ordinal; MessageId = item.MessageId;
         SourceId = batch.SourceId; SourceKind = batch.SourceKind; SourceName = batch.SourceName;
         ParserVersion = batch.ParserVersion; OccurredAt = item.OccurredAt; ReceivedAt = receivedAt.ToUniversalTime();

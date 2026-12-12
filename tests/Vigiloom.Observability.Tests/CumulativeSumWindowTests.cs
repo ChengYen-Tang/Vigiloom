@@ -9,13 +9,13 @@ public sealed class CumulativeSumWindowTests
     [TestMethod]
     public void ResetEpochsAreRetainedWithoutAddingCumulativeSamples()
     {
-        var result = CumulativeSumWindow.Reduce([
+        CumulativeSumWindow.Result? result = CumulativeSumWindow.Reduce([
             new NumberDataPoint { StartTimeUnixNano = 50, TimeUnixNano = 110, AsInt = 10 },
             new NumberDataPoint { StartTimeUnixNano = 50, TimeUnixNano = 120, AsInt = 15 },
             new NumberDataPoint { StartTimeUnixNano = 125, TimeUnixNano = 130, AsInt = 2 }
         ], 100, 200, true);
         Assert.HasCount(2, result.Epochs);
-        var first = result.Epochs.Single(x => x.Start == 50);
+        CumulativeSumWindow.Epoch? first = result.Epochs.Single(x => x.Start == 50);
         Assert.AreEqual(10L, first.First!.AsInt);
         Assert.AreEqual(15L, first.Last!.AsInt);
         Assert.AreEqual(2L, result.Epochs.Single(x => x.Start == 125).Last!.AsInt);
@@ -26,14 +26,14 @@ public sealed class CumulativeSumWindowTests
     [TestMethod]
     public void MissingAndConflictingLatestSnapshotsRemainUnknown()
     {
-        var missing = CumulativeSumWindow.Reduce([
+        CumulativeSumWindow.Result missing = CumulativeSumWindow.Reduce([
             new NumberDataPoint { StartTimeUnixNano = 50, TimeUnixNano = 110, AsInt = 10 },
             new NumberDataPoint { StartTimeUnixNano = 50, TimeUnixNano = 120, Flags = 1, AsDouble = double.NaN }
         ], 100, 200, true);
         Assert.AreEqual(1, missing.Missing);
         Assert.AreEqual(0, missing.Invalid);
         Assert.IsNull(missing.Epochs.Single().Last);
-        var conflict = CumulativeSumWindow.Reduce([
+        CumulativeSumWindow.Result conflict = CumulativeSumWindow.Reduce([
             new NumberDataPoint { StartTimeUnixNano = 50, TimeUnixNano = 110, AsInt = 10 },
             new NumberDataPoint { StartTimeUnixNano = 50, TimeUnixNano = 110, AsInt = 20 }
         ], 100, 200, true);
@@ -45,14 +45,14 @@ public sealed class CumulativeSumWindowTests
     [TestMethod]
     public void UnknownResetsOverlapsAndDecreasesAreVisible()
     {
-        var overlap = CumulativeSumWindow.Reduce([
+        CumulativeSumWindow.Result overlap = CumulativeSumWindow.Reduce([
             new NumberDataPoint { StartTimeUnixNano = 50, TimeUnixNano = 110, AsInt = 10 },
             new NumberDataPoint { StartTimeUnixNano = 50, TimeUnixNano = 120, AsInt = 5 },
             new NumberDataPoint { StartTimeUnixNano = 115, TimeUnixNano = 130, AsInt = 1 }
         ], 100, 200, true);
         Assert.IsTrue(overlap.Decreased);
         Assert.IsTrue(overlap.OverlappingEpochs);
-        var unknown = CumulativeSumWindow.Reduce([
+        CumulativeSumWindow.Result unknown = CumulativeSumWindow.Reduce([
             new NumberDataPoint { TimeUnixNano = 110, AsInt = 1 },
             new NumberDataPoint { TimeUnixNano = 120, AsDouble = 2 }
         ], 100, 200, true);
@@ -63,7 +63,7 @@ public sealed class CumulativeSumWindowTests
     [TestMethod]
     public void MissingPointDoesNotHideDecreaseBetweenKnownSamples()
     {
-        var result = CumulativeSumWindow.Reduce([
+        CumulativeSumWindow.Result result = CumulativeSumWindow.Reduce([
             new NumberDataPoint { StartTimeUnixNano = 50, TimeUnixNano = 110, AsInt = 100 },
             new NumberDataPoint { StartTimeUnixNano = 50, TimeUnixNano = 120, Flags = 1 },
             new NumberDataPoint { StartTimeUnixNano = 50, TimeUnixNano = 130, AsInt = 90 }
@@ -75,8 +75,8 @@ public sealed class CumulativeSumWindowTests
     [TestMethod]
     public void ReturnedSnapshotsAreIndependentOfInputObjects()
     {
-        var point = new NumberDataPoint { StartTimeUnixNano = 50, TimeUnixNano = 110, AsInt = 10 };
-        var result = CumulativeSumWindow.Reduce([point], 100, 200, true);
+        NumberDataPoint? point = new() { StartTimeUnixNano = 50, TimeUnixNano = 110, AsInt = 10 };
+        CumulativeSumWindow.Result? result = CumulativeSumWindow.Reduce([point], 100, 200, true);
         point.AsInt = 99;
         Assert.AreEqual(10L, result.Epochs.Single().Last!.AsInt);
         Assert.AreEqual(10L, result.Epochs.Single().First!.AsInt);

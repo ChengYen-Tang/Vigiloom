@@ -14,7 +14,7 @@ internal sealed class RemoteInboxSettings(HttpClient client) : IAgentInboxSettin
 
     public async Task<AgentInboxSettingsPreview?> PreviewAsync(int replaySeconds, int retentionDays, string version, Guid actor, CancellationToken token)
     {
-        using var response = await client.PostAsJsonAsync("internal/v1/agent-inbox/preview", new InboxPreviewCommand(new(replaySeconds, retentionDays, version), actor), token);
+        using HttpResponseMessage response = await client.PostAsJsonAsync("internal/v1/agent-inbox/preview", new InboxPreviewCommand(new(replaySeconds, retentionDays, version), actor), token);
         if (response.StatusCode == HttpStatusCode.Conflict) return null;
         if (response.StatusCode == HttpStatusCode.BadRequest) throw new ArgumentException("Invalid inbox preview.");
         response.EnsureSuccessStatusCode();
@@ -29,7 +29,7 @@ internal sealed class RemoteInboxSettings(HttpClient client) : IAgentInboxSettin
 
     public async Task<AgentReplayPolicyView?> TransitionAsync(AgentReplayPhase target, string version, Guid actor, CancellationToken token)
     {
-        using var response = await client.PostAsJsonAsync("internal/v1/agent-replay-policy", new ReplayPolicyCommand(new(target, version, true), actor), token);
+        using HttpResponseMessage response = await client.PostAsJsonAsync("internal/v1/agent-replay-policy", new ReplayPolicyCommand(new(target, version, true), actor), token);
         if (response.StatusCode == HttpStatusCode.Conflict) return null;
         if (response.StatusCode == HttpStatusCode.BadRequest) throw new ArgumentException("Invalid replay policy transition.");
         response.EnsureSuccessStatusCode();
@@ -38,7 +38,7 @@ internal sealed class RemoteInboxSettings(HttpClient client) : IAgentInboxSettin
 
     private async Task<bool> ChangeAsync<T>(string path, T command, CancellationToken token)
     {
-        using var response = await client.PostAsJsonAsync(path, command, token);
+        using HttpResponseMessage response = await client.PostAsJsonAsync(path, command, token);
         if (response.StatusCode == HttpStatusCode.Conflict) return false;
         if (response.StatusCode == HttpStatusCode.BadRequest) throw new ArgumentException("Invalid Agent inbox change.");
         response.EnsureSuccessStatusCode();

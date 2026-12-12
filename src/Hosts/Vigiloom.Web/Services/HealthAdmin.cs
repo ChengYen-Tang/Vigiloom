@@ -17,15 +17,15 @@ internal sealed class HealthAdmin(HttpClient client)
     private async Task<T> RequiredAsync<T>(string path, CancellationToken token) => await GetAsync<T>(path, token) ?? throw new InvalidOperationException("Missing health data.");
     private async Task<T?> GetAsync<T>(string path, CancellationToken token)
     {
-        using var response = await client.GetAsync(path, token);
+        using HttpResponseMessage response = await client.GetAsync(path, token);
         if (response.StatusCode == HttpStatusCode.NotFound) return default;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken: token);
     }
     private async Task<T?> SendAsync<T>(HttpMethod method, string path, object body, CancellationToken token)
     {
-        using var request = new HttpRequestMessage(method, path) { Content = JsonContent.Create(body) };
-        using var response = await client.SendAsync(request, token);
+        using HttpRequestMessage request = new(method, path) { Content = JsonContent.Create(body) };
+        using HttpResponseMessage response = await client.SendAsync(request, token);
         if (response.StatusCode == HttpStatusCode.Conflict) return default;
         if (response.StatusCode == HttpStatusCode.BadRequest) throw new ArgumentException("Invalid health configuration.");
         response.EnsureSuccessStatusCode();

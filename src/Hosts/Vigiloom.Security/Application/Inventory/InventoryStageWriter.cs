@@ -28,12 +28,12 @@ public sealed class InventoryStageWriter : IInventoryStageWriter
         if (!await InventoryAgentLock.TryAcquireAsync(connection, transaction, owner.AgentId, 5000, cancellationToken))
             return InventoryStageResult.CapacityExceeded;
 
-        var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+        DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
             .UseSqlServer(connection, sql => sql.UseCompatibilityLevel(SqlServerRegistration.CompatibilityLevel)
                 .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-        await using var db = new SecurityAnalysisDbContext(options);
+        await using SecurityAnalysisDbContext db = new(options);
         await db.Database.UseTransactionAsync(transaction, cancellationToken);
-        var result = await InventoryStaging.StoreAsync(db, owner, chunk, databaseNow, cancellationToken);
+        InventoryStaging.Result? result = await InventoryStaging.StoreAsync(db, owner, chunk, databaseNow, cancellationToken);
         if (result.Disposition == InventoryStaging.Disposition.Ready)
         {
             // The final chunk can materialize two full snapshots; avoid multiplying that

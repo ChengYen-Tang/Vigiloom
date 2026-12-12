@@ -16,8 +16,8 @@ internal sealed class MetricHistory(IDbContextFactory<ServiceObservabilityDbCont
         if (serviceId.Version != 7 || from.Offset != TimeSpan.Zero || to.Offset != TimeSpan.Zero ||
             to <= from || to - from > TimeSpan.FromDays(31) || page is < 1 or > MaximumPage)
             throw new ArgumentException("A service, UTC range up to 31 days, and page from 1 to 100 are required.");
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var rows = await db.MetricPoints.AsNoTrackingWithIdentityResolution().Include(x => x.Context)
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        MetricPoint[] rows = await db.MetricPoints.AsNoTrackingWithIdentityResolution().Include(x => x.Context)
             .Where(x => x.ServiceId == serviceId && x.OccurredAt >= from && x.OccurredAt < to)
             .OrderByDescending(x => x.OccurredAt).ThenByDescending(x => x.RowId)
             .Skip((page - 1) * PageSize).Take(PageSize + 1).ToArrayAsync(token);

@@ -15,12 +15,12 @@ public sealed class IdentityCookieValidator(HttpClient client, IOptions<Identity
 {
     public async Task ValidateAsync(CookieValidatePrincipalContext context)
     {
-        var id = context.Principal?.FindFirstValue(options.Value.ClaimsIdentity.UserIdClaimType);
-        var stamp = context.Principal?.FindFirstValue(options.Value.ClaimsIdentity.SecurityStampClaimType);
+        string? id = context.Principal?.FindFirstValue(options.Value.ClaimsIdentity.UserIdClaimType);
+        string? stamp = context.Principal?.FindFirstValue(options.Value.ClaimsIdentity.SecurityStampClaimType);
         ValidatedCookieResponse? validated = null;
-        if (Guid.TryParse(id, out var accountId) && !string.IsNullOrEmpty(stamp))
+        if (Guid.TryParse(id, out Guid accountId) && !string.IsNullOrEmpty(stamp))
         {
-            using var response = await client.PostAsJsonAsync("internal/identity/cookies/validate",
+            using HttpResponseMessage response = await client.PostAsJsonAsync("internal/identity/cookies/validate",
                 new ValidateSessionRequest(accountId, stamp), context.HttpContext.RequestAborted);
             if (response.StatusCode != HttpStatusCode.Unauthorized)
             {
@@ -38,8 +38,8 @@ public sealed class IdentityCookieValidator(HttpClient client, IOptions<Identity
             await context.HttpContext.SignOutAsync(IdentityConstants.TwoFactorRememberMeScheme);
             return;
         }
-        var claims = validated.Claims.Select(claim => new Claim(claim.Type, claim.Value, claim.ValueType, claim.Issuer, claim.OriginalIssuer));
-        var identity = new ClaimsIdentity(claims, IdentityConstants.ApplicationScheme,
+        IEnumerable<Claim> claims = validated.Claims.Select(claim => new Claim(claim.Type, claim.Value, claim.ValueType, claim.Issuer, claim.OriginalIssuer));
+        ClaimsIdentity identity = new(claims, IdentityConstants.ApplicationScheme,
             options.Value.ClaimsIdentity.UserNameClaimType, options.Value.ClaimsIdentity.RoleClaimType);
         context.ReplacePrincipal(new ClaimsPrincipal(identity));
         context.ShouldRenew = true;

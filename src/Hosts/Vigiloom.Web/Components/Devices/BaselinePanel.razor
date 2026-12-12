@@ -1,0 +1,103 @@
+@using Vigiloom.Contracts.Agent.Baseline
+@using Vigiloom.Contracts.Intelligence
+@using Vigiloom.Web.Components.Pages
+@using Vigiloom.Web.HostMonitoring
+@using System.Security.Claims
+@inject BaselineAccess Baseline
+@inject Microsoft.Extensions.Localization.IStringLocalizer<ServiceAdminText> L
+@inject ILogger<BaselinePanel> Logger
+@inject NavigationManager Navigation
+
+<section class="card">
+    <div class="heading"><h2>@L["安全設定基準"]</h2>
+        @if (HttpContext?.User.IsInRole(WorkspaceAccess.Administrator) == true)
+        {
+            <a class="button" href="@Navigation.GetUriWithQueryParameter("baselineException", true)">@T("管理基準例外", "管理基线例外", "Manage baseline exceptions")</a>
+        }
+    </div>
+    @if (failed) { <p class="bad" role="alert">@L["無法載入基準檢查結果，請稍後重新整理。"]</p> }
+    else if (view?.Checks.Count is null or 0) { <p class="muted">@L["目前沒有基準檢查資料。"]</p> }
+    else
+    {
+        <ul class="list">
+            @foreach (BaselineCheckView check in view.Checks)
+            {
+                <li><details><summary>@CheckTitle(check) · @(check.Latest?.Outcome.ToString() ?? "—")</summary>
+                    <small>@ConsoleText.Time(check.Latest?.ObservedAt) UTC</small>
+                    @if (check.Latest?.Evidence is { } evidence) { <p class="log-text">@evidence</p> }
+                    @foreach (BaselineExceptionNote note in check.Notes ?? []) { <p>@note.Reason</p> }
+                </details></li>
+            }
+        </ul>
+    }
+</section>
+@if (bool.TryParse(HttpContext?.Request.Query["baselineException"], out bool managingExceptions) && managingExceptions)
+{
+    <AuthorizeView Roles="@WorkspaceAccess.Administrator" Context="administrator">
+        <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="baseline-exception">
+            <div class="heading"><h2 id="baseline-exception">@T("安全基準例外", "安全基线例外", "Baseline exception")</h2>
+                <a class="button" href="@Close">@T("關閉", "关闭", "Close")</a></div>
+            @if (message is not null) { <p class="bad" role="alert">@message</p> }
+            @if (view?.Checks.Any(item => item.ActiveRevisionId.HasValue) == true)
+            {
+            <EditForm Model="Note" method="post" FormName="record-baseline-exception" OnValidSubmit="SaveAsync" class="form-grid">
+                <label>@T("檢查項目", "检查项目", "Check")
+                    <InputSelect @bind-Value="Note.Source" required>
+                        @foreach (BaselineCheckView check in view?.Checks.Where(item => item.ActiveRevisionId.HasValue) ?? [])
+                        { <option value="@check.SourceKey">@CheckTitle(check)</option> }
+                    </InputSelect>
+                </label>
+                <label>@T("例外原因", "例外原因", "Reason")<InputTextArea @bind-Value="Note.Reason" required maxlength="512" /></label>
+                <div><button type="submit" class="button primary">@T("儲存", "保存", "Save")</button></div>
+            </EditForm>
+            }
+            else { <p class="muted">@T("目前沒有可登記例外的基準檢查。", "目前没有可登记例外的基线检查。", "There are no active baseline checks to record an exception for.")</p> }
+        </section></div>
+    </AuthorizeView>
+}
+
+@code {
+    [Parameter] public Guid DeviceId { get; set; }
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+    [SupplyParameterFromForm] private Entry Note { get; set; } = default!;
+    private DeviceBaselineView? view;
+    private bool failed;
+    private string? message;
+    private string Close => Navigation.GetUriWithQueryParameter("baselineException", (bool?)null);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        CancellationToken token = HttpContext?.RequestAborted ?? CancellationToken.None;
+        try
+        {
+            view = await Baseline.GetAsync(DeviceId, token);
+            Note ??= new() { Source = view?.Checks.FirstOrDefault(item => item.ActiveRevisionId.HasValue)?.SourceKey ?? "" };
+            failed = false;
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested) { Logger.LogWarning(exception, "Could not read host baseline."); failed = true; }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (HttpContext is not { } context || !context.User.IsInRole(WorkspaceAccess.Administrator) ||
+            !Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return;
+        BaselineCheckView? check = view?.Checks.FirstOrDefault(item => item.SourceKey == Note.Source);
+        if (check?.ActiveRevisionId is Guid revision && !string.IsNullOrWhiteSpace(Note.Reason) &&
+            await Baseline.RecordAsync(DeviceId, check.SourceKey, revision, Note.Reason, actor, context.RequestAborted) == BaselineExceptionStatus.Recorded)
+            Navigation.NavigateTo(Close, forceLoad: true);
+        else message = T("無法儲存例外，請檢查檢查項目與原因。", "无法保存例外，请检查检查项目与原因。", "Could not save the exception. Check the selected item and reason.");
+    }
+
+    private sealed class Entry
+    {
+        public string Source { get; set; } = "";
+        public string Reason { get; set; } = "";
+    }
+
+    private string CheckTitle(BaselineCheckView check) => check.SourceKey switch
+    {
+        BaselineSources.LinuxShadow => L["密碼檔案權限"],
+        BaselineSources.WindowsNetworkSelection => L["登入畫面網路選擇"],
+        _ => check.Title
+    };
+}

@@ -13,12 +13,12 @@ public static class LogBodyFormatter
 
     public static (string Text, bool Truncated) Format(AnyValue? value)
     {
-        var builder = new StringBuilder();
-        var truncated = false;
-        var remainingItems = MaximumItems;
+        StringBuilder builder = new();
+        bool truncated = false;
+        int remainingItems = MaximumItems;
         void Append(string text)
         {
-            var count = Math.Min(text.Length, MaximumCharacters - builder.Length);
+            int count = Math.Min(text.Length, MaximumCharacters - builder.Length);
             if (count > 0 && count < text.Length && char.IsHighSurrogate(text[count - 1]) && char.IsLowSurrogate(text[count])) count--;
             if (count > 0) builder.Append(text, 0, count);
             if (count < text.Length) truncated = true;
@@ -26,9 +26,9 @@ public static class LogBodyFormatter
         void AppendQuoted(string text)
         {
             Append("\"");
-            for (var index = 0; index < text.Length; index++)
+            for (int index = 0; index < text.Length; index++)
             {
-                var character = text[index];
+                char character = text[index];
                 if (builder.Length >= MaximumCharacters) { truncated = true; break; }
                 if (char.IsHighSurrogate(character) && index + 1 < text.Length && char.IsLowSurrogate(text[index + 1]))
                 {
@@ -61,14 +61,14 @@ public static class LogBodyFormatter
                 case AnyValue.ValueOneofCase.IntValue: Append(current.IntValue.ToString(CultureInfo.InvariantCulture)); break;
                 case AnyValue.ValueOneofCase.DoubleValue: Append(current.DoubleValue.ToString("R", CultureInfo.InvariantCulture)); break;
                 case AnyValue.ValueOneofCase.BytesValue:
-                    var bytes = current.BytesValue.Span;
-                    var length = Math.Min(bytes.Length, 1024);
+                    ReadOnlySpan<byte> bytes = current.BytesValue.Span;
+                    int length = Math.Min(bytes.Length, 1024);
                     Append("base64:"); Append(Convert.ToBase64String(bytes[..length]));
                     if (length < bytes.Length) truncated = true;
                     break;
                 case AnyValue.ValueOneofCase.ArrayValue:
                     Append("[");
-                    for (var i = 0; i < current.ArrayValue.Values.Count; i++)
+                    for (int i = 0; i < current.ArrayValue.Values.Count; i++)
                     {
                         if (remainingItems <= 0 || builder.Length >= MaximumCharacters) { truncated = true; break; }
                         if (i > 0) Append(", ");
@@ -77,11 +77,11 @@ public static class LogBodyFormatter
                     Append("]"); break;
                 case AnyValue.ValueOneofCase.KvlistValue:
                     Append("{");
-                    for (var i = 0; i < current.KvlistValue.Values.Count; i++)
+                    for (int i = 0; i < current.KvlistValue.Values.Count; i++)
                     {
                         if (remainingItems <= 0 || builder.Length >= MaximumCharacters) { truncated = true; break; }
                         if (i > 0) Append(", ");
-                        var pair = current.KvlistValue.Values[i];
+                        KeyValue pair = current.KvlistValue.Values[i];
                         AppendQuoted(pair.Key); Append(": "); Write(pair.Value, depth + 1);
                     }
                     Append("}"); break;

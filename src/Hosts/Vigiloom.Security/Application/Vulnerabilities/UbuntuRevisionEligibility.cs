@@ -18,7 +18,7 @@ internal static class UbuntuRevisionEligibility
             await db.IntelligenceRevisions.AnyAsync(x => x.SourceId == sourceId && x.Digest == revision.Digest && x.Revoked, token) ||
             await db.UbuntuRevisionDocuments.CountAsync(x => x.RevisionId == revisionId, token) != revision.RecordCount) return false;
 
-        var latestAllowed = now.Add(MaximumClockSkew);
+        DateTimeOffset latestAllowed = now.Add(MaximumClockSkew);
         if (await (from member in db.UbuntuRevisionDocuments
             join document in db.UbuntuDocuments on new { member.Digest, member.MappingVersion, member.AdvisoryId }
                 equals new { document.Digest, document.MappingVersion, document.AdvisoryId }

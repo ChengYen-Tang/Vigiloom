@@ -24,25 +24,25 @@ public static class YaraScanner
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            var targetPath = Path.GetFullPath(file);
-            var rulePath = Path.GetFullPath(rules);
-            var target = new FileInfo(targetPath);
+            string targetPath = Path.GetFullPath(file);
+            string rulePath = Path.GetFullPath(rules);
+            FileInfo? target = new(targetPath);
             if (!target.Exists) return new(YaraScanStatus.Unavailable, "", "File not found.", false);
-            var fileBytes = target.Length;
+            long fileBytes = target.Length;
             if (fileBytes > maximumBytes) return new(YaraScanStatus.FileTooLarge, "", "", false);
-            var engineVersion = await ReadVersionAsync(executable, cancellationToken);
-            var start = new ProcessStartInfo(executable) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
+            string? engineVersion = await ReadVersionAsync(executable, cancellationToken);
+            ProcessStartInfo start = new(executable) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
             start.ArgumentList.Add("--no-follow-symlinks");
             // The Agent owns the deadline; leave the engine a little longer so its own timeout
             // cannot be mistaken for an ordinary scan failure at the same instant.
             start.ArgumentList.Add("--timeout=" + (Math.Ceiling(timeout.TotalSeconds) + 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
             start.ArgumentList.Add(rulePath);
             start.ArgumentList.Add(targetPath);
-            using var process = Process.Start(start);
+            using Process? process = Process.Start(start);
             if (process is null) return new(YaraScanStatus.Unavailable, "", "YARA could not start.", false);
-            var output = ReadAsync(process.StandardOutput);
-            var error = ReadAsync(process.StandardError);
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            Task<(string Text, bool Truncated)> output = ReadAsync(process.StandardOutput);
+            Task<(string Text, bool Truncated)> error = ReadAsync(process.StandardError);
+            using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             deadline.CancelAfter(timeout);
             try { await process.WaitForExitAsync(deadline.Token); }
             catch (OperationCanceledException)
@@ -52,8 +52,8 @@ public static class YaraScanner
                 cancellationToken.ThrowIfCancellationRequested();
                 return new(YaraScanStatus.TimedOut, "", "", false, CpuTime(process), fileBytes, true, engineVersion);
             }
-            var stdout = await output;
-            var stderr = await error;
+            (string Text, bool Truncated) stdout = await output;
+            (string Text, bool Truncated) stderr = await error;
             return new(process.ExitCode == 0 ? YaraScanStatus.Completed : YaraScanStatus.Failed,
                 stdout.Text, stderr.Text, stdout.Truncated || stderr.Truncated, CpuTime(process), fileBytes, true, engineVersion);
         }
@@ -67,13 +67,13 @@ public static class YaraScanner
     {
         try
         {
-            var start = new ProcessStartInfo(executable) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
+            ProcessStartInfo start = new(executable) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
             start.ArgumentList.Add("--version");
-            using var process = Process.Start(start);
+            using Process? process = Process.Start(start);
             if (process is null) return null;
-            var output = ReadAsync(process.StandardOutput);
-            var error = ReadAsync(process.StandardError);
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            Task<(string Text, bool Truncated)> output = ReadAsync(process.StandardOutput);
+            Task<(string Text, bool Truncated)> error = ReadAsync(process.StandardError);
+            using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromSeconds(2));
             try { await process.WaitForExitAsync(deadline.Token); }
             catch (OperationCanceledException)
@@ -83,9 +83,9 @@ public static class YaraScanner
                 token.ThrowIfCancellationRequested();
                 return null;
             }
-            var stdout = await output;
+            (string Text, bool Truncated) stdout = await output;
             await error;
-            var value = stdout.Text.Trim();
+            string? value = stdout.Text.Trim();
             return process.ExitCode == 0 && !stdout.Truncated && value.Length is > 0 and <= 64 && !value.Any(char.IsControl) ? value : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { return null; }
@@ -99,12 +99,13 @@ public static class YaraScanner
 
     private static async Task<(string Text, bool Truncated)> ReadAsync(StreamReader reader)
     {
-        var buffer = new char[4096];
-        var result = new StringBuilder();
-        var truncated = false;
-        while (await reader.ReadAsync(buffer) is var count && count > 0)
+        char[] buffer = new char[4096];
+        StringBuilder result = new();
+        bool truncated = false;
+        int count;
+        while ((count = await reader.ReadAsync(buffer)) > 0)
         {
-            var remaining = OutputLimit - result.Length;
+            int remaining = OutputLimit - result.Length;
             if (remaining > 0) result.Append(buffer, 0, Math.Min(remaining, count));
             if (count > remaining) truncated = true;
         }

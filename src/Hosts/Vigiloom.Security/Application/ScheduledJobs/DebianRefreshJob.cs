@@ -13,7 +13,7 @@ public sealed class DebianRefreshJob(DebianRefresh refresh, ILogger<DebianRefres
     [AutomaticRetry(Attempts = 0)]
     public async Task RunAsync(CancellationToken token)
     {
-        var result = await refresh.RunDueAsync(token);
+        DebianRefreshResult result = await refresh.RunDueAsync(token);
         if (result == DebianRefreshResult.Failed) throw new InvalidOperationException("Debian source refresh failed; see source status.");
         if (result == DebianRefreshResult.Conflict) logger.LogWarning("Debian source refresh ended with {Result}", result);
     }

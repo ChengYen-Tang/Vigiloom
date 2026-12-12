@@ -6,7 +6,7 @@ internal sealed class HealthWorker(HealthRunner runner, ILogger<HealthWorker> lo
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        using PeriodicTimer timer = new(TimeSpan.FromSeconds(1));
         do
         {
             try { await runner.RunOnceAsync(stoppingToken); }
@@ -22,7 +22,7 @@ internal sealed class HealthPolicyWorker(HealthRunner runner, ILogger<HealthPoli
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        using PeriodicTimer timer = new(TimeSpan.FromSeconds(1));
         do
         {
             try { await runner.RefreshNetworkPolicyAsync(stoppingToken); }
@@ -37,7 +37,7 @@ internal sealed class HealthExpiryWorker(HealthRunner runner, ILogger<HealthExpi
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+        using PeriodicTimer timer = new(TimeSpan.FromSeconds(5));
         do
         {
             try { await runner.ExpireStaleAsync(stoppingToken); }

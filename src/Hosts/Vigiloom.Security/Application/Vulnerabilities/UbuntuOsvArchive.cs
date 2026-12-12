@@ -16,20 +16,20 @@ internal static class UbuntuOsvArchive
         ArgumentNullException.ThrowIfNull(stage);
         if (!compressed.CanRead || !compressed.CanSeek || maximumExpandedBytes <= 0 || maximumEntries <= 0 || maximumDocumentBytes <= 0)
             throw new ArgumentException("Invalid Ubuntu archive input or limits.");
-        var start = compressed.Position;
-        using (var preflightXz = new XZStream(compressed))
-        using (var preflight = new ExpandedBudgetStream(preflightXz, maximumExpandedBytes))
+        long start = compressed.Position;
+        using (XZStream preflightXz = new(compressed))
+        using (ExpandedBudgetStream preflight = new(preflightXz, maximumExpandedBytes))
         {
             await RepositoryTarPreflight.ValidateTarAsync(preflight, maximumExpandedBytes, token);
             await DrainPaddingAsync(preflight, token);
             if (compressed.Position != compressed.Length) throw new InvalidDataException("Unexpected data after XZ archive.");
         }
         compressed.Position = start;
-        using var xz = new XZStream(compressed);
-        using var bounded = new ExpandedBudgetStream(xz, maximumExpandedBytes);
-        using var tar = new TarReader(bounded, leaveOpen: true);
-        var ids = new HashSet<string>(StringComparer.Ordinal);
-        var entryCount = 0;
+        using XZStream xz = new(compressed);
+        using ExpandedBudgetStream bounded = new(xz, maximumExpandedBytes);
+        using TarReader tar = new(bounded, leaveOpen: true);
+        HashSet<string>? ids = new(StringComparer.Ordinal);
+        int entryCount = 0;
         TarEntry? entry;
         while ((entry = await tar.GetNextEntryAsync(copyData: false, token)) is not null)
         {
@@ -38,14 +38,14 @@ internal static class UbuntuOsvArchive
             if (entry.EntryType == TarEntryType.Directory || !entry.Name.StartsWith("osv/cve/", StringComparison.Ordinal)) continue;
             if (entry.Length <= 0 || entry.Length > maximumDocumentBytes || entry.DataStream is null)
                 throw new InvalidDataException("Invalid Ubuntu CVE document size.");
-            var path = entry.Name.AsSpan();
-            var slash = path.LastIndexOf('/');
+            ReadOnlySpan<char> path = entry.Name.AsSpan();
+            int slash = path.LastIndexOf('/');
             if (slash < 0 || !path[(slash + 1)..].EndsWith(".json", StringComparison.Ordinal)) throw new InvalidDataException("Invalid Ubuntu CVE path.");
-            var filename = path[(slash + 1)..^5].ToString();
+            string? filename = path[(slash + 1)..^5].ToString();
             if (!ids.Add(filename)) throw new InvalidDataException("Duplicate Ubuntu CVE record.");
-            var bytes = GC.AllocateUninitializedArray<byte>(checked((int)entry.Length));
+            byte[] bytes = GC.AllocateUninitializedArray<byte>(checked((int)entry.Length));
             await entry.DataStream.ReadExactlyAsync(bytes, token);
-            var record = UbuntuOsvReader.Read(bytes, maximumDocumentBytes);
+            UbuntuOsvRecord? record = UbuntuOsvReader.Read(bytes, maximumDocumentBytes);
             if (!string.Equals(filename, record.Id, StringComparison.Ordinal)) throw new InvalidDataException("Ubuntu CVE filename and identifier differ.");
             await stage(record, bytes, token);
         }
@@ -58,7 +58,7 @@ internal static class UbuntuOsvArchive
 
     private static async Task DrainPaddingAsync(Stream stream, CancellationToken token)
     {
-        var buffer = new byte[8192];
+        byte[] buffer = new byte[8192];
         int read;
         while ((read = await stream.ReadAsync(buffer, token)) != 0)
             if (buffer.AsSpan(0, read).ContainsAnyExcept((byte)0)) throw new InvalidDataException("Unexpected data after TAR end.");

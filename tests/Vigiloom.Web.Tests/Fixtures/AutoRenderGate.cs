@@ -11,7 +11,7 @@ internal sealed class AutoRenderGate(IPage page) : IAsyncDisposable
 
     public static async Task<AutoRenderGate> HoldAsync(IPage page)
     {
-        var gate = new AutoRenderGate(page);
+        AutoRenderGate gate = new(page);
         await page.RouteAsync(Pattern, async route => { await gate.release.Task; await route.ContinueAsync(); });
         return gate;
     }

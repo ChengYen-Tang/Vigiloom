@@ -30,11 +30,11 @@ public sealed partial class DiskReader(TimeProvider clock) : IDisposable
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(maximumInterval, TimeSpan.Zero);
         try
         {
-            var now = clock.GetTimestamp();
+            long now = clock.GetTimestamp();
             if (query is null || discoveryTimestamp is null || clock.GetElapsedTime(discoveryTimestamp.Value, now) < TimeSpan.Zero ||
                 clock.GetElapsedTime(discoveryTimestamp.Value, now) >= DiscoveryInterval)
             {
-                var paths = PdhPaths.Expand(@"\PhysicalDisk(*)\Disk Read Bytes/sec");
+                string[]? paths = PdhPaths.Expand(@"\PhysicalDisk(*)\Disk Read Bytes/sec");
                 Array.Sort(paths, StringComparer.Ordinal);
                 if (query is null || !paths.SequenceEqual(knownPaths, StringComparer.Ordinal)) Initialize(paths);
                 discoveryTimestamp = clock.GetTimestamp();
@@ -47,18 +47,18 @@ public sealed partial class DiskReader(TimeProvider clock) : IDisposable
                 discoveryTimestamp = clock.GetTimestamp();
             }
             if (Collect(query!) != 0) throw new InvalidOperationException("Unable to collect Windows disk counters.");
-            var warmed = previousTimestamp is not null;
+            bool warmed = previousTimestamp is not null;
             previousTimestamp = clock.GetTimestamp();
             if (!warmed) return new([], true);
-            var readings = new List<DiskReading>(counters.Count);
-            var missing = incomplete;
+            List<DiskReading> readings = new(counters.Count);
+            bool missing = incomplete;
             Span<double?> values = stackalloc double?[6];
-            foreach (var (name, handles) in counters)
+            foreach ((string name, nint[] handles) in counters)
             {
                 values.Clear();
-                for (var i = 0; i < handles.Length; i++)
+                for (int i = 0; i < handles.Length; i++)
                 {
-                    if (handles[i] == 0 || Format(handles[i], DoubleWithoutScalingOrCap, out _, out var value) != 0 ||
+                    if (handles[i] == 0 || Format(handles[i], DoubleWithoutScalingOrCap, out _, out FormattedValue value) != 0 ||
                         value.Status > 1 || !double.IsFinite(value.Value) || value.Value < 0)
                     {
                         missing = true;
@@ -87,19 +87,19 @@ public sealed partial class DiskReader(TimeProvider clock) : IDisposable
         Reset();
         Array.Sort(paths, StringComparer.Ordinal);
         knownPaths = paths;
-        if (OpenQuery(null, 0, out var raw) != 0) throw new InvalidOperationException("Unable to open Windows disk counters.");
+        if (OpenQuery(null, 0, out nint raw) != 0) throw new InvalidOperationException("Unable to open Windows disk counters.");
         query = new QueryHandle(raw);
-        foreach (var path in paths)
+        foreach (string? path in paths)
         {
-            var start = path.IndexOf('(');
-            var end = path.LastIndexOf(")\\", StringComparison.Ordinal);
+            int start = path.IndexOf('(');
+            int end = path.LastIndexOf(")\\", StringComparison.Ordinal);
             if (start < 0 || end <= start) { incomplete = true; continue; }
-            var instance = path[(start + 1)..end];
+            string instance = path[(start + 1)..end];
             if (instance == "_Total") continue;
             if (instance.Length is 0 or > 256 || instance.Any(char.IsControl)) { incomplete = true; continue; }
             if (counters.Count == MaximumDisks) { incomplete = true; break; }
-            var handles = new nint[Names.Length];
-            for (var i = 0; i < Names.Length; i++)
+            nint[]? handles = new nint[Names.Length];
+            for (int i = 0; i < Names.Length; i++)
                 if (AddEnglish(query, $"\\PhysicalDisk({instance})\\{Names[i]}", 0, out handles[i]) != 0) incomplete = true;
             counters.Add((instance, handles));
         }

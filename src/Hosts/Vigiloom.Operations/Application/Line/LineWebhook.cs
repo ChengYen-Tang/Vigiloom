@@ -9,11 +9,11 @@ public static class LineWebhook
     public static async Task<IReadOnlyList<string>> ReadGroupsAsync(string channelSecret, byte[] body,
         string? signature, CancellationToken cancellationToken)
     {
-        var callback = await WebhookRequestParser.ParseAsync(channelSecret, body, signature, cancellationToken);
+        CallbackRequest callback = await WebhookRequestParser.ParseAsync(channelSecret, body, signature, cancellationToken);
         if (callback.Events is null) return [];
 
-        var groups = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var item in callback.Events)
+        HashSet<string> groups = new(StringComparer.Ordinal);
+        foreach (Event? item in callback.Events)
         {
             if (item is not (JoinEvent or MessageEvent) || item.Source is not GroupSource { GroupId: { Length: > 0 and <= 128 } groupId }) continue;
             groups.Add(groupId);

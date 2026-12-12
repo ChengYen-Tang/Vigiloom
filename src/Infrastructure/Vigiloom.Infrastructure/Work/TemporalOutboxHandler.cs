@@ -14,11 +14,11 @@ public sealed class TemporalOutboxHandler(ServiceWorkClient client) : IOutboxHan
 
     public async Task HandleAsync(OutboxMessage message, SqlConnection connection, SqlTransaction transaction, CancellationToken cancellationToken)
     {
-        var request = JsonSerializer.Deserialize<TemporalWorkRequest>(message.Payload)
+        TemporalWorkRequest request = JsonSerializer.Deserialize<TemporalWorkRequest>(message.Payload)
             ?? throw new InvalidOperationException("The work request is empty.");
         try
         {
-            var deliveryId = message.MessageId.ToString("D");
+            string deliveryId = message.MessageId.ToString("D");
             await client.StartAsync(deliveryId, request.TaskQueue, request.Work with { DeliveryId = deliveryId }, cancellationToken);
         }
         catch (WorkflowAlreadyStartedException)

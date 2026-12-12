@@ -14,22 +14,22 @@ public sealed class PackageCacheTests(TestContext context)
     [DataRow("https")]
     public async Task CacheReusesOnlyHashVerifiedPackage(string scheme)
     {
-        var directory = Path.Combine(AppContext.BaseDirectory, "package-test-" + Guid.NewGuid().ToString("N"));
-        var content = "package"u8.ToArray();
-        var hash = Convert.ToHexStringLower(SHA256.HashData(content));
-        var json = $$"""{"schema":1,"version":"1.2.3","rid":"win-x64","size":{{content.Length}},"sha256":"{{hash}}"}""";
-        var manifest = PackageManifest.Parse(new VerifiedManifest(Encoding.UTF8.GetBytes(json)));
+        string directory = Path.Combine(AppContext.BaseDirectory, "package-test-" + Guid.NewGuid().ToString("N"));
+        byte[] content = "package"u8.ToArray();
+        string hash = Convert.ToHexStringLower(SHA256.HashData(content));
+        string json = $$"""{"schema":1,"version":"1.2.3","rid":"win-x64","size":{{content.Length}},"sha256":"{{hash}}"}""";
+        PackageManifest manifest = PackageManifest.Parse(new VerifiedManifest(Encoding.UTF8.GetBytes(json)));
         try
         {
-            using var handler = new PackageHandler(content);
-            using var http = new HttpClient(handler);
-            var downloader = new PackageArchiveDownloader(new Uri($"{scheme}://updates.example.test/"), http);
-            var cache = new LocalPackageCache(directory, downloader, TimeProvider.System);
-            await using (var first = await cache.OpenManifestAsync(manifest, context.CancellationToken)) Assert.AreEqual(content.Length, first.Length);
-            await using (var second = await cache.OpenManifestAsync(manifest, context.CancellationToken)) Assert.AreEqual(content.Length, second.Length);
+            using PackageHandler handler = new(content);
+            using HttpClient http = new(handler);
+            PackageArchiveDownloader downloader = new(new Uri($"{scheme}://updates.example.test/"), http);
+            LocalPackageCache cache = new(directory, downloader, TimeProvider.System);
+            await using (Stream first = await cache.OpenManifestAsync(manifest, context.CancellationToken)) Assert.AreEqual(content.Length, first.Length);
+            await using (Stream second = await cache.OpenManifestAsync(manifest, context.CancellationToken)) Assert.AreEqual(content.Length, second.Length);
             Assert.AreEqual(1, handler.Requests);
             await File.WriteAllTextAsync(Path.Combine(directory, hash + ".pkg"), "tampered", context.CancellationToken);
-            await using (var repaired = await cache.OpenManifestAsync(manifest, context.CancellationToken))
+            await using (Stream repaired = await cache.OpenManifestAsync(manifest, context.CancellationToken))
                 Assert.AreEqual(content.Length, repaired.Length);
             Assert.AreEqual(2, handler.Requests);
         }

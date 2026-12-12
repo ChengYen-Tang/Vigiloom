@@ -25,25 +25,25 @@ public static class PackageStager
             throw new InvalidDataException("The package targets a different platform.");
         if (archive.Length != manifest.Size) throw new InvalidDataException("The package length does not match its verified manifest.");
         archive.Position = 0;
-        var digest = await SHA256.HashDataAsync(archive, token);
+        byte[]? digest = await SHA256.HashDataAsync(archive, token);
         if (!CryptographicOperations.FixedTimeEquals(digest, Convert.FromHexString(manifest.Sha256)))
             throw new InvalidDataException("The package hash does not match its verified manifest.");
         archive.Position = 0;
-        using var zip = new ZipArchive(archive, ZipArchiveMode.Read, leaveOpen: true);
-        var totalBytes = 0L;
-        foreach (var entry in zip.Entries) totalBytes = checked(totalBytes + entry.Length);
-        var root = Path.GetFullPath(installationRoot);
+        using ZipArchive zip = new(archive, ZipArchiveMode.Read, leaveOpen: true);
+        long totalBytes = 0L;
+        foreach (ZipArchiveEntry? entry in zip.Entries) totalBytes = checked(totalBytes + entry.Length);
+        string root = Path.GetFullPath(installationRoot);
         Directory.CreateDirectory(root);
-        var stagingRoot = Path.Combine(root, "staging");
+        string stagingRoot = Path.Combine(root, "staging");
         Directory.CreateDirectory(stagingRoot);
         if (OperatingSystem.IsLinux()) File.SetUnixFileMode(stagingRoot, LinuxDirectoryMode);
         if ((ulong)totalBytes > DiskSpace.Available(stagingRoot)) throw new IOException("There is not enough space to prepare the Agent package.");
-        var destination = Path.Combine(stagingRoot, Guid.CreateVersion7().ToString("N"));
+        string destination = Path.Combine(stagingRoot, Guid.CreateVersion7().ToString("N"));
         try
         {
             zip.ExtractToDirectory(destination);
             token.ThrowIfCancellationRequested();
-            var executable = Path.Combine(destination, runtimeIdentifier.StartsWith("win-", StringComparison.Ordinal) ? "Vigiloom.Agent.exe" : "Vigiloom.Agent");
+            string? executable = Path.Combine(destination, runtimeIdentifier.StartsWith("win-", StringComparison.Ordinal) ? "Vigiloom.Agent.exe" : "Vigiloom.Agent");
             if (!File.Exists(executable)) throw new InvalidDataException("The Agent executable is missing from the package.");
             if (OperatingSystem.IsLinux()) PrepareLinuxPermissions(destination, executable);
             return destination;
@@ -65,12 +65,12 @@ public static class PackageStager
     {
         // The Updater is root, while the Agent uses a separate account. Version files contain
         // no state or credentials, and must be readable/traversable but not writable by it.
-        var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+        EnumerationOptions options = new() { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
         File.SetUnixFileMode(directory, LinuxDirectoryMode);
-        foreach (var child in Directory.EnumerateDirectories(directory, "*", options)) File.SetUnixFileMode(child, LinuxDirectoryMode);
-        foreach (var file in Directory.EnumerateFiles(directory, "*", options))
+        foreach (string? child in Directory.EnumerateDirectories(directory, "*", options)) File.SetUnixFileMode(child, LinuxDirectoryMode);
+        foreach (string? file in Directory.EnumerateFiles(directory, "*", options))
         {
-            var runnable = file == executable || (File.GetUnixFileMode(file) & ExecuteBits) != 0;
+            bool runnable = file == executable || (File.GetUnixFileMode(file) & ExecuteBits) != 0;
             File.SetUnixFileMode(file, LinuxFileMode | (runnable ? ExecuteBits : 0));
         }
     }

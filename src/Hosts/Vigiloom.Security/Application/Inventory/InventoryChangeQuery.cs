@@ -18,26 +18,26 @@ public sealed class InventoryChangeQuery(IDbContextFactory<SecurityAnalysisDbCon
         from = from.ToUniversalTime();
         until = until.ToUniversalTime();
         if (deviceId.Version != 7 || until <= from || until - from > TimeSpan.FromDays(31) ||
-            source is { } value && !Enum.IsDefined(value) || !TryReadCursor(cursor, from, until, out var position))
+            source is { } value && !Enum.IsDefined(value) || !TryReadCursor(cursor, from, until, out (DateTimeOffset Time, long RowId)? position))
             throw new ArgumentException("Invalid inventory change query.");
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var query = db.InventoryChanges.AsNoTracking().Where(x => x.DeviceId == deviceId && x.ObservedAt >= from && x.ObservedAt < until);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        IQueryable<Domain.Inventory.InventoryChangeRecord>? query = db.InventoryChanges.AsNoTracking().Where(x => x.DeviceId == deviceId && x.ObservedAt >= from && x.ObservedAt < until);
         if (source is { } filter) query = query.Where(x => x.Source == filter);
         if (position is { } last) query = query.Where(x => x.ObservedAt < last.Time || x.ObservedAt == last.Time && x.RowId < last.RowId);
         var rows = query.OrderByDescending(x => x.ObservedAt).ThenByDescending(x => x.RowId)
             .Select(x => new { x.RowId, x.AgentId, x.Source, x.ObservedAt, x.Kind, x.BeforeJson, x.AfterJson })
             .Take(PageSize + 1).AsAsyncEnumerable();
-        var values = new List<InventoryChangeView>(PageSize);
+        List<InventoryChangeView> values = new(PageSize);
         DateTimeOffset lastTime = default;
         long lastRow = 0;
-        var characters = 0;
-        var more = false;
+        int characters = 0;
+        bool more = false;
         await foreach (var row in rows.WithCancellation(token))
         {
-            var size = (row.BeforeJson?.Length ?? 0) + (row.AfterJson?.Length ?? 0);
+            int size = (row.BeforeJson?.Length ?? 0) + (row.AfterJson?.Length ?? 0);
             if (values.Count == PageSize || values.Count > 0 && size > PageCharacterBudget - characters) { more = true; break; }
-            var before = row.BeforeJson is null ? null : JsonSerializer.Deserialize<InventoryEntry>(row.BeforeJson);
-            var after = row.AfterJson is null ? null : JsonSerializer.Deserialize<InventoryEntry>(row.AfterJson);
+            InventoryEntry? before = row.BeforeJson is null ? null : JsonSerializer.Deserialize<InventoryEntry>(row.BeforeJson);
+            InventoryEntry? after = row.AfterJson is null ? null : JsonSerializer.Deserialize<InventoryEntry>(row.AfterJson);
             if (row.BeforeJson is not null && before is null || row.AfterJson is not null && after is null ||
                 !Enum.IsDefined((InventoryChangeType)row.Kind)) throw new InvalidDataException("Saved inventory change is invalid.");
             values.Add(new(row.AgentId, row.Source, row.ObservedAt, (InventoryChangeType)row.Kind, before, after));
@@ -61,9 +61,9 @@ public sealed class InventoryChangeQuery(IDbContextFactory<SecurityAnalysisDbCon
         position = null;
         if (cursor is null) return true;
         Span<byte> bytes = stackalloc byte[16];
-        if (cursor.Length != 24 || !Convert.TryFromBase64String(cursor, bytes, out var length) || length != bytes.Length) return false;
-        var ticks = BinaryPrimitives.ReadInt64BigEndian(bytes);
-        var row = BinaryPrimitives.ReadInt64BigEndian(bytes[8..]);
+        if (cursor.Length != 24 || !Convert.TryFromBase64String(cursor, bytes, out int length) || length != bytes.Length) return false;
+        long ticks = BinaryPrimitives.ReadInt64BigEndian(bytes);
+        long row = BinaryPrimitives.ReadInt64BigEndian(bytes[8..]);
         if (ticks < from.UtcTicks || ticks >= until.UtcTicks || row <= 0) return false;
         position = (new DateTimeOffset(ticks, TimeSpan.Zero), row);
         return true;

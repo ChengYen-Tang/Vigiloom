@@ -7,7 +7,7 @@ internal static class CustomBaselineEndpoints
 {
     public static void MapCustomBaselineEndpoints(this WebApplication app)
     {
-        var group = app.MapGroup("/internal/v1/intelligence/custom-baselines");
+        RouteGroupBuilder group = app.MapGroup("/internal/v1/intelligence/custom-baselines");
         group.MapPost("/stage", (StageCommand command, CustomBaselineStage stage, CancellationToken token) =>
             stage.SaveAsync(command.SourceId, command.ExpectedVersion, command.Check, command.ActorId, token));
         group.MapGet("/{sourceId:guid}/revisions/{revisionId:guid}", async (Guid sourceId, Guid revisionId, CustomBaselineStage stage, CancellationToken token) =>

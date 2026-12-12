@@ -11,15 +11,15 @@ public sealed class SharedInputValidationTests
     [TestMethod]
     public void SigmaValidationAndExistingCursorsRemainCompatible()
     {
-        var source = Guid.CreateVersion7(); var revision = Guid.CreateVersion7(); var agent = Guid.CreateVersion7();
-        var previousCursor = Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new { SourceId = source, RevisionId = revision, ActivationVersion = "v", AfterPath = "rules/test.yml" }));
+        Guid source = Guid.CreateVersion7(); Guid revision = Guid.CreateVersion7(); Guid agent = Guid.CreateVersion7();
+        string previousCursor = Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new { SourceId = source, RevisionId = revision, ActivationVersion = "v", AfterPath = "rules/test.yml" }));
         Assert.IsTrue(SigmaRuleValidation.ValidCursor(previousCursor));
-        Assert.IsTrue(SigmaRuleValidation.TryReadCursor(previousCursor, out var cursor));
+        Assert.IsTrue(SigmaRuleValidation.TryReadCursor(previousCursor, out SigmaRuleCursor? cursor));
         Assert.AreEqual(source, cursor!.SourceId);
         Assert.IsFalse(SigmaRuleValidation.ValidCursor("not base64"));
-        var first = new SigmaRuleTestSample(agent, Guid.CreateVersion7(), SigmaExpectedOutcome.Match);
-        var second = new SigmaRuleTestSample(agent, Guid.CreateVersion7(), SigmaExpectedOutcome.NoMatch);
-        var valid = new SigmaRuleTestRequest("rules/test.yml", [first, second]);
+        SigmaRuleTestSample first = new(agent, Guid.CreateVersion7(), SigmaExpectedOutcome.Match);
+        SigmaRuleTestSample second = new(agent, Guid.CreateVersion7(), SigmaExpectedOutcome.NoMatch);
+        SigmaRuleTestRequest valid = new("rules/test.yml", [first, second]);
         Assert.IsTrue(SigmaRuleValidation.Valid(valid));
         Assert.AreEqual(SigmaRuleService.Valid(valid), SigmaRuleValidation.Valid(valid));
         Assert.IsFalse(SigmaRuleValidation.Valid(valid with { Samples = [first, first] }));

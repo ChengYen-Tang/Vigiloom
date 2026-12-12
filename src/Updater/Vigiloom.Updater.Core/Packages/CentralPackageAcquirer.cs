@@ -25,7 +25,7 @@ public sealed class CentralPackageAcquirer
         if (!server.IsAbsoluteUri || !Vigiloom.BuildingBlocks.Networking.ServerConnection.IsHttp(server) || server.UserInfo.Length != 0 ||
             server.Query.Length != 0 || server.Fragment.Length != 0)
             throw new ArgumentException("An HTTP or HTTPS Agent server without credentials, query or fragment is required.", nameof(server));
-        var origin = new Uri(server.AbsoluteUri.TrimEnd('/') + "/", UriKind.Absolute);
+        Uri origin = new(server.AbsoluteUri.TrimEnd('/') + "/", UriKind.Absolute);
         targetsBase = new(origin, "api/v1/agent/update/targets/");
         packageBase = new(origin, "api/v1/agent/update/packages/");
         this.cacheDirectory = Path.GetFullPath(cacheDirectory);
@@ -38,16 +38,16 @@ public sealed class CentralPackageAcquirer
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(credential);
         if (!PackageRules.IsHash(manifestSha256)) throw new ArgumentException("A SHA-256 manifest identifier is required.", nameof(manifestSha256));
-        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(targetsBase, manifestSha256 + ".json"));
+        using HttpRequestMessage request = new(HttpMethod.Get, new Uri(targetsBase, manifestSha256 + ".json"));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
-        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+        using HttpResponseMessage response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
         response.EnsureSuccessStatusCode();
         await response.Content.LoadIntoBufferAsync(1024 * 1024, token);
-        var content = await response.Content.ReadAsByteArrayAsync(token);
+        byte[]? content = await response.Content.ReadAsByteArrayAsync(token);
         if (!CryptographicOperations.FixedTimeEquals(SHA256.HashData(content), Convert.FromHexString(manifestSha256)))
             throw new InvalidDataException("The assigned manifest hash does not match.");
-        var verified = new VerifiedManifest(content);
-        var manifest = PackageManifest.Parse(verified);
+        VerifiedManifest verified = new(content);
+        PackageManifest manifest = PackageManifest.Parse(verified);
         if (manifest.Version != expectedVersion || manifest.RuntimeIdentifier != runtimeIdentifier)
             throw new InvalidDataException("The assigned package does not match this Agent.");
         // The updater needs only the assigned archive. Old versions for rollback are already
@@ -55,15 +55,15 @@ public sealed class CentralPackageAcquirer
         Directory.CreateDirectory(cacheDirectory);
         await using (await ExclusiveLocalLock.AcquireAsync(Path.Combine(cacheDirectory, ".cache.lock"), token))
         {
-            foreach (var path in Directory.EnumerateFiles(cacheDirectory, "*.pkg"))
+            foreach (string? path in Directory.EnumerateFiles(cacheDirectory, "*.pkg"))
             {
-                var hash = Path.GetFileNameWithoutExtension(path);
+                string hash = Path.GetFileNameWithoutExtension(path);
                 if (PackageRules.IsHash(hash) && hash != manifest.Sha256) File.Delete(path);
             }
         }
-        var downloader = new PackageArchiveDownloader(packageBase, http, credential);
-        var cache = new LocalPackageCache(cacheDirectory, downloader, clock);
-        var archive = await cache.OpenManifestAsync(manifest, token);
+        PackageArchiveDownloader downloader = new(packageBase, http, credential);
+        LocalPackageCache cache = new(cacheDirectory, downloader, clock);
+        Stream archive = await cache.OpenManifestAsync(manifest, token);
         return new AcquiredPackage(verified, archive);
     }
 }

@@ -1,0 +1,83 @@
+@using Microsoft.AspNetCore.WebUtilities
+@using Vigiloom.Web.Components.Applications
+@using Vigiloom.Web.Components.Devices
+@using Vigiloom.Web.Components.Events
+@using Vigiloom.Web.Components.Management
+@using Vigiloom.Web.Components.Pages
+
+<WorkspaceDialog Title="@Title" CloseUrl="@Destination">
+    <Background>
+        @switch (path)
+        {
+            case "/devices":
+                <DeviceList Group="Group" Search="@Search" Page="Number" Status="@Value("status")" IsDialogBackground="true" />
+                break;
+            case "/services":
+                <ApplicationList Group="Group" Search="@Search" Page="Number" IsDialogBackground="true" />
+                break;
+            case "/settings":
+                <AuthorizeView Roles="@WorkspaceAccess.Administrator"><SettingsDirectory Search="@Search" /></AuthorizeView>
+                break;
+            case "/speed-tests":
+            case "/speed":
+                <AuthorizeView Policy="@AccessPolicies.MonitoringRead"><Speed Hours="Hours" PageNumber="Number" IsDialogBackground="true" /></AuthorizeView>
+                break;
+            case "/events":
+            case "/security":
+                <AuthorizeView Policy="@AccessPolicies.MonitoringRead">
+                    <Investigation Group="Group" Search="@Search" Page="Number" Source="@Value("source")"
+                        Until="@Value("until")" Resource="Resource" SecurityView="@(path == "/security")" IsDialogBackground="true" />
+                </AuthorizeView>
+                break;
+            default:
+                if (TryResource("/devices/", out Guid deviceId))
+                {
+                    <AuthorizeView Policy="@AccessPolicies.MonitoringRead">
+                        <DeviceWorkspace Id="deviceId" Tab="@Value("tab")" Group="Group" IsDialogBackground="true" />
+                    </AuthorizeView>
+                }
+                else if (TryResource("/services/", out Guid serviceId))
+                {
+                    <AuthorizeView Policy="@AccessPolicies.MonitoringRead">
+                        <ApplicationWorkspace Id="serviceId" Tab="@Value("tab")" Group="Group" IsDialogBackground="true" />
+                    </AuthorizeView>
+                }
+                else
+                {
+                    <Overview Group="Group" Hours="Hours" IsDialogBackground="true" />
+                }
+                break;
+        }
+    </Background>
+    <ChildContent>@ChildContent</ChildContent>
+</WorkspaceDialog>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+    [Parameter] public string? ReturnUrl { get; set; }
+    private Dictionary<string, Microsoft.Extensions.Primitives.StringValues> query = new();
+    private string path = "";
+    private string Destination => AccountNavigation.ReturnDestination(ReturnUrl);
+    private Guid? Group => Guid.TryParse(query.GetValueOrDefault("group").ToString(), out Guid id) ? id : null;
+    private Guid? Resource => Guid.TryParse(Value("resource"), out Guid id) ? id : null;
+    private int? Hours => ReadNumber("hours");
+    private int? Number => ReadNumber("page");
+    private string Search => query.GetValueOrDefault("search").ToString();
+
+    protected override void OnParametersSet()
+    {
+        string[] parts = Destination.Split('?', 2);
+        path = parts[0].TrimEnd('/');
+        query = QueryHelpers.ParseQuery(parts.Length == 2 ? parts[1] : null);
+    }
+
+    private int? ReadNumber(string key) => int.TryParse(query.GetValueOrDefault(key).ToString(), out int value) ? value : null;
+    private string Value(string key) => query.GetValueOrDefault(key).ToString();
+
+    private bool TryResource(string prefix, out Guid id)
+    {
+        id = default;
+        return path.StartsWith(prefix, StringComparison.Ordinal) && Guid.TryParse(path.AsSpan(prefix.Length), out id);
+    }
+}

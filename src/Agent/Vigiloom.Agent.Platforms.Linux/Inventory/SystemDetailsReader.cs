@@ -15,18 +15,18 @@ public static class SystemDetailsReader
         string? distribution = null;
         string? version = null;
         DateTimeOffset? boot = null;
-        var releaseValid = false;
+        bool releaseValid = false;
         try
         {
-            var path = File.Exists("/etc/os-release") ? "/etc/os-release" : "/usr/lib/os-release";
-            var text = await ReadBoundedAsync(path, 64 * 1024, token);
-            var parsed = ParseRelease(text);
+            string path = File.Exists("/etc/os-release") ? "/etc/os-release" : "/usr/lib/os-release";
+            string text = await ReadBoundedAsync(path, 64 * 1024, token);
+            (string? Id, string? Version, bool Invalid) parsed = ParseRelease(text);
             (distribution, version, releaseValid) = (parsed.Id, parsed.Version, !parsed.Invalid);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DecoderFallbackException or InvalidDataException) { }
         try
         {
-            var text = await ReadBoundedAsync("/proc/stat", 1024 * 1024, token);
+            string text = await ReadBoundedAsync("/proc/stat", 1024 * 1024, token);
             boot = ParseBoot(text);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DecoderFallbackException or InvalidDataException) { }
@@ -36,15 +36,15 @@ public static class SystemDetailsReader
     internal static (string? Id, string? Version, bool Invalid) ParseRelease(string content)
     {
         string? id = null, version = null;
-        var invalid = false;
-        using var lines = new StringReader(content);
+        bool invalid = false;
+        using StringReader lines = new(content);
         while (lines.ReadLine() is { } line)
         {
-            var split = line.IndexOf('=');
+            int split = line.IndexOf('=');
             if (split < 1) continue;
-            var key = line[..split];
+            string key = line[..split];
             if (key is not ("ID" or "VERSION_ID")) continue;
-            var value = ParseValue(line[(split + 1)..]);
+            string? value = ParseValue(line[(split + 1)..]);
             if (value is null) invalid = true;
             if (key == "ID") id = value;
             else version = value;
@@ -57,12 +57,12 @@ public static class SystemDetailsReader
         if (value.Length > 0 && (value[0] is '"' or '\'') && (value.Length < 2 || value[^1] != value[0])) return null;
         if (value.Length >= 2 && (value[0] is '"' or '\'') && value[^1] == value[0])
         {
-            var quote = value[0];
+            char quote = value[0];
             value = value[1..^1];
             if (quote == '"')
             {
-                var result = new StringBuilder(value.Length);
-                for (var i = 0; i < value.Length; i++)
+                StringBuilder result = new(value.Length);
+                for (int i = 0; i < value.Length; i++)
                 {
                     if (value[i] == '\\' && i + 1 < value.Length && (value[i + 1] is '"' or '\\' or '$' or '`')) i++;
                     result.Append(value[i]);
@@ -75,10 +75,10 @@ public static class SystemDetailsReader
 
     internal static DateTimeOffset? ParseBoot(string content)
     {
-        using var reader = new StringReader(content);
+        using StringReader reader = new(content);
         while (reader.ReadLine() is { } line)
             if (line.StartsWith("btime ", StringComparison.Ordinal) &&
-                long.TryParse(line.AsSpan(6).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var seconds))
+                long.TryParse(line.AsSpan(6).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out long seconds))
             {
                 try { return DateTimeOffset.FromUnixTimeSeconds(seconds); }
                 catch (ArgumentOutOfRangeException) { return null; }
@@ -88,12 +88,12 @@ public static class SystemDetailsReader
 
     private static async Task<string> ReadBoundedAsync(string path, int maximum, CancellationToken token)
     {
-        await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.Asynchronous);
-        using var memory = new MemoryStream();
-        var buffer = new byte[4096];
+        await using FileStream file = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.Asynchronous);
+        using MemoryStream memory = new();
+        byte[] buffer = new byte[4096];
         while (true)
         {
-            var count = await file.ReadAsync(buffer, token);
+            int count = await file.ReadAsync(buffer, token);
             if (count == 0) break;
             if (memory.Length + count > maximum) throw new InvalidDataException("System metadata exceeds its limit.");
             await memory.WriteAsync(buffer.AsMemory(0, count), token);

@@ -29,47 +29,47 @@ internal sealed class LinuxAssessmentWriter(IDbContextFactory<SecurityAnalysisDb
             assessment.HostSnapshotId is not { } hostId || assessment.PackageSnapshotId is not { } packageId ||
             string.IsNullOrWhiteSpace(assessment.Ecosystem) || assessment.Ecosystem.Length > 256)
             throw new ArgumentException("A complete assessment is required.", nameof(assessment));
-        var digest = LinuxAssessmentDigest.Compute(assessment);
-        var matcherVersion = assessment.IsDebian ? DebianMatcherVersion : MatcherVersion;
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        byte[] digest = LinuxAssessmentDigest.Compute(assessment);
+        string matcherVersion = assessment.IsDebian ? DebianMatcherVersion : MatcherVersion;
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
         if (!await LinuxAssessmentFence.LockCurrentAsync(db, owners, owner, assessment, clock, maximumAge, token)) return LinuxWriteResult.Changed;
-        var receipt = await db.VulnerabilityRuns.SingleOrDefaultAsync(x => x.RunId == runId, token);
+        VulnerabilityRun? receipt = await db.VulnerabilityRuns.SingleOrDefaultAsync(x => x.RunId == runId, token);
         if (receipt is not null)
             return receipt.DeviceId == owner.DeviceId && receipt.SourceId == sourceId && CryptographicOperations.FixedTimeEquals(receipt.Digest, digest)
                 ? LinuxWriteResult.AlreadyWritten : LinuxWriteResult.Conflict;
-        var coverage = await db.VulnerabilityCoverage.SingleOrDefaultAsync(x => x.DeviceId == owner.DeviceId && x.SourceId == sourceId, token);
+        VulnerabilityCoverage? coverage = await db.VulnerabilityCoverage.SingleOrDefaultAsync(x => x.DeviceId == owner.DeviceId && x.SourceId == sourceId, token);
 
-        var known = new Dictionary<string, VulnerabilityFinding>(StringComparer.Ordinal);
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        var packages = new HashSet<string>(StringComparer.Ordinal);
-        var unknownPackages = new HashSet<string>(StringComparer.Ordinal);
-        var now = clock.GetUtcNow().ToUniversalTime();
-        var alertSummary = notifications is null ? null : new VulnerabilityNotificationSummary();
+        Dictionary<string, VulnerabilityFinding>? known = new(StringComparer.Ordinal);
+        HashSet<string>? seen = new(StringComparer.Ordinal);
+        HashSet<string> packages = new(StringComparer.Ordinal);
+        HashSet<string> unknownPackages = new(StringComparer.Ordinal);
+        DateTimeOffset now = clock.GetUtcNow().ToUniversalTime();
+        VulnerabilityNotificationSummary? alertSummary = notifications is null ? null : new VulnerabilityNotificationSummary();
         db.VulnerabilityRuns.Add(new VulnerabilityRun { RunId = runId, DeviceId = owner.DeviceId, SourceId = sourceId, Digest = digest, CompletedAt = now,
             RevisionId = revisionId, AgentId = owner.AgentId, DeviceGeneration = owner.DeviceGeneration, HostSnapshotId = hostId,
             PackageSnapshotId = packageId, MatcherVersion = matcherVersion, Ecosystem = assessment.Ecosystem });
         await db.SaveChangesAsync(token);
-        foreach (var batch in assessment.Findings.Chunk(128))
+        foreach (LinuxPackageFinding[]? batch in assessment.Findings.Chunk(128))
         {
-            var timelineEntries = timeline is null ? null : new List<EventTimelineEntry>();
-            var identities = batch.Where(x => x.AdvisoryId is not null).Select(x => FindingIdentity.Hash(x.PackageKey, x.AdvisoryId!)).ToArray();
+            List<EventTimelineEntry>? timelineEntries = timeline is null ? null : new List<EventTimelineEntry>();
+            byte[][] identities = batch.Where(x => x.AdvisoryId is not null).Select(x => FindingIdentity.Hash(x.PackageKey, x.AdvisoryId!)).ToArray();
             if (identities.Length > 0)
             {
-                var parameter = Expression.Parameter(typeof(VulnerabilityFinding), "finding");
+                ParameterExpression parameter = Expression.Parameter(typeof(VulnerabilityFinding), "finding");
                 Expression predicate = Expression.Constant(false);
-                foreach (var identity in identities)
+                foreach (byte[]? identity in identities)
                 {
-                    var captured = identity;
+                    byte[] captured = identity;
                     Expression<Func<byte[]>> value = () => captured;
                     predicate = Expression.OrElse(predicate, Expression.Equal(Expression.Property(parameter, nameof(VulnerabilityFinding.IdentityHash)), value.Body));
                 }
-                var filter = Expression.Lambda<Func<VulnerabilityFinding, bool>>(predicate, parameter);
-                var previous = await db.VulnerabilityFindings.Where(x => x.DeviceId == owner.DeviceId && x.SourceId == sourceId)
+                Expression<Func<VulnerabilityFinding, bool>> filter = Expression.Lambda<Func<VulnerabilityFinding, bool>>(predicate, parameter);
+                List<VulnerabilityFinding> previous = await db.VulnerabilityFindings.Where(x => x.DeviceId == owner.DeviceId && x.SourceId == sourceId)
                     .Where(filter).ToListAsync(token);
-                foreach (var prior in previous) known.Add(Convert.ToHexString(prior.IdentityHash), prior);
+                foreach (VulnerabilityFinding? prior in previous) known.Add(Convert.ToHexString(prior.IdentityHash), prior);
             }
-            foreach (var result in batch)
+            foreach (LinuxPackageFinding? result in batch)
             {
             token.ThrowIfCancellationRequested();
             packages.Add(result.PackageKey);
@@ -85,10 +85,10 @@ internal sealed class LinuxAssessmentWriter(IDbContextFactory<SecurityAnalysisDb
             if (result.SourcePackage is not { Length: > 0 and <= 256 } || result.SourceVersion is not { Length: > 0 and <= 2048 } ||
                 result.BinaryVersion is not { Length: > 0 and <= 2048 } || result.Architecture is not { Length: > 0 and <= 128 })
                 throw new InvalidDataException("Finding package evidence is incomplete.");
-            var identity = FindingIdentity.Hash(result.PackageKey, result.AdvisoryId);
-            var key = Convert.ToHexString(identity);
+            byte[] identity = FindingIdentity.Hash(result.PackageKey, result.AdvisoryId);
+            string? key = Convert.ToHexString(identity);
             if (!seen.Add(key)) throw new InvalidDataException("Duplicate finding identity.");
-            if (!known.TryGetValue(key, out var finding))
+            if (!known.TryGetValue(key, out VulnerabilityFinding? finding))
             {
                 finding = new VulnerabilityFinding { DeviceId = owner.DeviceId, SourceId = sourceId, IdentityHash = identity,
                     PackageKey = result.PackageKey, AdvisoryId = result.AdvisoryId, FirstEvaluatedAt = now };
@@ -132,7 +132,7 @@ internal sealed class LinuxAssessmentWriter(IDbContextFactory<SecurityAnalysisDb
         if (!await LinuxAssessmentFence.LockCurrentAsync(db, owners, owner, assessment, clock, maximumAge, token)) return LinuxWriteResult.Changed;
         if (notifications is not null && alertSummary is { HasChanges: true })
         {
-            var context = devices is null ? null : await devices.GetContextAsync(owner.DeviceId, token);
+            DeviceMonitoringContext? context = devices is null ? null : await devices.GetContextAsync(owner.DeviceId, token);
             await notifications.WriteAsync(alertSummary.Create(runId, owner.DeviceId, revisionId, now, context), db.Database.GetDbConnection(), transaction.GetDbTransaction(), token);
         }
         await transaction.CommitAsync(token);

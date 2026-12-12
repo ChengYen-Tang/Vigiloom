@@ -23,7 +23,7 @@ public sealed partial class CpuCoreReader(TimeProvider clock) : IDisposable
     public CpuCoreSample Read(TimeSpan maximumInterval)
     {
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(maximumInterval, TimeSpan.Zero);
-        var now = clock.GetTimestamp();
+        long now = clock.GetTimestamp();
         if (query is not null && TopologyChanged()) Reset();
         if (previousTimestamp is { } previous && (clock.GetElapsedTime(previous, now) <= TimeSpan.Zero ||
             clock.GetElapsedTime(previous, now) > maximumInterval)) Reset();
@@ -31,15 +31,15 @@ public sealed partial class CpuCoreReader(TimeProvider clock) : IDisposable
         {
             if (query is null) Initialize();
             if (Collect(query!) != 0) throw new InvalidOperationException("Unable to collect Windows CPU counters.");
-            var elapsedSample = previousTimestamp is not null;
+            bool elapsedSample = previousTimestamp is not null;
             previousTimestamp = clock.GetTimestamp();
             if (!elapsedSample) return new(new Dictionary<string, double>(), null, true);
-            var values = new Dictionary<string, double>(StringComparer.Ordinal);
+            Dictionary<string, double> values = new(StringComparer.Ordinal);
             double? total = null;
-            var failed = incomplete;
-            foreach (var (name, handle) in counters)
+            bool failed = incomplete;
+            foreach ((string name, nint handle) in counters)
             {
-                if (Format(handle, FormatDouble, out _, out var formatted) != 0 || formatted.Status > 1 ||
+                if (Format(handle, FormatDouble, out _, out FormattedValue formatted) != 0 || formatted.Status > 1 ||
                     !double.IsFinite(formatted.Value) || formatted.Value < 0 || formatted.Value > 100)
                 {
                     failed = true;
@@ -59,21 +59,21 @@ public sealed partial class CpuCoreReader(TimeProvider clock) : IDisposable
 
     private void Initialize()
     {
-        if (OpenQuery(null, 0, out var opened) != 0) throw new InvalidOperationException("Unable to open Windows CPU counters.");
+        if (OpenQuery(null, 0, out nint opened) != 0) throw new InvalidOperationException("Unable to open Windows CPU counters.");
         query = new QueryHandle(opened);
-        var groups = GetActiveProcessorGroupCount();
+        ushort groups = GetActiveProcessorGroupCount();
         if (groups == 0) throw new InvalidOperationException("No processor groups are available.");
         processorCounts = new uint[groups];
-        var count = 0;
+        int count = 0;
         for (ushort group = 0; group < groups; group++)
         {
-            var processors = GetActiveProcessorCount(group);
+            uint processors = GetActiveProcessorCount(group);
             if (processors == 0) throw new InvalidOperationException("A processor group has no active processors.");
             processorCounts[group] = processors;
             for (uint index = 0; index < processors; index++)
             {
                 if (count++ == MaximumProcessors) { incomplete = true; break; }
-                var name = string.Create(CultureInfo.InvariantCulture, $"{group},{index}");
+                string name = string.Create(CultureInfo.InvariantCulture, $"{group},{index}");
                 Add(name);
             }
             if (count > MaximumProcessors) break;
@@ -83,7 +83,7 @@ public sealed partial class CpuCoreReader(TimeProvider clock) : IDisposable
 
     private bool TopologyChanged()
     {
-        var groups = GetActiveProcessorGroupCount();
+        ushort groups = GetActiveProcessorGroupCount();
         if (groups == 0 || groups != processorCounts.Length) return true;
         for (ushort group = 0; group < groups; group++)
             if (GetActiveProcessorCount(group) != processorCounts[group]) return true;
@@ -92,8 +92,8 @@ public sealed partial class CpuCoreReader(TimeProvider clock) : IDisposable
 
     private void Add(string name)
     {
-        var path = $"\\Processor Information({name})\\% Processor Time";
-        if (AddEnglish(query!, path, 0, out var counter) == 0) counters.Add((name, counter));
+        string path = $"\\Processor Information({name})\\% Processor Time";
+        if (AddEnglish(query!, path, 0, out nint counter) == 0) counters.Add((name, counter));
         else incomplete = true;
     }
 

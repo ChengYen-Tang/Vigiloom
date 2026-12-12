@@ -1,3 +1,5 @@
+using System.Data;
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Vigiloom.Contracts.Agent;
@@ -12,32 +14,41 @@ internal static class HostMetricRollupQuery
 
     public static async Task<HostMetricAggregate> AggregateAsync(DbContext db, Guid agentId,
         DateTimeOffset from, DateTimeOffset until, AgentMetricKind kind, string source, string? dimension,
-        int bucketSeconds, DateTimeOffset anchor, CancellationToken token)
+        int bucketSeconds, DateTimeOffset anchor, DateTimeOffset cutoff, CancellationToken token)
     {
-        await using var tx = await db.Database.BeginTransactionAsync(token);
-        await using var command = db.Database.GetDbConnection().CreateCommand();
-        command.Transaction = tx.GetDbTransaction();
-        command.CommandText = """
-            DECLARE @result int;
-            EXEC @result = sys.sp_getapplock @Resource = N'Vigiloom.HostMetricRollupBackfill',
-                @LockMode = 'Shared', @LockOwner = 'Transaction', @LockTimeout = 5000;
-            SELECT @result;
-            """;
-        if (Convert.ToInt32(await command.ExecuteScalarAsync(token)) < 0)
-            throw new InvalidOperationException("Could not acquire the host metric history lock.");
+        bool snapshot = await db.Database.SqlQueryRaw<int>("""
+            SELECT CONVERT(int, snapshot_isolation_state) AS [Value]
+            FROM sys.databases WHERE database_id = DB_ID()
+            """).SingleAsync(token) == 1;
+        // Raw samples, summaries, and retention checks must all see the same committed data.
+        await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(
+            snapshot ? IsolationLevel.Snapshot : IsolationLevel.ReadCommitted, token);
+        if (!snapshot)
+        {
+            await using DbCommand command = db.Database.GetDbConnection().CreateCommand();
+            command.Transaction = tx.GetDbTransaction();
+            command.CommandText = """
+                DECLARE @result int;
+                EXEC @result = sys.sp_getapplock @Resource = N'Vigiloom.HostMetricRollupBackfill',
+                    @LockMode = 'Shared', @LockOwner = 'Transaction', @LockTimeout = 5000;
+                SELECT @result;
+                """;
+            if (Convert.ToInt32(await command.ExecuteScalarAsync(token)) < 0)
+                throw new InvalidOperationException("Could not acquire the host metric history lock.");
+        }
 
-        var startWindow = FloorWindow(from);
-        var endWindow = FloorWindow(until);
-        var fullStart = from == startWindow ? from :
+        DateTimeOffset startWindow = FloorWindow(from);
+        DateTimeOffset endWindow = FloorWindow(until);
+        DateTimeOffset fullStart = from == startWindow ? from :
             startWindow.Ticks <= DateTimeOffset.MaxValue.Ticks - WindowTicks ? startWindow.AddTicks(WindowTicks) : until;
-        var fullEnd = endWindow;
-        var raw = db.Set<HostMetric>().AsNoTracking().Where(x => x.AgentId == agentId && x.Kind == kind &&
+        DateTimeOffset fullEnd = endWindow;
+        IQueryable<HostMetric> raw = db.Set<HostMetric>().AsNoTracking().Where(x => x.AgentId == agentId && x.Kind == kind &&
             EF.Functions.Collate(x.Source, "Latin1_General_100_BIN2") == source &&
             EF.Functions.DataLength(x.Source) == EF.Functions.DataLength(source) &&
             (dimension == null ? x.Dimension == null : x.Dimension != null &&
                 EF.Functions.Collate(x.Dimension, "Latin1_General_100_BIN2") == dimension &&
                 EF.Functions.DataLength(x.Dimension) == EF.Functions.DataLength(dimension)));
-        var rollups = db.Set<HostMetricRollup>().AsNoTracking().Where(x => x.AgentId == agentId && x.Kind == kind &&
+        IQueryable<HostMetricRollup> rollups = db.Set<HostMetricRollup>().AsNoTracking().Where(x => x.AgentId == agentId && x.Kind == kind &&
             EF.Functions.Collate(x.Source, "Latin1_General_100_BIN2") == source &&
             EF.Functions.DataLength(x.Source) == EF.Functions.DataLength(source) &&
             (dimension == null ? x.Dimension == null : x.Dimension != null &&
@@ -47,12 +58,14 @@ internal static class HostMetricRollupQuery
         if (bucketSeconds % 300 != 0)
         {
             // Five-minute summaries cannot be split accurately into arbitrary bucket sizes.
-            var lastWindow = FloorWindow(until.AddTicks(-1));
-            var end = lastWindow.Ticks <= DateTimeOffset.MaxValue.Ticks - WindowTicks
+            DateTimeOffset lastWindow = FloorWindow(until.AddTicks(-1));
+            DateTimeOffset end = lastWindow.Ticks <= DateTimeOffset.MaxValue.Ticks - WindowTicks
                 ? lastWindow.AddTicks(WindowTicks) : DateTimeOffset.MaxValue;
-            var expected = await rollups.Where(x => x.WindowStart >= startWindow && x.WindowStart <= lastWindow)
+            // The oldest bucket may straddle the cutoff and have expired raw samples.
+            DateTimeOffset comparableStart = startWindow < cutoff ? fullStart : startWindow;
+            long expected = await rollups.Where(x => x.WindowStart >= comparableStart && x.WindowStart <= lastWindow)
                 .SumAsync(x => (long?)x.Count, token) ?? 0;
-            var available = await raw.LongCountAsync(x => x.Aggregated && x.OccurredAt >= startWindow && x.OccurredAt < end, token);
+            long available = await raw.LongCountAsync(x => x.Aggregated && x.OccurredAt >= comparableStart && x.OccurredAt < end, token);
             if (available < expected)
             {
                 await tx.CommitAsync(token);
@@ -63,7 +76,7 @@ internal static class HostMetricRollupQuery
                 .Select(g => new { Bucket = g.Key, Last = g.Max(x => x.OccurredAt), Min = g.Min(x => x.Value),
                     Max = g.Max(x => x.Value), Average = g.Average(x => x.Value), Count = g.LongCount() })
                 .OrderBy(x => x.Bucket).ToArrayAsync(token);
-            var rawBuckets = rows.Select(x => new HostMetricBucket(anchor.AddSeconds((long)x.Bucket * bucketSeconds),
+            HostMetricBucket[] rawBuckets = rows.Select(x => new HostMetricBucket(anchor.AddSeconds((long)x.Bucket * bucketSeconds),
                 x.Last, x.Min, x.Max, x.Average, x.Count)).ToArray();
             await tx.CommitAsync(token);
             return new(agentId, source, dimension, bucketSeconds, rawBuckets);
@@ -80,24 +93,25 @@ internal static class HostMetricRollupQuery
                 Max = g.Max(x => x.Maximum), Sum = g.Sum(x => x.Sum), Count = g.Sum(x => x.Count) }).ToArrayAsync(token);
 
         // If an edge window has lost any aggregated raw samples, it cannot be sliced accurately.
-        var edgeWindows = new HashSet<DateTimeOffset>();
+        HashSet<DateTimeOffset> edgeWindows = new();
         if (from != startWindow) edgeWindows.Add(startWindow);
         if (until != endWindow) edgeWindows.Add(endWindow);
-        var incomplete = new HashSet<int>();
-        foreach (var edge in edgeWindows)
+        HashSet<int>? incomplete = new();
+        foreach (DateTimeOffset edge in edgeWindows)
         {
-            var rollup = await rollups.Where(x => x.WindowStart == edge).Select(x => (long?)x.Count).SingleOrDefaultAsync(token);
+            if (edge < cutoff) continue;
+            long? rollup = await rollups.Where(x => x.WindowStart == edge).Select(x => (long?)x.Count).SingleOrDefaultAsync(token);
             if (rollup is null) continue;
-            var edgeEnd = edge.Ticks <= DateTimeOffset.MaxValue.Ticks - WindowTicks ? edge.AddTicks(WindowTicks) : DateTimeOffset.MaxValue;
-            var remaining = await raw.LongCountAsync(x => x.Aggregated && x.OccurredAt >= edge && x.OccurredAt < edgeEnd, token);
+            DateTimeOffset edgeEnd = edge.Ticks <= DateTimeOffset.MaxValue.Ticks - WindowTicks ? edge.AddTicks(WindowTicks) : DateTimeOffset.MaxValue;
+            long remaining = await raw.LongCountAsync(x => x.Aggregated && x.OccurredAt >= edge && x.OccurredAt < edgeEnd, token);
             if (remaining < rollup.Value)
                 incomplete.Add((int)((edge.ToUnixTimeSeconds() - anchor.ToUnixTimeSeconds()) / bucketSeconds));
         }
 
-        var buckets = rawRows.Concat(rollupRows).GroupBy(x => x.Bucket).Where(g => !incomplete.Contains(g.Key))
+        HostMetricBucket[] buckets = rawRows.Concat(rollupRows).GroupBy(x => x.Bucket).Where(g => !incomplete.Contains(g.Key))
             .OrderBy(g => g.Key).Select(g =>
             {
-                var count = g.Sum(x => x.Count);
+                long count = g.Sum(x => x.Count);
                 return new HostMetricBucket(anchor.AddSeconds((long)g.Key * bucketSeconds), g.Max(x => x.Last),
                     g.Min(x => x.Min), g.Max(x => x.Max), g.Sum(x => x.Sum) / count, count);
             }).ToArray();

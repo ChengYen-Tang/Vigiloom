@@ -19,13 +19,13 @@ namespace Vigiloom.Web.Tests;
 public sealed class CollectorSourceFormTests(TestContext context)
 {
     [TestMethod]
-    public Task MappingRequiresConfirmationAndRejectsStaleVersion() =>
+    public Task AdministratorManagesMappingsAndStaleVersionsAreRejected() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            var collector = Guid.CreateVersion7(); var source = Guid.CreateVersion7();
-            var mappings = new CollectorHandler(collector, source);
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            Guid collector = Guid.CreateVersion7(); Guid source = Guid.CreateVersion7();
+            CollectorHandler mappings = new(collector, source);
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
                 builder.UseSetting("Services:Observability:Url", "http://observability");
@@ -36,48 +36,34 @@ public sealed class CollectorSourceFormTests(TestContext context)
                     services.AddHttpClient<SourceManagement>().ConfigurePrimaryHttpMessageHandler(() => new SourceHandler(source));
                 });
             });
-            using var admin = PingTestSite.Client(web);
-            using var reader = PingTestSite.Client(web);
+            using HttpClient admin = PingTestSite.Client(web);
+            using HttpClient reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token);
             await PingTestSite.LoginAsync(reader, "reader", token);
-            var path = $"/settings/collectors/{collector:D}/sources";
-            using (var denied = await reader.GetAsync(path, token))
-            {
+            string path = $"/settings/collector?collectorId={collector:D}";
+            using (HttpResponseMessage denied = await reader.GetAsync(path, token))
                 Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
-                Assert.Contains("/account/access-denied", denied.Headers.Location?.OriginalString ?? "");
-            }
-            using var page = await admin.GetAsync(path, token);
-            var add = await HiddenFields(page, "collector-route-add", token);
-            add["AddForm.SourceId"] = source.ToString("D");
-            add["AddForm.Exporter"] = "otlp_http/source-b";
-            using (var saved = await admin.PostAsync(path, new FormUrlEncodedContent(add), token))
-            {
-                Assert.Contains("來源對應已加入", WebUtility.HtmlDecode(await saved.Content.ReadAsStringAsync(token)));
-                Assert.IsTrue(mappings.Added);
-            }
-            using (var stale = await admin.PostAsync(path, new FormUrlEncodedContent(add), token))
-                Assert.Contains("資料已變更", WebUtility.HtmlDecode(await stale.Content.ReadAsStringAsync(token)));
-            using var mapped = await admin.GetAsync(path, token);
-            var remove = await HiddenFields(mapped, "collector-route-remove", token);
-            remove["RemoveForm.SourceId"] = source.ToString("D");
-            using (var unconfirmed = await admin.PostAsync(path, new FormUrlEncodedContent(remove), token))
-            {
-                Assert.Contains("請確認移除來源對應", WebUtility.HtmlDecode(await unconfirmed.Content.ReadAsStringAsync(token)));
-                Assert.IsTrue(mappings.Added);
-            }
-            remove[$"remove-{source:N}"] = "true";
-            using (var removed = await admin.PostAsync(path, new FormUrlEncodedContent(remove), token))
-            {
-                Assert.Contains("來源對應已移除", WebUtility.HtmlDecode(await removed.Content.ReadAsStringAsync(token)));
-                Assert.IsFalse(mappings.Added);
-            }
+            using HttpResponseMessage page = await admin.GetAsync(path, token);
+            Dictionary<string, string> add = await HiddenFields(page, "save-collector-route", token);
+            add["Mapping.Source"] = source.ToString("D");
+            add["Mapping.Exporter"] = "otlp_http/source-b";
+            using (HttpResponseMessage saved = await admin.PostAsync(path, new FormUrlEncodedContent(add), token))
+                Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
+            Assert.IsTrue(mappings.Added);
+            using (HttpResponseMessage stale = await admin.PostAsync(path, new FormUrlEncodedContent(add), token))
+                Assert.Contains("無法更新來源對應", WebUtility.HtmlDecode(await stale.Content.ReadAsStringAsync(token)));
+            using HttpResponseMessage mapped = await admin.GetAsync(path, token);
+            Dictionary<string, string> remove = await HiddenFields(mapped, $"collector-remove-{source:D}", token);
+            using (HttpResponseMessage removed = await admin.PostAsync(path, new FormUrlEncodedContent(remove), token))
+                Assert.AreEqual(HttpStatusCode.Redirect, removed.StatusCode);
+            Assert.IsFalse(mappings.Added);
         }, context.CancellationToken);
 
     private static async Task<Dictionary<string, string>> HiddenFields(HttpResponseMessage response, string name, CancellationToken token)
     {
         response.EnsureSuccessStatusCode();
-        var document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
-        var form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == name);
+        AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
+        AngleSharp.Dom.IElement form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == name);
         return form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
     }
     private sealed class SourceHandler(Guid source) : HttpMessageHandler
@@ -91,14 +77,16 @@ public sealed class CollectorSourceFormTests(TestContext context)
         public bool Added { get; private set; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var root = $"/internal/v1/collectors/{collector:D}";
+            string root = $"/internal/v1/collectors/{collector:D}";
+            if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == "/internal/v1/collectors")
+                return Json(new[] { new CollectorSummary(collector, "Collector", Guid.CreateVersion7(), Guid.CreateVersion7(), null, null, version.ToString(System.Globalization.CultureInfo.InvariantCulture)) });
             if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == root)
                 return Json(new CollectorSummary(collector, "Collector", Guid.CreateVersion7(), Guid.CreateVersion7(), null, null, version.ToString(System.Globalization.CultureInfo.InvariantCulture)));
             Assert.AreEqual(root + "/routes", request.RequestUri!.AbsolutePath);
             if (request.Method == HttpMethod.Get)
                 return Json(Added ? new[] { new CollectorRouteSummary(source, "Billing", null, "otlp_http/source-b") } : []);
             Assert.AreEqual(HttpMethod.Post, request.Method);
-            var body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken: token);
+            JsonElement body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken: token);
             Assert.AreEqual(source, body.GetProperty("sourceId").GetGuid());
             if (body.GetProperty("version").GetString() != version.ToString(System.Globalization.CultureInfo.InvariantCulture)) return Json(CollectorChangeStatus.Conflict);
             Added = body.GetProperty("add").GetBoolean();

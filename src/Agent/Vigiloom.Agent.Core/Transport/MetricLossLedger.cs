@@ -25,10 +25,10 @@ public sealed class MetricLossLedger : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(vault);
         ArgumentNullException.ThrowIfNull(owner);
-        var ownership = vault.AcquireMetricOwnership();
+        IdentityVault.MetricOwnership ownership = vault.AcquireMetricOwnership();
         try
         {
-            var ledger = new MetricLossLedger(vault, owner, ownership, Guid.CreateVersion7(), true);
+            MetricLossLedger ledger = new(vault, owner, ownership, Guid.CreateVersion7(), true);
             await ledger.StartSessionAsync(false, token);
             return ledger;
         }
@@ -47,18 +47,18 @@ public sealed class MetricLossLedger : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(ownership);
         if (!ownership.IsHeldFor(vault)) throw new InvalidOperationException("Metric producer ownership is not held.");
-        var ledger = new MetricLossLedger(vault, owner, ownership, Guid.CreateVersion7(), false);
+        MetricLossLedger ledger = new(vault, owner, ownership, Guid.CreateVersion7(), false);
         await ledger.StartSessionAsync(true, token);
         return ledger;
     }
 
     private async Task StartSessionAsync(bool markUnknown, CancellationToken token)
     {
-        await using var session = await vault.AcquireForTransportAsync(token);
+        await using IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
         await VerifyOwnerAsync(session, token);
-        using var connection = Open(session.DirectoryPath, owner);
-        using var transaction = connection.BeginTransaction();
-        using var command = connection.CreateCommand();
+        using SqliteConnection connection = Open(session.DirectoryPath, owner);
+        using SqliteTransaction transaction = connection.BeginTransaction();
+        using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "UPDATE loss_state SET unknown = CASE WHEN writer IS NULL AND $forceUnknown = 0 THEN unknown ELSE 1 END, writer = $writer, sequence = 0, last_batches = 0, last_records = 0 WHERE singleton = 1";
         command.Parameters.AddWithValue("$writer", writer.ToString("D"));
@@ -73,7 +73,7 @@ public sealed class MetricLossLedger : IAsyncDisposable
 
     private async Task<MetricLossSnapshot> ReadCoreAsync(CancellationToken token)
     {
-        await using var session = await vault.AcquireForTransportAsync(token);
+        await using IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
         await VerifyOwnerAsync(session, token);
         return ReadLocked(session, owner, writer) ?? throw new InvalidDataException("The metric loss writer is unavailable or has changed.");
     }
@@ -83,11 +83,11 @@ public sealed class MetricLossLedger : IAsyncDisposable
     internal static MetricLossSnapshot? ReadLocked(IdentityVault.Session session, AgentSettingsOwner owner, Guid? expectedWriter = null)
     {
         if (!File.Exists(Path.Combine(session.DirectoryPath, "metric-loss.db"))) return null;
-        using var connection = Open(session.DirectoryPath, owner, readOnly: true);
-        using var command = connection.CreateCommand();
+        using SqliteConnection connection = Open(session.DirectoryPath, owner, readOnly: true);
+        using SqliteCommand command = connection.CreateCommand();
         command.CommandText = "SELECT ledger_id, started_ticks, batches, records, unknown, writer FROM loss_state WHERE singleton = 1";
-        using var reader = command.ExecuteReader();
-        if (!reader.Read() || !Guid.TryParseExact(reader.GetString(0), "D", out var id) || id.Version != 7)
+        using SqliteDataReader reader = command.ExecuteReader();
+        if (!reader.Read() || !Guid.TryParseExact(reader.GetString(0), "D", out Guid id) || id.Version != 7)
             throw new InvalidDataException("Metric loss state is invalid.");
         if (expectedWriter is { } writer && (reader.IsDBNull(5) || !string.Equals(reader.GetString(5), writer.ToString("D"), StringComparison.Ordinal)))
             return null;
@@ -102,26 +102,26 @@ public sealed class MetricLossLedger : IAsyncDisposable
     {
         if (completed) throw new InvalidOperationException("The metric loss writer is complete.");
         if (sequence < 1 || batches < 1 || records < batches) throw new ArgumentOutOfRangeException(nameof(sequence));
-        await using var session = await vault.AcquireForTransportAsync(token);
+        await using IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
         await VerifyOwnerAsync(session, token);
-        using var connection = Open(session.DirectoryPath, owner);
-        using var transaction = connection.BeginTransaction();
-        using var command = connection.CreateCommand();
+        using SqliteConnection connection = Open(session.DirectoryPath, owner);
+        using SqliteTransaction transaction = connection.BeginTransaction();
+        using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "SELECT writer, sequence, last_batches, last_records, batches, records FROM loss_state WHERE singleton = 1";
-        using var reader = command.ExecuteReader();
+        using SqliteDataReader reader = command.ExecuteReader();
         if (!reader.Read() || reader.IsDBNull(0) || !string.Equals(reader.GetString(0), writer.ToString("D"), StringComparison.Ordinal))
             throw new InvalidOperationException("The metric loss writer has changed.");
-        var prior = reader.GetInt64(1);
-        var lastBatches = reader.GetInt64(2);
-        var lastRecords = reader.GetInt64(3);
-        var totalBatches = reader.GetInt64(4);
-        var totalRecords = reader.GetInt64(5);
+        long prior = reader.GetInt64(1);
+        long lastBatches = reader.GetInt64(2);
+        long lastRecords = reader.GetInt64(3);
+        long totalBatches = reader.GetInt64(4);
+        long totalRecords = reader.GetInt64(5);
         reader.Close();
         if (sequence == prior && batches == lastBatches && records == lastRecords) return;
         if (prior == long.MaxValue || sequence != prior + 1) throw new InvalidOperationException("Metric loss event sequence is invalid.");
-        var nextBatches = checked(totalBatches + batches);
-        var nextRecords = checked(totalRecords + records);
+        long nextBatches = checked(totalBatches + batches);
+        long nextRecords = checked(totalRecords + records);
         command.CommandText = "UPDATE loss_state SET sequence = $sequence, last_batches = $lastBatches, last_records = $lastRecords, batches = $batches, records = $records WHERE singleton = 1 AND writer = $writer";
         command.Parameters.AddWithValue("$sequence", sequence);
         command.Parameters.AddWithValue("$lastBatches", batches);
@@ -138,10 +138,10 @@ public sealed class MetricLossLedger : IAsyncDisposable
     public Task MarkIncompleteAsync(CancellationToken token) => ExecuteAsync(async ct =>
     {
         if (completed) throw new InvalidOperationException("The metric loss writer is complete.");
-        await using var session = await vault.AcquireForTransportAsync(ct);
+        await using IdentityVault.Session session = await vault.AcquireForTransportAsync(ct);
         await VerifyOwnerAsync(session, ct);
-        using var connection = Open(session.DirectoryPath, owner);
-        using var command = connection.CreateCommand();
+        using SqliteConnection connection = Open(session.DirectoryPath, owner);
+        using SqliteCommand command = connection.CreateCommand();
         command.CommandText = "UPDATE loss_state SET unknown = 1 WHERE singleton = 1 AND writer = $writer";
         command.Parameters.AddWithValue("$writer", writer.ToString("D"));
         ct.ThrowIfCancellationRequested();
@@ -160,10 +160,10 @@ public sealed class MetricLossLedger : IAsyncDisposable
 
     private async Task CompleteCoreAsync(CancellationToken token)
     {
-        await using var session = await vault.AcquireForTransportAsync(token);
+        await using IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
         await VerifyOwnerAsync(session, token);
-        using var connection = Open(session.DirectoryPath, owner);
-        using var command = connection.CreateCommand();
+        using SqliteConnection connection = Open(session.DirectoryPath, owner);
+        using SqliteCommand command = connection.CreateCommand();
         command.CommandText = "UPDATE loss_state SET writer = NULL WHERE singleton = 1 AND writer = $writer";
         command.Parameters.AddWithValue("$writer", writer.ToString("D"));
         token.ThrowIfCancellationRequested();
@@ -172,7 +172,7 @@ public sealed class MetricLossLedger : IAsyncDisposable
 
     private async Task VerifyOwnerAsync(IdentityVault.Session session, CancellationToken token)
     {
-        var identity = await session.ReadAsync(token);
+        IdentityState? identity = await session.ReadAsync(token);
         if (identity?.AgentId != owner.AgentId || !string.Equals(identity.Server, owner.Server, StringComparison.Ordinal) ||
             !string.Equals(owner.StateDirectory, vault.StateDirectory, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
             throw new InvalidOperationException("The metric loss ledger owner has changed.");
@@ -180,7 +180,7 @@ public sealed class MetricLossLedger : IAsyncDisposable
 
     private static SqliteConnection Open(string directory, AgentSettingsOwner owner, bool readOnly = false)
     {
-        var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        SqliteConnection connection = new(new SqliteConnectionStringBuilder
         {
             DataSource = Path.Combine(directory, "metric-loss.db"), Pooling = false, DefaultTimeout = 5,
             Mode = readOnly ? SqliteOpenMode.ReadOnly : SqliteOpenMode.ReadWriteCreate
@@ -188,9 +188,9 @@ public sealed class MetricLossLedger : IAsyncDisposable
         try
         {
             connection.Open();
-            using var command = connection.CreateCommand();
+            using SqliteCommand command = connection.CreateCommand();
             command.CommandText = "PRAGMA user_version";
-            var version = (long)command.ExecuteScalar()!;
+            long version = (long)command.ExecuteScalar()!;
             if (version is not (0 or 1) || readOnly && version != 1) throw new InvalidDataException("Unsupported metric loss ledger format.");
             if (!readOnly)
             {
@@ -199,7 +199,7 @@ public sealed class MetricLossLedger : IAsyncDisposable
             }
             if (version == 0)
             {
-                using var transaction = connection.BeginTransaction();
+                using SqliteTransaction transaction = connection.BeginTransaction();
                 command.Transaction = transaction;
                 command.CommandText = "CREATE TABLE loss_state (singleton INTEGER PRIMARY KEY CHECK(singleton = 1), agent_id TEXT NOT NULL, server TEXT NOT NULL, ledger_id TEXT NOT NULL, started_ticks INTEGER NOT NULL, batches INTEGER NOT NULL, records INTEGER NOT NULL, unknown INTEGER NOT NULL, writer TEXT NULL, sequence INTEGER NOT NULL, last_batches INTEGER NOT NULL, last_records INTEGER NOT NULL); INSERT INTO loss_state VALUES (1, $owner, $server, $ledger, $started, 0, 0, 1, NULL, 0, 0, 0); PRAGMA user_version = 1";
                 command.Parameters.AddWithValue("$owner", owner.AgentId.ToString("D"));
@@ -219,17 +219,17 @@ public sealed class MetricLossLedger : IAsyncDisposable
                     AND typeof(sequence) = 'integer' AND typeof(last_batches) = 'integer' AND typeof(last_records) = 'integer'
                 FROM loss_state WHERE singleton = 1
                 """;
-            using var reader = command.ExecuteReader();
+            using SqliteDataReader reader = command.ExecuteReader();
             if (!reader.Read()) throw new InvalidDataException("Metric loss state is missing.");
             if (reader.GetInt64(11) != 1) throw new InvalidDataException("Metric loss state has invalid storage types.");
             if (!string.Equals(reader.GetString(0), owner.AgentId.ToString("D"), StringComparison.Ordinal) ||
                 !string.Equals(reader.GetString(1), owner.Server, StringComparison.Ordinal))
                 throw new InvalidOperationException("The metric loss ledger belongs to a different Agent identity.");
-            if (!Guid.TryParseExact(reader.GetString(2), "D", out var ledgerId) || ledgerId.Version != 7 ||
+            if (!Guid.TryParseExact(reader.GetString(2), "D", out Guid ledgerId) || ledgerId.Version != 7 ||
                 reader.GetInt64(3) < 1 || reader.GetInt64(3) > DateTimeOffset.MaxValue.Ticks ||
                 reader.GetInt64(4) < 0 || reader.GetInt64(5) < reader.GetInt64(4) ||
                 reader.GetInt64(6) is not (0 or 1) ||
-                (!reader.IsDBNull(7) && (!Guid.TryParseExact(reader.GetString(7), "D", out var currentWriter) || currentWriter.Version != 7)) ||
+                (!reader.IsDBNull(7) && (!Guid.TryParseExact(reader.GetString(7), "D", out Guid currentWriter) || currentWriter.Version != 7)) ||
                 reader.GetInt64(8) < 0 || reader.GetInt64(9) < 0 || reader.GetInt64(10) < reader.GetInt64(9) ||
                 reader.GetInt64(9) > reader.GetInt64(4) || reader.GetInt64(10) > reader.GetInt64(5) ||
                 (reader.GetInt64(8) == 0 && (reader.GetInt64(9) != 0 || reader.GetInt64(10) != 0)) ||

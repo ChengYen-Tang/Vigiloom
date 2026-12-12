@@ -8,7 +8,7 @@ internal static class ServiceInstanceEndpoints
 {
     public static void MapServiceInstanceEndpoints(this WebApplication app)
     {
-        var admin = app.MapGroup("/api/v1/service-instances").RequireAuthorization(AccessPolicies.Administrator)
+        RouteGroupBuilder admin = app.MapGroup("/api/v1/service-instances").RequireAuthorization(AccessPolicies.Administrator)
             .RequireRateLimiting("api-client");
         admin.MapGet("/services", async (IApplicationManagement management, HttpContext context, CancellationToken token, int page = 1) =>
         {
@@ -31,7 +31,7 @@ internal static class ServiceInstanceEndpoints
             await ApiMutation.ExecuteAsync(context, async actor =>
             {
                 if (input.PerService <= 0 || input.Total <= 0) return Results.BadRequest();
-                var saved = await policy.UpdatePolicyAsync(input, actor, token);
+                InstancePolicySnapshot? saved = await policy.UpdatePolicyAsync(input, actor, token);
                 return saved is null ? Results.Conflict() : Results.Ok(saved);
             }, allowApiCredential: false))
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2048))

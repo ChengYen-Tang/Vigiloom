@@ -18,11 +18,11 @@ public sealed partial class DurableBatchQueue
         await gate.WaitAsync(token);
         try
         {
-            await using var session = await vault.AcquireForTransportAsync(token);
+            await using IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
             if (!await IsOwnerAsync(session, owner, token)) throw new InvalidOperationException("Agent identity changed.");
-            using var connection = Open(session.DirectoryPath);
+            using SqliteConnection connection = Open(session.DirectoryPath);
             EnsureLogSchema(connection);
-            var state = ReadLogSource(connection, null, sourceId);
+            LogSourceState? state = ReadLogSource(connection, null, sourceId);
             return state is null ? null : new(state.Generation, state.Cursor);
         }
         finally { gate.Release(); }
@@ -39,14 +39,14 @@ public sealed partial class DurableBatchQueue
         await gate.WaitAsync(token);
         try
         {
-            await using var session = await vault.AcquireForTransportAsync(token);
+            await using IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
             if (!await IsOwnerAsync(session, owner, token)) throw new InvalidOperationException("Agent identity changed.");
-            using var connection = Open(session.DirectoryPath);
+            using SqliteConnection connection = Open(session.DirectoryPath);
             EnsureLogSchema(connection);
-            using var transaction = connection.BeginTransaction();
-            var current = ReadLogSource(connection, transaction, sourceId);
+            using SqliteTransaction transaction = connection.BeginTransaction();
+            LogSourceState? current = ReadLogSource(connection, transaction, sourceId);
             if (current?.Generation != expectedGeneration) return false;
-            using var command = connection.CreateCommand();
+            using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.Parameters.AddWithValue("$source", sourceId.ToString("D"));
             command.Parameters.AddWithValue("$generation", generation.ToString("D"));
@@ -63,7 +63,7 @@ public sealed partial class DurableBatchQueue
                 command.Parameters.AddWithValue("$expected", expectedGeneration.Value.ToString("D"));
                 command.Parameters.AddWithValue("$reset", resetCursor ? 1 : 0);
             }
-            var changed = command.ExecuteNonQuery() == 1;
+            bool changed = command.ExecuteNonQuery() == 1;
             token.ThrowIfCancellationRequested();
             transaction.Commit();
             return changed;
@@ -85,19 +85,19 @@ public sealed partial class DurableBatchQueue
         ValidateSource(sourceId);
         if (generation.Version != 7 || settingsSaveToken is { Version: not 7 } || !ValidCursor(expectedCursor, true) || !ValidCursor(nextCursor, false) ||
             string.Equals(expectedCursor, nextCursor, StringComparison.Ordinal)) throw new ArgumentException("Invalid source generation or cursor.");
-        if (!AgentLogBatchCodec.TryRead(batch.Payload, out var parsed) || parsed!.SourceId != sourceId ||
+        if (!AgentLogBatchCodec.TryRead(batch.Payload, out AgentLogBatch? parsed) || parsed!.SourceId != sourceId ||
             parsed.BatchId != batch.BatchId || parsed.EnqueuedAt != batch.EnqueuedAt || parsed.Items.Count != batch.RecordCount)
             throw new ArgumentException("Batch does not match its source and queue metadata.", nameof(batch));
         if (capacityBytes is < 1 || maximumBatches is < 1 or > MaximumQueuedBatches) throw new InvalidOperationException("Queue capacity is outside the supported range.");
-        var digest = SHA256.HashData(batch.Payload);
+        byte[] digest = SHA256.HashData(batch.Payload);
         await gate.WaitAsync(token);
         try
         {
-            await using var session = await vault.AcquireForTransportAsync(token);
+            await using IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
             if (!await IsOwnerAsync(session, owner, token)) return LogEnqueueResult.OwnerChanged;
             if (settingsSaveToken is { } expectedSettings)
             {
-                var saved = await session.ReadLogSettingsAsync(token);
+                AgentSavedLogSettings? saved = await session.ReadLogSettingsAsync(token);
                 if (saved is null || saved.SaveToken != expectedSettings || saved.AgentId != owner.AgentId ||
                     !string.Equals(saved.Server, owner.Server, StringComparison.Ordinal) || saved.Snapshot is null || !saved.Snapshot.IsValid() ||
                     parsed!.Items.Count > saved.Snapshot.MaxBatchRecords ||
@@ -105,14 +105,14 @@ public sealed partial class DurableBatchQueue
                         source.Kind == parsed!.SourceKind && source.ParserVersion == parsed.ParserVersion &&
                         string.Equals(source.Name, parsed.SourceName, StringComparison.Ordinal))) return LogEnqueueResult.SettingsChanged;
             }
-            var effective = capacityBytes is null || maximumBatches is null
+            AgentQueueCapacity effective = capacityBytes is null || maximumBatches is null
                 ? await AgentQueueCapacityStore.ReadEffectiveLockedAsync(session, agentId, token) : AgentQueueCapacity.Default;
-            var byteLimit = capacityBytes ?? effective.PayloadBytes;
-            var batchLimit = maximumBatches ?? effective.BatchCount;
-            using var connection = Open(session.DirectoryPath);
+            long byteLimit = capacityBytes ?? effective.PayloadBytes;
+            int batchLimit = maximumBatches ?? effective.BatchCount;
+            using SqliteConnection connection = Open(session.DirectoryPath);
             EnsureLogSchema(connection);
-            using var transaction = connection.BeginTransaction();
-            var state = ReadLogSource(connection, transaction, sourceId);
+            using SqliteTransaction transaction = connection.BeginTransaction();
+            LogSourceState? state = ReadLogSource(connection, transaction, sourceId);
             if (state is null || state.Generation != generation) return LogEnqueueResult.CursorConflict;
             if (!string.Equals(state.Cursor, expectedCursor, StringComparison.Ordinal))
             {
@@ -120,21 +120,21 @@ public sealed partial class DurableBatchQueue
                     state.LastDigest is not null && CryptographicOperations.FixedTimeEquals(state.LastDigest, digest)
                     ? LogEnqueueResult.AlreadyCommitted : LogEnqueueResult.CursorConflict;
             }
-            using var existing = connection.CreateCommand();
+            using SqliteCommand existing = connection.CreateCommand();
             existing.Transaction = transaction;
             existing.CommandText = "SELECT 1 FROM batches WHERE batch_id = $id";
             existing.Parameters.AddWithValue("$id", batch.BatchId.ToString("D"));
             if (existing.ExecuteScalar() is not null) return LogEnqueueResult.BatchConflict;
             if (batch.Payload.Length > byteLimit || batchLimit < 1) return LogEnqueueResult.ExceedsCapacity;
-            using var size = connection.CreateCommand();
+            using SqliteCommand size = connection.CreateCommand();
             size.Transaction = transaction;
             size.CommandText = "SELECT queued_bytes, queued_count FROM queue_state WHERE singleton = 1";
-            using (var row = size.ExecuteReader())
+            using (SqliteDataReader row = size.ExecuteReader())
             {
                 if (!row.Read()) throw new InvalidDataException("Agent queue metadata is missing.");
                 if (batch.Payload.Length > byteLimit - row.GetInt64(0) || row.GetInt64(1) >= batchLimit) return LogEnqueueResult.Full;
             }
-            using var insert = connection.CreateCommand();
+            using SqliteCommand insert = connection.CreateCommand();
             insert.Transaction = transaction;
             insert.CommandText = """
                 INSERT INTO batches(batch_id, created_ticks, record_count, payload) VALUES ($id, $created, $count, $payload);
@@ -159,7 +159,7 @@ public sealed partial class DurableBatchQueue
 
     private async Task<bool> IsOwnerAsync(IdentityVault.Session session, AgentSettingsOwner owner, CancellationToken token)
     {
-        var identity = await session.ReadAsync(token);
+        IdentityState? identity = await session.ReadAsync(token);
         return owner.AgentId == agentId && identity?.AgentId == agentId &&
             string.Equals(identity.Server, owner.Server, StringComparison.Ordinal) &&
             string.Equals(owner.StateDirectory, vault.StateDirectory, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
@@ -167,24 +167,24 @@ public sealed partial class DurableBatchQueue
 
     private static LogSourceState? ReadLogSource(SqliteConnection connection, SqliteTransaction? transaction, Guid sourceId)
     {
-        using var command = connection.CreateCommand();
+        using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "SELECT generation, cursor, last_batch_id, last_digest FROM log_sources WHERE source_id = $source";
         command.Parameters.AddWithValue("$source", sourceId.ToString("D"));
-        using var reader = command.ExecuteReader();
+        using SqliteDataReader reader = command.ExecuteReader();
         if (!reader.Read()) return null;
-        if (reader.GetValue(0) is not string generationText || !Guid.TryParseExact(generationText, "D", out var generation) || generation.Version != 7)
+        if (reader.GetValue(0) is not string generationText || !Guid.TryParseExact(generationText, "D", out Guid generation) || generation.Version != 7)
             throw new InvalidDataException("Invalid log source generation.");
-        var cursorValue = reader.GetValue(1);
+        object cursorValue = reader.GetValue(1);
         if (cursorValue is not DBNull && (cursorValue is not string position || !ValidCursor(position, false)))
             throw new InvalidDataException("Invalid log source cursor.");
-        var batchValue = reader.GetValue(2);
-        var digestValue = reader.GetValue(3);
+        object batchValue = reader.GetValue(2);
+        object digestValue = reader.GetValue(3);
         Guid? batchId = null;
         byte[]? digest = null;
         if (batchValue is not DBNull || digestValue is not DBNull)
         {
-            if (batchValue is not string batchText || !Guid.TryParseExact(batchText, "D", out var parsed) || parsed.Version != 7 ||
+            if (batchValue is not string batchText || !Guid.TryParseExact(batchText, "D", out Guid parsed) || parsed.Version != 7 ||
                 digestValue is not byte[] { Length: 32 } bytes || cursorValue is DBNull)
                 throw new InvalidDataException("Invalid log source commit marker.");
             batchId = parsed;
@@ -197,16 +197,16 @@ public sealed partial class DurableBatchQueue
 
     private static void EnsureLogSchema(SqliteConnection connection)
     {
-        using var command = connection.CreateCommand();
+        using SqliteCommand command = connection.CreateCommand();
         command.CommandText = "PRAGMA user_version";
-        var version = (long)command.ExecuteScalar()!;
+        long version = (long)command.ExecuteScalar()!;
         if (version == 3) return;
         if (version is 4 or 5 or 6 or 7 or 8 or 9 or 10)
         {
             command.CommandText = "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'log_sources')";
             if (Convert.ToInt32(command.ExecuteScalar()) != 0) return;
         }
-        using var transaction = connection.BeginTransaction();
+        using SqliteTransaction transaction = connection.BeginTransaction();
         command.Transaction = transaction;
         command.CommandText = """
             CREATE TABLE log_sources (source_id TEXT PRIMARY KEY NOT NULL, generation TEXT NOT NULL, cursor TEXT NULL,

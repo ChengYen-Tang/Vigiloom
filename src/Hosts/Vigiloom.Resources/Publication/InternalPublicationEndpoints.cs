@@ -8,7 +8,7 @@ internal static class InternalPublicationEndpoints
 {
     public static void MapInternalPublicationManagement(this RouteGroupBuilder api)
     {
-        var group = api.MapGroup("/publication-management");
+        RouteGroupBuilder group = api.MapGroup("/publication-management");
         group.MapGet("/templates", async (int page, PublicTemplates templates, CancellationToken token) =>
             page is < 1 or > 42949672 ? Results.BadRequest() : Results.Ok(await templates.ListAsync(page, token)));
         group.MapGet("/templates/default", async (PublicTemplates templates, CancellationToken token) =>
@@ -30,9 +30,9 @@ internal static class InternalPublicationEndpoints
         group.MapPost("/templates/{id:guid}/retire", async (Guid id, PublicationManagementRequest<ConfirmPublicationTemplateRetirement> request, TemplateChanges changes, CancellationToken token) =>
             Results.Ok(await changes.ConfirmRetireAsync(id, request.Input, request.ActorId, token)));
         group.MapGet("/{kind}/{id:guid}", async (string kind, Guid id, PublicationSettingsManager manager, CancellationToken token) =>
-            TryKind(kind, out var type) && await manager.GetAsync(type, id, token) is { } item ? Results.Ok(item) : Results.NotFound());
+            TryKind(kind, out PublicationResourceKind type) && await manager.GetAsync(type, id, token) is { } item ? Results.Ok(item) : Results.NotFound());
         group.MapPut("/{kind}/{id:guid}", async (string kind, Guid id, PublicationManagementRequest<PublicationChange> request, PublicationSettingsManager manager, CancellationToken token) =>
-            TryKind(kind, out var type) ? Results.Ok(await manager.SetAsync(type, id, request.Input, request.ActorId, token)) : Results.NotFound());
+            TryKind(kind, out PublicationResourceKind type) ? Results.Ok(await manager.SetAsync(type, id, request.Input, request.ActorId, token)) : Results.NotFound());
     }
 
     private static bool TryKind(string text, out PublicationResourceKind kind)

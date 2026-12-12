@@ -9,26 +9,26 @@ public sealed class DevicePublicationPeriodTests
     [TestMethod]
     public void PublicationPeriod_TracksRevocationAndExplicitRestart()
     {
-        var start = DateTimeOffset.UtcNow;
-        var device = new Device("Router", "router.example", false, start);
-        device.SetPublication(true, "Network", PublicationPolicy.BaselineVersion, start);
+        DateTimeOffset start = DateTimeOffset.UtcNow;
+        Device device = new("Router", "router.example", false, start);
+        device.SetPublication(true, PublicationPolicy.BaselineVersion, start);
         Assert.AreEqual(Device.PendingPublicSince, device.PublicSince);
         device.ConfirmPublicSince(start);
         Assert.AreEqual(start, device.PublicSince);
-        var template = Guid.CreateVersion7();
-        device.SetTemplatePublication("Network", template, false, start.AddMinutes(1));
+        Guid template = Guid.CreateVersion7();
+        device.SetTemplatePublication(template, false, start.AddMinutes(1));
         Assert.AreEqual(start, device.PublicSince);
         Assert.AreEqual(template, device.PublicTemplateId);
-        device.SetPublication(true, "Network", PublicationPolicy.BaselineVersion, start.AddMinutes(2));
+        device.SetPublication(true, PublicationPolicy.BaselineVersion, start.AddMinutes(2));
         Assert.AreEqual(start, device.PublicSince);
         Assert.IsNull(device.PublicTemplateId);
-        device.SetTemplatePublication("Network", template, true, start.AddMinutes(3));
+        device.SetTemplatePublication(template, true, start.AddMinutes(3));
         Assert.AreEqual(Device.PendingPublicSince, device.PublicSince);
         device.ConfirmPublicSince(start.AddMinutes(3));
         Assert.AreEqual(start.AddMinutes(3), device.PublicSince);
-        device.SetPublication(false, null, null, start.AddMinutes(4));
+        device.SetPublication(false, null, start.AddMinutes(4));
         Assert.IsNull(device.PublicSince);
-        device.SetTemplatePublication("Network", template, false, start.AddMinutes(5));
+        device.SetTemplatePublication(template, false, start.AddMinutes(5));
         Assert.AreEqual(Device.PendingPublicSince, device.PublicSince);
         device.ConfirmPublicSince(start.AddMinutes(5));
         Assert.AreEqual(start.AddMinutes(5), device.PublicSince);

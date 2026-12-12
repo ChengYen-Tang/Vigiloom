@@ -21,10 +21,10 @@ public sealed class SpeedServerDiscoveryTests
     [TestMethod]
     public async Task SuggestedServers_ParsesProviderDataAndRejectsPrivateEndpoint()
     {
-        using var client = new HttpClient(new DiscoveryHandler(HttpStatusCode.OK, ValidConfig));
-        var result = await SpeedServerDiscovery.GetSuggestedServersAsync(client, TestContext.CancellationToken);
+        using HttpClient client = new(new DiscoveryHandler(HttpStatusCode.OK, ValidConfig));
+        NetPace.Core.IServer[] result = await SpeedServerDiscovery.GetSuggestedServersAsync(client, TestContext.CancellationToken);
         Assert.HasCount(1, result);
-        var server = result[0] as OoklaServer;
+        OoklaServer? server = result[0] as OoklaServer;
         Assert.IsNotNull(server);
         Assert.AreEqual(14691, server.Id);
         Assert.AreEqual("Taipei", server.Location);
@@ -38,16 +38,16 @@ public sealed class SpeedServerDiscoveryTests
     [DataRow(HttpStatusCode.OK, "{\"servers\":[]}")]
     public async Task SuggestedServers_UnavailableOrInvalidReturnsEmptyForFallback(HttpStatusCode status, string body)
     {
-        using var client = new HttpClient(new DiscoveryHandler(status, body));
-        var result = await SpeedServerDiscovery.GetSuggestedServersAsync(client, TestContext.CancellationToken);
+        using HttpClient client = new(new DiscoveryHandler(status, body));
+        NetPace.Core.IServer[] result = await SpeedServerDiscovery.GetSuggestedServersAsync(client, TestContext.CancellationToken);
         Assert.IsEmpty(result);
     }
 
     [TestMethod]
     public async Task SuggestedServers_PropagatesCancellation()
     {
-        using var client = new HttpClient(new DiscoveryHandler(HttpStatusCode.OK, ValidConfig));
-        using var cancelled = new CancellationTokenSource();
+        using HttpClient client = new(new DiscoveryHandler(HttpStatusCode.OK, ValidConfig));
+        using CancellationTokenSource cancelled = new();
         await cancelled.CancelAsync();
         await Assert.ThrowsExactlyAsync<TaskCanceledException>(() => SpeedServerDiscovery.GetSuggestedServersAsync(client, cancelled.Token));
     }
@@ -56,9 +56,9 @@ public sealed class SpeedServerDiscoveryTests
     [Timeout(60000, CooperativeCancellation = true)]
     public async Task MeasureAsync_UsesSuggestedServerWithoutQueryingStaticDirectory()
     {
-        var handler = new DiscoveryHandler(HttpStatusCode.OK, ValidConfig, new ControlledPhaseHandler());
-        var probe = new SpeedtestNetProbe(new DiscoveryFactory(handler), 2000, 4);
-        var result = await probe.MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 200, 60), TestContext.CancellationToken);
+        DiscoveryHandler handler = new(HttpStatusCode.OK, ValidConfig, new ControlledPhaseHandler());
+        SpeedtestNetProbe probe = new(new DiscoveryFactory(handler), 2000, 4);
+        SpeedMeasurement result = await probe.MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 200, 60), TestContext.CancellationToken);
         Assert.AreEqual("Example (#14691) · speedtest.example.com", result.Server);
         Assert.AreEqual(0, handler.StaticRequests);
         Assert.IsGreaterThan(0, handler.ConfigRequests);
@@ -68,9 +68,9 @@ public sealed class SpeedServerDiscoveryTests
     [Timeout(60000, CooperativeCancellation = true)]
     public async Task MeasureAsync_RequestsAndUsesExactServerId()
     {
-        var handler = new DiscoveryHandler(HttpStatusCode.OK, ValidConfig, new ControlledPhaseHandler());
-        var probe = new SpeedtestNetProbe(new DiscoveryFactory(handler), 2000, 4);
-        var result = await probe.MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 200, 60), 14691, TestContext.CancellationToken);
+        DiscoveryHandler handler = new(HttpStatusCode.OK, ValidConfig, new ControlledPhaseHandler());
+        SpeedtestNetProbe probe = new(new DiscoveryFactory(handler), 2000, 4);
+        SpeedMeasurement result = await probe.MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 200, 60), 14691, TestContext.CancellationToken);
         Assert.AreEqual("Example (#14691) · speedtest.example.com", result.Server);
         Assert.AreEqual("?server_ids%5B%5D=14691", handler.ConfigQuery);
         Assert.AreEqual(0, handler.StaticRequests);
@@ -80,10 +80,10 @@ public sealed class SpeedServerDiscoveryTests
     [Timeout(60000, CooperativeCancellation = true)]
     public async Task MeasureAsync_UnreachableSuggestionsFallBackToStaticDirectory()
     {
-        var config = ValidConfig.Replace("speedtest.example.com", "unreachable.example.com", StringComparison.Ordinal);
-        var handler = new DiscoveryHandler(HttpStatusCode.OK, config, new ControlledPhaseHandler());
-        var probe = new SpeedtestNetProbe(new DiscoveryFactory(handler), 2000, 4);
-        var result = await probe.MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 200, 60), TestContext.CancellationToken);
+        string config = ValidConfig.Replace("speedtest.example.com", "unreachable.example.com", StringComparison.Ordinal);
+        DiscoveryHandler handler = new(HttpStatusCode.OK, config, new ControlledPhaseHandler());
+        SpeedtestNetProbe probe = new(new DiscoveryFactory(handler), 2000, 4);
+        SpeedMeasurement result = await probe.MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 200, 60), TestContext.CancellationToken);
         Assert.AreEqual("Example (#1) · speedtest.example.com", result.Server);
         Assert.IsGreaterThan(0, handler.StaticRequests);
     }

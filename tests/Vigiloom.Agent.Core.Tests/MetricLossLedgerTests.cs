@@ -11,25 +11,25 @@ public sealed class MetricLossLedgerTests
     [TestMethod]
     public async Task RestartWithoutCompletionRetainsTotalsAndMarksThemIncomplete()
     {
-        var root = Path.Combine(AppContext.BaseDirectory, "metric-ledger-" + Guid.CreateVersion7().ToString("N"));
+        string root = Path.Combine(AppContext.BaseDirectory, "metric-ledger-" + Guid.CreateVersion7().ToString("N"));
         try
         {
-            var token = CancellationToken.None;
-            var id = Guid.CreateVersion7();
+            CancellationToken token = CancellationToken.None;
+            Guid id = Guid.CreateVersion7();
             const string server = "https://localhost/";
-            var vault = new IdentityVault(root);
-            await using (var session = vault.Acquire())
+            IdentityVault vault = new(root);
+            await using (IdentityVault.Session session = vault.Acquire())
                 await session.WriteAsync(new IdentityState { AgentId = id, Server = server, MachineSecret = Convert.ToBase64String(new byte[32]).TrimEnd('=') }, token);
-            var owner = new AgentSettingsOwner(id, server, vault.StateDirectory);
+            AgentSettingsOwner owner = new(id, server, vault.StateDirectory);
             MetricLossSnapshot before;
             Guid writer;
-            await using (var ledger = await MetricLossLedger.StartAsync(vault, owner, token))
+            await using (MetricLossLedger ledger = await MetricLossLedger.StartAsync(vault, owner, token))
             {
                 writer = ledger.WriterId;
-                await using (var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = Path.Combine(root, "metric-loss.db"), Pooling = false }.ToString()))
+                await using (SqliteConnection db = new(new SqliteConnectionStringBuilder { DataSource = Path.Combine(root, "metric-loss.db"), Pooling = false }.ToString()))
                 {
                     await db.OpenAsync(token);
-                    await using var command = db.CreateCommand();
+                    await using SqliteCommand command = db.CreateCommand();
                     command.CommandText = "UPDATE loss_state SET unknown = 0 WHERE singleton = 1";
                     await command.ExecuteNonQueryAsync(token);
                 }
@@ -37,9 +37,9 @@ public sealed class MetricLossLedgerTests
                 before = await ledger.ReadAsync(token);
                 Assert.IsFalse(before.CompletenessUnknown);
             }
-            await using (var restarted = await MetricLossLedger.StartAsync(new IdentityVault(root), owner, token))
+            await using (MetricLossLedger restarted = await MetricLossLedger.StartAsync(new IdentityVault(root), owner, token))
             {
-                var after = await restarted.ReadAsync(token);
+                MetricLossSnapshot after = await restarted.ReadAsync(token);
                 Assert.AreNotEqual(writer, restarted.WriterId);
                 Assert.AreEqual(before.LedgerId, after.LedgerId);
                 Assert.AreEqual(1L, after.Batches);

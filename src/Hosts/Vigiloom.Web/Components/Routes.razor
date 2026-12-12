@@ -1,10 +1,19 @@
-@inject Microsoft.Extensions.Localization.IStringLocalizer<Vigiloom.Web.Components.Account.AccountActionText> L
-
-<Router AppAssembly="typeof(Program).Assembly" AdditionalAssemblies="new[] { typeof(Client._Imports).Assembly }" NotFoundPage="typeof(Pages.NotFound)">
-    <Found Context="routeData">
-        <Microsoft.AspNetCore.Components.Authorization.AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)">
-            <NotAuthorized><p>@L["沒有權限或登入已過期。"]<a href="/account/login">@L["前往登入"]</a></p></NotAuthorized>
-        </Microsoft.AspNetCore.Components.Authorization.AuthorizeRouteView>
-        <FocusOnNavigate RouteData="routeData" Selector="h1" />
+@inject NavigationManager Navigation
+<Router AppAssembly="typeof(Program).Assembly" AdditionalAssemblies="[typeof(Client._Imports).Assembly]" NotFoundPage="typeof(Pages.NotFound)">
+    <Found Context="route">
+        <AuthorizeRouteView RouteData="route" DefaultLayout="typeof(ConsoleLayout)">
+            <NotAuthorized Context="state">
+                <main class="page">
+                    <h1>@(state.User.Identity?.IsAuthenticated == true
+                        ? ConsoleText.Choose("權限不足", "权限不足", "Access denied")
+                        : ConsoleText.Choose("需要登入", "需要登录", "Sign in required"))</h1>
+                    @if (state.User.Identity?.IsAuthenticated != true)
+                    {
+                        <div><a class="button primary" href="@Account.AccountNavigation.WithReturnUrl("/account/login", new Uri(Navigation.Uri).PathAndQuery)">@ConsoleText.Choose("登入", "登录", "Sign in")</a></div>
+                    }
+                </main>
+            </NotAuthorized>
+        </AuthorizeRouteView>
+        <FocusOnNavigate RouteData="route" Selector="h1" />
     </Found>
 </Router>

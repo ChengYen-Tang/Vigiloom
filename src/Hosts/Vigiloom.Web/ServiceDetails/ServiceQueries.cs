@@ -21,7 +21,7 @@ internal sealed class ServiceQueries(HttpClient client)
 
     public Task<ServiceHealthHistory?> HistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token)
     {
-        var path = QueryHelpers.AddQueryString($"internal/v1/health/{id:D}/history", new Dictionary<string, string?>
+        string path = QueryHelpers.AddQueryString($"internal/v1/health/{id:D}/history", new Dictionary<string, string?>
         {
             ["from"] = from.ToString("O", CultureInfo.InvariantCulture), ["to"] = to.ToString("O", CultureInfo.InvariantCulture)
         });
@@ -31,20 +31,26 @@ internal sealed class ServiceQueries(HttpClient client)
     public Task<HealthObservationPage> ObservationsAsync(Guid id, int page, CancellationToken token) =>
         GetRequiredAsync<HealthObservationPage>($"internal/v1/services/{id:D}/health-observations?page={page}", token);
 
+    public Task<ServiceHttpMetrics> MetricsAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token) =>
+        GetRequiredAsync<ServiceHttpMetrics>(QueryHelpers.AddQueryString($"internal/v1/services/{id:D}/http-metrics", new Dictionary<string, string?>
+        { ["from"] = from.ToString("O", CultureInfo.InvariantCulture), ["to"] = to.ToString("O", CultureInfo.InvariantCulture) }), token);
     public Task<ServiceHttpMetrics> MetricsAsync(Guid id, CancellationToken token) =>
         GetRequiredAsync<ServiceHttpMetrics>($"internal/v1/services/{id:D}/http-metrics", token);
 
-    public Task<ServiceEvidencePage<ServiceLogEvidence>> LogsAsync(Guid id, DateTimeOffset from, DateTimeOffset to, int page, string? traceId, CancellationToken token) =>
-        GetRequiredAsync<ServiceEvidencePage<ServiceLogEvidence>>(EvidencePath(id, "logs", from, to, page, traceId), token);
+    public Task<ServiceEvidencePage<ServiceLogEvidence>> LogsAsync(Guid id, DateTimeOffset from, DateTimeOffset to, int page, string? traceId, CancellationToken token, Guid? instanceId = null) =>
+        GetRequiredAsync<ServiceEvidencePage<ServiceLogEvidence>>(EvidencePath(id, "logs", from, to, page, traceId, instanceId), token);
 
-    public Task<ServiceEvidencePage<ServiceTraceEvidence>> TracesAsync(Guid id, DateTimeOffset from, DateTimeOffset to, int page, CancellationToken token) =>
-        GetRequiredAsync<ServiceEvidencePage<ServiceTraceEvidence>>(EvidencePath(id, "traces", from, to, page, null), token);
+    public Task<ServiceEvidencePage<ServiceTraceEvidence>> TracesAsync(Guid id, DateTimeOffset from, DateTimeOffset to, int page, CancellationToken token, Guid? instanceId = null, string? traceId = null) =>
+        GetRequiredAsync<ServiceEvidencePage<ServiceTraceEvidence>>(EvidencePath(id, "traces", from, to, page, traceId, instanceId), token);
 
-    private static string EvidencePath(Guid id, string type, DateTimeOffset from, DateTimeOffset to, int page, string? traceId) =>
+    public Task<ServiceEvidencePage<ServiceIncidentEvidence>> IncidentEvidenceAsync(Guid id, DateTimeOffset from, DateTimeOffset to, int page, CancellationToken token) =>
+        GetRequiredAsync<ServiceEvidencePage<ServiceIncidentEvidence>>(EvidencePath(id, "incident-evidence", from, to, page, null), token);
+
+    private static string EvidencePath(Guid id, string type, DateTimeOffset from, DateTimeOffset to, int page, string? traceId, Guid? instanceId = null) =>
         QueryHelpers.AddQueryString($"internal/v1/services/{id:D}/{type}", new Dictionary<string, string?>
         {
             ["from"] = from.ToString("O", CultureInfo.InvariantCulture), ["to"] = to.ToString("O", CultureInfo.InvariantCulture),
-            ["page"] = page.ToString(CultureInfo.InvariantCulture), ["traceId"] = traceId
+            ["page"] = page.ToString(CultureInfo.InvariantCulture), ["traceId"] = traceId, ["instanceId"] = instanceId?.ToString("D")
         });
 
     private async Task<T> GetRequiredAsync<T>(string path, CancellationToken token) =>
@@ -52,7 +58,7 @@ internal sealed class ServiceQueries(HttpClient client)
 
     private async Task<T?> GetAsync<T>(string path, CancellationToken token)
     {
-        using var response = await client.GetAsync(path, token);
+        using HttpResponseMessage response = await client.GetAsync(path, token);
         if (response.StatusCode == HttpStatusCode.NotFound) return default;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken: token)

@@ -6,6 +6,7 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
 using Vigiloom.BuildingBlocks.Operations;
+using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Contracts.Resources;
@@ -22,7 +23,7 @@ using Vigiloom.Network.Application.PingHistory;
 using Vigiloom.Network.Persistence;
 using Vigiloom.Network;
 
-var builder = WebApplication.CreateBuilder(args);
+WebApplicationBuilder? builder = WebApplication.CreateBuilder(args);
 builder.Services.AddOpenApi(options =>
 {
     options.ShouldInclude = description => description.RelativePath?.StartsWith("api/v1/", StringComparison.OrdinalIgnoreCase) == true;
@@ -30,6 +31,7 @@ builder.Services.AddOpenApi(options =>
     options.AddOperationTransformer<PublicApiOpenApiOperation>();
 });
 builder.AddVigiloomSelfTelemetry("Vigiloom.Network");
+builder.Services.AddHealthChecks().AddCheck<DatabaseReadiness<NetworkDbContext>>("database");
 builder.Services.AddVigiloomDataProtection(builder.Configuration);
 builder.Services.AddOptions<IdentityOptions>();
 builder.Services.AddAntiforgery();
@@ -79,13 +81,17 @@ builder.Services.AddHttpClient<ResourceDevices>((services, client) =>
 builder.Services.AddHttpClient<PublicPing>((services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Resources:Url"] ?? "http://vigiloom-resources").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
+Vigiloom.Infrastructure.Messaging.EventTopology? eventTopology = Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.Create(builder.Configuration);
+Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEvents(builder.Services, eventTopology);
+Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEventWorkReceiver<DeviceChangeHandler>(builder.Services,
+    Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.For(eventTopology, builder.Configuration, "network"));
 builder.Services.AddVigiloomTemporalClient(builder.Configuration["Temporal:Address"] ?? "localhost:7233", builder.Configuration["Temporal:Namespace"] ?? "default");
 builder.Services.AddScoped(_ => new WorkHistoryRetention(builder.Configuration.GetConnectionString("Network")
     ?? throw new InvalidOperationException("ConnectionStrings:Network is required.")));
 if (builder.Configuration.GetValue("Temporal:EnableNetworkWorker", true))
     builder.Services.AddVigiloomTemporalWorker<DeviceChangeHandler>(builder.Configuration["Work:NetworkQueue"] ?? "vigiloom.network.resources");
-builder.Services.AddScoped<IOperationAuditWriter<OperationAudit>, TemporalAuditWriter>();
-builder.Services.AddScoped<IPingTransitionSink, TemporalPingTransitionSink>();
+builder.Services.AddScoped<IOperationAuditWriter<OperationAudit>, EventAuditWriter>();
+builder.Services.AddScoped<IPingTransitionSink, EventPingTransitionSink>();
 builder.Services.AddScoped<PingSettings>();
 builder.Services.AddScoped<PingHistoryReader>();
 builder.Services.AddScoped<PingRetentionSettings>();
@@ -121,10 +127,11 @@ if (builder.Configuration.GetValue("Hangfire:Enabled", true))
     builder.Services.AddHostedService<SpeedSchedule>();
     builder.Services.AddHangfireServer(options => { options.Queues = ["network"]; options.IsLightweightServer = true; });
 }
-var app = builder.Build();
+WebApplication? app = builder.Build();
+app.MapHealthChecks("/health/ready").AllowAnonymous();
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
 app.MapWorkHistoryEndpoints();
-var forwardedHeaders = TrustedProxyForwarding.Create(builder.Configuration);
+ForwardedHeadersOptions? forwardedHeaders = TrustedProxyForwarding.Create(builder.Configuration);
 if (forwardedHeaders is not null) app.UseForwardedHeaders(forwardedHeaders);
 app.UseAuthentication();
 app.UseAuthorization();
@@ -140,6 +147,11 @@ app.MapPost("/internal/v1/ping/status", async (PingStatusRequest input, PingStor
     Results.Ok(await store.GetStatusAsync(input.DeviceId, input.Targets, input.DeviceVersion, token)));
 app.MapPost("/internal/v1/ping/statuses", async (PingDeviceSnapshot[] inputs, PingStore store, CancellationToken token) =>
     inputs.Length > 250 ? Results.BadRequest() : Results.Ok(await store.GetStatusesAsync(inputs, token)));
+app.MapPost("/internal/v1/ping/overview-statuses", async (PingDeviceSnapshot[] inputs, PingStore store, CancellationToken token) =>
+    inputs.Length > DeviceOverviewPage.MaximumPageSize || inputs.Any(device => device is not { Targets: not null, Version.Length: 8 }) ||
+        inputs.DistinctBy(device => device.Id).Count() != inputs.Length
+        ? Results.BadRequest() : Results.Ok(await store.GetOverviewAsync(inputs, token)))
+    .Produces<IReadOnlyDictionary<Guid, PingOverviewStatus>>().Produces(StatusCodes.Status400BadRequest);
 app.MapPost("/internal/v1/ping/history", async (PingHistoryQuery query, PingHistoryReader history, CancellationToken token) =>
     PingHistoryReader.Valid(query) ? Results.Ok(await history.QueryAsync(query, token)) : Results.BadRequest());
 app.MapPost("/internal/v1/speed/history", async (Vigiloom.Contracts.SpeedTests.SpeedHistoryQuery query, SpeedHistory history, CancellationToken token) =>

@@ -46,7 +46,7 @@ public static class AgentMetricBatchCodec
     public static byte[] Serialize(AgentMetricBatch batch)
     {
         if (!IsValid(batch)) throw new ArgumentException("Invalid Agent metric batch.", nameof(batch));
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(batch, Options);
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(batch, Options);
         return bytes.Length <= AgentBatchCodec.MaximumBytes ? bytes : throw new ArgumentException("Agent metric batch is too large.", nameof(batch));
     }
 
@@ -56,7 +56,7 @@ public static class AgentMetricBatchCodec
         if (bytes.Length is < 1 or > AgentBatchCodec.MaximumBytes) return false;
         try
         {
-            var decoded = JsonSerializer.Deserialize<AgentMetricBatch>(bytes, Options);
+            AgentMetricBatch? decoded = JsonSerializer.Deserialize<AgentMetricBatch>(bytes, Options);
             if (!IsValid(decoded)) return false;
             batch = decoded;
             return true;
@@ -69,8 +69,8 @@ public static class AgentMetricBatchCodec
         if (batch is null || batch.SchemaVersion != SchemaVersion || batch.BatchId.Version != 7 ||
             batch.EnqueuedAt == default || batch.EnqueuedAt.Offset != TimeSpan.Zero ||
             batch.Items is not { Count: > 0 and <= AgentBatchCodec.MaximumItems }) return false;
-        var ids = new HashSet<Guid>();
-        foreach (var point in batch.Items)
+        HashSet<Guid>? ids = new();
+        foreach (AgentMetricPoint? point in batch.Items)
         {
             if (point is null || point.MessageId.Version != 7 || !ids.Add(point.MessageId) ||
                 point.OccurredAt == default || point.OccurredAt.Offset != TimeSpan.Zero ||

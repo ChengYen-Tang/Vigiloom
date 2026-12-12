@@ -10,27 +10,27 @@ public static class HostHardwareReader
 {
     public static InventoryReadResult<InventoryEntry> ReadNetwork(CancellationToken token)
     {
-        var result = new List<InventoryEntry>();
-        var keys = new HashSet<string>(StringComparer.Ordinal);
-        var partial = false;
+        List<InventoryEntry> result = new();
+        HashSet<string>? keys = new(StringComparer.Ordinal);
+        bool partial = false;
         try
         {
-            foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces())
+            foreach (NetworkInterface? adapter in NetworkInterface.GetAllNetworkInterfaces())
             {
                 token.ThrowIfCancellationRequested();
-                var key = $"interface:{adapter.Id}";
-                var name = string.IsNullOrWhiteSpace(adapter.Name) ? adapter.Id : adapter.Name;
+                string? key = $"interface:{adapter.Id}";
+                string? name = string.IsNullOrWhiteSpace(adapter.Name) ? adapter.Id : adapter.Name;
                 if (!Valid(key, 1024) || !Valid(name, 2048) || !keys.Add(key)) { partial = true; continue; }
                 if (result.Count >= InventoryChunkCodec.MaximumSnapshotItems) { partial = true; break; }
                 result.Add(new(key, name, ResourceType: "interface", HardwareType: adapter.NetworkInterfaceType.ToString()));
                 try
                 {
-                    foreach (var address in adapter.GetIPProperties().UnicastAddresses)
+                    foreach (UnicastIPAddressInformation? address in adapter.GetIPProperties().UnicastAddresses)
                     {
                         token.ThrowIfCancellationRequested();
                         if (address.Address.AddressFamily is not (AddressFamily.InterNetwork or AddressFamily.InterNetworkV6)) continue;
-                        var text = address.Address.ToString();
-                        var addressKey = $"address:{adapter.Id}|{text}";
+                        string? text = address.Address.ToString();
+                        string? addressKey = $"address:{adapter.Id}|{text}";
                         if (!Valid(text, 256) || !Valid(addressKey, 2048)) { partial = true; continue; }
                         if (!keys.Add(addressKey)) continue;
                         if (result.Count >= InventoryChunkCodec.MaximumSnapshotItems) { partial = true; break; }
@@ -49,10 +49,10 @@ public static class HostHardwareReader
     public static InventoryReadResult<InventoryEntry> FromVolumes(VolumeSample sample)
     {
         ArgumentNullException.ThrowIfNull(sample);
-        var result = new List<InventoryEntry>(sample.Volumes.Count);
-        var keys = new HashSet<string>(StringComparer.Ordinal);
-        var partial = sample.Truncated || sample.UnavailableVolumes > 0;
-        foreach (var volume in sample.Volumes)
+        List<InventoryEntry> result = new(sample.Volumes.Count);
+        HashSet<string>? keys = new(StringComparer.Ordinal);
+        bool partial = sample.Truncated || sample.UnavailableVolumes > 0;
+        foreach (VolumeCapacity? volume in sample.Volumes)
         {
             if (!Valid(volume.Mount, 2048) || !keys.Add(volume.Mount) || volume.TotalBytes <= 0) { partial = true; continue; }
             if (result.Count >= InventoryChunkCodec.MaximumSnapshotItems) { partial = true; break; }

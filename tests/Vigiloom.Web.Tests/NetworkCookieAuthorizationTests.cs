@@ -26,9 +26,9 @@ public sealed class NetworkCookieAuthorizationTests(TestContext context)
     public Task NetworkChecksIdentityRoleAndAntiforgery() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            var protection = new EphemeralDataProtectionProvider();
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            EphemeralDataProtectionProvider protection = new();
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
                 builder.UseSetting("Hangfire:Enabled", "false");
@@ -38,7 +38,7 @@ public sealed class NetworkCookieAuthorizationTests(TestContext context)
                     services.AddSingleton<IDataProtectionProvider>(protection);
                 });
             });
-            using var network = new WebApplicationFactory<NetworkHost::Program>().WithWebHostBuilder(builder =>
+            using WebApplicationFactory<NetworkHost::Program> network = new WebApplicationFactory<NetworkHost::Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
                 builder.UseSetting("ConnectionStrings:Network", database.ConnectionString);
@@ -48,36 +48,36 @@ public sealed class NetworkCookieAuthorizationTests(TestContext context)
                 {
                     services.RemoveAll<IDataProtectionProvider>();
                     services.AddSingleton<IDataProtectionProvider>(protection);
-                    foreach (var service in services.Where(x => x.ServiceType == typeof(IHostedService) &&
+                    foreach (ServiceDescriptor? service in services.Where(x => x.ServiceType == typeof(IHostedService) &&
                         x.ImplementationType?.Name is "WorkDispatcher" or "PingWorker" or "SpeedWorker" or "NetworkDiagnosticsPublisher").ToArray())
                         services.Remove(service);
                 });
             });
             async Task<string> LoginCookieAsync(string name)
             {
-                using var client = PingTestSite.Client(web);
-                using var page = await client.GetAsync("/account/login", token);
-                var document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
-                var form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "login");
-                var fields = form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
+                using HttpClient client = PingTestSite.Client(web);
+                using HttpResponseMessage page = await client.GetAsync("/account/login", token);
+                AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
+                AngleSharp.Dom.IElement form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "login");
+                Dictionary<string, string>? fields = form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
                 fields["Input.UserName"] = name;
                 fields["Input.Password"] = "Strong-Password-123";
-                using var response = await client.PostAsync("/account/login", new FormUrlEncodedContent(fields), token);
+                using HttpResponseMessage response = await client.PostAsync("/account/login", new FormUrlEncodedContent(fields), token);
                 Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode);
                 return response.Headers.GetValues("Set-Cookie").Select(x => x.Split(';')[0])
                     .Single(x => x.StartsWith(".AspNetCore.Identity.Application=", StringComparison.Ordinal));
             }
-            using var anonymous = network.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
-            using var reader = network.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
-            using var admin = network.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+            using HttpClient anonymous = network.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+            using HttpClient reader = network.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+            using HttpClient admin = network.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
             reader.DefaultRequestHeaders.Add("Cookie", await LoginCookieAsync("reader"));
             admin.DefaultRequestHeaders.Add("Cookie", await LoginCookieAsync("admin"));
-            using (var denied = await anonymous.GetAsync("/api/v1/settings/speed-tests", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
-            using (var denied = await reader.GetAsync("/api/v1/settings/speed-tests", token)) Assert.AreEqual(HttpStatusCode.Forbidden, denied.StatusCode);
-            using (var denied = await admin.PutAsJsonAsync("/api/v1/settings/speed-tests", new SpeedSettingsInput(false, 6, 2, 40, "version"), token))
+            using (HttpResponseMessage denied = await anonymous.GetAsync("/api/v1/settings/speed-tests", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
+            using (HttpResponseMessage denied = await reader.GetAsync("/api/v1/settings/speed-tests", token)) Assert.AreEqual(HttpStatusCode.Forbidden, denied.StatusCode);
+            using (HttpResponseMessage denied = await admin.PutAsJsonAsync("/api/v1/settings/speed-tests", new SpeedSettingsInput(false, 6, 2, 40, "version"), token))
                 Assert.AreEqual(HttpStatusCode.BadRequest, denied.StatusCode);
-            using (var denied = await reader.GetAsync("/api/v1/settings/ping", token)) Assert.AreEqual(HttpStatusCode.Forbidden, denied.StatusCode);
-            using (var denied = await admin.PutAsJsonAsync("/api/v1/settings/ping", new PingSettingsInput(30, 2, 3, 1, 64, "version"), token))
+            using (HttpResponseMessage denied = await reader.GetAsync("/api/v1/settings/ping", token)) Assert.AreEqual(HttpStatusCode.Forbidden, denied.StatusCode);
+            using (HttpResponseMessage denied = await admin.PutAsJsonAsync("/api/v1/settings/ping", new PingSettingsInput(30, 2, 3, 1, 64, "version"), token))
                 Assert.AreEqual(HttpStatusCode.BadRequest, denied.StatusCode);
         }, context.CancellationToken);
 }

@@ -14,21 +14,21 @@ public sealed class UpdateTransaction(HttpClient http, IUpdateJournal journal, I
         string updaterVersion, string? currentAgentVersion, CancellationToken token, UpdateProvenance? provenance = null)
     {
         ArgumentNullException.ThrowIfNull(verified);
-        var root = Path.GetFullPath(installationRoot);
-        var previous = Path.GetFullPath(previousDirectory);
-        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        var executable = runtimeIdentifier.StartsWith("win-", StringComparison.Ordinal) ? "Vigiloom.Agent.exe" : "Vigiloom.Agent";
+        string? root = Path.GetFullPath(installationRoot);
+        string? previous = Path.GetFullPath(previousDirectory);
+        StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        string? executable = runtimeIdentifier.StartsWith("win-", StringComparison.Ordinal) ? "Vigiloom.Agent.exe" : "Vigiloom.Agent";
         if (!previous.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, comparison))
             throw new InvalidOperationException("The selected Agent version is outside the installation root.");
-        var existing = await journal.ReadAsync(token);
+        UpdateState? existing = await journal.ReadAsync(token);
         if (!File.Exists(Path.Combine(previous, executable)) &&
             !(existing?.Phase == UpdatePhase.Failed &&
               (string.Equals(Path.GetFullPath(existing.TargetDirectory), previous, comparison) ||
                string.Equals(Path.GetFullPath(existing.PreviousDirectory), previous, comparison))))
             throw new InvalidOperationException("The previous Agent version is not available for recovery.");
-        var manifest = PackageManifest.Parse(verified);
-        var verifier = new AssignmentVerifier(http, server, credential, target, manifest, clock);
-        var authorization = await verifier.CheckAsync(target.UpdateId, token);
+        PackageManifest manifest = PackageManifest.Parse(verified);
+        AssignmentVerifier verifier = new(http, server, credential, target, manifest, clock);
+        UpdateAuthorization authorization = await verifier.CheckAsync(target.UpdateId, token);
         if (authorization == UpdateAuthorization.Unavailable) throw new UpdateAuthorizationUnavailableException();
         if (authorization != UpdateAuthorization.Authorized) throw new InvalidOperationException("The update assignment is no longer authorized.");
 
@@ -44,21 +44,21 @@ public sealed class UpdateTransaction(HttpClient http, IUpdateJournal journal, I
                 throw new InvalidOperationException("The previous update must be recovered first.");
         }
 
-        var selected = Path.GetFullPath(await runtime.GetSelectedDirectoryAsync(token));
+        string? selected = Path.GetFullPath(await runtime.GetSelectedDirectoryAsync(token));
         if (!string.Equals(Path.TrimEndingDirectorySeparator(selected), Path.TrimEndingDirectorySeparator(previous), comparison))
             throw new InvalidOperationException("The previous Agent version does not match the service's selected version.");
         if (existing is not null && !string.Equals(Path.GetFullPath(existing.TargetDirectory), selected, comparison))
             PreparedPackageCleanup.RemoveRolledBack(existing, root);
 
-        var prepared = await PackageStager.PrepareAsync(archive, manifest, target, installationRoot, runtimeIdentifier,
+        string? prepared = await PackageStager.PrepareAsync(archive, manifest, target, installationRoot, runtimeIdentifier,
             token);
-        var coordinator = new UpdateCoordinator(journal, runtime, clock);
+        UpdateCoordinator coordinator = new(journal, runtime, clock);
         // The coordinator records this directory before stopping the Agent. If the process is interrupted,
         // keep it for recovery; the installed version must never be deleted while it may be running.
         UpdateState result;
         try
         {
-            var pendingUpdater = UpdaterUpgrade.Select(prepared, runtimeIdentifier, updaterVersion, currentAgentVersion, target.PackageVersion);
+            string? pendingUpdater = UpdaterUpgrade.Select(prepared, runtimeIdentifier, updaterVersion, currentAgentVersion, target.PackageVersion);
             result = await coordinator.ApplyAsync(target.UpdateId, previousDirectory, prepared, verifier.CheckAsync, token,
                 provenance, pendingUpdater, currentAgentVersion);
         }

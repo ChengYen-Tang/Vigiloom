@@ -17,13 +17,13 @@ public static partial class LinuxPeerCredentials
         ArgumentNullException.ThrowIfNull(socket);
         if (socket.AddressFamily != AddressFamily.Unix || !socket.Connected)
             throw new ArgumentException("A connected Unix-domain socket is required.", nameof(socket));
-        var handle = socket.SafeHandle;
-        var added = false;
+        SafeSocketHandle handle = socket.SafeHandle;
+        bool added = false;
         try
         {
             handle.DangerousAddRef(ref added);
-            var length = (uint)Marshal.SizeOf<Credentials>();
-            if (GetSocketOption(handle.DangerousGetHandle().ToInt32(), 1, 17, out var credentials, ref length) != 0)
+            uint length = (uint)Marshal.SizeOf<Credentials>();
+            if (GetSocketOption(handle.DangerousGetHandle().ToInt32(), 1, 17, out Credentials credentials, ref length) != 0)
                 throw new Win32Exception(Marshal.GetLastPInvokeError(), "Could not read local peer credentials.");
             if (length != Marshal.SizeOf<Credentials>() || credentials.ProcessId <= 0)
                 throw new InvalidDataException("The local peer credentials are invalid.");

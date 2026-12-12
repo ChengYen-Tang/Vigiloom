@@ -12,7 +12,7 @@ public sealed class TargetAddressTests
     [DataRow("bücher.example", "xn--bcher-kva.example")]
     public void Normalize_AcceptsIpAndDns(string input, string expected)
     {
-        Assert.IsTrue(TargetAddress.TryNormalize(input, out var result));
+        Assert.IsTrue(TargetAddress.TryNormalize(input, out string? result));
         Assert.AreEqual(expected, result);
     }
 

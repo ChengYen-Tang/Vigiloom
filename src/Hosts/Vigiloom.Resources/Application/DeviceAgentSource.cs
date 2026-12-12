@@ -8,7 +8,7 @@ public sealed class DeviceAgentSource(IDbContextFactory<ResourcesDbContext> cont
 {
     public async Task<DeviceAgentState?> GetAsync(Guid deviceId, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         return await db.Devices.AsNoTracking().Where(x => x.Id == deviceId)
             .Select(x => new DeviceAgentState(x.Id, x.AgentAuthorizationGeneration, x.DeepMonitoring && x.IsEnabled && !x.IsArchived))
             .SingleOrDefaultAsync(token);

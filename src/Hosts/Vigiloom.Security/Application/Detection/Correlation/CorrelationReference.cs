@@ -10,7 +10,7 @@ internal static class CorrelationReference
     internal static CorrelationReferenceResult Resolve(string reference, IReadOnlyList<CorrelationCandidate> candidates)
     {
         CorrelationCandidate? match = null;
-        foreach (var candidate in candidates)
+        foreach (CorrelationCandidate? candidate in candidates)
         {
             if (!string.Equals(candidate.Id, reference, StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(candidate.Name, reference, StringComparison.Ordinal)) continue;

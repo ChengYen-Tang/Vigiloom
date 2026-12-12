@@ -21,14 +21,14 @@ public sealed class AdvisoryRecovery(IDbContextFactory<SecurityAnalysisDbContext
         try { version = Convert.FromBase64String(request.Version); }
         catch (FormatException) { return AdvisoryRecoveryResult.Conflict; }
         if (version.Length != 8) return AdvisoryRecoveryResult.Conflict;
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        var source = await db.IntelligenceSources
-            .FromSqlInterpolated($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        Domain.Intelligence.IntelligenceSource? source = await db.IntelligenceSources
+            .FromSql($"SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {sourceId}")
             .SingleOrDefaultAsync(token);
         if (source is null || source.Key != "github-reviewed") return AdvisoryRecoveryResult.NotFound;
-        var import = await db.AdvisoryImports
-            .FromSqlInterpolated($"SELECT * FROM [security].[AdvisoryImports] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {request.ImportId} AND [SourceId] = {sourceId}")
+        Domain.Intelligence.AdvisoryImport? import = await db.AdvisoryImports
+            .FromSql($"SELECT * FROM [security].[AdvisoryImports] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {request.ImportId} AND [SourceId] = {sourceId}")
             .SingleOrDefaultAsync(token);
         if (import is null) return AdvisoryRecoveryResult.NotFound;
         if (import.Phase is not (1 or 2 or 3) || !import.Version.AsSpan().SequenceEqual(version) ||

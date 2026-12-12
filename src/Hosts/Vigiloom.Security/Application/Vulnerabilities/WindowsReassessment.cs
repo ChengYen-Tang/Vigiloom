@@ -20,19 +20,19 @@ public sealed class WindowsReassessment(IDbContextFactory<SecurityAnalysisDbCont
 
     public async Task RunAsync(CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var source = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Key == MsrcSnapshotStage.SourceKey && x.Enabled, token);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        Domain.Intelligence.IntelligenceSource? source = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Key == MsrcSnapshotStage.SourceKey && x.Enabled, token);
         if (source is null) return;
-        var active = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == source.Id, token);
-        var now = clock.GetUtcNow();
+        Domain.Intelligence.IntelligenceActivation? active = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == source.Id, token);
+        DateTimeOffset now = clock.GetUtcNow();
         if (active is null || source.LastObservedRevisionId != active.RevisionId || source.LastSuccessfulCheckAt is not { } checkedAt ||
             checkedAt > now || checkedAt < now.AddSeconds(-source.StaleAfterSeconds) ||
             !await MsrcRevisionEligibility.IsPublishableAsync(db, source.Id, active.RevisionId, token)) return;
-        var start = catalog?.NextHostCursor ?? 0;
+        long start = catalog?.NextHostCursor ?? 0;
         long cursor = start;
-        var wrapped = start == 0;
-        var budget = new CatalogRunBudget();
-        var rotationSaved = false;
+        bool wrapped = start == 0;
+        CatalogRunBudget budget = new();
+        bool rotationSaved = false;
         while (true)
         {
             var hosts = await db.InventorySources.AsNoTracking().Where(x => x.Source == InventorySource.HostSystem && x.RowId > cursor &&
@@ -50,26 +50,26 @@ public sealed class WindowsReassessment(IDbContextFactory<SecurityAnalysisDbCont
                 cursor = item.RowId;
                 try
                 {
-                    var owner = await resolver.ResolveAsync(item.DeviceId, token);
+                    InventoryOwner? owner = await resolver.ResolveAsync(item.DeviceId, token);
                     if (owner is null || owner.AgentId != item.AgentId || owner.DeviceGeneration != item.DeviceGeneration) continue;
                     now = clock.GetUtcNow();
-                    var host = await WindowsHostInventory.LoadAsync(db, owner, now, MaximumAge, token);
+                    WindowsHostEvidence? host = await WindowsHostInventory.LoadAsync(db, owner, now, MaximumAge, token);
                     if (host is null || MsrcWindowsProduct.ProductName(host.Host) is null) continue;
-                    var coverage = await db.VulnerabilityCoverage.AsNoTracking().SingleOrDefaultAsync(x => x.DeviceId == owner.DeviceId && x.SourceId == source.Id, token);
+                    Domain.Vulnerabilities.VulnerabilityCoverage? coverage = await db.VulnerabilityCoverage.AsNoTracking().SingleOrDefaultAsync(x => x.DeviceId == owner.DeviceId && x.SourceId == source.Id, token);
                     if (coverage is not null && coverage.AgentId == owner.AgentId && coverage.DeviceGeneration == owner.DeviceGeneration &&
                         coverage.RevisionId == active.RevisionId && coverage.MatcherVersion == WindowsAssessmentWriter.MatcherVersion && coverage.HostSnapshotId == host.SnapshotId)
                     {
-                        var inputs = await db.VulnerabilityInventoryEvidence.AsNoTracking().Where(x => x.RunId == coverage.RunId).ToDictionaryAsync(x => x.Source, token);
-                        var quickFix = await CurrentSnapshotIdAsync(owner, InventorySource.WindowsQuickFix, now, token);
-                        var updates = await CurrentSnapshotIdAsync(owner, InventorySource.WindowsUpdate, now, token);
+                        Dictionary<InventorySource, Domain.Vulnerabilities.VulnerabilityInventoryEvidence> inputs = await db.VulnerabilityInventoryEvidence.AsNoTracking().Where(x => x.RunId == coverage.RunId).ToDictionaryAsync(x => x.Source, token);
+                        Guid? quickFix = await CurrentSnapshotIdAsync(owner, InventorySource.WindowsQuickFix, now, token);
+                        Guid? updates = await CurrentSnapshotIdAsync(owner, InventorySource.WindowsUpdate, now, token);
                         var lastRun = await db.VulnerabilityRuns.AsNoTracking().Where(x => x.RunId == coverage.RunId)
                             .Select(x => new { x.CatalogComplete, x.CatalogCheckedAt }).SingleOrDefaultAsync(token);
-                        var catalogFresh = catalog is null || lastRun?.CatalogCheckedAt is { } catalogAt && catalogAt <= now &&
+                        bool catalogFresh = catalog is null || lastRun?.CatalogCheckedAt is { } catalogAt && catalogAt <= now &&
                             catalogAt >= now.Subtract(lastRun.CatalogComplete == true ? TimeSpan.FromHours(23) : TimeSpan.FromMinutes(15));
-                        if (catalogFresh && inputs.TryGetValue(InventorySource.WindowsQuickFix, out var previousQuick) && inputs.TryGetValue(InventorySource.WindowsUpdate, out var previousUpdate) &&
+                        if (catalogFresh && inputs.TryGetValue(InventorySource.WindowsQuickFix, out Domain.Vulnerabilities.VulnerabilityInventoryEvidence? previousQuick) && inputs.TryGetValue(InventorySource.WindowsUpdate, out Domain.Vulnerabilities.VulnerabilityInventoryEvidence? previousUpdate) &&
                             previousQuick.SnapshotId == quickFix && previousUpdate.SnapshotId == updates) continue;
                     }
-                    var assessment = await new WindowsProductEvaluation(contexts, clock, catalog, budget).EvaluateAsync(owner, MaximumAge, token);
+                    WindowsProductAssessment assessment = await new WindowsProductEvaluation(contexts, clock, catalog, budget).EvaluateAsync(owner, MaximumAge, token);
                     if (!rotationSaved && catalog is not null && budget.Exhausted) { catalog.NextHostCursor = item.RowId; rotationSaved = true; }
                     if (assessment.Status == WindowsEvaluationStatus.Ready)
                         await new WindowsAssessmentWriter(contexts, owners, clock, notifications, devices, timeline).WriteAsync(owner, assessment, MaximumAge, token);
@@ -89,7 +89,7 @@ public sealed class WindowsReassessment(IDbContextFactory<SecurityAnalysisDbCont
 
     private async Task<Guid?> CurrentSnapshotIdAsync(InventoryOwner owner, InventorySource source, DateTimeOffset now, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
         return await (from state in db.InventorySources.AsNoTracking()
             join snapshot in db.InventorySnapshots.AsNoTracking() on new { state.AgentId, state.Source, Generation = state.LastAttemptGeneration }
                 equals new { snapshot.AgentId, snapshot.Source, Generation = (long?)snapshot.Generation }

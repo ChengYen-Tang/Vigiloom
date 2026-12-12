@@ -8,7 +8,7 @@ internal sealed class ResourceDevices(HttpClient client)
 {
     public async Task<DeviceDetails?> GetAsync(Guid id, CancellationToken token)
     {
-        using var response = await client.GetAsync($"internal/v1/device-management/{id:D}", token);
+        using HttpResponseMessage response = await client.GetAsync($"internal/v1/device-management/{id:D}", token);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<DeviceDetails>(cancellationToken: token)

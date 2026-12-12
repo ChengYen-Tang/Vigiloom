@@ -11,12 +11,12 @@ public sealed class RemoteSpeedHistoryTests(TestContext context)
     [TestMethod]
     public async Task ReadsHistoryAndHandlesMissingResult()
     {
-        using var client = new HttpClient(new Handler(request => request.Method == HttpMethod.Post
+        using HttpClient client = new(new Handler(request => request.Method == HttpMethod.Post
             ? new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new SpeedHistoryPage([], 0, 1, 50, [], false, null)) }
             : new HttpResponseMessage(HttpStatusCode.NotFound))) { BaseAddress = new Uri("http://network/") };
-        var history = new RemoteSpeedHistory(client);
-        var now = DateTimeOffset.UtcNow;
-        var result = await history.QueryAsync(new SpeedHistoryQuery(now.AddHours(-1), now), context.CancellationToken);
+        RemoteSpeedHistory history = new(client);
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        SpeedHistoryPage result = await history.QueryAsync(new SpeedHistoryQuery(now.AddHours(-1), now), context.CancellationToken);
         Assert.AreEqual(0, result.Total);
         Assert.IsNull(await history.GetAsync(Guid.CreateVersion7(), context.CancellationToken));
     }

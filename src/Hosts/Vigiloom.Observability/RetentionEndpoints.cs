@@ -7,7 +7,7 @@ internal static class RetentionEndpoints
 {
     internal static void MapRetentionEndpoints(this WebApplication app)
     {
-        var group = app.MapGroup("/internal/v1/telemetry-retention");
+        RouteGroupBuilder group = app.MapGroup("/internal/v1/telemetry-retention");
         group.MapGet("/", async (TelemetryRetentionSettings settings, CancellationToken token) => Results.Ok(await settings.GetAsync(token)));
         group.MapPost("/preview", async (TelemetryRetentionPreviewCommand command, TelemetryRetentionSettings settings, CancellationToken token) =>
         {

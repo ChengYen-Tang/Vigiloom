@@ -12,9 +12,9 @@ public sealed class RemoteNotificationReaderTests(TestContext context)
     [TestMethod]
     public async Task PassesFiltersToNotificationsAndAlerts()
     {
-        var query = new NotificationQuery(2, "ping", new DateOnly(2026, 1, 2), new DateOnly(2026, 1, 4));
-        using var client = new HttpClient(new Handler()) { BaseAddress = new Uri("http://operations/") };
-        var remote = new RemoteNotificationReader(client);
+        NotificationQuery query = new(2, "ping", new DateOnly(2026, 1, 2), new DateOnly(2026, 1, 4));
+        using HttpClient client = new(new Handler()) { BaseAddress = new Uri("http://operations/") };
+        RemoteNotificationReader remote = new(client);
         Assert.AreEqual(2, (await remote.ReadAsync<NotificationPage>("notifications", query, context.CancellationToken)).Page);
         Assert.AreEqual(2, (await remote.ReadAsync<AlertEpisodePage>("alerts", query, context.CancellationToken)).Page);
     }
@@ -23,7 +23,7 @@ public sealed class RemoteNotificationReaderTests(TestContext context)
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var query = QueryHelpers.ParseQuery(request.RequestUri!.Query);
+            Dictionary<string, Microsoft.Extensions.Primitives.StringValues> query = QueryHelpers.ParseQuery(request.RequestUri!.Query);
             Assert.AreEqual("2", query["page"].ToString());
             Assert.AreEqual("ping", query["source"].ToString());
             Assert.AreEqual("2026-01-02", query["start"].ToString());

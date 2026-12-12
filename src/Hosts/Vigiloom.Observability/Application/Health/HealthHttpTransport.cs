@@ -11,7 +11,7 @@ internal static class HealthHttpTransport
     internal static SocketsHttpHandler CreateHandler(IReadOnlyCollection<IPNetwork> allowedNetworks)
     {
         ArgumentNullException.ThrowIfNull(allowedNetworks);
-        var networks = allowedNetworks.ToArray();
+        IPNetwork[] networks = allowedNetworks.ToArray();
         return new SocketsHttpHandler
         {
             AllowAutoRedirect = false,
@@ -31,13 +31,13 @@ internal static class HealthHttpTransport
     private static async ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext context,
         IReadOnlyCollection<IPNetwork> networks, CancellationToken token)
     {
-        var addresses = await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, token);
-        var allowed = false;
-        foreach (var address in addresses)
+        IPAddress[] addresses = await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, token);
+        bool allowed = false;
+        foreach (IPAddress? address in addresses)
         {
             if (!IsAllowed(address, networks)) continue;
             allowed = true;
-            var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+            Socket socket = new(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
             try
             {
                 await socket.ConnectAsync(new IPEndPoint(address, context.DnsEndPoint.Port), token);

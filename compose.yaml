@@ -1,5 +1,9 @@
 x-platform-env: &platform-env
+  VIGILOOM_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME}
   ASPNETCORE_URLS: http://+:8080
+  Logging__Console__LogLevel__Microsoft.EntityFrameworkCore.Database.Command: ${VIGILOOM_EF_COMMAND_CONSOLE_LEVEL:-Warning}
+  Logging__Console__LogLevel__Microsoft.AspNetCore: ${VIGILOOM_HTTP_CONSOLE_LEVEL:-Warning}
+  Logging__Console__LogLevel__System.Net.Http.HttpClient: ${VIGILOOM_HTTP_CONSOLE_LEVEL:-Warning}
   Services__Identity__Url: http://vigiloom-identity:8080
   Services__Resources__Url: http://vigiloom-resources:8080
   Services__Network__Url: http://vigiloom-network:8080
@@ -10,11 +14,17 @@ x-platform-env: &platform-env
   Services__Security__Url: http://vigiloom-security:8080
   Services__Web__Url: http://vigiloom-web:8080
   Temporal__Address: temporal:7233
+  ConnectionStrings__Garnet: garnet:6379
+  RabbitMQ__HostName: ${VIGILOOM_RABBITMQ_HOST:-rabbitmq}
+  RabbitMQ__UserName: ${VIGILOOM_RABBITMQ_USER:-vigiloom}
+  RabbitMQ__Password: ${VIGILOOM_RABBITMQ_PASSWORD:-P@ssw0rd}
   ConnectionStrings__Scheduling: "Server=sqlserver;Database=Vigiloom;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-P@ssw0rd};TrustServerCertificate=True"
   Vigiloom__DataProtection__KeyRingPath: /data/keys
   Vigiloom__Gateway__TrustedProxies__0: ${VIGILOOM_GATEWAY_IP:-172.29.81.10}
 
 x-platform: &platform
+  configs: [compose-instance]
+  entrypoint: ["/bin/bash", "/compose-instance"]
   restart: unless-stopped
   user: "0:0"
   volumes:
@@ -46,10 +56,22 @@ services:
     entrypoint: ["/bin/bash", "-ec"]
     command:
       - |
+        set -o pipefail
         until /opt/mssql-tools18/bin/sqlcmd -S sqlserver -U sa -C -b -Q 'SELECT 1' > /dev/null 2>&1; do sleep 3; done
         for db in Vigiloom VigiloomIdentity VigiloomResources VigiloomNetwork VigiloomHost VigiloomObservability VigiloomOperations VigiloomSecurity; do
-          /opt/mssql-tools18/bin/sqlcmd -S sqlserver -U sa -C -b -Q "IF DB_ID(N'$$db') IS NULL CREATE DATABASE [$$db]"
-        done
+          printf '%s\n' "
+            IF DB_ID(N'$$db') IS NULL
+            BEGIN
+              CREATE DATABASE [$$db];
+              ALTER DATABASE [$$db] SET AUTO_SHRINK ON;
+              ALTER DATABASE [$$db] SET RECOVERY SIMPLE;
+              IF N'$$db' = N'VigiloomHost'
+                ALTER DATABASE [$$db] SET ALLOW_SNAPSHOT_ISOLATION ON;
+              IF N'$$db' IN (N'VigiloomHost', N'VigiloomNetwork')
+                ALTER DATABASE [$$db] SET READ_COMMITTED_SNAPSHOT ON WITH NO_WAIT;
+            END
+            GO"
+        done | /opt/mssql-tools18/bin/sqlcmd -S sqlserver -U sa -d master -C -b
 
   postgres:
     image: postgres:16
@@ -64,6 +86,28 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+
+  garnet:
+    image: ghcr.io/microsoft/garnet:2.2.14
+    restart: unless-stopped
+    command: ["--memory", "128m", "--page", "4m", "--index", "8m"]
+    tmpfs:
+      - /data
+
+  rabbitmq:
+    image: rabbitmq:4.1-alpine
+    hostname: rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${VIGILOOM_RABBITMQ_USER:-vigiloom}
+      RABBITMQ_DEFAULT_PASS: ${VIGILOOM_RABBITMQ_PASSWORD:-P@ssw0rd}
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
 
   temporal:
     image: temporalio/auto-setup:1.28.1
@@ -102,6 +146,7 @@ services:
 
   gateway:
     <<: *platform
+    command: ["dotnet", "Vigiloom.Gateway.dll"]
     image: vigiloom-preview-gateway:local
     build:
       context: .
@@ -111,7 +156,6 @@ services:
       Vigiloom__Gateway__AutoCertificate: ${VIGILOOM_GATEWAY_AUTO_CERTIFICATE:-false}
       Vigiloom__Gateway__CertificatePath: /data/keys/gateway.pfx
       Vigiloom__Gateway__CertificatePassword: ${VIGILOOM_TLS_CERT_PASSWORD:-}
-      Vigiloom__Gateway__AgentIdentityAddress: http://vigiloom-host-monitoring:8080
       Vigiloom__Gateway__SourceIdentityAddress: http://vigiloom-observability:8080
       Services__vigiloom-web__http__0: vigiloom-web:8080
       Services__vigiloom-agent__http__0: vigiloom-web:8080
@@ -129,6 +173,7 @@ services:
 
   vigiloom-web:
     <<: *platform
+    command: ["dotnet", "Vigiloom.Web.dll"]
     image: vigiloom-preview-web:local
     build:
       context: .
@@ -144,6 +189,7 @@ services:
 
   vigiloom-identity:
     <<: *platform
+    command: ["dotnet", "Vigiloom.Identity.dll"]
     image: vigiloom-preview-identity:local
     build:
       context: .
@@ -155,6 +201,7 @@ services:
 
   vigiloom-resources:
     <<: *platform
+    command: ["dotnet", "Vigiloom.Resources.dll"]
     image: vigiloom-preview-resources:local
     build:
       context: .
@@ -169,6 +216,7 @@ services:
 
   vigiloom-network:
     <<: *platform
+    command: ["dotnet", "Vigiloom.Network.dll"]
     image: vigiloom-preview-network:local
     build:
       context: .
@@ -179,6 +227,7 @@ services:
 
   vigiloom-host-monitoring:
     <<: *platform
+    command: ["dotnet", "Vigiloom.HostMonitoring.dll"]
     image: vigiloom-preview-hostmonitoring:local
     build:
       context: .
@@ -189,6 +238,7 @@ services:
 
   vigiloom-observability:
     <<: *platform
+    command: ["dotnet", "Vigiloom.Observability.dll"]
     image: vigiloom-preview-observability:local
     build:
       context: .
@@ -199,6 +249,7 @@ services:
 
   vigiloom-operations:
     <<: *platform
+    command: ["dotnet", "Vigiloom.Operations.dll"]
     image: vigiloom-preview-operations:local
     build:
       context: .
@@ -209,6 +260,7 @@ services:
 
   vigiloom-security:
     <<: *platform
+    command: ["dotnet", "Vigiloom.Security.dll"]
     image: vigiloom-preview-security:local
     build:
       context: .
@@ -217,6 +269,13 @@ services:
       <<: *platform-env
       ConnectionStrings__Security: "Server=sqlserver;Database=VigiloomSecurity;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-P@ssw0rd};TrustServerCertificate=True"
       Hangfire__Enabled: "true"
+
+configs:
+  compose-instance:
+    file: ./packaging/server/compose-instance.sh
+
+volumes:
+  rabbitmq-data:
 
 networks:
   default:

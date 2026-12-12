@@ -19,24 +19,35 @@ internal static class HostAgentStatusEndpoints
         app.MapGet("/internal/v1/devices/{id:guid}/agent-queue-capacity-status", ReadCapacityAsync);
         app.MapGet("/internal/v1/devices/{id:guid}/agent-security-observation", async (Guid id, IHttpClientFactory clients, HostAgentMonitoring monitoring, CancellationToken token) =>
         {
-            var overview = await ReadDeviceAsync(id, clients, token);
+            DeviceAgentOverview? overview = await ReadDeviceAsync(id, clients, token);
             return overview is null ? Results.NotFound() : Results.Ok(await monitoring.GetSecurityObservationAsync(overview.Device, overview.Registration, token));
         });
         app.MapGet("/internal/v1/devices/{id:guid}/agent-log-status", async (Guid id, IHttpClientFactory clients, HostAgentMonitoring monitoring, CancellationToken token) =>
         {
-            var overview = await ReadDeviceAsync(id, clients, token);
+            DeviceAgentOverview? overview = await ReadDeviceAsync(id, clients, token);
             if (overview is null) return Results.NotFound();
-            var status = await monitoring.GetLogStatusAsync(overview.Device, overview.Registration, token);
+            HostLogStatusView? status = await monitoring.GetLogStatusAsync(overview.Device, overview.Registration, token);
             return status is null ? Results.NotFound() : Results.Ok(status);
         });
         app.MapPost("/internal/v1/agent-connections", async (Guid[] ids, IHttpClientFactory clients, HostAgentMonitoring monitoring, CancellationToken token) =>
         {
-            using var response = await clients.CreateClient("resources").PostAsJsonAsync("internal/v1/devices/agent-overview", ids, token);
+            using HttpResponseMessage response = await clients.CreateClient("resources").PostAsJsonAsync("internal/v1/devices/agent-overview", ids, token);
             response.EnsureSuccessStatusCode();
-            var devices = await response.Content.ReadFromJsonAsync<DeviceAgentOverview[]>(cancellationToken: token)
+            DeviceAgentOverview[] devices = await response.Content.ReadFromJsonAsync<DeviceAgentOverview[]>(cancellationToken: token)
                 ?? throw new InvalidOperationException("Resources returned an empty Agent overview.");
             return Results.Ok(await monitoring.GetConnectionsAsync(devices, token));
         });
+        app.MapPost("/internal/v1/agent-connections/snapshot", async (DeviceAgentOverview[] devices, HostAgentMonitoring monitoring, CancellationToken token) =>
+        {
+            if (devices.Length > DeviceOverviewPage.MaximumPageSize ||
+                !devices.All(item => item?.Device is { DeviceId.Version: 7, Generation: >= 0 } &&
+                    (item.Registration is null || item.Registration.Id.Version == 7)) ||
+                devices.DistinctBy(item => item.Device.DeviceId).Count() != devices.Length)
+                return Results.BadRequest();
+            // The overview uses the Resources-owned binding for display only. Other Host entry points
+            // still resolve the current authorization and enrollment state themselves.
+            return Results.Ok(await monitoring.GetConnectionsAsync(devices, token));
+        }).Produces<IReadOnlyDictionary<Guid, AgentConnectionStatus>>().Produces(StatusCodes.Status400BadRequest);
         app.MapGet("/api/v1/devices/{id:guid}/agent-status", ReadAsync).RequireAuthorization("MonitoringApiRead").RequireRateLimiting("api-client")
             .Produces<AgentConnectionStatus>().ProducesProblem(401).ProducesProblem(403).ProducesProblem(404)
             .WithSummary("Get Agent connectivity independently of device Ping");
@@ -56,7 +67,7 @@ internal static class HostAgentStatusEndpoints
 
     private static async Task<IResult> ReadAsync(Guid id, IHttpClientFactory clients, HostAgentMonitoring monitoring, HttpContext context, CancellationToken token)
     {
-        var overview = await ReadDeviceAsync(id, clients, token);
+        DeviceAgentOverview? overview = await ReadDeviceAsync(id, clients, token);
         if (overview is null) return Results.NotFound();
         context.Response.Headers.CacheControl = "no-store";
         return Results.Ok(await monitoring.GetAsync(overview.Device, overview.Registration, token));
@@ -64,7 +75,7 @@ internal static class HostAgentStatusEndpoints
 
     private static async Task<IResult> ReadSettingsAsync(Guid id, IHttpClientFactory clients, HostAgentMonitoring monitoring, HttpContext context, CancellationToken token)
     {
-        var overview = await ReadDeviceAsync(id, clients, token);
+        DeviceAgentOverview? overview = await ReadDeviceAsync(id, clients, token);
         if (overview is null) return Results.NotFound();
         context.Response.Headers.CacheControl = "no-store";
         return Results.Ok(await monitoring.GetSettingsStatusAsync(overview.Device, overview.Registration, token));
@@ -72,7 +83,7 @@ internal static class HostAgentStatusEndpoints
 
     private static async Task<IResult> ReadCapacityAsync(Guid id, IHttpClientFactory clients, HostAgentMonitoring monitoring, HttpContext context, CancellationToken token)
     {
-        var overview = await ReadDeviceAsync(id, clients, token);
+        DeviceAgentOverview? overview = await ReadDeviceAsync(id, clients, token);
         if (overview is null) return Results.NotFound();
         context.Response.Headers.CacheControl = "no-store";
         return Results.Ok(await monitoring.GetQueueCapacityStatusAsync(overview.Device, overview.Registration, token));
@@ -81,10 +92,10 @@ internal static class HostAgentStatusEndpoints
     private static async Task<IResult> ReadIntegritySettingsAsync(Guid id, IHttpClientFactory clients, HostAgentMonitoring monitoring,
         TimeProvider clock, HttpContext context, CancellationToken token)
     {
-        var overview = await ReadDeviceAsync(id, clients, token);
+        DeviceAgentOverview? overview = await ReadDeviceAsync(id, clients, token);
         if (overview is null) return Results.NotFound();
-        var observation = await monitoring.GetSecurityObservationAsync(overview.Device, overview.Registration, token);
-        var desired = await clients.CreateClient("security").GetFromJsonAsync<IntegritySettingsSnapshot>($"internal/v1/agent-settings/{id:D}/integrity", token)
+        SecurityObservation observation = await monitoring.GetSecurityObservationAsync(overview.Device, overview.Registration, token);
+        IntegritySettingsSnapshot desired = await clients.CreateClient("security").GetFromJsonAsync<IntegritySettingsSnapshot>($"internal/v1/agent-settings/{id:D}/integrity", token)
             ?? throw new InvalidOperationException("Security returned empty integrity settings.");
         context.Response.Headers.CacheControl = "private, no-store";
         return Results.Ok(AgentIntegritySettingsMonitoring.Evaluate(id, observation.Device, observation.Agent, desired, clock.GetUtcNow()));
@@ -93,10 +104,10 @@ internal static class HostAgentStatusEndpoints
     private static async Task<IResult> ReadInventorySettingsAsync(Guid id, IHttpClientFactory clients, HostAgentMonitoring monitoring,
         TimeProvider clock, HttpContext context, CancellationToken token)
     {
-        var overview = await ReadDeviceAsync(id, clients, token);
+        DeviceAgentOverview? overview = await ReadDeviceAsync(id, clients, token);
         if (overview is null) return Results.NotFound();
-        var observation = await monitoring.GetSecurityObservationAsync(overview.Device, overview.Registration, token);
-        var desired = await clients.CreateClient("security").GetFromJsonAsync<InventorySettingsSnapshot>($"internal/v1/agent-settings/{id:D}/inventory", token)
+        SecurityObservation observation = await monitoring.GetSecurityObservationAsync(overview.Device, overview.Registration, token);
+        InventorySettingsSnapshot desired = await clients.CreateClient("security").GetFromJsonAsync<InventorySettingsSnapshot>($"internal/v1/agent-settings/{id:D}/inventory", token)
             ?? throw new InvalidOperationException("Security returned empty inventory settings.");
         context.Response.Headers.CacheControl = "private, no-store";
         return Results.Ok(AgentInventorySettingsMonitoring.Evaluate(id, observation.Device, observation.Agent, desired, clock.GetUtcNow()));
@@ -104,19 +115,19 @@ internal static class HostAgentStatusEndpoints
 
     private static async Task<DeviceAgentOverview?> ReadDeviceAsync(Guid id, IHttpClientFactory clients, CancellationToken token)
     {
-        var resources = clients.CreateClient("resources");
-        using var deviceResponse = await resources.GetAsync($"internal/v1/devices/{id:D}/agent", token);
+        HttpClient resources = clients.CreateClient("resources");
+        using HttpResponseMessage deviceResponse = await resources.GetAsync($"internal/v1/devices/{id:D}/agent", token);
         if (deviceResponse.StatusCode == HttpStatusCode.NotFound) return null;
         deviceResponse.EnsureSuccessStatusCode();
-        var device = await deviceResponse.Content.ReadFromJsonAsync<DeviceAgentState>(cancellationToken: token)
+        DeviceAgentState device = await deviceResponse.Content.ReadFromJsonAsync<DeviceAgentState>(cancellationToken: token)
             ?? throw new InvalidOperationException("Resources returned an empty device.");
         AgentRegistrationSummary? registration = null;
         if (device.Eligible)
         {
-            using var registrationsResponse = await resources.GetAsync($"internal/v1/devices/{id:D}/agents", token);
+            using HttpResponseMessage registrationsResponse = await resources.GetAsync($"internal/v1/devices/{id:D}/agents", token);
             if (registrationsResponse.StatusCode == HttpStatusCode.NotFound) return null;
             registrationsResponse.EnsureSuccessStatusCode();
-            var registrations = await registrationsResponse.Content.ReadFromJsonAsync<DeviceAgentRegistrations>(cancellationToken: token)
+            DeviceAgentRegistrations registrations = await registrationsResponse.Content.ReadFromJsonAsync<DeviceAgentRegistrations>(cancellationToken: token)
                 ?? throw new InvalidOperationException("Resources returned empty Agent registrations.");
             registration = registrations.Agents.SingleOrDefault(x => x.RevokedAt is null && x.DeviceGeneration == device.Generation);
         }

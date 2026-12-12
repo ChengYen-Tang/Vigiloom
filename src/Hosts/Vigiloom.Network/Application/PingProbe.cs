@@ -20,7 +20,7 @@ public sealed class SystemPingProbe : IPingProbe
         IPAddress? address;
         if (!IPAddress.TryParse(target, out address))
         {
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
             try
             {
@@ -38,8 +38,8 @@ public sealed class SystemPingProbe : IPingProbe
             return new(PingOutcome.MonitorError, address.ToString(), null);
         try
         {
-            using var ping = new Ping();
-            var reply = await ping.SendPingAsync(address, TimeSpan.FromSeconds(timeoutSeconds), buffer: [], cancellationToken: token);
+            using Ping ping = new();
+            PingReply reply = await ping.SendPingAsync(address, TimeSpan.FromSeconds(timeoutSeconds), buffer: [], cancellationToken: token);
             return reply.Status switch
             {
                 IPStatus.Success => new(PingOutcome.Success, address.ToString(), reply.RoundtripTime),
@@ -52,8 +52,8 @@ public sealed class SystemPingProbe : IPingProbe
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception exception) when (exception is PingException or SocketException or PlatformNotSupportedException or UnauthorizedAccessException or Win32Exception)
         {
-            var cause = exception.GetBaseException();
-            var denied = cause is UnauthorizedAccessException or SocketException { SocketErrorCode: SocketError.AccessDenied } or Win32Exception { NativeErrorCode: 1 or 5 or 13 };
+            Exception cause = exception.GetBaseException();
+            bool denied = cause is UnauthorizedAccessException or SocketException { SocketErrorCode: SocketError.AccessDenied } or Win32Exception { NativeErrorCode: 1 or 5 or 13 };
             return new(denied ? PingOutcome.PermissionDenied : PingOutcome.MonitorError, address.ToString(), null);
         }
     }

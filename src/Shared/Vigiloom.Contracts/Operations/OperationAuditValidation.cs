@@ -16,7 +16,7 @@ public static class OperationAuditValidation
         if (audit.ActorId == Guid.Empty || audit.ResourceId == Guid.Empty || audit.OccurredAt.Offset != TimeSpan.Zero || audit.OccurredAt == default)
             throw new ArgumentException("Invalid audit event metadata.", nameof(audit));
 
-        var (kind, details) = audit.Details switch
+        (short kind, string details) = audit.Details switch
         {
             EventTimelineAccessed access when IsValid(access) => (AuditKinds.EventTimelineAccessedV1, JsonSerializer.Serialize(access)),
             EventEvidenceAccessed access when IsValid(access) => (AuditKinds.EventEvidenceAccessedV1, JsonSerializer.Serialize(access)),
@@ -123,9 +123,12 @@ public static class OperationAuditValidation
         IsVersion(change.PreviousVersion) && IsVersion(change.CurrentVersion);
 
     public static bool IsValid(HostMetricRetentionChanged change) =>
-        HostMetricRetentionLimits.IsValid(change.PreviousRawDays, change.PreviousRollupDays) &&
-        HostMetricRetentionLimits.IsValid(change.CurrentRawDays, change.CurrentRollupDays) &&
+        ValidHistoricalHostRetention(change.PreviousRawDays, change.PreviousRollupDays) &&
+        ValidHistoricalHostRetention(change.CurrentRawDays, change.CurrentRollupDays) &&
         IsVersion(change.PreviousVersion) && IsVersion(change.CurrentVersion);
+
+    private static bool ValidHistoricalHostRetention(int rawDays, int rollupDays) =>
+        rawDays is >= 1 and <= 3650 && rollupDays >= rawDays && rollupDays <= 3650;
 
     public static bool IsValid(TelemetryRetentionChanged change) =>
         TelemetryRetentionLimits.IsValid(change.PreviousLogDays, change.PreviousTraceDays) &&
@@ -154,10 +157,10 @@ public static class OperationAuditValidation
         (change.PreviousVersion == "" || IsVersion(change.PreviousVersion)) && IsVersion(change.CurrentVersion);
 
     public static bool IsValid(ServiceInstanceChanged change) => change.ServiceId.Version == 7 &&
-        change.Action is ServiceInstanceAction.Retired or ServiceInstanceAction.Restored;
+        change.Action is ServiceInstanceAction.Retired or ServiceInstanceAction.Restored or ServiceInstanceAction.Deleted;
     public static bool IsValid(DeploymentLinkChanged change) => change.DeviceId.Version == 7 && change.ServiceInstanceId.Version == 7 &&
         change.Action is DeploymentLinkAction.Created or DeploymentLinkAction.Ended;
-    public static bool IsValid(ServiceCollectionChanged change) => change.Action is ServiceCollectionAction.Stopped or ServiceCollectionAction.Resumed or ServiceCollectionAction.Archived or ServiceCollectionAction.Restored;
+    public static bool IsValid(ServiceCollectionChanged change) => change.Action is ServiceCollectionAction.Stopped or ServiceCollectionAction.Resumed or ServiceCollectionAction.Archived or ServiceCollectionAction.Restored or ServiceCollectionAction.SourceRelinked;
     public static bool IsValid(HealthTargetChanged change) => change.ServiceId.Version == 7 && ValidHealthTarget(change.Current) &&
         IsVersion(change.CurrentVersion) && (change.Action == HealthTargetAction.Created
             ? change.Previous is null && change.PreviousVersion == ""
@@ -192,7 +195,7 @@ public static class OperationAuditValidation
         change.GraceUntil - change.ActivatedAt == TimeSpan.FromHours(24) + TimeSpan.FromMinutes(5) &&
         ((change.Previous == AgentReplayPhase.Disabled && change.Current == AgentReplayPhase.Grace && change.EnforcedAt is null) ||
          (change.Previous == AgentReplayPhase.Grace && change.Current == AgentReplayPhase.Enforced &&
-          change.EnforcedAt is { Offset: var offset } enforced && offset == TimeSpan.Zero && enforced >= change.GraceUntil)) &&
+          change.EnforcedAt is { Offset.Ticks: 0 } enforced && enforced >= change.GraceUntil)) &&
         IsVersion(change.PreviousVersion) && IsVersion(change.CurrentVersion);
 
     public static bool IsValid(AgentInboxSettingsChanged change) =>
@@ -208,7 +211,7 @@ public static class OperationAuditValidation
     {
         if (value is null || value.Length != 12) return false;
         Span<byte> bytes = stackalloc byte[8];
-        return Convert.TryFromBase64String(value, bytes, out var written) && written == bytes.Length;
+        return Convert.TryFromBase64String(value, bytes, out int written) && written == bytes.Length;
     }
 
 }

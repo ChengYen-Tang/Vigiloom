@@ -10,7 +10,7 @@ public sealed class NetworkPingRetentionJob(PingRetentionCleanup cleanup, ILogge
     [DisableConcurrentExecution(10)]
     public async Task RunAsync(CancellationToken token)
     {
-        var (samples, rollups) = await cleanup.RunAsync(token);
+        (long samples, long rollups) = await cleanup.RunAsync(token);
         logger.LogInformation("Ping retention removed {SampleCount} samples and {RollupCount} rollups", samples, rollups);
     }
 }
@@ -20,7 +20,7 @@ public sealed class NetworkPingRollupJob(PingRollupBackfill backfill) : INetwork
     [AutomaticRetry(Attempts = 3)]
     public async Task RunAsync(CancellationToken token)
     {
-        for (var batch = 0; batch < 20; batch++)
+        for (int batch = 0; batch < 20; batch++)
             if (await backfill.RunBatchAsync(token) < PingRollupBackfill.BatchSize) break;
     }
 }

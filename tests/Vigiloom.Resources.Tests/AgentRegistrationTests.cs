@@ -24,26 +24,70 @@ public sealed class AgentRegistrationTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
+    public Task CredentialsRequireAnEnabledDeviceAndItsCurrentGeneration() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            DbContextOptions<ResourcesDbContext> options = new DbContextOptionsBuilder<ResourcesDbContext>()
+                .UseSqlServer(database.ConnectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "resources")).Options;
+            Microsoft.EntityFrameworkCore.Infrastructure.PooledDbContextFactory<ResourcesDbContext> contexts = new(options);
+            AgentRegistration registration = new(contexts, TimeProvider.System,
+                new ResourceWork(new Vigiloom.Infrastructure.Messaging.EventOutbox(new OutboxWriter([]))));
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            Device device = new("Server", "server.example", true, now);
+            RegisteredAgent agent = new()
+            {
+                Id = Guid.CreateVersion7(), DeviceId = device.Id, DeviceGeneration = device.AgentAuthorizationGeneration,
+                Verifier = SHA256.HashData(new byte[32]), CreatedAt = now
+            };
+            await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+            await db.Database.MigrateAsync(token);
+            db.Devices.Add(device);
+            db.Agents.Add(agent);
+            await db.SaveChangesAsync(token);
+            string credential = AgentCredentials.Encode("vla", agent.Id, new byte[32]);
+            Assert.AreEqual(device.Id, (await registration.AuthenticateAsync(credential, token))?.DeviceId);
+
+            device.Update(device.Name, device.Address, true, false, now);
+            await db.SaveChangesAsync(token);
+            Assert.IsNull(await registration.AuthenticateAsync(credential, token));
+            device.Update(device.Name, device.Address, false, true, now);
+            await db.SaveChangesAsync(token);
+            Assert.IsNull(await registration.AuthenticateAsync(credential, token));
+
+            device.Update(device.Name, device.Address, true, true, now);
+            await db.SaveChangesAsync(token);
+            Assert.IsNotNull(await registration.AuthenticateAsync(credential, token));
+            device.Archive(now);
+            await db.SaveChangesAsync(token);
+            Assert.IsNull(await registration.AuthenticateAsync(credential, token));
+            device.Restore(now);
+            device.Update(device.Name, device.Address, true, true, now);
+            await db.SaveChangesAsync(token);
+            Assert.IsNull(await registration.AuthenticateAsync(credential, token));
+            Assert.IsEmpty(await registration.ActiveAsync([agent.Id], token));
+        }, TestContext.CancellationToken);
+
+    [TestMethod]
     public async Task EnrollmentAuthenticatesAndRevocationTakesEffect()
     {
         {
             await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
             {
-                var builder = Host.CreateApplicationBuilder();
+                HostApplicationBuilder builder = Host.CreateApplicationBuilder();
                 builder.Services.AddModuleSqlServer<ResourcesDbContext>(database.ConnectionString, "resources");
                 builder.Services.AddSingleton(TimeProvider.System);
                 builder.Services.AddScoped<AgentRegistration>();
                 builder.Services.AddScoped<IOutboxHandler, TestTemporalOutboxHandler>();
                 builder.Services.AddScoped<OutboxWriter>();
-                builder.Services.AddScoped<TemporalWorkWriter>();
+                builder.Services.AddScoped<Vigiloom.Infrastructure.Messaging.EventOutbox>();
                 builder.Services.AddScoped<ResourceWork>();
-                using var host = builder.Build();
-                var contexts = host.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>();
-                var schedulingOptions = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(database.ConnectionString,
+                using IHost host = builder.Build();
+                IDbContextFactory<ResourcesDbContext> contexts = host.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>();
+                DbContextOptions<SchedulingDbContext> schedulingOptions = new DbContextOptionsBuilder<SchedulingDbContext>().UseSqlServer(database.ConnectionString,
                     sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "scheduling")).Options;
-                await using (var scheduling = new SchedulingDbContext(schedulingOptions)) await scheduling.Database.MigrateAsync(token);
-                var device = new Device("Server", "server.example", true, DateTimeOffset.UtcNow);
-                await using (var db = await contexts.CreateDbContextAsync(token))
+                await using (SchedulingDbContext scheduling = new(schedulingOptions)) await scheduling.Database.MigrateAsync(token);
+                Device device = new("Server", "server.example", true, DateTimeOffset.UtcNow);
+                await using (ResourcesDbContext db = await contexts.CreateDbContextAsync(token))
                 {
                     await db.Database.MigrateAsync(token);
                     db.Devices.Add(device);
@@ -53,54 +97,54 @@ public sealed class AgentRegistrationTests
                 try
                 {
                     AgentEnrollmentIssue issue;
-                    await using (var scope = host.Services.CreateAsyncScope())
+                    await using (AsyncServiceScope scope = host.Services.CreateAsyncScope())
                         issue = await scope.ServiceProvider.GetRequiredService<AgentRegistration>().IssueAsync(device.Id, Guid.CreateVersion7(), token);
                     Assert.AreEqual(AgentRegistrationStatus.Success, issue.Status);
-                    var machineSecret = RandomNumberGenerator.GetBytes(32);
-                    var verifier = SHA256.HashData(machineSecret);
+                    byte[] machineSecret = RandomNumberGenerator.GetBytes(32);
+                    byte[] verifier = SHA256.HashData(machineSecret);
                     AgentEnrollmentResult result;
-                    await using (var scope = host.Services.CreateAsyncScope())
+                    await using (AsyncServiceScope scope = host.Services.CreateAsyncScope())
                         result = await scope.ServiceProvider.GetRequiredService<AgentRegistration>().RedeemAsync(issue.Secret, verifier, token);
                     Assert.AreEqual(AgentRegistrationStatus.Success, result.Status);
                     Assert.IsNotNull(result.AgentId);
-                    await using (var scope = host.Services.CreateAsyncScope())
+                    await using (AsyncServiceScope scope = host.Services.CreateAsyncScope())
                     {
-                        var agents = scope.ServiceProvider.GetRequiredService<AgentRegistration>();
+                        AgentRegistration agents = scope.ServiceProvider.GetRequiredService<AgentRegistration>();
                         Assert.IsNull(await agents.AuthenticateAsync(null, token));
                         Assert.IsNull(await agents.AuthenticateAsync("vlg_not-an-agent-credential", token));
                         Assert.AreEqual(result.AgentId, (await agents.RedeemAsync(issue.Secret, verifier, token)).AgentId);
                         Assert.AreEqual(AgentRegistrationStatus.Invalid, (await agents.RedeemAsync(issue.Secret, new byte[32], token)).Status);
                         Assert.AreEqual(AgentRegistrationStatus.Invalid, (await agents.RecoverAsync(issue.Secret, null, token)).Status);
                     }
-                    var credential = AgentCredentials.Encode("vla", result.AgentId.Value, machineSecret);
-                    Assert.IsTrue(AgentCredentials.TryDecode(issue.Secret, "vle", out var enrollmentId, out var enrollmentBytes));
+                    string credential = AgentCredentials.Encode("vla", result.AgentId.Value, machineSecret);
+                    Assert.IsTrue(AgentCredentials.TryDecode(issue.Secret, "vle", out Guid enrollmentId, out byte[]? enrollmentBytes));
                     CryptographicOperations.ZeroMemory(enrollmentBytes);
-                    var proof = AgentCredentials.Encode("vlr", enrollmentId, machineSecret);
-                    await using (var scope = host.Services.CreateAsyncScope())
+                    string proof = AgentCredentials.Encode("vlr", enrollmentId, machineSecret);
+                    await using (AsyncServiceScope scope = host.Services.CreateAsyncScope())
                         Assert.AreEqual(result.AgentId, (await scope.ServiceProvider.GetRequiredService<AgentRegistration>().RecoverAsync(issue.Secret, proof, token)).AgentId);
-                    var replacementSecret = RandomNumberGenerator.GetBytes(32);
-                    var replacement = AgentCredentials.Encode("vla", result.AgentId.Value, replacementSecret);
-                    await using (var scope = host.Services.CreateAsyncScope())
+                    byte[] replacementSecret = RandomNumberGenerator.GetBytes(32);
+                    string replacement = AgentCredentials.Encode("vla", result.AgentId.Value, replacementSecret);
+                    await using (AsyncServiceScope scope = host.Services.CreateAsyncScope())
                     {
-                        var agents = scope.ServiceProvider.GetRequiredService<AgentRegistration>();
-                        var replacementVerifier = SHA256.HashData(replacementSecret);
+                        AgentRegistration agents = scope.ServiceProvider.GetRequiredService<AgentRegistration>();
+                        byte[] replacementVerifier = SHA256.HashData(replacementSecret);
                         Assert.AreEqual(AgentRegistrationStatus.Success, await agents.BeginRotationAsync(credential, replacementVerifier, token));
                         Assert.AreEqual(AgentRegistrationStatus.Success, await agents.BeginRotationAsync(credential, replacementVerifier, token));
                         Assert.IsNotNull(await agents.AuthenticateAsync(credential, token));
                         Assert.IsNull(await agents.AuthenticateAsync(replacement, token));
                     }
-                    await using (var scope = host.Services.CreateAsyncScope())
+                    await using (AsyncServiceScope scope = host.Services.CreateAsyncScope())
                         Assert.AreEqual(AgentRegistrationStatus.Success, await scope.ServiceProvider.GetRequiredService<AgentRegistration>().FinishRotationAsync(replacement, token));
-                    await using (var scope = host.Services.CreateAsyncScope())
+                    await using (AsyncServiceScope scope = host.Services.CreateAsyncScope())
                     {
-                        var agents = scope.ServiceProvider.GetRequiredService<AgentRegistration>();
+                        AgentRegistration agents = scope.ServiceProvider.GetRequiredService<AgentRegistration>();
                         Assert.AreEqual(AgentRegistrationStatus.Success, await agents.FinishRotationAsync(replacement, token));
                         Assert.IsNull(await agents.AuthenticateAsync(credential, token));
                         Assert.AreEqual(device.Id, (await agents.AuthenticateAsync(replacement, token))?.DeviceId);
                         Assert.AreEqual(AgentRegistrationStatus.Success, await agents.RevokeAsync(result.AgentId.Value, Guid.CreateVersion7(), token));
                         Assert.IsNull(await agents.AuthenticateAsync(replacement, token));
                     }
-                    await using (var scope = host.Services.CreateAsyncScope())
+                    await using (AsyncServiceScope scope = host.Services.CreateAsyncScope())
                         Assert.AreEqual(AgentRegistrationStatus.Success, await scope.ServiceProvider.GetRequiredService<AgentRegistration>()
                             .RevokeEnrollmentAsync(enrollmentId, Guid.CreateVersion7(), token));
                 }

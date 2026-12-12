@@ -27,21 +27,21 @@ internal static class MetricWindowPruning
     {
         if (await db.MetricContexts.AnyAsync(x => x.ServiceId == state.ServiceId && !x.WindowsTracked, token)) return false;
 
-        var nanos = checked((ulong)(state.WindowStart - DateTimeOffset.UnixEpoch).Ticks * 100);
-        if (!MetricWindow.TryForSample(nanos, out var window) || window.Start != nanos) return false;
-        var candidates = await MetricWindowInputs.ReadAsync(db, state.ServiceId, window, token);
+        ulong nanos = checked((ulong)(state.WindowStart - DateTimeOffset.UnixEpoch).Ticks * 100);
+        if (!MetricWindow.TryForSample(nanos, out MetricWindow window) || window.Start != nanos) return false;
+        MetricWindowInputs.Result candidates = await MetricWindowInputs.ReadAsync(db, state.ServiceId, window, token);
         if (candidates.CapacityExceeded) return false;
 
-        var metadata = new Dictionary<long, Metric>();
-        var ids = new List<long>();
+        Dictionary<long, Metric>? metadata = new();
+        List<long> ids = new();
         try
         {
-            foreach (var point in candidates.Points)
+            foreach (MetricPoint? point in candidates.Points)
             {
-                if (!metadata.TryGetValue(point.ContextId, out var metric))
+                if (!metadata.TryGetValue(point.ContextId, out Metric? metric))
                     metadata.Add(point.ContextId, metric = Metric.Parser.ParseFrom(point.Context.MetricPayload));
-                if (!MetricWindowGrouping.TryParse(point.Kind, metric, point.PointPayload, out _, out _, out var timestamp, out var delta) ||
-                    !(delta ? MetricWindow.TryForDeltaEnd(timestamp, out var actual) : MetricWindow.TryForSample(timestamp, out actual)))
+                if (!MetricWindowGrouping.TryParse(point.Kind, metric, point.PointPayload, out _, out _, out ulong timestamp, out bool delta) ||
+                    !(delta ? MetricWindow.TryForDeltaEnd(timestamp, out MetricWindow actual) : MetricWindow.TryForSample(timestamp, out actual)))
                     return false;
                 if (actual == window) ids.Add(point.RowId);
             }
@@ -57,10 +57,10 @@ internal static class MetricWindowPruning
     internal static async Task<(bool Safe, bool Finished)> RemoveExpiredBatchAsync(ServiceObservabilityDbContext db, MetricRollupWindow state, CancellationToken token)
     {
         if (await db.MetricContexts.AnyAsync(x => x.ServiceId == state.ServiceId && !x.WindowsTracked, token)) return (false, false);
-        var nanos = checked((ulong)(state.WindowStart - DateTimeOffset.UnixEpoch).Ticks * 100);
-        if (!MetricWindow.TryForSample(nanos, out var window) || window.Start != nanos) return (false, false);
-        var from = state.WindowStart;
-        var through = from.AddMinutes(5);
+        ulong nanos = checked((ulong)(state.WindowStart - DateTimeOffset.UnixEpoch).Ticks * 100);
+        if (!MetricWindow.TryForSample(nanos, out MetricWindow window) || window.Start != nanos) return (false, false);
+        DateTimeOffset from = state.WindowStart;
+        DateTimeOffset through = from.AddMinutes(5);
         long cursor = 0;
         while (true)
         {
@@ -69,16 +69,16 @@ internal static class MetricWindowPruning
                 .OrderBy(x => x.RowId).Select(x => new { x.RowId, x.ContextId, x.Kind, x.PointPayload, x.Context.MetricPayload })
                 .Take(100).ToArrayAsync(token);
             if (points.Length == 0) return (true, true);
-            var ids = new List<long>(points.Length);
-            var metadata = new Dictionary<long, Metric>();
+            List<long> ids = new(points.Length);
+            Dictionary<long, Metric>? metadata = new();
             try
             {
                 foreach (var point in points)
                 {
-                    if (!metadata.TryGetValue(point.ContextId, out var metric))
+                    if (!metadata.TryGetValue(point.ContextId, out Metric? metric))
                         metadata.Add(point.ContextId, metric = Metric.Parser.ParseFrom(point.MetricPayload));
-                    if (!MetricWindowGrouping.TryParse(point.Kind, metric, point.PointPayload, out _, out _, out var timestamp, out var delta) ||
-                        !(delta ? MetricWindow.TryForDeltaEnd(timestamp, out var actual) : MetricWindow.TryForSample(timestamp, out actual)))
+                    if (!MetricWindowGrouping.TryParse(point.Kind, metric, point.PointPayload, out _, out _, out ulong timestamp, out bool delta) ||
+                        !(delta ? MetricWindow.TryForDeltaEnd(timestamp, out MetricWindow actual) : MetricWindow.TryForSample(timestamp, out actual)))
                         return (false, false);
                     if (actual == window) ids.Add(point.RowId);
                 }

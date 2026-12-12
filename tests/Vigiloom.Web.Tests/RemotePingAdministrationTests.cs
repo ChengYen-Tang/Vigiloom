@@ -11,18 +11,18 @@ public sealed class RemotePingAdministrationTests(TestContext context)
     [TestMethod]
     public async Task SendsRetentionPreviewAndPreservesConflict()
     {
-        var actor = Guid.CreateVersion7();
-        var input = new PingRetentionPreviewRequest(10, 30, "version");
-        using var client = new HttpClient(new Handler(async request =>
+        Guid actor = Guid.CreateVersion7();
+        PingRetentionPreviewRequest input = new(10, 30, "version");
+        using HttpClient client = new(new Handler(async request =>
         {
             Assert.AreEqual("/internal/v1/ping/retention/preview", request.RequestUri!.AbsolutePath);
-            var command = await request.Content!.ReadFromJsonAsync<PingRetentionPreviewCommand>(context.CancellationToken);
+            PingRetentionPreviewCommand? command = await request.Content!.ReadFromJsonAsync<PingRetentionPreviewCommand>(context.CancellationToken);
             Assert.IsNotNull(command);
             Assert.AreEqual(actor, command.Actor);
             Assert.AreEqual(input, command.Input);
             return new HttpResponseMessage(HttpStatusCode.Conflict);
         })) { BaseAddress = new Uri("http://network/") };
-        var remote = (IPingRetentionSettings)new RemotePingAdministration(client);
+        IPingRetentionSettings remote = (IPingRetentionSettings)new RemotePingAdministration(client);
         Assert.IsNull(await remote.PreviewAsync(input, actor, context.CancellationToken));
     }
 

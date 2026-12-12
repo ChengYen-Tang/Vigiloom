@@ -3,6 +3,7 @@ using System;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Vigiloom.HostMonitoring.Persistence;
 
@@ -13,12 +14,14 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
     [DbContext(typeof(HostMonitoringDbContext))]
     partial class HostMonitoringDbContextModelSnapshot : ModelSnapshot
     {
+        public override string LastMigrationId => "20261210063501_SeekExpiredHostMetrics";
+
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("agent")
-                .HasAnnotation("ProductVersion", "10.0.14")
+                .HasAnnotation("ProductVersion", "11.0.0")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -162,8 +165,6 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
 
                     SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("RowId"));
 
-                    b.HasIndex("SettingId");
-
                     b.HasIndex("OccurredAt", "RowId");
 
                     b.HasIndex("DeviceId", "OccurredAt", "RowId");
@@ -215,8 +216,6 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
                     b.HasKey("RowId");
 
                     SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("RowId"));
-
-                    b.HasIndex("SettingId");
 
                     b.HasIndex("OccurredAt", "RowId");
 
@@ -394,6 +393,12 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
 
             modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.AgentSetting", b =>
                 {
+                    b.Property<int>("DisabledFeatures")
+                        .HasColumnType("int");
+
+                    b.Property<int>("EnabledFeatures")
+                        .HasColumnType("int");
+
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
@@ -447,6 +452,15 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
 
             modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.AgentSettingAudit", b =>
                 {
+                    b.Property<int>("DisabledFeatures")
+                        .HasColumnType("int");
+
+                    b.Property<int>("EnabledFeatures")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("EffectiveFeatures")
+                        .HasColumnType("int");
+
                     b.Property<long>("RowId")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bigint");
@@ -495,8 +509,6 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
                     b.HasKey("RowId");
 
                     SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("RowId"));
-
-                    b.HasIndex("SettingId");
 
                     b.HasIndex("OccurredAt", "RowId");
 
@@ -558,6 +570,16 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
                         });
                 });
 
+            modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.DeletedHostDevice", b =>
+                {
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("DeviceId");
+
+                    b.ToTable("DeletedHostDevices", "agent");
+                });
+
             modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.HostAgentStatus", b =>
                 {
                     b.Property<Guid>("Id")
@@ -569,6 +591,9 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
                     b.Property<string>("AppliedConfigurationRevision")
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
+
+                    b.Property<int?>("AppliedFeatures")
+                        .HasColumnType("int");
 
                     b.Property<int?>("AppliedHeartbeatSeconds")
                         .HasColumnType("int");
@@ -977,8 +1002,6 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
 
                     SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("RowId"));
 
-                    b.HasIndex("SourceId");
-
                     b.HasIndex("OccurredAt", "RowId");
 
                     b.HasIndex("DeviceId", "OccurredAt", "RowId");
@@ -1042,62 +1065,13 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
                         .IsUnique();
 
                     b.HasIndex("OccurredAt", "RowId")
-                        .HasDatabaseName("IX_HostMetrics_Retention")
-                        .HasFilter("[Aggregated] = 1");
+                        .HasDatabaseName("IX_HostMetrics_Retention");
 
                     b.HasIndex("AgentId", "OccurredAt", "RowId");
 
                     b.HasIndex("AgentId", "Kind", "OccurredAt", "RowId");
 
                     b.ToTable("HostMetrics", "agent");
-                });
-
-            modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.HostMetricRetentionSetting", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<int>("RawDays")
-                        .HasColumnType("int");
-
-                    b.Property<int>("RollupDays")
-                        .HasColumnType("int");
-
-                    b.Property<long>("RowId")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("RowId"));
-
-                    b.Property<int>("Slot")
-                        .HasColumnType("int");
-
-                    b.Property<byte[]>("Version")
-                        .IsConcurrencyToken()
-                        .IsRequired()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("rowversion");
-
-                    b.HasKey("Id");
-
-                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
-
-                    b.HasIndex("RowId")
-                        .IsUnique();
-
-                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("RowId"));
-
-                    b.HasIndex("Slot")
-                        .IsUnique();
-
-                    b.ToTable("HostMetricRetentionSettings", "agent", t =>
-                        {
-                            t.HasCheckConstraint("CK_HostMetricRetentionSettings_Days", "[RawDays] BETWEEN 1 AND 3650 AND [RollupDays] BETWEEN [RawDays] AND 3650");
-
-                            t.HasCheckConstraint("CK_HostMetricRetentionSettings_Id", "[Id] <> '00000000-0000-0000-0000-000000000000'");
-
-                            t.HasCheckConstraint("CK_HostMetricRetentionSettings_Slot", "[Slot] = 1");
-                        });
                 });
 
             modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.HostMetricRollup", b =>
@@ -1121,7 +1095,7 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
                     b.Property<byte[]>("DimensionBytes")
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("varbinary(512)")
-                        .HasComputedColumnSql("CONVERT(varbinary(512), [Dimension])", true);
+                        .HasComputedColumnSql("CONVERT(varbinary(512), [Dimension])", false);
 
                     b.Property<int>("Kind")
                         .HasColumnType("int");
@@ -1144,7 +1118,7 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
                         .IsRequired()
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("varbinary(256)")
-                        .HasComputedColumnSql("CONVERT(varbinary(256), [Source])", true);
+                        .HasComputedColumnSql("CONVERT(varbinary(256), [Source])", false);
 
                     b.Property<double>("Sum")
                         .HasColumnType("float");
@@ -1251,11 +1225,18 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
                     b.Property<Guid>("ActorId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("AgentId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<int>("Comparison")
                         .HasColumnType("int");
 
                     b.Property<Guid>("DeviceId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Dimension")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
 
                     b.Property<bool>("Enabled")
                         .HasColumnType("bit");
@@ -1263,8 +1244,15 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
                     b.Property<int>("FreshnessSeconds")
                         .HasColumnType("int");
 
+                    b.Property<int?>("Kind")
+                        .HasColumnType("int");
+
                     b.Property<DateTimeOffset>("OccurredAt")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Source")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
 
                     b.Property<Guid>("ThresholdId")
                         .HasColumnType("uniqueidentifier");
@@ -1280,8 +1268,6 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
 
                     SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("RowId"));
 
-                    b.HasIndex("ThresholdId");
-
                     b.HasIndex("DeviceId", "OccurredAt", "RowId");
 
                     b.ToTable("HostMetricThresholdAudits", "agent");
@@ -1289,11 +1275,11 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
 
             modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.HostSecurityBatch", b =>
                 {
-                    b.Property<long>("RowId")
+                    PropertyBuilder<long> rowId = b.Property<long>("RowId")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bigint");
 
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("RowId"));
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(rowId);
 
                     b.Property<Guid>("AgentId")
                         .HasColumnType("uniqueidentifier");
@@ -1307,6 +1293,15 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
                     b.Property<Guid>("DeviceId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("InventoryDeliveryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("InventorySnapshotId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("InventorySource")
+                        .HasColumnType("int");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -1319,12 +1314,18 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
                     b.Property<DateTimeOffset>("ReceivedAt")
                         .HasColumnType("datetimeoffset");
 
-                    b.HasKey("RowId");
+                    KeyBuilder key = b.HasKey("RowId");
 
-                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("RowId"));
+                    SqlServerKeyBuilderExtensions.IsClustered(key);
+
+                    b.HasIndex("InventoryDeliveryId")
+                        .HasFilter("[InventoryDeliveryId] IS NOT NULL");
 
                     b.HasIndex("AgentId", "BatchId")
                         .IsUnique();
+
+                    b.HasIndex("AgentId", "InventorySnapshotId", "InventorySource", "InventoryDeliveryId")
+                        .HasFilter("[InventorySnapshotId] IS NOT NULL");
 
                     b.ToTable("HostSecurityBatches", "agent");
                 });
@@ -1375,7 +1376,8 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
                     SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("RowId"));
 
                     b.HasIndex("AgentId", "BatchId")
-                        .IsUnique();
+                        .IsUnique()
+                        .IncludeProperties("ByteCount");
 
                     b.HasIndex("AgentId", "ReceivedAt", "RowId");
 
@@ -1435,56 +1437,11 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
                     b.ToTable("RuntimeObservations", "agent");
                 });
 
-            modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.AgentMetricSettingAudit", b =>
-                {
-                    b.HasOne("Vigiloom.HostMonitoring.Domain.AgentMetricSetting", null)
-                        .WithMany()
-                        .HasForeignKey("SettingId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.AgentQueueCapacityAudit", b =>
-                {
-                    b.HasOne("Vigiloom.HostMonitoring.Domain.AgentQueueCapacitySetting", null)
-                        .WithMany()
-                        .HasForeignKey("SettingId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-                });
-
             modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.AgentReplayGeneration", b =>
                 {
                     b.HasOne("Vigiloom.HostMonitoring.Domain.AgentReplayPolicy", null)
                         .WithMany()
                         .HasForeignKey("PolicyId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.AgentSettingAudit", b =>
-                {
-                    b.HasOne("Vigiloom.HostMonitoring.Domain.AgentSetting", null)
-                        .WithMany()
-                        .HasForeignKey("SettingId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.HostLogSourceAudit", b =>
-                {
-                    b.HasOne("Vigiloom.HostMonitoring.Domain.HostLogSource", null)
-                        .WithMany()
-                        .HasForeignKey("SourceId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Vigiloom.HostMonitoring.Domain.HostMetricThresholdAudit", b =>
-                {
-                    b.HasOne("Vigiloom.HostMonitoring.Domain.HostMetricThreshold", null)
-                        .WithMany()
-                        .HasForeignKey("ThresholdId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });

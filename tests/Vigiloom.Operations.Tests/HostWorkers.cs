@@ -17,7 +17,7 @@ internal static class HostWorkers
 
     private static void Remove(IServiceCollection services, Func<ServiceDescriptor, bool> predicate)
     {
-        foreach (var descriptor in services.Where(item => item.ServiceType == typeof(IHostedService) && predicate(item)).ToArray())
+        foreach (ServiceDescriptor? descriptor in services.Where(item => item.ServiceType == typeof(IHostedService) && predicate(item)).ToArray())
             services.Remove(descriptor);
     }
 }

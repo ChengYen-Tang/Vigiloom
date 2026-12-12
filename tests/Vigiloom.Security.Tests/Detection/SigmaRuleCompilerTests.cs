@@ -27,14 +27,14 @@ public sealed class SigmaRuleCompilerTests
     [TestMethod]
     public void Compile_MatchesStandardRuleWithAlternativeMappings()
     {
-        var compiled = SigmaRuleCompiler.Compile(Encoding.UTF8.GetBytes(Rule));
+        SigmaCompileResult compiled = SigmaRuleCompiler.Compile(Encoding.UTF8.GetBytes(Rule));
         Assert.IsNotNull(compiled.Rule, compiled.Error);
         Assert.AreEqual("windows", compiled.Rule.Metadata.Product);
-        var fields = new Dictionary<string, List<string>>(StringComparer.Ordinal)
+        Dictionary<string, List<string>>? fields = new(StringComparer.Ordinal)
         {
             ["EventID"] = ["4625"], ["Channel"] = ["Security"], ["SubStatus"] = ["0xc0000072"], ["SubjectUserSid"] = ["S-1-5-18"]
         };
-        var log = new HostEvent(HostEventStatus.Ready, AgentLogSourceKind.WindowsEvent, fields);
+        HostEvent log = new(HostEventStatus.Ready, AgentLogSourceKind.WindowsEvent, fields);
         Assert.AreEqual(SigmaMatch.Yes, compiled.Rule.Match(log));
         fields["SubjectUserSid"] = ["S-1-0-0"];
         Assert.AreEqual(SigmaMatch.No, compiled.Rule.Match(log));
@@ -47,7 +47,7 @@ public sealed class SigmaRuleCompilerTests
     [TestMethod]
     public void Compile_RejectsUnsupportedModifierInsteadOfIgnoringIt()
     {
-        var result = SigmaRuleCompiler.Compile(Encoding.UTF8.GetBytes(Rule.Replace("EventID:", "EventID|re:", StringComparison.Ordinal)));
+        SigmaCompileResult result = SigmaRuleCompiler.Compile(Encoding.UTF8.GetBytes(Rule.Replace("EventID:", "EventID|re:", StringComparison.Ordinal)));
         Assert.IsNull(result.Rule);
         Assert.IsNotNull(result.Error);
         Assert.Contains("Unsupported Sigma modifier", result.Error);
@@ -56,8 +56,8 @@ public sealed class SigmaRuleCompilerTests
     [TestMethod]
     public void Compile_RejectsUnsupportedLogSource()
     {
-        var unsupported = Rule.Replace("service: security", "category: image_load", StringComparison.Ordinal);
-        var result = SigmaRuleCompiler.Compile(Encoding.UTF8.GetBytes(unsupported));
+        string unsupported = Rule.Replace("service: security", "category: image_load", StringComparison.Ordinal);
+        SigmaCompileResult result = SigmaRuleCompiler.Compile(Encoding.UTF8.GetBytes(unsupported));
         Assert.IsNull(result.Rule);
         Assert.AreEqual("Unsupported Sigma log source.", result.Error);
     }
@@ -79,12 +79,12 @@ public sealed class SigmaRuleCompilerTests
             <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System><Provider Name="Microsoft-Windows-Security-Auditing"/><EventID>4688</EventID><Channel>Security</Channel></System>
             <EventData><Data Name="NewProcessName">C:\Windows\System32\powershell.exe</Data></EventData></Event>
             """;
-        var entry = new HostLogEntry(Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), AgentLogSourceKind.WindowsEvent,
+        HostLogEntry entry = new(Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), AgentLogSourceKind.WindowsEvent,
             "test", 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, xml, null, null, null, null, null, null);
-        var compiled = SigmaRuleCompiler.Compile(Encoding.UTF8.GetBytes(yaml));
+        SigmaCompileResult compiled = SigmaRuleCompiler.Compile(Encoding.UTF8.GetBytes(yaml));
         Assert.IsNotNull(compiled.Rule, compiled.Error);
         Assert.AreEqual(SigmaMatch.Yes, compiled.Rule.Match(HostEventDecoder.Decode(entry)));
-        var wrongProvider = entry with { Content = xml.Replace("Microsoft-Windows-Security-Auditing", "Other-Provider", StringComparison.Ordinal) };
+        HostLogEntry wrongProvider = entry with { Content = xml.Replace("Microsoft-Windows-Security-Auditing", "Other-Provider", StringComparison.Ordinal) };
         Assert.AreEqual(SigmaMatch.No, compiled.Rule.Match(HostEventDecoder.Decode(wrongProvider)));
     }
 
@@ -102,13 +102,13 @@ public sealed class SigmaRuleCompilerTests
                 - 'invalid user'
               condition: keywords
             """;
-        var compiled = SigmaRuleCompiler.Compile(Encoding.UTF8.GetBytes(yaml));
+        SigmaCompileResult compiled = SigmaRuleCompiler.Compile(Encoding.UTF8.GetBytes(yaml));
         Assert.IsNotNull(compiled.Rule, compiled.Error);
-        var fields = new Dictionary<string, List<string>>(StringComparer.Ordinal)
+        Dictionary<string, List<string>>? fields = new(StringComparer.Ordinal)
         {
             ["SYSLOG_IDENTIFIER"] = ["sshd"], ["MESSAGE"] = ["Failed password for user"]
         };
-        var log = new HostEvent(HostEventStatus.Ready, AgentLogSourceKind.Journal, fields);
+        HostEvent log = new(HostEventStatus.Ready, AgentLogSourceKind.Journal, fields);
         Assert.AreEqual(SigmaMatch.Yes, compiled.Rule.Match(log));
         fields["MESSAGE"] = ["Accepted password"];
         Assert.AreEqual(SigmaMatch.No, compiled.Rule.Match(log));
@@ -133,12 +133,12 @@ public sealed class SigmaRuleCompilerTests
             <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System><EventID>1102</EventID><Channel>Security</Channel></System>
             <UserData><LogFileCleared xmlns="http://manifests.microsoft.com/win/2004/08/windows/eventlog"><SubjectUserName>alice &amp; bob</SubjectUserName></LogFileCleared></UserData></Event>
             """;
-        var entry = new HostLogEntry(Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), AgentLogSourceKind.WindowsEvent,
+        HostLogEntry entry = new(Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), AgentLogSourceKind.WindowsEvent,
             "test", 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, xml, null, null, null, null, null, null);
-        var compiled = SigmaRuleCompiler.Compile(Encoding.UTF8.GetBytes(yaml));
+        SigmaCompileResult compiled = SigmaRuleCompiler.Compile(Encoding.UTF8.GetBytes(yaml));
         Assert.IsNotNull(compiled.Rule, compiled.Error);
         Assert.AreEqual(SigmaMatch.Yes, compiled.Rule.Match(HostEventDecoder.Decode(entry)));
-        var negated = SigmaRuleCompiler.Compile(Encoding.UTF8.GetBytes(yaml.Replace("condition: keywords", "condition: not keywords", StringComparison.Ordinal)));
+        SigmaCompileResult negated = SigmaRuleCompiler.Compile(Encoding.UTF8.GetBytes(yaml.Replace("condition: keywords", "condition: not keywords", StringComparison.Ordinal)));
         Assert.IsNotNull(negated.Rule, negated.Error);
         Assert.AreEqual(SigmaMatch.No, negated.Rule.Match(HostEventDecoder.Decode(entry)));
     }
@@ -146,9 +146,9 @@ public sealed class SigmaRuleCompilerTests
     [TestMethod]
     public void Compile_DistinguishesNullFromQuotedEmptyString()
     {
-        var nullRule = Rule.Replace("EventID: [4625, 4776]", "EventID:", StringComparison.Ordinal);
+        string nullRule = Rule.Replace("EventID: [4625, 4776]", "EventID:", StringComparison.Ordinal);
         Assert.IsNull(SigmaRuleCompiler.Compile(Encoding.UTF8.GetBytes(nullRule)).Rule);
-        var emptyRule = Rule.Replace("EventID: [4625, 4776]", "EventID: ''", StringComparison.Ordinal);
+        string emptyRule = Rule.Replace("EventID: [4625, 4776]", "EventID: ''", StringComparison.Ordinal);
         Assert.IsNotNull(SigmaRuleCompiler.Compile(Encoding.UTF8.GetBytes(emptyRule)).Rule);
     }
 }

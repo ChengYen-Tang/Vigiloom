@@ -12,19 +12,19 @@ public sealed class RemoteObservationPublicTests(TestContext context)
     [TestMethod]
     public async Task ReadsPublicStatusAndHistoryAndHidesWithdrawnPublication()
     {
-        var id = Guid.CreateVersion7();
-        var now = DateTimeOffset.UtcNow;
-        var visible = true;
-        var revokeOnStatus = false;
-        var revokeOnHistory = false;
-        var changeSourceOnHistory = false;
-        var tightenPolicyOnHistory = false;
+        Guid id = Guid.CreateVersion7();
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        bool visible = true;
+        bool revokeOnStatus = false;
+        bool revokeOnHistory = false;
+        bool changeSourceOnHistory = false;
+        bool tightenPolicyOnHistory = false;
         byte[] sourceVersion = [2];
-        var policy = new PublishedServicePolicy(id, "Public app", PublicationPolicy.ServiceHistoryDetailsVersion, now.AddDays(-1), "version");
-        using var resources = new HttpClient(new Handler(request => visible
+        PublishedServicePolicy? policy = new(id, "Public app", PublicationPolicy.ServiceHistoryDetailsVersion, now.AddDays(-1), "version");
+        using HttpClient resources = new(new Handler(request => visible
             ? new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(policy) }
             : new HttpResponseMessage(HttpStatusCode.NotFound))) { BaseAddress = new Uri("http://resources/") };
-        using var observations = new HttpClient(new Handler(request =>
+        using HttpClient observations = new(new Handler(request =>
         {
             object body = request.RequestUri!.AbsolutePath switch
             {
@@ -49,11 +49,11 @@ public sealed class RemoteObservationPublicTests(TestContext context)
             if (tightenPolicyOnHistory) policy = policy with { PolicyVersion = PublicationPolicy.BaselineVersion };
             return new ServiceHealthHistory([new(now.AddHours(-1), now, ServiceHealthState.Healthy, 0)], 1, 1);
         }
-        using var network = new HttpClient(new Handler(_ => throw new InvalidOperationException("Unexpected network request."))) { BaseAddress = new Uri("http://network/") };
-        var observation = new PublicObservationClient(observations);
-        var reader = new RemotePublicReader(resources, new RemoteNetworkPublicClient(network), observation);
+        using HttpClient network = new(new Handler(_ => throw new InvalidOperationException("Unexpected network request."))) { BaseAddress = new Uri("http://network/") };
+        PublicObservationClient observation = new(observations);
+        RemotePublicReader? reader = new(resources, new RemoteNetworkPublicClient(network), observation);
         Assert.AreEqual("Healthy", (await reader.ServiceAsync(id, context.CancellationToken))!.State);
-        var history = new PublicServiceHistoryReader(reader, observation);
+        PublicServiceHistoryReader history = new(reader, observation);
         Assert.IsNotNull(await history.ReadAsync(id, now.AddHours(-1), now, context.CancellationToken));
         revokeOnStatus = true;
         Assert.IsNull(await reader.ServiceAsync(id, context.CancellationToken));

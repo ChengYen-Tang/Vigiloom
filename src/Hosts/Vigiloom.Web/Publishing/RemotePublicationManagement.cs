@@ -29,13 +29,13 @@ internal sealed class RemotePublicationManagement(HttpClient client)
         SendAsync<PublicationTemplateRetirement, TemplateOperationResult<PublicationTemplateRetirementPreview>>(HttpMethod.Post, $"templates/{id:D}/retirement-preview", input, actor, token);
     public async Task<TemplateOperationResult<bool>> ConfirmRetireAsync(Guid id, ConfirmPublicationTemplateRetirement input, Guid actor, CancellationToken token)
     {
-        var status = await SendAsync<ConfirmPublicationTemplateRetirement, TemplateOperationStatus>(HttpMethod.Post, $"templates/{id:D}/retire", input, actor, token);
+        TemplateOperationStatus status = await SendAsync<ConfirmPublicationTemplateRetirement, TemplateOperationStatus>(HttpMethod.Post, $"templates/{id:D}/retire", input, actor, token);
         return new(status, status == TemplateOperationStatus.Success);
     }
 
     private async Task<T?> GetAsync<T>(string path, CancellationToken token)
     {
-        using var response = await client.GetAsync(Root + path, token);
+        using HttpResponseMessage response = await client.GetAsync(Root + path, token);
         if (response.StatusCode == HttpStatusCode.NotFound) return default;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken: token) ?? throw new InvalidOperationException("The resource service returned an empty response.");
@@ -43,8 +43,8 @@ internal sealed class RemotePublicationManagement(HttpClient client)
 
     private async Task<TOutput> SendAsync<TInput, TOutput>(HttpMethod method, string path, TInput input, Guid actor, CancellationToken token)
     {
-        using var request = new HttpRequestMessage(method, Root + path) { Content = JsonContent.Create(new PublicationManagementRequest<TInput>(input, actor)) };
-        using var response = await client.SendAsync(request, token);
+        using HttpRequestMessage request = new(method, Root + path) { Content = JsonContent.Create(new PublicationManagementRequest<TInput>(input, actor)) };
+        using HttpResponseMessage response = await client.SendAsync(request, token);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<TOutput>(cancellationToken: token) ?? throw new InvalidOperationException("The resource service returned an empty response.");
     }

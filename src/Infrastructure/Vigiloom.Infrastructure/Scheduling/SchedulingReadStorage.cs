@@ -11,8 +11,8 @@ public sealed class SchedulingReadStorage
 
     public SchedulingReadStorage(string connectionString)
     {
-        var connection = new SqlConnectionStringBuilder(connectionString) { ConnectTimeout = 5 };
-        var options = SchedulingRegistration.StorageOptions(prepareSchema: false);
+        SqlConnectionStringBuilder connection = new(connectionString) { ConnectTimeout = 5 };
+        SqlServerStorageOptions? options = SchedulingRegistration.StorageOptions(prepareSchema: false);
         options.CommandTimeout = TimeSpan.FromSeconds(5);
         options.TryAutoDetectSchemaDependentOptions = false;
         ConnectionString = connection.ConnectionString;

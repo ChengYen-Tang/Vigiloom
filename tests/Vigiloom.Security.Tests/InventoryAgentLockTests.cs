@@ -15,13 +15,13 @@ public sealed class InventoryAgentLockTests
     public Task Lock_SerializesOneAgentWithoutBlockingAnother() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            await using var first = new SqlConnection(database.ConnectionString);
-            await using var second = new SqlConnection(database.ConnectionString);
+            await using SqlConnection first = new(database.ConnectionString);
+            await using SqlConnection second = new(database.ConnectionString);
             await first.OpenAsync(token);
             await second.OpenAsync(token);
-            await using var firstTransaction = await first.BeginTransactionAsync(token);
-            await using var secondTransaction = await second.BeginTransactionAsync(token);
-            var agent = Guid.CreateVersion7();
+            await using System.Data.Common.DbTransaction firstTransaction = await first.BeginTransactionAsync(token);
+            await using System.Data.Common.DbTransaction secondTransaction = await second.BeginTransactionAsync(token);
+            Guid agent = Guid.CreateVersion7();
             Assert.IsTrue(await InventoryAgentLock.TryAcquireAsync(first, firstTransaction, agent, 0, token));
             Assert.IsFalse(await InventoryAgentLock.TryAcquireAsync(second, secondTransaction, agent, 0, token));
             Assert.IsTrue(await InventoryAgentLock.TryAcquireAsync(second, secondTransaction, Guid.CreateVersion7(), 0, token));

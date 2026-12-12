@@ -15,7 +15,7 @@ internal static class HostAgentSettingsEndpoints
             UpdateInternalAsync(settings, null, command, token));
         app.MapPost("/internal/v1/agent-settings/devices/{deviceId:guid}", async (Guid deviceId, AgentSettingsCommand command, HostAgentConfiguration settings, IHttpClientFactory clients, CancellationToken token) =>
             await ResourceDevices.ExistsAsync(clients, deviceId, token) ? await UpdateInternalAsync(settings, deviceId, command, token) : Results.NotFound());
-        var admin = app.MapGroup("/api/v1/agent-management/settings").RequireAuthorization("Administrator").RequireRateLimiting("api-client");
+        RouteGroupBuilder admin = app.MapGroup("/api/v1/agent-management/settings").RequireAuthorization("Administrator").RequireRateLimiting("api-client");
         admin.MapGet("/platform", (HostAgentConfiguration settings, HttpContext context, CancellationToken token) => ReadAsync(settings, null, context, token))
             .Produces<AgentSettingsView>().ProducesProblem(401).ProducesProblem(403).WithSummary("Read platform Agent scheduling settings");
         admin.MapPut("/platform", (AgentSettingsUpdate input, HostAgentConfiguration settings, HttpContext context, CancellationToken token) => UpdateAsync(settings, null, input, context, token))
@@ -39,7 +39,7 @@ internal static class HostAgentSettingsEndpoints
     private static async Task<IResult> UpdateInternalAsync(HostAgentConfiguration settings, Guid? deviceId, AgentSettingsCommand command, CancellationToken token)
     {
         if (command.Actor == Guid.Empty || command.Input is null || !AgentConfiguration.Valid(command.Input.Overrides)) return Results.BadRequest();
-        var saved = await settings.UpdateAsync(deviceId, command.Input, command.Actor, token);
+        AgentSettingsView? saved = await settings.UpdateAsync(deviceId, command.Input, command.Actor, token);
         return saved is null ? Results.Conflict() : Results.Ok(saved);
     }
 

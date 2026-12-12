@@ -43,17 +43,17 @@ public sealed class AssignmentVerifier
     public async Task<UpdateAuthorization> CheckAsync(Guid updateId, CancellationToken token)
     {
         if (updateId != expected.UpdateId) return UpdateAuthorization.NoLongerAuthorized;
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15), clock);
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(15), clock);
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
+            using HttpRequestMessage request = new(HttpMethod.Get, endpoint);
             request.Headers.Authorization = authorization;
-            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            using HttpResponseMessage response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             if (response.StatusCode == HttpStatusCode.NoContent) return UpdateAuthorization.NoLongerAuthorized;
             if (response.StatusCode != HttpStatusCode.OK) return UpdateAuthorization.Unavailable;
             await response.Content.LoadIntoBufferAsync(4096, timeout.Token);
-            var current = await response.Content.ReadFromJsonAsync<AgentVersionTarget>(cancellationToken: timeout.Token);
+            AgentVersionTarget? current = await response.Content.ReadFromJsonAsync<AgentVersionTarget>(cancellationToken: timeout.Token);
             if (current?.IsValid() != true) return UpdateAuthorization.Unavailable;
             return current == expected ? UpdateAuthorization.Authorized : UpdateAuthorization.NoLongerAuthorized;
         }

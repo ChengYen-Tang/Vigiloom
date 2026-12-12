@@ -23,9 +23,9 @@ public sealed class LineChannel(IDbContextFactory<OperationsDbContext> contexts,
 
     public async Task<LineChannelView> GetAsync(CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var settings = await db.LineSettings.AsNoTracking().SingleOrDefaultAsync(token);
-        var groups = await db.LineGroups.AsNoTracking().OrderByDescending(x => x.LastSeenAt)
+        await using OperationsDbContext db = await contexts.CreateDbContextAsync(token);
+        LineSettings? settings = await db.LineSettings.AsNoTracking().SingleOrDefaultAsync(token);
+        LineGroupView[] groups = await db.LineGroups.AsNoTracking().OrderByDescending(x => x.LastSeenAt)
             .Select(x => new LineGroupView(x.Id, x.ExternalId, x.Name, x.Approved, x.LastSeenAt)).ToArrayAsync(token);
         return new(settings?.Enabled ?? false, settings?.ProtectedAccessToken is not null,
             settings?.ProtectedChannelSecret is not null, groups, settings?.AggregationSeconds ?? 10);
@@ -35,9 +35,9 @@ public sealed class LineChannel(IDbContextFactory<OperationsDbContext> contexts,
     {
         if (actor == Guid.Empty || update.AccessToken is { Length: > 4096 } || update.ChannelSecret is { Length: > 4096 } ||
             update.AggregationSeconds is < 0 or > 300) return false;
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        var settings = await db.LineSettings.SingleOrDefaultAsync(token);
+        await using OperationsDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        LineSettings? settings = await db.LineSettings.SingleOrDefaultAsync(token);
         if (settings is null) { settings = new LineSettings(); db.LineSettings.Add(settings); }
         if (!string.IsNullOrWhiteSpace(update.AccessToken)) settings.ProtectedAccessToken = protector.Protect(update.AccessToken.Trim());
         if (!string.IsNullOrWhiteSpace(update.ChannelSecret)) settings.ProtectedChannelSecret = protector.Protect(update.ChannelSecret.Trim());
@@ -58,9 +58,9 @@ public sealed class LineChannel(IDbContextFactory<OperationsDbContext> contexts,
     public async Task<bool> SetGroupAsync(Guid id, string? name, bool approved, Guid actor, CancellationToken token)
     {
         if (actor == Guid.Empty || name is { Length: > 256 }) return false;
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
-        var group = await db.LineGroups.SingleOrDefaultAsync(x => x.Id == id, token);
+        await using OperationsDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        LineGroup? group = await db.LineGroups.SingleOrDefaultAsync(x => x.Id == id, token);
         if (group is null) return false;
         group.Name = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
         group.Approved = approved;
@@ -73,21 +73,21 @@ public sealed class LineChannel(IDbContextFactory<OperationsDbContext> contexts,
 
     public async Task<string?> GetChannelSecretAsync(CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var secret = await db.LineSettings.AsNoTracking().Select(x => x.ProtectedChannelSecret).SingleOrDefaultAsync(token);
+        await using OperationsDbContext db = await contexts.CreateDbContextAsync(token);
+        string? secret = await db.LineSettings.AsNoTracking().Select(x => x.ProtectedChannelSecret).SingleOrDefaultAsync(token);
         return secret is null ? null : protector.Unprotect(secret);
     }
 
     public async Task RecordCandidatesAsync(IReadOnlyList<string> candidates, CancellationToken token)
     {
         if (candidates.Count == 0) return;
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        var existing = await db.LineGroups.Where(x => candidates.Contains(x.ExternalId)).ToDictionaryAsync(x => x.ExternalId, token);
-        var now = clock.GetUtcNow();
-        foreach (var externalId in candidates)
+        await using OperationsDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        Dictionary<string, LineGroup> existing = await db.LineGroups.Where(x => candidates.Contains(x.ExternalId)).ToDictionaryAsync(x => x.ExternalId, token);
+        DateTimeOffset now = clock.GetUtcNow();
+        foreach (string? externalId in candidates)
         {
-            if (existing.TryGetValue(externalId, out var group)) group.LastSeenAt = now;
+            if (existing.TryGetValue(externalId, out LineGroup? group)) group.LastSeenAt = now;
             else db.LineGroups.Add(new LineGroup { ExternalId = externalId, LastSeenAt = now });
         }
         await db.SaveChangesAsync(token);

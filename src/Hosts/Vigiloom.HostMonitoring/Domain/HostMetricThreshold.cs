@@ -26,6 +26,10 @@ public sealed class HostMetricThresholdAudit
 {
     public long RowId { get; private set; }
     public Guid ThresholdId { get; set; }
+    public Guid? AgentId { get; set; }
+    public AgentMetricKind? Kind { get; set; }
+    public string? Source { get; set; }
+    public string? Dimension { get; set; }
     public Guid DeviceId { get; set; }
     public Guid ActorId { get; set; }
     public DateTimeOffset OccurredAt { get; set; }

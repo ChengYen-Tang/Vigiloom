@@ -1,0 +1,61 @@
+@using System.Security.Claims
+@using Vigiloom.Contracts.Services
+@using Vigiloom.Web.Services
+@inject InstanceManagement Instances
+@inject NavigationManager Navigation
+
+@if (instance is { } item)
+{
+    <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="instance-title">
+        <div class="heading"><h2 id="instance-title">@item.ExternalInstanceId</h2><a class="button" href="@Close">@T("關閉", "关闭", "Close")</a></div>
+        @if (error is not null) { <p class="bad" role="alert">@error</p> }
+        <form method="post" @formname="application-instance" @onsubmit="ApplyAsync" class="form-grid">
+            <AntiforgeryToken /><input type="hidden" name="version" value="@item.Version" />
+            @if (Action == "delete")
+            {
+                <p>@T("永久刪除此實例及專屬監控歷史。操作稽核會保留。", "永久删除此实例及专属监控历史。操作审计会保留。", "Permanently delete this instance and its monitoring history. Audit records are retained.")</p>
+                <label class="check"><input type="checkbox" name="confirm" value="yes" required />@T("確認永久刪除", "确认永久删除", "Confirm permanent deletion")</label>
+                <div><button type="submit" class="button primary">@T("永久刪除", "永久删除", "Permanently delete")</button></div>
+            }
+            else
+            {
+                <div class="actions">
+                    @if (item.RetiredAt is null) { <button class="button" type="submit" name="operation" value="retire">@T("停用實例", "停用实例", "Retire instance")</button> }
+                    else { <button class="button" type="submit" name="operation" value="restore">@T("恢復實例", "恢复实例", "Restore instance")</button> }
+                    <a class="button" href="@Navigation.GetUriWithQueryParameter("action", "delete")">@T("永久刪除", "永久删除", "Permanently delete")</a>
+                </div>
+            }
+        </form>
+    </section></div>
+}
+
+@code {
+    [Parameter] public Guid ServiceId { get; set; }
+    [Parameter] public Guid InstanceId { get; set; }
+    [Parameter] public string? Action { get; set; }
+    [Parameter, EditorRequired] public string Close { get; set; } = "";
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private ServiceInstanceSummary? instance;
+    private string? error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        IReadOnlyList<ServiceInstanceSummary> selected = await Instances.GetInstancesAsync(ServiceId, [InstanceId], HttpContext.RequestAborted);
+        instance = selected.FirstOrDefault(candidate => candidate.Id == InstanceId && candidate.ServiceId == ServiceId);
+    }
+
+    private async Task ApplyAsync()
+    {
+        if (instance is not { } current || !Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return;
+        CancellationToken token = HttpContext.RequestAborted;
+        IFormCollection values = await HttpContext.Request.ReadFormAsync(token);
+        string version = values["version"].ToString();
+        string operation = values["operation"].ToString();
+        InstanceChangeStatus result = Action == "delete" && values["confirm"] == "yes"
+            ? await Instances.DeleteAsync(ServiceId, current.Id, version, actor, token)
+            : operation is "retire" or "restore" ? await Instances.SetRetiredAsync(current.Id, version, operation == "retire", actor, token)
+            : InstanceChangeStatus.Conflict;
+        if (result == InstanceChangeStatus.Updated) Navigation.NavigateTo(Close, forceLoad: true);
+        else error = T("無法完成操作，請重新載入後再試。", "无法完成操作，请重新加载后重试。", "Could not complete the action. Reload and try again.");
+    }
+}

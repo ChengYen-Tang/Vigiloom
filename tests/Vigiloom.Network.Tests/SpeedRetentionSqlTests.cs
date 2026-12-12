@@ -26,21 +26,21 @@ public sealed class SpeedRetentionSqlTests
     [TestMethod]
     public Task Eligibility_UsesExactCutoffAndTwentyFourHourBoundary() => WithDatabase(async (factory, _, token) =>
     {
-        var now = DateTimeOffset.UtcNow;
-        var cutoff = now.AddDays(-365);
-        var protectedSince = now.AddHours(-24);
-        var before = Run(cutoff.AddTicks(-1), SpeedTestState.Success);
-        var atCutoff = Run(cutoff, SpeedTestState.Success);
-        var afterCutoff = Run(cutoff.AddTicks(1), SpeedTestState.Success);
-        var atProtectedStart = Run(cutoff.AddDays(-1), SpeedTestState.Success);
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        DateTimeOffset cutoff = now.AddDays(-365);
+        DateTimeOffset protectedSince = now.AddHours(-24);
+        SpeedRun before = Run(cutoff.AddTicks(-1), SpeedTestState.Success);
+        SpeedRun atCutoff = Run(cutoff, SpeedTestState.Success);
+        SpeedRun afterCutoff = Run(cutoff.AddTicks(1), SpeedTestState.Success);
+        SpeedRun? atProtectedStart = Run(cutoff.AddDays(-1), SpeedTestState.Success);
         atProtectedStart.StartedAt = protectedSince;
-        var afterProtectedStart = Run(cutoff.AddDays(-1), SpeedTestState.Success);
+        SpeedRun? afterProtectedStart = Run(cutoff.AddDays(-1), SpeedTestState.Success);
         afterProtectedStart.StartedAt = protectedSince.AddTicks(1);
-        var queued = Run(cutoff.AddDays(-1), SpeedTestState.Queued);
-        await using var db = await factory.CreateDbContextAsync(token);
+        SpeedRun queued = Run(cutoff.AddDays(-1), SpeedTestState.Queued);
+        await using NetworkDbContext db = await factory.CreateDbContextAsync(token);
         db.SpeedRuns.AddRange(before, atCutoff, afterCutoff, atProtectedStart, afterProtectedStart, queued);
         await db.SaveChangesAsync(token);
-        var actual = await SpeedRetentionEligibility.Apply(db.SpeedRuns.AsNoTracking(), cutoff, protectedSince)
+        Guid[] actual = await SpeedRetentionEligibility.Apply(db.SpeedRuns.AsNoTracking(), cutoff, protectedSince)
             .Select(x => x.Id).ToArrayAsync(token);
         Assert.HasCount(2, actual);
         Assert.Contains(before.Id, actual);
@@ -50,29 +50,29 @@ public sealed class SpeedRetentionSqlTests
     [TestMethod]
     public Task Cleanup_ConcurrentWorkersKeepActiveAndRecentRunsAndRecordCommittedBatches() => WithDatabase(async (factory, _, token) =>
     {
-        var protection = new EphemeralDataProtectionProvider();
-        var settings = new SpeedRetentionSettings(factory, new OperationAuditWriter(), protection);
+        EphemeralDataProtectionProvider protection = new();
+        SpeedRetentionSettings settings = new(factory, new OperationAuditWriter(), protection);
         await settings.GetAsync(token);
-        var now = DateTimeOffset.UtcNow;
-        await using (var db = await factory.CreateDbContextAsync(token))
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        await using (NetworkDbContext db = await factory.CreateDbContextAsync(token))
         {
-            for (var i = 0; i < 501; i++) db.SpeedRuns.Add(Run(now.AddDays(-366), SpeedTestState.Success));
+            for (int i = 0; i < 501; i++) db.SpeedRuns.Add(Run(now.AddDays(-366), SpeedTestState.Success));
             db.SpeedRuns.Add(Run(now.AddDays(-364), SpeedTestState.Success));
-            var recentStart = Run(now.AddDays(-366), SpeedTestState.Success);
+            SpeedRun? recentStart = Run(now.AddDays(-366), SpeedTestState.Success);
             recentStart.StartedAt = now.AddHours(-1);
             db.SpeedRuns.Add(recentStart);
-            var queued = Run(now.AddDays(-366), SpeedTestState.Queued); queued.Location = "queue";
-            var running = Run(now.AddDays(-366), SpeedTestState.Running); running.Location = "running";
+            SpeedRun? queued = Run(now.AddDays(-366), SpeedTestState.Queued); queued.Location = "queue";
+            SpeedRun? running = Run(now.AddDays(-366), SpeedTestState.Running); running.Location = "running";
             db.SpeedRuns.AddRange(queued, running);
             await db.SaveChangesAsync(token);
         }
 
-        var results = await Task.WhenAll(new SpeedRetentionCleanup(factory).RunAsync(token), new SpeedRetentionCleanup(factory).RunAsync(token));
+        int[] results = await Task.WhenAll(new SpeedRetentionCleanup(factory).RunAsync(token), new SpeedRetentionCleanup(factory).RunAsync(token));
         Assert.AreEqual(501, results.Sum());
-        var snapshot = await settings.GetAsync(token);
+        SpeedRetentionSnapshot snapshot = await settings.GetAsync(token);
         Assert.AreEqual(501L, snapshot.DeletedTotal);
         Assert.IsNotNull(snapshot.LastBatchAt);
-        await using var verify = await factory.CreateDbContextAsync(token);
+        await using NetworkDbContext verify = await factory.CreateDbContextAsync(token);
         Assert.AreEqual(4, await verify.SpeedRuns.CountAsync(token));
         Assert.AreEqual(1, await verify.SpeedRuns.CountAsync(x => x.State == SpeedTestState.Queued, token));
         Assert.AreEqual(1, await verify.SpeedRuns.CountAsync(x => x.State == SpeedTestState.Running, token));
@@ -81,21 +81,21 @@ public sealed class SpeedRetentionSqlTests
     [TestMethod]
     public Task Cleanup_RespectsOneDayPolicyAndRecentStartProtection() => WithDatabase(async (factory, _, token) =>
     {
-        var settings = new SpeedRetentionSettings(factory, new OperationAuditWriter(), new EphemeralDataProtectionProvider());
+        SpeedRetentionSettings settings = new(factory, new OperationAuditWriter(), new EphemeralDataProtectionProvider());
         await settings.GetAsync(token);
-        var now = DateTimeOffset.UtcNow;
-        var due = Run(now.AddHours(-24).AddMinutes(-2), SpeedTestState.Success);
-        var recent = Run(now.AddHours(-24).AddMinutes(2), SpeedTestState.Success);
-        var recentlyStarted = Run(now.AddDays(-2), SpeedTestState.Success);
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        SpeedRun due = Run(now.AddHours(-24).AddMinutes(-2), SpeedTestState.Success);
+        SpeedRun recent = Run(now.AddHours(-24).AddMinutes(2), SpeedTestState.Success);
+        SpeedRun? recentlyStarted = Run(now.AddDays(-2), SpeedTestState.Success);
         recentlyStarted.StartedAt = now.AddHours(-24).AddMinutes(2);
-        await using (var db = await factory.CreateDbContextAsync(token))
+        await using (NetworkDbContext db = await factory.CreateDbContextAsync(token))
         {
             await db.SpeedSettings.ExecuteUpdateAsync(x => x.SetProperty(s => s.RetentionDays, 1), token);
             db.SpeedRuns.AddRange(due, recent, recentlyStarted);
             await db.SaveChangesAsync(token);
         }
         Assert.AreEqual(1, await new SpeedRetentionCleanup(factory).RunAsync(token));
-        await using var verify = await factory.CreateDbContextAsync(token);
+        await using NetworkDbContext verify = await factory.CreateDbContextAsync(token);
         Assert.IsFalse(await verify.SpeedRuns.AnyAsync(x => x.Id == due.Id, token));
         Assert.IsTrue(await verify.SpeedRuns.AnyAsync(x => x.Id == recent.Id, token));
         Assert.IsTrue(await verify.SpeedRuns.AnyAsync(x => x.Id == recentlyStarted.Id, token));
@@ -104,23 +104,23 @@ public sealed class SpeedRetentionSqlTests
     [TestMethod]
     public Task Cleanup_LimitsEachRunAndPreservesRetainedRows() => WithDatabase(async (factory, _, token) =>
     {
-        var settings = new SpeedRetentionSettings(factory, new OperationAuditWriter(), new EphemeralDataProtectionProvider());
+        SpeedRetentionSettings settings = new(factory, new OperationAuditWriter(), new EphemeralDataProtectionProvider());
         await settings.GetAsync(token);
-        var now = DateTimeOffset.UtcNow;
-        await using (var db = await factory.CreateDbContextAsync(token))
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        await using (NetworkDbContext db = await factory.CreateDbContextAsync(token))
         {
-            for (var i = 0; i < 5100; i++) db.SpeedRuns.Add(Run(now.AddDays(-366), SpeedTestState.Success));
-            for (var i = 0; i < 1000; i++) db.SpeedRuns.Add(Run(now.AddDays(-10), SpeedTestState.Success));
+            for (int i = 0; i < 5100; i++) db.SpeedRuns.Add(Run(now.AddDays(-366), SpeedTestState.Success));
+            for (int i = 0; i < 1000; i++) db.SpeedRuns.Add(Run(now.AddDays(-10), SpeedTestState.Success));
             await db.SaveChangesAsync(token);
         }
-        var cleanup = new SpeedRetentionCleanup(factory);
-        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        SpeedRetentionCleanup cleanup = new(factory);
+        System.Diagnostics.Stopwatch elapsed = System.Diagnostics.Stopwatch.StartNew();
         Assert.AreEqual(5000, await cleanup.RunAsync(token));
         elapsed.Stop();
         TestContext.WriteLine($"First 5,000-row cleanup with 1,000 retained rows: {elapsed.ElapsedMilliseconds} ms.");
-        await using (var db = await factory.CreateDbContextAsync(token)) Assert.AreEqual(1100, await db.SpeedRuns.CountAsync(token));
+        await using (NetworkDbContext db = await factory.CreateDbContextAsync(token)) Assert.AreEqual(1100, await db.SpeedRuns.CountAsync(token));
         Assert.AreEqual(100, await cleanup.RunAsync(token));
-        await using var verify = await factory.CreateDbContextAsync(token);
+        await using NetworkDbContext verify = await factory.CreateDbContextAsync(token);
         Assert.AreEqual(1000, await verify.SpeedRuns.CountAsync(token));
         Assert.IsFalse(await verify.SpeedRuns.AnyAsync(x => x.RequestedAt < now.AddDays(-365), token));
         Assert.AreEqual(5100L, (await settings.GetAsync(token)).DeletedTotal);
@@ -129,16 +129,16 @@ public sealed class SpeedRetentionSqlTests
     [TestMethod]
     public Task Cleanup_CancellationKeepsCommittedBatchAndCanResume() => WithDatabase(async (factory, connectionString, token) =>
     {
-        var settings = new SpeedRetentionSettings(factory, new OperationAuditWriter(), new EphemeralDataProtectionProvider());
+        SpeedRetentionSettings settings = new(factory, new OperationAuditWriter(), new EphemeralDataProtectionProvider());
         await settings.GetAsync(token);
-        var expired = DateTimeOffset.UtcNow.AddDays(-366);
-        await using (var db = await factory.CreateDbContextAsync(token))
+        DateTimeOffset expired = DateTimeOffset.UtcNow.AddDays(-366);
+        await using (NetworkDbContext db = await factory.CreateDbContextAsync(token))
         {
-            for (var i = 0; i < 501; i++) db.SpeedRuns.Add(Run(expired, SpeedTestState.Success));
+            for (int i = 0; i < 501; i++) db.SpeedRuns.Add(Run(expired, SpeedTestState.Success));
             await db.SaveChangesAsync(token);
         }
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
-        var options = new DbContextOptionsBuilder<NetworkDbContext>().UseSqlServer(connectionString)
+        using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+        DbContextOptions<NetworkDbContext> options = new DbContextOptionsBuilder<NetworkDbContext>().UseSqlServer(connectionString)
             .AddInterceptors(new CancelSecondDelete(cancellation)).Options;
         await Assert.ThrowsAsync<OperationCanceledException>(() => new SpeedRetentionCleanup(new Factory(options)).RunAsync(cancellation.Token));
         Assert.AreEqual(500L, (await settings.GetAsync(token)).DeletedTotal);
@@ -149,12 +149,12 @@ public sealed class SpeedRetentionSqlTests
     [TestMethod]
     public Task Cleanup_FailedLaterBatchKeepsCommittedProgressAndCanResume() => WithIsolatedDatabase(async (factory, _, token) =>
     {
-        var settings = new SpeedRetentionSettings(factory, new OperationAuditWriter(), new EphemeralDataProtectionProvider());
+        SpeedRetentionSettings settings = new(factory, new OperationAuditWriter(), new EphemeralDataProtectionProvider());
         await settings.GetAsync(token);
-        var now = DateTimeOffset.UtcNow;
-        await using (var db = await factory.CreateDbContextAsync(token))
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        await using (NetworkDbContext db = await factory.CreateDbContextAsync(token))
         {
-            for (var i = 0; i < 500; i++) db.SpeedRuns.Add(Run(now.AddDays(-367), SpeedTestState.Success));
+            for (int i = 0; i < 500; i++) db.SpeedRuns.Add(Run(now.AddDays(-367), SpeedTestState.Success));
             db.SpeedRuns.Add(Run(now.AddDays(-366), SpeedTestState.Success));
             await db.SaveChangesAsync(token);
             await db.Database.ExecuteSqlRawAsync("""
@@ -164,9 +164,9 @@ public sealed class SpeedRetentionSqlTests
                 """, token);
         }
         await Assert.ThrowsAsync<SqlException>(() => new SpeedRetentionCleanup(factory).RunAsync(token));
-        var progress = await settings.GetAsync(token);
+        SpeedRetentionSnapshot progress = await settings.GetAsync(token);
         Assert.AreEqual(500L, progress.DeletedTotal);
-        await using (var db = await factory.CreateDbContextAsync(token))
+        await using (NetworkDbContext db = await factory.CreateDbContextAsync(token))
         {
             Assert.AreEqual(1, await db.SpeedRuns.CountAsync(token));
             await db.Database.ExecuteSqlRawAsync("DROP TRIGGER network.SpeedRetentionTestFail", token);
@@ -178,27 +178,27 @@ public sealed class SpeedRetentionSqlTests
     [TestMethod]
     public Task Settings_RequireAuthenticPreviewAndRollbackWhenAuditFails() => WithIsolatedDatabase(async (factory, _, token) =>
     {
-        var protection = new EphemeralDataProtectionProvider();
-        var settings = new SpeedRetentionSettings(factory, new OperationAuditWriter(), protection);
-        var before = await settings.GetAsync(token);
-        var actor = Guid.CreateVersion7();
+        EphemeralDataProtectionProvider protection = new();
+        SpeedRetentionSettings settings = new(factory, new OperationAuditWriter(), protection);
+        SpeedRetentionSnapshot? before = await settings.GetAsync(token);
+        Guid actor = Guid.CreateVersion7();
         await Assert.ThrowsAsync<ArgumentException>(() => settings.UpdateAsync(new(30, before.Version, "forged"), actor, token));
-        var expiredToken = protection.CreateProtector("Vigiloom.SpeedRetention.Preview.v1").Protect(JsonSerializer.Serialize(new
+        string expiredToken = protection.CreateProtector("Vigiloom.SpeedRetention.Preview.v1").Protect(JsonSerializer.Serialize(new
             { Actor = actor, Days = 30, Version = before.Version, At = DateTimeOffset.UtcNow.AddMinutes(-6) }));
         await Assert.ThrowsAsync<ArgumentException>(() => settings.UpdateAsync(new(30, before.Version, expiredToken), actor, token));
-        var preview = await settings.PreviewAsync(30, before.Version, actor, token);
+        SpeedRetentionPreview? preview = await settings.PreviewAsync(30, before.Version, actor, token);
         Assert.IsNotNull(preview);
         await Assert.ThrowsAsync<ArgumentException>(() => settings.UpdateAsync(new(31, before.Version, preview.ConfirmationToken), actor, token));
         await Assert.ThrowsAsync<ArgumentException>(() => settings.UpdateAsync(new(30, before.Version, preview.ConfirmationToken), Guid.CreateVersion7(), token));
-        await using (var changed = await factory.CreateDbContextAsync(token))
+        await using (NetworkDbContext changed = await factory.CreateDbContextAsync(token))
             await changed.SpeedSettings.ExecuteUpdateAsync(update => update.SetProperty(x => x.RetentionDeletedTotal, 1), token);
         Assert.IsNull(await settings.UpdateAsync(new(30, before.Version, preview.ConfirmationToken), actor, token));
         before = await settings.GetAsync(token);
         preview = await settings.PreviewAsync(30, before.Version, actor, token);
         Assert.IsNotNull(preview);
-        await using (var db = await factory.CreateDbContextAsync(token)) await db.Database.ExecuteSqlRawAsync("DROP TABLE operations.AuditEvents", token);
+        await using (NetworkDbContext db = await factory.CreateDbContextAsync(token)) await db.Database.ExecuteSqlRawAsync("DROP TABLE operations.AuditEvents", token);
         await Assert.ThrowsAsync<SqlException>(() => settings.UpdateAsync(new(30, before.Version, preview.ConfirmationToken), actor, token));
-        var after = await settings.GetAsync(token);
+        SpeedRetentionSnapshot after = await settings.GetAsync(token);
         Assert.AreEqual(before.Days, after.Days);
         Assert.AreEqual(before.Version, after.Version);
     });
@@ -218,17 +218,17 @@ public sealed class SpeedRetentionSqlTests
     private static async Task RunTest(string connectionString, CancellationToken token, bool initializeSchema,
         Func<IDbContextFactory<NetworkDbContext>, string, CancellationToken, Task> action)
     {
-        var network = new DbContextOptionsBuilder<NetworkDbContext>().UseSqlServer(connectionString,
+        DbContextOptions<NetworkDbContext> network = new DbContextOptionsBuilder<NetworkDbContext>().UseSqlServer(connectionString,
             sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "network")).Options;
         if (initializeSchema)
         {
-            var operations = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(connectionString,
+            DbContextOptions<OperationsDbContext> operations = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(connectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
-            var resources = new DbContextOptionsBuilder<ResourcesDbContext>().UseSqlServer(connectionString,
+            DbContextOptions<ResourcesDbContext> resources = new DbContextOptionsBuilder<ResourcesDbContext>().UseSqlServer(connectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "resources")).Options;
-            await using (var db = new ResourcesDbContext(resources)) await db.Database.MigrateAsync(token);
-            await using (var db = new NetworkDbContext(network)) await db.Database.MigrateAsync(token);
-            await using (var db = new OperationsDbContext(operations)) await db.Database.MigrateAsync(token);
+            await using (ResourcesDbContext db = new(resources)) await db.Database.MigrateAsync(token);
+            await using (NetworkDbContext db = new(network)) await db.Database.MigrateAsync(token);
+            await using (OperationsDbContext db = new(operations)) await db.Database.MigrateAsync(token);
         }
         await action(new Factory(network), connectionString, token);
     }

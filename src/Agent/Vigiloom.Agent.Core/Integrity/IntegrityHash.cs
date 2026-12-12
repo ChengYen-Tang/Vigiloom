@@ -11,14 +11,14 @@ public static class IntegrityHash
     public static async Task<(byte[]? Digest, long BytesRead)> FileAsync(Stream stream, long length, CancellationToken token)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(length);
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        var buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
         try
         {
             long read = 0;
             while (read < length)
             {
-                var count = await stream.ReadAsync(buffer.AsMemory(0, (int)Math.Min(64 * 1024, length - read)), token);
+                int count = await stream.ReadAsync(buffer.AsMemory(0, (int)Math.Min(64 * 1024, length - read)), token);
                 if (count == 0) return (null, read);
                 hash.AppendData(buffer, 0, count);
                 read += count;
@@ -34,7 +34,7 @@ public static class IntegrityHash
         header[0] = 1;
         BinaryPrimitives.WriteUInt32BigEndian(header[1..5], nativeType);
         BinaryPrimitives.WriteUInt64BigEndian(header[5..], (ulong)rawValue.Length);
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData(header);
         hash.AppendData(rawValue);
         return Convert.ToHexStringLower(hash.GetHashAndReset());

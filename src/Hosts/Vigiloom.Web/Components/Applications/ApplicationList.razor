@@ -1,0 +1,289 @@
+@page "/services"
+@attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
+@using Vigiloom.Contracts.Publishing
+@using Vigiloom.Contracts.Services
+@using Vigiloom.Web.Publishing
+@using Vigiloom.Web.Client.Components.PublicStatus
+@inject IServiceProvider Services
+@inject NavigationManager Navigation
+@inject ILogger<ApplicationList> Logger
+
+@if (!IsDialogBackground) { <PageTitle>@Title - Vigiloom</PageTitle> }
+<main class="page directory-page">
+    <div class="heading page-heading">
+        <div><small>@(groupName ?? T("監控工作區", "监控工作区", "Monitoring workspace")) @if (overview is { Unavailable: false } count) { <text>/ @count.Total @Title</text> }</small><h1>@Title</h1></div>
+        <div class="actions page-tools">
+            <MonitoringFilters Path="/services" Group="Group" />
+            <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button primary" href="@Link(add: true)">@T("加入應用服務", "加入应用服务", "Add application")</a></AuthorizeView>
+        </div>
+    </div>
+    <nav class="tabs" aria-label="@Title">
+        <a href="@WithGroup("/devices")">@T("設備", "设备", "Devices")</a>
+        <a aria-current="page" href="@WithGroup("/services")">@Title</a>
+        @if (canRead) { <a href="@WithGroup("/events")">@T("群組事件", "群组事件", "Group events")</a> }
+    </nav>
+    @if (overview is { Unavailable: false } health)
+    {
+        <div class="cards">
+            <StatCard Title="@T("健康", "健康", "Healthy")" Value="@ConsoleText.Number(health.Healthy)" Tone="good" Detail="@T("依健康檢查判定", "依健康检查判定", "Based on health checks")" />
+            <StatCard Title="@T("異常", "异常", "Affected")" Value="@ConsoleText.Number(health.Affected)" Tone="bad" />
+            <StatCard Title="@T("等待資料", "等待数据", "Waiting for data")" Value="@ConsoleText.Number(health.Affected is int affectedTotal ? Math.Max(0, health.Attention - affectedTotal) : null)" Tone="blue" Detail="@T("尚未取得足夠資料", "尚未获取足够数据", "Insufficient data")" />
+        </div>
+    }
+    @if (summaryUnavailable)
+    {
+        <p class="card warn" role="status">@T("暫時無法取得服務健康與效能資料", "暂时无法获取服务健康与性能数据", "Application health and performance are temporarily unavailable")</p>
+    }
+    @if (canRead && rows.Length > 0)
+    {
+        double peakError = rows.Max(row => row.Summary?.ErrorRatio) ?? 0;
+        double peakLatency = rows.Max(row => row.Summary?.P95Milliseconds) ?? 0;
+        <section class="card analysis">
+            <div class="comparison" tabindex="0" role="region" aria-label="@T("服務效能比較", "服务性能比较", "Service performance comparison")">
+                <div class="compare-row"><h2>@T("服務效能比較", "服务性能比较", "Service performance comparison")</h2><small>@T("請求錯誤率", "请求错误率", "Request error rate")</small><small>@T("P95 延遲", "P95 延迟", "P95 latency")</small><small>@T("健康實例", "健康实例", "Healthy instances")</small></div>
+                @foreach (ApplicationRow row in rows.OrderByDescending(row => row.Summary?.ErrorRatio).ThenByDescending(row => row.Summary?.P95Milliseconds).Take(4))
+                {
+                    ApplicationListSummary? metric = row.Summary;
+                    string tone = row.State switch
+                    {
+                        ServiceHealthState.Healthy => "mint", ServiceHealthState.Unhealthy => "coral",
+                        ServiceHealthState.Degraded => "warn", _ => "muted"
+                    };
+                    <div class="compare-row @tone" @key="row.Id">
+                        <a href="@WithGroup($"/services/{row.Id:D}")">@row.Name</a>
+                        <AnalysisBar Value="metric?.ErrorRatio" Maximum="peakError" Text="@ConsoleText.Number(metric?.ErrorRatio * 100, "%")" Tone="@tone" />
+                        <AnalysisBar Value="metric?.P95Milliseconds" Maximum="peakLatency" Text="@ConsoleText.Number(metric?.P95Milliseconds, "ms")" Tone="@tone" />
+                        <span>@(metric is { ActiveInstances: > 0, HealthyInstances: int healthy } ? $"{healthy} / {metric.ActiveInstances}" : "—") @MetricCoverage(metric)</span>
+                    </div>
+                }
+            </div>
+        </section>
+    }
+    <section class="card">
+        <div class="heading">
+            <div>
+                <h2>@T("應用服務清單", "应用服务清单", "Application inventory")</h2>
+                @if (canRead) { <small>@T("HTTP 統計 · 最近 1 小時", "HTTP 统计 · 最近 1 小时", "HTTP statistics · Last hour")</small> }
+            </div>
+            <form method="get" action="/services" class="actions">
+                @if (Group is Guid group) { <input type="hidden" name="group" value="@group" /> }
+                <input name="search" type="search" value="@Search" aria-label="@SearchLabel" placeholder="@SearchLabel" maxlength="100" />
+                <select name="health" aria-label="@T("健康狀態", "健康状态", "Health status")">
+                    <option value="">@T("全部健康狀態", "全部健康状态", "All health states")</option>
+                    @foreach (ServiceHealthState state in Enum.GetValues<ServiceHealthState>())
+                    { <option value="@state" selected="@(HealthFilter == state)">@Label(state)</option> }
+                </select>
+                <button class="button" type="submit">@T("搜尋", "搜索", "Search")</button>
+            </form>
+        </div>
+        <div class="table">
+            <table><thead><tr><th>@Title</th><th>@T("健康", "健康", "Health")</th>
+                @if (canRead) { <th>@T("實例", "实例", "Instances")</th><th>@T("HTTP 錯誤率", "HTTP 错误率", "HTTP error rate")</th><th>@T("P95 延遲", "P95 延迟", "P95 latency")</th> }
+                <th>@T("操作", "操作", "Actions")</th></tr></thead>
+            <tbody>
+            @foreach (ApplicationRow service in rows)
+            {
+                <tr @key="service.Id">
+                    <td>
+                        @if (canRead) { <a href="@WithGroup($"/services/{service.Id:D}")">@service.Name</a> <small>@service.Environment</small> }
+                        else { @service.Name }
+                    </td>
+                    <td><span class="badge @Tone(service.State)">● @StatusLabel(service)</span></td>
+                    @if (canRead)
+                    {
+                        ApplicationListSummary? summary = service.Summary;
+                        <td>@(summary is { ActiveInstances: > 0 } ? $"{summary.HealthyInstances?.ToString() ?? "—"} / {summary.ActiveInstances}" : "—")</td>
+                        <td>@ConsoleText.Number(summary?.ErrorRatio * 100, "%") @MetricCoverage(summary)</td>
+                        <td>@ConsoleText.Number(summary?.P95Milliseconds, "ms") @MetricCoverage(summary)</td>
+                    }
+                    <td>
+                        @if (canRead)
+                        {
+                            <AuthorizeView Roles="@WorkspaceAccess.Administrator"><Authorized><a class="button" href="@Link(Page, edit: service.Id)">@T("編輯", "编辑", "Edit")</a></Authorized>
+                                <NotAuthorized><a class="button" href="@WithGroup($"/services/{service.Id:D}")">@T("查看", "查看", "View")</a></NotAuthorized>
+                            </AuthorizeView>
+                        }
+                        else if (service.HasPublicHistory) { <a class="button" href="@PublishedConsole.HistoryLink(Link(Number), service.Id)">@T("查看歷史", "查看历史", "View history")</a> }
+                    </td>
+                </tr>
+            }
+            </tbody></table>
+        </div>
+        @if (rows.Length == 0) { <p class="muted">@T("沒有符合條件的服務", "没有符合条件的服务", "No matching applications")</p> }
+        @if (Number > 1 || hasMore)
+        {
+            <nav class="actions" aria-label="Pagination">
+                @if (Number > 1) { <a class="button" href="@Link(Number - 1)">@T("上一頁", "上一页", "Previous")</a> }
+                @if (hasMore) { <a class="button" href="@Link(Number + 1)">@T("下一頁", "下一页", "Next")</a> }
+            </nav>
+        }
+    </section>
+    @if (overview?.Items.FirstOrDefault(item => item.Priority == 0) is WorkspaceItem affected)
+    {
+        <section class="card heading application-highlight">
+            <div><strong><span class="bad" aria-hidden="true">●</span> @affected.Name</strong><br /><small>@if (affected.ObservedAt.HasValue) { <text>@ConsoleText.Time(affected.ObservedAt, "HH:mm") UTC · </text> }@affected.State</small></div>
+            @if (canRead) { <a class="button" href="@Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(WithGroup($"/services/{affected.Id:D}"), "related", "true")">@T("查看事件", "查看事件", "View incident")</a> }
+            else if (affectedHistory) { <a class="button" href="@PublishedConsole.HistoryLink(Link(Number), affected.Id)">@T("查看歷史", "查看历史", "View history")</a> }
+        </section>
+    }
+    @if (Edit is Guid serviceId)
+    {
+        <AuthorizeView Roles="@WorkspaceAccess.Administrator"><ApplicationHealthForm Id="serviceId" Target="Target" Close="@Link(Page)" /></AuthorizeView>
+    }
+    else if (Add || new Uri(Navigation.Uri).AbsolutePath == "/services/discovery")
+    {
+        <AuthorizeView Roles="@WorkspaceAccess.Administrator"><ApplicationAdd Close="@Link(Page)" /></AuthorizeView>
+    }
+</main>
+@if (historyId is Guid publishedId)
+{
+    <PublicHistoryPanel @key="(publishedId, Days)" @rendermode="InteractiveAuto" Id="publishedId" Device="false" Days="Days" CloseUri="@Link(Number)" />
+}
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    [Parameter, SupplyParameterFromQuery] public Guid? Group { get; set; }
+    [Parameter, SupplyParameterFromQuery] public string? Search { get; set; }
+    [Parameter, SupplyParameterFromQuery] public int? Page { get; set; }
+    [Parameter] public bool IsDialogBackground { get; set; }
+    [SupplyParameterFromQuery] private bool Add { get; set; }
+    [SupplyParameterFromQuery] private Guid? Edit { get; set; }
+    [SupplyParameterFromQuery] private Guid? Target { get; set; }
+    [SupplyParameterFromQuery] private string? Health { get; set; }
+    [SupplyParameterFromQuery] private Guid? History { get; set; }
+    [SupplyParameterFromQuery] private int? Days { get; set; }
+    private int Number => Math.Clamp(Page ?? 1, 1, PublicReader.MaximumPage);
+    private ServiceHealthState? HealthFilter => Enum.TryParse(Health, out ServiceHealthState state) && Enum.IsDefined(state) ? state : null;
+    private ApplicationRow[] rows = [];
+    private WorkspaceSection? overview;
+    private string? groupName;
+    private Guid? historyId;
+    private bool hasMore;
+    private bool canRead;
+    private bool affectedHistory;
+    private bool summaryUnavailable;
+    private static string Title => T("應用服務", "应用服务", "Applications");
+    private static string SearchLabel => T("搜尋服務", "搜索服务", "Search applications");
+    private PublicObservationClient Observation => Services.GetRequiredService<PublicObservationClient>();
+    private IPublicStatusClient Published => Services.GetRequiredService<IPublicStatusClient>();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        canRead = HttpContext.User.IsInRole(WorkspaceAccess.Administrator) || HttpContext.User.IsInRole(WorkspaceAccess.ReadOnly);
+        summaryUnavailable = false;
+        rows = [];
+        groupName = null;
+        overview = null;
+        historyId = null;
+        hasMore = false;
+        affectedHistory = false;
+        try
+        {
+            if (!canRead)
+            {
+                await ReadPublishedAsync(token);
+                return;
+            }
+            if (Group is Guid group) groupName = (await Services.GetRequiredService<IGroupManagement>().GetAsync(group, token))?.Name;
+            GroupServicePage directory = HealthFilter is ServiceHealthState filter ? await FilterAsync(filter, Number, token) : await ReadPageAsync(Number, token);
+            IReadOnlyDictionary<Guid, ApplicationListSummary> summaries = directory.Items.Count > 0
+                ? await Observation.ApplicationSummaryAsync(directory.Items.Select(item => item.Id).ToArray(), token)
+                : new Dictionary<Guid, ApplicationListSummary>();
+            rows = directory.Items.Select(item =>
+            {
+                ApplicationListSummary? summary = summaries.GetValueOrDefault(item.Id);
+                return new ApplicationRow(item.Id, item.Name, summary?.Health.Status.State ?? ServiceHealthState.Unknown, item.Environment, summary);
+            }).ToArray();
+            hasMore = (long)directory.Page * directory.PageSize < directory.Total;
+            if (HttpMethods.IsGet(HttpContext.Request.Method))
+                overview = await Services.GetRequiredService<Vigiloom.Web.Workspace.WorkspaceOverviewReader>()
+                    .ReadApplicationSectionAsync(token, Group, includeTelemetry: false);
+            if (History is Guid id && (Group is null || rows.Any(item => item.Id == id)) && (await Published.ServiceAsync(id, token))?.HasPublicHistory == true)
+                historyId = id;
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested)
+        {
+            Logger.LogWarning(exception, "Could not load the application directory summary.");
+            summaryUnavailable = true;
+        }
+    }
+
+    private async Task ReadPublishedAsync(CancellationToken token)
+    {
+        if (Group is Guid group) groupName = (await Published.GroupAsync(group, token))?.Name;
+        PublicService[] data = await PublishedConsole.ReadAllAsync((page, ct) => Published.ServicesAsync(null, page, Group, ct), item => item.Id, token);
+        int healthy = data.Count(PublicStatusSummary.IsHealthy);
+        int affected = data.Count(PublicStatusSummary.IsAffected);
+        PublicService? issue = data.FirstOrDefault(PublicStatusSummary.IsAffected);
+        affectedHistory = issue?.HasPublicHistory == true;
+        WorkspaceItem[] changes = issue is null ? [] :
+            [new(issue.Id, issue.Name, "", T("健康檢查異常", "健康检查异常", "Health check affected"), null, 0)];
+        overview = new(data.Length, data.Length - healthy, changes) { Healthy = healthy, Affected = affected };
+        ApplicationRow[] matches = data.Where(item => string.IsNullOrWhiteSpace(Search) || item.Name.Contains(Search, StringComparison.OrdinalIgnoreCase))
+            .Select(item => new ApplicationRow(item.Id, item.Name, item.State switch
+            {
+                "Healthy" => ServiceHealthState.Healthy, "Unhealthy" => ServiceHealthState.Unhealthy, "Degraded" => ServiceHealthState.Degraded, _ => ServiceHealthState.Unknown
+            }, HasPublicHistory: item.HasPublicHistory)).Where(item => HealthFilter is null || item.State == HealthFilter).ToArray();
+        const int size = 50;
+        rows = matches.Skip((Number - 1) * size).Take(size).ToArray();
+        hasMore = Number * size < matches.Length;
+        if (History is Guid id && data.Any(item => item.Id == id && item.HasPublicHistory)) historyId = id;
+    }
+
+    private Task<GroupServicePage> ReadPageAsync(int page, CancellationToken token) =>
+        Services.GetRequiredService<Vigiloom.Web.Groups.IServiceMembership>().ListAsync(Group, false, Group is null ? null : true, Search is { Length: <= 100 } ? Search : null,
+            page, token, excludeSelf: Group is null);
+
+    private async Task<GroupServicePage> FilterAsync(ServiceHealthState filter, int number, CancellationToken token)
+    {
+        GroupServicePage batch = await ReadPageAsync(1, token);
+        int size = batch.PageSize;
+        int matches = 0;
+        List<GroupService> selected = new(size);
+        for (int page = 1; batch.Items.Count > 0; page++)
+        {
+            IReadOnlyDictionary<Guid, PublicHealthOverview> statuses = await Observation.StatusesAsync(
+                batch.Items.Select(item => item.Id).ToArray(), token);
+            foreach (GroupService item in batch.Items)
+            {
+                if ((statuses.GetValueOrDefault(item.Id)?.Status.State ?? ServiceHealthState.Unknown) != filter) continue;
+                if (matches >= (long)(number - 1) * size && selected.Count < size) selected.Add(item);
+                matches++;
+            }
+            if ((long)page * size >= batch.Total || matches > (long)number * size) break;
+            batch = await ReadPageAsync(page + 1, token);
+        }
+        return new(selected, number, size, matches);
+    }
+
+    private string WithGroup(string path) => Group is Guid id ? $"{path}?group={id:D}" : path;
+    private string Link(int? page = null, bool add = false, Guid? edit = null) => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString("/services",
+        new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["search"] = Search, ["page"] = page is > 1 ? page.ToString() : null,
+            ["add"] = add ? "true" : null, ["health"] = HealthFilter?.ToString(), ["edit"] = edit?.ToString("D") });
+    private static RenderFragment MetricCoverage(ApplicationListSummary? summary) => @<text>@if (summary?.MetricsIncomplete == true)
+    { <small class="warn" title="@T("部分樣本缺失", "部分样本缺失", "Some samples are missing")">@T("部分", "部分", "Partial")</small> }</text>;
+
+    internal static string Tone(ServiceHealthState state) => state switch
+    {
+        ServiceHealthState.Healthy => "good", ServiceHealthState.Unhealthy => "bad", ServiceHealthState.Degraded => "warn", _ => ""
+    };
+    internal static string Label(ServiceHealthState state) => state switch
+    {
+        ServiceHealthState.Healthy => T("正常", "正常", "Healthy"),
+        ServiceHealthState.Unhealthy => T("異常", "异常", "Unhealthy"),
+        ServiceHealthState.Degraded => T("警告", "警告", "Degraded"),
+        _ => T("等待資料", "等待数据", "Waiting for data")
+    };
+
+    private static string StatusLabel(ApplicationRow service) => service.Summary?.Health switch
+    {
+        { CollectionStopped: true } => T("收集已停止", "收集已停止", "Collection stopped"),
+        { SourceRevoked: true } => T("來源已撤銷", "来源已撤销", "Source revoked"),
+        { Status.UnknownReasons: ServiceHealthUnknownReason.Disabled } => T("健康檢查已停用", "健康检查已停用", "Health checks disabled"),
+        _ => Label(service.State)
+    };
+
+    private sealed record ApplicationRow(Guid Id, string Name, ServiceHealthState State, string? Environment = null, ApplicationListSummary? Summary = null,
+        bool HasPublicHistory = false);
+}

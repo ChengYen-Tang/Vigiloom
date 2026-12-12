@@ -14,15 +14,15 @@ public static class LinuxUpdaterClient
         ArgumentNullException.ThrowIfNull(request);
         if (!Path.IsPathFullyQualified(socketPath) || !request.IsValid())
             throw new ArgumentException("An absolute socket path and a valid update request are required.");
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
-        using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        using Socket socket = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         await socket.ConnectAsync(new UnixDomainSocketEndPoint(socketPath), timeout.Token);
         if (LinuxPeerCredentials.Read(socket).UserId != 0)
             throw new UnauthorizedAccessException("The local Updater does not run as root.");
-        await using var stream = new NetworkStream(socket, ownsSocket: false);
+        await using NetworkStream stream = new(socket, ownsSocket: false);
         await BoundedJsonFrame.WriteAsync(stream, request, timeout.Token);
-        var response = await BoundedJsonFrame.ReadAsync<UpdateHandoffResponse>(stream, timeout.Token);
+        UpdateHandoffResponse? response = await BoundedJsonFrame.ReadAsync<UpdateHandoffResponse>(stream, timeout.Token);
         if (!response.IsValid()) throw new InvalidDataException("The local Updater response is invalid.");
         return response.Status;
     }

@@ -13,7 +13,7 @@ public static partial class MemoryReader
 {
     public static MemorySnapshot Read()
     {
-        var state = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
+        MemoryStatus state = new() { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
         if (GlobalMemoryStatusEx(ref state) == 0) throw new Win32Exception(Marshal.GetLastPInvokeError());
         return new(state.TotalPhysical, state.AvailablePhysical);
     }

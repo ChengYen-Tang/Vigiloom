@@ -24,10 +24,10 @@ public sealed class DeviceStatusPageTests(TestContext context)
     public Task DevicePageShowsPingAndAgentStatesIndependently() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            var id = Guid.CreateVersion7();
-            var statuses = new Statuses();
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            Guid id = Guid.CreateVersion7();
+            Statuses statuses = new();
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
                 builder.UseSetting("Services:Resources:Url", "http://resources");
@@ -44,45 +44,51 @@ public sealed class DeviceStatusPageTests(TestContext context)
                     services.AddHttpClient("security").ConfigurePrimaryHttpMessageHandler(() => new NotFound());
                 });
             });
-            using var reader = PingTestSite.Client(web);
+            using HttpClient reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(reader, "reader", token);
             async Task<(string Ping, string Agent)> ReadAsync()
             {
-                using var response = await reader.GetAsync($"/devices/{id:D}", token);
+                using HttpResponseMessage response = await reader.GetAsync($"/devices/{id:D}", token);
                 response.EnsureSuccessStatusCode();
-                var document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
-                string Field(string name) => document.QuerySelectorAll("dl.device-details div")
-                    .First(row => row.QuerySelector("dt")?.TextContent.Trim() == name).QuerySelector("dd")!.TextContent.Trim();
-                return (Field("Ping 狀態"), Field("Agent 狀態"));
+                AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
+                string[] badges = document.QuerySelectorAll(".workstation-heading .badge").Select(item => item.TextContent.Trim()).ToArray();
+                Assert.HasCount(2, badges);
+                return (badges[0], badges[1]);
             }
-            Assert.AreEqual(("可達", "已失聯"), await ReadAsync());
-            using (var response = await reader.GetAsync($"/devices/{id:D}", token))
+            Assert.AreEqual(("Ping · 可達", "Agent · 心跳中斷"), await ReadAsync());
+            using (HttpResponseMessage response = await reader.GetAsync($"/devices/{id:D}", token))
             {
-                var body = System.Net.WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token));
-                Assert.Contains("25.5%", body);
-                Assert.Contains("4,096 位元組", body);
+                string body = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token));
                 Assert.DoesNotContain("編輯設備", body); Assert.DoesNotContain("確認封存", body);
             }
             statuses.Online = true;
-            Assert.AreEqual(("不可達", "已連線"), await ReadAsync());
+            Assert.AreEqual(("Ping · 離線", "Agent · 心跳正常"), await ReadAsync());
+            statuses.NetworkUnavailable = true;
+            Assert.AreEqual(("Ping · 無資料", "Agent · 心跳正常"), await ReadAsync());
         }, context.CancellationToken);
 
     private sealed class Statuses : IPingStatusReader, IAgentStatusReader
     {
         public bool Online { get; set; }
+        public bool NetworkUnavailable { get; set; }
         public Task<AgentConnectionStatus?> GetAsync(Guid deviceId, CancellationToken token) => Task.FromResult<AgentConnectionStatus?>(
             new(deviceId, Online ? AgentConnectionState.Online : AgentConnectionState.Offline, DateTimeOffset.UtcNow, 90,
                 Process: new(25.5, 4096, DateTimeOffset.UtcNow)));
         public Task<DevicePingStatus> GetStatusAsync(Guid id, IReadOnlyList<string> targets, string deviceVersion, CancellationToken token) => Task.FromResult(
             new DevicePingStatus(id, [new(targets[0], null, "central", Online ? Reachability.Unreachable : Reachability.Reachable,
                 Online ? "不可達" : "可達", Online ? PingOutcome.Timeout : PingOutcome.Success, null, DateTimeOffset.UtcNow, false)]));
-        public Task<IReadOnlyDictionary<Guid, DevicePingStatus>> GetStatusesAsync(IReadOnlyList<PingDeviceSnapshot> devices, CancellationToken token) =>
-            throw new NotSupportedException();
+        public async Task<IReadOnlyDictionary<Guid, DevicePingStatus>> GetStatusesAsync(IReadOnlyList<PingDeviceSnapshot> devices, CancellationToken token)
+        {
+            if (NetworkUnavailable) throw new HttpRequestException("Network service is unavailable.");
+            PingDeviceSnapshot snapshot = Assert.ContainsSingle(devices);
+            DevicePingStatus status = await GetStatusAsync(snapshot.Id, snapshot.Targets, Convert.ToBase64String(snapshot.Version), token);
+            return new Dictionary<Guid, DevicePingStatus> { [snapshot.Id] = status };
+        }
     }
     private sealed class DeviceResponse(Guid id) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(
-            new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new DeviceDetails(id, "Host", "host.example", [], true, true, false, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "version")) });
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new DeviceDetails(id, "Host", "host.example", [], true, true, false, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, Convert.ToBase64String(new byte[8]))) });
     }
     private sealed class NotFound : HttpMessageHandler
     {

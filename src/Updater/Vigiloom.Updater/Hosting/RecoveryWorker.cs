@@ -15,8 +15,8 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var root = configuration["Vigiloom:Updater:InstallationRoot"];
-        var stateDirectory = configuration["Vigiloom:Updater:StateDirectory"];
+        string? root = configuration["Vigiloom:Updater:InstallationRoot"];
+        string? stateDirectory = configuration["Vigiloom:Updater:StateDirectory"];
         if (!IsAbsoluteDirectory(root) || !IsAbsoluteDirectory(stateDirectory))
         {
             logger.LogError("Updater installation and state directories must both be absolute, non-root paths.");
@@ -44,14 +44,14 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
         }
         await using (ownership)
         {
-            var journal = new UpdateJournal(stateDirectory!);
-            var coordinator = new UpdateCoordinator(journal, runtime);
+            UpdateJournal journal = new(stateDirectory!);
+            UpdateCoordinator? coordinator = new(journal, runtime);
             if (!await RecoverAsync(coordinator, runtime, root!, stoppingToken))
             {
                 if (!stoppingToken.IsCancellationRequested) lifetime.StopApplication();
                 return;
             }
-            if (!TryGetConfiguration(stateDirectory!, out var options))
+            if (!TryGetConfiguration(stateDirectory!, out Settings? options))
             {
                 logger.LogInformation("Updater handoff is inactive until installation settings are configured.");
                 lifetime.StopApplication();
@@ -63,23 +63,23 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
                 try { await LocalPackageCache.CleanupInterruptedDownloadsAsync(options!.CacheDirectory, stoppingToken); }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                 { logger.LogWarning("Updater could not clean interrupted downloads: {ErrorType}.", error.GetType().Name); }
-                using var http = new HttpClient(new SocketsHttpHandler
+                using HttpClient http = new(new SocketsHttpHandler
                 {
                     AllowAutoRedirect = false, UseCookies = false,
                     SslOptions = new() { RemoteCertificateValidationCallback = Vigiloom.BuildingBlocks.Networking.ServerConnection.AcceptCertificate },
                     ConnectTimeout = TimeSpan.FromSeconds(10), PooledConnectionLifetime = TimeSpan.FromMinutes(5)
                 }) { Timeout = Timeout.InfiniteTimeSpan };
-                var clock = TimeProvider.System;
-                var delivery = new UpdateResultDelivery(http, journal, clock);
-                var credentialStore = new MachineCredentialStore(stateDirectory!);
-                var central = new CentralAssignmentClient(http, clock);
-                using var serial = new SemaphoreSlim(1, 1);
+                TimeProvider clock = TimeProvider.System;
+                UpdateResultDelivery delivery = new(http, journal, clock);
+                MachineCredentialStore credentialStore = new(stateDirectory!);
+                CentralAssignmentClient central = new(http, clock);
+                using SemaphoreSlim serial = new(1, 1);
                 async Task<bool> StageCredentialAsync(UpdateHandoff request, CancellationToken token)
                 {
                     await serial.WaitAsync(token);
                     try
                     {
-                        var status = await central.GetCurrentAsync(options!.Server, options.DeviceId, request.Credential, token);
+                        CurrentAssignment? status = await central.GetCurrentAsync(options!.Server, options.DeviceId, request.Credential, token);
                         if (status.Status == CurrentAssignmentStatus.Unauthorized)
                             status = await central.GetCurrentAsync(options.Server, options.DeviceId, request.PendingCredential!, token);
                         if (status.Status is not (CurrentAssignmentStatus.Available or CurrentAssignmentStatus.Changed)) return false;
@@ -94,8 +94,8 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
                     }
                     finally { serial.Release(); }
                 }
-                await using var listener = CreateListener(options!, StageCredentialAsync);
-                var processor = new UpdateRequestProcessor(central,
+                await using ILocalUpdateListener listener = CreateListener(options!, StageCredentialAsync);
+                UpdateRequestProcessor processor = new(central,
                     new CentralPackageAcquirer(options!.Server, options.CacheDirectory, clock),
                     new UpdateTransaction(http, journal, runtime, clock), journal, runtime, options.Server,
                     options.DeviceId, root!, options.RuntimeIdentifier, options.UpdaterVersion,
@@ -108,7 +108,7 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
                     {
                         try
                         {
-                            var result = await processor.ProcessAsync(request, token);
+                            UpdateRequestResult result = await processor.ProcessAsync(request, token);
                             logger.LogInformation("Updater request result: {Assignment}, {Phase}.", result.Assignment, result.State?.Phase);
                         }
                         finally
@@ -121,8 +121,8 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
                     finally { serial.Release(); }
                 }
 
-                using var pollStop = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-                var polling = PollAsync(credentialStore, central, options.Server, options.DeviceId, HandleAsync, logger, pollStop.Token);
+                using CancellationTokenSource pollStop = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+                Task polling = PollAsync(credentialStore, central, options.Server, options.DeviceId, HandleAsync, logger, pollStop.Token);
                 try
                 {
                     await RunListenerAsync(listener, HandleAsync, (_, _) => Task.FromResult(true), logger, stoppingToken);
@@ -146,16 +146,16 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
     private async Task StartPendingReplacementAsync(UpdateJournal journal, IAgentUpdateRuntime runtime, string root,
         string stateDirectory, string runningVersion, CancellationToken token)
     {
-        var state = await journal.ReadAsync(token);
+        UpdateState? state = await journal.ReadAsync(token);
         if (state is not { Phase: UpdatePhase.Succeeded }) return;
-        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        var selected = Path.GetFullPath(await runtime.GetSelectedDirectoryAsync(token));
-        var target = Path.GetFullPath(state.TargetDirectory);
-        var staging = Path.GetFullPath(Path.Combine(root, "staging"));
+        StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        string? selected = Path.GetFullPath(await runtime.GetSelectedDirectoryAsync(token));
+        string? target = Path.GetFullPath(state.TargetDirectory);
+        string? staging = Path.GetFullPath(Path.Combine(root, "staging"));
         if (!string.Equals(selected, target, comparison) || !string.Equals(Path.GetDirectoryName(target), staging, comparison) ||
-            !Guid.TryParseExact(Path.GetFileName(target), "N", out var targetId) || targetId.Version != 7)
+            !Guid.TryParseExact(Path.GetFileName(target), "N", out Guid targetId) || targetId.Version != 7)
             throw new InvalidDataException("The pending Updater does not belong to the selected Agent.");
-        var source = Path.Combine(target, "updater");
+        string? source = Path.Combine(target, "updater");
         if (state.PendingUpdaterDirectory is null)
         {
             if (Directory.Exists(source) && (File.GetAttributes(source) & FileAttributes.ReparsePoint) == 0)
@@ -164,8 +164,8 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
         }
         if (!string.Equals(Path.GetFullPath(state.PendingUpdaterDirectory), source, comparison))
             throw new InvalidDataException("The pending Updater does not belong to the selected Agent.");
-        var candidate = InstalledAgentVersion.ReadUpdater(source);
-        if (!NuGetVersion.TryParse(runningVersion, out var running) || !NuGetVersion.TryParse(candidate, out var replacement))
+        string? candidate = InstalledAgentVersion.ReadUpdater(source);
+        if (!NuGetVersion.TryParse(runningVersion, out NuGetVersion? running) || !NuGetVersion.TryParse(candidate, out NuGetVersion? replacement))
             throw new InvalidDataException("The Updater version is invalid.");
         if (running >= replacement)
         {
@@ -174,9 +174,9 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
                 Directory.Delete(source, recursive: true);
             return;
         }
-        var statusPath = Path.Combine(stateDirectory, "updater-replacement.status");
-        var status = File.Exists(statusPath) ? await File.ReadAllTextAsync(statusPath, token) : null;
-        if (status is not null && status.Trim() is var recorded &&
+        string statusPath = Path.Combine(stateDirectory, "updater-replacement.status");
+        string? recorded = File.Exists(statusPath) ? (await File.ReadAllTextAsync(statusPath, token)).Trim() : null;
+        if (recorded is not null &&
             (recorded == $"{state.Id:N} started" || recorded.StartsWith($"{state.Id:N} failed", StringComparison.Ordinal)))
         {
             logger.LogWarning("Updater replacement remains {Status}; inspect the local replacement status.", recorded.StartsWith($"{state.Id:N} failed", StringComparison.Ordinal) ? "failed" : "in progress");
@@ -189,17 +189,17 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
     internal static async Task PollAsync(MachineCredentialStore credentials, CentralAssignmentClient central, Uri server, Guid deviceId,
         Func<UpdateHandoff, CancellationToken, Task> handle, ILogger logger, CancellationToken token)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        using PeriodicTimer timer = new(TimeSpan.FromMinutes(1));
         try
         {
             do
             {
                 try
                 {
-                    var saved = await credentials.ReadCandidatesAsync(token);
+                    MachineCredentialStore.Credentials? saved = await credentials.ReadCandidatesAsync(token);
                     if (saved is null) continue;
-                    var credential = saved.Current;
-                    var current = await central.GetCurrentAsync(server, deviceId, credential, token);
+                    string? credential = saved.Current;
+                    CurrentAssignment? current = await central.GetCurrentAsync(server, deviceId, credential, token);
                     if (current.Status == CurrentAssignmentStatus.Unauthorized && saved.Pending is not null)
                     {
                         credential = saved.Pending;
@@ -223,7 +223,7 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
         {
             try
             {
-                var state = await coordinator.RecoverAsync(token);
+                UpdateState? state = await coordinator.RecoverAsync(token);
                 try
                 {
                     if (state?.Phase != UpdatePhase.Succeeded)
@@ -262,7 +262,7 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
     internal static async Task<bool> RecoverAndDeliverAsync(UpdateHandoff request, Func<CancellationToken, Task<bool>> recover,
         UpdateResultDelivery delivery, Uri server, ILogger logger, CancellationToken token)
     {
-        var recovered = await recover(token);
+        bool recovered = await recover(token);
         try { await delivery.FlushAsync(server, request.Credential, token); }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception error)
@@ -276,11 +276,11 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
         Func<UpdateHandoff, CancellationToken, Task> process, Func<UpdateHandoff, CancellationToken, Task<bool>> recover,
         ILogger logger, CancellationToken stoppingToken)
     {
-        using var shutdown = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-        var accepting = listener.RunAsync(shutdown.Token);
+        using CancellationTokenSource shutdown = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        Task accepting = listener.RunAsync(shutdown.Token);
         try
         {
-            await foreach (var request in listener.Requests.ReadAllAsync(stoppingToken))
+            await foreach (UpdateHandoff? request in listener.Requests.ReadAllAsync(stoppingToken))
             {
                 try { await process(request, stoppingToken); }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { throw; }
@@ -300,18 +300,18 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
     private bool TryGetConfiguration(string stateDirectory, out Settings? settings)
     {
         settings = null;
-        var baseUrl = configuration["Vigiloom:Updater:Server"];
-        if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var server) || !Vigiloom.BuildingBlocks.Networking.ServerConnection.IsHttp(server) ||
+        string? baseUrl = configuration["Vigiloom:Updater:Server"];
+        if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out Uri? server) || !Vigiloom.BuildingBlocks.Networking.ServerConnection.IsHttp(server) ||
             server.UserInfo.Length != 0 || server.Query.Length != 0 || server.Fragment.Length != 0 ||
-            !Guid.TryParse(configuration["Vigiloom:Updater:DeviceId"], out var deviceId) || deviceId.Version != 7)
+            !Guid.TryParse(configuration["Vigiloom:Updater:DeviceId"], out Guid deviceId) || deviceId.Version != 7)
             return false;
-        var rid = OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.X64 ? "linux-x64" :
+        string? rid = OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.X64 ? "linux-x64" :
             OperatingSystem.IsWindows() ? RuntimeInformation.ProcessArchitecture switch
             { Architecture.X64 => "win-x64", Architecture.X86 => "win-x86", _ => null } : null;
-        var version = typeof(UpdaterHost).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0];
+        string? version = typeof(UpdaterHost).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0];
         if (rid is null || string.IsNullOrWhiteSpace(version)) return false;
-        var socketDirectory = configuration["Vigiloom:Updater:IpcDirectory"];
-        var agentSid = configuration["Vigiloom:Updater:AgentSid"];
+        string? socketDirectory = configuration["Vigiloom:Updater:IpcDirectory"];
+        string? agentSid = configuration["Vigiloom:Updater:AgentSid"];
         if (OperatingSystem.IsLinux() && (!IsAbsoluteDirectory(socketDirectory) ||
             !uint.TryParse(configuration["Vigiloom:Updater:AgentUid"], out _) ||
             !uint.TryParse(configuration["Vigiloom:Updater:AgentGroupId"], out _))) return false;

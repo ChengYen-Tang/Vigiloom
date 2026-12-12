@@ -14,9 +14,9 @@ public sealed class UpdateHandoff
 
     public bool IsValid()
     {
-        if (!TryGetAgentId(Credential, out var agentId)) return false;
+        if (!TryGetAgentId(Credential, out Guid agentId)) return false;
         if (StageCredential)
-            return SyncOnly && UpdateId == Guid.Empty && TryGetAgentId(PendingCredential, out var pendingId) &&
+            return SyncOnly && UpdateId == Guid.Empty && TryGetAgentId(PendingCredential, out Guid pendingId) &&
                 pendingId == agentId && Credential != PendingCredential;
         return PendingCredential is null && (SyncOnly ? UpdateId == Guid.Empty : UpdateId.Version == 7);
     }
@@ -25,8 +25,8 @@ public sealed class UpdateHandoff
     {
         agentId = default;
         if (credential is not { Length: 84 } || !credential.StartsWith("vla_", StringComparison.Ordinal) || credential[40] != '.' ||
-            !Guid.TryParseExact(credential.AsSpan(4, 36), "D", out var id) || id.Version != 7) return false;
-        foreach (var character in credential.AsSpan(41))
+            !Guid.TryParseExact(credential.AsSpan(4, 36), "D", out Guid id) || id.Version != 7) return false;
+        foreach (char character in credential.AsSpan(41))
             if (character is not (>= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '0' and <= '9' or '-' or '_')) return false;
         agentId = id;
         return true;

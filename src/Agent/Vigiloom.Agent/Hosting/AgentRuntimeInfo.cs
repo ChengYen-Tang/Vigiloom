@@ -12,16 +12,16 @@ internal static class AgentRuntimeInfo
 
     private static AgentRuntimeReport? CreateReport()
     {
-        var rid = OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.X64 ? "linux-x64" :
+        string? rid = OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.X64 ? "linux-x64" :
             OperatingSystem.IsWindows() ? RuntimeInformation.ProcessArchitecture switch { Architecture.X64 => "win-x64", Architecture.X86 => "win-x86", _ => null } : null;
-        var result = Version is null || rid is null ? null : new AgentRuntimeReport(Version, rid);
+        AgentRuntimeReport? result = Version is null || rid is null ? null : new AgentRuntimeReport(Version, rid);
         return result?.IsValid() == true ? result : null;
     }
 
     internal static string? NormalizeVersion(string? informationalVersion)
     {
         if (string.IsNullOrWhiteSpace(informationalVersion)) return null;
-        var version = informationalVersion.Split('+', 2)[0];
+        string version = informationalVersion.Split('+', 2)[0];
         return string.IsNullOrWhiteSpace(version) || version.Length > 256 || version.Any(char.IsControl) ? null : version;
     }
 }

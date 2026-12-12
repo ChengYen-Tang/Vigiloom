@@ -44,7 +44,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
       - name: Publish central platform
         shell: pwsh
         env:
@@ -66,6 +66,7 @@ jobs:
           Copy-Item -Recurse packaging/temporal (Join-Path $package 'temporal')
           if (-not $IsWindows) {
             Copy-Item packaging/server/Dockerfile $package
+            Copy-Item packaging/server/compose-instance.sh $package
             Copy-Item packaging/server/compose.microservices.yaml $package
             Copy-Item packaging/server/container.env.example $package
             docker compose --env-file packaging/server/container.env.example -f packaging/server/compose.microservices.yaml --profile setup config --quiet

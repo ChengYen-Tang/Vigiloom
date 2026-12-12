@@ -16,7 +16,7 @@ public sealed class MsrcRefresh(IDbContextFactory<SecurityAnalysisDbContext> con
 
     public async Task<MsrcRefreshResult> RunDueAsync(CancellationToken token)
     {
-        var source = await EnsureSourceAsync(token);
+        IntelligenceSource? source = await EnsureSourceAsync(token);
         if (!source.Enabled) return MsrcRefreshResult.Disabled;
         if (!IntelligenceRefresh.IsDue(source, clock.GetUtcNow())) return MsrcRefreshResult.NotDue;
         VendorRefreshStatus.PublicationSnapshot before;
@@ -25,9 +25,9 @@ public sealed class MsrcRefresh(IDbContextFactory<SecurityAnalysisDbContext> con
         try
         {
             before = await VendorRefreshStatus.CaptureAsync(contexts, source, token);
-            using var client = clients.CreateClient(IntelligenceHttp.MsrcClientName);
+            using HttpClient client = clients.CreateClient(IntelligenceHttp.MsrcClientName);
             client.Timeout = TimeSpan.FromMinutes(4);
-            var result = await new MsrcSnapshotStage(contexts, clock).StageAsync(source.Id, source.Version, new MsrcDocumentClient(client), LicenseEvidence, token);
+            MsrcStageResult? result = await new MsrcSnapshotStage(contexts, clock).StageAsync(source.Id, source.Version, new MsrcDocumentClient(client), LicenseEvidence, token);
             if (result.Status is MsrcStageStatus.Conflict or MsrcStageStatus.Unavailable || result.RevisionId is null) return MsrcRefreshResult.Conflict;
             if (!await UpdateStatusAsync(source, null, result.RevisionId, token)) return MsrcRefreshResult.Conflict;
             observed = result.RevisionId.Value;
@@ -43,9 +43,9 @@ public sealed class MsrcRefresh(IDbContextFactory<SecurityAnalysisDbContext> con
 
     internal async Task<IntelligenceSource> EnsureSourceAsync(CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        var source = await db.IntelligenceSources.FromSqlRaw("SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Key] = N'msrc-cvrf'").SingleOrDefaultAsync(token);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        IntelligenceSource? source = await db.IntelligenceSources.FromSqlRaw("SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Key] = N'msrc-cvrf'").SingleOrDefaultAsync(token);
         if (source is null)
         {
             source = new IntelligenceSource { Key = MsrcSnapshotStage.SourceKey, Enabled = false, MaximumBytes = 512 * 1024 * 1024, MaximumRecords = 100000 };

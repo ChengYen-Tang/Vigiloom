@@ -1,0 +1,148 @@
+@using System.Globalization
+@using Microsoft.AspNetCore.WebUtilities
+@using Vigiloom.Contracts.Agent
+@inject IHostMonitoringClient Host
+@inject TimeProvider Clock
+@inject ILogger<HostLogs> Logger
+
+<form method="get" action="@BaseUrl" class="filters host-log-filters">
+    <input type="hidden" name="tab" value="logs" />
+    @if (Group is Guid group) { <input type="hidden" name="group" value="@group" /> }
+    <details class="navigation-select">
+        <summary>@($"{from:MM/dd HH:mm}–{until:HH:mm} UTC")</summary>
+        <div class="card log-range">
+            <label>@T("開始時間", "开始时间", "Start time")<input type="datetime-local" name="from" value="@Format(from)" required /></label>
+            <label>@T("結束時間", "结束时间", "End time")<input type="datetime-local" name="until" value="@Format(until)" required /></label>
+            <button class="button" type="submit">@T("套用時段", "应用时段", "Apply range")</button>
+        </div>
+    </details>
+    <select name="kind" aria-label="@T("日誌來源類型", "日志来源类型", "Log source type")">
+        <option value="">@T("各來源", "各来源", "All sources")</option>
+        @foreach (AgentLogSourceKind kind in SourceKinds)
+        { <option value="@kind" selected="@(filter.SourceKind == kind)">@SourceLabel(kind)</option> }
+    </select>
+    <select name="level" aria-label="@T("日誌等級", "日志等级", "Log level")">
+        <option value="">@T("各等級", "各等级", "All levels")</option>
+        @foreach ((string value, string label) in Levels)
+        { <option value="@value" selected="@(filter.Level == value)">@label</option> }
+    </select>
+    <input type="search" name="search" maxlength="200" value="@filter.Search" aria-label="@T("搜尋日誌", "搜索日志", "Search logs")" placeholder="@T("搜尋日誌", "搜索日志", "Search logs")" />
+    <button class="button" type="submit">@T("搜尋", "搜索", "Search")</button>
+</form>
+<section class="card">
+    <div class="heading"><h2>@T("日誌", "日志", "Logs")</h2>
+        <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" href="@SourceSettings">@T("管理來源", "管理来源", "Manage sources")</a></AuthorizeView>
+    </div>
+    @if (error is not null) { <p class="bad" role="alert">@error</p> }
+    else
+    {
+        <div class="table"><table>
+            <thead><tr><th>UTC</th><th>@T("來源", "来源", "Source")</th><th>@T("等級", "级别", "Level")</th><th>@T("訊息", "消息", "Message")</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
+            <tbody>
+            @foreach (HostLogEntry entry in data?.Items ?? [])
+            {
+                <tr @key="entry.MessageId"><td>@ConsoleText.Time(entry.OccurredAt ?? entry.ReceivedAt, "HH:mm:ss")</td><td>@entry.SourceName</td>
+                    <td><span class="badge @LevelTone(entry.Level)">@LevelLabel(entry.Level)</span></td>
+                    <td>@Excerpt(entry.Content)</td>
+                    <td><a class="button" href="@Link(cursor, entry.MessageId)">@T("查看", "查看", "View")</a></td></tr>
+            }
+            </tbody>
+        </table></div>
+        @if (data?.Items.Count is null or 0) { <p class="muted">@T("這段時間沒有符合條件的日誌", "这段时间没有符合条件的日志", "No matching logs in this period")</p> }
+        @if (data?.NextCursor is { } next)
+        { <div><a class="button" href="@Link(next)">@T("下一頁", "下一页", "Next")</a></div> }
+    }
+</section>
+@if (selected is { } detail)
+{
+    <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="host-log-detail">
+        <div class="heading"><h2 id="host-log-detail">@T("日誌證據", "日志证据", "Log evidence") · @ConsoleText.Time(detail.OccurredAt ?? detail.ReceivedAt, "HH:mm:ss") UTC</h2>
+            <a class="button" href="@Link(cursor)">@T("關閉", "关闭", "Close")</a></div>
+        <div class="actions"><span>@detail.SourceName</span><span class="badge @LevelTone(detail.Level)">@LevelLabel(detail.Level)</span></div>
+        <p class="log-text">@detail.Content</p>
+    </section></div>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [Parameter] public Guid? Group { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private static readonly AgentLogSourceKind[] SourceKinds = Enum.GetValues<AgentLogSourceKind>();
+    private HostLogPage? data;
+    private HostLogEntry? selected;
+    private HostLogFilter filter = new(null, null, null);
+    private DateTimeOffset from;
+    private DateTimeOffset until;
+    private string? cursor;
+    private string? error;
+    private string BaseUrl => $"/devices/{Id:D}";
+    private string SourceSettings => Group is Guid group ? QueryHelpers.AddQueryString(BaseUrl + "/log-sources", "group", group.ToString("D")) : BaseUrl + "/log-sources";
+    private static (string Key, string Label)[] Levels =>
+    [
+        ("Critical", T("嚴重", "严重", "Critical")), ("Error", T("錯誤", "错误", "Error")),
+        ("Warning", T("警告", "警告", "Warning")), ("Information", T("資訊", "信息", "Information")),
+        ("Debug", T("偵錯", "调试", "Debug")), ("Trace", T("追蹤", "跟踪", "Trace"))
+    ];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        DateTimeOffset now = Clock.GetUtcNow();
+        DateTimeOffset end = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero).AddMinutes(now.Hour * 60 + now.Minute + 1);
+        IQueryCollection query = HttpContext.Request.Query;
+        bool fromValid = TryTime(query["from"].FirstOrDefault(), end.AddMinutes(-30), out from);
+        bool untilValid = TryTime(query["until"].FirstOrDefault(), end, out until);
+        cursor = query["cursor"].FirstOrDefault();
+        string? level = query["level"].FirstOrDefault();
+        string? search = query["search"].FirstOrDefault()?.Trim();
+        AgentLogSourceKind? kind = Enum.TryParse(query["kind"], out AgentLogSourceKind parsed) && Enum.IsDefined(parsed) ? parsed : null;
+        filter = new(kind, string.IsNullOrWhiteSpace(level) ? null : level, string.IsNullOrWhiteSpace(search) ? null : search);
+        data = null;
+        selected = null;
+        if (!fromValid || !untilValid || until <= from || until - from > TimeSpan.FromDays(31) || !filter.IsValid())
+        {
+            error = T("請輸入有效的搜尋條件與最多 31 天的時間範圍。", "请输入有效的搜索条件与最多 31 天的时间范围。",
+                "Enter valid filters and a time range of up to 31 days.");
+            return;
+        }
+        CancellationToken token = HttpContext.RequestAborted;
+        try
+        {
+            data = await Host.GetLogsAsync(Id, from, until, cursor, token, filter);
+            selected = Guid.TryParse(query["entry"], out Guid entry) ? data?.Items.FirstOrDefault(item => item.MessageId == entry) : null;
+            error = null;
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested)
+        {
+            Logger.LogWarning(exception, "Could not query logs for device {DeviceId}.", Id);
+            error = T("暫時無法取得日誌", "暂时无法获取日志", "Logs are temporarily unavailable");
+        }
+    }
+
+    private string Link(string? next, Guid? entry = null) => QueryHelpers.AddQueryString(BaseUrl, new Dictionary<string, string?>
+    {
+        ["tab"] = "logs", ["group"] = Group?.ToString("D"), ["from"] = Format(from), ["until"] = Format(until),
+        ["kind"] = filter.SourceKind?.ToString(), ["level"] = filter.Level, ["search"] = filter.Search, ["cursor"] = next, ["entry"] = entry?.ToString("D")
+    });
+
+    private static string Format(DateTimeOffset time) => time.ToString("yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture);
+    private static bool TryTime(string? value, DateTimeOffset fallback, out DateTimeOffset time)
+    {
+        if (value is not null && DateTimeOffset.TryParseExact(value, "yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out time))
+        { time = time.ToUniversalTime(); return true; }
+        time = fallback;
+        return value is null;
+    }
+
+    private static string Excerpt(string text) => text.Length > 120 ? text[..120] + "…" : text;
+    private static string LevelLabel(string? level) => Levels.FirstOrDefault(item => string.Equals(item.Key, level, StringComparison.OrdinalIgnoreCase)).Label ?? level ?? "—";
+    private static string LevelTone(string? level) => level?.ToUpperInvariant() switch
+    {
+        "ERROR" or "CRITICAL" => "bad", "WARN" or "WARNING" => "warn", "INFO" or "INFORMATION" => "blue", _ => "neutral"
+    };
+    private static string SourceLabel(AgentLogSourceKind kind) => kind switch
+    {
+        AgentLogSourceKind.WindowsEvent => T("Windows 事件", "Windows 事件", "Windows events"),
+        AgentLogSourceKind.Journal => "Journal",
+        _ => T("文字檔", "文本文件", "Text file")
+    };
+}

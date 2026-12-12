@@ -1,4 +1,5 @@
 using Vigiloom.Infrastructure.Telemetry;
+using Vigiloom.Infrastructure.Messaging;
 using Vigiloom.Infrastructure.Persistence;
 using Vigiloom.Infrastructure.Work;
 using Vigiloom.Infrastructure.Scheduling.Outbox;
@@ -21,7 +22,7 @@ using Vigiloom.Contracts.Services;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Resources.Application.Retention;
 
-var builder = WebApplication.CreateBuilder(args);
+WebApplicationBuilder? builder = WebApplication.CreateBuilder(args);
 builder.Services.AddOpenApi(options =>
 {
     options.ShouldInclude = description => description.RelativePath?.StartsWith("api/v1/", StringComparison.OrdinalIgnoreCase) == true;
@@ -29,6 +30,7 @@ builder.Services.AddOpenApi(options =>
     options.AddOperationTransformer<PublicApiOpenApiOperation>();
 });
 builder.AddVigiloomSelfTelemetry("Vigiloom.Resources");
+builder.Services.AddHealthChecks().AddCheck<DatabaseReadiness<ResourcesDbContext>>("database");
 builder.Services.AddVigiloomDataProtection(builder.Configuration);
 builder.Services.AddOptions<IdentityOptions>();
 builder.Services.AddAntiforgery();
@@ -44,6 +46,10 @@ builder.Services.Configure<CookieAuthenticationOptions>(IdentityConstants.Applic
 });
 builder.Services.AddAuthorization(options => options.AddVigiloomAccessPolicies());
 builder.Services.AddVigiloomApiRateLimiting(builder.Configuration);
+EventTopology eventTopology = VigiloomEventTopology.Create(builder.Configuration);
+builder.Services.AddVigiloomEvents(eventTopology);
+builder.Services.AddVigiloomEventReceiver<InstanceDeploymentCleanup>(
+    VigiloomEventTopology.For(eventTopology, builder.Configuration, VigiloomEventTopology.Resources));
 builder.Services.AddVigiloomTemporalClient(builder.Configuration["Temporal:Address"] ?? "localhost:7233",
     builder.Configuration["Temporal:Namespace"] ?? "default");
 builder.Services.AddScoped(_ => new WorkHistoryRetention(builder.Configuration.GetConnectionString("Resources")
@@ -69,11 +75,13 @@ builder.Services.AddHttpClient<ResourceDeploymentLinks>((services, client) =>
         ?? "http://vigiloom-observability").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<DevicePingSource>();
+builder.Services.AddScoped<PingCatalog>();
 builder.Services.AddScoped<DeviceAgentSource>();
 builder.Services.AddScoped<GroupMembersReader>();
 builder.Services.AddScoped<ServiceGroupsReader>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<DeviceManagement>();
+builder.Services.AddScoped<DeviceDeletion>();
 builder.Services.AddScoped<DeviceAuditFeed>();
 builder.Services.AddScoped<DeviceAuditRetention>();
 builder.Services.AddScoped<ResourcesAuditRetention>();
@@ -82,7 +90,7 @@ builder.Services.AddScoped<GroupManagement>();
 builder.Services.AddScoped<GroupAuditOutbox>();
 builder.Services.AddScoped<ServiceGroupManagement>();
 builder.Services.AddScoped<ApplicationDiscovery>();
-builder.Services.AddScoped<ApplicationApproval>();
+builder.Services.AddScoped<ApplicationRegistration>();
 builder.Services.AddScoped<SelfServiceRegistration>();
 builder.Services.AddScoped<ApplicationLifecycle>();
 builder.Services.AddScoped<ApplicationCatalog>();
@@ -105,10 +113,10 @@ builder.Services.AddHttpClient<GitHubAgentReleases>(client =>
 });
 builder.Services.AddSingleton<IPackageLibraryTransport>(services =>
 {
-    var directory = services.GetRequiredService<IConfiguration>()["Vigiloom:AgentPackages:CachePath"];
+    string? directory = services.GetRequiredService<IConfiguration>()["Vigiloom:AgentPackages:CachePath"];
     if (string.IsNullOrWhiteSpace(directory))
     {
-        var localData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string localData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         if (string.IsNullOrWhiteSpace(localData)) throw new InvalidOperationException("Set Vigiloom:AgentPackages:CachePath.");
         directory = Path.Combine(localData, "Vigiloom", "agent-packages");
     }
@@ -119,13 +127,14 @@ builder.Services.AddHttpClient<ObservationSourceVerifier>((services, client) =>
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<IApplicationSourceVerifier>(services => services.GetRequiredService<ObservationSourceVerifier>());
 
-var app = builder.Build();
+WebApplication? app = builder.Build();
+app.MapHealthChecks("/health/ready").AllowAnonymous();
 app.MapPost("/internal/v1/audit/retention/count", async (AuditRetentionRequest request, ResourcesAuditRetention retention, CancellationToken token) =>
     request.Cutoff.Offset != TimeSpan.Zero ? Results.BadRequest() : Results.Ok(await retention.CountAsync(request, token)));
 app.MapPost("/internal/v1/audit/retention/delete", async (AuditRetentionRequest request, ResourcesAuditRetention retention, CancellationToken token) =>
     request.Cutoff.Offset != TimeSpan.Zero || request.BatchSize is < 1 or > 500 ? Results.BadRequest() : Results.Ok(await retention.DeleteAsync(request, token)));
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
-var forwardedHeaders = TrustedProxyForwarding.Create(builder.Configuration);
+ForwardedHeadersOptions? forwardedHeaders = TrustedProxyForwarding.Create(builder.Configuration);
 if (forwardedHeaders is not null) app.UseForwardedHeaders(forwardedHeaders);
 app.UseRouting();
 app.UseRateLimiter();
@@ -134,21 +143,34 @@ app.UseAuthorization();
 app.MapWorkHistoryEndpoints();
 app.MapPost("/internal/v1/devices/audit", async (OperationAuditQuery query, DeviceAuditFeed feed, CancellationToken token) =>
     AuditFeedLimits.Valid(query) ? Results.Ok(await feed.QueryAsync(query, token)) : Results.BadRequest());
-var internalApi = app.MapGroup("/internal/v1");
+RouteGroupBuilder? internalApi = app.MapGroup("/internal/v1");
 internalApi.MapGet("/application-services/{id:guid}/deployments", async (Guid id, ResourceDeploymentLinks links, CancellationToken token, int page = 1) =>
     await links.ListAsync(id, page, token) is { } result ? Results.Ok(result) : Results.NotFound());
 internalApi.MapPost("/application-services/{id:guid}/deployments", (Guid id, CreateDeploymentLinkCommand command, ResourceDeploymentLinks links, CancellationToken token) =>
     links.CreateAsync(id, command, token));
 internalApi.MapPost("/application-services/{id:guid}/deployments/{linkId:guid}/end", (Guid id, Guid linkId, EndDeploymentLinkCommand command, ResourceDeploymentLinks links, CancellationToken token) =>
     links.EndAsync(id, linkId, command, token));
-internalApi.MapGet("/ping-targets", (DevicePingSource source, CancellationToken token) => source.ReadEnabledAsync(token));
-internalApi.MapPost("/ping-targets/verify", async (PingTargetVerification target, DevicePingSource source, CancellationToken token) =>
-    await source.VerifyAsync(target, token) is { } context ? Results.Ok(context) : Results.NotFound());
+internalApi.MapPingCatalog();
+internalApi.MapPost("/ping-targets/verify", async (PingTargetVerification target, bool? statusOnly, DevicePingSource source, CancellationToken token) =>
+{
+    if (statusOnly == true) return await source.IsCurrentAsync(target, token) ? Results.NoContent() : Results.NotFound();
+    return await source.VerifyAsync(target, token) is { } context ? Results.Ok(context) : Results.NotFound();
+});
+internalApi.MapPost("/ping-targets/verify-batch", async (PingTargetVerification[] targets, DevicePingSource source, CancellationToken token) =>
+    targets.Length is > 0 and <= PingTargetVerification.MaximumBatchSize &&
+        targets.All(target => target is { DeviceId.Version: 7, Version.Length: 8, Target.Length: > 0 and <= 253 })
+        ? Results.Ok(await source.CurrentPositionsAsync(targets, token))
+        : Results.BadRequest())
+    .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(16 * 1024))
+    .Produces<int[]>()
+    .Produces(StatusCodes.Status400BadRequest);
 internalApi.MapGet("/devices/{id:guid}/monitoring-context", (Guid id, DevicePingSource source, CancellationToken token) => source.GetContextAsync(id, token));
 internalApi.MapGet("/devices/{id:guid}/agent", async (Guid id, DeviceAgentSource source, CancellationToken token) =>
     await source.GetAsync(id, token) is { } device ? Results.Ok(device) : Results.NotFound());
 internalApi.MapGet("/groups/{id:guid}/members", async (Guid id, GroupMembersReader source, CancellationToken token) =>
     await source.GetAsync(id, token) is { } members ? Results.Ok(members) : Results.NotFound());
+internalApi.MapGet("/groups/self/members", async (GroupMembersReader source, CancellationToken token) =>
+    await source.GetSelfAsync(token) is { } members ? Results.Ok(members) : Results.NotFound());
 internalApi.MapGet("/application-services/{id:guid}/groups", (Guid id, ServiceGroupsReader source, CancellationToken token) =>
     source.ReadAsync(id, token));
 internalApi.MapGet("/publications/groups/{id:guid}", async (Guid id, PublishedPolicies policies, CancellationToken token) =>
@@ -181,12 +203,14 @@ internalApi.MapPost("/application-services/{id:guid}/state", async (Guid id, App
     Results.Ok(await lifecycle.ChangeAsync(id, request, token)));
 internalApi.MapGet("/application-services", async (int? page, ApplicationCatalog catalog, CancellationToken token) =>
     page is < 1 or > 1000 ? Results.BadRequest() : Results.Ok(await catalog.ListAsync(page ?? 1, token)));
+internalApi.MapPost("/application-services", async (RegisterApplicationRequest request, ApplicationRegistration registration, CancellationToken token) =>
+{
+    try { return await registration.RegisterAsync(request, token) is { } result ? Results.Ok(result) : Results.Conflict(); }
+    catch (ArgumentException) { return Results.BadRequest(); }
+    catch (ApplicationDiscoveryBusyException) { return Results.StatusCode(StatusCodes.Status503ServiceUnavailable); }
+});
 internalApi.MapGet("/application-services/{id:guid}", async (Guid id, ApplicationCatalog catalog, CancellationToken token) =>
     await catalog.GetAsync(id, token) is { } service ? Results.Ok(service) : Results.NotFound());
-internalApi.MapGet("/application-candidates", async (int? page, ApplicationDiscovery discovery, CancellationToken token) =>
-    page is < 1 ? Results.BadRequest() : Results.Ok(await discovery.ListAsync(page ?? 1, token)));
-internalApi.MapPost("/application-candidates/{id:guid}/approve", async (Guid id, ApplicationApprovalRequest request, ApplicationApproval approval, CancellationToken token) =>
-    Results.Ok(await approval.ApproveAsync(id, request.ActorId, token)));
 app.MapDeviceManagement();
 app.MapGroupManagement();
 app.MapAgentEnrollment();

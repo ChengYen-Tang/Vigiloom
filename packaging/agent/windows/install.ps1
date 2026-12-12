@@ -8,12 +8,8 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 }
 . (Join-Path $PSScriptRoot 'platform.ps1')
 $version = [Environment]::OSVersion.Version
-$productType = if ($version.Major -eq 6) { (Get-CimInstance Win32_OperatingSystem).ProductType } else { 0 }
-if (-not (Test-AgentWindowsVersion $version $productType)) {
-    throw 'This Agent requires Windows 10 version 1607 or later, or Windows Server 2012 or later.'
-}
-if ($version.Major -eq 6) {
-    Write-Warning '.NET 10 support on Windows Server 2012 and 2012 R2 requires Extended Security Updates. Check the Microsoft support policy for this system.'
+if (-not (Test-AgentWindowsVersion $version)) {
+    throw 'This Agent requires Windows 10 version 1607 or later, or Windows Server 2016 or later, within the .NET 11 support policy.'
 }
 
 $bundle = $PSScriptRoot
@@ -28,7 +24,8 @@ $updaterState = Join-Path $stateRoot 'Updater'
 $agentName = 'Vigiloom Agent'
 $updaterName = 'Vigiloom Updater'
 foreach ($file in @((Join-Path $agentSource 'Vigiloom.Agent.exe'), (Join-Path $updaterSource 'Vigiloom.Updater.exe'),
-    (Join-Path $bundle 'native.ps1'), (Join-Path $bundle 'service-operations.ps1'), (Join-Path $bundle 'remove.ps1'), (Join-Path $bundle 'restore.ps1'))) {
+    (Join-Path $bundle 'native.ps1'), (Join-Path $bundle 'service-operations.ps1'), (Join-Path $bundle 'remove.ps1'), (Join-Path $bundle 'restore.ps1'),
+    (Join-Path $bundle 'install-dependencies.ps1'), (Join-Path $bundle 'grant-sysmon-read.ps1'))) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw 'The installer bundle is incomplete.' }
 }
 $architecture = Get-AgentExecutableArchitecture (Join-Path $agentSource 'Vigiloom.Agent.exe')
@@ -116,7 +113,7 @@ try {
     $toolsRoot = Join-Path $programRoot 'Tools'
     [void](New-Item -ItemType Directory -Path $agentRoot, $updaterRoot, $toolsRoot -Force)
     Copy-Item -LiteralPath (Join-Path $bundle 'native.ps1'), (Join-Path $bundle 'service-operations.ps1'), (Join-Path $bundle 'remove.ps1'), (Join-Path $bundle 'restore.ps1') -Destination $toolsRoot
-    if (Test-Path -LiteralPath (Join-Path $bundle 'grant-sysmon-read.ps1')) { Copy-Item -LiteralPath (Join-Path $bundle 'grant-sysmon-read.ps1') -Destination $toolsRoot }
+    & (Join-Path $bundle 'install-dependencies.ps1') -ToolsDirectory $toolsRoot -Architecture $architecture
     Copy-Item -Path (Join-Path $agentSource '*') -Destination $agentRoot -Recurse -Force
     Copy-Item -Path (Join-Path $updaterSource '*') -Destination $updaterRoot -Recurse -Force
     $bytes = [Text.Encoding]::ASCII.GetBytes($enrollment)
@@ -126,7 +123,7 @@ try {
     $updaterRegistry = "HKLM:\SYSTEM\CurrentControlSet\Services\$updaterName"
     New-ItemProperty -LiteralPath $agentRegistry -Name Environment -PropertyType MultiString -Value @(
         "Vigiloom__Agent__Server=$serverText", "Vigiloom__Agent__StateDirectory=$agentState",
-        'Vigiloom__Agent__UpdaterPipe=Vigiloom.Updater') | Out-Null
+        "Vigiloom__Agent__ToolsDirectory=$toolsRoot", 'Vigiloom__Agent__UpdaterPipe=Vigiloom.Updater') | Out-Null
     New-ItemProperty -LiteralPath $updaterRegistry -Name Environment -PropertyType MultiString -Value @(
         "Vigiloom__Updater__Server=$serverText", "Vigiloom__Updater__DeviceId=$device",
         "Vigiloom__Updater__InstallationRoot=$(Join-Path $programRoot 'Agent')", "Vigiloom__Updater__StateDirectory=$updaterState",

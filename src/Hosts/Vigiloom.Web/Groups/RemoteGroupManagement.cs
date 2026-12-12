@@ -14,10 +14,13 @@ internal sealed class RemoteGroupManagement(HttpClient client) : IGroupManagemen
 
     public async Task<GroupDetails?> GetAsync(Guid id, CancellationToken token)
     {
-        using var response = await client.GetAsync($"{Root}/{id:D}", token);
+        using HttpResponseMessage response = await client.GetAsync($"{Root}/{id:D}", token);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         return await ReadAsync<GroupDetails>(response, token);
     }
+
+    public Task<DeviceGroupOption[]> GetDeviceGroupOptionsAsync(Guid? deviceId, CancellationToken token) =>
+        GetAsync<DeviceGroupOption[]>(deviceId is { } id ? $"{Root}/device/{id:D}/options" : $"{Root}/device/options", token);
 
     public Task<DeviceGroupPage> ListForDeviceAsync(Guid deviceId, int page, CancellationToken token) =>
         GetAsync<DeviceGroupPage>($"{Root}/device/{deviceId:D}?page={page}", token);
@@ -40,8 +43,8 @@ internal sealed class RemoteGroupManagement(HttpClient client) : IGroupManagemen
 
     private async Task<GroupResult> SendAsync<T>(HttpMethod method, string uri, T value, CancellationToken token)
     {
-        using var request = new HttpRequestMessage(method, uri) { Content = JsonContent.Create(value) };
-        using var response = await client.SendAsync(request, token);
+        using HttpRequestMessage request = new(method, uri) { Content = JsonContent.Create(value) };
+        using HttpResponseMessage response = await client.SendAsync(request, token);
         return await ReadAsync<GroupResult>(response, token);
     }
 

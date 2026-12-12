@@ -20,11 +20,11 @@ public static class NetworkSelection
 
     public static (string OperatingSystem, BaselineObservation Result) ReadCurrent(string path, string valueName, uint expected, CancellationToken token)
     {
-        var release = WindowsReleaseReader.Read(token);
+        InventoryReadResult<WindowsRelease> release = WindowsReleaseReader.Read(token);
         if (release.Status == InventoryReadStatus.PermissionDenied) return ("windows:unknown", new(BaselineOutcome.PermissionDenied));
-        var details = release.Items.FirstOrDefault();
+        WindowsRelease? details = release.Items.FirstOrDefault();
         if (details is null) return ("windows:unknown", new(BaselineOutcome.Unknown));
-        var role = MachineRole.Read();
+        (int? Role, bool PermissionDenied) role = MachineRole.Read();
         if (role.PermissionDenied) return ($"windows:{details.Build}", new(BaselineOutcome.PermissionDenied));
         return ($"windows:{details.Build}", Read(details.Build, details.InstallationType, role.Role, path, valueName, expected));
     }
@@ -40,7 +40,7 @@ public static class NetworkSelection
         if (!Environment.Is64BitOperatingSystem) return new(BaselineOutcome.Unknown);
         try
         {
-            using var root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+            using RegistryKey root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
             return ReadValue(root, path, valueName, expected);
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or SecurityException) { return new(BaselineOutcome.PermissionDenied); }
@@ -54,14 +54,14 @@ public static class NetworkSelection
     {
         try
         {
-            using var key = root.OpenSubKey(path, writable: false);
+            using RegistryKey? key = root.OpenSubKey(path, writable: false);
             if (key is null) return new(BaselineOutcome.Fail, $"Registry DWORD is missing or differs from {expected}");
             RegistryValueKind kind;
             try { kind = key.GetValueKind(valueName); }
             catch (IOException ex) when (ex.HResult is 2 or unchecked((int)0x80070002))
             { return new(BaselineOutcome.Fail, $"Registry DWORD is missing or differs from {expected}"); }
             if (kind != RegistryValueKind.DWord) return new(BaselineOutcome.Fail, $"Registry DWORD is missing or differs from {expected}");
-            var value = key.GetValue(valueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+            object? value = key.GetValue(valueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
             return value is int number && unchecked((uint)number) == expected
                 ? new(BaselineOutcome.Pass, $"Registry DWORD is {expected}")
                 : new(BaselineOutcome.Fail, $"Registry DWORD is missing or differs from {expected}");

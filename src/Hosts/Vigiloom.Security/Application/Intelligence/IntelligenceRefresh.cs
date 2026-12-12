@@ -13,7 +13,7 @@ public sealed class IntelligenceRefresh(IDbContextFactory<SecurityAnalysisDbCont
 {
     public async Task<IntelligenceRefreshResult> RunDueAsync(CancellationToken token)
     {
-        var source = await EnsureSourceAsync(token);
+        IntelligenceSource? source = await EnsureSourceAsync(token);
         if (!source.Enabled) return IntelligenceRefreshResult.Disabled;
         if (!IsDue(source, clock.GetUtcNow())) return IntelligenceRefreshResult.NotDue;
         return await new KevUpdate(contexts, clients, clock).RunAsync(source.Id, token, onlyWhenDue: true) switch
@@ -33,16 +33,16 @@ public sealed class IntelligenceRefresh(IDbContextFactory<SecurityAnalysisDbCont
         if (source.LastCheckedAt is not { } last) return true;
         Span<byte> bytes = stackalloc byte[16];
         source.Id.TryWriteBytes(bytes);
-        var jitter = BinaryPrimitives.ReadUInt32LittleEndian(bytes[12..]) % 301;
-        var delay = source.LastError is null ? source.UpdateIntervalSeconds : Math.Min(source.UpdateIntervalSeconds, 900);
+        uint jitter = BinaryPrimitives.ReadUInt32LittleEndian(bytes[12..]) % 301;
+        int delay = source.LastError is null ? source.UpdateIntervalSeconds : Math.Min(source.UpdateIntervalSeconds, 900);
         return now >= last.AddSeconds(delay + jitter);
     }
 
     internal async Task<IntelligenceSource> EnsureSourceAsync(CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        var source = await db.IntelligenceSources
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        IntelligenceSource? source = await db.IntelligenceSources
             .FromSqlRaw("SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Key] = N'cisa-kev'")
             .SingleOrDefaultAsync(token);
         if (source is null)

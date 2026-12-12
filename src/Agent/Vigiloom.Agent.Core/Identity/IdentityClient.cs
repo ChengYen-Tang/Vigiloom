@@ -12,22 +12,22 @@ public sealed class IdentityClient(HttpClient http)
     /// <summary>Reads the registered machine credential for the configured server.</summary>
     public static async Task<string?> ReadMachineCredentialAsync(IdentityVault vault, Uri server, CancellationToken token)
     {
-        var (state, _) = await ReadRegisteredAsync(vault, NormalizeServer(server), token);
+        (IdentityState? state, bool _) = await ReadRegisteredAsync(vault, NormalizeServer(server), token);
         return state is null ? null : $"vla_{state.AgentId:D}.{state.MachineSecret}";
     }
 
     /// <summary>Replace only an unregistered pending identity after an administrator revoked its prior enrollment and binding.</summary>
     public async Task ResetPendingAsync(IdentityVault vault, Uri server, string enrollmentSecret, CancellationToken token)
     {
-        var baseUri = NormalizeServer(server);
+        Uri? baseUri = NormalizeServer(server);
         if (!TryEnrollmentId(enrollmentSecret, out _)) throw new ArgumentException("Valid enrollment data is required.", nameof(enrollmentSecret));
-        await using var session = vault.Acquire();
-        var state = await session.ReadAsync(token) ?? throw new InvalidOperationException("No pending enrollment exists.");
+        await using IdentityVault.Session session = vault.Acquire();
+        IdentityState? state = await session.ReadAsync(token) ?? throw new InvalidOperationException("No pending enrollment exists.");
         if (!string.Equals(state.Server, baseUri.AbsoluteUri, StringComparison.Ordinal) || state.AgentId is not null)
             throw new InvalidOperationException("A registered or different-server Agent identity cannot be reset as pending.");
         if (string.Equals(state.EnrollmentSecret, enrollmentSecret, StringComparison.Ordinal))
             throw new InvalidOperationException("Use newly issued enrollment data.");
-        var secret = RandomNumberGenerator.GetBytes(32);
+        byte[] secret = RandomNumberGenerator.GetBytes(32);
         try
         {
             await session.WriteAsync(new IdentityState { Server = baseUri.AbsoluteUri, EnrollmentSecret = enrollmentSecret, MachineSecret = Encode(secret) }, token);
@@ -37,13 +37,13 @@ public sealed class IdentityClient(HttpClient http)
 
     public async Task<Guid> EnrollAsync(IdentityVault vault, Uri server, string? enrollmentSecret, CancellationToken token)
     {
-        var baseUri = NormalizeServer(server);
-        await using var session = vault.Acquire();
-        var state = await session.ReadAsync(token);
+        Uri? baseUri = NormalizeServer(server);
+        await using IdentityVault.Session session = vault.Acquire();
+        IdentityState? state = await session.ReadAsync(token);
         if (state is null)
         {
             if (!TryEnrollmentId(enrollmentSecret, out _)) throw new ArgumentException("Valid enrollment data is required.", nameof(enrollmentSecret));
-            var secret = RandomNumberGenerator.GetBytes(32);
+            byte[] secret = RandomNumberGenerator.GetBytes(32);
             try
             {
                 state = new IdentityState { Server = baseUri.AbsoluteUri, EnrollmentSecret = enrollmentSecret, MachineSecret = Encode(secret) };
@@ -54,27 +54,27 @@ public sealed class IdentityClient(HttpClient http)
         if (!string.Equals(state.Server, baseUri.AbsoluteUri, StringComparison.Ordinal))
             throw new InvalidOperationException("Existing Agent identity belongs to another server.");
         if (state.AgentId is { } existing && existing != Guid.Empty) return existing;
-        if (!TryEnrollmentId(state.EnrollmentSecret, out var enrollmentId)) throw new InvalidDataException("Pending enrollment data is missing or invalid.");
+        if (!TryEnrollmentId(state.EnrollmentSecret, out Guid enrollmentId)) throw new InvalidDataException("Pending enrollment data is missing or invalid.");
         if (enrollmentSecret is not null && !string.Equals(state.EnrollmentSecret, enrollmentSecret, StringComparison.Ordinal))
             throw new InvalidOperationException("A different enrollment is already pending; do not overwrite the existing machine identity.");
-        var machine = Decode(state.MachineSecret);
+        byte[] machine = Decode(state.MachineSecret);
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(baseUri, "api/v1/agent/enroll"))
+            using HttpRequestMessage request = new(HttpMethod.Post, new Uri(baseUri, "api/v1/agent/enroll"))
             {
                 Content = JsonContent.Create(new EnrollmentRequest(state.EnrollmentSecret!, SHA256.HashData(machine)))
             };
-            using var response = await http.SendAsync(request, token);
+            using HttpResponseMessage response = await http.SendAsync(request, token);
             Guid agentId;
             if (response.StatusCode == HttpStatusCode.Unauthorized)
             {
                 // Enrollment may have committed before its response was lost and its initial window expired.
-                using var recovery = new HttpRequestMessage(HttpMethod.Post, new Uri(baseUri, "api/v1/agent/recover"))
+                using HttpRequestMessage recovery = new(HttpMethod.Post, new Uri(baseUri, "api/v1/agent/recover"))
                 {
                     Content = JsonContent.Create(new EnrollmentRecoveryRequest(state.EnrollmentSecret!))
                 };
                 recovery.Headers.Authorization = new AuthenticationHeaderValue("Bearer", $"vlr_{enrollmentId:D}.{state.MachineSecret}");
-                using var recovered = await http.SendAsync(recovery, token);
+                using HttpResponseMessage recovered = await http.SendAsync(recovery, token);
                 agentId = await ReadIdAsync(recovered, token);
             }
             else agentId = await ReadIdAsync(response, token);
@@ -90,36 +90,36 @@ public sealed class IdentityClient(HttpClient http)
     public async Task RotateAsync(IdentityVault vault, Uri server, CancellationToken token,
         Func<string, string, CancellationToken, Task>? stageUpdaterCredential = null)
     {
-        var baseUri = NormalizeServer(server);
-        await using var session = vault.Acquire();
-        var state = await session.ReadAsync(token) ?? throw new InvalidOperationException("The Agent is not registered.");
+        Uri? baseUri = NormalizeServer(server);
+        await using IdentityVault.Session session = vault.Acquire();
+        IdentityState? state = await session.ReadAsync(token) ?? throw new InvalidOperationException("The Agent is not registered.");
         if (!string.Equals(state.Server, baseUri.AbsoluteUri, StringComparison.Ordinal) || state.AgentId is not { Version: 7 } agentId)
             throw new InvalidOperationException("A registered identity for this server is required.");
         if (state.PendingSecret is null)
         {
-            var generated = RandomNumberGenerator.GetBytes(32);
+            byte[] generated = RandomNumberGenerator.GetBytes(32);
             try { state.PendingSecret = Encode(generated); await session.WriteAsync(state, token); }
             finally { CryptographicOperations.ZeroMemory(generated); }
         }
-        var current = Decode(state.MachineSecret);
+        byte[] current = Decode(state.MachineSecret);
         byte[]? pending = null;
         try
         {
             pending = Decode(state.PendingSecret);
-            using var start = new HttpRequestMessage(HttpMethod.Post, new Uri(baseUri, "api/v1/agent/rotation/start"))
+            using HttpRequestMessage start = new(HttpMethod.Post, new Uri(baseUri, "api/v1/agent/rotation/start"))
             {
                 Content = JsonContent.Create(new RotationRequest(SHA256.HashData(pending)))
             };
             start.Headers.Authorization = new AuthenticationHeaderValue("Bearer", $"vla_{agentId:D}.{state.MachineSecret}");
-            using var startResponse = await http.SendAsync(start, token);
+            using HttpResponseMessage startResponse = await http.SendAsync(start, token);
             if (!startResponse.IsSuccessStatusCode && startResponse.StatusCode != HttpStatusCode.Unauthorized)
                 throw new InvalidOperationException($"Agent credential rotation could not start (HTTP {(int)startResponse.StatusCode}). Both credentials were retained.");
             if (stageUpdaterCredential is not null)
                 await stageUpdaterCredential($"vla_{agentId:D}.{state.MachineSecret}", $"vla_{agentId:D}.{state.PendingSecret}", token);
             // An old credential may have stopped working because finish committed but its response was lost.
-            using var finish = new HttpRequestMessage(HttpMethod.Post, new Uri(baseUri, "api/v1/agent/rotation/finish"));
+            using HttpRequestMessage finish = new(HttpMethod.Post, new Uri(baseUri, "api/v1/agent/rotation/finish"));
             finish.Headers.Authorization = new AuthenticationHeaderValue("Bearer", $"vla_{agentId:D}.{state.PendingSecret}");
-            using var finishResponse = await http.SendAsync(finish, token);
+            using HttpResponseMessage finishResponse = await http.SendAsync(finish, token);
             if (!finishResponse.IsSuccessStatusCode)
                 throw new InvalidOperationException($"Agent credential rotation was not confirmed (HTTP {(int)finishResponse.StatusCode}). Both credentials were retained.");
             state.MachineSecret = state.PendingSecret;
@@ -132,7 +132,7 @@ public sealed class IdentityClient(HttpClient http)
     private static async Task<Guid> ReadIdAsync(HttpResponseMessage response, CancellationToken token)
     {
         if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"Agent registration was rejected (HTTP {(int)response.StatusCode}). The local identity was retained.");
-        var result = await response.Content.ReadFromJsonAsync<EnrollmentResponse>(cancellationToken: token);
+        EnrollmentResponse? result = await response.Content.ReadFromJsonAsync<EnrollmentResponse>(cancellationToken: token);
         if (result?.AgentId is not { Version: 7 } id || id == Guid.Empty) throw new InvalidDataException("The server returned an invalid Agent identity.");
         return id;
     }
@@ -148,10 +148,10 @@ public sealed class IdentityClient(HttpClient http)
     internal static async Task<(IdentityState? State, bool ServerMismatch)> ReadRegisteredAsync(IdentityVault vault, Uri expected, CancellationToken token)
     {
         IdentityState? state;
-        await using (var session = await vault.AcquireForTransportAsync(token)) state = await session.ReadAsync(token);
+        await using (IdentityVault.Session session = await vault.AcquireForTransportAsync(token)) state = await session.ReadAsync(token);
         if (state?.AgentId is not { Version: 7 }) return (null, false);
         if (!string.Equals(state.Server, expected.AbsoluteUri, StringComparison.Ordinal)) return (null, true);
-        var decoded = Decode(state.MachineSecret);
+        byte[] decoded = Decode(state.MachineSecret);
         CryptographicOperations.ZeroMemory(decoded);
         return (state, false);
     }
@@ -169,7 +169,7 @@ public sealed class IdentityClient(HttpClient http)
         if (string.IsNullOrEmpty(data)) throw new InvalidDataException("Invalid machine credential.");
         try
         {
-            var bytes = Convert.FromBase64String(data.Replace('-', '+').Replace('_', '/') + "=");
+            byte[] bytes = Convert.FromBase64String(data.Replace('-', '+').Replace('_', '/') + "=");
             return bytes.Length == 32 ? bytes : throw new InvalidDataException("Invalid machine credential.");
         }
         catch (FormatException exception) { throw new InvalidDataException("Invalid machine credential.", exception); }

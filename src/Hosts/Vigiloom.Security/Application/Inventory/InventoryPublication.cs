@@ -19,8 +19,8 @@ internal static class InventoryPublication
             snapshot.ReceivedChunks != snapshot.ChunkCount)
             throw new InvalidOperationException("Only the active, fully received snapshot can be finalized.");
 
-        var incoming = await ReadVerifiedAsync(db, snapshot, cancellationToken);
-        var status = incoming is null ? InventorySnapshotStatus.Rejected :
+        InventoryChunk[]? incoming = await ReadVerifiedAsync(db, snapshot, cancellationToken);
+        InventorySnapshotStatus status = incoming is null ? InventorySnapshotStatus.Rejected :
             snapshot.Outcome == InventoryOutcome.Complete ? InventorySnapshotStatus.Complete : InventorySnapshotStatus.Partial;
 
         // New observation sources retain one partial result separately from their complete
@@ -28,15 +28,15 @@ internal static class InventoryPublication
         if (status == InventorySnapshotStatus.Partial && snapshot.Outcome == InventoryOutcome.Partial &&
             state.Source > InventorySource.HostVolumes)
         {
-            var previousGeneration = state.LastStatus == InventorySnapshotStatus.Partial && state.LastOutcome == InventoryOutcome.Partial
+            long? previousGeneration = state.LastStatus == InventorySnapshotStatus.Partial && state.LastOutcome == InventoryOutcome.Partial
                 ? state.LastAttemptGeneration : state.CurrentGeneration;
             if (previousGeneration is long previous)
             {
-                var previousSnapshot = await db.InventorySnapshots.SingleAsync(x => x.AgentId == state.AgentId &&
+                InventorySnapshot previousSnapshot = await db.InventorySnapshots.SingleAsync(x => x.AgentId == state.AgentId &&
                     x.Source == state.Source && x.Generation == previous, cancellationToken);
-                var previousChunks = await ReadVerifiedAsync(db, previousSnapshot, cancellationToken)
+                InventoryChunk[] previousChunks = await ReadVerifiedAsync(db, previousSnapshot, cancellationToken)
                     ?? throw new InvalidOperationException("The previous inventory observation failed verification.");
-                var observed = InventoryChanges.Compare(previousChunks.SelectMany(x => x.Items), incoming!.SelectMany(x => x.Items))
+                IEnumerable<InventoryChange> observed = InventoryChanges.Compare(previousChunks.SelectMany(x => x.Items), incoming!.SelectMany(x => x.Items))
                     .Where(x => x.Kind != InventoryChangeKind.Removed)
                     .Select(x => x with { Kind = x.Kind == InventoryChangeKind.Added ? InventoryChangeKind.NewlyObserved : InventoryChangeKind.ObservedModified });
                 await WriteChangesAsync(observed);
@@ -48,13 +48,13 @@ internal static class InventoryPublication
         {
             if (state.CurrentGeneration is long oldGeneration)
             {
-                var old = await db.InventorySnapshots.SingleAsync(x => x.AgentId == state.AgentId &&
+                InventorySnapshot old = await db.InventorySnapshots.SingleAsync(x => x.AgentId == state.AgentId &&
                     x.Source == state.Source && x.Generation == oldGeneration, cancellationToken);
                 if (old.Status != InventorySnapshotStatus.Complete)
                     throw new InvalidOperationException("The current inventory snapshot is not complete.");
-                var prior = await ReadVerifiedAsync(db, old, cancellationToken)
+                InventoryChunk[] prior = await ReadVerifiedAsync(db, old, cancellationToken)
                     ?? throw new InvalidOperationException("The current inventory snapshot failed verification.");
-                var changes = InventoryChanges.Compare(prior.SelectMany(x => x.Items), incoming!.SelectMany(x => x.Items));
+                IReadOnlyList<InventoryChange> changes = InventoryChanges.Compare(prior.SelectMany(x => x.Items), incoming!.SelectMany(x => x.Items));
                 await InventoryStaging.DeleteChunksAsync(db, old, cancellationToken);
                 await WriteChangesAsync(changes);
                 db.InventorySnapshots.Remove(old);
@@ -83,10 +83,10 @@ internal static class InventoryPublication
 
         async Task WriteChangesAsync(IEnumerable<InventoryChange> changes)
         {
-            var batch = new List<InventoryChangeRecord>(128);
-            foreach (var change in changes)
+            List<InventoryChangeRecord> batch = new(128);
+            foreach (InventoryChange? change in changes)
             {
-                var key = change.After?.Key ?? change.Before!.Key;
+                string key = change.After?.Key ?? change.Before!.Key;
                 batch.Add(new InventoryChangeRecord(snapshot, now, (int)change.Kind, key,
                     change.Before is null ? null : JsonSerializer.Serialize(change.Before),
                     change.After is null ? null : JsonSerializer.Serialize(change.After)));
@@ -102,7 +102,7 @@ internal static class InventoryPublication
                     await timeline.WriteAsync(db, batch.Select(record => new EventTimelineEntry("inventory", record.ObservedAt, record.DeviceId, "device",
                         $"資產盤點變更：{record.Key}", $"來源 {record.Source}；類型 {record.Kind}；Agent {record.AgentId:D}；世代 {record.Generation}",
                         $"/devices/{record.DeviceId:D}")).ToArray(), cancellationToken);
-                foreach (var record in batch) db.Entry(record).State = EntityState.Detached;
+                foreach (InventoryChangeRecord? record in batch) db.Entry(record).State = EntityState.Detached;
                 batch.Clear();
             }
         }
@@ -111,17 +111,17 @@ internal static class InventoryPublication
     private static async Task<InventoryChunk[]?> ReadVerifiedAsync(SecurityAnalysisDbContext db,
         InventorySnapshot snapshot, CancellationToken cancellationToken)
     {
-        var payloads = db.InventoryChunks.AsNoTracking().Where(x => x.AgentId == snapshot.AgentId &&
+        IAsyncEnumerable<byte[]> payloads = db.InventoryChunks.AsNoTracking().Where(x => x.AgentId == snapshot.AgentId &&
             x.Source == snapshot.Source && x.Generation == snapshot.Generation)
             .OrderBy(x => x.ChunkIndex).Select(x => x.Payload).AsAsyncEnumerable();
-        var chunks = new List<InventoryChunk>(snapshot.ChunkCount);
-        var members = 0;
-        await foreach (var payload in payloads.WithCancellation(cancellationToken))
+        List<InventoryChunk> chunks = new(snapshot.ChunkCount);
+        int members = 0;
+        await foreach (byte[]? payload in payloads.WithCancellation(cancellationToken))
         {
-            if (!InventoryChunkCodec.TryRead(payload, out var chunk) ||
+            if (!InventoryChunkCodec.TryRead(payload, out InventoryChunk? chunk) ||
                 !InventoryManifest.Matches(snapshot, new InventoryOwner(snapshot.AgentId, snapshot.DeviceId, snapshot.DeviceGeneration), chunk!))
                 return null;
-            foreach (var item in chunk!.Items)
+            foreach (InventoryEntry? item in chunk!.Items)
             {
                 members += (item.Members?.Count ?? 0) + (item.UpdateCves?.Count ?? 0) + (item.UpdateKbs?.Count ?? 0) + (item.UpdateSupersededIds?.Count ?? 0);
                 if (members > InventoryChunkCodec.MaximumSnapshotMembers) return null;

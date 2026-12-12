@@ -11,7 +11,7 @@ public sealed class SqlTestDatabase : IAsyncDisposable
 {
     private static readonly string RunId = Guid.CreateVersion7().ToString("N");
     private static readonly string Root = Path.Combine(FindRepositoryRoot(), "artifacts", "sql-tests");
-    private static readonly object RunGate = new();
+    private static readonly Lock RunGate = new();
     private static readonly SemaphoreSlim LocalDbDdlGate = new(1, 1);
     private static FileStream? runLease;
     private readonly TestDatabaseServer server;
@@ -23,9 +23,9 @@ public sealed class SqlTestDatabase : IAsyncDisposable
 
     private static string FindRepositoryRoot()
     {
-        foreach (var start in new[] { AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
+        foreach (string? start in new[] { AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
         {
-            for (var directory = new DirectoryInfo(start); directory is not null; directory = directory.Parent)
+            for (DirectoryInfo? directory = new(start); directory is not null; directory = directory.Parent)
                 if (File.Exists(Path.Combine(directory.FullName, "Vigiloom.slnx"))) return directory.FullName;
         }
         throw new InvalidOperationException("The Vigiloom workspace is required for test database storage.");
@@ -59,7 +59,7 @@ public sealed class SqlTestDatabase : IAsyncDisposable
         Func<SqlTestDatabase, CancellationToken, Task> action, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(action);
-        var database = await CreateAsync(server, cancellationToken);
+        SqlTestDatabase database = await CreateAsync(server, cancellationToken);
         Exception? failure = null;
         try { await action(database, cancellationToken); }
         catch (Exception exception) { failure = exception; }
@@ -79,23 +79,23 @@ public sealed class SqlTestDatabase : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(server);
         EnsureRun();
-        var caseId = Guid.CreateVersion7().ToString("N");
-        var directory = Path.Combine(Root, RunId, caseId);
-        var name = $"Vigiloom_Test_{RunId}_{caseId}";
+        string caseId = Guid.CreateVersion7().ToString("N");
+        string directory = Path.Combine(Root, RunId, caseId);
+        string name = $"Vigiloom_Test_{RunId}_{caseId}";
         Directory.CreateDirectory(directory);
-        var manifestPath = Path.Combine(directory, "manifest.json");
-        var lockPath = Path.Combine(directory, "lease.lock");
-        var lease = new FileStream(lockPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read);
-        using var process = Process.GetCurrentProcess();
-        var manifest = new DatabaseManifest(RunId, caseId, name, server.DataSource,
+        string manifestPath = Path.Combine(directory, "manifest.json");
+        string lockPath = Path.Combine(directory, "lease.lock");
+        FileStream lease = new(lockPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read);
+        using Process process = Process.GetCurrentProcess();
+        DatabaseManifest manifest = new(RunId, caseId, name, server.DataSource,
             process.Id, process.StartTime.ToUniversalTime().Ticks, directory);
-        var database = new SqlTestDatabase(server, manifest, manifestPath, lease);
+        SqlTestDatabase? database = new(server, manifest, manifestPath, lease);
 
         try
         {
             // The manifest is durable before CREATE. An exclusive lease protects live owners from recovery.
-            var temporaryManifest = manifestPath + ".tmp";
-            await using (var file = new FileStream(temporaryManifest, FileMode.CreateNew, FileAccess.Write, FileShare.Read,
+            string temporaryManifest = manifestPath + ".tmp";
+            await using (FileStream file = new(temporaryManifest, FileMode.CreateNew, FileAccess.Write, FileShare.Read,
                              4096, FileOptions.WriteThrough | FileOptions.Asynchronous))
             {
                 await JsonSerializer.SerializeAsync(file, manifest, cancellationToken: cancellationToken);
@@ -106,7 +106,7 @@ public sealed class SqlTestDatabase : IAsyncDisposable
 
             await WithLocalDbDdlGateAsync(server, "create", async connection =>
             {
-                await using var command = connection.CreateCommand();
+                await using SqlCommand command = connection.CreateCommand();
                 command.CommandText = "SELECT DB_ID(@database)";
                 command.Parameters.AddWithValue("@database", name);
                 if (await command.ExecuteScalarAsync(cancellationToken) is not DBNull)
@@ -146,13 +146,13 @@ public sealed class SqlTestDatabase : IAsyncDisposable
             return;
         }
 
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(IsLocalDb(server) ? 120 : 30));
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(IsLocalDb(server) ? 120 : 30));
         if (createAttempted)
         {
             await DropOwnedAsync(server, manifest, manifestPath, timeout.Token);
         }
         File.Delete(manifestPath + ".tmp");
-        var lockPath = Path.Combine(manifest.DirectoryPath, "lease.lock");
+        string lockPath = Path.Combine(manifest.DirectoryPath, "lease.lock");
         EnsureNoUnexpectedFiles(manifest.DirectoryPath, manifestPath, lockPath);
         lease?.Dispose();
         lease = null;
@@ -167,8 +167,8 @@ public sealed class SqlTestDatabase : IAsyncDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(manifestPath);
         ArgumentNullException.ThrowIfNull(server);
-        var fullPath = Path.GetFullPath(manifestPath);
-        var manifest = JsonSerializer.Deserialize<DatabaseManifest>(await File.ReadAllTextAsync(fullPath))
+        string fullPath = Path.GetFullPath(manifestPath);
+        DatabaseManifest manifest = JsonSerializer.Deserialize<DatabaseManifest>(await File.ReadAllTextAsync(fullPath))
             ?? throw new InvalidDataException("Invalid database manifest.");
         ValidateManifest(server, manifest, fullPath);
 
@@ -180,7 +180,7 @@ public sealed class SqlTestDatabase : IAsyncDisposable
                 throw new InvalidOperationException("The test run still owns this database.");
             }
 
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(IsLocalDb(server) ? 120 : 30));
+            using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(IsLocalDb(server) ? 120 : 30));
             await DropOwnedAsync(server, manifest, fullPath, timeout.Token);
             EnsureNoUnexpectedFiles(manifest.DirectoryPath, fullPath, Path.Combine(manifest.DirectoryPath, "lease.lock"));
             File.Delete(fullPath);
@@ -200,7 +200,7 @@ public sealed class SqlTestDatabase : IAsyncDisposable
                 return;
             }
 
-            var directory = Path.Combine(Root, RunId);
+            string directory = Path.Combine(Root, RunId);
             if (Directory.EnumerateDirectories(directory).Any())
             {
                 throw new InvalidOperationException($"Test databases remain in run manifest {RunManifestPath}.");
@@ -219,15 +219,15 @@ public sealed class SqlTestDatabase : IAsyncDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(runManifestPath);
         ArgumentNullException.ThrowIfNull(server);
-        var fullPath = Path.GetFullPath(runManifestPath);
-        var directory = Path.GetDirectoryName(fullPath) ?? throw new InvalidDataException("Invalid run directory.");
-        var runId = Path.GetFileName(directory);
+        string? fullPath = Path.GetFullPath(runManifestPath);
+        string? directory = Path.GetDirectoryName(fullPath) ?? throw new InvalidDataException("Invalid run directory.");
+        string? runId = Path.GetFileName(directory);
         if (!IsToken(runId) || !string.Equals(fullPath, Path.Combine(Root, runId, "run.json"), PathComparison))
         {
             throw new InvalidDataException("Run manifest is outside the test-owned directory.");
         }
 
-        var errors = new List<Exception>();
+        List<Exception> errors = new();
         using (new FileStream(Path.Combine(directory, "run.lock"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         {
             if (!File.Exists(fullPath))
@@ -239,7 +239,7 @@ public sealed class SqlTestDatabase : IAsyncDisposable
             }
             else
             {
-                var run = JsonSerializer.Deserialize<RunManifest>(await File.ReadAllTextAsync(fullPath))
+                RunManifest run = JsonSerializer.Deserialize<RunManifest>(await File.ReadAllTextAsync(fullPath))
                     ?? throw new InvalidDataException("Invalid run manifest.");
                 if (run.RunId != runId) throw new InvalidDataException("Run ID does not match its directory.");
                 if (ProcessIsAlive(run.OwnerProcessId, run.OwnerStartTimeUtcTicks))
@@ -247,17 +247,17 @@ public sealed class SqlTestDatabase : IAsyncDisposable
                     throw new InvalidOperationException("The test run is still active.");
                 }
 
-                foreach (var caseDirectory in Directory.EnumerateDirectories(directory))
+                foreach (string? caseDirectory in Directory.EnumerateDirectories(directory))
                 {
                     try
                     {
-                        var caseId = Path.GetFileName(caseDirectory);
+                        string? caseId = Path.GetFileName(caseDirectory);
                         if (!IsToken(caseId) || !string.Equals(Path.GetFullPath(caseDirectory), Path.Combine(directory, caseId), PathComparison))
                         {
                             throw new InvalidDataException("Unexpected case directory in run.");
                         }
 
-                        var caseManifest = Path.Combine(caseDirectory, "manifest.json");
+                        string caseManifest = Path.Combine(caseDirectory, "manifest.json");
                         if (File.Exists(caseManifest))
                         {
                             await RecoverAsync(caseManifest, server);
@@ -265,7 +265,7 @@ public sealed class SqlTestDatabase : IAsyncDisposable
                         else
                         {
                             // CREATE can only start after the complete manifest was atomically renamed.
-                            var caseLock = Path.Combine(caseDirectory, "lease.lock");
+                            string caseLock = Path.Combine(caseDirectory, "lease.lock");
                             if (File.Exists(caseLock))
                             {
                                 using (new FileStream(caseLock, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
@@ -305,28 +305,28 @@ public sealed class SqlTestDatabase : IAsyncDisposable
     private static async Task DropOwnedCoreAsync(TestDatabaseServer server, DatabaseManifest manifest, SqlConnection connection, CancellationToken cancellationToken)
     {
         // Only clear this test database's pool; administrative connections remain unpooled.
-        using (var pooledConnection = new SqlConnection(server.ForDatabase(manifest.DatabaseName)))
+        using (SqlConnection pooledConnection = new(server.ForDatabase(manifest.DatabaseName)))
         {
             SqlConnection.ClearPool(pooledConnection);
         }
         // SchedulingReadStorage uses the same owned database with a shorter connect timeout,
         // which SqlClient treats as a separate pool. Clear only that exact owned pool too.
-        var managementConnection = new SqlConnectionStringBuilder(server.ForDatabase(manifest.DatabaseName)) { ConnectTimeout = 5 };
-        using (var pooledManagementConnection = new SqlConnection(managementConnection.ConnectionString))
+        SqlConnectionStringBuilder managementConnection = new(server.ForDatabase(manifest.DatabaseName)) { ConnectTimeout = 5 };
+        using (SqlConnection pooledManagementConnection = new(managementConnection.ConnectionString))
         {
             SqlConnection.ClearPool(pooledManagementConnection);
         }
-        await using var command = connection.CreateCommand();
+        await using SqlCommand command = connection.CreateCommand();
         command.CommandText = "SELECT DB_ID(@database)";
         command.Parameters.AddWithValue("@database", manifest.DatabaseName);
-        var databaseId = await command.ExecuteScalarAsync(cancellationToken);
+        object databaseId = await command.ExecuteScalarAsync(cancellationToken);
         if (databaseId is not null and not DBNull)
         {
             if (IsLocalDb(server))
             {
                 command.CommandText = "SELECT physical_name FROM sys.master_files WHERE database_id = DB_ID(@database) ORDER BY file_id";
-                var actualFiles = new List<string>();
-                await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+                List<string>? actualFiles = new();
+                await using (SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken))
                 {
                     while (await reader.ReadAsync(cancellationToken))
                     {
@@ -334,7 +334,7 @@ public sealed class SqlTestDatabase : IAsyncDisposable
                     }
                 }
 
-                var expectedFiles = new[] { DataFile(manifest), LogFile(manifest) };
+                string[]? expectedFiles = [DataFile(manifest), LogFile(manifest)];
                 if (actualFiles.Count != expectedFiles.Length
                     || !actualFiles.Zip(expectedFiles).All(pair => string.Equals(pair.First, pair.Second, PathComparison)))
                 {
@@ -371,36 +371,36 @@ public sealed class SqlTestDatabase : IAsyncDisposable
     {
         if (!IsLocalDb(server))
         {
-            await using var remote = new SqlConnection(server.ConnectionString);
+            await using SqlConnection remote = new(server.ConnectionString);
             await remote.OpenAsync(token);
             await action(remote);
             return;
         }
-        var start = Stopwatch.GetTimestamp();
+        long start = Stopwatch.GetTimestamp();
         await LocalDbDdlGate.WaitAsync(token);
-        var entered = Stopwatch.GetTimestamp();
+        long entered = Stopwatch.GetTimestamp();
         try
         {
             // LocalDB is shared by testhost processes. A session lock coordinates their
             // DDL; the same unpooled master connection executes the protected operation.
-            var master = new SqlConnectionStringBuilder(server.ConnectionString) { ApplicationName = $"Vigiloom.Testing.{RunId}" };
-            await using var connection = new SqlConnection(master.ConnectionString);
+            SqlConnectionStringBuilder master = new(server.ConnectionString) { ApplicationName = $"Vigiloom.Testing.{RunId}" };
+            await using SqlConnection connection = new(master.ConnectionString);
             await connection.OpenAsync(token);
-            await using var command = connection.CreateCommand();
+            await using SqlCommand command = connection.CreateCommand();
             command.CommandTimeout = 65;
             command.CommandText = "DECLARE @result int; EXEC @result = sys.sp_getapplock @Resource = N'Vigiloom.Testing.LocalDb.Ddl', @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 60000; SELECT @result;";
             object? response;
             try { response = await command.ExecuteScalarAsync(token); }
             catch (SqlException) when (token.IsCancellationRequested) { throw new OperationCanceledException(token); }
             token.ThrowIfCancellationRequested();
-            var result = (int)(response ?? throw new InvalidOperationException("No LocalDB DDL lock result."));
+            int result = (int)(response ?? throw new InvalidOperationException("No LocalDB DDL lock result."));
             if (result < 0) throw new InvalidOperationException($"Could not acquire LocalDB DDL lock ({result}).");
             await action(connection);
         }
         finally
         {
-            var waited = Stopwatch.GetElapsedTime(start, entered);
-            var elapsed = Stopwatch.GetElapsedTime(entered);
+            TimeSpan waited = Stopwatch.GetElapsedTime(start, entered);
+            TimeSpan elapsed = Stopwatch.GetElapsedTime(entered);
             LocalDbDdlGate.Release();
             if (waited > TimeSpan.FromSeconds(5) || elapsed > TimeSpan.FromSeconds(5))
                 Console.Error.WriteLine($"LocalDB test {operation}: wait {waited.TotalSeconds:F1}s, execution {elapsed.TotalSeconds:F1}s.");
@@ -419,7 +419,7 @@ public sealed class SqlTestDatabase : IAsyncDisposable
         }
     }
 
-    private static bool IsToken(string value) => Guid.TryParseExact(value, "N", out var id) && id != Guid.Empty
+    private static bool IsToken(string value) => Guid.TryParseExact(value, "N", out Guid id) && id != Guid.Empty
         && value == id.ToString("N", CultureInfo.InvariantCulture);
 
     private static void EnsureNoUnexpectedFiles(string directory, string manifestPath, string lockPath)
@@ -447,7 +447,7 @@ public sealed class SqlTestDatabase : IAsyncDisposable
     {
         try
         {
-            using var owner = Process.GetProcessById(processId);
+            using Process owner = Process.GetProcessById(processId);
             return !owner.HasExited && owner.StartTime.ToUniversalTime().Ticks == startTimeUtcTicks;
         }
         catch (ArgumentException)
@@ -461,14 +461,14 @@ public sealed class SqlTestDatabase : IAsyncDisposable
         lock (RunGate)
         {
             if (runLease is not null) return;
-            var directory = Path.Combine(Root, RunId);
+            string directory = Path.Combine(Root, RunId);
             Directory.CreateDirectory(directory);
-            var lease = new FileStream(Path.Combine(directory, "run.lock"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read);
+            FileStream lease = new(Path.Combine(directory, "run.lock"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read);
             try
             {
-                using var process = Process.GetCurrentProcess();
-                var run = new RunManifest(RunId, process.Id, process.StartTime.ToUniversalTime().Ticks);
-                using (var file = new FileStream(RunManifestPath + ".tmp", FileMode.CreateNew, FileAccess.Write, FileShare.Read, 4096, FileOptions.WriteThrough))
+                using Process process = Process.GetCurrentProcess();
+                RunManifest run = new(RunId, process.Id, process.StartTime.ToUniversalTime().Ticks);
+                using (FileStream file = new(RunManifestPath + ".tmp", FileMode.CreateNew, FileAccess.Write, FileShare.Read, 4096, FileOptions.WriteThrough))
                 {
                     JsonSerializer.Serialize(file, run);
                     file.Flush(flushToDisk: true);

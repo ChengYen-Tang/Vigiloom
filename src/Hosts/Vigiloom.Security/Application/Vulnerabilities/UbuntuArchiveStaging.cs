@@ -8,14 +8,14 @@ internal static class UbuntuArchiveStaging
     {
         ArgumentNullException.ThrowIfNull(writer);
         if (maximumScopes <= 0) throw new ArgumentOutOfRangeException(nameof(maximumScopes));
-        var batch = new List<UbuntuPreparedDocument>(UbuntuRevisionWriter.MaximumBatchDocuments);
+        List<UbuntuPreparedDocument> batch = new(UbuntuRevisionWriter.MaximumBatchDocuments);
         long scopeCount = 0;
-        var batchScopes = 0;
+        int batchScopes = 0;
         long batchBytes = 0;
-        var count = await UbuntuOsvArchive.ReadAsync(archive, maximumExpandedBytes, maximumEntries, maximumDocumentBytes,
+        int count = await UbuntuOsvArchive.ReadAsync(archive, maximumExpandedBytes, maximumEntries, maximumDocumentBytes,
             async (record, raw, cancellation) =>
             {
-                var document = await UbuntuOsvDocument.CreateAsync(record, raw, cancellation);
+                UbuntuOsvDocument document = await UbuntuOsvDocument.CreateAsync(record, raw, cancellation);
                 if (document.Scopes.Length > maximumScopes - scopeCount || document.Scopes.Length > UbuntuRevisionWriter.MaximumBatchScopes ||
                     document.Compressed.Length > UbuntuRevisionWriter.MaximumBatchBytes)
                     throw new InvalidDataException("Ubuntu document scopes or compressed content exceed staging limits.");

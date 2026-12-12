@@ -14,16 +14,16 @@ public sealed partial class DurableBatchQueue
         await gate.WaitAsync(token);
         try
         {
-            await using var session = await vault.AcquireForTransportAsync(token);
+            await using Identity.IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
             if (!await IsOwnerAsync(session, owner, token)) throw new InvalidOperationException("Agent identity changed.");
-            using var connection = Open(session.DirectoryPath);
-            using (var schema = connection.CreateCommand())
+            using Microsoft.Data.Sqlite.SqliteConnection connection = Open(session.DirectoryPath);
+            using (Microsoft.Data.Sqlite.SqliteCommand schema = connection.CreateCommand())
             {
                 schema.CommandText = "CREATE TABLE IF NOT EXISTS inventory_generations (source INTEGER PRIMARY KEY, generation INTEGER NOT NULL CHECK (typeof(generation) = 'integer' AND generation > 0))";
                 schema.ExecuteNonQuery();
             }
-            using var transaction = connection.BeginTransaction();
-            using var command = connection.CreateCommand();
+            using Microsoft.Data.Sqlite.SqliteTransaction transaction = connection.BeginTransaction();
+            using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
                 INSERT INTO inventory_generations(source, generation) VALUES ($source, $floor + 1)
@@ -33,7 +33,7 @@ public sealed partial class DurableBatchQueue
                 """;
             command.Parameters.AddWithValue("$source", (int)source);
             command.Parameters.AddWithValue("$floor", centralHighWater);
-            var value = command.ExecuteScalar();
+            object? value = command.ExecuteScalar();
             if (value is not long generation) throw new InvalidOperationException("Inventory generation is exhausted.");
             token.ThrowIfCancellationRequested();
             transaction.Commit();

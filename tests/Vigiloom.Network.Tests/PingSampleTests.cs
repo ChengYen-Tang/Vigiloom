@@ -10,8 +10,6 @@ public sealed class PingSampleTests
     [DataRow(double.PositiveInfinity)]
     [DataRow(double.NegativeInfinity)]
     [DataRow(-1d)]
-    public void SuccessfulSample_RejectsInvalidLatency(double latency)
-    {
+    public void SuccessfulSample_RejectsInvalidLatency(double latency) =>
         Assert.Throws<ArgumentException>(() => new PingSample(Guid.CreateVersion7(), "central", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, true, latency));
-    }
 }

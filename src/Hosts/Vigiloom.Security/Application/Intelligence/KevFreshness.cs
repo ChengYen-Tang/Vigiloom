@@ -12,7 +12,7 @@ internal static class KevFreshness
         DateTimeOffset? observed;
         if (mapping == KevUpdate.OfflineMappingVersion)
         {
-            var imported = await db.OfflineImports.Where(x => x.SourceId == source.Id && x.RevisionId == revisionId)
+            DateTimeOffset? imported = await db.OfflineImports.Where(x => x.SourceId == source.Id && x.RevisionId == revisionId)
                 .MaxAsync(x => (DateTimeOffset?)x.ImportedAt, token);
             if (imported is null || releasedAt is null || imported > now || releasedAt > now) return false;
             observed = imported < releasedAt ? imported : releasedAt;

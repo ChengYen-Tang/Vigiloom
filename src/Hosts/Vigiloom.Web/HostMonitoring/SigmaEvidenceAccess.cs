@@ -8,7 +8,7 @@ internal sealed class SigmaEvidenceAccess(IHttpClientFactory clients)
 {
     public async Task<SigmaEvidence?> GetAsync(Guid testId, CancellationToken token)
     {
-        using var response = await clients.CreateClient("security").GetAsync($"internal/v1/sigma/evidence/{testId:D}", token);
+        using HttpResponseMessage response = await clients.CreateClient("security").GetAsync($"internal/v1/sigma/evidence/{testId:D}", token);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<SigmaEvidence>(cancellationToken: token)

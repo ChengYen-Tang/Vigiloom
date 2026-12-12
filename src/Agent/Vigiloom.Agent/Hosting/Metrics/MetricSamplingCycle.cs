@@ -26,7 +26,7 @@ internal sealed class MetricSamplingCycle(AgentSettingsOwner owner, DurableBatch
     {
         while (publisher.HasPending)
         {
-            var status = await publisher.FlushAsync(token);
+            EnqueueResult status = await publisher.FlushAsync(token);
             if (status == EnqueueResult.Full)
             {
                 await Task.Delay(TimeSpan.FromMilliseconds(200), token);
@@ -42,19 +42,19 @@ internal sealed class MetricSamplingCycle(AgentSettingsOwner owner, DurableBatch
         token.ThrowIfCancellationRequested();
         if (publisher.HasPending)
         {
-            var queued = await publisher.FlushAsync(token);
+            EnqueueResult queued = await publisher.FlushAsync(token);
             if (queued != EnqueueResult.Queued) return new(queued, TimeSpan.FromSeconds(5), []);
         }
 
-        var due = schedule.GetDue(settings);
+        MetricSamplingDue due = schedule.GetDue(settings);
         if (!due.Host && !due.Process) return new(null, due.Delay, []);
-        var unavailable = new List<string>();
+        List<string> unavailable = new();
         EnqueueResult? status = null;
         if (processDeferred && due.Process)
         {
             processDeferred = false;
             schedule.MarkStarted(host: false, process: true);
-            var processes = collector.CollectProcesses(TimeSpan.FromSeconds(settings.ProcessIntervalSeconds * 2), token, TimeSpan.FromMilliseconds(settings.ProcessCollectionBudgetMs));
+            HostMetricCollection processes = collector.CollectProcesses(TimeSpan.FromSeconds(settings.ProcessIntervalSeconds * 2), token, TimeSpan.FromMilliseconds(settings.ProcessCollectionBudgetMs));
             unavailable.AddRange(processes.UnavailableSources);
             status = await PublishAsync(processes, token);
             if (status is not (null or EnqueueResult.Queued)) return new(status, TimeSpan.FromSeconds(5), unavailable);
@@ -65,7 +65,7 @@ internal sealed class MetricSamplingCycle(AgentSettingsOwner owner, DurableBatch
             schedule.MarkStarted(host: true, process: false);
             // Preserve process priority if host collection or queueing fails.
             processDeferred = due.Process;
-            var host = await collector.CollectAsync(TimeSpan.FromSeconds(settings.HostIntervalSeconds * 2), token, includeProcesses: false);
+            HostMetricCollection host = await collector.CollectAsync(TimeSpan.FromSeconds(settings.HostIntervalSeconds * 2), token, includeProcesses: false);
             unavailable.AddRange(host.UnavailableSources);
             status = await PublishAsync(host, token);
             if (status is not (null or EnqueueResult.Queued))
@@ -77,9 +77,9 @@ internal sealed class MetricSamplingCycle(AgentSettingsOwner owner, DurableBatch
         if (due.Process)
         {
             schedule.MarkStarted(host: false, process: true);
-            var processes = collector.CollectProcesses(TimeSpan.FromSeconds(settings.ProcessIntervalSeconds * 2), token, TimeSpan.FromMilliseconds(settings.ProcessCollectionBudgetMs));
+            HostMetricCollection processes = collector.CollectProcesses(TimeSpan.FromSeconds(settings.ProcessIntervalSeconds * 2), token, TimeSpan.FromMilliseconds(settings.ProcessCollectionBudgetMs));
             unavailable.AddRange(processes.UnavailableSources);
-            var processStatus = await PublishAsync(processes, token);
+            EnqueueResult? processStatus = await PublishAsync(processes, token);
             if (processStatus is not null) status = processStatus;
         }
         return new(status, status is null or EnqueueResult.Queued ? schedule.GetDue(settings).Delay : TimeSpan.FromSeconds(5), unavailable);
@@ -87,11 +87,11 @@ internal sealed class MetricSamplingCycle(AgentSettingsOwner owner, DurableBatch
 
     private async Task<EnqueueResult?> PublishAsync(HostMetricCollection collection, CancellationToken token)
     {
-        var points = new List<AgentMetricPoint>(collection.Points);
+        List<AgentMetricPoint> points = [.. collection.Points];
         // The absence of a numeric point must remain distinguishable from a
         // healthy reading. Keep the source marker in the same transport path.
-        var observedAt = clock.GetUtcNow();
-        foreach (var source in collection.UnavailableSources.Distinct(StringComparer.Ordinal))
+        DateTimeOffset observedAt = clock.GetUtcNow();
+        foreach (string? source in collection.UnavailableSources.Distinct(StringComparer.Ordinal))
             points.Add(new(Guid.CreateVersion7(), observedAt, AgentMetricKind.CollectionUnavailable,
                 collection.FailureSources?.GetValueOrDefault(source) ?? AgentMetricUnavailableSource.Unknown, source, 1));
         if (points.Count == 0) return null;

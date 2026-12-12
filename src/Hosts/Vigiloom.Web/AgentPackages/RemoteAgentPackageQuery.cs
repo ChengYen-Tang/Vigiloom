@@ -11,7 +11,7 @@ internal sealed class RemoteAgentPackageQuery(HttpClient client) : IAgentPackage
 
     public async Task<IReadOnlyList<AgentPackageView>> GetVersionsAsync(string[] versions, CancellationToken cancellationToken)
     {
-        using var response = await client.PostAsJsonAsync("internal/v1/agent-packages/versions", versions, cancellationToken);
+        using HttpResponseMessage response = await client.PostAsJsonAsync("internal/v1/agent-packages/versions", versions, cancellationToken);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<AgentPackageView[]>(cancellationToken: cancellationToken)
             ?? throw new InvalidOperationException("Resource service returned an empty package list.");

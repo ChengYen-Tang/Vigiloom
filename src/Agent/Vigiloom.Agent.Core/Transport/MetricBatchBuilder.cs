@@ -13,14 +13,14 @@ public static class MetricBatchBuilder
     public static IReadOnlyList<QueuedBatch> Create(IReadOnlyList<AgentMetricPoint> points, DateTimeOffset enqueuedAt)
     {
         ArgumentNullException.ThrowIfNull(points);
-        var batches = new List<QueuedBatch>((points.Count + MaximumPointsPerBatch - 1) / MaximumPointsPerBatch);
-        for (var offset = 0; offset < points.Count; offset += MaximumPointsPerBatch)
+        List<QueuedBatch> batches = new((points.Count + MaximumPointsPerBatch - 1) / MaximumPointsPerBatch);
+        for (int offset = 0; offset < points.Count; offset += MaximumPointsPerBatch)
         {
-            var count = Math.Min(MaximumPointsPerBatch, points.Count - offset);
-            var items = new AgentMetricPoint[count];
-            for (var i = 0; i < count; i++) items[i] = points[offset + i];
-            var batch = new AgentMetricBatch(AgentMetricBatchCodec.SchemaVersion, Guid.CreateVersion7(), enqueuedAt, items);
-            var payload = AgentMetricBatchCodec.Serialize(batch);
+            int count = Math.Min(MaximumPointsPerBatch, points.Count - offset);
+            AgentMetricPoint[]? items = new AgentMetricPoint[count];
+            for (int i = 0; i < count; i++) items[i] = points[offset + i];
+            AgentMetricBatch batch = new(AgentMetricBatchCodec.SchemaVersion, Guid.CreateVersion7(), enqueuedAt, items);
+            byte[] payload = AgentMetricBatchCodec.Serialize(batch);
             batches.Add(new(batch.BatchId, batch.EnqueuedAt, count, payload));
         }
         return batches;

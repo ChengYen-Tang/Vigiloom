@@ -13,7 +13,7 @@ public sealed class IntelligenceRefreshJob(IntelligenceRefresh refresh, ILogger<
     [AutomaticRetry(Attempts = 0)]
     public async Task RunAsync(CancellationToken token)
     {
-        var result = await refresh.RunDueAsync(token);
+        IntelligenceRefreshResult result = await refresh.RunDueAsync(token);
         if (result == IntelligenceRefreshResult.Failed)
             throw new InvalidOperationException("Intelligence source refresh failed; see source status for details.");
         if (result == IntelligenceRefreshResult.Conflict)

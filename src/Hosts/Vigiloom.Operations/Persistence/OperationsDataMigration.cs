@@ -15,7 +15,7 @@ public static class OperationsDataMigration
         new("operations", "ServiceHealthAlerts", "operations", "ServiceHealthAlerts"),
         new("operations", "LineSettings", "operations", "LineSettings", OptionalSourceColumns: ["AggregationSeconds", "AggregationStartedAt"]),
         new("operations", "LineGroups", "operations", "LineGroups"),
-        new("operations", "LineDeliveries", "operations", "LineDeliveries"),
+        new("operations", "LineDeliveries", "operations", "LineDeliveries", OptionalSourceColumns: ["RemainingNotificationIds"]),
         new("logquota", "Policies", "logquota", "Policies"),
         new("logquota", "Buckets", "logquota", "Buckets"),
         new("logquota", "TracePolicies", "logquota", "TracePolicies"),

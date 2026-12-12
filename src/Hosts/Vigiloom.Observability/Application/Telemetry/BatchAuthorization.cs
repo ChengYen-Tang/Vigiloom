@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
-using System.Data;
+using System.Data.Common;
+using Vigiloom.Observability.Application.Telemetry.Stability;
 using Vigiloom.Observability.Persistence;
 
 namespace Vigiloom.Observability.Application.Telemetry;
@@ -10,7 +11,8 @@ internal sealed record ServiceKey(string Name, string Environment, string Namesp
     internal static ServiceKey From(ResourceIdentity identity) => new(identity.ServiceKey, identity.Environment, identity.ServiceNamespace);
 }
 
-internal sealed record BatchAuthorizationResult(bool SourceUnavailable, Dictionary<ServiceKey, ServiceReceptionBinding?>? Bindings);
+internal sealed record BatchAuthorizationResult(bool SourceUnavailable, BatchInstances? Instances,
+    DateTimeOffset ReceivedAt = default, StabilityOptions? Policy = null);
 
 /// <summary>Acquires every service lock before any instance resolver can acquire global admission.</summary>
 internal static class BatchAuthorization
@@ -20,32 +22,38 @@ internal static class BatchAuthorization
         .ThenBy(x => x.Environment, StringComparer.Ordinal).ToArray();
 
     internal static async Task<BatchAuthorizationResult> LockAsync(
-        ServiceObservabilityDbContext db, IDbContextTransaction tx, Guid sourceId, IReadOnlyList<ServiceKey> keys, CancellationToken token, byte[]? version = null)
+        ServiceObservabilityDbContext db, IDbContextTransaction tx, Guid sourceId, IReadOnlyList<ServiceKey> keys,
+        CancellationToken token, byte[]? version = null, StabilityOptions? defaults = null)
     {
-        var connection = db.Database.GetDbConnection();
-        var transaction = tx.GetDbTransaction();
-        var bindings = new Dictionary<ServiceKey, ServiceReceptionBinding?>();
-        if (version is not null)
+        DbConnection connection = db.Database.GetDbConnection();
+        DbTransaction transaction = tx.GetDbTransaction();
+        if (keys.Count == 1 && version is { Length: 8 })
         {
-            await using var source = connection.CreateCommand();
-            source.Transaction = transaction;
-            source.CommandText = "SELECT [Id] FROM [service].[Sources] WITH (HOLDLOCK) WHERE [Id] = @source AND [RevokedAt] IS NULL AND [Version] = @version";
-            var id = source.CreateParameter(); id.ParameterName = "@source"; id.DbType = DbType.Guid; id.Value = sourceId; source.Parameters.Add(id);
-            var v = source.CreateParameter(); v.ParameterName = "@version"; v.DbType = DbType.Binary; v.Size = 8; v.Value = version; source.Parameters.Add(v);
-            if (await source.ExecuteScalarAsync(token) is null) return new(true, null);
+            ServiceKey key = keys[0];
+            LockedReceptionBinding single = await ServiceReceptionAuthorization.LockSingleBatchAsync(connection, transaction, sourceId,
+                version, key.Name, key.Environment, key.Namespace, defaults is not null, token);
+            return single.Status switch
+            {
+                ReceptionBindingStatus.SourceUnavailable => new(true, null),
+                ReceptionBindingStatus.Ready => new(false, new BatchInstances(connection, transaction, sourceId,
+                    single.Limits, new Dictionary<ServiceKey, ServiceReceptionBinding?>(1) { [key] = single.Binding }), single.ReceivedAt,
+                    defaults is null ? null : StabilityPolicy.Resolve(defaults, single.StabilitySettingsJson)),
+                _ => new(false, null)
+            };
         }
-        foreach (var key in keys)
-            bindings[key] = version is null
-                ? await ServiceReceptionAuthorization.LockAsync(connection, transaction, sourceId, key.Name, key.Environment, token, key.Namespace)
-                : await ServiceReceptionAuthorization.LockAsync(connection, transaction, new AuthenticatedSource(sourceId, version), key.Name, key.Environment, token, key.Namespace);
-        await using (var policy = connection.CreateCommand())
-        {
-            policy.Transaction = transaction;
-            policy.CommandText = "SELECT [PerService] FROM [service].[InstancePolicies] WITH (HOLDLOCK) WHERE [Name] = N'central'";
-            await policy.ExecuteScalarAsync(token);
-        }
-        foreach (var id in bindings.Values.Where(x => x is not null).Select(x => x!.ServiceId).Distinct().Order())
+
+        bool sourceAuthorized = await ServiceReceptionAuthorization.LockSourceAsync(connection, transaction, sourceId, version, token);
+        if (!sourceAuthorized && version is not null) return new(true, null);
+        Dictionary<ServiceKey, ServiceReceptionBinding?> bindings = new(keys.Count);
+        foreach (ServiceKey key in keys)
+            bindings[key] = sourceAuthorized
+                ? await ServiceReceptionAuthorization.LockBindingAsync(connection, transaction, sourceId, key.Name, key.Environment, key.Namespace, token)
+                : null;
+        InstanceLimits limits = await ServiceInstanceResolver.LockLimitsAsync(connection, transaction, token);
+        foreach (Guid id in bindings.Values.Where(x => x is not null).Select(x => x!.ServiceId).Distinct().Order())
             if (!await ServiceInstanceResolver.LockServiceAsync(connection, transaction, id, token)) return new(false, null);
-        return new(false, bindings);
+        DateTimeOffset receivedAt = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
+        StabilityOptions? policy = defaults is null ? null : await StabilityPolicy.CurrentAsync(db, defaults, token);
+        return new(false, new BatchInstances(connection, transaction, sourceId, limits, bindings), receivedAt, policy);
     }
 }

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using AngleSharp.Html.Parser;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -9,6 +10,7 @@ using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Tests.Fixtures;
+using Vigiloom.Web.HostMonitoring;
 
 namespace Vigiloom.Web.Tests;
 
@@ -21,83 +23,73 @@ public sealed class MonitoringSettingsPageTests(TestContext context)
     public Task AdministratorCanSetMetricThresholdAndInvalidValuesDoNotSave() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            var device = Guid.CreateVersion7(); var agent = Guid.CreateVersion7(); var thresholds = new Thresholds();
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            Guid device = Guid.CreateVersion7(); Guid agent = Guid.CreateVersion7(); Thresholds thresholds = new();
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address); builder.UseSetting("Hangfire:Enabled", "false");
-                builder.ConfigureTestServices(services => { services.RemoveAll<IHostMetricThresholds>(); services.AddSingleton<IHostMetricThresholds>(thresholds); });
+                builder.UseSetting("Services:Resources:Url", "http://127.0.0.1:1");
+                builder.UseSetting("Services:Network:Url", "http://127.0.0.1:1");
+                builder.UseSetting("Services:HostMonitoring:Url", "http://host");
+                builder.UseSetting("Services:Operations:Url", "http://127.0.0.1:1");
+                builder.ConfigureTestServices(services =>
+                {
+                    services.RemoveAll<IHostMetricThresholds>();
+                    services.AddSingleton<IHostMetricThresholds>(thresholds);
+                    services.AddHttpClient<RemoteHostMetrics>().ConfigurePrimaryHttpMessageHandler(() => new MetricSample(agent));
+                });
             });
-            using var admin = PingTestSite.Client(web); using var reader = PingTestSite.Client(web);
+            using HttpClient admin = PingTestSite.Client(web); using HttpClient reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token); await PingTestSite.LoginAsync(reader, "reader", token);
-            var path = $"/devices/{device:D}/metric-threshold?agentId={agent:D}&kind=1&source=test.cpu";
-            using (var denied = await reader.GetAsync(path, token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
-            using var page = await admin.GetAsync(path, token);
-            var fields = await FormFieldsAsync(page, "metric-threshold-edit", token);
-            fields["Input.Value"] = "invalid"; fields["Input.FreshnessSeconds"] = "300";
+            Guid group = Guid.CreateVersion7();
+            string path = $"/devices/{device:D}/metric-threshold?agentId={agent:D}&kind=1&source=test.cpu&dimension=core%2B1&hours=168&page=1&group={group:D}";
+            using (HttpResponseMessage denied = await reader.GetAsync(path, token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
+            using HttpResponseMessage page = await admin.GetAsync(path, token);
+            Dictionary<string, string> fields = await FormFieldsAsync(page, "host-threshold", token);
+            fields["Input.Value"] = "101"; fields["Input.Freshness"] = "300";
             fields["Input.Comparison"] = "AtLeast"; fields["Input.Enabled"] = "true";
-            using (var invalid = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
-                Assert.Contains("設定無效", WebUtility.HtmlDecode(await invalid.Content.ReadAsStringAsync(token)));
+            using (HttpResponseMessage invalid = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
+                Assert.Contains("無法儲存閾值", WebUtility.HtmlDecode(await invalid.Content.ReadAsStringAsync(token)));
             Assert.IsFalse(thresholds.Updated);
             fields["Input.Value"] = "40";
-            using (var saved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
-                Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
-            Assert.IsTrue(thresholds.Updated);
-        }, context.CancellationToken);
-
-    [TestMethod]
-    public Task AdministratorPreviewsAndConfirmsHostMetricRetention() =>
-        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
-        {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            var retention = new MetricRetention();
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using (HttpResponseMessage saved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
             {
-                builder.UseSetting("Services:Identity:Url", identity.Address);
-                builder.UseSetting("Hangfire:Enabled", "false");
-                builder.ConfigureTestServices(services => { services.RemoveAll<IHostMetricRetentionSettings>(); services.AddSingleton<IHostMetricRetentionSettings>(retention); });
-            });
-            using var admin = PingTestSite.Client(web); using var reader = PingTestSite.Client(web);
-            await PingTestSite.LoginAsync(admin, "admin", token); await PingTestSite.LoginAsync(reader, "reader", token);
-            const string path = "/settings/agents/metric-retention";
-            using (var denied = await reader.GetAsync(path, token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
-            using var page = await admin.GetAsync(path, token);
-            var fields = await FormFieldsAsync(page, "host-metric-retention", token);
-            fields["Input.RawDays"] = "10"; fields["Input.RollupDays"] = "60";
-            using var preview = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
-            var confirm = await FormFieldsAsync(preview, "host-metric-retention", token);
-            Assert.AreEqual("confirmation", confirm["Input.ConfirmationToken"]);
-            confirm["Input.RawDays"] = "10"; confirm["Input.RollupDays"] = "60";
-            using var saved = await admin.PostAsync(path, new FormUrlEncodedContent(confirm), token);
-            Assert.Contains("保存設定已儲存", WebUtility.HtmlDecode(await saved.Content.ReadAsStringAsync(token)));
-            Assert.IsTrue(retention.Updated);
+                Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
+                Uri location = new(admin.BaseAddress!, saved.Headers.Location!);
+                Assert.AreEqual($"/devices/{device:D}", location.AbsolutePath);
+                System.Collections.Specialized.NameValueCollection query = System.Web.HttpUtility.ParseQueryString(location.Query);
+                Assert.AreEqual("performance", query["tab"]);
+                Assert.AreEqual(group.ToString("D"), query["group"]);
+            }
+            Assert.IsTrue(thresholds.Updated);
         }, context.CancellationToken);
 
     [TestMethod]
     public Task AdministratorPreviewsAndConfirmsRetention() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            var retention = new Retention();
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            Retention retention = new();
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
                 builder.UseSetting("Hangfire:Enabled", "false");
                 builder.ConfigureTestServices(services => { services.RemoveAll<IPingRetentionSettings>(); services.AddSingleton<IPingRetentionSettings>(retention); });
             });
-            using var admin = PingTestSite.Client(web); using var reader = PingTestSite.Client(web);
+            using HttpClient admin = PingTestSite.Client(web); using HttpClient reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token); await PingTestSite.LoginAsync(reader, "reader", token);
-            const string path = "/settings/ping/retention";
-            using (var denied = await reader.GetAsync(path, token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
-            using var page = await admin.GetAsync(path, token);
-            var fields = await FormFieldsAsync(page, "ping-retention", token);
+            const string path = "/settings/ping/retention?settingsSearch=Ping";
+            using (HttpResponseMessage denied = await reader.GetAsync(path, token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
+            using HttpResponseMessage page = await admin.GetAsync(path, token);
+            Dictionary<string, string> fields = await FormFieldsAsync(page, "preview-retention", token);
             fields["Input.RawDays"] = "20"; fields["Input.RollupDays"] = "300";
-            using var preview = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
-            var confirm = await FormFieldsAsync(preview, "ping-retention", token);
-            Assert.AreEqual("confirmation", confirm["Input.ConfirmationToken"]);
+            using HttpResponseMessage preview = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
+            Dictionary<string, string> confirm = await FormFieldsAsync(preview, "confirm-retention", token);
+            Assert.AreEqual("confirmation", confirm["Input.Confirmation"]);
             confirm["Input.RawDays"] = "20"; confirm["Input.RollupDays"] = "300";
-            using var saved = await admin.PostAsync(path, new FormUrlEncodedContent(confirm), token);
-            Assert.Contains("保存設定已儲存", WebUtility.HtmlDecode(await saved.Content.ReadAsStringAsync(token)));
+            using HttpResponseMessage saved = await admin.PostAsync(path, new FormUrlEncodedContent(confirm), token);
+            Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
+            Assert.EndsWith(path + "&saved=True", saved.Headers.Location?.OriginalString);
             Assert.IsTrue(retention.Updated);
         }, context.CancellationToken);
 
@@ -105,44 +97,47 @@ public sealed class MonitoringSettingsPageTests(TestContext context)
     public Task AdministratorCanSaveAndStaleOrInvalidSettingsAreRejected() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            var settings = new Settings();
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            Settings settings = new();
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
                 builder.UseSetting("Hangfire:Enabled", "false");
                 builder.ConfigureTestServices(services => { services.RemoveAll<IPingSettings>(); services.AddSingleton<IPingSettings>(settings); });
             });
-            using var admin = PingTestSite.Client(web); using var reader = PingTestSite.Client(web);
+            using HttpClient admin = PingTestSite.Client(web); using HttpClient reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token); await PingTestSite.LoginAsync(reader, "reader", token);
-            const string path = "/settings/ping";
-            using (var denied = await reader.GetAsync(path, token))
+            const string path = "/settings/ping?settingsSearch=Ping";
+            using (HttpResponseMessage denied = await reader.GetAsync(path, token))
             {
                 Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
                 Assert.Contains("/account/access-denied", denied.Headers.Location?.OriginalString ?? "");
             }
-            using var page = await admin.GetAsync(path, token);
-            var document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
-            var form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "ping-settings");
-            var fields = form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
-            fields["Input.Interval"] = "10"; fields["Input.Timeout"] = "10"; fields["Input.Failures"] = "3";
-            fields["Input.Successes"] = "2"; fields["Input.Concurrency"] = "64";
-            using (var invalid = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
-                Assert.Contains("請檢查設定範圍", WebUtility.HtmlDecode(await invalid.Content.ReadAsStringAsync(token)));
+            using HttpResponseMessage page = await admin.GetAsync(path, token);
+            AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
+            Assert.IsNotNull(document.QuerySelector("dialog[data-workspace-dialog] a[data-dialog-close][href='/settings?search=Ping']"));
+            Dictionary<string, string> fields = await FormFieldsAsync(page, "ping-schedule", token);
+            fields["Input.IntervalSeconds"] = "9"; fields["Input.TimeoutSeconds"] = "2"; fields["Input.FailureThreshold"] = "3";
+            fields["Input.SuccessThreshold"] = "2"; fields["Input.MaxConcurrency"] = "64";
+            using (HttpResponseMessage invalid = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
+                Assert.Contains("請輸入有效的排程設定", WebUtility.HtmlDecode(await invalid.Content.ReadAsStringAsync(token)));
             Assert.AreEqual(0, settings.Writes);
-            fields["Input.Interval"] = "30"; fields["Input.Timeout"] = "2";
-            using (var saved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
-                Assert.Contains("設定已儲存", WebUtility.HtmlDecode(await saved.Content.ReadAsStringAsync(token)));
+            fields["Input.IntervalSeconds"] = "30";
+            using (HttpResponseMessage saved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
+            {
+                Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
+                Assert.EndsWith(path + "&saved=True", saved.Headers.Location?.OriginalString);
+            }
             Assert.AreEqual(1, settings.Writes);
-            using (var stale = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
-                Assert.Contains("設定已被其他操作變更", WebUtility.HtmlDecode(await stale.Content.ReadAsStringAsync(token)));
+            using (HttpResponseMessage stale = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
+                Assert.Contains("設定已被變更", WebUtility.HtmlDecode(await stale.Content.ReadAsStringAsync(token)));
         }, context.CancellationToken);
 
     private static async Task<Dictionary<string, string>> FormFieldsAsync(HttpResponseMessage response, string name, CancellationToken token)
     {
         response.EnsureSuccessStatusCode();
-        var document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
-        var form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == name);
+        AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
+        AngleSharp.Dom.IElement form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == name);
         return form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
     }
 
@@ -173,19 +168,13 @@ public sealed class MonitoringSettingsPageTests(TestContext context)
             Updated = true; return Task.FromResult<PingRetentionSnapshot?>(new(20, 300, "v2"));
         }
     }
-    private sealed class MetricRetention : IHostMetricRetentionSettings
+    private sealed class MetricSample(Guid agent) : HttpMessageHandler
     {
-        public bool Updated { get; private set; }
-        public Task<HostMetricRetentionSnapshot> GetAsync(CancellationToken token) => Task.FromResult(new HostMetricRetentionSnapshot(30, 365, "v1"));
-        public Task<HostMetricRetentionPreview?> PreviewAsync(HostMetricRetentionPreviewRequest input, Guid actor, CancellationToken token)
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            Assert.AreNotEqual(Guid.Empty, actor); Assert.AreEqual(new HostMetricRetentionPreviewRequest(10, 60, "v1"), input);
-            return Task.FromResult<HostMetricRetentionPreview?>(new(10, 60, DateTimeOffset.UtcNow, 5, 2, "v1", "confirmation"));
-        }
-        public Task<HostMetricRetentionSnapshot?> UpdateAsync(HostMetricRetentionInput input, Guid actor, CancellationToken token)
-        {
-            Assert.AreNotEqual(Guid.Empty, actor); Assert.AreEqual(new HostMetricRetentionInput(10, 60, "v1", "confirmation"), input);
-            Updated = true; return Task.FromResult<HostMetricRetentionSnapshot?>(new(10, 60, "v2"));
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            HostMetricValue value = new(now, now, AgentMetricKind.CpuTotalPercent, "test.cpu", "core+1", 15) { AgentId = agent };
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new HostMetricPage([value], null)) });
         }
     }
     private sealed class Thresholds : IHostMetricThresholds

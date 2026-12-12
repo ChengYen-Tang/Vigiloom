@@ -1,12 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Text.Json;
+using System.Globalization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Primitives;
 using Microsoft.Playwright;
 using Vigiloom.Contracts.Groups;
 using Vigiloom.Contracts.Services;
@@ -26,108 +26,108 @@ namespace Vigiloom.Web.Tests;
 public sealed class ServiceDetailsInteractionTests(TestContext context)
 {
     [TestMethod]
-    public Task ReaderCanFollowTraceToRelatedLog() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+    public Task ReaderCanOpenRelatedLogsAndTracesForAService() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
     {
-        using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-        var id = Guid.CreateVersion7(); var data = new Details(id);
-        using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+        Guid id = Guid.CreateVersion7();
+        ServiceHandler data = new(id);
+        using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
+            builder.UseUrls("http://127.0.0.1:0");
             builder.UseSetting("Services:Identity:Url", identity.Address); builder.UseSetting("Services:Resources:Url", "http://resources");
             builder.UseSetting("Services:Observability:Url", "http://observability"); builder.UseSetting("Hangfire:Enabled", "false");
             builder.ConfigureTestServices(services =>
             {
-                services.RemoveAll<IServiceDetailsClient>(); services.AddSingleton<IServiceDetailsClient>(data);
-                services.AddHttpClient<ServiceQueries>().ConfigurePrimaryHttpMessageHandler(() => new ServiceHandler(id));
+                services.AddHttpClient<ServiceQueries>().ConfigurePrimaryHttpMessageHandler(() => data);
                 services.AddHttpClient<RemoteServiceMembership>().ConfigurePrimaryHttpMessageHandler(() => new Groups());
             });
         });
         web.UseKestrel(0); web.StartServer();
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
-        await using var browserContext = await browser.NewContextAsync();
-        var page = await browserContext.NewPageAsync();
-        await page.RouteAsync("**/api/v1/service-details/**", async route =>
-        {
-            var uri = new Uri(route.Request.Url);
-            object? value = uri.AbsolutePath switch
-            {
-                var path when path.EndsWith("/traces", StringComparison.Ordinal) => await data.GetTracesAsync(id, DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow, 1, token),
-                var path when path.EndsWith("/logs", StringComparison.Ordinal) => await data.GetLogsAsync(id, DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow, 1, QueryHelpers.ParseQuery(uri.Query).TryGetValue("traceId", out var trace) ? trace.FirstOrDefault() : null, token),
-                var path when path.EndsWith("/instances", StringComparison.Ordinal) => await data.GetInstancesAsync(id, 1, token),
-                var path when path.EndsWith($"/{id:D}/", StringComparison.Ordinal) => await data.GetServiceAsync(id, token),
-                _ => null
-            };
-            if (value is null) await route.FulfillAsync(new() { Status = 404 });
-            else await route.FulfillAsync(new() { ContentType = "application/json", Body = JsonSerializer.Serialize(value) });
-        });
-        await using var gate = await AutoRenderGate.HoldAsync(page);
+        using IPlaywright playwright = await Playwright.CreateAsync();
+        await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
+        await using IBrowserContext browserContext = await browser.NewContextAsync();
+        IPage page = await browserContext.NewPageAsync();
         await page.GotoAsync(web.ClientOptions.BaseAddress.ToString().TrimEnd('/') + $"/services/{id:D}");
         await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
         await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
-        var overview = page.Locator(".service-overview[data-runtime='Server'][data-interactive='true']");
-        await overview.WaitForAsync(new() { Timeout = 60000 });
-        await page.GetByRole(AriaRole.Link, new() { Name = "Associated group", Exact = true }).WaitForAsync();
-        await overview.GetByRole(AriaRole.Button, new() { Name = "查看 Traces" }).ClickAsync();
-        await overview.GetByText("order request", new() { Exact = true }).WaitForAsync();
-        await overview.GetByRole(AriaRole.Button, new() { Name = "查看相關 Logs" }).ClickAsync();
-        await overview.GetByText("correlated log", new() { Exact = true }).WaitForAsync();
-        Assert.AreEqual(Details.TraceId, data.LastTraceId);
-        await overview.GetByRole(AriaRole.Button, new() { Name = "清除篩選" }).ClickAsync();
-        await overview.GetByRole(AriaRole.Button, new() { Name = "清除篩選" }).WaitForAsync(new() { State = WaitForSelectorState.Hidden });
+        await page.GetByRole(AriaRole.Link, new() { Name = "關聯證據", Exact = true }).ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Cell, new() { Name = "correlated log", Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Cell, new() { Name = "order request", Exact = true })).ToBeVisibleAsync();
+        Assert.AreEqual((data.LastLogFrom, data.LastLogTo), (data.LastTraceFrom, data.LastTraceTo));
+        Assert.AreEqual(1, data.LastTracePage);
         Assert.IsNull(data.LastTraceId);
-        await overview.GetByLabel("開始時間（UTC）").FillAsync("2026-11-02T00:00");
-        await overview.GetByLabel("結束時間（UTC）").FillAsync("2026-11-01T00:00");
-        await overview.GetByRole(AriaRole.Button, new() { Name = "查詢", Exact = true }).ClickAsync();
-        await overview.GetByText("請選擇有效的 UTC 時間範圍：開始須早於結束，最多 366 天。", new() { Exact = true }).WaitForAsync();
-        await overview.GetByRole(AriaRole.Button, new() { Name = "最近 7 天" }).ClickAsync();
-        await Assertions.Expect(overview.GetByRole(AriaRole.Button, new() { Name = "最近 7 天" })).ToHaveAttributeAsync("aria-pressed", "true");
-        Assert.AreEqual(0, await overview.GetByRole(AriaRole.Link, new() { Name = "管理部署關聯" }).CountAsync());
-        await gate.ReleaseAsync();
-        await AutoRenderGate.WaitForWebAssemblyCachedAsync(page);
-        await page.ReloadAsync();
-        var wasm = page.Locator(".service-overview[data-runtime='WebAssembly'][data-interactive='true']");
-        await wasm.WaitForAsync(new() { Timeout = 60000 });
-        await wasm.GetByRole(AriaRole.Button, new() { Name = "查看 Traces" }).ClickAsync();
-        await wasm.GetByText("order request", new() { Exact = true }).WaitForAsync();
-        await wasm.GetByRole(AriaRole.Button, new() { Name = "查看相關 Logs" }).ClickAsync();
-        await wasm.GetByText("correlated log", new() { Exact = true }).WaitForAsync();
-        Assert.AreEqual(Details.TraceId, data.LastTraceId);
+        ILocator dialog = page.GetByRole(AriaRole.Dialog);
+        foreach (string action in new[] { "檢視日誌", "檢視 Trace" })
+        {
+            await page.GetByRole(AriaRole.Button, new() { Name = action, Exact = true }).ClickAsync();
+            await Assertions.Expect(dialog.GetByText(ServiceHandler.TraceId, new() { Exact = true })).ToBeVisibleAsync();
+            await dialog.GetByRole(AriaRole.Button, new() { Name = "返回證據" }).ClickAsync();
+            await Assertions.Expect(dialog).ToBeHiddenAsync();
+        }
     }, context.CancellationToken);
 
     private sealed class ServiceHandler(Guid id) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        public const string TraceId = "01010101010101010101010101010101";
+        private readonly TaskCompletionSource evidenceStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int evidenceReads;
+        public string? LastTraceId { get; private set; }
+        public int LastTracePage { get; private set; }
+        public DateTimeOffset LastTraceFrom { get; private set; }
+        public DateTimeOffset LastTraceTo { get; private set; }
+        public DateTimeOffset LastLogFrom { get; private set; }
+        public DateTimeOffset LastLogTo { get; private set; }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var now = DateTimeOffset.UtcNow;
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new ServiceDetailsDto(id, "Orders", "orders", "test", "prod", now, false, false, null, null, null, now)) });
+            Uri uri = request.RequestUri!;
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            Dictionary<string, StringValues> query = QueryHelpers.ParseQuery(uri.Query);
+            object data = uri.AbsolutePath.TrimEnd('/') switch
+            {
+                string path when path == $"/internal/v1/services/{id:D}" => new ServiceDetailsDto(id, "Orders", "orders", "test", "prod", now, false, false, null, null, null, now),
+                string path when path == $"/internal/v1/health/{id:D}/status" => new ServiceHealthStatus(ServiceHealthState.Unknown, 0, 0),
+                string path when path == $"/internal/v1/health/{id:D}/history" => new ServiceHealthHistory([], null, 1),
+                string path when path == $"/internal/v1/services/{id:D}/http-metrics" => new ServiceHttpMetrics("Missing", null, null, null, null, null),
+                string path when path == $"/internal/v1/services/{id:D}/health-observations" => new HealthObservationPage([], false),
+                string path when path == $"/internal/v1/services/{id:D}/instances" => new ServiceInstancePage([], false),
+                string path when path == $"/internal/v1/services/{id:D}/logs" => await LogsAsync(query, now, token),
+                string path when path == $"/internal/v1/services/{id:D}/traces" => await TracesAsync(query, now, token),
+                _ => throw new InvalidOperationException($"Unexpected application request {uri.AbsolutePath}.")
+            };
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(data) };
         }
+
+        private async Task<ServiceEvidencePage<ServiceLogEvidence>> LogsAsync(Dictionary<string, StringValues> query, DateTimeOffset now, CancellationToken token)
+        {
+            LastTraceId = query.TryGetValue("traceId", out StringValues value) ? value.ToString() : null;
+            (LastLogFrom, LastLogTo) = Range(query);
+            await WaitForEvidenceAsync(token);
+            ServiceLogEvidence log = new(now, now, true, false, null, "info", "correlated log", false, TraceId, "0202020202020202") { ReceivedTimeApproximate = true };
+            return new([log], false, false) { Incomplete = true };
+        }
+
+        private async Task<ServiceEvidencePage<ServiceTraceEvidence>> TracesAsync(Dictionary<string, StringValues> query, DateTimeOffset now, CancellationToken token)
+        {
+            LastTracePage = int.Parse(query["page"].ToString(), CultureInfo.InvariantCulture);
+            (LastTraceFrom, LastTraceTo) = Range(query);
+            await WaitForEvidenceAsync(token);
+            return new([new(now, now, now, null, "order request", "ok", TraceId, "0202020202020202", null)], LastTracePage == 1, false);
+        }
+
+        private Task WaitForEvidenceAsync(CancellationToken token)
+        {
+            if (Interlocked.Increment(ref evidenceReads) == 2) evidenceStarted.TrySetResult();
+            return evidenceStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+        }
+
+        private static (DateTimeOffset From, DateTimeOffset To) Range(Dictionary<string, StringValues> query) =>
+            (DateTimeOffset.Parse(query["from"].ToString(), CultureInfo.InvariantCulture), DateTimeOffset.Parse(query["to"].ToString(), CultureInfo.InvariantCulture));
     }
+
     private sealed class Groups : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(
             new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new ServiceGroupLinkPage([new(Guid.CreateVersion7(), "Associated group")], false)) });
-    }
-    private sealed class Details(Guid service) : IServiceDetailsClient
-    {
-        public const string TraceId = "01010101010101010101010101010101";
-        public string? LastTraceId { get; private set; }
-        public Task<ServiceDetailsDto?> GetServiceAsync(Guid id, CancellationToken token) { var now = DateTimeOffset.UtcNow; return Task.FromResult<ServiceDetailsDto?>(new(service, "Orders", "orders", "test", "prod", now, false, false, null, null, null, now)); }
-        public Task<ServiceInstancePage?> GetInstancesAsync(Guid id, int page, CancellationToken token) => Task.FromResult<ServiceInstancePage?>(new([], false));
-        public Task<DeploymentLinkPage?> GetDeploymentsAsync(Guid id, int page, CancellationToken token) => Task.FromResult<DeploymentLinkPage?>(new([], false));
-        public Task<ServiceHealthStatus?> GetHealthAsync(Guid id, CancellationToken token) => Task.FromResult<ServiceHealthStatus?>(new(ServiceHealthState.Unknown, 0, 0));
-        public Task<HealthObservationPage> GetHealthEvidenceAsync(Guid id, int page, CancellationToken token) => Task.FromResult(new HealthObservationPage([], false));
-        public Task<ServiceHealthHistory?> GetHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token) => Task.FromResult<ServiceHealthHistory?>(new([], null, 0));
-        public Task<ServiceHttpMetrics> GetHttpMetricsAsync(Guid id, CancellationToken token) => Task.FromResult(new ServiceHttpMetrics("Missing", null, null, null, null, null));
-        public Task<ServiceEvidencePage<ServiceLogEvidence>> GetLogsAsync(Guid id, DateTimeOffset from, DateTimeOffset to, int page, string? traceId, CancellationToken token)
-        {
-            LastTraceId = traceId; var now = DateTimeOffset.UtcNow;
-            return Task.FromResult(new ServiceEvidencePage<ServiceLogEvidence>([new(now, now, false, false, null, "info", "correlated log", false, TraceId, "0202020202020202")], false, false));
-        }
-        public Task<ServiceEvidencePage<ServiceTraceEvidence>> GetTracesAsync(Guid id, DateTimeOffset from, DateTimeOffset to, int page, CancellationToken token)
-        {
-            var now = DateTimeOffset.UtcNow;
-            return Task.FromResult(new ServiceEvidencePage<ServiceTraceEvidence>([new(now, now, now, null, "order request", "ok", TraceId, "0202020202020202", null)], false, false));
-        }
     }
 }

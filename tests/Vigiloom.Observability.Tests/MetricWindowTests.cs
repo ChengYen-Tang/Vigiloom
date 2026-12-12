@@ -9,13 +9,13 @@ public sealed class MetricWindowTests
     public void SamplesAndDeltaEndpointsUseTheirRespectiveBoundarySemantics()
     {
         const ulong boundary = 600_000_000_000;
-        Assert.IsTrue(MetricWindow.TryForSample(boundary, out var sample));
+        Assert.IsTrue(MetricWindow.TryForSample(boundary, out MetricWindow sample));
         Assert.AreEqual(boundary, sample.Start);
         Assert.AreEqual(900_000_000_000UL, sample.End);
-        Assert.IsTrue(MetricWindow.TryForDeltaEnd(boundary, out var delta));
+        Assert.IsTrue(MetricWindow.TryForDeltaEnd(boundary, out MetricWindow delta));
         Assert.AreEqual(300_000_000_000UL, delta.Start);
         Assert.AreEqual(boundary, delta.End);
-        Assert.IsTrue(MetricWindow.TryForDeltaEnd(boundary + 1, out var next));
+        Assert.IsTrue(MetricWindow.TryForDeltaEnd(boundary + 1, out MetricWindow next));
         Assert.AreEqual(boundary, next.Start);
     }
 

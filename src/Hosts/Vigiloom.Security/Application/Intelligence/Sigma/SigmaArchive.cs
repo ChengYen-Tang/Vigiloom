@@ -12,25 +12,25 @@ internal static class SigmaArchive
     internal static async Task<int> ReadAsync(Stream archive, string commit, int maximumRules,
         Func<string, byte[], SigmaRuleMetadata, CancellationToken, Task> accept, CancellationToken token)
     {
-        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var ruleCount = 0;
-        var licenseVerified = false;
+        HashSet<string>? ids = new(StringComparer.OrdinalIgnoreCase);
+        int ruleCount = 0;
+        bool licenseVerified = false;
         await RepositoryArchive.ReadAsync(archive, "sigma", commit, async (relative, entry, entryToken) =>
         {
-            var path = entry.Name;
+            string? path = entry.Name;
             if (relative == "LICENSE")
             {
                 if (entry.EntryType == TarEntryType.Directory || entry.Length is < 1 or > 65536 || entry.DataStream is null)
                     throw new InvalidDataException("Invalid Sigma repository license.");
-                var license = new byte[checked((int)entry.Length)];
+                byte[] license = new byte[checked((int)entry.Length)];
                 await entry.DataStream.ReadExactlyAsync(license, entryToken);
                 licenseVerified = Convert.ToHexStringLower(SHA256.HashData(license)) == "4213ed7e21d9435b0aa0aa7d11016e6ab3e4664fa71738ff507306fadce79597";
                 if (!licenseVerified) throw new SigmaLicenseException();
                 return;
             }
-            var inRuleTree = relative.StartsWith("rules/", StringComparison.Ordinal) || relative.StartsWith("rules-emerging-threats/", StringComparison.Ordinal) ||
+            bool inRuleTree = relative.StartsWith("rules/", StringComparison.Ordinal) || relative.StartsWith("rules-emerging-threats/", StringComparison.Ordinal) ||
                 relative.StartsWith("rules-threat-hunting/", StringComparison.Ordinal);
-            var fileName = relative[(relative.LastIndexOf('/') + 1)..];
+            string fileName = relative[(relative.LastIndexOf('/') + 1)..];
             if (inRuleTree && entry.EntryType != TarEntryType.Directory &&
                 (fileName.Equals("LICENSE", StringComparison.OrdinalIgnoreCase) || fileName.StartsWith("LICENSE.", StringComparison.OrdinalIgnoreCase) ||
                  fileName.Equals("COPYING", StringComparison.OrdinalIgnoreCase) || fileName.StartsWith("COPYING.", StringComparison.OrdinalIgnoreCase) ||
@@ -38,7 +38,7 @@ internal static class SigmaArchive
             if (entry.EntryType == TarEntryType.Directory || !inRuleTree || !path.EndsWith(".yml", StringComparison.Ordinal)) return;
             if (++ruleCount > maximumRules || entry.Length is < 1 or > SigmaRuleValidator.MaximumRuleBytes || entry.DataStream is null)
                 throw new InvalidDataException("Sigma rules exceed the configured limits.");
-            var content = new byte[checked((int)entry.Length)];
+            byte[] content = new byte[checked((int)entry.Length)];
             await entry.DataStream.ReadExactlyAsync(content, entryToken);
             SigmaRuleMetadata metadata;
             try { metadata = SigmaRuleValidator.Validate(content); }

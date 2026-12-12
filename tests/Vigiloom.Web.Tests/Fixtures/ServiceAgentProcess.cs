@@ -15,8 +15,8 @@ internal sealed class ServiceAgentProcess(Process process, Task<string> errors) 
     internal static Task<ServiceAgentProcess> InstallLinuxAsync(string script, string bundle, string certificate,
         Uri server, string userName, string password, CancellationToken token)
     {
-        var start = StartInfo("sudo");
-        foreach (var argument in new[] { "-n", "--preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT", "bash", script, bundle, certificate, server.ToString() })
+        ProcessStartInfo start = StartInfo("sudo");
+        foreach (string? argument in new[] { "-n", "--preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT", "bash", script, bundle, certificate, server.ToString() })
             start.ArgumentList.Add(argument);
         return InstallAsync(start, userName, password, token);
     }
@@ -24,9 +24,9 @@ internal sealed class ServiceAgentProcess(Process process, Task<string> errors) 
     internal static Task<ServiceAgentProcess> InstallWindowsAsync(string script, string bundle, string certificate,
         Uri server, string userName, string password, CancellationToken token)
     {
-        var start = StartInfo("powershell.exe");
+        ProcessStartInfo start = StartInfo("powershell.exe");
         WindowsPowerShell.Configure(start);
-        foreach (var argument in new[] { "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, bundle, certificate, server.ToString() })
+        foreach (string? argument in new[] { "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, bundle, certificate, server.ToString() })
             start.ArgumentList.Add(argument);
         return InstallAsync(start, userName, password, token);
     }
@@ -42,13 +42,13 @@ internal sealed class ServiceAgentProcess(Process process, Task<string> errors) 
     private static async Task<ServiceAgentProcess> InstallAsync(ProcessStartInfo start, string userName,
         string password, CancellationToken token)
     {
-        var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start the isolated Agent installer.");
-        var errors = process.StandardError.ReadToEndAsync();
-        var owner = new ServiceAgentProcess(process, errors);
+        Process process = Process.Start(start) ?? throw new InvalidOperationException("Could not start the isolated Agent installer.");
+        Task<string> errors = process.StandardError.ReadToEndAsync();
+        ServiceAgentProcess owner = new(process, errors);
         try
         {
             // Enrollment data goes through stdin, never the process command line or test output.
-            foreach (var line in new[] { userName, password })
+            foreach (string? line in new[] { userName, password })
                 await process.StandardInput.WriteLineAsync(line.AsMemory(), token);
             await process.StandardInput.FlushAsync(token);
             if (await process.StandardOutput.ReadLineAsync(token) != "READY")
@@ -72,11 +72,11 @@ internal sealed class ServiceAgentProcess(Process process, Task<string> errors) 
                 await process.StandardInput.WriteLineAsync("CLEANUP");
                 await process.StandardInput.FlushAsync();
                 process.StandardInput.Close();
-                using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+                using CancellationTokenSource deadline = new(TimeSpan.FromMinutes(2));
                 await process.WaitForExitAsync(deadline.Token);
             }
-            var diagnostic = await errors;
-            foreach (var line in diagnostic.Split('\n'))
+            string diagnostic = await errors;
+            foreach (string? line in diagnostic.Split('\n'))
                 if (line.StartsWith("SYSTEMD_TEST ", StringComparison.Ordinal) ||
                     line.StartsWith("WINDOWS_TEST ", StringComparison.Ordinal)) Console.WriteLine(line);
             if (process.ExitCode != 0)
@@ -87,11 +87,11 @@ internal sealed class ServiceAgentProcess(Process process, Task<string> errors) 
 
     private static async Task StopReplacementAsync(Guid updateId)
     {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(45));
         if (OperatingSystem.IsWindows())
         {
-            var name = "Vigiloom-Updater-" + updateId.ToString("N");
-            var command = $$"""
+            string name = "Vigiloom-Updater-" + updateId.ToString("N");
+            string command = $$"""
                 $ErrorActionPreference = 'Stop'
                 $service = Get-CimInstance Win32_Service -Filter "Name='Vigiloom Updater'"
                 if ($service -and $service.State -ne 'Stopped') {
@@ -116,16 +116,16 @@ internal sealed class ServiceAgentProcess(Process process, Task<string> errors) 
                 try { $folder.DeleteTask('{{name}}', 0) }
                 catch { if (-not (Is-NotFound $_.Exception)) { throw } }
                 """;
-            var result = await RunCleanupAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command], deadline.Token);
+            (int ExitCode, string Output, string Error) result = await RunCleanupAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command], deadline.Token);
             if (result.ExitCode != 0) throw new InvalidOperationException("Could not stop the test Updater replacement: " + result.Error);
         }
         else if (OperatingSystem.IsLinux())
         {
-            var updater = await RunCleanupAsync("sudo", ["-n", "systemctl", "stop", "vigiloom-updater.service"], deadline.Token);
+            (int ExitCode, string Output, string Error) updater = await RunCleanupAsync("sudo", ["-n", "systemctl", "stop", "vigiloom-updater.service"], deadline.Token);
             if (updater.ExitCode != 0 && !await LinuxUnitMissingAsync("vigiloom-updater.service", deadline.Token))
                 throw new InvalidOperationException("Could not stop the test Updater: " + updater.Error);
-            var unit = "vigiloom-updater-replace-" + updateId.ToString("N") + ".service";
-            var helper = await RunCleanupAsync("sudo", ["-n", "systemctl", "stop", unit], deadline.Token);
+            string? unit = "vigiloom-updater-replace-" + updateId.ToString("N") + ".service";
+            (int ExitCode, string Output, string Error) helper = await RunCleanupAsync("sudo", ["-n", "systemctl", "stop", unit], deadline.Token);
             if (helper.ExitCode != 0 && !await LinuxUnitMissingAsync(unit, deadline.Token))
                 throw new InvalidOperationException("Could not stop the test Updater replacement: " + helper.Error);
         }
@@ -133,19 +133,19 @@ internal sealed class ServiceAgentProcess(Process process, Task<string> errors) 
 
     private static async Task<bool> LinuxUnitMissingAsync(string unit, CancellationToken token)
     {
-        var query = await RunCleanupAsync("sudo", ["-n", "systemctl", "show", unit, "--property", "LoadState", "--value"], token);
+        (int ExitCode, string Output, string Error) query = await RunCleanupAsync("sudo", ["-n", "systemctl", "show", unit, "--property", "LoadState", "--value"], token);
         return query.ExitCode == 0 && query.Output.Trim() == "not-found";
     }
 
     private static async Task<(int ExitCode, string Output, string Error)> RunCleanupAsync(string executable, string[] arguments, CancellationToken token)
     {
-        var start = new ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = true,
+        ProcessStartInfo start = new(executable) { UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true };
         if (OperatingSystem.IsWindows() && executable == "powershell.exe") WindowsPowerShell.Configure(start);
-        foreach (var argument in arguments) start.ArgumentList.Add(argument);
-        using var command = Process.Start(start) ?? throw new InvalidOperationException("Could not stop the test updater replacement.");
-        var output = command.StandardOutput.ReadToEndAsync(token);
-        var error = command.StandardError.ReadToEndAsync(token);
+        foreach (string? argument in arguments) start.ArgumentList.Add(argument);
+        using Process command = Process.Start(start) ?? throw new InvalidOperationException("Could not stop the test updater replacement.");
+        Task<string> output = command.StandardOutput.ReadToEndAsync(token);
+        Task<string> error = command.StandardError.ReadToEndAsync(token);
         try { await command.WaitForExitAsync(token); }
         catch (OperationCanceledException)
         {

@@ -25,7 +25,7 @@ internal sealed class RemoteSpeedAdministration(HttpClient client) : ISpeedSetti
 
     async Task<bool> ISpeedCancellation.CancelAsync(Guid id, CancellationToken token)
     {
-        using var response = await client.PostAsync($"internal/v1/speed/{id:D}/cancel", null, token);
+        using HttpResponseMessage response = await client.PostAsync($"internal/v1/speed/{id:D}/cancel", null, token);
         if (response.StatusCode == HttpStatusCode.NotFound) return false;
         response.EnsureSuccessStatusCode();
         return true;
@@ -33,7 +33,7 @@ internal sealed class RemoteSpeedAdministration(HttpClient client) : ISpeedSetti
 
     private async Task<T?> SendAsync<T>(string path, object input, CancellationToken token) where T : class
     {
-        using var response = await client.PostAsJsonAsync(path, input, token);
+        using HttpResponseMessage response = await client.PostAsJsonAsync(path, input, token);
         if (response.StatusCode == HttpStatusCode.Conflict) return null;
         if (response.StatusCode == HttpStatusCode.BadRequest) throw new ArgumentException("Invalid speed settings or preview.");
         response.EnsureSuccessStatusCode();

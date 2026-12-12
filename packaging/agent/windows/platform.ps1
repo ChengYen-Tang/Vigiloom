@@ -1,9 +1,5 @@
-function Test-AgentWindowsVersion([version]$Version, [int]$ProductType) {
-    if ($Version.Major -eq 6) {
-        return $Version.Minor -in @(2, 3) -and $ProductType -in @(2, 3)
-    }
-    if ($Version.Major -eq 10) { return $Version.Build -ge 14393 }
-    return $Version.Major -gt 10
+function Test-AgentWindowsVersion([version]$Version) {
+    return $Version -ge [version]'10.0.14393'
 }
 
 function Get-AgentExecutableArchitecture([string]$Path) {

@@ -32,7 +32,7 @@ public static class YaraStartBatchCodec
         if (bytes.Length is < 1 or > AgentBatchCodec.MaximumBytes) return false;
         try
         {
-            var value = JsonSerializer.Deserialize<YaraStartBatch>(bytes, Options);
+            YaraStartBatch? value = JsonSerializer.Deserialize<YaraStartBatch>(bytes, Options);
             if (!Valid(value)) return false;
             batch = value;
             return true;
@@ -60,7 +60,7 @@ public static class YaraResultBatchCodec
     public static byte[] Serialize(YaraResultBatch batch)
     {
         if (!Valid(batch)) throw new ArgumentException("Invalid YARA result.", nameof(batch));
-        var payload = JsonSerializer.SerializeToUtf8Bytes(batch, Options);
+        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(batch, Options);
         return payload.Length <= AgentBatchCodec.MaximumBytes ? payload : throw new ArgumentException("YARA result is too large.", nameof(batch));
     }
 
@@ -70,7 +70,7 @@ public static class YaraResultBatchCodec
         if (bytes.Length is < 1 or > AgentBatchCodec.MaximumBytes) return false;
         try
         {
-            var value = JsonSerializer.Deserialize<YaraResultBatch>(bytes, Options);
+            YaraResultBatch? value = JsonSerializer.Deserialize<YaraResultBatch>(bytes, Options);
             if (!Valid(value)) return false;
             batch = value;
             return true;

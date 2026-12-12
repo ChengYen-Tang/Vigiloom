@@ -14,12 +14,16 @@ public enum AuditFeedAction
     AgentSettingsChanged, ScheduleSettingsChanged, JobDeleteRequested, JobRequeueRequested, JobEnqueueRequested,
     RecurringJobRemoveRequested, RecurringJobTriggerRequested, AgentQueueCapacityChanged, AgentMetricSettingsChanged,
     HostLogSourceCreated, HostLogSourceUpdated, HostLogSourceRetired, InventorySettingsChanged, HostMetricThresholdChanged,
-    AgentVersionAssigned, AgentVersionAssignmentCancelled
+    AgentVersionAssigned, AgentVersionAssignmentCancelled, DeviceDeleted
 }
 
 public enum AuditFeedOutcome { Unknown, Recorded, Started, Accepted, Pending, Rejected }
 public sealed record AgentSettingsAuditDetails(int? HeartbeatSeconds, int? SettingsPollSeconds, int? BatchIntervalSeconds,
-    int EffectiveHeartbeatSeconds, int EffectiveSettingsPollSeconds, int EffectiveBatchIntervalSeconds, string Revision, string Version);
+    int EffectiveHeartbeatSeconds, int EffectiveSettingsPollSeconds, int EffectiveBatchIntervalSeconds, string Revision, string Version)
+{
+    public Agent.AgentFeatureOverrides? Features { get; init; }
+    public Agent.AgentFeatures? EffectiveFeatures { get; init; }
+}
 public sealed record AgentQueueCapacityAuditDetails(long? PayloadBytes, int? BatchCount, long EffectivePayloadBytes,
     int EffectiveBatchCount, string Revision, string Version);
 public sealed record AgentMetricSettingsAuditDetails(int? HostIntervalSeconds, int? ProcessIntervalSeconds,

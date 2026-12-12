@@ -9,13 +9,13 @@ internal sealed class NetworkDiagnosticsPublisher(NetworkDiagnostics diagnostics
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
+        using PeriodicTimer timer = new(TimeSpan.FromSeconds(15));
         do
         {
             try
             {
-                var (ping, speed) = diagnostics.Snapshot();
-                using var response = await clients.CreateClient("diagnostics").PostAsJsonAsync("internal/v1/diagnostics/workers",
+                (ScannerDiagnosticInfo ping, ScannerDiagnosticInfo speed) = diagnostics.Snapshot();
+                using HttpResponseMessage response = await clients.CreateClient("diagnostics").PostAsJsonAsync("internal/v1/diagnostics/workers",
                     new NetworkDiagnosticUpdate(diagnostics.BootId, ping, speed), stoppingToken);
                 response.EnsureSuccessStatusCode();
             }

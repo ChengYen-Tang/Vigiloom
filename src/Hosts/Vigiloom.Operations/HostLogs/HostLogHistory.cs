@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Agent;
+using Vigiloom.Operations.Domain.Logs;
 using Vigiloom.Operations.Persistence;
 
 namespace Vigiloom.Operations.HostLogs;
@@ -11,8 +12,8 @@ public sealed class HostLogHistory(IDbContextFactory<CentralLogsDbContext> conte
     public async Task<HostLogEvidenceView?> GetEvidenceAsync(Guid deviceId, Guid agentId, Guid messageId, CancellationToken token)
     {
         if (deviceId.Version != 7 || agentId.Version != 7 || messageId.Version != 7) return null;
-        await using var db = await contexts.CreateDbContextAsync(token);
-        return await db.HostLogs.FromSqlInterpolated($"""
+        await using CentralLogsDbContext db = await contexts.CreateDbContextAsync(token);
+        return await db.HostLogs.FromSql($"""
             SELECT h.* FROM logs.HostLogs AS h WHERE EXISTS
             (SELECT 1 FROM operations.TimelineRecords AS t WHERE t.Source = 'host-log'
              AND t.LocalLogRowId = h.RowId AND t.ResourceId = {deviceId})
@@ -21,23 +22,26 @@ public sealed class HostLogHistory(IDbContextFactory<CentralLogsDbContext> conte
     }
 
     public async Task<HostLogPage> GetAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until,
-        string? cursor, Guid? sourceId, CancellationToken token)
+        string? cursor, Guid? sourceId, CancellationToken token, HostLogFilter? filter = null)
     {
         from = from.ToUniversalTime(); until = until.ToUniversalTime();
         if (deviceId.Version != 7 || until <= from || until - from > TimeSpan.FromDays(31) ||
-            sourceId is { Version: not 7 } || !TryReadCursor(cursor, from, until, out var position))
+            sourceId is { Version: not 7 } || filter?.IsValid() == false || !TryReadCursor(cursor, from, until, out (DateTimeOffset Time, long RowId)? position))
             throw new ArgumentException("Invalid host Log query.");
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var query = db.HostLogs.FromSqlInterpolated($"""
+        await using CentralLogsDbContext db = await contexts.CreateDbContextAsync(token);
+        IQueryable<HostLog> query = db.HostLogs.FromSql($"""
             SELECT h.* FROM logs.HostLogs AS h WHERE EXISTS
             (SELECT 1 FROM operations.TimelineRecords AS t WHERE t.Source = 'host-log'
              AND t.LocalLogRowId = h.RowId AND t.ResourceId = {deviceId})
             """).AsNoTracking().Where(x => x.ReceivedAt >= from && x.ReceivedAt < until);
         if (sourceId is { } source) query = query.Where(x => x.SourceId == source);
+        if (filter?.SourceKind is { } sourceKind) query = query.Where(x => x.SourceKind == sourceKind);
+        if (filter?.Level is { Length: > 0 } level) query = query.Where(x => x.Level == level);
+        if (filter?.Search is { Length: > 0 } search) query = query.Where(x => x.Content.Contains(search));
         if (position is { } last) query = query.Where(x => x.ReceivedAt < last.Time || x.ReceivedAt == last.Time && x.RowId < last.RowId);
-        var rows = await query.OrderByDescending(x => x.ReceivedAt).ThenByDescending(x => x.RowId)
+        HostLog[] rows = await query.OrderByDescending(x => x.ReceivedAt).ThenByDescending(x => x.RowId)
             .Take(26).ToArrayAsync(token);
-        var items = rows.Take(25).Select(x => new HostLogEntry(x.AgentId, x.MessageId, x.SourceId, x.SourceKind,
+        HostLogEntry[] items = rows.Take(25).Select(x => new HostLogEntry(x.AgentId, x.MessageId, x.SourceId, x.SourceKind,
             x.SourceName, x.ParserVersion, x.OccurredAt, x.ReceivedAt, x.Content, x.Provider, x.EventId,
             x.Level, x.User, x.Process, x.GapReason is { } reason ? new(reason, x.GapAffectedCount) : null)).ToArray();
         return new(items, rows.Length > 25 ? WriteCursor(rows[24].ReceivedAt, rows[24].RowId) : null);
@@ -56,11 +60,11 @@ public sealed class HostLogHistory(IDbContextFactory<CentralLogsDbContext> conte
         position = null;
         if (cursor is null) return true;
         Span<byte> bytes = stackalloc byte[16];
-        if (cursor.Length != 24 || !Convert.TryFromBase64String(cursor, bytes, out var length) || length != bytes.Length) return false;
-        var ticks = BinaryPrimitives.ReadInt64BigEndian(bytes);
-        var rowId = BinaryPrimitives.ReadInt64BigEndian(bytes[8..]);
+        if (cursor.Length != 24 || !Convert.TryFromBase64String(cursor, bytes, out int length) || length != bytes.Length) return false;
+        long ticks = BinaryPrimitives.ReadInt64BigEndian(bytes);
+        long rowId = BinaryPrimitives.ReadInt64BigEndian(bytes[8..]);
         if (ticks < DateTimeOffset.MinValue.UtcTicks || ticks > DateTimeOffset.MaxValue.UtcTicks || rowId <= 0) return false;
-        var time = new DateTimeOffset(ticks, TimeSpan.Zero);
+        DateTimeOffset time = new(ticks, TimeSpan.Zero);
         if (time < from || time >= until) return false;
         position = (time, rowId);
         return true;

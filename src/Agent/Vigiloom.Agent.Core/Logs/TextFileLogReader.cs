@@ -11,14 +11,14 @@ public sealed class TextFileLogReader(string path, AgentTextLogMode mode, TimePr
 
     public async ValueTask<LogReadResult> ReadAsync(string? cursor, CancellationToken token)
     {
-        var selectedMode = mode switch
+        TextRecordMode selectedMode = mode switch
         {
             AgentTextLogMode.SingleLine => TextRecordMode.SingleLine,
             AgentTextLogMode.IndentedContinuation => TextRecordMode.IndentedContinuation,
             _ => throw new ArgumentOutOfRangeException(nameof(mode))
         };
-        var state = Decode(cursor);
-        var read = await TextFileSource.ReadAsync(path, state?.File, ReadBytes, token);
+        Position? state = Decode(cursor);
+        TextFileReadResult read = await TextFileSource.ReadAsync(path, state?.File, ReadBytes, token);
         if (read.Status == TextFileReadStatus.CursorInvalidated) return Lost();
         if (read.Status == TextFileReadStatus.End)
         {
@@ -30,15 +30,15 @@ public sealed class TextFileLogReader(string path, AgentTextLogMode mode, TimePr
 
         if (state?.Discarding == true)
             return await DiscardAsync(state, read, state.Mode, selectedMode, token);
-        var parsed = TextRecordParser.Parse(read.Data.Span, selectedMode, read.Data.Length < ReadBytes && IsIdle());
+        TextRecordResult parsed = TextRecordParser.Parse(read.Data.Span, selectedMode, read.Data.Length < ReadBytes && IsIdle());
         if (parsed.Status == TextRecordStatus.NeedMore) return new(LogReadStatus.End);
         if (parsed.Status == TextRecordStatus.Oversized && parsed.GapCandidateBytes is null)
             return await DiscardAsync(state, read, selectedMode, selectedMode, token);
-        var consumed = parsed.Status == TextRecordStatus.Record ? parsed.ConsumedBytes : parsed.GapCandidateBytes ?? 0;
+        int consumed = parsed.Status == TextRecordStatus.Record ? parsed.ConsumedBytes : parsed.GapCandidateBytes ?? 0;
         if (consumed <= 0) throw new InvalidDataException("Text parser returned no safe boundary.");
-        var exact = await ExactAsync(state?.File, read, consumed, token);
+        TextFileCursor? exact = await ExactAsync(state?.File, read, consumed, token);
         if (exact is null) return Lost();
-        var next = Encode(new(exact, selectedMode, false, false));
+        string next = Encode(new(exact, selectedMode, false, false));
         return parsed.Status switch
         {
             TextRecordStatus.Record => new(LogReadStatus.Record, next, new(null, parsed.Content!)),
@@ -51,13 +51,13 @@ public sealed class TextFileLogReader(string path, AgentTextLogMode mode, TimePr
     private async Task<LogReadResult> DiscardAsync(Position? state, TextFileReadResult chunk, TextRecordMode discardMode,
         TextRecordMode selectedMode, CancellationToken token)
     {
-        var discarded = TextDiscardScanner.Scan(chunk.Data.Span, discardMode, state?.AtLineStart ?? false);
+        TextDiscardResult discarded = TextDiscardScanner.Scan(chunk.Data.Span, discardMode, state?.AtLineStart ?? false);
         TextFileCursor? exact;
         if (discarded.ConsumedBytes == 0) exact = state?.File;
         else exact = await ExactAsync(state?.File, chunk, discarded.ConsumedBytes, token);
         if (exact is null) return Lost();
-        var complete = discarded.Complete || discarded.ConsumedBytes == chunk.Data.Length && chunk.Data.Length < ReadBytes && IsIdle();
-        var next = Encode(new(exact, complete ? selectedMode : discardMode, !complete,
+        bool complete = discarded.Complete || discarded.ConsumedBytes == chunk.Data.Length && chunk.Data.Length < ReadBytes && IsIdle();
+        string next = Encode(new(exact, complete ? selectedMode : discardMode, !complete,
             !complete && discarded.AtLineStart));
         return Gap(next, AgentLogGapReason.Oversized, null);
     }
@@ -65,7 +65,7 @@ public sealed class TextFileLogReader(string path, AgentTextLogMode mode, TimePr
     private async Task<TextFileCursor?> ExactAsync(TextFileCursor? current, TextFileReadResult chunk, int count, CancellationToken token)
     {
         if (count == chunk.Data.Length) return chunk.NextCursor;
-        var exact = await TextFileSource.ReadAsync(path, current, count, token);
+        TextFileReadResult exact = await TextFileSource.ReadAsync(path, current, count, token);
         return exact.Status == TextFileReadStatus.Data && exact.NextCursor is not null && chunk.NextCursor is not null &&
             exact.NextCursor.Identity == chunk.NextCursor.Identity && exact.Data.Span.SequenceEqual(chunk.Data.Span[..count])
             ? exact.NextCursor : null;
@@ -73,8 +73,8 @@ public sealed class TextFileLogReader(string path, AgentTextLogMode mode, TimePr
 
     private bool IsIdle()
     {
-        var modified = new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero);
-        var age = clock.GetUtcNow() - modified;
+        DateTimeOffset modified = new(File.GetLastWriteTimeUtc(path), TimeSpan.Zero);
+        TimeSpan age = clock.GetUtcNow() - modified;
         return age >= IdleFlush;
     }
 
@@ -84,11 +84,11 @@ public sealed class TextFileLogReader(string path, AgentTextLogMode mode, TimePr
 
     private static Position? Decode(string? cursor)
     {
-        var value = NativeLogCursor.Decode(cursor);
+        string? value = NativeLogCursor.Decode(cursor);
         if (value is null) return null;
         try
         {
-            var state = JsonSerializer.Deserialize<Position>(value);
+            Position? state = JsonSerializer.Deserialize<Position>(value);
             if (state?.File is null || !Enum.IsDefined(state.Mode) || (!state.Discarding && state.AtLineStart))
                 throw new InvalidDataException("Invalid text source cursor.");
             return state;

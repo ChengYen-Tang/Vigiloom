@@ -12,11 +12,12 @@ internal static class AgentTransportSettingsWriter
     internal static async Task<AgentSettingsView?> UpdateAsync(DbContext db, Guid? deviceId, AgentSettingsUpdate update,
         Guid actorId, DateTimeOffset now, byte[] version, CancellationToken token)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        if (deviceId is Guid device && await HostDeviceDeletion.IsDeletedAsync(db, device, token)) return null;
         // Update locks serialize competing edits, including the missing platform or device row.
-        var rows = await db.Set<AgentSetting>().FromSqlInterpolated($"SELECT * FROM [agent].[Settings] WITH (UPDLOCK, HOLDLOCK) WHERE [DeviceId] IS NULL OR [DeviceId] = {deviceId}")
+        List<AgentSetting> rows = await db.Set<AgentSetting>().FromSql($"SELECT * FROM [agent].[Settings] WITH (UPDLOCK, HOLDLOCK) WHERE [DeviceId] IS NULL OR [DeviceId] = {deviceId}")
             .ToListAsync(token);
-        var setting = rows.SingleOrDefault(x => x.DeviceId == deviceId);
+        AgentSetting? setting = rows.SingleOrDefault(x => x.DeviceId == deviceId);
         if (setting is null)
         {
             if (version.Length != 0) return null;
@@ -32,10 +33,15 @@ internal static class AgentTransportSettingsWriter
         setting.HeartbeatSeconds = update.Overrides.HeartbeatSeconds;
         setting.SettingsPollSeconds = update.Overrides.SettingsPollSeconds;
         setting.BatchIntervalSeconds = update.Overrides.BatchIntervalSeconds;
+        if (update.Overrides.Features is AgentFeatureOverrides features)
+        {
+            setting.EnabledFeatures = (int)features.Enabled;
+            setting.DisabledFeatures = (int)features.Disabled;
+        }
         setting.UpdatedAt = now;
         setting.UpdatedBy = actorId;
         db.Entry(setting).Property(x => x.UpdatedAt).IsModified = true;
-        var view = AgentConfiguration.ToView(deviceId, rows);
+        AgentSettingsView view = AgentConfiguration.ToView(deviceId, rows);
         try
         {
             await db.SaveChangesAsync(token);
@@ -44,6 +50,9 @@ internal static class AgentTransportSettingsWriter
                 SettingId = setting.Id, DeviceId = deviceId, ActorId = actorId, OccurredAt = setting.UpdatedAt,
                 HeartbeatSeconds = setting.HeartbeatSeconds, SettingsPollSeconds = setting.SettingsPollSeconds,
                 BatchIntervalSeconds = setting.BatchIntervalSeconds,
+                EnabledFeatures = setting.EnabledFeatures,
+                DisabledFeatures = setting.DisabledFeatures,
+                EffectiveFeatures = (int?)view.Effective.Settings.Features,
                 EffectiveHeartbeatSeconds = view.Effective.Settings.HeartbeatSeconds,
                 EffectiveSettingsPollSeconds = view.Effective.Settings.SettingsPollSeconds,
                 EffectiveBatchIntervalSeconds = view.Effective.Settings.BatchIntervalSeconds,

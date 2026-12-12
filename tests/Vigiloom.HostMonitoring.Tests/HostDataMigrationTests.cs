@@ -15,15 +15,15 @@ public sealed class HostDataMigrationTests(TestContext context)
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (source, outer) =>
         await SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (target, token) =>
         {
-            var sourceOptions = Options(source.ConnectionString);
-            var targetOptions = Options(target.ConnectionString);
-            await using (var db = new HostMonitoringDbContext(sourceOptions)) await db.Database.MigrateAsync(token);
-            await using (var db = new HostMonitoringDbContext(targetOptions)) await db.Database.MigrateAsync(token);
-            var now = DateTimeOffset.UtcNow;
-            var agent = Guid.CreateVersion7(); var device = Guid.CreateVersion7(); var batch = Guid.CreateVersion7(); var message = Guid.CreateVersion7();
-            await using (var db = new HostMonitoringDbContext(sourceOptions))
+            DbContextOptions<HostMonitoringDbContext> sourceOptions = Options(source.ConnectionString);
+            DbContextOptions<HostMonitoringDbContext> targetOptions = Options(target.ConnectionString);
+            await using (HostMonitoringDbContext db = new(sourceOptions)) await db.Database.MigrateAsync(token);
+            await using (HostMonitoringDbContext db = new(targetOptions)) await db.Database.MigrateAsync(token);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            Guid agent = Guid.CreateVersion7(); Guid device = Guid.CreateVersion7(); Guid batch = Guid.CreateVersion7(); Guid message = Guid.CreateVersion7();
+            await using (HostMonitoringDbContext db = new(sourceOptions))
             {
-                var status = new HostAgentStatus(agent, device, 4, now.AddDays(-1));
+                HostAgentStatus status = new(agent, device, 4, now.AddDays(-1));
                 status.RecordHeartbeat(now); status.BeginQueueSession(Guid.CreateVersion7()); status.RecordQueueStatus(7, null, null, now);
                 db.AgentStatuses.Add(status);
                 db.InboxStates.Add(new HostInboxState { Id = agent, DeviceId = device, DeviceGeneration = 4,
@@ -44,15 +44,15 @@ public sealed class HostDataMigrationTests(TestContext context)
                     """, token);
             }
             await HostMonitoringDataMigration.CopyAsync(source.ConnectionString, target.ConnectionString, token);
-            await using (var db = new HostMonitoringDbContext(targetOptions))
+            await using (HostMonitoringDbContext db = new(targetOptions))
             {
-                var inbox = await db.InboxStates.SingleAsync(token);
-                var status = await db.AgentStatuses.SingleAsync(token);
+                HostInboxState inbox = await db.InboxStates.SingleAsync(token);
+                HostAgentStatus status = await db.AgentStatuses.SingleAsync(token);
                 Assert.AreEqual(agent, inbox.Id); Assert.AreEqual(device, inbox.DeviceId); Assert.AreEqual(4L, inbox.DeviceGeneration);
                 Assert.AreEqual(now.AddMinutes(-30), inbox.ReplayClockFloor); Assert.AreEqual(3L, inbox.InboxDeletedTotal);
                 Assert.AreEqual(agent, status.Id); Assert.AreEqual(device, status.DeviceId); Assert.AreEqual(now, status.LastHeartbeatAt);
                 Assert.AreEqual(7L, status.QueueReportSequence);
-                var receipt = await db.ReceivedBatches.SingleAsync(token);
+                ReceivedBatch receipt = await db.ReceivedBatches.SingleAsync(token);
                 Assert.AreEqual(batch, receipt.BatchId); Assert.AreEqual(now.AddDays(1), receipt.RetainUntil);
                 Assert.IsTrue(await db.HostLogMessageIds.AnyAsync(x => x.AgentId == agent && x.MessageId == message, token));
             }

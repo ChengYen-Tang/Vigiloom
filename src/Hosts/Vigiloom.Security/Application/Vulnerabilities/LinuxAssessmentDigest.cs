@@ -8,9 +8,9 @@ internal static class LinuxAssessmentDigest
 {
     internal static byte[] Compute(LinuxPackageAssessment assessment)
     {
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        using var stream = new HashStream(hash);
-        using (var json = new Utf8JsonWriter(stream))
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using HashStream stream = new(hash);
+        using (Utf8JsonWriter json = new(stream))
         {
             json.WriteStartArray();
             json.WriteStringValue(assessment.SourceId!.Value);
@@ -18,7 +18,7 @@ internal static class LinuxAssessmentDigest
             json.WriteStringValue(assessment.HostSnapshotId!.Value);
             json.WriteStringValue(assessment.PackageSnapshotId!.Value);
             json.WriteStringValue(assessment.Ecosystem);
-            foreach (var finding in assessment.Findings!.OrderBy(x => x.PackageKey, StringComparer.Ordinal).ThenBy(x => x.AdvisoryId, StringComparer.Ordinal))
+            foreach (LinuxPackageFinding? finding in assessment.Findings!.OrderBy(x => x.PackageKey, StringComparer.Ordinal).ThenBy(x => x.AdvisoryId, StringComparer.Ordinal))
             {
                 json.WriteStartArray();
                 json.WriteStringValue(finding.PackageKey); json.WriteStringValue(finding.AdvisoryId);

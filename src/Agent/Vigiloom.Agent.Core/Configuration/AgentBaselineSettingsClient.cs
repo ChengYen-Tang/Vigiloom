@@ -14,33 +14,33 @@ public sealed class AgentBaselineSettingsClient(HttpClient http, TimeProvider cl
 
     public async Task<AgentBaselineSettingsSyncResult> LoadSavedAsync(IdentityVault vault, Uri server, CancellationToken token)
     {
-        var expected = IdentityClient.NormalizeServer(server);
-        var (identity, mismatch) = await IdentityClient.ReadRegisteredAsync(vault, expected, token);
+        Uri expected = IdentityClient.NormalizeServer(server);
+        (IdentityState? identity, bool mismatch) = await IdentityClient.ReadRegisteredAsync(vault, expected, token);
         if (identity is null) return new(mismatch ? AgentSettingsSyncStatus.ServerMismatch : AgentSettingsSyncStatus.NotRegistered);
-        var saved = await new AgentBaselineSettingsStore(vault, expected, identity.AgentId!.Value).ReadAsync(token);
+        AgentSavedBaselineSettings? saved = await new AgentBaselineSettingsStore(vault, expected, identity.AgentId!.Value).ReadAsync(token);
         return saved is null ? new(AgentSettingsSyncStatus.NoSavedSettings) : new(AgentSettingsSyncStatus.Unchanged, saved);
     }
 
     public async Task<AgentBaselineSettingsSyncResult> SyncAsync(IdentityVault vault, Uri server, CancellationToken token)
     {
-        var expected = IdentityClient.NormalizeServer(server);
-        var (identity, mismatch) = await IdentityClient.ReadRegisteredAsync(vault, expected, token);
+        Uri expected = IdentityClient.NormalizeServer(server);
+        (IdentityState? identity, bool mismatch) = await IdentityClient.ReadRegisteredAsync(vault, expected, token);
         if (identity is null) return new(mismatch ? AgentSettingsSyncStatus.ServerMismatch : AgentSettingsSyncStatus.NotRegistered);
-        var id = identity.AgentId!.Value;
-        var store = new AgentBaselineSettingsStore(vault, expected, id);
-        var previous = await store.ReadAsync(token);
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15), clock);
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
+        Guid id = identity.AgentId!.Value;
+        AgentBaselineSettingsStore store = new(vault, expected, id);
+        AgentSavedBaselineSettings? previous = await store.ReadAsync(token);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(15), clock);
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(expected, "api/v1/agent/baseline-settings"));
+            using HttpRequestMessage request = new(HttpMethod.Get, new Uri(expected, "api/v1/agent/baseline-settings"));
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", $"vla_{id:D}.{identity.MachineSecret}");
-            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            using HttpResponseMessage response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) return new(AgentSettingsSyncStatus.Unauthorized);
             if (response.StatusCode == HttpStatusCode.NotFound) return new(AgentSettingsSyncStatus.Unsupported);
             if (response.StatusCode != HttpStatusCode.OK) return new(AgentSettingsSyncStatus.Unavailable);
             await response.Content.LoadIntoBufferAsync(MaximumResponseBytes, timeout.Token);
-            var snapshot = await response.Content.ReadFromJsonAsync<BaselineSettingsSnapshot>(cancellationToken: timeout.Token);
+            BaselineSettingsSnapshot? snapshot = await response.Content.ReadFromJsonAsync<BaselineSettingsSnapshot>(cancellationToken: timeout.Token);
             if (snapshot is null || !snapshot.IsValid()) return new(AgentSettingsSyncStatus.Invalid);
             try
             {

@@ -6,7 +6,10 @@ namespace Vigiloom.Contracts.Agent;
 public sealed record AgentVersionAssignmentView(Guid AgentId, Guid? PackageId, string? PackageVersion,
     string? RuntimeIdentifier, DateTimeOffset AssignedAt, string Revision, bool Available,
     string? ReportedVersion = null, string? ReportedRuntimeIdentifier = null, DateTimeOffset? ReportedAt = null,
-    AgentUpdateResultView? LatestResult = null);
+    AgentUpdateResultView? LatestResult = null)
+{
+    public IReadOnlyList<AgentUpdateResultView> RecentResults { get; init; } = [];
+}
 
 /// <summary>The latest received stage or terminal result for one previously assigned update.</summary>
 public sealed record AgentUpdateResultView(Guid UpdateId, string PackageVersion, AgentUpdateResultKind Result,
@@ -25,7 +28,7 @@ public sealed record AgentVersionTarget(Guid UpdateId, Guid PackageId, string Pa
         return UpdateId.Version == 7 && PackageId.Version == 7 && PackageVersion is { Length: > 0 and <= 128 } &&
             RuntimeIdentifier is "win-x64" or "win-x86" or "linux-x64" &&
             ManifestSha256 is { Length: 64 } && ManifestSha256.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f') &&
-            Revision is { Length: 12 } && Convert.TryFromBase64String(Revision, revision, out var written) && written == revision.Length;
+            Revision is { Length: 12 } && Convert.TryFromBase64String(Revision, revision, out int written) && written == revision.Length;
     }
 }
 
@@ -37,7 +40,13 @@ public sealed record RecordedAgentUpdateTarget(Guid UpdateId, Guid AgentId, Guid
 
 /// <summary>Agent-reported version and latest update result from host monitoring.</summary>
 public sealed record AgentVersionObservation(string? ReportedVersion, string? ReportedRuntimeIdentifier,
-    DateTimeOffset? ReportedAt, AgentUpdateResultView? LatestResult);
+    DateTimeOffset? ReportedAt, AgentUpdateResultView? LatestResult)
+{
+    public IReadOnlyList<AgentUpdateReceiptView> RecentReceipts { get; init; } = [];
+}
+
+public sealed record AgentUpdateReceiptView(Guid UpdateId, AgentUpdateResultKind Result, DateTimeOffset OccurredAt,
+    DateTimeOffset ReceivedAt, bool RetryAllowed, AgentUpdateFailure? Failure);
 
 public interface IAgentVersionClient
 {

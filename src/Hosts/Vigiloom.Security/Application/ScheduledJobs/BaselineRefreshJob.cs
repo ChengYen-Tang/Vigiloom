@@ -13,9 +13,9 @@ public sealed class BaselineRefreshJob(BaselineRefresh refresh, ILogger<Baseline
     [AutomaticRetry(Attempts = 0)]
     public async Task RunAsync(CancellationToken token)
     {
-        foreach (var key in BaselineRefresh.SourceKeys)
+        foreach (string? key in BaselineRefresh.SourceKeys)
         {
-            var result = await refresh.RunDueAsync(key, token);
+            BaselineRefreshResult result = await refresh.RunDueAsync(key, token);
             if (result is BaselineRefreshResult.Failed or BaselineRefreshResult.Conflict)
                 logger.LogWarning("Baseline source {SourceKey} refresh ended with {Result}", key, result);
         }

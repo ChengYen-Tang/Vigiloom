@@ -10,7 +10,7 @@ internal sealed class WorkDispatcher(IServiceScopeFactory scopes, ILogger<WorkDi
         {
             try
             {
-                await using var scope = scopes.CreateAsyncScope();
+                await using AsyncServiceScope scope = scopes.CreateAsyncScope();
                 await scope.ServiceProvider.GetRequiredService<OutboxDispatcher>().DispatchAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }

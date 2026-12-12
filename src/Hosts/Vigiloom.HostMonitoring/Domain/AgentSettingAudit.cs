@@ -11,6 +11,9 @@ public sealed class AgentSettingAudit
     public int? HeartbeatSeconds { get; set; }
     public int? SettingsPollSeconds { get; set; }
     public int? BatchIntervalSeconds { get; set; }
+    public int EnabledFeatures { get; set; }
+    public int DisabledFeatures { get; set; }
+    public int? EffectiveFeatures { get; set; }
     public int EffectiveHeartbeatSeconds { get; set; }
     public int EffectiveSettingsPollSeconds { get; set; }
     public int EffectiveBatchIntervalSeconds { get; set; }

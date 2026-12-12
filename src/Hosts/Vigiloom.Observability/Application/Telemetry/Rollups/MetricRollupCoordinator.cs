@@ -16,10 +16,10 @@ public sealed class MetricRollupCoordinator(
     public async Task RunAsync(CancellationToken token)
     {
         await backfill.RunAsync(token);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var now = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
-        var lastRow = await db.MetricRollupWindows.MaxAsync(x => (long?)x.RowId, token) ?? 0;
-        var cursor = 0L;
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        DateTimeOffset now = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
+        long lastRow = await db.MetricRollupWindows.MaxAsync(x => (long?)x.RowId, token) ?? 0;
+        long cursor = 0L;
         while (cursor < lastRow)
         {
             var windows = await db.MetricRollupWindows.AsNoTracking()

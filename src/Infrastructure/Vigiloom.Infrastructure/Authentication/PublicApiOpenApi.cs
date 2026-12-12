@@ -27,22 +27,22 @@ public sealed class PublicApiOpenApiOperation : IOpenApiOperationTransformer
 {
     public Task TransformAsync(OpenApiOperation operation, OpenApiOperationTransformerContext context, CancellationToken cancellationToken)
     {
-        var policies = context.Description.ActionDescriptor.EndpointMetadata.OfType<IAuthorizeData>().Select(x => x.Policy).ToArray();
-        var document = context.Document;
+        string?[] policies = context.Description.ActionDescriptor.EndpointMetadata.OfType<IAuthorizeData>().Select(x => x.Policy).ToArray();
+        OpenApiDocument? document = context.Document;
         if (context.Description.RelativePath?.Equals("api/v1/line/webhook", StringComparison.OrdinalIgnoreCase) == true)
             operation.Security = [new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference("LineSignature", document)] = [] }];
         else if (policies.Contains("ServiceSource"))
             operation.Security = [new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference("ServiceSourceBearer", document)] = [] }];
         else if (policies.Contains("Administrator"))
         {
-            var session = new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference("BrowserSession", document)] = [] };
+            OpenApiSecurityRequirement? session = new() { [new OpenApiSecuritySchemeReference("BrowserSession", document)] = [] };
             if (context.Description.HttpMethod is not ("GET" or "HEAD"))
                 session[new OpenApiSecuritySchemeReference("Antiforgery", document)] = [];
             operation.Security = [session];
         }
         else if (policies.Contains("MonitoringApiRead") || policies.Contains("DeviceWrite"))
         {
-            var session = new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference("BrowserSession", document)] = [] };
+            OpenApiSecurityRequirement? session = new() { [new OpenApiSecuritySchemeReference("BrowserSession", document)] = [] };
             if (policies.Contains("DeviceWrite") && context.Description.HttpMethod is not ("GET" or "HEAD"))
                 session[new OpenApiSecuritySchemeReference("Antiforgery", document)] = [];
             operation.Security = [session, new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference("ApiBearer", document)] = [] }];

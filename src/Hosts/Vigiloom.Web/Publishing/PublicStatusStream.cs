@@ -17,17 +17,17 @@ internal sealed class PublicStatusStream(PublicationResourceKind kind, Guid id, 
             return;
         }
 
-        using var expiry = new CancellationTokenSource(admission.Lifetime, admission.Clock);
-        var clientDisconnected = context.RequestAborted;
-        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(clientDisconnected, expiry.Token);
-        using var abortExpiredResponse = expiry.Token.Register(() =>
+        using CancellationTokenSource expiry = new(admission.Lifetime, admission.Clock);
+        CancellationToken clientDisconnected = context.RequestAborted;
+        using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(clientDisconnected, expiry.Token);
+        using CancellationTokenRegistration abortExpiredResponse = expiry.Token.Register(() =>
         {
             if (context.Response.HasStarted) context.Abort();
         });
         context.RequestAborted = lifetime.Token;
         try
         {
-            var initial = await ReadBoundedAsync(lifetime.Token);
+            PublicStatusUpdate? initial = await ReadBoundedAsync(lifetime.Token);
             if (initial is null) { await Results.NotFound().ExecuteAsync(context); return; }
             context.Response.Headers.CacheControl = "no-store";
             await TypedResults.ServerSentEvents(Events(initial, lifetime.Token)).ExecuteAsync(context);
@@ -63,10 +63,10 @@ internal sealed class PublicStatusStream(PublicationResourceKind kind, Guid id, 
         [EnumeratorCancellation] CancellationToken token)
     {
         yield return new(initial, "status");
-        using var timer = new PeriodicTimer(admission.Interval, admission.Clock);
+        using PeriodicTimer timer = new(admission.Interval, admission.Clock);
         while (await timer.WaitForNextTickAsync(token))
         {
-            var current = await ReadBoundedAsync(token);
+            PublicStatusUpdate? current = await ReadBoundedAsync(token);
             if (current is null)
             {
                 yield return new(new(null, null, null), "unavailable");
@@ -78,27 +78,17 @@ internal sealed class PublicStatusStream(PublicationResourceKind kind, Guid id, 
 
     private async Task<PublicStatusUpdate?> ReadBoundedAsync(CancellationToken token)
     {
-        using var timeout = new CancellationTokenSource(admission.ReadTimeout, admission.Clock);
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token, timeout.Token);
+        using CancellationTokenSource timeout = new(admission.ReadTimeout, admission.Clock);
+        using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token, timeout.Token);
         try { return await ReadAsync(deadline.Token); }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { throw new TimeoutException(); }
     }
 
-    private async Task<PublicStatusUpdate?> ReadAsync(CancellationToken token)
+    private async Task<PublicStatusUpdate?> ReadAsync(CancellationToken token) => kind switch
     {
-        switch (kind)
-        {
-            case PublicationResourceKind.Device:
-                var device = await reader.DeviceAsync(id, token);
-                return device is null ? null : new(device, null, null);
-            case PublicationResourceKind.Service:
-                var service = await reader.ServiceAsync(id, token);
-                return service is null ? null : new(null, service, null);
-            case PublicationResourceKind.Group:
-                var group = await reader.GroupAsync(id, token);
-                return group is null ? null : new(null, null, group);
-            default:
-                return null;
-        }
-    }
+        PublicationResourceKind.Device => await reader.DeviceAsync(id, token) is PublicDevice device ? new(device, null, null) : null,
+        PublicationResourceKind.Service => await reader.ServiceAsync(id, token) is PublicService service ? new(null, service, null) : null,
+        PublicationResourceKind.Group => await reader.GroupAsync(id, token) is PublicGroup group ? new(null, null, group) : null,
+        _ => null
+    };
 }

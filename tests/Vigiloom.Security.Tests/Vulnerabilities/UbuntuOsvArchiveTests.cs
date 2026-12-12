@@ -14,10 +14,10 @@ public sealed class UbuntuOsvArchiveTests
     [TestMethod]
     public async Task Read_StreamsRecordsAndValidatesCompleteArchive()
     {
-        using var stream = new MemoryStream(Convert.FromBase64String(Valid));
-        var records = new List<UbuntuOsvRecord>();
+        using MemoryStream stream = new(Convert.FromBase64String(Valid));
+        List<UbuntuOsvRecord> records = new();
         byte[]? document = null;
-        var count = await UbuntuOsvArchive.ReadAsync(stream, 20_000, 10, 1024,
+        int count = await UbuntuOsvArchive.ReadAsync(stream, 20_000, 10, 1024,
             (record, bytes, _) => { records.Add(record); document = bytes.ToArray(); return ValueTask.CompletedTask; }, CancellationToken.None);
         Assert.AreEqual(1, count);
         Assert.AreEqual("UBUNTU-CVE-2025-0012", records.Single().Id);
@@ -34,7 +34,7 @@ public sealed class UbuntuOsvArchiveTests
         await Assert.ThrowsAsync<InvalidDataException>(() => Read(Convert.FromBase64String(Traversal)));
         await Assert.ThrowsAsync<InvalidDataException>(() => Read(Convert.FromBase64String(Valid), expanded: 500));
         await Assert.ThrowsAsync<InvalidDataException>(() => Read(Convert.FromBase64String(Valid), document: 10));
-        var full = Convert.FromBase64String(Valid);
+        byte[] full = Convert.FromBase64String(Valid);
         await Assert.ThrowsAsync<Exception>(() => Read(full[..^8]));
         await Assert.ThrowsAsync<InvalidDataException>(() => Read(Convert.FromBase64String(OversizedPax), expanded: 100_000));
         await Assert.ThrowsAsync<InvalidDataException>(() => Read([.. full, 1, 2, 3]));

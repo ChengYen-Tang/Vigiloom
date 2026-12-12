@@ -11,6 +11,8 @@ public sealed class AgentSetting
     public int? HeartbeatSeconds { get; set; }
     public int? SettingsPollSeconds { get; set; }
     public int? BatchIntervalSeconds { get; set; }
+    public int EnabledFeatures { get; set; }
+    public int DisabledFeatures { get; set; }
     public Guid UpdatedBy { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public byte[] Version { get; private set; } = [];

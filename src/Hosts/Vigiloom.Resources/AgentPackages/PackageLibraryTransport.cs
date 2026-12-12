@@ -17,16 +17,16 @@ public sealed class PackageLibraryTransport(string cacheDirectory) : IPackageLib
         GitHubAgentReleases github, CancellationToken token)
     {
         Directory.CreateDirectory(cacheDirectory);
-        await using var guard = await ExclusiveLocalLock.AcquireAsync(Path.Combine(cacheDirectory, ".cache.lock"), token);
-        foreach (var partial in Directory.EnumerateFiles(cacheDirectory, "*.download")) File.Delete(partial);
-        foreach (var partial in Directory.EnumerateFiles(cacheDirectory, "*.manifest.json.tmp")) File.Delete(partial);
-        var archive = ArchivePath(asset.Sha256);
-        var valid = await OpenVerifiedAsync(archive, asset.Sha256, asset.Size, token);
+        await using FileStream guard = await ExclusiveLocalLock.AcquireAsync(Path.Combine(cacheDirectory, ".cache.lock"), token);
+        foreach (string? partial in Directory.EnumerateFiles(cacheDirectory, "*.download")) File.Delete(partial);
+        foreach (string? partial in Directory.EnumerateFiles(cacheDirectory, "*.manifest.json.tmp")) File.Delete(partial);
+        string archive = ArchivePath(asset.Sha256);
+        Stream? valid = await OpenVerifiedAsync(archive, asset.Sha256, asset.Size, token);
         if (valid is not null) await valid.DisposeAsync();
         else
         {
             if (File.Exists(archive)) File.Delete(archive);
-            var temporary = Path.Combine(cacheDirectory, $"{Guid.CreateVersion7():N}.download");
+            string temporary = Path.Combine(cacheDirectory, $"{Guid.CreateVersion7():N}.download");
             try
             {
                 await github.DownloadAsync(version, asset, temporary, token);
@@ -34,8 +34,8 @@ public sealed class PackageLibraryTransport(string cacheDirectory) : IPackageLib
             }
             finally { if (File.Exists(temporary)) File.Delete(temporary); }
         }
-        var path = ManifestPath(manifestHash);
-        var staged = path + ".tmp";
+        string path = ManifestPath(manifestHash);
+        string staged = path + ".tmp";
         try
         {
             await File.WriteAllBytesAsync(staged, manifest, token);
@@ -49,7 +49,7 @@ public sealed class PackageLibraryTransport(string cacheDirectory) : IPackageLib
         if (!PackageRules.IsHash(hash)) return null;
         try
         {
-            var content = await File.ReadAllBytesAsync(ManifestPath(hash), token);
+            byte[] content = await File.ReadAllBytesAsync(ManifestPath(hash), token);
             return CryptographicOperations.FixedTimeEquals(SHA256.HashData(content), Convert.FromHexString(hash)) ? content : null;
         }
         catch (FileNotFoundException) { return null; }
@@ -63,7 +63,7 @@ public sealed class PackageLibraryTransport(string cacheDirectory) : IPackageLib
     {
         if (!PackageRules.IsHash(archiveHash) || !PackageRules.IsHash(manifestHash)) throw new ArgumentException("Invalid package hash.");
         if (!Directory.Exists(cacheDirectory)) return;
-        await using var guard = await ExclusiveLocalLock.AcquireAsync(Path.Combine(cacheDirectory, ".cache.lock"), token);
+        await using FileStream guard = await ExclusiveLocalLock.AcquireAsync(Path.Combine(cacheDirectory, ".cache.lock"), token);
         if (!otherManifests.Contains(manifestHash, StringComparer.Ordinal)) File.Delete(ManifestPath(manifestHash));
         if (!otherManifests.Any(hash => File.Exists(ManifestPath(hash)))) File.Delete(ArchivePath(archiveHash));
     }
@@ -72,7 +72,7 @@ public sealed class PackageLibraryTransport(string cacheDirectory) : IPackageLib
     {
         try
         {
-            var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 81920,
+            FileStream? stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 81920,
                 FileOptions.Asynchronous | FileOptions.SequentialScan);
             try
             {

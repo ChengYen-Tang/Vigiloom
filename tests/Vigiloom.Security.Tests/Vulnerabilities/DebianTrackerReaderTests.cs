@@ -17,7 +17,7 @@ public sealed class DebianTrackerReaderTests
     [TestMethod]
     public void Read_MapsReleaseScopedVendorStatus()
     {
-        var records = new List<DebianTrackerRecord>();
+        List<DebianTrackerRecord> records = new();
         DebianTrackerReader.Read(Encoding.UTF8.GetBytes(Feed), 4096, 4, records.Add);
         Assert.HasCount(4, records);
         Assert.AreEqual(new DebianTrackerRecord("openssl", "CVE-2026-34182", "bookworm", DebianAdvisoryState.FixedVersion, "3.0.20-1~deb12u2"), records[0]);
@@ -41,7 +41,7 @@ public sealed class DebianTrackerReaderTests
     [TestMethod]
     public void Read_RejectsConfiguredLimitsAndTrailingContent()
     {
-        var bytes = Encoding.UTF8.GetBytes(Feed);
+        byte[] bytes = Encoding.UTF8.GetBytes(Feed);
         Assert.ThrowsExactly<InvalidDataException>(() => DebianTrackerReader.Read(bytes, bytes.Length - 1, 10, _ => { }));
         Assert.ThrowsExactly<InvalidDataException>(() => DebianTrackerReader.Read(bytes, bytes.Length, 3, _ => { }));
         Assert.ThrowsExactly<InvalidDataException>(() => DebianTrackerReader.Read(Encoding.UTF8.GetBytes(Feed + " {}"), 4096, 10, _ => { }));

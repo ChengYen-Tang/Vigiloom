@@ -50,7 +50,7 @@ public sealed class ApplicationCandidate
     {
         ArgumentNullException.ThrowIfNull(value);
         if (value.Length > 128) throw new ArgumentException("Namespace exceeds 128 characters.", nameof(value));
-        for (var i = 0; i < value.Length; i++)
+        for (int i = 0; i < value.Length; i++)
             if (char.IsSurrogate(value[i]) && (!char.IsHighSurrogate(value[i]) || i + 1 >= value.Length || !char.IsLowSurrogate(value[++i])))
                 throw new ArgumentException("Namespace must be valid Unicode.", nameof(value));
         return value;

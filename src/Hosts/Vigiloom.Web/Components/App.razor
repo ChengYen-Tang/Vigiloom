@@ -1,25 +1,19 @@
 <!DOCTYPE html>
 <html lang="@System.Globalization.CultureInfo.CurrentUICulture.Name">
-
 <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <base href="/" />
-    <link rel="stylesheet" href="@Assets["_content/MudBlazor/MudBlazor.min.css"]" />
+    <link rel="stylesheet" href="@Assets["console.css"]" />
     <ResourcePreloader />
-    <link rel="stylesheet" href="@Assets["app.css"]" />
-    <link rel="stylesheet" href="@Assets["Vigiloom.Web.styles.css"]" />
     <ImportMap />
     <HeadOutlet />
 </head>
-
 <body>
     <Routes />
-    <ReconnectModal />
+    <ConnectionNotice />
     <script src="@Assets["_content/Vizor.ECharts/js/vizor-echarts-bundle-min.js"]"></script>
-    <script src="@Assets["_content/MudBlazor/MudBlazor.min.js"]"></script>
     <script src="@Assets["_framework/blazor.web.js"]" autostart="false"></script>
-    <script src="@Assets["culture-start.js"]"></script>
+    <script src="@Assets["start.js"]"></script>
 </body>
-
 </html>

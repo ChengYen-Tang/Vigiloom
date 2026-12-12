@@ -75,7 +75,7 @@ public sealed class PublicTemplate
     private static string ValidateName(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        var trimmed = name.Trim();
+        string trimmed = name.Trim();
         if (trimmed.Length is 0 or > 256 || trimmed.Any(char.IsControl))
             throw new ArgumentException("A template name must be 1 to 256 characters without control characters.", nameof(name));
         return trimmed;

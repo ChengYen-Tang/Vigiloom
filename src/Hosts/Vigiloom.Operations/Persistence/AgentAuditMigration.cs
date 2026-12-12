@@ -9,19 +9,19 @@ internal static class AgentAuditMigration
 {
     public static async Task CopyAsync(SqlConnection source, SqlConnection target, SqlTransaction transaction, CancellationToken token)
     {
-        await using var command = new SqlCommand("""
+        await using SqlCommand command = new("""
             SELECT DeviceId, AgentId, ActorId, Action, OccurredAt, PreviousPackageId, PackageId
             FROM agent.AgentAudits ORDER BY RowId
             """, source);
-        await using var rows = await command.ExecuteReaderAsync(token);
-        var writer = new OperationAuditWriter();
+        await using SqlDataReader rows = await command.ExecuteReaderAsync(token);
+        OperationAuditWriter writer = new();
         while (await rows.ReadAsync(token))
         {
-            var device = rows.GetGuid(0);
+            Guid device = rows.GetGuid(0);
             Guid? agent = rows.IsDBNull(1) ? null : rows.GetGuid(1);
             Guid? actor = rows.IsDBNull(2) ? null : rows.GetGuid(2);
-            var action = rows.GetString(3);
-            var occurredAt = rows.GetDateTimeOffset(4).ToUniversalTime();
+            string action = rows.GetString(3);
+            DateTimeOffset occurredAt = rows.GetDateTimeOffset(4).ToUniversalTime();
             Guid? previous = rows.IsDBNull(5) ? null : rows.GetGuid(5);
             Guid? package = rows.IsDBNull(6) ? null : rows.GetGuid(6);
             OperationAuditDetails details = action switch

@@ -61,10 +61,10 @@ public sealed class UpdateJournal(string stateDirectory) : IUpdateJournal
     {
         if (updateId.Version != 7 || !provenance.IsValid()) throw new ArgumentException("The update provenance is invalid.");
         Directory.CreateDirectory(directory);
-        var outcome = new UpdateOutcome(Guid.CreateVersion7(), updateId, provenance, 1, UpdatePhase.Failed,
+        UpdateOutcome outcome = new(Guid.CreateVersion7(), updateId, provenance, 1, UpdatePhase.Failed,
             occurredAt.ToUniversalTime(), true, UpdateFailure.Other);
-        await using var connection = Open(SqliteOpenMode.ReadWriteCreate);
-        await using var command = connection.CreateCommand();
+        await using SqliteConnection connection = Open(SqliteOpenMode.ReadWriteCreate);
+        await using SqliteCommand command = connection.CreateCommand();
         command.CommandText = "INSERT INTO UpdateOutbox (MessageId, AgentId, UpdateId, Sequence, Payload) VALUES ($message, $agent, $update, 1, $payload) ON CONFLICT(UpdateId, Sequence) DO NOTHING";
         command.Parameters.AddWithValue("$message", outcome.MessageId.ToString("D"));
         command.Parameters.AddWithValue("$agent", provenance.AgentId.ToString("D"));
@@ -73,8 +73,8 @@ public sealed class UpdateJournal(string stateDirectory) : IUpdateJournal
         if (await command.ExecuteNonQueryAsync(token) == 0)
         {
             command.CommandText = "SELECT Payload FROM UpdateOutbox WHERE UpdateId = $update AND Sequence = 1";
-            var stored = await command.ExecuteScalarAsync(token) as string;
-            var existing = stored is null ? null : JsonSerializer.Deserialize<UpdateOutcome>(stored);
+            string? stored = await command.ExecuteScalarAsync(token) as string;
+            UpdateOutcome? existing = stored is null ? null : JsonSerializer.Deserialize<UpdateOutcome>(stored);
             if (existing is null || existing.Provenance != provenance || existing.Phase != UpdatePhase.Failed ||
                 !existing.RetryAllowed || existing.Failure != UpdateFailure.Other)
                 throw new InvalidDataException("A different preparation outcome already exists for this update.");
@@ -84,10 +84,10 @@ public sealed class UpdateJournal(string stateDirectory) : IUpdateJournal
     public async Task<UpdateState?> ReadAsync(CancellationToken token)
     {
         if (!File.Exists(PathName)) return null;
-        await using var connection = Open(SqliteOpenMode.ReadWrite);
-        await using var command = connection.CreateCommand();
+        await using SqliteConnection connection = Open(SqliteOpenMode.ReadWrite);
+        await using SqliteCommand command = connection.CreateCommand();
         command.CommandText = "SELECT State FROM UpdateJournal WHERE Id = 1";
-        var value = await command.ExecuteScalarAsync(token);
+        object? value = await command.ExecuteScalarAsync(token);
         return value is null ? null : JsonSerializer.Deserialize<UpdateState>((string)value)
             ?? throw new InvalidDataException("The update journal is empty.");
     }
@@ -99,16 +99,16 @@ public sealed class UpdateJournal(string stateDirectory) : IUpdateJournal
         if (state.Provenance is { } target && (!target.IsValid() || state.Id.Version != 7))
             throw new ArgumentException("The update provenance is invalid.", nameof(state));
         Directory.CreateDirectory(directory);
-        await using var connection = Open(SqliteOpenMode.ReadWriteCreate);
-        await using var transaction = connection.BeginTransaction();
-        await using var command = connection.CreateCommand();
+        await using SqliteConnection connection = Open(SqliteOpenMode.ReadWriteCreate);
+        await using SqliteTransaction transaction = connection.BeginTransaction();
+        await using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "INSERT INTO UpdateJournal (Id, State) VALUES (1, $state) ON CONFLICT(Id) DO UPDATE SET State = excluded.State";
         command.Parameters.AddWithValue("$state", JsonSerializer.Serialize(state));
         await command.ExecuteNonQueryAsync(token);
         if (state.Provenance is { } provenance && state.Phase is UpdatePhase.Succeeded or UpdatePhase.RolledBack or UpdatePhase.RollbackFailed or UpdatePhase.Failed)
         {
-            var outcome = new UpdateOutcome(Guid.CreateVersion7(), state.Id, provenance, checked(state.Steps.Count + state.SequenceOffset), state.Phase,
+            UpdateOutcome outcome = new(Guid.CreateVersion7(), state.Id, provenance, checked(state.Steps.Count + state.SequenceOffset), state.Phase,
                 state.UpdatedAt.ToUniversalTime(), state.RetryAllowed, Failure(state.Error));
             command.Parameters.Clear();
             command.CommandText = "INSERT INTO UpdateOutbox (MessageId, AgentId, UpdateId, Sequence, Payload) VALUES ($message, $agent, $update, $sequence, $payload) ON CONFLICT(UpdateId, Sequence) DO NOTHING";
@@ -120,8 +120,8 @@ public sealed class UpdateJournal(string stateDirectory) : IUpdateJournal
             if (await command.ExecuteNonQueryAsync(token) == 0)
             {
                 command.CommandText = "SELECT Payload FROM UpdateOutbox WHERE UpdateId = $update AND Sequence = $sequence";
-                var stored = await command.ExecuteScalarAsync(token) as string;
-                var existing = stored is null ? null : JsonSerializer.Deserialize<UpdateOutcome>(stored);
+                string? stored = await command.ExecuteScalarAsync(token) as string;
+                UpdateOutcome? existing = stored is null ? null : JsonSerializer.Deserialize<UpdateOutcome>(stored);
                 if (existing is null || existing with { MessageId = outcome.MessageId } != outcome)
                     throw new InvalidDataException("An update outcome with different contents already exists.");
             }
@@ -134,13 +134,13 @@ public sealed class UpdateJournal(string stateDirectory) : IUpdateJournal
     {
         if (agentId.Version != 7 || limit is < 1 or > 100) throw new ArgumentException("A valid Agent and bounded limit are required.");
         if (!File.Exists(PathName)) return [];
-        await using var connection = Open(SqliteOpenMode.ReadWrite);
-        await using var command = connection.CreateCommand();
+        await using SqliteConnection connection = Open(SqliteOpenMode.ReadWrite);
+        await using SqliteCommand command = connection.CreateCommand();
         command.CommandText = "SELECT Payload FROM UpdateOutbox WHERE AgentId = $agent AND Acknowledged = 0 ORDER BY rowid LIMIT $limit";
         command.Parameters.AddWithValue("$agent", agentId.ToString("D"));
         command.Parameters.AddWithValue("$limit", limit);
-        var result = new List<UpdateOutcome>();
-        await using var reader = await command.ExecuteReaderAsync(token);
+        List<UpdateOutcome> result = new();
+        await using SqliteDataReader reader = await command.ExecuteReaderAsync(token);
         while (await reader.ReadAsync(token))
             result.Add(JsonSerializer.Deserialize<UpdateOutcome>(reader.GetString(0)) ?? throw new InvalidDataException("An update outcome is invalid."));
         return result;
@@ -151,8 +151,8 @@ public sealed class UpdateJournal(string stateDirectory) : IUpdateJournal
     {
         if (agentId.Version != 7 || messageId.Version != 7) throw new ArgumentException("Valid identifiers are required.");
         if (!File.Exists(PathName)) return;
-        await using var connection = Open(SqliteOpenMode.ReadWrite);
-        await using var command = connection.CreateCommand();
+        await using SqliteConnection connection = Open(SqliteOpenMode.ReadWrite);
+        await using SqliteCommand command = connection.CreateCommand();
         command.CommandText = "UPDATE UpdateOutbox SET Acknowledged = 1 WHERE AgentId = $agent AND MessageId = $message";
         command.Parameters.AddWithValue("$agent", agentId.ToString("D"));
         command.Parameters.AddWithValue("$message", messageId.ToString("D"));
@@ -164,13 +164,13 @@ public sealed class UpdateJournal(string stateDirectory) : IUpdateJournal
     {
         if (activeUpdateId.Version != 7) throw new ArgumentException("A valid update identifier is required.", nameof(activeUpdateId));
         if (!File.Exists(PathName)) return;
-        await using var connection = Open(SqliteOpenMode.ReadWrite);
-        await using var transaction = connection.BeginTransaction();
-        await using var command = connection.CreateCommand();
+        await using SqliteConnection connection = Open(SqliteOpenMode.ReadWrite);
+        await using SqliteTransaction transaction = connection.BeginTransaction();
+        await using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "SELECT State FROM UpdateJournal WHERE Id = 1";
-        var value = await command.ExecuteScalarAsync(token) as string;
-        var current = value is null ? null : JsonSerializer.Deserialize<UpdateState>(value)
+        string? value = await command.ExecuteScalarAsync(token) as string;
+        UpdateState? current = value is null ? null : JsonSerializer.Deserialize<UpdateState>(value)
             ?? throw new InvalidDataException("The update journal is empty.");
         command.CommandText = "DELETE FROM UpdateOutbox WHERE Acknowledged = 1 AND UpdateId <> $active AND UpdateId <> $current";
         command.Parameters.AddWithValue("$active", activeUpdateId.ToString("D"));
@@ -189,11 +189,11 @@ public sealed class UpdateJournal(string stateDirectory) : IUpdateJournal
 
     private SqliteConnection Open(SqliteOpenMode mode)
     {
-        var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = PathName, Mode = mode, Pooling = false }.ToString());
+        SqliteConnection connection = new(new SqliteConnectionStringBuilder { DataSource = PathName, Mode = mode, Pooling = false }.ToString());
         try
         {
             connection.Open();
-            using var command = connection.CreateCommand();
+            using SqliteCommand command = connection.CreateCommand();
             command.CommandText = "PRAGMA journal_mode = DELETE; PRAGMA synchronous = EXTRA; CREATE TABLE IF NOT EXISTS UpdateJournal (Id INTEGER PRIMARY KEY CHECK (Id = 1), State TEXT NOT NULL); CREATE TABLE IF NOT EXISTS UpdateOutbox (MessageId TEXT PRIMARY KEY, AgentId TEXT NOT NULL, UpdateId TEXT NOT NULL, Sequence INTEGER NOT NULL, Payload TEXT NOT NULL, Acknowledged INTEGER NOT NULL DEFAULT 0, UNIQUE (UpdateId, Sequence)); CREATE INDEX IF NOT EXISTS IX_UpdateOutbox_AgentPending ON UpdateOutbox (AgentId, Acknowledged);";
             command.ExecuteNonQuery();
             return connection;

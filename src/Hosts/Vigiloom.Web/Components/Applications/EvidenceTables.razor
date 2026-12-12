@@ -1,0 +1,96 @@
+@using Vigiloom.Contracts.Services
+@using Vigiloom.Web.ServiceDetails
+@using Microsoft.AspNetCore.WebUtilities
+
+<div class="actions">
+    <details class="navigation-select">
+        <summary>@(InstanceId.HasValue ? Name(InstanceId) : All)</summary>
+        <nav>
+            <a href="@Filter(null, null)">@All</a>
+            @foreach (ServiceInstanceDetails choice in Workspace.Instances?.Items ?? [])
+            {
+                <a href="@Filter(choice.Id, null)">@choice.Name</a>
+            }
+        </nav>
+    </details>
+    @if (InstancePage > 1) { <a class="button" href="@Choices(-1)">@T("上一頁實例", "上一页实例", "Previous instances")</a> }
+    @if (Workspace.Instances?.HasMore == true && InstancePage < 100) { <a class="button" href="@Choices(1)">@T("下一頁實例", "下一页实例", "More instances")</a> }
+    @if (TraceId is not null) { <a class="button" href="@Filter(InstanceId, null)">Trace @TraceId ×</a> }
+    @if (Workspace.Logs is { Incomplete: true } or { Truncated: true } || Workspace.Traces is { Truncated: true })
+    { <small class="warn">@T("部分證據未能顯示", "部分证据未能显示", "Some evidence is unavailable")</small> }
+</div>
+@ChildContent
+<section class="card">
+    <h2>@T("關聯 Trace", "关联 Trace", "Related traces")</h2>
+    <div class="table evidence-table"><table>
+        <thead><tr><th>UTC</th><th>Span</th><th>@T("結果", "结果", "Result")</th><th>ms</th><th>@Actions</th></tr></thead>
+        <tbody>
+        @foreach (ServiceTraceEvidence trace in Workspace.Traces?.Items ?? [])
+        {
+            <tr><td>@ConsoleText.Time(trace.StartedAt, "HH:mm:ss")</td><td class="log-text">@trace.Name</td><td class="@(trace.Status == "Error" ? "bad" : null)">@trace.Status</td>
+                <td>@ConsoleText.Number((trace.EndedAt - trace.StartedAt).TotalMilliseconds)</td>
+                <td><TraceDetails Selected="trace" Instance="@Name(trace.InstanceId)" Spans="byTrace[trace.TraceId]" Related="@Filter(InstanceId, trace.TraceId)" More="@(PageNumber > 1 || Workspace.Traces?.HasMore == true || Workspace.Traces?.Truncated == true)" /></td>
+            </tr>
+        }
+        </tbody>
+    </table></div>
+    @if (Workspace.Traces?.Items.Count is null or 0) { <p class="muted">@T("此範圍沒有已保存的 Trace", "此范围没有已保存的 Trace", "No retained traces in this range")</p> }
+</section>
+<section class="card">
+    <h2>@T("關聯日誌", "关联日志", "Related logs")</h2>
+    <div class="table evidence-table"><table><thead><tr><th>UTC</th><th>@Severity</th><th>@Message</th><th>@T("實例", "实例", "Instance")</th><th>@Actions</th></tr></thead>
+        <tbody>
+        @foreach (ServiceLogEvidence log in Workspace.Logs?.Items ?? [])
+        {
+            <tr><td>@ConsoleText.Time(log.OccurredAt, "HH:mm:ss")</td><td>@log.Severity</td><td class="log-text">@Preview(log.Body)</td><td>@Name(log.InstanceId)</td><td>
+                <DetailDialog Label="@T("檢視日誌", "查看日志", "View log")" Title="@($"{T("應用日誌", "应用日志", "Application log")} · {Preview(log.Body)}")"
+                              Subtitle="@($"{ConsoleText.Time(log.OccurredAt, "HH:mm:ss")} UTC · {Name(log.InstanceId)}")" Back="@T("返回證據", "返回证据", "Back to evidence")">
+                    <ChildContent>
+                        <dl class="detail-fields">
+                            <div><dt>@Severity</dt><dd>@log.Severity</dd></div>
+                            <div><dt>Trace ID</dt><dd>@(log.TraceId ?? "—")</dd></div>
+                            <div><dt>@T("屬性", "属性", "Attributes")</dt><dd>service.name = @Workspace.Detail.ServiceKey · deployment.environment.name = @Workspace.Detail.Environment</dd></div>
+                            <div><dt>Span ID</dt><dd>@(log.SpanId ?? "—")</dd></div>
+                        </dl>
+                        <div class="detail-note"><strong>@Message</strong>@log.Body@(log.BodyTruncated ? "…" : "")</div>
+                    </ChildContent>
+                    <Actions>
+                        @if (log.TraceId is { Length: 32 } id && id.Any(c => c != '0'))
+                        { <a class="button primary" href="@Filter(InstanceId, id)">@T("查看 Trace", "查看 Trace", "Show trace")</a> }
+                    </Actions>
+                </DetailDialog>
+            </td></tr>
+        }
+        </tbody>
+    </table></div>
+    @if (Workspace.Logs?.Items.Count is null or 0) { <p class="muted">@T("這段時間沒有關聯日誌", "这段时间没有关联日志", "No logs in this period")</p> }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ApplicationWorkspaceData Workspace { get; set; } = default!;
+    [Parameter, EditorRequired] public Guid? Group { get; set; }
+    [Parameter] public Guid? InstanceId { get; set; }
+    [Parameter] public string? TraceId { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public int PageNumber { get; set; }
+    [Parameter] public int InstancePage { get; set; }
+    private static string All => T("全部實例", "全部实例", "All instances");
+    private static string Actions => T("操作", "操作", "Actions");
+    private static string Message => T("訊息", "消息", "Message");
+    private static string Severity => T("嚴重度", "严重程度", "Severity");
+    private ILookup<string, ServiceTraceEvidence> byTrace = default!;
+    private Dictionary<Guid, string> names = [];
+    protected override void OnParametersSet()
+    {
+        names = (Workspace.Instances?.Items ?? []).ToDictionary(i => i.Id, i => i.Name);
+        byTrace = (Workspace.Traces?.Items ?? []).ToLookup(t => t.TraceId);
+    }
+    private string Name(Guid? id) => id is Guid key ? names.GetValueOrDefault(key, key.ToString("D")) : "—";
+    private static string Preview(string text) => text.Length <= 80 ? text : text[..80] + "…";
+    private string Choices(int delta) => Url(InstanceId, TraceId, InstancePage + delta);
+    private string Filter(Guid? instance, string? trace) => Url(instance, trace, InstancePage);
+    private string Url(Guid? instance, string? trace, int choices) => QueryHelpers.AddQueryString($"/services/{Workspace.Detail.Id:D}",
+        new Dictionary<string, string?> { ["tab"] = "events", ["group"] = Group?.ToString("D"),
+            ["fromUnix"] = Workspace.From?.ToUnixTimeSeconds().ToString(), ["toUnix"] = Workspace.Until?.ToUnixTimeSeconds().ToString(),
+            ["evidenceInstance"] = instance?.ToString("D"), ["traceId"] = trace, ["choices"] = choices == 1 ? null : choices.ToString() });
+}

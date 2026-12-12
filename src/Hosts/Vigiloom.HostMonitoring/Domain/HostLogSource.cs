@@ -37,7 +37,7 @@ public sealed class HostLogSource
     {
         if (RetiredAt is not null) throw new InvalidOperationException("Retired log sources cannot be reused.");
         if (actorId == Guid.Empty) throw new ArgumentException("Actor is required.", nameof(actorId));
-        var proposed = new AgentLogSourceSetting(Id, Generation, Kind, name, Target, enabled, 1, textMode);
+        AgentLogSourceSetting? proposed = new(Id, Generation, Kind, name, Target, enabled, 1, textMode);
         if (!proposed.IsValid()) throw new ArgumentException("Invalid log source settings.");
         if (Name == name && Enabled == enabled && TextMode == textMode) return false;
         Name = name; Enabled = enabled; TextMode = textMode; Generation = Guid.CreateVersion7();

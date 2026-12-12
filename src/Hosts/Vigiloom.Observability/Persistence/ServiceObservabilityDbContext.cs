@@ -30,12 +30,48 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
     public DbSet<HealthSchedule> HealthSchedules => Set<HealthSchedule>();
     public DbSet<HealthObservation> HealthObservations => Set<HealthObservation>();
     public DbSet<HealthStateInterval> HealthStateIntervals => Set<HealthStateInterval>();
+    internal DbSet<IncidentEvidence> IncidentEvidence => Set<IncidentEvidence>();
+    internal DbSet<StabilityMetric> StabilityMetrics => Set<StabilityMetric>();
+    internal DbSet<StabilityServiceState> StabilityServiceStates => Set<StabilityServiceState>();
+    internal DbSet<StabilityMetricCursor> StabilityMetricCursors => Set<StabilityMetricCursor>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("service");
+        modelBuilder.Entity<StabilityServiceState>(entity =>
+        {
+            entity.HasKey(x => x.ServiceId).IsClustered();
+            entity.Property(x => x.ServiceId).ValueGeneratedNever();
+            entity.HasOne<MonitoredService>().WithOne().HasForeignKey<StabilityServiceState>(x => x.ServiceId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
 
-        var healthNetworkPolicy = modelBuilder.Entity<HealthNetworkPolicy>();
+        modelBuilder.Entity<IncidentEvidence>(entity =>
+        {
+            entity.ToTable("IncidentEvidence");
+            entity.HasKey(x => x.RowId).IsClustered();
+            entity.HasIndex(x => new { x.ServiceId, x.Minute, x.Signal });
+            entity.HasIndex(x => x.Minute);
+            entity.HasIndex(x => new { x.InstanceId, x.ServiceId });
+            entity.HasOne<MonitoredService>().WithMany().HasForeignKey(x => x.ServiceId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<StabilityMetric>(entity =>
+        {
+            entity.HasKey(x => x.RowId).IsClustered();
+            entity.HasIndex(x => new { x.ServiceId, x.Start, x.Daily, x.InstanceId }).IsUnique().HasFilter(null);
+            entity.HasIndex(x => x.Start);
+            entity.HasOne<MonitoredService>().WithMany().HasForeignKey(x => x.ServiceId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<StabilityMetricCursor>(entity =>
+        {
+            entity.HasKey(x => x.RowId).IsClustered();
+            entity.Property(x => x.SeriesHash).HasColumnType("binary(32)");
+            entity.HasIndex(x => new { x.ServiceId, x.SeriesHash }).IsUnique();
+            entity.HasIndex(x => x.LastAt);
+            entity.HasOne<MonitoredService>().WithMany().HasForeignKey(x => x.ServiceId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<HealthNetworkPolicy> healthNetworkPolicy = modelBuilder.Entity<HealthNetworkPolicy>();
         healthNetworkPolicy.ToTable("HealthNetworkPolicies", table =>
         {
             table.HasCheckConstraint("CK_HealthNetworkPolicies_Central", "[Name] = 'central'");
@@ -50,7 +86,7 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
         healthNetworkPolicy.Property(x => x.NetworksJson).HasMaxLength(4608).IsRequired();
         healthNetworkPolicy.Property(x => x.Version).IsRowVersion();
 
-        var healthNetworkRevision = modelBuilder.Entity<HealthNetworkRevision>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<HealthNetworkRevision> healthNetworkRevision = modelBuilder.Entity<HealthNetworkRevision>();
         healthNetworkRevision.ToTable("HealthNetworkRevisions");
         healthNetworkRevision.HasKey(x => x.RowId).IsClustered();
         healthNetworkRevision.Property(x => x.RowId).UseIdentityColumn();
@@ -58,7 +94,7 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
         healthNetworkRevision.HasIndex(x => new { x.PolicyId, x.Generation }).IsUnique();
         healthNetworkRevision.HasOne<HealthNetworkPolicy>().WithMany().HasForeignKey(x => x.PolicyId).OnDelete(DeleteBehavior.Restrict);
 
-        var healthTarget = modelBuilder.Entity<HealthTarget>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<HealthTarget> healthTarget = modelBuilder.Entity<HealthTarget>();
         healthTarget.ToTable("HealthTargets", table => table.HasCheckConstraint("CK_HealthTargets_Settings",
             "[IntervalSeconds] BETWEEN 5 AND 3600 AND [TimeoutSeconds] BETWEEN 1 AND 60 AND [TimeoutSeconds] <= [IntervalSeconds] AND [FailureThreshold] BETWEEN 1 AND 10 AND [RecoveryThreshold] BETWEEN 1 AND 10"));
         healthTarget.HasKey(x => x.Id).IsClustered(false);
@@ -72,7 +108,7 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
         healthTarget.HasOne<ServiceInstance>().WithMany().HasForeignKey(x => new { x.InstanceId, x.ServiceId })
             .HasPrincipalKey(x => new { x.Id, x.ServiceId }).OnDelete(DeleteBehavior.Restrict);
 
-        var healthSchedule = modelBuilder.Entity<HealthSchedule>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<HealthSchedule> healthSchedule = modelBuilder.Entity<HealthSchedule>();
         healthSchedule.ToTable("HealthSchedules", table =>
         {
             table.HasCheckConstraint("CK_HealthSchedules_Generation", "[Generation] >= 0");
@@ -91,7 +127,7 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
         healthSchedule.HasIndex(x => new { x.Enabled, x.DueAt, x.RowId });
         healthSchedule.HasOne<HealthTarget>().WithMany().HasForeignKey(x => x.TargetId).OnDelete(DeleteBehavior.Restrict);
 
-        var healthInterval = modelBuilder.Entity<HealthStateInterval>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<HealthStateInterval> healthInterval = modelBuilder.Entity<HealthStateInterval>();
         healthInterval.ToTable("HealthStateIntervals", table => table.HasCheckConstraint("CK_HealthStateIntervals_Values",
             "[State] BETWEEN 0 AND 4 AND [Reason] BETWEEN 0 AND 9 AND ([EndedAt] IS NULL OR [EndedAt] >= [StartedAt])"));
         healthInterval.HasKey(x => x.RowId).IsClustered();
@@ -101,29 +137,30 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
         healthInterval.HasIndex(x => x.EndedAt).HasFilter("[EndedAt] IS NOT NULL");
         healthInterval.HasOne<HealthTarget>().WithMany().HasForeignKey(x => x.TargetId).OnDelete(DeleteBehavior.Restrict);
 
-        var healthObservation = modelBuilder.Entity<HealthObservation>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<HealthObservation> healthObservation = modelBuilder.Entity<HealthObservation>();
         healthObservation.ToTable("HealthObservations", table => table.HasCheckConstraint("CK_HealthObservations_Values",
-            "[LeaseGeneration] > 0 AND [NetworkGeneration] > 0 AND [Kind] BETWEEN 1 AND 7"));
+            "[LeaseGeneration] > 0 AND ([NetworkGeneration] IS NULL OR [NetworkGeneration] > 0) AND [Kind] BETWEEN 1 AND 7"));
         healthObservation.HasKey(x => x.RowId).IsClustered();
         healthObservation.Property(x => x.RowId).UseIdentityColumn();
         healthObservation.Property(x => x.SourceVersion).HasColumnType("binary(8)").IsRequired();
         healthObservation.Property(x => x.ServiceVersion).HasColumnType("binary(8)").IsRequired();
         healthObservation.Property(x => x.InstanceVersion).HasColumnType("binary(8)");
         healthObservation.Property(x => x.TargetVersion).HasColumnType("binary(8)").IsRequired();
-        healthObservation.Property(x => x.NetworkVersion).HasColumnType("binary(8)").IsRequired();
+        healthObservation.Property(x => x.NetworkVersion).HasColumnType("binary(8)");
         healthObservation.HasIndex(x => new { x.TargetId, x.ObservedAt, x.RowId });
         healthObservation.HasIndex(x => x.ObservedAt);
         healthObservation.HasIndex(x => new { x.TargetId, x.LeaseGeneration }).IsUnique();
+        healthObservation.HasIndex(x => new { x.TargetId, x.ReportId }).IsUnique().HasFilter("[ReportId] IS NOT NULL");
         healthObservation.HasOne<HealthTarget>().WithMany().HasForeignKey(x => x.TargetId).OnDelete(DeleteBehavior.Restrict);
 
-        var rejections = modelBuilder.Entity<ReceptionRejectionSummary>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<ReceptionRejectionSummary> rejections = modelBuilder.Entity<ReceptionRejectionSummary>();
         rejections.ToTable("ReceptionRejections", table => table.HasCheckConstraint("CK_ReceptionRejections_Kind", "[Kind] IN (1, 2, 3)"));
         rejections.HasKey(x => x.RowId).IsClustered();
         rejections.Property(x => x.RowId).UseIdentityColumn();
         rejections.HasIndex(x => x.Kind).IsUnique();
         rejections.HasOne<ServiceSource>().WithMany().HasForeignKey(x => x.ExampleSourceId).OnDelete(DeleteBehavior.SetNull);
 
-        var source = modelBuilder.Entity<ServiceSource>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<ServiceSource> source = modelBuilder.Entity<ServiceSource>();
         source.ToTable("Sources");
         source.HasKey(x => x.Id).IsClustered(false);
         source.Property(x => x.Id).ValueGeneratedNever();
@@ -134,7 +171,7 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
         source.Property(x => x.Verifier).HasColumnType("binary(32)").IsRequired();
         source.Property(x => x.Version).IsRowVersion();
 
-        var collector = modelBuilder.Entity<CollectorRegistration>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<CollectorRegistration> collector = modelBuilder.Entity<CollectorRegistration>();
         collector.ToTable("Collectors");
         collector.HasKey(x => x.Id).IsClustered(false);
         collector.Property(x => x.Id).ValueGeneratedNever();
@@ -145,7 +182,7 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
         collector.HasIndex(x => x.MonitoringServiceId).IsUnique();
         collector.HasOne<MonitoredService>().WithMany().HasForeignKey(x => x.MonitoringServiceId).OnDelete(DeleteBehavior.Restrict);
 
-        var route = modelBuilder.Entity<CollectorRoute>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<CollectorRoute> route = modelBuilder.Entity<CollectorRoute>();
         route.ToTable("CollectorRoutes");
         route.HasKey(x => new { x.CollectorId, x.SourceId }).IsClustered();
         route.Property(x => x.Exporter).HasMaxLength(128).UseCollation("Latin1_General_100_BIN2").IsRequired();
@@ -155,7 +192,7 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
         route.HasOne<CollectorRegistration>().WithMany().HasForeignKey(x => x.CollectorId).OnDelete(DeleteBehavior.Cascade);
         route.HasOne<ServiceSource>().WithMany().HasForeignKey(x => x.SourceId).OnDelete(DeleteBehavior.Restrict);
 
-        var candidate = modelBuilder.Entity<ServiceCandidate>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<ServiceCandidate> candidate = modelBuilder.Entity<ServiceCandidate>();
         candidate.ToTable("Candidates");
         candidate.HasKey(x => x.Id).IsClustered(false);
         candidate.Property(x => x.Id).ValueGeneratedNever();
@@ -170,15 +207,13 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
         candidate.HasIndex(x => x.LastSeen);
         candidate.HasOne<ServiceSource>().WithMany().HasForeignKey(x => x.SourceId).OnDelete(DeleteBehavior.Restrict);
 
-        var service = modelBuilder.Entity<MonitoredService>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<MonitoredService> service = modelBuilder.Entity<MonitoredService>();
         service.ToTable("Services", table =>
         {
             table.HasCheckConstraint("CK_Services_PublicPeriod", "([IsPublic] = 0 AND [PublicSince] IS NULL) OR ([IsPublic] = 1 AND [PublicSince] IS NOT NULL)");
             table.HasCheckConstraint("CK_Services_Archived", "[ArchivedAt] IS NULL OR ([IsPublic] = 0 AND [RevokedAt] IS NOT NULL)");
         });
-        service.Property(x => x.PublicDisplayName).HasMaxLength(256);
         service.Property(x => x.PublicPolicyVersion).HasMaxLength(32);
-        service.HasIndex(x => new { x.IsPublic, x.PublicDisplayName, x.RowId });
         service.HasKey(x => x.Id).IsClustered(false);
         service.Property(x => x.Id).ValueGeneratedNever();
         service.Property(x => x.RowId).UseIdentityColumn();
@@ -194,7 +229,7 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
         service.HasOne<ServiceSource>().WithMany().HasForeignKey(x => x.SourceId).OnDelete(DeleteBehavior.Restrict);
         service.HasAlternateKey(x => new { x.Id, x.SourceId });
 
-        var instance = modelBuilder.Entity<ServiceInstance>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<ServiceInstance> instance = modelBuilder.Entity<ServiceInstance>();
         instance.ToTable("Instances");
         instance.HasKey(x => x.Id).IsClustered(false);
         instance.Property(x => x.Id).ValueGeneratedNever();
@@ -213,7 +248,7 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
             .HasForeignKey(x => new { x.ServiceId, x.SourceScopeId })
             .HasPrincipalKey(x => new { x.Id, x.SourceId }).OnDelete(DeleteBehavior.Restrict);
 
-        var policy = modelBuilder.Entity<InstancePolicy>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<InstancePolicy> policy = modelBuilder.Entity<InstancePolicy>();
         policy.ToTable("InstancePolicies", table =>
         {
             table.HasCheckConstraint("CK_InstancePolicies_Central", "[Name] = 'central'");
@@ -227,7 +262,7 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
         policy.HasIndex(x => x.Name).IsUnique();
         policy.Property(x => x.Version).IsRowVersion();
 
-        var logContext = modelBuilder.Entity<LogContext>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<LogContext> logContext = modelBuilder.Entity<LogContext>();
         logContext.ToTable("LogContexts", table => table.HasCheckConstraint("CK_LogContexts_Payload", "DATALENGTH([ResourcePayload]) <= 65536 AND DATALENGTH([ScopePayload]) <= 65536"));
         logContext.HasKey(x => x.RowId).IsClustered();
         logContext.Property(x => x.RowId).UseIdentityColumn();
@@ -238,7 +273,7 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
         logContext.Property(x => x.ScopeSchemaUrl).HasMaxLength(2048).IsRequired();
         logContext.HasOne<MonitoredService>().WithMany().HasForeignKey(x => x.ServiceId).OnDelete(DeleteBehavior.Restrict);
 
-        var log = modelBuilder.Entity<LogRecord>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<LogRecord> log = modelBuilder.Entity<LogRecord>();
         log.ToTable("LogRecords", table =>
         {
             table.HasCheckConstraint("CK_LogRecords_Utc", "DATEPART(TZOFFSET, [OccurredAt]) = 0 AND DATEPART(TZOFFSET, [ReceivedAt]) = 0");
@@ -259,18 +294,20 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
         log.HasOne<ServiceInstance>().WithMany().HasForeignKey(x => new { x.InstanceId, x.ServiceId })
             .HasPrincipalKey(x => new { x.Id, x.ServiceId }).OnDelete(DeleteBehavior.Restrict);
 
-        var traceContext = modelBuilder.Entity<TraceContext>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<TraceContext> traceContext = modelBuilder.Entity<TraceContext>();
         traceContext.ToTable("TraceContexts", table => table.HasCheckConstraint("CK_TraceContexts_Payload", "DATALENGTH([ResourcePayload]) <= 65536 AND DATALENGTH([ScopePayload]) <= 65536"));
         traceContext.HasKey(x => x.RowId).IsClustered();
         traceContext.Property(x => x.RowId).UseIdentityColumn();
         traceContext.HasAlternateKey(x => new { x.RowId, x.ServiceId });
         traceContext.Property(x => x.ResourcePayload).HasColumnType("varbinary(max)").IsRequired();
         traceContext.Property(x => x.ScopePayload).HasColumnType("varbinary(max)").IsRequired();
+        traceContext.Property(x => x.ContentHash).HasColumnType("binary(32)");
+        traceContext.HasIndex(x => new { x.ServiceId, x.ContentHash }).HasFilter("[ContentHash] IS NOT NULL");
         traceContext.Property(x => x.ResourceSchemaUrl).HasMaxLength(2048).IsRequired();
         traceContext.Property(x => x.ScopeSchemaUrl).HasMaxLength(2048).IsRequired();
         traceContext.HasOne<MonitoredService>().WithMany().HasForeignKey(x => x.ServiceId).OnDelete(DeleteBehavior.Restrict);
 
-        var span = modelBuilder.Entity<TraceSpan>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<TraceSpan> span = modelBuilder.Entity<TraceSpan>();
         span.ToTable("TraceSpans", table =>
         {
             table.HasCheckConstraint("CK_TraceSpans_Utc", "DATEPART(TZOFFSET, [StartedAt]) = 0 AND DATEPART(TZOFFSET, [EndedAt]) = 0 AND DATEPART(TZOFFSET, [ReceivedAt]) = 0");
@@ -293,7 +330,7 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
         span.HasOne<ServiceInstance>().WithMany().HasForeignKey(x => new { x.InstanceId, x.ServiceId })
             .HasPrincipalKey(x => new { x.Id, x.ServiceId }).OnDelete(DeleteBehavior.Restrict);
 
-        var telemetryRetention = modelBuilder.Entity<TelemetryRetentionSetting>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<TelemetryRetentionSetting> telemetryRetention = modelBuilder.Entity<TelemetryRetentionSetting>();
         telemetryRetention.ToTable("TelemetryRetentionSettings", table =>
         {
             table.HasCheckConstraint("CK_TelemetryRetentionSettings_Id", "[Id] <> '00000000-0000-0000-0000-000000000000'");
@@ -310,7 +347,7 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
         telemetryRetention.Property(x => x.MetricRollupDays).HasDefaultValue(365);
         telemetryRetention.Property(x => x.HealthDays).HasDefaultValue(365);
 
-        var metricContext = modelBuilder.Entity<MetricContext>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<MetricContext> metricContext = modelBuilder.Entity<MetricContext>();
         metricContext.ToTable("MetricContexts", table => table.HasCheckConstraint("CK_MetricContexts_Payload", "DATALENGTH([ResourcePayload]) <= 65536 AND DATALENGTH([ScopePayload]) <= 65536 AND DATALENGTH([MetricPayload]) <= 65536"));
         metricContext.HasKey(x => x.RowId).IsClustered();
         metricContext.Property(x => x.RowId).UseIdentityColumn();
@@ -322,12 +359,14 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
         metricContext.Property(x => x.MetricNameBytes).HasColumnType("varbinary(512)")
             .HasComputedColumnSql("CONVERT(varbinary(512), [MetricName])", stored: true);
         metricContext.HasIndex(x => new { x.ServiceId, x.MetricNameBytes });
+        metricContext.Property(x => x.ContentHash).HasColumnType("binary(32)");
+        metricContext.HasIndex(x => new { x.ServiceId, x.ContentHash }).HasFilter("[ContentHash] IS NOT NULL");
         metricContext.HasIndex(x => x.RowId).HasFilter("[WindowsTracked] = 0").HasDatabaseName("IX_MetricContexts_UntrackedWindows");
         metricContext.Property(x => x.ResourceSchemaUrl).HasMaxLength(2048).IsRequired();
         metricContext.Property(x => x.ScopeSchemaUrl).HasMaxLength(2048).IsRequired();
         metricContext.HasOne<MonitoredService>().WithMany().HasForeignKey(x => x.ServiceId).OnDelete(DeleteBehavior.Restrict);
 
-        var point = modelBuilder.Entity<MetricPoint>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<MetricPoint> point = modelBuilder.Entity<MetricPoint>();
         point.ToTable("MetricPoints", table =>
         {
             table.HasCheckConstraint("CK_MetricPoints_Utc", "DATEPART(TZOFFSET, [OccurredAt]) = 0 AND DATEPART(TZOFFSET, [ReceivedAt]) = 0");
@@ -346,7 +385,7 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
         point.HasOne<ServiceInstance>().WithMany().HasForeignKey(x => new { x.InstanceId, x.ServiceId })
             .HasPrincipalKey(x => new { x.Id, x.ServiceId }).OnDelete(DeleteBehavior.Restrict);
 
-        var window = modelBuilder.Entity<MetricRollupWindow>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<MetricRollupWindow> window = modelBuilder.Entity<MetricRollupWindow>();
         window.ToTable("MetricRollupWindows", table =>
         {
             table.HasCheckConstraint("CK_MetricRollupWindows_Utc", "DATEPART(TZOFFSET, [WindowStart]) = 0 AND ([ProjectedAt] IS NULL OR DATEPART(TZOFFSET, [ProjectedAt]) = 0)");
@@ -361,7 +400,7 @@ public sealed class ServiceObservabilityDbContext(DbContextOptions<ServiceObserv
         window.HasIndex(x => x.WindowStart).IncludeProperties(x => new { x.ServiceId, x.RawPruned });
         window.HasOne<MonitoredService>().WithMany().HasForeignKey(x => x.ServiceId).OnDelete(DeleteBehavior.Restrict);
 
-        var rollupSeries = modelBuilder.Entity<MetricRollupSeries>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<MetricRollupSeries> rollupSeries = modelBuilder.Entity<MetricRollupSeries>();
         rollupSeries.ToTable("MetricRollupSeries", table =>
         {
             table.HasCheckConstraint("CK_MetricRollupSeries_Bounds", "DATALENGTH([IdentityHash]) = 32 AND DATALENGTH([IdentityBytes]) BETWEEN 1 AND 524288 AND ([ResultPayload] IS NULL OR DATALENGTH([ResultPayload]) <= 16777216) AND [CollisionOrdinal] >= 0 AND [Mode] BETWEEN 1 AND 7 AND [QualityFlags] >= 0 AND [ResultVersion] > 0 AND [InputCount] > 0 AND [InputBytes] >= 0");

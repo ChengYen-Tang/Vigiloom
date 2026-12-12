@@ -6,6 +6,11 @@ internal sealed class AgentWorkNotifications : IDisposable
     private readonly SemaphoreSlim updates = new(0, 1);
     private readonly SemaphoreSlim scans = new(0, 1);
 
+    private readonly SemaphoreSlim settings = new(0, 1);
+
+    public void NotifySettings() => Signal(settings);
+    public Task WaitForSettingsAsync(TimeSpan delay, TimeProvider clock, CancellationToken token) => WaitAsync(settings, delay, clock, token);
+
     public void NotifyUpdate() => Signal(updates);
     public void NotifyScan() => Signal(scans);
 
@@ -20,8 +25,8 @@ internal sealed class AgentWorkNotifications : IDisposable
 
     private static async Task WaitAsync(SemaphoreSlim semaphore, TimeSpan delay, TimeProvider clock, CancellationToken token)
     {
-        using var timeout = new CancellationTokenSource(delay, clock);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, timeout.Token);
+        using CancellationTokenSource timeout = new(delay, clock);
+        using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(token, timeout.Token);
         try { await semaphore.WaitAsync(linked.Token); }
         catch (OperationCanceledException) when (!token.IsCancellationRequested && timeout.IsCancellationRequested) { }
     }
@@ -30,5 +35,6 @@ internal sealed class AgentWorkNotifications : IDisposable
     {
         updates.Dispose();
         scans.Dispose();
+        settings.Dispose();
     }
 }

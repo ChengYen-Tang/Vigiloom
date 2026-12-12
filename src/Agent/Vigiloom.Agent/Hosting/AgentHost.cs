@@ -17,7 +17,7 @@ public static class AgentHost
 {
     public static HostApplicationBuilder CreateBuilder(string[] args)
     {
-        var builder = Host.CreateApplicationBuilder(args);
+        HostApplicationBuilder builder = Host.CreateApplicationBuilder(args);
         builder.Services.AddWindowsService(options => options.ServiceName = "Vigiloom Agent");
         builder.Services.AddSystemd();
         builder.Services.AddSingleton(TimeProvider.System);

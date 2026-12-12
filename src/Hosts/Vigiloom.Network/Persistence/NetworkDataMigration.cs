@@ -22,7 +22,7 @@ public static class NetworkDataMigration
         {
             // Resource rowversions are regenerated in the new database. Force reconciliation against
             // the new version space while preserving the generation baseline shared with Operations.
-            await using var command = new SqlCommand("UPDATE network.PingTargets SET LastTransitionGeneration = Generation, DeviceVersion = 0x0000000000000000, LeaseUntil = NULL", target, transaction);
+            await using SqlCommand command = new("UPDATE network.PingTargets SET LastTransitionGeneration = Generation, DeviceVersion = 0x0000000000000000, LeaseUntil = NULL", target, transaction);
             await command.ExecuteNonQueryAsync(ct);
         });
 }

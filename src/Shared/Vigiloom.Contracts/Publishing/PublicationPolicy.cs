@@ -13,7 +13,7 @@ public static partial class PublicationPolicy
     public const int MaximumNameLength = 256;
     private const int MaximumAddressChecks = 2048;
 
-    /// <summary>Requires a confirmed public name without literal IPv4 or IPv6 addresses.</summary>
+    /// <summary>Checks a resource name before it is published without literal IPv4 or IPv6 addresses.</summary>
     public static bool TryValidateName(string? value, out string name)
     {
         name = value?.Trim() ?? string.Empty;
@@ -21,21 +21,21 @@ public static partial class PublicationPolicy
         if (IPAddress.TryParse(name, out _)) return false;
         foreach (Match match in IntegerAddressCandidates().Matches(name))
             if (IPAddress.TryParse(match.ValueSpan, out _)) return false;
-        var checks = 0;
+        int checks = 0;
         foreach (Match match in AddressCharacters().Matches(name))
         {
-            var candidate = match.ValueSpan;
+            ReadOnlySpan<char> candidate = match.ValueSpan;
             if (candidate.Length >= 7 && IPAddress.TryParse(candidate, out _)) return false;
             if (!candidate.Contains(':') && !candidate.Contains('.')) continue;
             // A name can contain an address without separators (for example, "router10.0.0.1").
             // Names are bounded, so looking at candidate substrings cannot grow with request size.
-            for (var start = 0; start < candidate.Length; start++)
-                for (var length = 2; length <= candidate.Length - start; length++)
+            for (int start = 0; start < candidate.Length; start++)
+                for (int length = 2; length <= candidate.Length - start; length++)
                 {
                     // An anonymous page may validate many saved names. Bound substring work and
                     // fail closed instead of accepting an address after abandoning the scan.
                     if (++checks > MaximumAddressChecks) return false;
-                    var segment = candidate.Slice(start, length);
+                    ReadOnlySpan<char> segment = candidate.Slice(start, length);
                     if (!segment.Contains(':') && !segment.Contains('.')) continue;
                     if (IPAddress.TryParse(segment, out _)) return false;
                 }
@@ -51,10 +51,10 @@ public static partial class PublicationPolicy
 }
 
 /// <summary>Explicit administrative publication change with an optimistic concurrency token.</summary>
-public sealed record PublicationChange(bool Public, string? DisplayName, string? PolicyVersion, string? Version, Guid? TemplateId = null, string? TemplateVersion = null);
+public sealed record PublicationChange(bool Public, string? PolicyVersion, string? Version, Guid? TemplateId = null, string? TemplateVersion = null);
 
 /// <summary>Current non-secret publication configuration for an administrator.</summary>
-public sealed record PublicationSettings(Guid Id, bool Public, string? DisplayName, string? PolicyVersion, string Version, Guid? TemplateId = null, string? TemplateVersion = null, bool? HistoryReady = null);
+public sealed record PublicationSettings(Guid Id, bool Public, string? PolicyVersion, string Version, Guid? TemplateId = null, string? TemplateVersion = null, bool? HistoryReady = null);
 
 /// <summary>Preview data for an administrator; it contains no internal addresses.</summary>
 public sealed record PublicationPreview(string State, double? LatencyMilliseconds, DateTimeOffset? ObservedAt = null);
@@ -84,7 +84,7 @@ public interface IPublicationClient
 public sealed record PublicPage<T>(IReadOnlyList<T> Items, int Page, bool HasMore);
 
 /// <summary>Public Ping data without network addresses or host information.</summary>
-public sealed record PublicDevice(Guid Id, string Name, string State, double? LatencyMilliseconds, DateTimeOffset? ObservedAt);
+public sealed record PublicDevice(Guid Id, string Name, string State, double? LatencyMilliseconds, DateTimeOffset? ObservedAt, bool HasPublicHistory = false, string? UnknownReason = null);
 
 /// <summary>An elapsed five-minute UTC bucket without target or host information.</summary>
 public sealed record PublicDeviceHistoryPoint(DateTimeOffset From, double? AverageLatencyMilliseconds);
@@ -93,7 +93,11 @@ public sealed record PublicDeviceHistoryPoint(DateTimeOffset From, double? Avera
 public sealed record PublicDeviceHistory(IReadOnlyList<PublicDeviceHistoryPoint> Points, DateTimeOffset? AsOf = null);
 
 /// <summary>A public application's simple health state, independent of any host.</summary>
-public sealed record PublicService(Guid Id, string Name, string State);
+public sealed record PublicService(Guid Id, string Name, string State)
+{
+    public bool HasPublicHistory { get; init; }
+    public bool HasPublicPeriods { get; init; }
+}
 
 /// <summary>A UTC daily public health summary without internal target or source details.</summary>
 public sealed record PublicHealthDay(DateTimeOffset From, DateTimeOffset To, string State, double? Availability, double Coverage);

@@ -23,82 +23,105 @@ public sealed class LineSettingsPageTests(TestContext context)
     public Task AdministratorCanConfigureGroupAndQueueTest() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            var line = new EditableLine();
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            EditableLine line = new();
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
+                builder.UseUrls("http://127.0.0.1:0");
                 builder.UseSetting("Services:Identity:Url", identity.Address); builder.UseSetting("Services:Operations:Url", "http://operations");
                 builder.UseSetting("Hangfire:Enabled", "false");
                 builder.ConfigureTestServices(services => services.AddHttpClient<RemoteLine>().ConfigurePrimaryHttpMessageHandler(() => line));
             });
             web.UseKestrel(0); web.StartServer();
-            using var playwright = await Playwright.CreateAsync();
-            await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
-            var page = await browser.NewPageAsync();
+            using IPlaywright playwright = await Playwright.CreateAsync();
+            await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
+            IPage page = await browser.NewPageAsync();
             await page.GotoAsync(web.ClientOptions.BaseAddress.ToString().TrimEnd('/') + "/settings/line");
             await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("admin");
             await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
             await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
             await page.GetByLabel("Channel access token").FillAsync("private-access-token");
             await page.GetByLabel("Channel secret").FillAsync("private-channel-secret");
-            await page.Locator("#line-aggregation").FillAsync("25");
+            ILocator aggregation = page.GetByLabel("彙整秒數");
+            ILocator channel = page.Locator("form").Filter(new() { Has = aggregation });
+            await aggregation.FillAsync("25");
             await page.GetByLabel("啟用 LINE 通知").CheckAsync();
-            await page.GetByRole(AriaRole.Button, new() { Name = "儲存設定", Exact = true }).ClickAsync();
-            await page.GetByText("設定已儲存。", new() { Exact = true }).WaitForAsync();
-            Assert.AreEqual("25", await page.Locator("#line-aggregation").InputValueAsync());
+            await channel.GetByRole(AriaRole.Button, new() { Name = "儲存", Exact = true }).ClickAsync();
+            await page.GetByText("設定已儲存", new() { Exact = true }).WaitForAsync();
+            Assert.AreEqual("25", await aggregation.InputValueAsync());
             Assert.AreEqual("", await page.GetByLabel("Channel access token").InputValueAsync());
             Assert.DoesNotContain("private-access-token", await page.Locator("body").InnerTextAsync());
-            await page.GetByLabel("群組名稱").FillAsync("維運群組");
-            await page.GetByRole(AriaRole.Button, new() { Name = "確認啟用" }).ClickAsync();
-            await page.GetByLabel("群組名稱").FillAsync("值班群組");
-            await page.GetByRole(AriaRole.Button, new() { Name = "儲存名稱" }).ClickAsync();
-            await page.GetByText("值班群組", new() { Exact = true }).WaitForAsync();
-            await page.GetByRole(AriaRole.Button, new() { Name = "發送測試通知" }).ClickAsync();
-            await page.GetByText("測試通知已排入，等待背景工作處理。", new() { Exact = true }).WaitForAsync();
+            ILocator name = page.GetByLabel("群組名稱");
+            ILocator group = page.Locator("form").Filter(new() { Has = name });
+            await name.FillAsync("維運群組");
+            await page.GetByLabel("啟用接收").CheckAsync();
+            ILocator saveGroup = group.GetByRole(AriaRole.Button, new() { Name = "儲存", Exact = true });
+            await SaveGroupAsync();
+            await Assertions.Expect(name).ToHaveValueAsync("維運群組");
+            await name.FillAsync("值班群組");
+            await SaveGroupAsync();
+            await Assertions.Expect(name).ToHaveValueAsync("值班群組");
+            await group.GetByRole(AriaRole.Button, new() { Name = "傳送測試" }).ClickAsync();
+            await page.GetByText("測試通知已排入派送。", new() { Exact = true }).WaitForAsync();
             Assert.IsTrue(line.TestQueued);
+            ILocator details = page.Locator(".line-recent [data-detail-open]");
+            await details.ClickAsync();
+            await Assertions.Expect(page.Locator(".line-recent dialog")).ToBeVisibleAsync();
+            await page.Keyboard.PressAsync("Escape");
+            await Assertions.Expect(details).ToBeFocusedAsync();
+            await Assertions.Expect(page.Locator("dialog[data-workspace-dialog]")).ToBeVisibleAsync();
+
+            Task<IResponse> SaveGroupAsync() => page.RunAndWaitForResponseAsync(
+                () => saveGroup.ClickAsync(), response => response.Request.Method == "GET" &&
+                    new Uri(response.Url).PathAndQuery == "/settings/line?saved=true");
         }, context.CancellationToken);
 
     [TestMethod]
     public Task SettingsRequireAdministratorAndDoNotFillSecrets() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
                 builder.UseSetting("Services:Operations:Url", "http://operations");
                 builder.UseSetting("Hangfire:Enabled", "false");
                 builder.ConfigureTestServices(services => services.AddHttpClient<RemoteLine>().ConfigurePrimaryHttpMessageHandler(() => new LineHandler()));
             });
-            using var anonymous = PingTestSite.Client(web);
-            using var reader = PingTestSite.Client(web);
-            using var admin = PingTestSite.Client(web);
+            using HttpClient anonymous = PingTestSite.Client(web);
+            using HttpClient reader = PingTestSite.Client(web);
+            using HttpClient admin = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(reader, "reader", token);
             await PingTestSite.LoginAsync(admin, "admin", token);
-            using (var denied = await anonymous.GetAsync("/settings/line", token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
-            using (var denied = await reader.GetAsync("/settings/line", token))
+            using (HttpResponseMessage denied = await anonymous.GetAsync("/settings/line", token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
+            using (HttpResponseMessage denied = await reader.GetAsync("/settings/line", token))
             {
                 Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
                 Assert.Contains("/account/access-denied", denied.Headers.Location?.OriginalString ?? "");
             }
             admin.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en");
-            using (var english = await admin.GetAsync("/settings/line", token))
+            using (HttpResponseMessage english = await admin.GetAsync("/settings/line", token))
             {
                 english.EnsureSuccessStatusCode();
-                var document = await new HtmlParser().ParseDocumentAsync(await english.Content.ReadAsStringAsync(token), token);
-                Assert.Contains("LINE notification settings", document.Body!.TextContent);
+                AngleSharp.Html.Dom.IHtmlDocument? document = await new HtmlParser().ParseDocumentAsync(await english.Content.ReadAsStringAsync(token), token);
+                Assert.Contains("LINE notifications", document.Body!.TextContent);
                 Assert.Contains("Ops", document.Body.TextContent);
-                Assert.Contains("does not mean the message was delivered", document.Body.TextContent);
-                var tokenField = document.QuerySelector("#line-token");
-                var secretField = document.QuerySelector("#line-secret");
+                string[] deliveries = document.QuerySelectorAll(".line-recent li").Select(row => row.TextContent).ToArray();
+                Assert.HasCount(2, deliveries);
+                Assert.Contains("Monitoring alert", deliveries[0]);
+                Assert.Contains("Delivery stopped. The retry window expired.", deliveries[0]);
+                Assert.Contains("Test notification", deliveries[1]);
+                Assert.Contains("Delivery stopped. The channel or recipient group was unavailable.", deliveries[1]);
+                AngleSharp.Dom.IElement? tokenField = document.QuerySelector("input[name='Input.AccessToken']");
+                AngleSharp.Dom.IElement? secretField = document.QuerySelector("input[name='Input.ChannelSecret']");
                 Assert.IsNotNull(tokenField); Assert.IsNotNull(secretField);
                 Assert.IsTrue(string.IsNullOrEmpty(tokenField.GetAttribute("value")));
                 Assert.IsTrue(string.IsNullOrEmpty(secretField.GetAttribute("value")));
             }
             admin.DefaultRequestHeaders.AcceptLanguage.Clear();
             admin.DefaultRequestHeaders.AcceptLanguage.ParseAdd("zh-Hans");
-            using var simplified = await admin.GetAsync("/settings/line", token);
-            Assert.Contains("LINE 通知设置", WebUtility.HtmlDecode(await simplified.Content.ReadAsStringAsync(token)));
+            using HttpResponseMessage simplified = await admin.GetAsync("/settings/line", token);
+            Assert.Contains("LINE 通知", WebUtility.HtmlDecode(await simplified.Content.ReadAsStringAsync(token)));
         }, context.CancellationToken);
 
     private sealed class LineHandler : HttpMessageHandler
@@ -110,7 +133,11 @@ public sealed class LineSettingsPageTests(TestContext context)
             {
                 "/internal/v1/line/" => new LineChannelInfo(true, true, true,
                     [new LineGroupInfo(Guid.CreateVersion7(), "Csettings-test", "Ops", true, DateTimeOffset.UtcNow)], 15),
-                "/internal/v1/line/deliveries" => Array.Empty<LineDeliveryInfoSummary>(),
+                "/internal/v1/line/deliveries" => new LineDeliveryInfoSummary[]
+                {
+                    new(Guid.CreateVersion7(), "Ops", "failed", "retry_expired", DateTimeOffset.UtcNow, false),
+                    new(Guid.CreateVersion7(), "Ops", "failed", "disabled", DateTimeOffset.UtcNow, true)
+                },
                 _ => throw new InvalidOperationException("Unexpected LINE request.")
             };
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(response) });
@@ -123,10 +150,10 @@ public sealed class LineSettingsPageTests(TestContext context)
         public bool TestQueued { get; private set; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var path = request.RequestUri!.AbsolutePath;
+            string path = request.RequestUri!.AbsolutePath;
             if (request.Method == HttpMethod.Put && path == "/internal/v1/line/")
             {
-                var change = await request.Content!.ReadFromJsonAsync<LineChannelChange>(cancellationToken: token);
+                LineChannelChange? change = await request.Content!.ReadFromJsonAsync<LineChannelChange>(cancellationToken: token);
                 Assert.IsNotNull(change); Assert.AreNotEqual(Guid.Empty, change.ActorId);
                 Assert.AreEqual("private-access-token", change.AccessToken); Assert.AreEqual("private-channel-secret", change.ChannelSecret);
                 enabled = change.Enabled; aggregation = change.AggregationSeconds!.Value;
@@ -134,7 +161,7 @@ public sealed class LineSettingsPageTests(TestContext context)
             }
             if (request.Method == HttpMethod.Put && path == $"/internal/v1/line/groups/{group:D}")
             {
-                var change = await request.Content!.ReadFromJsonAsync<LineGroupChange>(cancellationToken: token);
+                LineGroupChange? change = await request.Content!.ReadFromJsonAsync<LineGroupChange>(cancellationToken: token);
                 Assert.IsNotNull(change); Assert.AreNotEqual(Guid.Empty, change.ActorId);
                 name = change.Name; approved = change.Approved; return new(HttpStatusCode.NoContent);
             }

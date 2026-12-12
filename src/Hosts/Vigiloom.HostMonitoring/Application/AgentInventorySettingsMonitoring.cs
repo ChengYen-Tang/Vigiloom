@@ -15,7 +15,7 @@ internal static class AgentInventorySettingsMonitoring
     {
         if (!device.Eligible) return new(deviceId, AgentSettingsApplyState.Disabled, desired, null, null, null, null);
         if (agent is null) return new(deviceId, AgentSettingsApplyState.NotRegistered, desired, null, null, null, null);
-        var matching = agent.QueueReportEpoch is not null && agent.QueueReportSequence is not null &&
+        bool matching = agent.QueueReportEpoch is not null && agent.QueueReportSequence is not null &&
             agent.InventoryConfigurationEpoch == agent.QueueReportEpoch && agent.InventoryConfigurationSequence == agent.QueueReportSequence;
         InventorySettingsReport? report = null;
         if (matching && agent.InventoryConfigurationJson is { } json)
@@ -24,10 +24,10 @@ internal static class AgentInventorySettingsMonitoring
             catch (JsonException) { }
             if (report is not null && !report.IsValid()) report = null;
         }
-        var reportedAt = report is null ? null : agent.InventoryConfigurationReportedAt;
-        var basis = agent.LastHeartbeatAt ?? agent.CreatedAt;
-        var offlineAfter = Math.Max(AgentMonitoring.OfflineAfterSeconds, agent.HeartbeatSafetyIntervalSeconds * 3);
-        var state = basis > now ? AgentSettingsApplyState.ClockUncertain
+        DateTimeOffset? reportedAt = report is null ? null : agent.InventoryConfigurationReportedAt;
+        DateTimeOffset basis = agent.LastHeartbeatAt ?? agent.CreatedAt;
+        int offlineAfter = Math.Max(AgentMonitoring.OfflineAfterSeconds, agent.HeartbeatSafetyIntervalSeconds * 3);
+        AgentSettingsApplyState state = basis > now ? AgentSettingsApplyState.ClockUncertain
             : now - basis >= TimeSpan.FromSeconds(offlineAfter) ? AgentSettingsApplyState.Offline
             : agent.LastHeartbeatAt is null ? AgentSettingsApplyState.WaitingForHeartbeat
             : reportedAt is null ? AgentSettingsApplyState.WaitingForReport

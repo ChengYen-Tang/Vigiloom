@@ -111,9 +111,6 @@
   <data xml:space="preserve" name="查詢條件">
     <value>查询条件</value>
   </data>
-  <data xml:space="preserve" name="搜尋公開名稱">
-    <value>搜索公开名称</value>
-  </data>
   <data xml:space="preserve" name="搜尋">
     <value>搜索</value>
   </data>
@@ -171,8 +168,11 @@
   <data xml:space="preserve" name="公開延遲歷史">
     <value>公开延迟历史</value>
   </data>
-  <data xml:space="preserve" name="設備最多顯示所選區間最後 7 天；資料為已結束的五分鐘平均延遲，沒有資料不代表正常或中斷。">
-    <value>设备最多显示所选区间最后 7 天；数据为已结束的五分钟平均延迟，没有数据不代表正常或中断。</value>
+  <data xml:space="preserve" name="每個資料點是完整五分鐘的平均延遲。缺少歷史資料時，請參考目前的設備狀態。">
+    <value>每个数据点是完整五分钟的平均延迟。缺少历史数据时，请参考当前设备状态。</value>
+  </data>
+  <data xml:space="preserve" name="設備延遲最多顯示所選區間的最後 7 天，實際可查天數依設備的公開設定而定。">
+    <value>设备延迟最多显示所选区间的最后 7 天，实际可查天数取决于设备的公开设置。</value>
   </data>
   <data xml:space="preserve" name="登入後查看設備詳情">
     <value>登录后查看设备详情</value>
@@ -240,4 +240,27 @@
   <data xml:space="preserve" name="資料涵蓋率 {0}；可用率 {1}。">
     <value>数据覆盖率 {0}；可用率 {1}。</value>
   </data>
+  <data xml:space="preserve" name="連線狀態"><value>连接状态</value></data>
+  <data xml:space="preserve" name="最近一次 Ping"><value>最近一次 Ping</value></data>
+  <data xml:space="preserve" name="資料已過期"><value>数据已过期</value></data>
+  <data xml:space="preserve" name="歷史範圍"><value>历史范围</value></data>
+  <data xml:space="preserve" name="清除搜尋"><value>清除搜索</value></data>
+  <data xml:space="preserve" name="找不到符合「{0}」的設備。"><value>找不到符合“{0}”的设备。</value></data>
+  <data xml:space="preserve" name="找不到符合「{0}」的服務。"><value>找不到符合“{0}”的服务。</value></data>
+  <data xml:space="preserve" name="等待判定"><value>等待判定</value></data>
+  <data xml:space="preserve" name="目前群組：{0}">
+    <value>当前群组：{0}</value>
+  </data>
+  <data name="監控總覽" xml:space="preserve"><value>监控总览</value></data>
+  <data name="設備與主機" xml:space="preserve"><value>设备与主机</value></data>
+  <data name="應用服務" xml:space="preserve"><value>应用服务</value></data>
+  <data name="公開範圍" xml:space="preserve"><value>公开范围</value></data>
+  <data name="設備離線" xml:space="preserve"><value>设备离线</value></data>
+  <data name="服務異常" xml:space="preserve"><value>服务异常</value></data>
+  <data name="公開設備" xml:space="preserve"><value>公开设备</value></data>
+  <data name="公開應用服務" xml:space="preserve"><value>公开应用服务</value></data>
+  <data name="全部公開群組" xml:space="preserve"><value>全部公开群组</value></data>
+  <data name="查看歷史" xml:space="preserve"><value>查看历史</value></data>
+  <data name="設備可達" xml:space="preserve"><value>设备可达</value></data>
+  <data name="服務正常" xml:space="preserve"><value>服务正常</value></data>
 </root>

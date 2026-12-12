@@ -22,7 +22,7 @@
     <value>设置密钥</value>
   </data>
   <data xml:space="preserve" name="TokenHint">
-    <value>请输入安装时设置的密钥。</value>
+    <value>请输入部署时设置的密钥。使用 Docker Compose 时，请查看 VIGILOOM_SETUP_TOKEN；其他部署方式请查看身份服务的 Vigiloom:SetupToken。</value>
   </data>
   <data xml:space="preserve" name="Administrator">
     <value>管理员账号</value>

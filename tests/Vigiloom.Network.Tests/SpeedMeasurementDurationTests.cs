@@ -12,23 +12,57 @@ public sealed class SpeedMeasurementDurationTests
 {
     public TestContext TestContext { get; set; } = null!;
     private static OoklaServer Server() => new() { Id = 1, Url = "http://speedtest.example.com:8080/speedtest/upload.php", Location = "Taipei", Sponsor = "Example", Country = "Taiwan", Latitude = 25, Longitude = 121 };
-    private static SpeedTestResult Sample() => new() { BytesProcessed = 1_048_576, ElapsedMilliseconds = 2000, RequestsSucceeded = 1, RequestsFailed = 0 };
+    private static SpeedTestResult Sample() => new() { BytesProcessed = 1_048_576, ElapsedMilliseconds = 2000, RequestsSucceeded = 1, RequestsFailed = 0, Latency = null };
 
     [TestMethod]
-    public async Task MeasureAsync_DefaultWaitsForFifteenSecondsInEachDirection()
+    public void Concurrency_GrowsWithThroughputWithinConnectionLimits()
     {
-        var server = Server();
-        var downloadCount = 0;
-        var uploadCount = 0;
-        var service = new SpeedTestMock
+        Assert.AreEqual(4, SpeedMeasurementMath.NextDownloadConcurrency(4, 4, 1_000_000, 1000));
+        Assert.AreEqual(12, SpeedMeasurementMath.NextDownloadConcurrency(4, 4, 100_000_000, 1000));
+        Assert.AreEqual(6, SpeedMeasurementMath.NextDownloadConcurrency(4, 1, 100_000_000, 1000));
+    }
+
+    [TestMethod]
+    public void Stability_WaitsFiveSecondsAndIgnoresWarmup()
+    {
+        SpeedStability window = new();
+        long bytes = 0;
+        for (int interval = 1; interval < 10; interval++)
+        {
+            bytes += interval <= 2 ? 100 : 1000;
+            Assert.IsFalse(window.Record(interval * 500, bytes));
+        }
+        Assert.IsTrue(window.Record(5000, bytes + 1000));
+    }
+
+    [TestMethod]
+    [DataRow(0, 1000)]
+    [DataRow(500, 1000)]
+    [DataRow(2000, 2000)]
+    public void Stability_RequiresFreshWindowAfterStallFluctuationOrMissedSample(int increment, int duration)
+    {
+        SpeedStability window = new();
+        for (int i = 1; i <= 5; i++) window.Record(i * 1000, i * 1000);
+        Assert.IsFalse(window.Record(5000 + duration, 5000 + increment));
+        for (int i = 1; i <= 4; i++)
+            Assert.AreEqual(i == 4, window.Record(5000 + duration + i * 1000, 5000 + increment + i * 1000));
+    }
+
+    [TestMethod]
+    public async Task MeasureAsync_WithoutStabilityEvidenceWaitsForFifteenSecondsInEachDirection()
+    {
+        OoklaServer server = Server();
+        int downloadCount = 0;
+        int uploadCount = 0;
+        SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult<IServer[]>([server]),
-            GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 2 }),
-            GetServerLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 2 }),
+            GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(SpeedLatencySample.Create(server, 2)),
+            GetServerLatencyAsyncFunc = (_, _, _) => Task.FromResult(SpeedLatencySample.Create(server, 2)),
             GetDownloadSpeedAsyncFunc = (_, _, _) => { downloadCount++; return Task.FromResult(Sample()); },
             GetUploadSpeedAsyncFunc = (_, _, _) => { uploadCount++; return Task.FromResult(Sample()); }
         };
-        var result = await SpeedProbeTestFactory.Create(service).MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 100, 60), CancellationToken.None);
+        SpeedMeasurement? result = await SpeedProbeTestFactory.Create(service).MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 100, 60), CancellationToken.None);
         Assert.AreEqual(SpeedTestState.Success, result.State);
         Assert.AreEqual(8, downloadCount);
         Assert.AreEqual(8, uploadCount);
@@ -36,18 +70,18 @@ public sealed class SpeedMeasurementDurationTests
     }
 
     [TestMethod]
-    public async Task MeasureAsync_BudgetTooSmallForFifteenSecondsIsPartial()
+    public async Task MeasureAsync_ShortUnconfirmedWindowIsPartial()
     {
-        var server = Server();
-        var service = new SpeedTestMock
+        OoklaServer server = Server();
+        SpeedTestMock service = new()
         {
             GetServersAsyncFunc = _ => Task.FromResult<IServer[]>([server]),
-            GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 2 }),
-            GetServerLatencyAsyncFunc = (_, _, _) => Task.FromResult(new LatencyTestResult { Server = server, LatencyMilliseconds = 2 }),
+            GetFastestServerByLatencyAsyncFunc = (_, _, _) => Task.FromResult(SpeedLatencySample.Create(server, 2)),
+            GetServerLatencyAsyncFunc = (_, _, _) => Task.FromResult(SpeedLatencySample.Create(server, 2)),
             GetDownloadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Sample()),
             GetUploadSpeedAsyncFunc = (_, _, _) => Task.FromResult(Sample())
         };
-        var result = await SpeedProbeTestFactory.Create(service).MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 2, 60), CancellationToken.None);
+        SpeedMeasurement result = await SpeedProbeTestFactory.Create(service).MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 2, 60), CancellationToken.None);
         Assert.AreEqual(SpeedTestState.Partial, result.State);
         Assert.AreEqual("short_sample", result.DiagnosticCode);
         Assert.IsNotNull(result.DownloadMbps);
@@ -58,9 +92,9 @@ public sealed class SpeedMeasurementDurationTests
     [Timeout(15000, CooperativeCancellation = true)]
     public async Task MeasureAsync_DefaultStartsFourParallelDownloadRequests()
     {
-        var handler = new ConcurrentDownloadHandler();
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
-        var pending = new SpeedtestNetProbe(new HandlerFactory(handler)).MeasureAsync(
+        ConcurrentDownloadHandler handler = new();
+        using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+        Task<SpeedMeasurement> pending = new SpeedtestNetProbe(new HandlerFactory(handler)).MeasureAsync(
             new(Guid.CreateVersion7(), Guid.CreateVersion7(), 200, 60), cancellation.Token);
         try
         {
@@ -85,7 +119,7 @@ public sealed class SpeedMeasurementDurationTests
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var path = request.RequestUri!.AbsolutePath;
+            string path = request.RequestUri!.AbsolutePath;
             if (path == "/api/js/config-sdk")
                 return new(HttpStatusCode.OK) { Content = new StringContent("""
                     {"servers":[{"url":"http://speedtest.example.com:8080/speedtest/upload.php","lat":"25","lon":"121","name":"Taipei","country":"Taiwan","sponsor":"Example","id":"1"}]}

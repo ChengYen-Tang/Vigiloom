@@ -12,7 +12,7 @@ internal static class EventSummary
         {
             "host-log" => ["主機日誌採集缺口", "主機日誌"],
             "service-log" => ["應用程式日誌"],
-            "service-trace" => ["應用程式追蹤"],
+            "service-trace" => [TraceTimelineSummary.Failed, TraceTimelineSummary.Slow, "應用程式追蹤"],
             "service-health" => ["服務健康檢查"],
             "inventory" => ["資產盤點變更"],
             "integrity" => ["完整性變更"],
@@ -23,10 +23,10 @@ internal static class EventSummary
             "yara" => ["YARA 掃描"],
             _ => []
         };
-        foreach (var label in labels)
+        foreach (string? label in labels)
         {
             if (entry.Summary == label) return text[label];
-            var prefix = label + "：";
+            string prefix = label + "：";
             if (entry.Summary.StartsWith(prefix, StringComparison.Ordinal))
                 return text["{0}：{1}", text[label].Value, entry.Summary[prefix.Length..]];
         }

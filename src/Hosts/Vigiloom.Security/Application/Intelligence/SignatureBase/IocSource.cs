@@ -1,73 +1,62 @@
 using System.Data;
-using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
-using Vigiloom.Contracts.Intelligence;
+using Vigiloom.Security.Application.Detection;
 using Vigiloom.Security.Domain.Intelligence;
 using Vigiloom.Security.Persistence;
 
 namespace Vigiloom.Security.Application.Intelligence.SignatureBase;
 
-/// <summary>Reads the reviewed original IOC files without asserting that they were matched.</summary>
+/// <summary>Reads the currently reviewed IOC rules for inspection and matching.</summary>
 public sealed class IocSource : IIocSource
 {
     private readonly IDbContextFactory<SecurityAnalysisDbContext> contexts;
     private readonly TimeProvider clock;
+    private CachedReview? cached;
     public IocSource(IDbContextFactory<SecurityAnalysisDbContext> contexts, TimeProvider clock)
     { this.contexts = contexts; this.clock = clock; }
 
-    public async Task<IocSourceSnapshot> GetActiveAsync(CancellationToken cancellationToken)
+    public Task<IocSourceSnapshot> GetActiveAsync(CancellationToken cancellationToken) => ReadAsync(includeFiles: true, cancellationToken);
+
+    Task<IocSourceSnapshot> IIocSource.GetActiveForMatchingAsync(CancellationToken cancellationToken) =>
+        ReadAsync(includeFiles: false, cancellationToken);
+
+    private async Task<IocSourceSnapshot> ReadAsync(bool includeFiles, CancellationToken cancellationToken)
     {
-        await using var db = await contexts.CreateDbContextAsync(cancellationToken);
-        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
-        var source = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Key == "signature-base", cancellationToken);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(cancellationToken);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        IntelligenceSource? source = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Key == "signature-base", cancellationToken);
         if (source is null) return Empty(IocSourceAvailability.Unavailable);
         if (!source.Enabled) return Empty(IocSourceAvailability.Disabled, source.Id);
-        var active = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == source.Id, cancellationToken);
+        IntelligenceActivation? active = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == source.Id, cancellationToken);
         if (active is null) return Empty(IocSourceAvailability.NoActiveRevision, source.Id);
         if (!Fresh(source)) return Empty(IocSourceAvailability.Stale, source.Id);
-        var assessment = await IocSourceEligibility.AssessAsync(db, source.Id, active.RevisionId, cancellationToken);
+        CachedReview? previous = Volatile.Read(ref cached);
+        IocAssessment? assessment = await IocSourceEligibility.AssessAsync(db, source.Id, active.RevisionId, cancellationToken, previous?.Assessment);
         if (assessment is null) return Empty(IocSourceAvailability.Unavailable, source.Id);
-        var commit = await db.IntelligenceRevisions.AsNoTracking().Where(x => x.Id == active.RevisionId).Select(x => x.UpstreamVersion).SingleAsync(cancellationToken);
+        CachedReview reviewed = previous is not null && ReferenceEquals(previous.Assessment, assessment) ? previous : new(assessment);
+        Volatile.Write(ref cached, reviewed);
         if (!Fresh(source)) return Empty(IocSourceAvailability.Stale, source.Id);
-        return new(IocSourceAvailability.Ready, source.Id, active.RevisionId, Convert.ToBase64String(active.Version), commit,
-            assessment.ManifestSha256, assessment.ValidCount, assessment.UnsupportedCount);
-    }
-
-    public async Task<IocSourceFile> ReadFileAsync(IocSourceSnapshot selection, string path, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(selection);
-        if (path is not (IocSourceEligibility.HashPath or IocSourceEligibility.C2Path)) throw new ArgumentException("Not a reviewed IOC source path.", nameof(path));
-        if (selection.Availability != IocSourceAvailability.Ready || selection.SourceId is not { } sourceId ||
-            selection.RevisionId is not { } revisionId || selection.ActivationVersion is null || selection.Commit is null || selection.ManifestSha256 is null)
-            return EmptyFile(IocSourceAvailability.SelectionChanged);
-        await using var db = await contexts.CreateDbContextAsync(cancellationToken);
-        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
-        var source = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Id == sourceId && x.Key == "signature-base", cancellationToken);
-        if (source is null) return EmptyFile(IocSourceAvailability.Unavailable);
-        if (!source.Enabled) return EmptyFile(IocSourceAvailability.Disabled);
-        if (!Fresh(source)) return EmptyFile(IocSourceAvailability.Stale);
-        var active = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId, cancellationToken);
-        if (active is null || active.RevisionId != revisionId || Convert.ToBase64String(active.Version) != selection.ActivationVersion)
-            return EmptyFile(IocSourceAvailability.SelectionChanged);
-        var assessment = await IocSourceEligibility.AssessAsync(db, sourceId, revisionId, cancellationToken);
-        if (assessment is null || assessment.ManifestSha256 != selection.ManifestSha256 || assessment.ValidCount != selection.ValidCount ||
-            assessment.UnsupportedCount != selection.UnsupportedCount ||
-            !await db.IntelligenceRevisions.AnyAsync(x => x.Id == revisionId && x.SourceId == sourceId && x.UpstreamVersion == selection.Commit, cancellationToken))
-            return EmptyFile(IocSourceAvailability.Unavailable);
-        var file = await db.SignatureFiles.AsNoTracking().SingleAsync(x => x.RevisionId == revisionId && x.Path == path, cancellationToken);
-        if (!CryptographicOperations.FixedTimeEquals(SHA256.HashData(file.Content), file.Digest)) return EmptyFile(IocSourceAvailability.Unavailable);
-        if (!Fresh(source)) return EmptyFile(IocSourceAvailability.Stale);
-        var root = "https://github.com/Neo23x0/signature-base/blob/" + selection.Commit + "/";
-        return new(IocSourceAvailability.Ready, file.Path, Convert.ToHexStringLower(file.Digest), root + file.Path,
-            "DRL-1.1", root + "LICENSE", root + "README.md#license", file.Content);
+        string root = "https://github.com/Neo23x0/signature-base/blob/" + assessment.Commit + "/";
+        return new(IocSourceAvailability.Ready, source.Id, active.RevisionId, Convert.ToBase64String(active.Version), assessment.Commit,
+            assessment.ManifestSha256, assessment.ValidCount, assessment.UnsupportedCount,
+            includeFiles ? AttributedFile(root, assessment.Hashes) : null, includeFiles ? AttributedFile(root, assessment.Addresses) : null)
+        { Matcher = includeFiles ? null : reviewed.Matcher };
     }
 
     private bool Fresh(IntelligenceSource source)
     {
-        var now = clock.GetUtcNow();
+        DateTimeOffset now = clock.GetUtcNow();
         return source.LastSuccessfulCheckAt is { } last && last <= now && last >= now.AddSeconds(-source.StaleAfterSeconds);
     }
 
     private static IocSourceSnapshot Empty(IocSourceAvailability status, Guid? sourceId = null) => new(status, sourceId, null, null, null, null, 0, 0);
-    private static IocSourceFile EmptyFile(IocSourceAvailability status) => new(status, null, null, null, null, null, null, null);
+
+    private static IocSourceFile AttributedFile(string root, ReviewedIocFile file) =>
+        new(file.Path, Convert.ToHexStringLower(file.Digest), root + file.Path, "DRL-1.1", root + "LICENSE", root + "README.md#license", file.Content.ToArray());
+
+    private sealed class CachedReview(IocAssessment assessment)
+    {
+        internal IocAssessment Assessment { get; } = assessment;
+        internal Lazy<IocMatcher> Matcher { get; } = new(() => new IocMatcher(assessment.Hashes.Content, assessment.Addresses.Content));
+    }
 }

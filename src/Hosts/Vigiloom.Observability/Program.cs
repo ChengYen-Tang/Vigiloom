@@ -28,8 +28,10 @@ using Vigiloom.Observability.Persistence;
 using Vigiloom.Observability;
 using Vigiloom.Observability.Authentication;
 using Vigiloom.Observability.Telemetry;
+using Vigiloom.Observability.Application.Telemetry.Stability;
+using StackExchange.Redis;
 
-var builder = WebApplication.CreateBuilder(args);
+WebApplicationBuilder? builder = WebApplication.CreateBuilder(args);
 builder.Services.AddOpenApi(options =>
 {
     options.ShouldInclude = description => description.RelativePath?.StartsWith("api/v1/", StringComparison.OrdinalIgnoreCase) == true;
@@ -37,6 +39,7 @@ builder.Services.AddOpenApi(options =>
     options.AddOperationTransformer<PublicApiOpenApiOperation>();
 });
 builder.AddVigiloomSelfTelemetry("Vigiloom.Observability");
+builder.Services.AddHealthChecks().AddCheck<DatabaseReadiness<ServiceObservabilityDbContext>>("database");
 builder.Services.AddVigiloomDataProtection(builder.Configuration);
 builder.Services.AddOptions<IdentityOptions>();
 builder.Services.AddVigiloomIdentityCookieClient();
@@ -98,6 +101,10 @@ if (!string.IsNullOrWhiteSpace(builder.Configuration["Services:Security:Url"]))
         .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
     builder.Services.AddScoped<ISecurityDetectionRetention>(services => services.GetRequiredService<RemoteSecurityRetention>());
 }
+Vigiloom.Infrastructure.Messaging.EventTopology? eventTopology = Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.Create(builder.Configuration);
+Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEvents(builder.Services, eventTopology);
+Vigiloom.Infrastructure.Messaging.EventRegistration.AddVigiloomEventWorkReceiver<ApplicationEventHandler>(builder.Services,
+    Vigiloom.Infrastructure.Messaging.VigiloomEventTopology.For(eventTopology, builder.Configuration, "observability"));
 builder.Services.AddVigiloomTemporalClient(builder.Configuration["Temporal:Address"] ?? "localhost:7233",
     builder.Configuration["Temporal:Namespace"] ?? "default");
 builder.Services.AddScoped(_ => new WorkHistoryRetention(builder.Configuration.GetConnectionString("Observability")
@@ -108,7 +115,7 @@ builder.Services.AddHttpClient("resources", (services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Resources:Url"] ?? "http://vigiloom-resources").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped(provider => new OutboxWriter(provider.GetServices<IOutboxHandler>(), maxPayloadLength: null));
-builder.Services.AddHttpClient<TemporalHealthTransitionSink>((services, client) =>
+builder.Services.AddHttpClient<EventHealthTransitionSink>((services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Resources:Url"] ?? "http://vigiloom-resources").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddHttpClient<ICandidateObserver, RemoteCandidateObserver>((services, client) =>
@@ -130,28 +137,73 @@ builder.Services.AddSingleton<MetricRollupPayloadGate>();
 builder.Services.AddScoped<TelemetryHistory>();
 builder.Services.AddScoped<ServiceEvidenceReader>();
 builder.Services.AddScoped<ServiceHttpMetricsReader>();
+builder.Services.AddScoped<StabilityReader>();
+builder.Services.AddScoped<ApplicationListReader>();
+builder.Services.AddScoped<HttpMetricRangeReader>();
 builder.Services.AddScoped<HealthObservationReader>();
 builder.Services.AddScoped<HealthTargetAdministration>();
 builder.Services.AddScoped<HealthNetworkPolicyAdministration>();
 builder.Services.AddHttpClient<IApplicationLogRetentionCounter, ApplicationLogRetentionCounter>((services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Operations:Url"] ?? "http://vigiloom-operations").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<IOperationAuditWriter<OperationAudit>, TemporalAuditWriter>();
+builder.Services.AddScoped<IOperationAuditWriter<OperationAudit>, EventAuditWriter>();
 builder.Services.AddScoped<TelemetryRetentionSettings>();
 builder.Services.AddHttpClient<IReceptionLogTimes, ReceptionLogTimes>((services, client) =>
     client.BaseAddress = new Uri((services.GetRequiredService<IConfiguration>()["Services:Operations:Url"] ?? "http://vigiloom-operations").TrimEnd('/') + "/"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
-builder.Services.AddScoped<ReceptionOverview>();
+builder.Services.AddScoped(services => new ReceptionOverview(
+    services.GetRequiredService<IDbContextFactory<ServiceObservabilityDbContext>>(),
+    services.GetService<IReceptionLogTimes>(), services.GetRequiredService<ILogger<ReceptionOverview>>())
+{
+    Diagnostics = services.GetService<DiagnosticBuffer>()
+});
 builder.Services.AddScoped<ReceptionRejectionReader>();
-builder.Services.AddScoped<TelemetryExports>();
+StabilityOptions stability = new();
+builder.Configuration.GetSection("Vigiloom:Stability").Bind(stability);
+stability.Validate();
+builder.Services.AddSingleton(stability);
+builder.Services.AddScoped<StabilityPolicy>();
+builder.Services.AddSingleton<IConnectionMultiplexer>(services =>
+{
+    string? address = services.GetRequiredService<IConfiguration>().GetConnectionString("Garnet");
+    if (string.IsNullOrWhiteSpace(address)) return null!;
+    ConfigurationOptions options = ConfigurationOptions.Parse(address);
+    options.AbortOnConnectFail = false;
+    return ConnectionMultiplexer.Connect(options);
+});
+builder.Services.AddSingleton<DiagnosticBuffer>(services =>
+    services.GetService<IConnectionMultiplexer>() is { } connection
+        ? new DiagnosticBuffer(connection, services.GetRequiredService<StabilityOptions>(),
+            services.GetRequiredService<ILogger<DiagnosticBuffer>>())
+        : null!);
+builder.Services.AddHostedService<IncidentEvidenceWorker>();
+builder.Services.AddScoped(services => new TelemetryExports(
+    services.GetRequiredService<IDbContextFactory<ServiceObservabilityDbContext>>(),
+    services.GetRequiredService<ICandidateObserver>(), services.GetRequiredService<IApplicationLogDelivery>(),
+    services.GetRequiredService<ITraceTimelineSink>())
+{
+    Diagnostics = services.GetService<DiagnosticBuffer>()
+});
 builder.Services.AddScoped<ITraceTimelineSink, TraceTimelineSink>();
-builder.Services.AddSingleton<OtlpConcurrency>();
+builder.Services.AddSingleton(services =>
+{
+    IConfigurationSection transport = services.GetRequiredService<IConfiguration>().GetSection("Vigiloom:Otlp:Transport");
+    return new OtlpConcurrency(
+        Math.Clamp(transport.GetValue("MaxConcurrentRequests", 8), 1, 32),
+        Math.Clamp(transport.GetValue("MaxQueuedRequests", 192), 0, 512));
+});
 builder.Services.AddSingleton<IHealthTransitionSink, HealthTransitionDispatcher>();
-builder.Services.AddSingleton<IHealthObservationSink, HealthTimelineSink>();
 builder.Services.AddSingleton<HealthRunner>();
+builder.Services.AddScoped<HealthStore>();
+builder.Services.AddScoped<SelfHealthRegistration>();
 builder.Services.AddScoped<HealthStatusReader>();
 builder.Services.AddScoped<HealthHistoryReader>();
-builder.Services.AddScoped<ServiceDetailsReader>();
+builder.Services.AddScoped(services => new ServiceDetailsReader(
+    services.GetRequiredService<IDbContextFactory<ServiceObservabilityDbContext>>(),
+    services.GetService<IApplicationLogOverview>())
+{
+    Diagnostics = services.GetService<DiagnosticBuffer>()
+});
 builder.Services.AddScoped(provider => new OutboxDispatcher(provider.GetRequiredService<IConfiguration>().GetConnectionString("Observability")
     ?? throw new InvalidOperationException("ConnectionStrings:Observability is required."), provider.GetServices<IOutboxHandler>(),
     provider.GetRequiredService<ILogger<OutboxDispatcher>>()));
@@ -177,10 +229,11 @@ if (builder.Configuration.GetValue("Hangfire:Enabled", true))
     builder.Services.AddHostedService<ObservabilityMaintenanceSchedule>();
     builder.Services.AddHangfireServer(options => { options.Queues = ["observability"]; options.IsLightweightServer = true; });
 }
-var app = builder.Build();
+WebApplication? app = builder.Build();
+app.MapHealthChecks("/health/ready").AllowAnonymous();
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
 app.MapWorkHistoryEndpoints();
-var forwarded = TrustedProxyForwarding.Create(builder.Configuration);
+ForwardedHeadersOptions? forwarded = TrustedProxyForwarding.Create(builder.Configuration);
 if (forwarded is not null) app.UseForwardedHeaders(forwarded);
 app.UseWhen(context => context.Request.Path.StartsWithSegments(OtlpHttpEndpoints.Prefix) ||
     context.Request.Path.StartsWithSegments(SelfOtlpEndpoints.Prefix), otlp =>
@@ -211,9 +264,41 @@ app.MapGet("/internal/telemetry/source/identity", (HttpContext context) =>
     context.Response.Headers.CacheControl = "no-store";
     return Results.Ok(new { SourceId = context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)!.Value });
 }).RequireAuthorization("ServiceSource");
-var internalApi = app.MapGroup("/internal/v1");
+RouteGroupBuilder? internalApi = app.MapGroup("/internal/v1");
+internalApi.MapGet("/stability/settings", (StabilityPolicy policy, CancellationToken token) => policy.ReadAsync(token));
+internalApi.MapPut("/stability/settings", async (StabilitySettingsView input, StabilityPolicy policy, CancellationToken token) =>
+{
+    try { return await policy.SaveAsync(input, token) ? Results.NoContent() : Results.Conflict(); }
+    catch (ArgumentException) { return Results.BadRequest(); }
+});
 app.MapOtlpHttpEndpoints();
 app.MapSelfOtlpEndpoints();
+app.MapPost("/internal/v1/self-health", async (SelfHealthReport report, SelfSourceProvider selfSource,
+    SelfCandidateObserver services, SelfHealthRegistration registration, HealthStore store, CancellationToken token) =>
+{
+    if (report.ReportId.Version != 7 || report.ObservedAt == default ||
+        report.State is < HealthCheckObservationKind.Healthy or > HealthCheckObservationKind.Unhealthy) return Results.BadRequest();
+    AuthenticatedSource source = await selfSource.GetAsync(token);
+    CandidateObservation observation = await services.ObserveAsync(source, report.ServiceName, report.Environment, report.ServiceName, token);
+    if (observation != CandidateObservation.AlreadyApproved) return Results.BadRequest();
+    (Guid Id, DateTimeOffset? CreatedAt)? target = await registration.GetTargetAsync(source, report, token);
+    if (target is null) return Results.NotFound();
+    DateTimeOffset at = report.ObservedAt.ToUniversalTime();
+    if (target.Value.CreatedAt is { } created && at < created) at = created;
+    return await store.CommitPushAsync(target.Value.Id, source, report.ReportId, at,
+        (Vigiloom.Observability.Domain.Health.HealthObservationKind)report.State, token)
+        ? Results.NoContent() : Results.Conflict();
+}).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4096));
+app.MapPost("/api/v1/health-reports/{targetId:guid}", async (Guid targetId, PushHealthReport report, HttpContext context,
+    HealthStore store, CancellationToken token) =>
+{
+    AuthenticatedSource? source = ServiceSourceCredentialHandler.FromPrincipal(context.User);
+    if (source is null) return Results.Unauthorized();
+    if (report.ReportId.Version != 7 || report.ObservedAt == default || report.State is < HealthCheckObservationKind.Healthy or > HealthCheckObservationKind.Unhealthy) return Results.BadRequest();
+    return await store.CommitPushAsync(targetId, source, report.ReportId, report.ObservedAt.ToUniversalTime(),
+        (Vigiloom.Observability.Domain.Health.HealthObservationKind)report.State, token)
+        ? Results.NoContent() : Results.NotFound();
+}).RequireAuthorization("ServiceSource").WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2048));
 app.MapPost("/api/v1/service-discovery/observations", (HttpContext context, ICandidateObserver candidates,
     ReceptionRejectionDiagnostics diagnostics, CancellationToken token) =>
     ServiceObservationEndpoint.ReceiveAsync(context, candidates, token, diagnostics))
@@ -224,9 +309,9 @@ app.MapPost("/api/v1/service-discovery/observations", (HttpContext context, ICan
 internalApi.MapGet("/observation-sources/{id:guid}/active", async (Guid id,
     IDbContextFactory<ServiceObservabilityDbContext> contexts, CancellationToken token) =>
 {
-    await using var db = await contexts.CreateDbContextAsync(token);
-    var source = await db.Sources.AsNoTracking().Where(x => x.Id == id)
-        .Select(x => new ApplicationSourceStatus(x.RevokedAt == null, x.Name)).SingleOrDefaultAsync(token);
+    await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+    ApplicationSourceStatus? source = await db.Sources.AsNoTracking().Where(x => x.Id == id)
+        .Select(x => new ApplicationSourceStatus(x.RevokedAt == null, x.Name, x.IsSelf, db.Services.Any(service => service.SourceId == x.Id))).SingleOrDefaultAsync(token);
     return Results.Ok(source ?? new ApplicationSourceStatus(false, null));
 });
 app.MapHealthReads();
@@ -236,6 +321,11 @@ app.MapRetentionEndpoints();
 app.MapSourceEndpoints();
 internalApi.MapGet("/reception", async (ReceptionOverview overview, CancellationToken token, int page = 1) =>
     page is < 1 or > 200 ? Results.BadRequest() : Results.Ok(await overview.ListAsync(page, token)));
+internalApi.MapPost("/reception/latest-by-service", async (Guid[] ids, ReceptionOverview overview, CancellationToken token) =>
+{
+    try { return Results.Ok(await overview.LatestByServiceAsync(ids, token)); }
+    catch (ArgumentException) { return Results.BadRequest(); }
+});
 internalApi.MapGet("/reception/rejections", async (ReceptionRejectionReader reader, CancellationToken token) => Results.Ok(await reader.ListAsync(token)));
 
 app.MapCollectorEndpoints();

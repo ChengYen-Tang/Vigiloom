@@ -16,16 +16,16 @@ public sealed class HostInboxCleanupTests(TestContext context)
     public Task RemovesOnlyIdentitiesAbsentFromOperationsAndSkipsPendingAgents() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<HostMonitoringDbContext>().UseSqlServer(database.ConnectionString,
+            DbContextOptions<HostMonitoringDbContext> options = new DbContextOptionsBuilder<HostMonitoringDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable(HostMonitoringDbContext.MigrationHistory, "agent")).Options;
-            var factory = new PooledDbContextFactory<HostMonitoringDbContext>(options);
-            var agent = Guid.CreateVersion7();
-            var pendingAgent = Guid.CreateVersion7();
-            var retained = Guid.CreateVersion7();
-            var removed = Guid.CreateVersion7();
-            var pendingId = Guid.CreateVersion7();
-            var now = DateTimeOffset.UtcNow;
-            await using (var db = await factory.CreateDbContextAsync(token))
+            PooledDbContextFactory<HostMonitoringDbContext> factory = new(options);
+            Guid agent = Guid.CreateVersion7();
+            Guid pendingAgent = Guid.CreateVersion7();
+            Guid retained = Guid.CreateVersion7();
+            Guid removed = Guid.CreateVersion7();
+            Guid pendingId = Guid.CreateVersion7();
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            await using (HostMonitoringDbContext db = await factory.CreateDbContextAsync(token))
             {
                 await db.Database.MigrateAsync(token);
                 db.InboxStates.AddRange(new HostInboxState { Id = agent, DeviceId = Guid.CreateVersion7(), DeviceGeneration = 1 },
@@ -33,14 +33,14 @@ public sealed class HostInboxCleanupTests(TestContext context)
                 db.HostLogMessageIds.AddRange(new HostLogMessageId { AgentId = agent, MessageId = retained, ReceivedAt = now },
                     new HostLogMessageId { AgentId = agent, MessageId = removed, ReceivedAt = now },
                     new HostLogMessageId { AgentId = pendingAgent, MessageId = pendingId, ReceivedAt = now });
-                var receipt = new ReceivedBatch(pendingAgent, Guid.CreateVersion7(), new byte[32], now, now, 1, 1);
+                ReceivedBatch? receipt = new(pendingAgent, Guid.CreateVersion7(), new byte[32], now, now, 1, 1);
                 db.ReceivedBatches.Add(receipt);
                 db.Entry(receipt).Property("PendingDelivery").CurrentValue = true;
                 await db.SaveChangesAsync(token);
             }
-            var reader = new ExistingLogIds(retained);
+            ExistingLogIds reader = new(retained);
             Assert.AreEqual(1, await new HostLogIdentityCleanup(factory, reader).RunAsync(token));
-            await using var snapshot = await factory.CreateDbContextAsync(token);
+            await using HostMonitoringDbContext snapshot = await factory.CreateDbContextAsync(token);
             Assert.IsTrue(await snapshot.HostLogMessageIds.AnyAsync(x => x.MessageId == retained, token));
             Assert.IsFalse(await snapshot.HostLogMessageIds.AnyAsync(x => x.MessageId == removed, token));
             Assert.IsTrue(await snapshot.HostLogMessageIds.AnyAsync(x => x.MessageId == pendingId, token));
@@ -56,24 +56,24 @@ public sealed class HostInboxCleanupTests(TestContext context)
     public Task RemovesExpiredReceiptsAndPreservesReplayFence() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<HostMonitoringDbContext>().UseSqlServer(database.ConnectionString,
+            DbContextOptions<HostMonitoringDbContext> options = new DbContextOptionsBuilder<HostMonitoringDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable(HostMonitoringDbContext.MigrationHistory, "agent")).Options;
-            var factory = new PooledDbContextFactory<HostMonitoringDbContext>(options);
-            var agent = Guid.CreateVersion7();
-            var now = DateTimeOffset.UtcNow;
-            var old = now.AddDays(-40);
-            await using (var db = await factory.CreateDbContextAsync(token))
+            PooledDbContextFactory<HostMonitoringDbContext> factory = new(options);
+            Guid agent = Guid.CreateVersion7();
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            DateTimeOffset old = now.AddDays(-40);
+            await using (HostMonitoringDbContext db = await factory.CreateDbContextAsync(token))
             {
                 await db.Database.MigrateAsync(token);
-                var policy = new AgentReplayPolicy();
+                AgentReplayPolicy policy = new();
                 policy.InitializeFresh(old);
                 policy.BeginCleanupCutover(old);
                 db.ReplayPolicies.Add(policy);
                 db.InboxStates.Add(new HostInboxState { Id = agent, DeviceId = Guid.CreateVersion7(), DeviceGeneration = 1 });
-                var accepted = new ReceivedBatch(agent, Guid.CreateVersion7(), new byte[32], old, old, 1, 20, old.AddMinutes(1), old.AddDays(7));
-                var pending = new ReceivedBatch(agent, Guid.CreateVersion7(), new byte[32], old, old, 1, 30, old.AddMinutes(1), old.AddDays(7));
-                var recent = new ReceivedBatch(agent, Guid.CreateVersion7(), new byte[32], now, now, 1, 40, now, now.AddDays(7));
-                var security = new ReceivedBatch(agent, Guid.CreateVersion7(), new byte[32], old, old, 1, 50, old.AddMinutes(1), old.AddDays(7));
+                ReceivedBatch accepted = new(agent, Guid.CreateVersion7(), new byte[32], old, old, 1, 20, old.AddMinutes(1), old.AddDays(7));
+                ReceivedBatch? pending = new(agent, Guid.CreateVersion7(), new byte[32], old, old, 1, 30, old.AddMinutes(1), old.AddDays(7));
+                ReceivedBatch recent = new(agent, Guid.CreateVersion7(), new byte[32], now, now, 1, 40, now, now.AddDays(7));
+                ReceivedBatch security = new(agent, Guid.CreateVersion7(), new byte[32], old, old, 1, 50, old.AddMinutes(1), old.AddDays(7));
                 db.ReceivedBatches.AddRange(accepted, pending, recent, security);
                 db.HostSecurityBatches.Add(new HostSecurityBatch { AgentId = agent, BatchId = security.BatchId, DeviceId = Guid.CreateVersion7(),
                     DeviceGeneration = 1, Kind = "inventory", Payload = [1], ReceivedAt = old });
@@ -81,9 +81,9 @@ public sealed class HostInboxCleanupTests(TestContext context)
                 await db.SaveChangesAsync(token);
             }
             Assert.AreEqual(2, await new HostInboxCleanup(factory).RunAsync(token));
-            await using var snapshot = await factory.CreateDbContextAsync(token);
+            await using HostMonitoringDbContext snapshot = await factory.CreateDbContextAsync(token);
             Assert.AreEqual(2, await snapshot.ReceivedBatches.CountAsync(token));
-            var state = await snapshot.InboxStates.SingleAsync(token);
+            HostInboxState state = await snapshot.InboxStates.SingleAsync(token);
             Assert.AreEqual(2L, state.InboxReceiptCount);
             Assert.AreEqual(90L, state.InboxReceiptPayloadBytes);
             Assert.AreEqual(2L, state.InboxDeletedTotal);

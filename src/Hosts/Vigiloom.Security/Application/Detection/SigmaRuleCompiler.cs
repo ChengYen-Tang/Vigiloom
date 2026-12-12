@@ -23,16 +23,16 @@ internal static class SigmaRuleCompiler
     {
         try
         {
-            var metadata = validatedMetadata ?? SigmaRuleValidator.Validate(content);
+            SigmaRuleMetadata? metadata = validatedMetadata ?? SigmaRuleValidator.Validate(content);
             if (!SigmaLogSource.IsSupported(metadata)) throw new InvalidDataException("Unsupported Sigma log source.");
-            var yaml = new YamlStream();
+            YamlStream yaml = new();
             yaml.Load(new StringReader(new UTF8Encoding(false, true).GetString(content)));
             if (yaml.Documents.Count != 1 || yaml.Documents[0].RootNode is not YamlMappingNode root ||
-                !root.Children.TryGetValue(new YamlScalarNode("detection"), out var detectionNode) || detectionNode is not YamlMappingNode detection)
+                !root.Children.TryGetValue(new YamlScalarNode("detection"), out YamlNode? detectionNode) || detectionNode is not YamlMappingNode detection)
                 throw new InvalidDataException("A single Sigma detection mapping is required.");
-            var selections = new Dictionary<string, SigmaFieldCondition[][]>(StringComparer.Ordinal);
+            Dictionary<string, SigmaFieldCondition[][]> selections = new(StringComparer.Ordinal);
             string? condition = null;
-            foreach (var (keyNode, valueNode) in detection.Children)
+            foreach ((YamlNode keyNode, YamlNode valueNode) in detection.Children)
             {
                 if (keyNode is not YamlScalarNode { Value: { Length: > 0 } key }) throw new InvalidDataException("Invalid Sigma selection name.");
                 if (key == "condition")
@@ -42,13 +42,13 @@ internal static class SigmaRuleCompiler
                 }
                 if (valueNode is YamlSequenceNode keywordList && keywordList.Children.All(x => x is YamlScalarNode))
                 {
-                    var keywords = keywordList.Children.Select(x => new SigmaPattern(Scalar(x), "contains")).ToArray();
+                    SigmaPattern[] keywords = keywordList.Children.Select(x => new SigmaPattern(Scalar(x), "contains")).ToArray();
                     selections.Add(key, [[SigmaFieldCondition.Keywords(keywords)]]);
                     continue;
                 }
-                var maps = valueNode switch
+                YamlMappingNode[] maps = valueNode switch
                 {
-                    YamlMappingNode map => new[] { map },
+                    YamlMappingNode map => [map],
                     YamlSequenceNode sequence when sequence.Children.All(x => x is YamlMappingNode) => sequence.Children.Cast<YamlMappingNode>().ToArray(),
                     _ => throw new InvalidDataException("Only field-mapping selections are supported.")
                 };
@@ -67,20 +67,20 @@ internal static class SigmaRuleCompiler
     private static SigmaFieldCondition[] CompileMap(YamlMappingNode mapping)
     {
         if (mapping.Children.Count == 0) throw new InvalidDataException("Sigma selection is empty.");
-        if (mapping.Children.Count == 1 && mapping.Children.TryGetValue(new YamlScalarNode("|all"), out var keywordNode))
+        if (mapping.Children.Count == 1 && mapping.Children.TryGetValue(new YamlScalarNode("|all"), out YamlNode? keywordNode))
         {
             if (keywordNode is not YamlSequenceNode keywordList) throw new InvalidDataException("Sigma keyword list is invalid.");
             return [SigmaFieldCondition.Keywords(keywordList.Children.Select(x => new SigmaPattern(Scalar(x), "contains")).ToArray(), all: true)];
         }
-        var fields = new List<SigmaFieldCondition>();
-        foreach (var (fieldNode, valuesNode) in mapping.Children)
+        List<SigmaFieldCondition> fields = new();
+        foreach ((YamlNode fieldNode, YamlNode valuesNode) in mapping.Children)
         {
-            var parts = Scalar(fieldNode).Split('|');
+            string[] parts = Scalar(fieldNode).Split('|');
             if (string.IsNullOrWhiteSpace(parts[0])) throw new InvalidDataException("Sigma field name is empty.");
             string? modifier = null;
-            var all = false;
-            var exists = false;
-            foreach (var part in parts.Skip(1))
+            bool all = false;
+            bool exists = false;
+            foreach (string? part in parts.Skip(1))
             {
                 if (part == "all" && !all) all = true;
                 else if (part == "exists" && !exists) exists = true;
@@ -89,12 +89,12 @@ internal static class SigmaRuleCompiler
             }
             if (exists)
             {
-                if (all || modifier is not null || !bool.TryParse(Scalar(valuesNode), out var required))
+                if (all || modifier is not null || !bool.TryParse(Scalar(valuesNode), out bool required))
                     throw new InvalidDataException("Invalid Sigma exists test.");
                 fields.Add(new(parts[0], [], exists: required));
                 continue;
             }
-            var values = valuesNode is YamlSequenceNode sequence
+            string[] values = valuesNode is YamlSequenceNode sequence
                 ? sequence.Children.Select(Scalar).ToArray() : [Scalar(valuesNode)];
             if (values.Length == 0) throw new InvalidDataException("Sigma field values are empty.");
             fields.Add(new(parts[0], values.Select(value => new SigmaPattern(value, modifier)).ToArray(), all));

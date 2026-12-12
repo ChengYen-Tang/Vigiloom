@@ -18,7 +18,7 @@ internal static class EpssCsv
         ArgumentNullException.ThrowIfNull(onMetadata);
         ArgumentNullException.ThrowIfNull(onScore);
         if (maximumRecords is < 1 or > 1_000_000) throw new ArgumentOutOfRangeException(nameof(maximumRecords));
-        var options = new CsvReaderOptions
+        CsvReaderOptions options = new()
         {
             HasHeader = false, Separator = ',', BufferSize = 4096, MaxRecordSize = 512,
             MalformedData = CsvMalformedDataHandling.Throw, SkipEmptyLines = false,
@@ -26,24 +26,24 @@ internal static class EpssCsv
         };
         try
         {
-            using var reader = CsvReader.Create(csvStream, options, leaveOpen: true);
+            using CsvReader reader = CsvReader.Create(csvStream, options, leaveOpen: true);
             if (!await reader.ReadAsync(token) || reader.FieldCount != 2) throw Invalid();
-            var modelField = reader.GetString(0);
-            var dateField = reader.GetString(1);
+            string? modelField = reader.GetString(0);
+            string? dateField = reader.GetString(1);
             const string modelPrefix = "#model_version:";
             const string datePrefix = "score_date:";
             if (!modelField.StartsWith(modelPrefix, StringComparison.Ordinal) || !dateField.StartsWith(datePrefix, StringComparison.Ordinal)) throw Invalid();
-            var model = modelField[modelPrefix.Length..];
+            string model = modelField[modelPrefix.Length..];
             if (model.Length is < 2 or > 64 || model.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_')) ||
-                !TryScoredAt(dateField[datePrefix.Length..], out var scoredAt) ||
+                !TryScoredAt(dateField[datePrefix.Length..], out DateTimeOffset scoredAt) ||
                 scoredAt > now.AddMinutes(5) || scoredAt < new DateTimeOffset(2021, 4, 14, 0, 0, 0, TimeSpan.Zero)) throw Invalid();
             if (!await reader.ReadAsync(token) || reader.FieldCount != 3 ||
                 reader.GetString(0) != "cve" || reader.GetString(1) != "epss" || reader.GetString(2) != "percentile") throw Invalid();
             await onMetadata(new(model, scoredAt), token);
-            var count = 0;
+            int count = 0;
             while (await reader.ReadAsync(token))
             {
-                if (++count > maximumRecords || !TryReadScore(reader, out var score)) throw Invalid();
+                if (++count > maximumRecords || !TryReadScore(reader, out EpssScore score)) throw Invalid();
                 await onScore(score, token);
             }
             if (count == 0) throw Invalid();
@@ -57,10 +57,10 @@ internal static class EpssCsv
     {
         score = default;
         if (reader.FieldCount != 3) return false;
-        var cve = reader.GetSpan(0);
-        var probability = reader.GetSpan(1);
-        var percentile = reader.GetSpan(2);
-        if (!ValidCve(cve) || !Fraction(probability, out var p) || !Fraction(percentile, out var q)) return false;
+        ReadOnlySpan<byte> cve = reader.GetSpan(0);
+        ReadOnlySpan<byte> probability = reader.GetSpan(1);
+        ReadOnlySpan<byte> percentile = reader.GetSpan(2);
+        if (!ValidCve(cve) || !Fraction(probability, out decimal p) || !Fraction(percentile, out decimal q)) return false;
         score = new(Encoding.ASCII.GetString(cve), p, q);
         return true;
     }
@@ -68,7 +68,7 @@ internal static class EpssCsv
     private static bool ValidCve(ReadOnlySpan<byte> value)
     {
         if (value.Length is < 13 or > 28 || !value.StartsWith("CVE-"u8) || value[8] != (byte)'-') return false;
-        for (var i = 4; i < value.Length; i++) if (i != 8 && value[i] is < (byte)'0' or > (byte)'9') return false;
+        for (int i = 4; i < value.Length; i++) if (i != 8 && value[i] is < (byte)'0' or > (byte)'9') return false;
         return true;
     }
 
@@ -76,14 +76,14 @@ internal static class EpssCsv
     {
         value = default;
         if (text.Length is < 1 or > 32 || !decimal.TryParse(text, NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent, CultureInfo.InvariantCulture, out value)) return false;
-        var exponent = text.IndexOfAny((byte)'e', (byte)'E');
-        var mantissa = exponent < 0 ? text : text[..exponent];
-        var exponentValue = 0;
+        int exponent = text.IndexOfAny((byte)'e', (byte)'E');
+        ReadOnlySpan<byte> mantissa = exponent < 0 ? text : text[..exponent];
+        int exponentValue = 0;
         if (exponent >= 0 && !int.TryParse(text[(exponent + 1)..], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out exponentValue)) return false;
-        var decimalPoint = mantissa.IndexOf((byte)'.');
-        var integerDigits = decimalPoint < 0 ? mantissa.Length : decimalPoint;
-        var digitIndex = 0;
-        foreach (var c in mantissa)
+        int decimalPoint = mantissa.IndexOf((byte)'.');
+        int integerDigits = decimalPoint < 0 ? mantissa.Length : decimalPoint;
+        int digitIndex = 0;
+        foreach (byte c in mantissa)
         {
             if (c == (byte)'.') continue;
             if (c != (byte)'0' && (long)digitIndex >= (long)integerDigits + exponentValue + 9) return false;

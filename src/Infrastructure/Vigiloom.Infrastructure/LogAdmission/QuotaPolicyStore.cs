@@ -25,8 +25,8 @@ public static class QuotaPolicyStore
     internal static async Task<LogQuotaSnapshot> GetAsync<T>(IDbContextFactory<LogAdmissionDbContext> contexts, LogQuotaValues defaults, CancellationToken token)
         where T : class, IAdmissionPolicy, new()
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var policy = await db.Set<T>().AsNoTracking().SingleOrDefaultAsync(x => x.Name == "central", token);
+        await using LogAdmissionDbContext db = await contexts.CreateDbContextAsync(token);
+        T? policy = await db.Set<T>().AsNoTracking().SingleOrDefaultAsync(x => x.Name == "central", token);
         return policy is null ? new(defaults, "") : Snapshot(policy);
     }
 
@@ -41,14 +41,14 @@ public static class QuotaPolicyStore
         try { originalVersion = Convert.FromBase64String(version ?? ""); }
         catch (FormatException) { return null; }
         if (originalVersion.Length is not (0 or 8)) return null;
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        await using LogAdmissionDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         if (typeof(T) == typeof(LogAdmissionPolicy))
             await db.Database.ExecuteSqlRawAsync("SELECT [Id] FROM [logquota].[Policies] WITH (XLOCK, HOLDLOCK) WHERE [Name] = N'central'", token);
         else if (typeof(T) == typeof(TraceAdmissionPolicy))
             await db.Database.ExecuteSqlRawAsync("SELECT [Id] FROM [logquota].[TracePolicies] WITH (XLOCK, HOLDLOCK) WHERE [Name] = N'central'", token);
         else throw new InvalidOperationException("Unsupported quota policy.");
-        var policy = await db.Set<T>().SingleOrDefaultAsync(x => x.Name == "central", token);
+        T? policy = await db.Set<T>().SingleOrDefaultAsync(x => x.Name == "central", token);
         if (policy is null)
         {
             if (originalVersion.Length != 0) return null;
@@ -59,8 +59,8 @@ public static class QuotaPolicyStore
             if (originalVersion.Length != 8) return null;
             db.Entry(policy).Property(x => x.Version).OriginalValue = originalVersion;
         }
-        var previous = Snapshot(policy);
-        var now = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
+        LogQuotaSnapshot previous = Snapshot(policy);
+        DateTimeOffset now = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
         if (policy.CreatedAt == default) policy.CreatedAt = now;
         policy.SourceRate = values.SourceRate; policy.SourceBurst = values.SourceBurst;
         policy.GlobalRate = values.GlobalRate; policy.GlobalBurst = values.GlobalBurst;
@@ -69,7 +69,7 @@ public static class QuotaPolicyStore
         try { await db.SaveChangesAsync(token); }
         catch (DbUpdateConcurrencyException) { return null; }
         catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 }) { return null; }
-        var current = Snapshot(policy);
+        LogQuotaSnapshot current = Snapshot(policy);
         await audit(db.Database.GetDbConnection(), transaction.GetDbTransaction(), new(policy.Id, actor, now, previous, current), token);
         await transaction.CommitAsync(token);
         return current;

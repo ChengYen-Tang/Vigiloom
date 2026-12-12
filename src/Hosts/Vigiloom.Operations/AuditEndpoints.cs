@@ -14,8 +14,8 @@ internal static class AuditEndpoints
             OperationAuditWriter writer, CancellationToken token) =>
         {
             if (entry.Details is not (EventTimelineAccessed or EventEvidenceAccessed)) return Results.BadRequest();
-            await using var db = await contexts.CreateDbContextAsync(token);
-            await using var transaction = await db.Database.BeginTransactionAsync(token);
+            await using OperationsDbContext db = await contexts.CreateDbContextAsync(token);
+            await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
             try { await writer.AppendAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(), entry, token); }
             catch (ArgumentException) { return Results.BadRequest(); }
             await transaction.CommitAsync(token);
@@ -24,10 +24,10 @@ internal static class AuditEndpoints
         app.MapGet("/internal/v1/audit/{category}", async (string category, DateTimeOffset from, DateTimeOffset to,
             int? page, HttpContext context, OperationAuditQueryService audit, CancellationToken token) =>
         {
-            var query = new OperationAuditQuery(from, to, page ?? 1);
+            OperationAuditQuery? query = new(from, to, page ?? 1);
             if (!OperationAuditQueryService.Valid(query)) return Results.BadRequest();
             context.Response.Headers.CacheControl = "no-store";
-            var result = category switch
+            Task<OperationAuditPage>? result = category switch
             {
                 "general" => audit.QueryAsync(query, token),
                 "ping-settings" => audit.QueryPingAsync(query, token),

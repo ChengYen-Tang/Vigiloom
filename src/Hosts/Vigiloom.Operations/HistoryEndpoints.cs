@@ -9,17 +9,17 @@ internal static class HistoryEndpoints
 {
     internal static void MapHistoryEndpoints(this WebApplication app)
     {
-        var history = app.MapGroup("/internal/v1/history");
+        RouteGroupBuilder history = app.MapGroup("/internal/v1/history");
         history.MapGet("/devices/{deviceId:guid}/baseline-exceptions", (Guid deviceId, BaselineExceptionReader reader, CancellationToken token) =>
             reader.GetRecentAsync(deviceId, token));
         history.MapGet("/notifications", async (int? page, string? source, DateOnly? start, DateOnly? end, NotificationReader reader, CancellationToken token) =>
         {
-            var query = new NotificationQuery(page ?? 1, source, start, end);
+            NotificationQuery query = new(page ?? 1, source, start, end);
             return Valid(query) ? Results.Ok(await reader.GetRecentAsync(query, token)) : Results.BadRequest();
         });
         history.MapGet("/alerts", async (int? page, string? source, DateOnly? start, DateOnly? end, NotificationReader reader, CancellationToken token) =>
         {
-            var query = new NotificationQuery(page ?? 1, source, start, end);
+            NotificationQuery query = new(page ?? 1, source, start, end);
             return Valid(query) ? Results.Ok(await reader.GetEpisodesAsync(query, token)) : Results.BadRequest();
         });
         history.MapGet("/retention", async (AuditRetentionSettings settings, CancellationToken token) =>

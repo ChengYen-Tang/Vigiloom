@@ -14,33 +14,33 @@ public sealed class BaselineWriter : IBaselineWriter
     public async Task<bool> WriteAsync(DbConnection connection, DbTransaction transaction, Guid agentId, Guid deviceId,
         long deviceGeneration, BaselineBatch batch, DateTimeOffset receivedAt, CancellationToken cancellationToken)
     {
-        var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+        DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
             .UseSqlServer(connection, sql => sql.UseCompatibilityLevel(SqlServerRegistration.CompatibilityLevel)
                 .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-        await using var db = new SecurityAnalysisDbContext(options);
+        await using SecurityAnalysisDbContext db = new(options);
         await db.Database.UseTransactionAsync(transaction, cancellationToken);
-        var sourceIds = batch.Items.Select(x => x.SourceId).Distinct().ToArray();
-        var revisionIds = batch.Items.Select(x => x.RevisionId).Distinct().ToArray();
-        var sources = await db.IntelligenceSources.AsNoTracking().Where(x => sourceIds.Contains(x.Id))
+        Guid[] sourceIds = batch.Items.Select(x => x.SourceId).Distinct().ToArray();
+        Guid[] revisionIds = batch.Items.Select(x => x.RevisionId).Distinct().ToArray();
+        Dictionary<Guid, Domain.Intelligence.IntelligenceSource>? sources = await db.IntelligenceSources.AsNoTracking().Where(x => sourceIds.Contains(x.Id))
             .ToDictionaryAsync(x => x.Id, cancellationToken);
         var published = await db.IntelligenceActivationEvents.AsNoTracking()
             .Where(x => sourceIds.Contains(x.SourceId) && revisionIds.Contains(x.RevisionId))
             .Select(x => new { x.SourceId, x.RevisionId }).Distinct().ToArrayAsync(cancellationToken);
-        var publishedPairs = published.Select(x => (x.SourceId, x.RevisionId)).ToHashSet();
-        var revisions = await db.IntelligenceRevisions.AsNoTracking().Where(x => revisionIds.Contains(x.Id))
+        HashSet<(Guid SourceId, Guid RevisionId)>? publishedPairs = published.Select(x => (x.SourceId, x.RevisionId)).ToHashSet();
+        Dictionary<Guid, Domain.Intelligence.IntelligenceRevision>? revisions = await db.IntelligenceRevisions.AsNoTracking().Where(x => revisionIds.Contains(x.Id))
             .ToDictionaryAsync(x => x.Id, cancellationToken);
-        foreach (var item in batch.Items)
+        foreach (BaselineResult? item in batch.Items)
         {
-            if (!sources.TryGetValue(item.SourceId, out var source) || !publishedPairs.Contains((item.SourceId, item.RevisionId))) return false;
-            var definition = BaselineDefinitions.Find(source.Key);
+            if (!sources.TryGetValue(item.SourceId, out Domain.Intelligence.IntelligenceSource? source) || !publishedPairs.Contains((item.SourceId, item.RevisionId))) return false;
+            BaselineDefinition? definition = BaselineDefinitions.Find(source.Key);
             if (definition is not null)
             {
                 if (definition.Check.Id != item.CheckId) return false;
             }
-            else if (!BaselineEligibility.IsCustomKey(source.Key, source.Id) || !revisions.TryGetValue(item.RevisionId, out var revision) ||
+            else if (!BaselineEligibility.IsCustomKey(source.Key, source.Id) || !revisions.TryGetValue(item.RevisionId, out Domain.Intelligence.IntelligenceRevision? revision) ||
                      BaselineEligibility.ReadCustom(revision, source.Id)?.Id != item.CheckId) return false;
         }
-        foreach (var item in batch.Items)
+        foreach (BaselineResult? item in batch.Items)
             db.Set<BaselineObservation>().Add(new BaselineObservation
             {
                 AgentId = agentId, DeviceId = deviceId, DeviceGeneration = deviceGeneration, BatchId = batch.BatchId,

@@ -23,14 +23,14 @@ internal sealed class CustomBaselineAccess(IHttpClientFactory clients)
 
     private async Task<T> SendAsync<T>(string path, object body, CancellationToken token)
     {
-        using var response = await clients.CreateClient("security").PostAsJsonAsync(path, body, token);
+        using HttpResponseMessage response = await clients.CreateClient("security").PostAsJsonAsync(path, body, token);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken: token)
             ?? throw new InvalidOperationException("Security returned an empty baseline response.");
     }
     private async Task<T?> ReadAsync<T>(string path, CancellationToken token)
     {
-        using var response = await clients.CreateClient("security").GetAsync(path, token);
+        using HttpResponseMessage response = await clients.CreateClient("security").GetAsync(path, token);
         if (response.StatusCode == HttpStatusCode.NotFound) return default;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken: token)

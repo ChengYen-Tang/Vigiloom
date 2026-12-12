@@ -10,9 +10,9 @@ internal static class IdentityActorFactory
     {
         if (principal.HasClaim(claim => claim.Type == SessionLifetime.ExpirationClaim) && !SessionLifetime.IsCurrent(principal))
             throw new UnauthorizedAccessException();
-        var id = principal.FindFirstValue(options.ClaimsIdentity.UserIdClaimType);
-        var stamp = principal.FindFirstValue(options.ClaimsIdentity.SecurityStampClaimType);
-        if (!Guid.TryParse(id, out var accountId) || string.IsNullOrEmpty(stamp)) throw new UnauthorizedAccessException();
+        string? id = principal.FindFirstValue(options.ClaimsIdentity.UserIdClaimType);
+        string? stamp = principal.FindFirstValue(options.ClaimsIdentity.SecurityStampClaimType);
+        if (!Guid.TryParse(id, out Guid accountId) || string.IsNullOrEmpty(stamp)) throw new UnauthorizedAccessException();
         return new IdentityActor(accountId, stamp);
     }
 }

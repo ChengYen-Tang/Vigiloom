@@ -7,7 +7,7 @@ internal static class HealthAdministrationEndpoints
 {
     internal static void MapHealthAdministration(this WebApplication app)
     {
-        var group = app.MapGroup("/internal/v1/health-admin");
+        RouteGroupBuilder group = app.MapGroup("/internal/v1/health-admin");
         group.MapGet("/networks", async (HealthNetworkPolicyAdministration networks, CancellationToken token) => Results.Ok(await networks.GetAsync(token)));
         group.MapGet("/networks/history", async (HealthNetworkPolicyAdministration networks, CancellationToken token, int page = 1) =>
             page is < 1 or > 1000 ? Results.BadRequest() : Results.Ok(await networks.ListRevisionsAsync(page, token)));

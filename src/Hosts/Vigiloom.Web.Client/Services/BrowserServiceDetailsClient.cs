@@ -15,8 +15,8 @@ internal sealed class BrowserServiceDetailsClient(HttpClient client) : IServiceD
         await ReadAsync<HealthObservationPage>($"api/v1/service-details/{id:D}/health-observations?page={page}", token) ?? throw new HttpRequestException("Missing health observations.");
     public Task<ServiceHealthHistory?> GetHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token) =>
         ReadAsync<ServiceHealthHistory>($"api/v1/service-health/{id:D}/history?from={Escape(from)}&to={Escape(to)}", token);
-    public async Task<ServiceHttpMetrics> GetHttpMetricsAsync(Guid id, CancellationToken token) =>
-        await ReadAsync<ServiceHttpMetrics>($"api/v1/service-details/{id:D}/http-metrics", token) ?? throw new HttpRequestException("Missing HTTP metrics.");
+    public async Task<ServiceHttpMetrics> GetHttpMetricsAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token) =>
+        await ReadAsync<ServiceHttpMetrics>($"api/v1/service-details/{id:D}/http-metrics?from={Escape(from)}&to={Escape(to)}", token) ?? throw new HttpRequestException("Missing HTTP metrics.");
     public async Task<ServiceEvidencePage<ServiceLogEvidence>> GetLogsAsync(Guid id, DateTimeOffset from, DateTimeOffset to, int page, string? traceId, CancellationToken token) =>
         await ReadAsync<ServiceEvidencePage<ServiceLogEvidence>>($"api/v1/service-details/{id:D}/logs?from={Escape(from)}&to={Escape(to)}&page={page}{(traceId is null ? "" : $"&traceId={Uri.EscapeDataString(traceId)}")}", token) ?? throw new HttpRequestException("Missing log evidence.");
     public async Task<ServiceEvidencePage<ServiceTraceEvidence>> GetTracesAsync(Guid id, DateTimeOffset from, DateTimeOffset to, int page, CancellationToken token) =>
@@ -24,7 +24,7 @@ internal sealed class BrowserServiceDetailsClient(HttpClient client) : IServiceD
 
     private async Task<T?> ReadAsync<T>(string path, CancellationToken token)
     {
-        using var response = await client.GetAsync(path, token);
+        using HttpResponseMessage response = await client.GetAsync(path, token);
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) throw new UnauthorizedAccessException();
         if (response.StatusCode == HttpStatusCode.NotFound) return default;
         response.EnsureSuccessStatusCode();

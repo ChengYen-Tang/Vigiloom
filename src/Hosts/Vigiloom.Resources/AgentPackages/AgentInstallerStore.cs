@@ -19,13 +19,13 @@ public sealed class AgentInstallerStore(IConfiguration configuration, GitHubAgen
 
     public bool IsCached(string version, string rid)
     {
-        var path = PathFor(version, rid);
+        string path = PathFor(version, rid);
         return File.Exists(path) && File.Exists(path + ".json");
     }
 
     public void Remove(string version, string rid)
     {
-        var path = PathFor(version, rid);
+        string path = PathFor(version, rid);
         if (!Directory.Exists(DirectoryPath)) return;
         File.Delete(path);
         File.Delete(path + ".json");
@@ -33,11 +33,11 @@ public sealed class AgentInstallerStore(IConfiguration configuration, GitHubAgen
 
     public async Task<bool> CacheAsync(string version, string rid, CancellationToken token)
     {
-        var path = PathFor(version, rid);
-        var asset = await releases.GetInstallerAssetAsync(version, rid, token);
+        string path = PathFor(version, rid);
+        AgentReleaseAsset? asset = await releases.GetInstallerAssetAsync(version, rid, token);
         if (asset is null) return false;
         Directory.CreateDirectory(DirectoryPath);
-        var temporary = path + "." + Guid.CreateVersion7().ToString("N") + ".download";
+        string temporary = path + "." + Guid.CreateVersion7().ToString("N") + ".download";
         try
         {
             await releases.DownloadInstallerAsync(version, asset, temporary, token);
@@ -50,14 +50,14 @@ public sealed class AgentInstallerStore(IConfiguration configuration, GitHubAgen
 
     public async Task<Stream?> OpenAsync(string version, string rid, CancellationToken token)
     {
-        var path = PathFor(version, rid);
+        string? path = PathFor(version, rid);
         if (!File.Exists(path) || !File.Exists(path + ".json")) return null;
-        var asset = JsonSerializer.Deserialize<AgentReleaseAsset>(await File.ReadAllTextAsync(path + ".json", token));
+        AgentReleaseAsset? asset = JsonSerializer.Deserialize<AgentReleaseAsset>(await File.ReadAllTextAsync(path + ".json", token));
         if (asset is null || !PackageRules.IsHash(asset.Sha256)) return null;
-        var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        FileStream? stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
         try
         {
-            var hash = await SHA256.HashDataAsync(stream, token);
+            byte[]? hash = await SHA256.HashDataAsync(stream, token);
             if (stream.Length != asset.Size || !CryptographicOperations.FixedTimeEquals(hash, Convert.FromHexString(asset.Sha256)))
             { await stream.DisposeAsync(); return null; }
             stream.Position = 0;

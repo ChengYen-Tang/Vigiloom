@@ -1,0 +1,54 @@
+@page "/devices/{Id:guid}/host-logs/{AgentId:guid}/{MessageId:guid}"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.MonitoringRead)]
+@using System.Security.Claims
+@using Vigiloom.Contracts.Agent
+@using Vigiloom.Contracts.Operations
+@using Vigiloom.Web.Events
+@using Vigiloom.Web.HostMonitoring
+@inject HostLogEvidenceReader Logs
+@inject IDeviceManagement Devices
+@inject EventTimelineAudit Audit
+@inject ILogger<HostLogEvidence> Logger
+
+<PageTitle>@Title - Vigiloom</PageTitle>
+<HostDialog Id="Id" Tab="logs" Title="@Title">
+    <h2>@Title</h2>
+    @if (evidence is { } entry)
+    {
+        <small>@entry.SourceName · @ConsoleText.Time(entry.ReceivedAt) UTC</small>
+        <div class="detail-note">@entry.Content</div>
+    }
+    else if (failed) { <p role="alert">@T("暫時無法讀取日誌", "暂时无法读取日志", "Log temporarily unavailable")</p> }
+    else { <p class="muted">@T("找不到這筆日誌", "找不到这条日志", "Log not found")</p> }
+</HostDialog>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [Parameter] public Guid AgentId { get; set; }
+    [Parameter] public Guid MessageId { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private static string Title => T("主機日誌", "主机日志", "Host log");
+    private HostLogEvidenceView? evidence;
+    private bool failed;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        evidence = null;
+        failed = false;
+        CancellationToken token = HttpContext.RequestAborted;
+        if (!Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return;
+        try
+        {
+            if (await Devices.GetAsync(Id, token) is null) return;
+            HostLogEvidenceView? entry = await Logs.GetAsync(Id, AgentId, MessageId, token);
+            if (entry is null) return;
+            await Audit.RecordEvidenceAsync(actor, new EventEvidenceAccessed("host-log", MessageId, Id, AgentId), token);
+            evidence = entry;
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested)
+        {
+            Logger.LogWarning(exception, "Could not read and audit host log evidence.");
+            failed = true;
+        }
+    }
+}

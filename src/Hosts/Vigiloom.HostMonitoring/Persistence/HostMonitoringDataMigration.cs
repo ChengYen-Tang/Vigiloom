@@ -8,10 +8,10 @@ public static class HostMonitoringDataMigration
 {
     public static Task CopyAsync(string source, string target, CancellationToken token = default)
     {
-        string[] tables = ["ReplayPolicies", "ReplayGenerations", "RuntimeObservations", "UpdateReceipts", "HostMetrics", "HostMetricRollups", "HostMetricRetentionSettings",
+        string[] tables = ["ReplayPolicies", "ReplayGenerations", "RuntimeObservations", "UpdateReceipts", "HostMetrics", "HostMetricRollups",
             "HostLogSources", "HostLogSourceAudits", "Settings", "SettingAudits", "QueueCapacitySettings", "QueueCapacityAudits",
-            "HostMetricThresholds", "HostMetricThresholdAudits", "MetricSettings", "MetricSettingAudits"];
-        var mappings = new List<SqlTableDataMigration.TableMapping>
+            "HostMetricThresholds", "MetricSettings", "MetricSettingAudits"];
+        List<SqlTableDataMigration.TableMapping> mappings = new()
         {
             new("agent", "Agents", "agent", "HostInboxStates"),
             new("agent", "Agents", "agent", "HostAgentStatuses"),
@@ -19,15 +19,17 @@ public static class HostMonitoringDataMigration
             new("agent", "HostLogs", "agent", "HostLogMessageIds")
         };
         mappings.AddRange(tables.Select(name => new SqlTableDataMigration.TableMapping("agent", name, "agent", name)));
+        mappings.Add(new("agent", "HostMetricThresholdAudits", "agent", "HostMetricThresholdAudits",
+            OptionalSourceColumns: ["AgentId", "Kind", "Source", "Dimension"]));
         return SqlTableDataMigration.CopyAsync(source, target, mappings, token);
     }
 
     public static async Task InitializeFreshAsync(IDbContextFactory<HostMonitoringDbContext> contexts, CancellationToken token = default)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
         if (await db.ReplayPolicies.AnyAsync(token)) return;
-        var now = await db.Database.SqlQuery<DateTimeOffset>($"SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
-        var policy = new AgentReplayPolicy();
+        DateTimeOffset now = await db.Database.SqlQuery<DateTimeOffset>($"SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
+        AgentReplayPolicy policy = new();
         policy.InitializeFresh(now);
         policy.BeginCleanupCutover(now);
         db.ReplayPolicies.Add(policy);

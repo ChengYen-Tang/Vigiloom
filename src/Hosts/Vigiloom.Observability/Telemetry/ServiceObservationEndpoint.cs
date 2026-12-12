@@ -27,15 +27,15 @@ internal static class ServiceObservationEndpoint
         if (context.Request.Headers.ContainsKey("Content-Encoding") || !context.Request.HasJsonContentType())
             return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
         if (context.Request.ContentLength > MaximumBytes) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
-        var buffer = ArrayPool<byte>.Shared.Rent(MaximumBytes + 1);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(MaximumBytes + 1);
         try
         {
-            var count = 0;
+            int count = 0;
             try
             {
                 while (count <= MaximumBytes)
                 {
-                    var read = await context.Request.Body.ReadAsync(buffer.AsMemory(count, MaximumBytes + 1 - count), token);
+                    int read = await context.Request.Body.ReadAsync(buffer.AsMemory(count, MaximumBytes + 1 - count), token);
                     if (read == 0) break;
                     count += read;
                 }
@@ -46,13 +46,13 @@ internal static class ServiceObservationEndpoint
             ServiceObservation? observation;
             try { observation = JsonSerializer.Deserialize<ServiceObservation>(buffer.AsSpan(0, count), Options); }
             catch (JsonException) { return Results.BadRequest(); }
-            var source = ServiceSourceCredentialHandler.FromPrincipal(context.User);
+            AuthenticatedSource? source = ServiceSourceCredentialHandler.FromPrincipal(context.User);
             if (observation is null || source is null || observation.ServiceNamespace is { Length: > 128 } ||
                 observation.ServiceNamespace is { } serviceNamespace && !ResourceIdentity.IsValidUnicode(serviceNamespace))
                 return Results.BadRequest();
             try
             {
-                var result = await candidates.ObserveAsync(source, observation.ServiceKey, observation.Environment, observation.DisplayName, token, observation.ServiceNamespace);
+                CandidateObservation result = await candidates.ObserveAsync(source, observation.ServiceKey, observation.Environment, observation.DisplayName, token, observation.ServiceNamespace);
                 if (result == CandidateObservation.SourceUnavailable) diagnostics?.Record(ReceptionRejectionKind.SourceUnavailable, ReceptionIngress.Discovery, source.SourceId);
                 if (result is CandidateObservation.CapacityReached or CandidateObservation.Busy)
                     context.Response.Headers.RetryAfter = "60";

@@ -7,7 +7,7 @@ internal static class AgentBatchJson
 {
     internal static JsonSerializerOptions CreateOptions<T>(int maximumItems = AgentBatchCodec.MaximumItems) where T : class
     {
-        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        JsonSerializerOptions options = new(JsonSerializerDefaults.Web)
         {
             PropertyNameCaseInsensitive = false,
             AllowDuplicateProperties = false,
@@ -23,7 +23,7 @@ internal static class AgentBatchJson
         public override IReadOnlyList<T> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             if (reader.TokenType != JsonTokenType.StartArray) throw new JsonException("Agent batch items must be an array.");
-            var items = new List<T>();
+            List<T> items = new();
             while (reader.Read())
             {
                 if (reader.TokenType == JsonTokenType.EndArray) return items;
@@ -36,7 +36,7 @@ internal static class AgentBatchJson
         public override void Write(Utf8JsonWriter writer, IReadOnlyList<T> value, JsonSerializerOptions options)
         {
             writer.WriteStartArray();
-            foreach (var item in value) JsonSerializer.Serialize(writer, item, options);
+            foreach (T? item in value) JsonSerializer.Serialize(writer, item, options);
             writer.WriteEndArray();
         }
     }

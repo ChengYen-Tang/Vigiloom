@@ -14,7 +14,7 @@ public sealed class ResourceDeploymentLinksDbContext(DbContextOptions<ResourceDe
     internal static void ConfigureLinks(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("resources");
-        var link = modelBuilder.Entity<DeploymentLink>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<DeploymentLink> link = modelBuilder.Entity<DeploymentLink>();
         link.ToTable("DeploymentLinks", table =>
         {
             table.HasCheckConstraint("CK_DeploymentLinks_Ids", "[Id] <> '00000000-0000-0000-0000-000000000000' AND [DeviceId] <> '00000000-0000-0000-0000-000000000000' AND [ServiceInstanceId] <> '00000000-0000-0000-0000-000000000000' AND [AttestedBy] <> '00000000-0000-0000-0000-000000000000'");

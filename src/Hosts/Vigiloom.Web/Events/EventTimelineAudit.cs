@@ -7,13 +7,13 @@ internal sealed class EventTimelineAudit(RemoteTimelineReader remote, TimeProvid
 {
     public async Task RecordEvidenceAsync(Guid actor, EventEvidenceAccessed evidence, CancellationToken token)
     {
-        var entry = new OperationAudit(actor, evidence.DeviceId ?? evidence.EvidenceId, clock.GetUtcNow().ToUniversalTime(), evidence);
+        OperationAudit entry = new(actor, evidence.DeviceId ?? evidence.EvidenceId, clock.GetUtcNow().ToUniversalTime(), evidence);
         await remote.RecordAsync(entry, token);
     }
 
     public async Task RecordAsync(Guid actor, EventTimelineQuery query, int count, bool exported, CancellationToken token)
     {
-        var entry = new OperationAudit(actor, actor, clock.GetUtcNow().ToUniversalTime(), new EventTimelineAccessed(query.From.ToUniversalTime(), query.Until.ToUniversalTime(),
+        OperationAudit entry = new(actor, actor, clock.GetUtcNow().ToUniversalTime(), new EventTimelineAccessed(query.From.ToUniversalTime(), query.Until.ToUniversalTime(),
             query.GroupId, query.Source, query.Page, count, exported));
         await remote.RecordAsync(entry, token);
     }

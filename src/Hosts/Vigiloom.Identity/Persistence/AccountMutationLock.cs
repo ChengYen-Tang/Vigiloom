@@ -7,7 +7,7 @@ public static class AccountMutationLock
 {
     public static async Task<IDbContextTransaction> AcquireAsync(IdentityAccessDbContext db, CancellationToken token)
     {
-        var transaction = await db.Database.BeginTransactionAsync(token);
+        IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         try
         {
             await db.Database.ExecuteSqlRawAsync("""

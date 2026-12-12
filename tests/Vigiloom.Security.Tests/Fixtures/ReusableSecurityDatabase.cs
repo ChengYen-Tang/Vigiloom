@@ -19,12 +19,12 @@ internal static class ReusableSecurityDatabase
 
     private static async Task<Func<SqlConnection, CancellationToken, Task>> InitializeAsync(SqlTestDatabase database, CancellationToken token)
     {
-        var options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString,
+        DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString,
             sql => sql.UseCompatibilityLevel(150).MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
-        await using (var db = new SecurityAnalysisDbContext(options)) await db.Database.MigrateAsync(token);
-        await using var connection = new SqlConnection(database.ConnectionString);
+        await using (SecurityAnalysisDbContext db = new(options)) await db.Database.MigrateAsync(token);
+        await using SqlConnection connection = new(database.ConnectionString);
         await connection.OpenAsync(token);
-        var respawner = await Respawner.CreateAsync(connection, new RespawnerOptions
+        Respawner respawner = await Respawner.CreateAsync(connection, new RespawnerOptions
         {
             SchemasToInclude = ["security"],
             TablesToIgnore = [new Table("security", "__EFMigrationsHistory")],

@@ -16,17 +16,17 @@ internal sealed class HeartbeatWorker(AgentHeartbeatClient client, AgentSettings
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         string? previous = null;
-        using var resources = new MetricResourceMonitor();
-        var selfMetrics = new AgentSelfMetrics(resources, clock);
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(AgentSettings.Default.HeartbeatSeconds), clock);
+        using MetricResourceMonitor resources = new();
+        AgentSelfMetrics selfMetrics = new(resources, clock);
+        using PeriodicTimer timer = new(TimeSpan.FromSeconds(AgentSettings.Default.HeartbeatSeconds), clock);
         while (!stoppingToken.IsCancellationRequested)
         {
             string status;
             try
             {
-                var directory = configuration["Vigiloom:Agent:StateDirectory"];
-                var server = configuration["Vigiloom:Agent:Server"];
-                if (string.IsNullOrWhiteSpace(directory) || !Uri.TryCreate(server, UriKind.Absolute, out var uri))
+                string? directory = configuration["Vigiloom:Agent:StateDirectory"];
+                string? server = configuration["Vigiloom:Agent:Server"];
+                if (string.IsNullOrWhiteSpace(directory) || !Uri.TryCreate(server, UriKind.Absolute, out Uri? uri))
                 {
                     if (connection is not null) await connection.DisconnectAsync(stoppingToken);
                     settings.Bind(null);
@@ -40,8 +40,8 @@ internal sealed class HeartbeatWorker(AgentHeartbeatClient client, AgentSettings
                 }
                 else
                 {
-                    var vault = new IdentityVault(directory);
-                    var owner = await AgentSettingsClient.GetOwnerAsync(vault, uri, stoppingToken);
+                    IdentityVault vault = new(directory);
+                    AgentSettingsOwner? owner = await AgentSettingsClient.GetOwnerAsync(vault, uri, stoppingToken);
                     if (!string.Equals(directory, configuration["Vigiloom:Agent:StateDirectory"], StringComparison.Ordinal) ||
                         !string.Equals(server, configuration["Vigiloom:Agent:Server"], StringComparison.Ordinal))
                     {
@@ -65,11 +65,11 @@ internal sealed class HeartbeatWorker(AgentHeartbeatClient client, AgentSettings
                         inventory?.Bind(owner);
                         integrity?.Bind(owner);
                         baseline?.Bind(owner);
-                        var initialPeriod = TimeSpan.FromSeconds(settings.Current.HeartbeatSeconds);
+                        TimeSpan initialPeriod = TimeSpan.FromSeconds(settings.Current.HeartbeatSeconds);
                         if (timer.Period != initialPeriod) timer.Period = initialPeriod;
-                        var logReport = logStatus?.ForOwner(owner);
+                        AgentLogStatusObservation? logReport = logStatus?.ForOwner(owner);
                         if (owner is null || logs.ForOwner(owner)?.Revision != logReport?.Report.Revision) logReport = null;
-                        var runtime = selfMetrics.Read(AgentRuntimeInfo.Report);
+                        AgentRuntimeReport? runtime = selfMetrics.Read(AgentRuntimeInfo.Report);
                         if (runtime is not null && failures is not null) runtime = runtime with { ModuleFailures = failures.ForOwner(owner) };
                         status = (await client.SendAsync(vault, uri, settings.Report(), capacity.Report(), metrics.LossWriterFor(owner), logReport, inventory?.Report(owner), integrity?.Report(owner), baseline?.Report(owner), stoppingToken, runtime, owner)).ToString();
                     }
@@ -86,7 +86,7 @@ internal sealed class HeartbeatWorker(AgentHeartbeatClient client, AgentSettings
                 else logger.LogWarning("Agent heartbeat unavailable: {Status}.", status);
                 previous = status;
             }
-            var period = TimeSpan.FromSeconds(settings.Current.HeartbeatSeconds);
+            TimeSpan period = TimeSpan.FromSeconds(settings.Current.HeartbeatSeconds);
             if (timer.Period != period) timer.Period = period;
             try { if (!await timer.WaitForNextTickAsync(stoppingToken)) break; }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }

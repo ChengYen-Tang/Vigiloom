@@ -8,18 +8,17 @@ namespace Vigiloom.Web.Api;
 
 internal static class IntelligenceOfflineUiEndpoints
 {
-    internal static void MapIntelligenceOfflineUiEndpoints(this WebApplication app)
-    {
+    internal static void MapIntelligenceOfflineUiEndpoints(this WebApplication app) =>
         app.MapPost("/settings/intelligence/{sourceId:guid}/offline-import", async (Guid sourceId, [FromForm] IFormFile file,
             HttpContext context, IntelligenceImportAccess importer, ILogger<IntelligenceImportAccess> logger, CancellationToken token) =>
         {
-            if (!Guid.TryParse(context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var actor) || actor == Guid.Empty)
+            if (!Guid.TryParse(context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out Guid actor) || actor == Guid.Empty)
                 return Results.Forbid();
             if (file.Length is <= 0 or > 67108864) return Redirect(sourceId, "invalid");
             try
             {
-                await using var input = file.OpenReadStream();
-                var result = await importer.ImportAsync(sourceId, input, actor, token);
+                await using Stream input = file.OpenReadStream();
+                KevOfflineImportResult result = await importer.ImportAsync(sourceId, input, actor, token);
                 return Redirect(sourceId, result switch
                 {
                     KevOfflineImportResult.Imported => "saved", KevOfflineImportResult.Invalid => "invalid",
@@ -33,7 +32,6 @@ internal static class IntelligenceOfflineUiEndpoints
             }
         }).RequireAuthorization(AccessPolicies.Administrator).RequireRateLimiting("api-client")
             .WithMetadata(new RequestSizeLimitAttribute(68157440));
-    }
 
     private static IResult Redirect(Guid sourceId, string result) => Results.Redirect($"/settings/intelligence?source={sourceId:D}&import={result}");
 }

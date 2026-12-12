@@ -8,28 +8,28 @@ using Vigiloom.Updater.Core.Transport;
 namespace Vigiloom.Updater.Core.Tests;
 
 [TestClass]
+[OSCondition(OperatingSystems.Linux)]
 [SupportedOSPlatform("linux")]
 public sealed class LinuxUpdateListenerTests(TestContext context)
 {
     [TestMethod]
-    [OSCondition(OperatingSystems.Linux)]
     public async Task AuthorizedPeerCanQueueOneRequestAndCannotStartSecondListener()
     {
         RequireIsolatedRootTest();
-        var directory = CreateDirectory();
+        string directory = CreateDirectory();
         try
         {
-            await using var listener = LinuxUpdateListener.Create(directory, agentUid: 0, agentGroupId: 0);
+            await using LinuxUpdateListener listener = LinuxUpdateListener.Create(directory, agentUid: 0, agentGroupId: 0);
             Assert.ThrowsExactly<IOException>(() => LinuxUpdateListener.Create(directory, agentUid: 0, agentGroupId: 0));
-            using var stop = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken);
-            var running = listener.RunAsync(stop.Token);
+            using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken);
+            Task running = listener.RunAsync(stop.Token);
             try
             {
-                var request = Request();
-                var path = Path.Combine(directory, "updater.sock");
+                UpdateHandoff request = Request();
+                string path = Path.Combine(directory, "updater.sock");
                 Assert.AreEqual(UpdateHandoffStatus.Accepted, await LinuxUpdaterClient.SubmitAsync(path, request, context.CancellationToken));
                 Assert.AreEqual(UpdateHandoffStatus.Busy, await LinuxUpdaterClient.SubmitAsync(path, Request(), context.CancellationToken));
-                var received = await listener.Requests.ReadAsync(context.CancellationToken);
+                UpdateHandoff received = await listener.Requests.ReadAsync(context.CancellationToken);
                 Assert.AreEqual(request.UpdateId, received.UpdateId);
                 Assert.AreEqual(request.Credential, received.Credential);
             }
@@ -39,16 +39,15 @@ public sealed class LinuxUpdateListenerTests(TestContext context)
     }
 
     [TestMethod]
-    [OSCondition(OperatingSystems.Linux)]
     public async Task UnexpectedPeerIsDisconnectedWithoutEnqueue()
     {
         RequireIsolatedRootTest();
-        var directory = CreateDirectory();
+        string directory = CreateDirectory();
         try
         {
-            await using var listener = LinuxUpdateListener.Create(directory, agentUid: 12345, agentGroupId: 0);
-            using var stop = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken);
-            var running = listener.RunAsync(stop.Token);
+            await using LinuxUpdateListener listener = LinuxUpdateListener.Create(directory, agentUid: 12345, agentGroupId: 0);
+            using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken);
+            Task running = listener.RunAsync(stop.Token);
             try
             {
                 await Assert.ThrowsAsync<IOException>(() => LinuxUpdaterClient.SubmitAsync(
@@ -61,15 +60,14 @@ public sealed class LinuxUpdateListenerTests(TestContext context)
     }
 
     [TestMethod]
-    [OSCondition(OperatingSystems.Linux)]
     [Timeout(20000, CooperativeCancellation = true)]
     public async Task OnlyConfiguredUnprivilegedUserCanSubmitThroughAgentGroup()
     {
         RequireIsolatedRootTest();
-        var directory = CreateDirectory();
+        string? directory = CreateDirectory();
         try
         {
-            using (var chown = Process.Start(new ProcessStartInfo("/usr/bin/chown")
+            using (Process chown = Process.Start(new ProcessStartInfo("/usr/bin/chown")
             { ArgumentList = { "0:65534", directory }, UseShellExecute = false })!)
             {
                 await chown.WaitForExitAsync(context.CancellationToken);
@@ -77,13 +75,13 @@ public sealed class LinuxUpdateListenerTests(TestContext context)
             }
             File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
                 UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.SetGroup);
-            await using var listener = LinuxUpdateListener.Create(directory, agentUid: 65534, agentGroupId: 65534);
-            using var stop = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken);
-            var running = listener.RunAsync(stop.Token);
+            await using LinuxUpdateListener listener = LinuxUpdateListener.Create(directory, agentUid: 65534, agentGroupId: 65534);
+            using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken);
+            Task running = listener.RunAsync(stop.Token);
             try
             {
-                var path = Path.Combine(directory, "updater.sock");
-                var request = Request();
+                string path = Path.Combine(directory, "updater.sock");
+                UpdateHandoff request = Request();
                 Assert.AreEqual("denied", await SendAsUserAsync(65533, path, request));
                 Assert.IsFalse(listener.Requests.TryRead(out _));
                 Assert.AreEqual("1", await SendAsUserAsync(65534, path, request));
@@ -117,18 +115,18 @@ public sealed class LinuxUpdateListenerTests(TestContext context)
             except (BrokenPipeError, ConnectionResetError, PermissionError):
                 print('denied')
             """;
-        var start = new ProcessStartInfo("setpriv")
+        ProcessStartInfo? start = new("setpriv")
         {
             UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             ArgumentList = { $"--reuid={uid}", "--regid=65534", "--clear-groups", "/usr/bin/python3", "-c", script, socketPath }
         };
-        using var process = Process.Start(start)!;
+        using Process process = Process.Start(start)!;
         try
         {
             await process.StandardInput.WriteAsync(JsonSerializer.Serialize(request, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
             process.StandardInput.Close();
-            var output = process.StandardOutput.ReadToEndAsync(context.CancellationToken);
-            var error = process.StandardError.ReadToEndAsync(context.CancellationToken);
+            Task<string> output = process.StandardOutput.ReadToEndAsync(context.CancellationToken);
+            Task<string> error = process.StandardError.ReadToEndAsync(context.CancellationToken);
             await process.WaitForExitAsync(context.CancellationToken);
             Assert.AreEqual(0, process.ExitCode, await error);
             return (await output).Trim();
@@ -136,17 +134,16 @@ public sealed class LinuxUpdateListenerTests(TestContext context)
         finally
         {
             if (!process.HasExited) process.Kill(entireProcessTree: true);
-            using var cleanupTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using CancellationTokenSource cleanupTimeout = new(TimeSpan.FromSeconds(5));
             await process.WaitForExitAsync(cleanupTimeout.Token);
         }
     }
 
     [TestMethod]
-    [OSCondition(OperatingSystems.Linux)]
     public void GroupWritableIpcDirectoryIsRejected()
     {
         RequireIsolatedRootTest();
-        var directory = CreateDirectory();
+        string directory = CreateDirectory();
         try
         {
             File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
@@ -157,15 +154,14 @@ public sealed class LinuxUpdateListenerTests(TestContext context)
     }
 
     [TestMethod]
-    [OSCondition(OperatingSystems.Linux)]
     public async Task DisposeStopsWaitingListenerAndCompletesQueue()
     {
         RequireIsolatedRootTest();
-        var directory = CreateDirectory();
+        string directory = CreateDirectory();
         try
         {
-            var listener = LinuxUpdateListener.Create(directory, agentUid: 0, agentGroupId: 0);
-            var running = listener.RunAsync(context.CancellationToken);
+            LinuxUpdateListener listener = LinuxUpdateListener.Create(directory, agentUid: 0, agentGroupId: 0);
+            Task running = listener.RunAsync(context.CancellationToken);
             await listener.DisposeAsync();
             await running.WaitAsync(context.CancellationToken);
             Assert.IsTrue(listener.Requests.Completion.IsCompleted);
@@ -181,7 +177,7 @@ public sealed class LinuxUpdateListenerTests(TestContext context)
 
     private static string CreateDirectory()
     {
-        var directory = Path.Combine("/run", $"vigiloom-test-{Guid.NewGuid():N}");
+        string directory = Path.Combine("/run", $"vigiloom-test-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
             UnixFileMode.GroupRead | UnixFileMode.GroupExecute);
         File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |

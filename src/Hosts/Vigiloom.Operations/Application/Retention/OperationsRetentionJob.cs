@@ -12,9 +12,9 @@ public sealed class OperationsRetentionJob(AuditRetentionCleanup cleanup, Timeli
     [DisableConcurrentExecution(10)]
     public async Task RunAsync(CancellationToken token)
     {
-        var removed = await cleanup.RunAsync(token);
+        long removed = await cleanup.RunAsync(token);
         logger.LogInformation("Operations retention removed {Count} records", removed);
-        var summaries = await timeline.RunAsync(token);
+        long summaries = await timeline.RunAsync(token);
         logger.LogInformation("Log retention removed {Count} timeline summaries", summaries);
         if (failedJobs is not null)
             logger.LogInformation("Failed job retention removed {Count} jobs", await failedJobs.RunAsync(token));

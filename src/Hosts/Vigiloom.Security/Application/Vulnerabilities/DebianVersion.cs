@@ -8,7 +8,7 @@ internal static class DebianVersion
     public static bool TryCompare(string? left, string? right, out int comparison)
     {
         comparison = 0;
-        if (!TryParts(left, out var a) || !TryParts(right, out var b)) return false;
+        if (!TryParts(left, out Parts a) || !TryParts(right, out Parts b)) return false;
         comparison = CompareDigits(a.Epoch, b.Epoch);
         if (comparison == 0) comparison = ComparePart(a.Upstream, b.Upstream);
         if (comparison == 0) comparison = ComparePart(a.Revision, b.Revision);
@@ -19,18 +19,18 @@ internal static class DebianVersion
     {
         result = default;
         if (string.IsNullOrEmpty(text) || text.Length > MaximumLength) return false;
-        var value = text.AsSpan();
-        var colon = value.IndexOf(':');
-        var epoch = colon < 0 ? "0".AsSpan() : value[..colon];
-        var remainder = colon < 0 ? value : value[(colon + 1)..];
+        ReadOnlySpan<char> value = text.AsSpan();
+        int colon = value.IndexOf(':');
+        ReadOnlySpan<char> epoch = colon < 0 ? "0".AsSpan() : value[..colon];
+        ReadOnlySpan<char> remainder = colon < 0 ? value : value[(colon + 1)..];
         if (epoch.IsEmpty || remainder.IsEmpty || !IsDigits(epoch) || !IsDigit(remainder[0])) return false;
-        var dash = remainder.LastIndexOf('-');
-        var upstream = dash < 0 ? remainder : remainder[..dash];
-        var revision = dash < 0 ? "0".AsSpan() : remainder[(dash + 1)..];
+        int dash = remainder.LastIndexOf('-');
+        ReadOnlySpan<char> upstream = dash < 0 ? remainder : remainder[..dash];
+        ReadOnlySpan<char> revision = dash < 0 ? "0".AsSpan() : remainder[(dash + 1)..];
         if (upstream.IsEmpty || revision.IsEmpty) return false;
-        foreach (var c in upstream)
+        foreach (char c in upstream)
             if (!(IsLetter(c) || IsDigit(c) || c is '.' or '+' or '-' or '~')) return false;
-        foreach (var c in revision)
+        foreach (char c in revision)
             if (!(IsLetter(c) || IsDigit(c) || c is '.' or '+' or '~')) return false;
         result = new(epoch, upstream, revision);
         return true;
@@ -38,21 +38,21 @@ internal static class DebianVersion
 
     private static int ComparePart(ReadOnlySpan<char> left, ReadOnlySpan<char> right)
     {
-        var a = 0; var b = 0;
+        int a = 0; int b = 0;
         while (a < left.Length || b < right.Length)
         {
             while (a < left.Length && !IsDigit(left[a]) || b < right.Length && !IsDigit(right[b]))
             {
-                var x = a < left.Length && !IsDigit(left[a]) ? Order(left[a]) : 0;
-                var y = b < right.Length && !IsDigit(right[b]) ? Order(right[b]) : 0;
+                int x = a < left.Length && !IsDigit(left[a]) ? Order(left[a]) : 0;
+                int y = b < right.Length && !IsDigit(right[b]) ? Order(right[b]) : 0;
                 if (x != y) return x.CompareTo(y);
                 if (a < left.Length && !IsDigit(left[a])) a++;
                 if (b < right.Length && !IsDigit(right[b])) b++;
             }
-            var startA = a; var startB = b;
+            int startA = a; int startB = b;
             while (a < left.Length && IsDigit(left[a])) a++;
             while (b < right.Length && IsDigit(right[b])) b++;
-            var digits = CompareDigits(left[startA..a], right[startB..b]);
+            int digits = CompareDigits(left[startA..a], right[startB..b]);
             if (digits != 0) return digits;
         }
         return 0;
@@ -71,7 +71,7 @@ internal static class DebianVersion
     private static bool IsLetter(char c) => c is >= 'a' and <= 'z' or >= 'A' and <= 'Z';
     private static bool IsDigits(ReadOnlySpan<char> value)
     {
-        foreach (var c in value) if (!IsDigit(c)) return false;
+        foreach (char c in value) if (!IsDigit(c)) return false;
         return true;
     }
 

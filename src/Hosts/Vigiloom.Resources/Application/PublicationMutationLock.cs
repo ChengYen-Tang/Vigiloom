@@ -9,8 +9,8 @@ public static class PublicationMutationLock
 {
     public static async Task<bool> TryAcquireAsync(ResourcesDbContext db, CancellationToken token)
     {
-        var transaction = db.Database.CurrentTransaction ?? throw new InvalidOperationException("A transaction is required.");
-        await using var command = db.Database.GetDbConnection().CreateCommand();
+        IDbContextTransaction transaction = db.Database.CurrentTransaction ?? throw new InvalidOperationException("A transaction is required.");
+        await using System.Data.Common.DbCommand command = db.Database.GetDbConnection().CreateCommand();
         command.Transaction = transaction.GetDbTransaction();
         command.CommandText = "DECLARE @r int; EXEC @r = sys.sp_getapplock @Resource = N'Vigiloom.PublicationMutation', @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 5000; SELECT @r";
         return Convert.ToInt32(await command.ExecuteScalarAsync(token)) >= 0;

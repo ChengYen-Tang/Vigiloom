@@ -10,7 +10,7 @@ internal static class TemplateEndpoints
 {
     internal static void MapPublicTemplateManagement(this WebApplication app)
     {
-        var api = app.MapGroup("/api/v1/admin/publications/templates").RequireAuthorization(WorkspaceAccess.Administrator);
+        RouteGroupBuilder api = app.MapGroup("/api/v1/admin/publications/templates").RequireAuthorization(WorkspaceAccess.Administrator);
         api.MapGet("/", async (int? page, PublicTemplates templates, HttpContext context, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "no-store";
@@ -61,20 +61,20 @@ internal static class TemplateEndpoints
             context.Response.Headers.CacheControl = "no-store";
             return await ApiMutation.ExecuteAsync(context, async actor => Status(await changes.ConfirmRetireAsync(id, input, actor, token)), allowApiCredential: false);
         });
-        var settings = app.MapGroup("/api/v1/admin/publications").RequireAuthorization(WorkspaceAccess.Administrator);
+        RouteGroupBuilder settings = app.MapGroup("/api/v1/admin/publications").RequireAuthorization(WorkspaceAccess.Administrator);
         settings.MapGet("/{kind}/{id:guid}", async (string kind, Guid id, PublicationSettingsManager manager, HttpContext context, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            if (!TryKind(kind, out var resourceKind)) return Results.NotFound();
+            if (!TryKind(kind, out PublicationResourceKind resourceKind)) return Results.NotFound();
             return await manager.GetAsync(resourceKind, id, token) is { } result ? Results.Ok(result) : Results.NotFound();
         });
         settings.MapPut("/{kind}/{id:guid}", async (string kind, Guid id, PublicationChange change, PublicationSettingsManager manager, HttpContext context, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            if (!TryKind(kind, out var resourceKind)) return Results.NotFound();
+            if (!TryKind(kind, out PublicationResourceKind resourceKind)) return Results.NotFound();
             return await ApiMutation.ExecuteAsync(context, async actor =>
             {
-                var result = await manager.SetAsync(resourceKind, id, change, actor, token);
+                PublicationSaveResult result = await manager.SetAsync(resourceKind, id, change, actor, token);
                 return result.Status switch
                 {
                     PublicationSaveStatus.Updated => Results.Ok(result.Settings),

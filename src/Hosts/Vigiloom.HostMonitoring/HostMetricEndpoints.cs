@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http.HttpResults;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.HostMonitoring.Application;
 
@@ -13,11 +14,24 @@ internal static class HostMetricEndpoints
 
     private static void Map(WebApplication app, string path, bool external)
     {
-        var group = app.MapGroup(path);
+        RouteGroupBuilder group = app.MapGroup(path);
         if (external) group.RequireAuthorization("MonitoringApiRead").RequireRateLimiting("api-client");
         group.MapGet("", ReadAsync).Produces<HostMetricPage>().ProducesProblem(400).ProducesProblem(404);
         group.MapGet("/series", SeriesAsync).Produces<HostMetricSeriesPage>().ProducesProblem(400).ProducesProblem(404);
         group.MapGet("/aggregate", AggregateAsync).Produces<HostMetricAggregate>().ProducesProblem(400).ProducesProblem(404);
+        if (!external) group.MapGet("/performance", ReadPerformanceAsync);
+    }
+
+    private static async Task<Results<Ok<HostMetricValue[]>, NotFound, ProblemHttpResult>> ReadPerformanceAsync(Guid deviceId,
+        DateTimeOffset from, DateTimeOffset until, HostMetricReader history, IHttpClientFactory clients, HttpContext context, CancellationToken token)
+    {
+        context.Response.Headers.CacheControl = "private, no-store";
+        try
+        {
+            if (!await ResourceDevices.ExistsAsync(clients, deviceId, token)) return TypedResults.NotFound();
+            return TypedResults.Ok(await history.GetPerformanceAsync(deviceId, from, until, token));
+        }
+        catch (ArgumentException) { return TypedResults.Problem(statusCode: 400, title: "Invalid metric time range"); }
     }
 
     private static async Task<IResult> ReadAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor,
@@ -26,7 +40,7 @@ internal static class HostMetricEndpoints
         context.Response.Headers.CacheControl = "private, no-store";
         try
         {
-            var result = await history.GetAsync(deviceId, from, until, cursor, kind, token);
+            HostMetricPage? result = await history.GetAsync(deviceId, from, until, cursor, kind, token);
             return !await ResourceDevices.ExistsAsync(clients, deviceId, token) || result is null ? NotFound(context, "Device not found") : Results.Ok(result);
         }
         catch (ArgumentException) { return Results.Problem(statusCode: 400, title: "Invalid metric query"); }
@@ -38,7 +52,7 @@ internal static class HostMetricEndpoints
         context.Response.Headers.CacheControl = "private, no-store";
         try
         {
-            var result = await history.GetSeriesAsync(deviceId, from, until, kind, page ?? 0, token);
+            HostMetricSeriesPage? result = await history.GetSeriesAsync(deviceId, from, until, kind, page ?? 0, token);
             return !await ResourceDevices.ExistsAsync(clients, deviceId, token) || result is null ? NotFound(context, "Device not found") : Results.Ok(result);
         }
         catch (ArgumentException) { return Results.Problem(statusCode: 400, title: "Invalid metric series query"); }
@@ -51,7 +65,7 @@ internal static class HostMetricEndpoints
         context.Response.Headers.CacheControl = "private, no-store";
         try
         {
-            var result = await history.AggregateAsync(deviceId, agentId, from, until, kind, source, dimension, bucketSeconds, token);
+            HostMetricAggregate? result = await history.AggregateAsync(deviceId, agentId, from, until, kind, source, dimension, bucketSeconds, token);
             return !await ResourceDevices.ExistsAsync(clients, deviceId, token) || result is null ? NotFound(context, "Device or Agent not found") : Results.Ok(result);
         }
         catch (ArgumentException) { return Results.Problem(statusCode: 400, title: "Invalid metric aggregate query"); }

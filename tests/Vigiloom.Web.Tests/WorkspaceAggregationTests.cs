@@ -25,14 +25,19 @@ namespace Vigiloom.Web.Tests;
 public sealed class WorkspaceAggregationTests(TestContext context)
 {
     [TestMethod]
-    public Task LaterPageAbnormalDevicesAndIndependentServicesAreIncluded() =>
+    [DataRow(false)]
+    [DataRow(true)]
+    public Task LaterPageAbnormalDevicesAndIndependentServicesAreIncluded(bool pingFails) =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            var critical = Guid.CreateVersion7(); var host = Guid.CreateVersion7();
-            var healthyService = Guid.CreateVersion7(); var waitingService = Guid.CreateVersion7(); var stoppedService = Guid.CreateVersion7();
-            var devices = new Devices(critical, host);
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            Guid critical = Guid.CreateVersion7(); Guid host = Guid.CreateVersion7();
+            Guid healthyService = Guid.CreateVersion7(); Guid waitingService = Guid.CreateVersion7(); Guid stoppedService = Guid.CreateVersion7();
+            Devices devices = new(critical, host, pingFails);
+            Observations observations = new(healthyService, waitingService, stoppedService);
+            TaskCompletionSource agentStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Agents agents = new(agentStarted, pingFails);
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address); builder.UseSetting("Services:Resources:Url", "http://resources");
                 builder.UseSetting("Services:Network:Url", "http://network"); builder.UseSetting("Services:HostMonitoring:Url", "http://host");
@@ -42,65 +47,108 @@ public sealed class WorkspaceAggregationTests(TestContext context)
                     services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => devices);
                     services.AddHttpClient<RemoteGroupManagement>().ConfigurePrimaryHttpMessageHandler(() => new Groups());
                     services.AddHttpClient<RemoteServiceMembership>().ConfigurePrimaryHttpMessageHandler(() => new Membership(healthyService, waitingService, stoppedService));
-                    services.AddHttpClient<PublicObservationClient>().ConfigurePrimaryHttpMessageHandler(() => new Observations(healthyService, stoppedService));
-                    services.RemoveAll<IPingStatusReader>(); services.AddSingleton<IPingStatusReader>(new Ping(critical, host));
-                    services.RemoveAll<IAgentOverviewReader>(); services.AddSingleton<IAgentOverviewReader>(new Agents());
+                    services.AddHttpClient<PublicObservationClient>().ConfigurePrimaryHttpMessageHandler(() => observations);
+                    services.RemoveAll<IPingStatusReader>(); services.AddSingleton<IPingStatusReader>(new Ping(critical, host, devices.SecondPageStarted, agentStarted.Task, pingFails));
+                    services.RemoveAll<IAgentOverviewReader>(); services.AddSingleton<IAgentOverviewReader>(agents);
                 });
             });
-            using var anonymous = PingTestSite.Client(web); using var reader = PingTestSite.Client(web);
-            using (var denied = await anonymous.GetAsync("/api/v1/workspace/overview", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
+            using HttpClient anonymous = PingTestSite.Client(web); using HttpClient reader = PingTestSite.Client(web);
+            using (HttpResponseMessage denied = await anonymous.GetAsync("/api/v1/workspace/overview", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
             await PingTestSite.LoginAsync(reader, "reader", token);
-            using var response = await reader.GetAsync("/api/v1/workspace/overview", token);
+            using HttpResponseMessage response = await reader.GetAsync("/api/v1/workspace/overview", token);
             Assert.AreEqual(HttpStatusCode.OK, response.StatusCode); Assert.IsTrue(response.Headers.CacheControl?.NoStore);
-            var result = await response.Content.ReadFromJsonAsync<WorkspaceOverview>(cancellationToken: token);
+            WorkspaceOverview? result = await response.Content.ReadFromJsonAsync<WorkspaceOverview>(cancellationToken: token);
             Assert.IsNotNull(result); Assert.IsTrue(devices.ReadSecondPage);
+            if (pingFails)
+            {
+                Assert.IsTrue(result.Ping.Unavailable);
+                Assert.IsTrue(result.Agents.Unavailable);
+                Assert.IsFalse(result.Services.Unavailable);
+                Assert.IsTrue(agents.Cancelled);
+                Assert.IsTrue(devices.CancelledThirdPage);
+                return;
+            }
             Assert.IsFalse(result.Ping.Unavailable); Assert.IsFalse(result.Agents.Unavailable); Assert.IsFalse(result.Services.Unavailable);
             Assert.AreEqual(12, result.Ping.Total); Assert.AreEqual(critical, result.Ping.Items[0].Id);
-            Assert.HasCount(10, result.Ping.Items); Assert.IsFalse(result.Ping.Items.Any(x => x.Id == host));
+            Assert.HasCount(10, result.Ping.Items); Assert.DoesNotContain(x => x.Id == host, result.Ping.Items);
             Assert.AreEqual(host, Assert.ContainsSingle(result.Agents.Items).Id); Assert.AreEqual("離線", result.Agents.Items[0].State);
             Assert.AreEqual(3, result.Services.Total);
             Assert.AreEqual("正常", result.Services.Items.Single(x => x.Id == healthyService).State);
-            Assert.AreEqual("未知或資料不足", result.Services.Items.Single(x => x.Id == waitingService).State);
+            Assert.AreEqual("尚未設定健康檢查", result.Services.Items.Single(x => x.Id == waitingService).State);
+            Assert.IsNotNull(result.Services.Items.Single(x => x.Id == waitingService).LastTelemetryAt);
+            Assert.IsNotNull(result.Services.Items.Single(x => x.Id == healthyService).LastTelemetryAt);
+            Assert.AreEqual(1, observations.TelemetryRequests);
+            Assert.IsNull(result.Services.Items.Single(x => x.Id == stoppedService).LastTelemetryAt);
+            Assert.IsFalse(result.Services.Items.Single(x => x.Id == stoppedService).TelemetryUnavailable);
             Assert.AreEqual("收集已停止", result.Services.Items.Single(x => x.Id == stoppedService).State);
             Assert.AreEqual(1, result.Services.Attention);
             Assert.HasCount(2, result.Groups);
         }, context.CancellationToken);
 
-    private sealed class Devices(Guid critical, Guid host) : HttpMessageHandler
+    private sealed class Devices(Guid critical, Guid host, bool waitOnThirdPage) : HttpMessageHandler
     {
         private readonly Guid[] first = Enumerable.Range(0, 10).Select(_ => Guid.CreateVersion7()).ToArray();
+        private readonly TaskCompletionSource secondPageStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task SecondPageStarted => secondPageStarted.Task;
         public bool ReadSecondPage { get; private set; }
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        public bool CancelledThirdPage { get; private set; }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var second = request.RequestUri!.Query.Contains("page=2", StringComparison.Ordinal);
+            string query = request.RequestUri!.Query;
+            if (query.Contains("page=3", StringComparison.Ordinal))
+            {
+                try { await Task.Delay(Timeout.InfiniteTimeSpan, token); }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { CancelledThirdPage = true; throw; }
+                throw new InvalidOperationException("The abandoned device page returned.");
+            }
+            bool second = query.Contains("page=2", StringComparison.Ordinal);
             ReadSecondPage |= second;
-            var ids = second ? new[] { critical, host } : first;
-            var now = DateTimeOffset.UtcNow;
-            var items = ids.Select(id => new DeviceDetails(id, id == critical ? "Critical" : id == host ? "Host" : "Router", "host.example", [], id == host, true, false, now, now, Convert.ToBase64String(new byte[8]))).ToArray();
-            return Json(new DevicePage(items, second ? 2 : 1, 10, 12));
+            if (second) secondPageStarted.TrySetResult();
+            Guid[] ids = second ? [critical, host] : first;
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            DeviceDetails[] items = ids.Select(id => new DeviceDetails(id, id == critical ? "Critical" : id == host ? "Host" : "Router", "host.example", [], id == host, true, false, now, now, Convert.ToBase64String(new byte[8]))).ToArray();
+            return await Json(new DevicePage(items, second ? 2 : 1, 10, waitOnThirdPage ? 21 : 12));
         }
     }
-    private sealed class Ping(Guid critical, Guid host) : IPingStatusReader
+    private sealed class Ping(Guid critical, Guid host, Task secondPageStarted, Task agentStarted, bool fail) : IPingStatusReader
     {
         public Task<DevicePingStatus> GetStatusAsync(Guid id, IReadOnlyList<string> targets, string version, CancellationToken token) => Task.FromResult(Status(id));
-        public Task<IReadOnlyDictionary<Guid, DevicePingStatus>> GetStatusesAsync(IReadOnlyList<PingDeviceSnapshot> devices, CancellationToken token) =>
-            Task.FromResult<IReadOnlyDictionary<Guid, DevicePingStatus>>(devices.ToDictionary(x => x.Id, x => Status(x.Id)));
+        public async Task<IReadOnlyDictionary<Guid, DevicePingStatus>> GetStatusesAsync(IReadOnlyList<PingDeviceSnapshot> devices, CancellationToken token)
+        {
+            if (devices.Any(device => device.Id == host))
+            {
+                await agentStarted.WaitAsync(TimeSpan.FromSeconds(5), token);
+                if (fail) throw new HttpRequestException("Network service unavailable");
+            }
+            else await secondPageStarted.WaitAsync(TimeSpan.FromSeconds(5), token);
+            return devices.ToDictionary(x => x.Id, x => Status(x.Id));
+        }
         private DevicePingStatus Status(Guid id)
         {
-            var state = id == critical ? Reachability.Unreachable : id == host ? Reachability.Reachable : Reachability.Unknown;
+            Reachability state = id == critical ? Reachability.Unreachable : id == host ? Reachability.Reachable : Reachability.Unknown;
             return new(id, [new("host.example", null, "central", state, state.ToString(), null, null, DateTimeOffset.UtcNow, false)]);
         }
     }
-    private sealed class Agents : IAgentOverviewReader
+    private sealed class Agents(TaskCompletionSource started, bool waitForCancellation) : IAgentOverviewReader
     {
-        public Task<IReadOnlyDictionary<Guid, AgentConnectionStatus>> GetConnectionsAsync(IReadOnlyList<Guid> ids, CancellationToken token) =>
-            Task.FromResult<IReadOnlyDictionary<Guid, AgentConnectionStatus>>(ids.ToDictionary(id => id, id => new AgentConnectionStatus(id, AgentConnectionState.Offline, DateTimeOffset.UtcNow, 90)));
+        public bool Cancelled { get; private set; }
+
+        public async Task<IReadOnlyDictionary<Guid, AgentConnectionStatus>> GetConnectionsAsync(IReadOnlyList<Guid> ids, CancellationToken token)
+        {
+            if (ids.Count > 0) started.TrySetResult();
+            if (waitForCancellation)
+            {
+                try { await Task.Delay(TimeSpan.FromSeconds(5), token); }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { Cancelled = true; throw; }
+            }
+            return ids.ToDictionary(id => id, id => new AgentConnectionStatus(id, AgentConnectionState.Offline, DateTimeOffset.UtcNow, 90));
+        }
     }
     private sealed class Groups : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var now = DateTimeOffset.UtcNow;
+            DateTimeOffset now = DateTimeOffset.UtcNow;
             return Json(new GroupPage([new(Guid.CreateVersion7(), "A", null, 1, 0, 0, now, now, "v1"), new(Guid.CreateVersion7(), "B", null, 1, 0, 0, now, now, "v1")], 1, 50, 2));
         }
     }
@@ -109,13 +157,28 @@ public sealed class WorkspaceAggregationTests(TestContext context)
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Json(new GroupServicePage(
             [new(healthy, "Healthy", "prod", false), new(waiting, "Waiting", "prod", false), new(stopped, "Stopped", "prod", false)], 1, 50, 3));
     }
-    private sealed class Observations(Guid healthy, Guid stopped) : HttpMessageHandler
+    private sealed class Observations(Guid healthy, Guid waiting, Guid stopped) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Json(new Dictionary<Guid, PublicHealthOverview>
+        internal int TelemetryRequests { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            [healthy] = new(new(ServiceHealthState.Healthy, 1, 0), null, false, false),
-            [stopped] = new(new(ServiceHealthState.Unknown, 0, 0), null, true, false)
-        });
+            if (request.RequestUri!.AbsolutePath == "/internal/v1/reception/latest-by-service")
+            {
+                TelemetryRequests++;
+                Guid[]? ids = await request.Content!.ReadFromJsonAsync<Guid[]>(cancellationToken: token);
+                Assert.AreSequenceEqual(new[] { healthy, waiting, stopped }, ids, SequenceOrder.InAnyOrder);
+                DateTimeOffset now = DateTimeOffset.UtcNow;
+                return await Json(new Dictionary<Guid, DateTimeOffset?> { [healthy] = now, [waiting] = now, [stopped] = null });
+            }
+            Assert.AreEqual("/internal/v1/public-observation/statuses", request.RequestUri.AbsolutePath);
+            return await Json(new Dictionary<Guid, PublicHealthOverview>
+            {
+                [healthy] = new(new(ServiceHealthState.Healthy, 1, 0), null, false, false),
+                [waiting] = new(new(ServiceHealthState.Unknown, 0, 0, ServiceHealthUnknownReason.NotConfigured), null, false, false),
+                [stopped] = new(new(ServiceHealthState.Unknown, 0, 0), null, true, false)
+            });
+        }
     }
     private static Task<HttpResponseMessage> Json<T>(T value) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(value) });
 }

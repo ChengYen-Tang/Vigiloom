@@ -9,7 +9,7 @@ internal static class GroupEndpoints
 {
     public static void MapGroupManagement(this WebApplication app)
     {
-        var groups = app.MapGroup("/api/v1/groups").RequireRateLimiting("api-client");
+        RouteGroupBuilder groups = app.MapGroup("/api/v1/groups").RequireRateLimiting("api-client");
         groups.ProducesProblem(429);
         groups.MapGet("/", async (string? search, int? page, GroupManagement service, CancellationToken token) =>
             InvalidSearch(search, page) ? Results.BadRequest() : Results.Ok(await service.ListAsync(search, page ?? 1, token)))
@@ -72,6 +72,8 @@ internal static class GroupEndpoints
         GroupResultStatus.Success => Results.Ok(result.Group),
         GroupResultStatus.Invalid => Results.ValidationProblem(result.Errors!.ToDictionary(x => x.Key, x => x.Value)),
         GroupResultStatus.NotFound => Results.NotFound(),
+        GroupResultStatus.Protected => Results.Problem(statusCode: 409, title: "The Self system group cannot be deleted.",
+            extensions: new Dictionary<string, object?> { ["code"] = "protected_group" }),
         _ => Results.Problem(statusCode: 409, title: "The group has changed; reload and try again.",
             extensions: new Dictionary<string, object?> { ["code"] = "group_conflict" })
     };

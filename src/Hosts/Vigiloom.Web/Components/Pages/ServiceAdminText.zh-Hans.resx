@@ -239,7 +239,7 @@
   <data name="服務發現" xml:space="preserve"><value>服务发现</value></data>
   <data name="查看最近三分鐘仍有回報的服務；應用服務不需要綁定設備。" xml:space="preserve"><value>查看最近三分钟仍有回报的服务；应用服务不需要绑定设备。</value></data>
   <data name="加入後預設為私人；加入不代表已開始收集或服務正常。" xml:space="preserve"><value>加入后默认为私有；加入不代表已开始收集或服务正常。</value></data>
-  <data name="立即保存來源憑證" xml:space="preserve"><value>立即保存来源凭证</value></data>
+  <data name="請保存「{0}」的來源憑證" xml:space="preserve"><value>请保存“{0}”的来源凭证</value></data>
   <data name="憑證只顯示這一次。請安全保存，不要貼到網址或公開紀錄；遺失時可再次更換憑證。" xml:space="preserve"><value>凭证只显示这一次。请安全保存，不要贴到网址或公开记录；丢失时可再次更换凭证。</value></data>
   <data name="來源憑證" xml:space="preserve"><value>来源凭证</value></data>
   <data name="請將憑證安全交給負責設定應用來源的人員。來源開始回報後，最近三分鐘內有回報的服務會出現在下方清單，供管理員確認加入。" xml:space="preserve"><value>请将凭证安全交给负责设置应用来源的人员。来源开始回报后，最近三分钟内有回报的服务会出现在下方清单，供管理员确认加入。</value></data>
@@ -374,6 +374,7 @@
   <data name="來源選擇分頁" xml:space="preserve"><value>来源选择分页</value></data>
   <data name="上一頁來源" xml:space="preserve"><value>上一页来源</value></data>
   <data name="下一頁來源" xml:space="preserve"><value>下一页来源</value></data>
+  <data name="返回執行個體計數" xml:space="preserve"><value>返回实例计数</value></data>
   <data name="返回 Collector 回報" xml:space="preserve"><value>返回 Collector 回报</value></data>
   <data name="請選擇來源並輸入轉送元件名稱。" xml:space="preserve"><value>请选择来源并输入转送组件名称。</value></data>
   <data name="請確認移除來源對應的影響。" xml:space="preserve"><value>请确认移除来源对应的影响。</value></data>
@@ -568,9 +569,9 @@
   <data name="Agent 收據保存與清理" xml:space="preserve"><value>Agent 收据保留与清理</value></data>
   <data name="平台保留收據以辨識重送的批次。符合條件的收據每小時分批清理；清理不會刪除 Agent 已提交的觀測資料。" xml:space="preserve"><value>平台保留收据以辨识重传的批次。符合条件的收据每小时分批清理；清理不会删除 Agent 已提交的观测数据。</value></data>
   <data name="目前重送期限：{0} 秒；收據保存：{1} 天。已清理 {2} 筆收據。" xml:space="preserve"><value>当前重传期限：{0} 秒；收据保留：{1} 天。已清理 {2} 条收据。</value></data>
-  <data name="最近一次清理資料（UTC）：{0}。" xml:space="preserve"><value>最近一次清理数据（UTC）：{0}。</value></data>
+  <data name="最近一次刪除收據（UTC）：{0}。" xml:space="preserve"><value>最近一次删除收据（UTC）：{0}。</value></data>
   <data name="尚無紀錄" xml:space="preserve"><value>尚无记录</value></data>
-  <data name="失敗紀錄可至" xml:space="preserve"><value>失败记录可至</value></data>
+  <data name="查看背景工作狀態" xml:space="preserve"><value>查看后台任务状态</value></data>
   <data name="背景工作" xml:space="preserve"><value>后台任务</value></data>
   <data name="查詢。" xml:space="preserve"><value>查询。</value></data>
   <data name="目前尚未啟用收據清理。" xml:space="preserve"><value>目前尚未启用收据清理。</value></data>
@@ -641,8 +642,6 @@
   <data name="來源類型" xml:space="preserve"><value>来源类型</value></data>
   <data name="Windows 事件記錄" xml:space="preserve"><value>Windows 事件日志</value></data>
   <data name="文字檔" xml:space="preserve"><value>文本文件</value></data>
-  <data name="例如 System 或 /var/log/syslog" xml:space="preserve"><value>例如 System 或 /var/log/syslog</value></data>
-  <data name="Windows 請輸入事件記錄名稱，文字檔請輸入絕對路徑；journald 不需填寫。" xml:space="preserve"><value>Windows 请输入事件日志名称，文本文件请输入绝对路径；journald 无需填写。</value></data>
   <data name="只用於文字檔；文字檔須為 UTF-8。" xml:space="preserve"><value>仅用于文本文件；文本文件须为 UTF-8。</value></data>
   <data name="無法確認目前帳號。" xml:space="preserve"><value>无法确认当前账号。</value></data>
   <data name="來源數量已達上限。" xml:space="preserve"><value>来源数量已达上限。</value></data>
@@ -717,22 +716,27 @@
   <data name="下載中…" xml:space="preserve"><value>下载中…</value></data>
   <data name="下載 {0} {1}" xml:space="preserve"><value>下载 {0} {1}</value></data>
   <data name="下載" xml:space="preserve"><value>下载</value></data>
-  <data name="已下載版本" xml:space="preserve"><value>已下载版本</value></data>
+  <data name="平台套件目錄" xml:space="preserve"><value>平台软件包目录</value></data>
+  <data name="移除檔案" xml:space="preserve"><value>移除文件</value></data>
+  <data name="移除平台上的套件檔案後，版本紀錄會保留。需要時，可從上方的 GitHub 發布清單重新下載。" xml:space="preserve"><value>移除平台上的软件包文件后，版本记录会保留。需要时，可从上方的 GitHub 发布列表重新下载。</value></data>
+  <data name="本頁沒有套件版本。" xml:space="preserve"><value>本页没有软件包版本。</value></data>
+  <data name="平台套件目錄目前沒有版本。" xml:space="preserve"><value>平台软件包目录目前没有版本。</value></data>
   <data name="無法讀取套件清單，請稍後重試。" xml:space="preserve"><value>无法读取软件包列表，请稍后重试。</value></data>
-  <data name="已下載的 Agent 套件" xml:space="preserve"><value>已下载的 Agent 软件包</value></data>
+  <data name="平台套件目錄中的版本" xml:space="preserve"><value>平台软件包目录中的版本</value></data>
   <data name="平台" xml:space="preserve"><value>平台</value></data>
   <data name="大小" xml:space="preserve"><value>大小</value></data>
-  <data name="刪除 {0} {1}" xml:space="preserve"><value>删除 {0} {1}</value></data>
+  <data name="從平台移除 {0} {1} 的套件檔案" xml:space="preserve"><value>从平台移除 {0} {1} 的软件包文件</value></data>
   <data name="刪除" xml:space="preserve"><value>删除</value></data>
   <data name="套件清單分頁" xml:space="preserve"><value>软件包列表分页</value></data>
   <data name="目前沒有已下載的版本。" xml:space="preserve"><value>目前没有已下载的版本。</value></data>
   <data name="套件已下載。" xml:space="preserve"><value>软件包已下载。</value></data>
+  <data name="返回 Agent 版本" xml:space="preserve"><value>返回 Agent 版本</value></data>
   <data name="找不到指定的套件。" xml:space="preserve"><value>找不到指定的软件包。</value></data>
   <data name="版本內容已變更，或舊套件資訊遺失但仍被指派。請確認版本，必要時先清除指派。" xml:space="preserve"><value>版本内容已更改，或旧软件包信息丢失但仍被指派。请确认版本，必要时先清除指派。</value></data>
   <data name="下載或驗證失敗，請稍後重試。" xml:space="preserve"><value>下载或验证失败，请稍后重试。</value></data>
-  <data name="已刪除套件。" xml:space="preserve"><value>已删除软件包。</value></data>
-  <data name="此版本仍在使用或已被指派，無法刪除。" xml:space="preserve"><value>此版本仍在使用或已被指派，无法删除。</value></data>
-  <data name="無法刪除套件，請稍後重試。" xml:space="preserve"><value>无法删除软件包，请稍后重试。</value></data>
+  <data name="已從平台移除套件檔案。" xml:space="preserve"><value>已从平台移除软件包文件。</value></data>
+  <data name="此版本仍在使用或已被指派，無法移除套件檔案。" xml:space="preserve"><value>此版本仍在使用或已被指派，无法移除软件包文件。</value></data>
+  <data name="無法移除套件檔案，請稍後重試。" xml:space="preserve"><value>无法移除软件包文件，请稍后重试。</value></data>
   <data name="Agent 身分" xml:space="preserve"><value>Agent 身份</value></data>
   <data name="無法載入設備" xml:space="preserve"><value>无法加载设备</value></data>
   <data name="設備可能不存在或暫時無法讀取。" xml:space="preserve"><value>设备可能不存在或暂时无法读取。</value></data>
@@ -825,7 +829,12 @@
   <data name="試跑規則後再啟用；規則支援不代表設備已收集所需日誌。" xml:space="preserve"><value>试运行规则后再启用；规则受支持不代表设备已收集所需日志。</value></data>
   <data name="正在載入規則…" xml:space="preserve"><value>正在加载规则…</value></data>
   <data name="規則來源無法使用" xml:space="preserve"><value>规则来源无法使用</value></data>
-  <data name="請確認情報來源已啟用、已選用版本且資料未過期。" xml:space="preserve"><value>请确认情报来源已启用、已选择版本且数据未过期。</value></data>
+  <data name="SigmaHQ 來源已停用。請在來源的更新設定中啟用。" xml:space="preserve"><value>SigmaHQ 来源已停用。请在来源的更新设置中启用。</value></data>
+  <data name="尚未選用 SigmaHQ 規則版本。請到來源版本選用要試跑的版本。" xml:space="preserve"><value>尚未选择 SigmaHQ 规则版本。请到来源版本中选择要试运行的版本。</value></data>
+  <data name="SigmaHQ 來源資料已過期。請查看更新設定與最近更新結果。" xml:space="preserve"><value>SigmaHQ 来源数据已过期。请查看更新设置和最近更新结果。</value></data>
+  <data name="SigmaHQ 來源版本已變更。請重新整理規則清單。" xml:space="preserve"><value>SigmaHQ 来源版本已变更。请刷新规则列表。</value></data>
+  <data name="目前無法載入 SigmaHQ 規則。請查看情報來源狀態。" xml:space="preserve"><value>当前无法加载 SigmaHQ 规则。请查看情报来源状态。</value></data>
+  <data name="查看 SigmaHQ 來源" xml:space="preserve"><value>查看 SigmaHQ 来源</value></data>
   <data name="前往情報來源" xml:space="preserve"><value>前往情报来源</value></data>
   <data name="目前來源的規則" xml:space="preserve"><value>当前来源的规则</value></data>
   <data name="來源版本：{0}" xml:space="preserve"><value>来源版本：{0}</value></data>
@@ -992,6 +1001,7 @@
   <data name="無法啟用版本，請確認檢查狀態並重新整理。" xml:space="preserve"><value>无法启用版本，请确认检查状态并刷新。</value></data>
   <data name="無法啟用版本，請稍後再試。" xml:space="preserve"><value>无法启用版本，请稍后重试。</value></data>
   <data name="安全設定基準" xml:space="preserve"><value>安全设置基准</value></data>
+  <data name="返回安全設定基準" xml:space="preserve"><value>返回安全设置基准</value></data>
   <data name="唯讀檢查已選用的安全設定，不會自動修改設備；檢查結果不代表設備沒有其他風險。" xml:space="preserve"><value>只读检查已选用的安全设置，不会自动修改设备；检查结果不代表设备没有其他风险。</value></data>
   <data name="無法載入基準檢查結果，請稍後重新整理。" xml:space="preserve"><value>无法加载基准检查结果，请稍后刷新。</value></data>
   <data name="目前沒有基準檢查資料。" xml:space="preserve"><value>目前没有基准检查数据。</value></data>
@@ -1111,7 +1121,61 @@
   <data name="此版本沒有支援帳密自動註冊的安裝包，請選擇較新的版本。" xml:space="preserve"><value>此版本没有支持账号密码自动注册的安装包，请选择较新的版本。</value></data>
   <data name="指令使用目前瀏覽器的網址；請確認目標電腦可以連線。" xml:space="preserve"><value>命令使用当前浏览器的网址；请确认目标电脑可以连接。</value></data>
   <data name="移除 Agent" xml:space="preserve"><value>移除 Agent</value></data>
-  <data name="預設移除服務並保留本機資料；加入完整移除參數會清除本機 Agent 與 Updater 資料，不會刪除平台資料。" xml:space="preserve"><value>默认移除服务并保留本机数据；添加完全移除参数会清除本机 Agent 与 Updater 数据，不会删除平台数据。</value></data>
+  <data name="以系統管理員或 root 移除服務，保留本機程式與資料供還原。" xml:space="preserve"><value>以管理员或 root 身份移除服务，保留本机程序和数据供还原。</value></data>
+  <data name="完整移除並清除本機資料" xml:space="preserve"><value>完全移除并清除本机数据</value></data>
+  <data name="這些指令會刪除本機的 Agent、Updater 及其資料。平台上的設備與歷史仍會保留。" xml:space="preserve"><value>这些命令会删除本机的 Agent、Updater 及其数据。平台上的设备和历史记录仍会保留。</value></data>
+  <data name="Windows 移除服務指令" xml:space="preserve"><value>Windows 移除服务命令</value></data>
+  <data name="Linux 移除服務指令" xml:space="preserve"><value>Linux 移除服务命令</value></data>
   <data name="Windows 完整移除指令" xml:space="preserve"><value>Windows 完全移除命令</value></data>
   <data name="Linux 完整移除指令" xml:space="preserve"><value>Linux 完全移除命令</value></data>
+  <data name="HTTP 健康檢查網址（選填）" xml:space="preserve"><value>HTTP 健康检查网址（选填）</value></data>
+  <data name="留空可先加入並收集遙測；網址必須能從 Vigiloom 連線，且位址須在允許的網段內。" xml:space="preserve"><value>留空可先加入并收集遥测；Vigiloom 必须能够访问该网址，且地址须在允许的网段内。</value></data>
+  <data name="請輸入有效的 HTTP 或 HTTPS 健康檢查網址，不可包含帳號密碼或片段。" xml:space="preserve"><value>请输入有效的 HTTP 或 HTTPS 健康检查网址，不可包含账号密码或片段。</value></data>
+  <data name="服務已加入，健康檢查已儲存。請確認健康檢查允許的網段設定。" xml:space="preserve"><value>服务已加入，健康检查已保存。请确认健康检查允许的网段设置。</value></data>
+  <data name="服務已加入，但健康檢查未儲存；請到健康檢查設定頁再次新增。" xml:space="preserve"><value>服务已加入，但健康检查未保存；请到健康检查设置页重新添加。</value></data>
+  <data name="服務已加入，但無法確認健康檢查設定結果；請先到健康檢查設定頁確認，再視需要新增。" xml:space="preserve"><value>服务已加入，但无法确认健康检查设置结果；请先到健康检查设置页确认，再按需添加。</value></data>
+  <data name="開啟此服務的健康檢查設定" xml:space="preserve"><value>打开此服务的健康检查设置</value></data>
+  <data name="原先輸入的健康檢查網址" xml:space="preserve"><value>之前输入的健康检查网址</value></data>
+  <data name="新增應用服務" xml:space="preserve"><value>新增应用服务</value></data>
+  <data name="建立應用服務並設定健康檢查與遙測來源；應用服務不需要綁定設備。" xml:space="preserve"><value>创建应用服务并设置健康检查与遥测来源；应用服务不需要绑定设备。</value></data>
+  <data name="請將憑證安全交給負責設定應用來源的人員。建立應用服務時選擇此來源。" xml:space="preserve"><value>请将凭证安全交给负责设置应用来源的人员。创建应用服务时选择此来源。</value></data>
+  <data name="命名空間（選填）" xml:space="preserve"><value>命名空间（选填）</value></data>
+  <data name="遙測來源" xml:space="preserve"><value>遥测来源</value></data>
+  <data name="來源憑證用於接收應用遙測；撤銷後，該來源會立即失去回報授權。" xml:space="preserve"><value>来源凭证用于接收应用遥测；撤销后，该来源会立即失去上报授权。</value></data>
+  <data name="建立服務。" xml:space="preserve"><value>创建服务。</value></data>
+  <data name="建立應用服務，並選擇對應的來源。" xml:space="preserve"><value>创建应用服务，并选择对应的来源。</value></data>
+  <data name="應用主動回報" xml:space="preserve"><value>应用主动上报</value></data>
+  <data name="平台檢查 HTTP" xml:space="preserve"><value>平台检查 HTTP</value></data>
+  <data name="健康資料來源" xml:space="preserve"><value>健康数据来源</value></data>
+  <data name="HTTP 檢查網址" xml:space="preserve"><value>HTTP 检查网址</value></data>
+  <data name="選擇應用主動回報時不需填寫網址。" xml:space="preserve"><value>选择应用主动上报时无需填写网址。</value></data>
+  <data name="此政策只適用於平台主動連線的 HTTP 健康檢查；應用主動回報不受網段設定影響。每行輸入一個 IP 位址或 CIDR 網段。" xml:space="preserve"><value>此策略只适用于平台主动连接的 HTTP 健康检查；应用主动上报不受网段设置影响。每行输入一个 IP 地址或 CIDR 网段。</value></data>
+  <data name="尚未設定允許網段，平台不會執行 HTTP 健康檢查。" xml:space="preserve"><value>尚未设置允许网段，平台不会执行 HTTP 健康检查。</value></data>
+  <data name="應用主動回報時，使用來源憑證在 Authorization 標頭傳送 Bearer 權杖，以 POST 將 JSON 傳至下方路徑；state 1、2、3 分別代表正常、降級、異常。每次檢查產生新的 UUID v7 作為 reportId，重送同一結果時保留原值，observedAt 使用 UTC。" xml:space="preserve"><value>应用主动上报时，使用来源凭证在 Authorization 标头发送 Bearer 令牌，以 POST 将 JSON 发送至下方路径；state 1、2、3 分别代表正常、降级、异常。每次检查生成新的 UUID v7 作为 reportId，重发同一结果时保留原值，observedAt 使用 UTC。</value></data>
+  <data name="選擇 HTTP 時可留空稍後設定；填寫的網址須能從 Vigiloom 連線，且位址須在允許網段內。應用主動回報不需網址。" xml:space="preserve"><value>选择 HTTP 时可留空稍后设置；填写的网址须能从 Vigiloom 连接，且地址须在允许网段内。应用主动上报不需要网址。</value></data>
+  <data name="健康狀態供判斷參考；資料不足不代表實例已移除。" xml:space="preserve"><value>健康状态仅供参考；数据不足不代表实例已移除。</value></data>
+  <data name="健康狀態" xml:space="preserve"><value>健康状态</value></data>
+  <data name="正常" xml:space="preserve"><value>正常</value></data>
+  <data name="降級" xml:space="preserve"><value>降级</value></data>
+  <data name="異常" xml:space="preserve"><value>异常</value></data>
+  <data name="未知或資料不足" xml:space="preserve"><value>未知或数据不足</value></data>
+  <data name="本頁沒有已下載的版本。" xml:space="preserve"><value>本页没有已下载的版本。</value></data>
+  <data name="確認 Agent 已連線" xml:space="preserve"><value>确认 Agent 已连接</value></data>
+  <data name="在設備清單選擇剛安裝的主機。設備詳情會顯示 Agent 狀態與最後回報時間。" xml:space="preserve"><value>在设备列表中选择刚安装的主机。设备详情会显示 Agent 状态和最后上报时间。</value></data>
+  <data name="查看最新加入的設備" xml:space="preserve"><value>查看最新加入的设备</value></data>
+  <data name="更新掃描進度" xml:space="preserve"><value>刷新扫描进度</value></data>
+  <data name="查看主機日誌" xml:space="preserve"><value>查看主机日志</value></data>
+  <data name="查看檔案完整性" xml:space="preserve"><value>查看文件完整性</value></data>
+  <data name="返回服務詳情" xml:space="preserve"><value>返回服务详情</value></data>
+  <data name="永久刪除" xml:space="preserve"><value>永久删除</value></data>
+  <data name="永久刪除「{0}」及其專屬監控歷史與部署關聯？此操作無法復原。平台會保留操作稽核。" xml:space="preserve"><value>永久删除“{0}”及其专属监控历史与部署关联？此操作无法撤销。平台会保留操作审计。</value></data>
+  <data name="我確認永久刪除這個執行個體" xml:space="preserve"><value>我确认永久删除这个实例</value></data>
+  <data name="確認永久刪除" xml:space="preserve"><value>确认永久删除</value></data>
+  <data name="已刪除「{0}」。相關服務將在背景清除專屬紀錄。" xml:space="preserve"><value>已删除“{0}”。相关服务将在后台清除专属记录。</value></data>
+  <data name="選擇由平台檢查 HTTP 端點，或由應用主動回報健康狀態。" xml:space="preserve"><value>选择由平台检查 HTTP 端点，或由应用主动上报健康状态。</value></data>
+  <data name="輸入 Windows 事件通道名稱，例如 System。" xml:space="preserve"><value>输入 Windows 事件通道名称，例如 System。</value></data>
+  <data name="輸入文字檔的絕對路徑，例如 /var/log/syslog。" xml:space="preserve"><value>输入文本文件的绝对路径，例如 /var/log/syslog。</value></data>
+  <data name="此來源會讀取本機的 systemd journal，無需指定位置。" xml:space="preserve"><value>此来源读取本机的 systemd journal，无需指定位置。</value></data>
+  <data name="版本與平台" xml:space="preserve"><value>版本与平台</value></data>
+  <data name="選擇版本" xml:space="preserve"><value>选择版本</value></data>
 </root>

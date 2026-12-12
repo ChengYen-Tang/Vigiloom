@@ -5,7 +5,7 @@ internal static class CompensatedSum
 {
     internal static void Add(ref double sum, ref double correction, double value)
     {
-        var next = sum + value;
+        double next = sum + value;
         correction += Math.Abs(sum) >= Math.Abs(value) ? sum - next + value : value - next + sum;
         sum = next;
     }

@@ -8,7 +8,7 @@ internal sealed class HostLogEvidenceReader(HttpClient client)
 {
     public async Task<HostLogEvidenceView?> GetAsync(Guid deviceId, Guid agentId, Guid messageId, CancellationToken token)
     {
-        using var response = await client.GetAsync($"internal/v1/host-logs/{deviceId:D}/{agentId:D}/{messageId:D}", token);
+        using HttpResponseMessage response = await client.GetAsync($"internal/v1/host-logs/{deviceId:D}/{agentId:D}/{messageId:D}", token);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<HostLogEvidenceView>(cancellationToken: token)

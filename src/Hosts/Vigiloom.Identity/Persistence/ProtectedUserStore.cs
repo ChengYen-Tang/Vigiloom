@@ -23,7 +23,7 @@ public sealed class ProtectedUserStore(IdentityAccessDbContext context, IDataPro
 
     public override async Task<string?> GetTokenAsync(Account user, string loginProvider, string name, CancellationToken cancellationToken = default)
     {
-        var value = await base.GetTokenAsync(user, loginProvider, name, cancellationToken);
+        string? value = await base.GetTokenAsync(user, loginProvider, name, cancellationToken);
         return value is not null && IsAuthenticatorSecret(loginProvider, name) ? Protector(user.Id).Unprotect(value) : value;
     }
 

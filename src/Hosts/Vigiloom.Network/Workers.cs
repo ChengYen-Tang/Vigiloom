@@ -13,12 +13,12 @@ internal abstract class PollingWorker<T>(IServiceScopeFactory scopes, ILogger lo
     protected abstract Task RunAsync(T worker, CancellationToken token);
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(interval);
+        using PeriodicTimer timer = new(interval);
         do
         {
             try
             {
-                await using var scope = scopes.CreateAsyncScope();
+                await using AsyncServiceScope scope = scopes.CreateAsyncScope();
                 await RunAsync(scope.ServiceProvider.GetRequiredService<T>(), stoppingToken);
                 diagnostics?.Record(isPing, null);
             }
@@ -30,7 +30,14 @@ internal abstract class PollingWorker<T>(IServiceScopeFactory scopes, ILogger lo
 
 internal sealed class PingWorker(IServiceScopeFactory scopes, ILogger<PingWorker> logger, NetworkDiagnostics diagnostics) : PollingWorker<PingRunner>(scopes, logger, TimeSpan.FromSeconds(1), diagnostics, true)
 {
-    protected override Task RunAsync(PingRunner worker, CancellationToken token) => worker.RunOnceAsync(token);
+    private string? revision;
+
+    protected override async Task RunAsync(PingRunner worker, CancellationToken token)
+    {
+        string? previous = revision;
+        revision = null;
+        revision = await worker.RunOnceAsync(token, previous);
+    }
 }
 internal sealed class SpeedWorker(IServiceScopeFactory scopes, ILogger<SpeedWorker> logger, NetworkDiagnostics diagnostics) : PollingWorker<SpeedRunner>(scopes, logger, TimeSpan.FromSeconds(1), diagnostics)
 {
@@ -55,7 +62,7 @@ internal sealed class NetworkMaintenanceSchedule(IRecurringJobManager jobs) : IH
 {
     public Task StartAsync(CancellationToken token)
     {
-        var options = new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc };
+        RecurringJobOptions options = new() { TimeZone = TimeZoneInfo.Utc };
         jobs.AddOrUpdate("vigiloom-ping-retention", Job.FromExpression<INetworkPingRetentionJob>(job => job.RunAsync(CancellationToken.None), "network"), Cron.Hourly(), options);
         jobs.AddOrUpdate("vigiloom-speed-retention", Job.FromExpression<INetworkSpeedRetentionJob>(job => job.RunAsync(CancellationToken.None), "network"), Cron.Hourly(), options);
         jobs.AddOrUpdate("vigiloom-ping-rollup-backfill", Job.FromExpression<INetworkPingRollupJob>(job => job.RunAsync(CancellationToken.None), "network"), "* * * * *", options);

@@ -20,7 +20,7 @@ internal readonly record struct MetricWindow(ulong Start, ulong End)
 
     private static bool TryCreate(ulong timestamp, out MetricWindow window)
     {
-        var start = timestamp - timestamp % WidthNanoseconds;
+        ulong start = timestamp - timestamp % WidthNanoseconds;
         if (start > ulong.MaxValue - WidthNanoseconds) { window = default; return false; }
         window = new(start, start + WidthNanoseconds);
         return true;

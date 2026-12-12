@@ -145,12 +145,12 @@ public sealed record LogQuotaChanged(LogQuotaAuditValues Previous, LogQuotaAudit
     string PreviousVersion, string CurrentVersion) : OperationAuditDetails;
 public sealed record TraceQuotaChanged(LogQuotaAuditValues Previous, LogQuotaAuditValues Current,
     string PreviousVersion, string CurrentVersion) : OperationAuditDetails;
-public enum ServiceInstanceAction { Retired = 1, Restored = 2 }
+public enum ServiceInstanceAction { Retired = 1, Restored = 2, Deleted = 3 }
 public sealed record ServiceInstanceChanged(ServiceInstanceAction Action, Guid ServiceId) : OperationAuditDetails;
 public enum DeploymentLinkAction { Created = 1, Ended = 2 }
 /// <summary>Only resource identifiers are audited; the administrator's evidence text is excluded.</summary>
 public sealed record DeploymentLinkChanged(DeploymentLinkAction Action, Guid DeviceId, Guid ServiceInstanceId) : OperationAuditDetails;
-public enum ServiceCollectionAction { Stopped = 1, Resumed = 2, Archived = 3, Restored = 4 }
+public enum ServiceCollectionAction { Stopped = 1, Resumed = 2, Archived = 3, Restored = 4, SourceRelinked = 5 }
 public sealed record ServiceCollectionChanged(ServiceCollectionAction Action) : OperationAuditDetails;
 public enum CollectorAction { Registered = 1, RouteAdded = 2, RouteRemoved = 3 }
 /// <summary>Records identifiers only, never credentials or arbitrary exporter text.</summary>

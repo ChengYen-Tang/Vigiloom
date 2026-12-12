@@ -1,0 +1,83 @@
+@using System.Security.Claims
+@using Microsoft.AspNetCore.WebUtilities
+@using Vigiloom.Contracts.Resources
+@using Vigiloom.Contracts.Services
+@using Vigiloom.Web.Services
+@inject SourceManagement Sources
+@inject ApplicationRegistrationClient Registration
+@inject NavigationManager Navigation
+@inject ILogger<RelinkSource> Logger
+
+<WorkspaceDialog Title="@Title" CloseUrl="@Back">
+    <div class="detail-stack">
+        <div><h2>@Title</h2><small>@Service.SourceName · @Service.Name · @Service.Environment</small></div>
+        @if (error is not null) { <p class="bad" role="alert">@error</p> }
+        <form method="post" @formname="relink-source" @onsubmit="SaveAsync" class="form-grid">
+            <AntiforgeryToken />
+            <input type="hidden" name="version" value="@Service.Version" />
+            <label>@T("服務", "服务", "Application")<strong>@Service.Name · @Service.Environment</strong></label>
+            <label>@T("來源", "来源", "Source")
+                <select name="sourceId" required>
+                    <option value="">@T("選擇尚未綁定的來源", "选择尚未绑定的来源", "Select an unassigned source")</option>
+                    @foreach (ServiceSourceSummary source in choices) { <option value="@source.Id">@source.Name</option> }
+                </select>
+            </label>
+            @if (choices.Count == 0 && error is null) { <small>@T("目前沒有可用來源", "当前没有可用来源", "No unassigned sources available")</small> }
+            <div class="detail-note">@T("後續遙測將從新來源接收，既有歷史保留在此服務。", "后续遥测将从新来源接收，已有历史保留在此服务。", "Future telemetry will use this source. Existing history stays with this service.")</div>
+            <div class="actions"><a class="button" href="@Back">@T("取消", "取消", "Cancel")</a>
+                <button class="button primary" type="submit" disabled="@(choices.Count == 0)">@T("儲存對應", "保存映射", "Save mapping")</button></div>
+        </form>
+    </div>
+</WorkspaceDialog>
+
+@code {
+    [Parameter, EditorRequired] public ManagedServiceSummary Service { get; set; } = default!;
+    [Parameter, EditorRequired] public string Back { get; set; } = "";
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private static string Title => T("重新連結遙測來源", "重新关联遥测来源", "Relink telemetry source");
+    private readonly List<ServiceSourceSummary> choices = [];
+    private string? error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        choices.Clear();
+        try
+        {
+            for (int page = 1; page <= 200; page++)
+            {
+                IReadOnlyList<ServiceSourceSummary> batch = await Sources.ListAsync(page, HttpContext.RequestAborted);
+                choices.AddRange(batch.Where(item => !item.IsSelf && !item.InUse && !item.RevokedAt.HasValue && item.Id != Service.SourceId));
+                if (batch.Count < 50) break;
+            }
+        }
+        catch (HttpRequestException exception)
+        {
+            Logger.LogWarning(exception, "Unable to load available telemetry sources.");
+            error = T("暫時無法取得來源", "暂时无法获取来源", "Sources temporarily unavailable");
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (!HttpContext.User.IsInRole(WorkspaceAccess.Administrator) ||
+            !Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor)) return;
+        CancellationToken token = HttpContext.RequestAborted;
+        IFormCollection values = await HttpContext.Request.ReadFormAsync(token);
+        if (Guid.TryParse(values["sourceId"], out Guid source) && choices.Any(item => item.Id == source))
+        {
+            try
+            {
+                if (await Registration.RelinkAsync(Service.Id, values["version"].ToString(), source, actor, token) == ApplicationStateChangeStatus.Updated)
+                {
+                    Navigation.NavigateTo(QueryHelpers.AddQueryString(Back, "sourceUpdated", "true"), forceLoad: true);
+                    return;
+                }
+            }
+            catch (HttpRequestException exception)
+            {
+                Logger.LogWarning(exception, "Unable to relink application {ServiceId}.", Service.Id);
+            }
+        }
+        error = T("無法更新，請重新確認服務和可用來源。", "无法更新，请重新确认服务和可用来源。", "Could not update. Check the application and available sources.");
+    }
+}

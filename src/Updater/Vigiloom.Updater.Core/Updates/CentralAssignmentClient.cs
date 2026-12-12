@@ -18,7 +18,7 @@ public sealed class CentralAssignmentClient(HttpClient http, TimeProvider clock)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (!request.IsValid()) return new(CurrentAssignmentStatus.Unauthorized);
-        var assignment = await GetCurrentAsync(server, expectedDeviceId, request.Credential, token);
+        CurrentAssignment assignment = await GetCurrentAsync(server, expectedDeviceId, request.Credential, token);
         return assignment is { Status: CurrentAssignmentStatus.Available, Target: not null } &&
             assignment.Target.UpdateId != request.UpdateId ? new(CurrentAssignmentStatus.Changed) : assignment;
     }
@@ -30,28 +30,28 @@ public sealed class CentralAssignmentClient(HttpClient http, TimeProvider clock)
         if (!server.IsAbsoluteUri || !Vigiloom.BuildingBlocks.Networking.ServerConnection.IsHttp(server) || server.UserInfo.Length != 0 ||
             server.Query.Length != 0 || server.Fragment.Length != 0)
             throw new ArgumentException("An HTTP or HTTPS Agent server without credentials, query or fragment is required.", nameof(server));
-        if (expectedDeviceId.Version != 7 || !UpdateHandoff.TryGetAgentId(credential, out var agentId))
+        if (expectedDeviceId.Version != 7 || !UpdateHandoff.TryGetAgentId(credential, out Guid agentId))
             return new(CurrentAssignmentStatus.Unauthorized);
-        var origin = new Uri(server.AbsoluteUri.TrimEnd('/') + "/", UriKind.Absolute);
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15), clock);
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
+        Uri origin = new(server.AbsoluteUri.TrimEnd('/') + "/", UriKind.Absolute);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(15), clock);
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
         try
         {
-            using var identityRequest = Request(new Uri(origin, "api/v1/agent/identity"), credential);
-            using var identityResponse = await http.SendAsync(identityRequest, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            using HttpRequestMessage identityRequest = Request(new Uri(origin, "api/v1/agent/identity"), credential);
+            using HttpResponseMessage identityResponse = await http.SendAsync(identityRequest, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             if (identityResponse.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) return new(CurrentAssignmentStatus.Unauthorized);
             if (identityResponse.StatusCode != HttpStatusCode.OK) return new(CurrentAssignmentStatus.Unavailable);
             await identityResponse.Content.LoadIntoBufferAsync(4096, timeout.Token);
-            var identity = await identityResponse.Content.ReadFromJsonAsync<MachineIdentity>(cancellationToken: timeout.Token);
+            MachineIdentity? identity = await identityResponse.Content.ReadFromJsonAsync<MachineIdentity>(cancellationToken: timeout.Token);
             if (identity is null || identity.AgentId != agentId || identity.DeviceId != expectedDeviceId) return new(CurrentAssignmentStatus.WrongDevice);
 
-            using var assignmentRequest = Request(new Uri(origin, "api/v1/agent/version-assignment"), credential);
-            using var assignmentResponse = await http.SendAsync(assignmentRequest, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            using HttpRequestMessage assignmentRequest = Request(new Uri(origin, "api/v1/agent/version-assignment"), credential);
+            using HttpResponseMessage assignmentResponse = await http.SendAsync(assignmentRequest, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             if (assignmentResponse.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) return new(CurrentAssignmentStatus.Unauthorized);
             if (assignmentResponse.StatusCode == HttpStatusCode.NoContent) return new(CurrentAssignmentStatus.Changed);
             if (assignmentResponse.StatusCode != HttpStatusCode.OK) return new(CurrentAssignmentStatus.Unavailable);
             await assignmentResponse.Content.LoadIntoBufferAsync(4096, timeout.Token);
-            var target = await assignmentResponse.Content.ReadFromJsonAsync<AgentVersionTarget>(cancellationToken: timeout.Token);
+            AgentVersionTarget? target = await assignmentResponse.Content.ReadFromJsonAsync<AgentVersionTarget>(cancellationToken: timeout.Token);
             if (target?.IsValid() != true) return new(CurrentAssignmentStatus.Unavailable);
             return new(CurrentAssignmentStatus.Available, target);
         }

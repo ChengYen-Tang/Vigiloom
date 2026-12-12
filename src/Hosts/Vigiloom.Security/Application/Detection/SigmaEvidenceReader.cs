@@ -11,22 +11,22 @@ public sealed class SigmaEvidenceReader(IDbContextFactory<SecurityAnalysisDbCont
 {
     public async Task<SigmaEvidence?> GetAsync(Guid testId, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
         var evidence = await (from test in db.SigmaRuleTests.AsNoTracking()
             join rule in db.SigmaRules.AsNoTracking() on new { test.RevisionId, test.Path } equals new { rule.RevisionId, rule.Path }
             where test.Id == testId
             select new { test.RevisionId, test.Path, test.Digest, test.SamplesJson, rule.Content, RuleDigest = rule.Digest }).SingleOrDefaultAsync(token);
         if (evidence is null || !string.Equals(evidence.Digest, Convert.ToHexStringLower(evidence.RuleDigest), StringComparison.OrdinalIgnoreCase)) return null;
-        IReadOnlyList<SigmaRuleException>? exceptions = SigmaExceptions.TryRead(evidence.SamplesJson, out var items) ? items : null;
-        var baseSpecified = false;
+        IReadOnlyList<SigmaRuleException>? exceptions = SigmaExceptions.TryRead(evidence.SamplesJson, out IReadOnlyList<SigmaRuleException>? items) ? items : null;
+        bool baseSpecified = false;
         string? baseRule = null;
-        using var json = JsonDocument.Parse(evidence.SamplesJson);
-        if (json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty("BasePath", out var path))
+        using JsonDocument json = JsonDocument.Parse(evidence.SamplesJson);
+        if (json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty("BasePath", out JsonElement path))
         {
             baseSpecified = true;
-            if (path.ValueKind == JsonValueKind.String && json.RootElement.TryGetProperty("BaseSha256", out var digest) && digest.ValueKind == JsonValueKind.String)
+            if (path.ValueKind == JsonValueKind.String && json.RootElement.TryGetProperty("BaseSha256", out JsonElement digest) && digest.ValueKind == JsonValueKind.String)
             {
-                var basePath = path.GetString();
+                string? basePath = path.GetString();
                 var source = await db.SigmaRules.AsNoTracking().Where(x => x.RevisionId == evidence.RevisionId && x.Path == basePath)
                     .Select(x => new { x.Content, x.Digest }).SingleOrDefaultAsync(token);
                 if (source is not null && string.Equals(digest.GetString(), Convert.ToHexStringLower(source.Digest), StringComparison.OrdinalIgnoreCase))

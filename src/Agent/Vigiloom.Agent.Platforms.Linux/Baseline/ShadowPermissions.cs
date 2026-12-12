@@ -24,20 +24,20 @@ public static partial class ShadowPermissions
     {
         try
         {
-            if (Statx(-100, path, 0x100, 3, out var info) != 0)
+            if (Statx(-100, path, 0x100, 3, out StatxBuffer info) != 0)
             {
-                var error = Marshal.GetLastPInvokeError();
+                int error = Marshal.GetLastPInvokeError();
                 return new(error is 1 or 13 ? BaselineOutcome.PermissionDenied : BaselineOutcome.Unknown);
             }
             if ((info.Mask & 3) != 3 || (info.Mode & 0xf000) != 0x8000) return new(BaselineOutcome.Unknown);
-            var mode = (UnixFileMode)(info.Mode & 0xfff);
-            var acl = ExtendedAcl(path);
+            UnixFileMode mode = (UnixFileMode)(info.Mode & 0xfff);
+            int acl = ExtendedAcl(path);
             if (acl < 0)
             {
-                var error = Marshal.GetLastPInvokeError();
+                int error = Marshal.GetLastPInvokeError();
                 return new(error is 1 or 13 ? BaselineOutcome.PermissionDenied : BaselineOutcome.Unknown);
             }
-            var passed = acl == 0 && (mode & ~allowed) == 0;
+            bool passed = acl == 0 && (mode & ~allowed) == 0;
             return new(passed ? BaselineOutcome.Pass : BaselineOutcome.Fail,
                 $"Mode {Convert.ToString((int)mode, 8)}; extended ACL {(acl == 0 ? "absent" : "present")}");
         }

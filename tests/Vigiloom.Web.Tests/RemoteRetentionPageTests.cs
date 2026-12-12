@@ -26,12 +26,14 @@ public sealed class RemoteRetentionPageTests(TestContext context)
     public Task AdministratorPreviewsAndConfirmsRetention(bool telemetry) =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            var handler = new RetentionHandler(telemetry);
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            RetentionHandler handler = new(telemetry);
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
                 builder.UseSetting("Services:Operations:Url", "http://operations");
+                builder.UseSetting("Services:Resources:Url", "http://127.0.0.1:1");
+                builder.UseSetting("Services:HostMonitoring:Url", "http://127.0.0.1:1");
                 builder.UseSetting("Services:Observability:Url", "http://observability");
                 builder.UseSetting("Hangfire:Enabled", "false");
                 builder.ConfigureTestServices(services =>
@@ -40,45 +42,116 @@ public sealed class RemoteRetentionPageTests(TestContext context)
                     else services.AddHttpClient<AuditRetentionAccess>().ConfigurePrimaryHttpMessageHandler(() => handler);
                 });
             });
-            using var admin = PingTestSite.Client(web); using var reader = PingTestSite.Client(web);
+            using HttpClient admin = PingTestSite.Client(web); using HttpClient reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token); await PingTestSite.LoginAsync(reader, "reader", token);
-            var path = telemetry ? "/settings/service-reception/retention" : "/settings/audit/retention";
-            var name = telemetry ? "telemetry-retention" : "audit-retention";
-            using (var denied = await reader.GetAsync(path, token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
-            async Task<Dictionary<string, string>> Fields(HttpResponseMessage response)
+            string path = telemetry ? "/settings/telemetry-retention" : "/settings/audit?retention=true";
+            string previewForm = telemetry ? "preview-telemetry" : "preview-audit-retention";
+            string confirmForm = telemetry ? "confirm-telemetry" : "confirm-audit-retention";
+            using (HttpResponseMessage denied = await reader.GetAsync(path, token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
+            async Task<Dictionary<string, string>> Fields(HttpResponseMessage response, string name)
             {
                 response.EnsureSuccessStatusCode();
-                var document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
-                var form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == name);
+                AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
+                AngleSharp.Dom.IElement form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == name);
                 return form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
             }
             void Values(Dictionary<string, string> fields)
             {
                 if (!telemetry) { fields["Input.Days"] = "30"; return; }
                 fields["Input.LogDays"] = "10"; fields["Input.TraceDays"] = "5";
-                fields["Input.MetricRawDays"] = "10"; fields["Input.MetricRollupDays"] = "60"; fields["Input.HealthDays"] = "60";
+                fields["Input.RawDays"] = "10"; fields["Input.RollupDays"] = "60"; fields["Input.HealthDays"] = "60";
             }
-            using var page = await admin.GetAsync(path, token);
-            var fields = await Fields(page); Values(fields);
-            using var preview = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
-            var confirm = await Fields(preview); Assert.AreEqual("confirmation", confirm["Input.ConfirmationToken"]); Values(confirm);
-            using var saved = await admin.PostAsync(path, new FormUrlEncodedContent(confirm), token);
-            Assert.Contains("保存設定已儲存", WebUtility.HtmlDecode(await saved.Content.ReadAsStringAsync(token)));
+            using HttpResponseMessage page = await admin.GetAsync(path, token);
+            Dictionary<string, string> fields = await Fields(page, previewForm); Values(fields);
+            using HttpResponseMessage preview = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
+            Dictionary<string, string> confirm = await Fields(preview, confirmForm); Assert.AreEqual("confirmation", confirm["Input.Confirmation"]); Values(confirm);
+            using HttpResponseMessage saved = await admin.PostAsync(path, new FormUrlEncodedContent(confirm), token);
+            Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
             Assert.IsTrue(handler.Updated);
         }, context.CancellationToken);
+
+    [TestMethod]
+    public Task StabilitySettingsAllowAdministratorOnlyAndPreserveSubmittedPolicy() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            StabilityHandler handler = new();
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            {
+                builder.UseSetting("Services:Identity:Url", identity.Address);
+                builder.UseSetting("Services:Observability:Url", "http://observability");
+                builder.UseSetting("Hangfire:Enabled", "false");
+                builder.ConfigureTestServices(services =>
+                    services.AddHttpClient<TelemetryRetentionAccess>().ConfigurePrimaryHttpMessageHandler(() => handler));
+            });
+            using HttpClient admin = PingTestSite.Client(web);
+            using HttpClient reader = PingTestSite.Client(web);
+            using HttpClient anonymous = PingTestSite.Client(web);
+            await PingTestSite.LoginAsync(admin, "admin", token);
+            await PingTestSite.LoginAsync(reader, "reader", token);
+            const string path = "/settings/stability";
+            using HttpResponseMessage signedOut = await anonymous.GetAsync(path, token);
+            using HttpResponseMessage denied = await reader.GetAsync(path, token);
+            Assert.AreEqual(HttpStatusCode.Redirect, signedOut.StatusCode);
+            Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
+            foreach ((string language, string heading) in new (string, string)[]
+                { ("en", "Application stability"), ("zh-Hans", "应用稳定性条件"), ("zh-Hant", "應用穩定性條件") })
+            {
+                using HttpResponseMessage culture = await admin.GetAsync($"/culture/set?culture={language}&returnUrl={path}", token);
+                using HttpResponseMessage localized = await admin.GetAsync(path, token);
+                Assert.Contains(heading, WebUtility.HtmlDecode(await localized.Content.ReadAsStringAsync(token)));
+            }
+            using HttpResponseMessage page = await admin.GetAsync(path, token);
+            AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
+            AngleSharp.Dom.IElement form = document.QuerySelectorAll("form").Single(x =>
+                x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "stability");
+            Dictionary<string, string> fields = form.QuerySelectorAll("input[type=hidden][name]")
+                .ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
+            fields["Input.BeforeMinutes"] = "4";
+            fields["Input.AfterMinutes"] = "3";
+            fields["Input.BufferMinutes"] = "12";
+            fields["Input.ErrorRateThreshold"] = "0.2";
+            fields["Input.MemoryBytesThreshold"] = "536870912";
+            fields["Input.MinimumRequests"] = "5";
+            using HttpResponseMessage saved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
+            Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
+            Assert.IsNotNull(saved.Headers.Location);
+            Assert.AreEqual("/settings/stability?saved=true",
+                new Uri(admin.BaseAddress!, saved.Headers.Location).PathAndQuery);
+            Assert.AreEqual(new StabilitySettings(4, 3, 12, 0.2, null, null, 536_870_912, 5), handler.Settings.Settings);
+
+        }, context.CancellationToken);
+
+    private sealed class StabilityHandler : HttpMessageHandler
+    {
+        internal StabilitySettingsView Settings { get; private set; } = new(new(3, 2, 10, null, null, null, null, 10), "revision");
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Assert.AreEqual("/internal/v1/stability/settings", request.RequestUri!.AbsolutePath);
+            if (request.Method == HttpMethod.Get)
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(Settings) };
+            Assert.AreEqual(HttpMethod.Put, request.Method);
+            StabilitySettingsView? update = await request.Content!.ReadFromJsonAsync<StabilitySettingsView>(cancellationToken: token);
+            Assert.IsNotNull(update);
+            Assert.AreEqual(Settings.Version, update.Version);
+            Settings = update;
+            return new(HttpStatusCode.NoContent);
+        }
+    }
 
     private sealed class RetentionHandler(bool telemetry) : HttpMessageHandler
     {
         public bool Updated { get; private set; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var root = telemetry ? "/internal/v1/telemetry-retention" : "/internal/v1/history/retention";
+            string root = telemetry ? "/internal/v1/telemetry-retention" : "/internal/v1/history/retention";
             Assert.AreEqual(request.Method == HttpMethod.Post ? root + "/preview" : root, request.RequestUri!.AbsolutePath);
             if (request.Method == HttpMethod.Get)
                 return Json(telemetry ? (object)new TelemetryRetentionSnapshot(14, 7, "v1") : new AuditRetentionSnapshot(365, "v1"));
-            var body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken: token);
+            JsonElement body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken: token);
             Assert.AreNotEqual(Guid.Empty, body.GetProperty("actorId").GetGuid());
-            var input = body.GetProperty(telemetry ? "input" : "settings");
+            JsonElement input = body.GetProperty(telemetry ? "input" : "settings");
             Assert.AreEqual("v1", input.GetProperty("version").GetString());
             if (telemetry)
             {

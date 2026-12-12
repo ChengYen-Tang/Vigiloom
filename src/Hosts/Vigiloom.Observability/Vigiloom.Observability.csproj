@@ -11,6 +11,7 @@
     <PackageReference Include="Google.Protobuf" />
     <PackageReference Include="Grpc.Core.Api" />
     <PackageReference Include="Google.Api.CommonProtos" />
+    <PackageReference Include="StackExchange.Redis" />
   </ItemGroup>
 
 </Project>

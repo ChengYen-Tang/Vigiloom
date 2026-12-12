@@ -18,31 +18,31 @@ public sealed class PublicTemplates(IDbContextFactory<ResourcesDbContext> contex
     {
         const int size = 50;
         if (page is < 1 or > int.MaxValue / size) throw new ArgumentOutOfRangeException(nameof(page));
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var rows = await db.PublicTemplates.AsNoTracking().Where(t => !t.IsRetired).OrderBy(t => t.Name).ThenBy(t => t.RowId)
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        PublicTemplate[] rows = await db.PublicTemplates.AsNoTracking().Where(t => !t.IsRetired).OrderBy(t => t.Name).ThenBy(t => t.RowId)
             .Skip((page - 1) * size).Take(size + 1).ToArrayAsync(token);
-        var ids = rows.Take(size).Select(t => t.Id).ToArray();
-        var counts = await db.Devices.AsNoTracking().Where(d => !d.IsArchived && d.PublicTemplateId != null && ids.Contains(d.PublicTemplateId.Value))
+        Guid[] ids = rows.Take(size).Select(t => t.Id).ToArray();
+        Dictionary<Guid, int> counts = await db.Devices.AsNoTracking().Where(d => !d.IsArchived && d.PublicTemplateId != null && ids.Contains(d.PublicTemplateId.Value))
             .GroupBy(d => d.PublicTemplateId!.Value).Select(g => new { Id = g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Id, g => g.Count, token);
         return new(rows.Take(size).Select(t => Map(t, counts.GetValueOrDefault(t.Id))).ToArray(), page, rows.Length > size);
     }
 
     public async Task<PublicationTemplateItem?> GetAsync(Guid? id, bool defaultOnly, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var row = await db.PublicTemplates.AsNoTracking().SingleOrDefaultAsync(t => !t.IsRetired && (defaultOnly ? t.IsDefault : t.Id == id), token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        PublicTemplate? row = await db.PublicTemplates.AsNoTracking().SingleOrDefaultAsync(t => !t.IsRetired && (defaultOnly ? t.IsDefault : t.Id == id), token);
         return row is null ? null : Map(row);
     }
 
     public async Task<TemplateOperationResult<PublicationTemplateItem>> CreateAsync(CreatePublicationTemplate input, Guid actor, CancellationToken token)
     {
         if (actor == Guid.Empty) return new(TemplateOperationStatus.Invalid);
-        var now = clock.GetUtcNow().ToUniversalTime();
+        DateTimeOffset now = clock.GetUtcNow().ToUniversalTime();
         PublicTemplate row;
         try { row = new(input.Name!, input.ShowLatency, input.ShowObservedAt, now, input.HistoryDays); }
         catch (ArgumentException) { return new(TemplateOperationStatus.Invalid); }
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         if (!await PublicationMutationLock.TryAcquireAsync(db, token)) return new(TemplateOperationStatus.Conflict);
         db.PublicTemplates.Add(row);
         try { await db.SaveChangesAsync(token); }
@@ -57,21 +57,21 @@ public sealed class PublicTemplates(IDbContextFactory<ResourcesDbContext> contex
 
     public async Task<TemplateOperationResult<PublicationTemplateItem>> SetDefaultAsync(Guid id, SetDefaultPublicationTemplate input, Guid actor, CancellationToken token)
     {
-        if (actor == Guid.Empty || id.Version != 7 || !TryVersion(input.Version, out var version)) return new(TemplateOperationStatus.Invalid);
+        if (actor == Guid.Empty || id.Version != 7 || !TryVersion(input.Version, out byte[]? version)) return new(TemplateOperationStatus.Invalid);
         byte[] expectedDefault = [];
         if (input.ExpectedDefaultId is { } expectedId ? expectedId.Version != 7 || !TryVersion(input.ExpectedDefaultVersion, out expectedDefault) : input.ExpectedDefaultVersion is not null)
             return new(TemplateOperationStatus.Invalid);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         if (!await PublicationMutationLock.TryAcquireAsync(db, token)) return new(TemplateOperationStatus.Conflict);
-        var row = await db.PublicTemplates.SingleOrDefaultAsync(t => t.Id == id && !t.IsRetired, token);
+        PublicTemplate? row = await db.PublicTemplates.SingleOrDefaultAsync(t => t.Id == id && !t.IsRetired, token);
         if (row is null) return new(TemplateOperationStatus.NotFound);
         if (!row.Version.AsSpan().SequenceEqual(version)) return new(TemplateOperationStatus.Conflict);
-        var previous = await db.PublicTemplates.SingleOrDefaultAsync(t => t.IsDefault, token);
+        PublicTemplate? previous = await db.PublicTemplates.SingleOrDefaultAsync(t => t.IsDefault, token);
         if (previous?.Id != input.ExpectedDefaultId || previous is not null && !previous.Version.AsSpan().SequenceEqual(expectedDefault))
             return new(TemplateOperationStatus.Conflict);
         if (row.IsDefault) return new(TemplateOperationStatus.Success, Map(row));
-        var now = clock.GetUtcNow().ToUniversalTime();
+        DateTimeOffset now = clock.GetUtcNow().ToUniversalTime();
         try
         {
             if (previous is not null) { previous.SetDefault(false, now); await db.SaveChangesAsync(token); }
@@ -90,12 +90,12 @@ public sealed class PublicTemplates(IDbContextFactory<ResourcesDbContext> contex
     {
         try
         {
-            await using var db = await contexts.CreateDbContextAsync(token);
-            await using var transaction = await db.Database.BeginTransactionAsync(token);
+            await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+            await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
             if (!await PublicationMutationLock.TryAcquireAsync(db, token)) return;
-            var row = await db.PublicTemplates.SingleOrDefaultAsync(t => t.Id == id && !t.IsRetired, token);
+            PublicTemplate? row = await db.PublicTemplates.SingleOrDefaultAsync(t => t.Id == id && !t.IsRetired, token);
             if (row is null || row.HistorySince != PublicTemplate.PendingHistorySince || !row.Version.AsSpan().SequenceEqual(version)) return;
-            var now = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
+            DateTimeOffset now = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
             row.ConfirmHistorySince(now);
             await db.SaveChangesAsync(token);
             await transaction.CommitAsync(token);

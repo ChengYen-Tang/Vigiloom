@@ -9,7 +9,7 @@ public interface IServiceDetailsClient
     Task<ServiceHealthStatus?> GetHealthAsync(Guid id, CancellationToken token);
     Task<HealthObservationPage> GetHealthEvidenceAsync(Guid id, int page, CancellationToken token);
     Task<ServiceHealthHistory?> GetHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token);
-    Task<ServiceHttpMetrics> GetHttpMetricsAsync(Guid id, CancellationToken token);
+    Task<ServiceHttpMetrics> GetHttpMetricsAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token);
     Task<ServiceEvidencePage<ServiceLogEvidence>> GetLogsAsync(Guid id, DateTimeOffset from, DateTimeOffset to, int page, string? traceId, CancellationToken token);
     Task<ServiceEvidencePage<ServiceTraceEvidence>> GetTracesAsync(Guid id, DateTimeOffset from, DateTimeOffset to, int page, CancellationToken token);
 }

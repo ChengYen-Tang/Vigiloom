@@ -1,5 +1,9 @@
 # Vigiloom 開發 Agent 指引
 
+## C# 型別宣告
+
+新增或修改 C#、Razor 內的 C# 與測試時，變數一律明寫型別，禁止使用 `var`。這也適用於 `foreach`、`out`、`using`、`await using` 與解構宣告。
+
 ## CodeQL 警示處理
 
 CodeQL 警示須先核對實際程式路徑、資料流、既有防護及影響，並由 Review Agent 獨立複審。確認為誤報時，使用者已授權直接將該警示標記為 `false positive`，並在警示內記錄具體判斷理由；不必為同類確認過的誤報再次請示。實際漏洞應修正與驗證，不因消除警示而削弱有效防護，也不整體停用規則或未經判斷批次忽略警示。
@@ -43,13 +47,13 @@ PR 合併後，確認目標分支已包含變更，再清理由本次工作建�
 ## 既有工作邊界
 
 使用者已於 2026-11-01 授權移除舊方案，建立全新 Solution、專案／測試骨架及相依關係。使用者已授權持續開發已討論且未明確擱置的產品需求，依看板前置條件安排，不必每完成一項需求就重新請求授權。
-既定方向為 .NET 10／Blazor／Web API／EF Core 10＋SQL Server；完整需求與 Task 以 [Vigiloom Project](https://github.com/users/ChengYen-Tang/projects/5) 為準。
+既定方向為 .NET 11／Blazor／Web API／EF Core 11＋SQL Server；完整需求與 Task 以 [Vigiloom Project](https://github.com/users/ChengYen-Tang/projects/5) 為準。
 
 架構邊界先讀 [ADR-0002](docs/architecture/ADR-0002-modular-platform-and-hosts.md)：模組化中央平台、可分程序的 Web／Worker、獨立 Agent／Updater。Blazor 使用 Auto、按頁面啟用；瀏覽器元件在 Web.Client，只參考 Contracts，不引用後端模組或 EF。
-測試專案一律 MSTest；目前使用範本的 MSTest 4.0.2／VSTest。共用設定在 tests/Directory.Build.props，套件版本在 Directory.Packages.props；不加入 xUnit／NUnit／TUnit，不建立假成功的佔位測試。
+測試專案一律 MSTest；目前使用範本的 MSTest 4.5.3／VSTest。共用設定在 tests/Directory.Build.props，套件版本在 Directory.Packages.props；不加入 xUnit／NUnit／TUnit，不建立假成功的佔位測試。
 
 資料庫測試先讀 [開發／測試資料庫隔離規範](docs/architecture/development-and-test-databases.md)。Windows 本機開發與測試都用同一個 LocalDB instance（預設 MSSQLLocalDB），使用不同資料庫與連線設定；開發 DB 持續保留，測試每次建立唯一臨時 DB。成功／失敗均清理並驗證刪除；中止殘留由明確擁有權 manifest 補清。清理不得操作開發／正式 DB、刪除系統 DB，或停止／刪除共用 LocalDB instance；只可透過 master 管理連線處理自己登記的臨時 DB。純單元測試不連 DB；LocalDB／SQL Server 測試標記 Integration／Database。fixture 與補清方式見 tests/Vigiloom.Testing.SqlServer/README.md；正式 migration／schema 驗證仍由 REQ-02-T02 完成。
 
-UI 風格已選第二輪第 2 張（Vigiloom-UI-Concept-2-Revision-2.png）。做到各 UI 需求時，開發 Agent 依該需求透過 Product Design 設計與驗證，再以 Blazor 實作，沿用共用風格；不以全站原型完成為前置。
+UI 依 REQ-55 採深石墨、青綠重點色的監控儀表，以群組作為主要操作範圍。做到各 UI 需求時，開發 Agent 依該需求透過 Product Design 設計與驗證，再以 Blazor 實作，沿用共用風格；不以全站原型完成為前置。
 人工視覺驗證的隔離測試網站使用固定網址 `http://localhost:5043`：執行單一 Web 瀏覽器測試案例時設定 `VIGILOOM_VISUAL_QA=1`，同一時間只啟動一個固定 port 的測試網站。一般自動測試與 CI 不設定此變數，繼續使用動態 port 避免併行衝突。使用者已授權對本專案啟動的所有本機 port 使用瀏覽器與 DevTools，不因更換 port 再詢問。
 設備／主機與應用服務各有獨立身分、欄位和狀態；服務不強制綁主機。選單含網路測速。LINE 在登入後由 Administrator 從設定頁管理。AI Agent 分析維持擱置。

@@ -20,7 +20,7 @@ internal sealed class HealthTransportPool : IDisposable
             ObjectDisposedException.ThrowIf(disposed, this);
             if (version <= 0 || (current is not null && version <= current.Version))
                 throw new ArgumentOutOfRangeException(nameof(version));
-            var client = new HttpClient(HealthHttpTransport.CreateHandler(networks)) { Timeout = Timeout.InfiniteTimeSpan };
+            HttpClient client = new(HealthHttpTransport.CreateHandler(networks)) { Timeout = Timeout.InfiniteTimeSpan };
             previous = current;
             current = new Entry(version, client, new HealthProbe(client), new CancellationTokenSource());
         }
@@ -46,7 +46,7 @@ internal sealed class HealthTransportPool : IDisposable
         {
             try
             {
-                var result = await entry.Probe.ReadAsync(endpoint, timeout, linked.Token);
+                HealthProbeResult result = await entry.Probe.ReadAsync(endpoint, timeout, linked.Token);
                 token.ThrowIfCancellationRequested();
                 if (policyToken.IsCancellationRequested)
                     return new(entry.Version, new(null, HealthProbeFailure.PolicyChanged));

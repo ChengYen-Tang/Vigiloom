@@ -12,15 +12,31 @@ public sealed record AgentRuntimeMessage(Guid MessageId, string Kind, DateTimeOf
 /// <summary>Bounds and validates the uncompressed, immutable wire representation.</summary>
 public static class AgentBatchCodec
 {
+    public const int SchemaVersion = 1;
     public const int MaximumBytes = 1024 * 1024;
     public const int MaximumItems = 1000;
     public const string RuntimeKind = "agent.runtime.v1";
     private static readonly JsonSerializerOptions Options = AgentBatchJson.CreateOptions<AgentRuntimeMessage>();
 
+    /// <summary>Identifies canonical batches without parsing items. The selected codec still validates the entire payload.</summary>
+    public static int? ReadLeadingSchemaVersion(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length is < 1 or > MaximumBytes) return null;
+        try
+        {
+            Utf8JsonReader reader = new(bytes);
+            return reader.Read() && reader.TokenType == JsonTokenType.StartObject &&
+                reader.Read() && reader.TokenType == JsonTokenType.PropertyName && reader.ValueTextEquals("schemaVersion"u8) &&
+                reader.Read() && reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int version)
+                ? version : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
     public static byte[] Serialize(AgentBatch batch)
     {
         if (!IsValid(batch)) throw new ArgumentException("Invalid Agent batch.", nameof(batch));
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(batch, Options);
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(batch, Options);
         return bytes.Length <= MaximumBytes ? bytes : throw new ArgumentException("Agent batch exceeds its uncompressed size limit.", nameof(batch));
     }
 
@@ -30,7 +46,7 @@ public static class AgentBatchCodec
         if (bytes.Length is < 1 or > MaximumBytes) return false;
         try
         {
-            var decoded = JsonSerializer.Deserialize<AgentBatch>(bytes, Options);
+            AgentBatch? decoded = JsonSerializer.Deserialize<AgentBatch>(bytes, Options);
             if (!IsValid(decoded)) return false;
             batch = decoded;
             return true;
@@ -40,11 +56,11 @@ public static class AgentBatchCodec
 
     private static bool IsValid(AgentBatch? batch)
     {
-        if (batch is null || batch.SchemaVersion != 1 || batch.BatchId.Version != 7 ||
+        if (batch is null || batch.SchemaVersion != SchemaVersion || batch.BatchId.Version != 7 ||
             batch.EnqueuedAt == default || batch.EnqueuedAt.Offset != TimeSpan.Zero ||
             batch.Items is not { Count: > 0 and <= MaximumItems }) return false;
-        var ids = new HashSet<Guid>();
-        foreach (var item in batch.Items)
+        HashSet<Guid>? ids = new();
+        foreach (AgentRuntimeMessage? item in batch.Items)
         {
             if (item is null || item.MessageId.Version != 7 || !ids.Add(item.MessageId) || item.Kind != RuntimeKind ||
                 item.OccurredAt == default || item.OccurredAt.Offset != TimeSpan.Zero ||

@@ -18,9 +18,9 @@ public sealed record IntegritySettingsSnapshot(
     public static IntegritySettingsSnapshot Create(IEnumerable<IntegrityScope> scopes, long generation)
     {
         ArgumentNullException.ThrowIfNull(scopes);
-        var ordered = scopes.Take(IntegrityScope.MaximumScopes + 1).OrderBy(x => x?.Id).ToArray();
+        IntegrityScope[]? ordered = scopes.Take(IntegrityScope.MaximumScopes + 1).OrderBy(x => x?.Id).ToArray();
         if (!ValidScopes(ordered) || generation < 0 || generation == 0 && ordered.Length != 0) throw new ArgumentException("Invalid integrity scopes or generation.", nameof(scopes));
-        return new(CurrentSchema, generation, ComputeRevision(ordered, generation), ImmutableArray.CreateRange(ordered));
+        return new(CurrentSchema, generation, ComputeRevision(ordered, generation), [.. ordered]);
     }
 
     public bool IsValid() => SchemaVersion == CurrentSchema && Generation >= 0 && !Scopes.IsDefault && ValidScopes(Scopes) &&
@@ -32,10 +32,10 @@ public sealed record IntegritySettingsSnapshot(
         ArgumentNullException.ThrowIfNull(previous);
         if (!IsValid() || !previous.IsValid()) return false;
         if (Generation < previous.Generation || Generation == previous.Generation && Revision != previous.Revision) return false;
-        var prior = previous.Scopes.ToDictionary(x => x.Id);
-        foreach (var scope in Scopes)
+        Dictionary<Guid, IntegrityScope>? prior = previous.Scopes.ToDictionary(x => x.Id);
+        foreach (IntegrityScope? scope in Scopes)
         {
-            if (!prior.TryGetValue(scope.Id, out var old)) continue;
+            if (!prior.TryGetValue(scope.Id, out IntegrityScope? old)) continue;
             if (scope.Revision < old.Revision || scope.Revision == old.Revision && !scope.SamePolicy(old)) return false;
         }
         return true;
@@ -44,8 +44,8 @@ public sealed record IntegritySettingsSnapshot(
     private static bool ValidScopes(IReadOnlyCollection<IntegrityScope> scopes)
     {
         if (scopes.Count > IntegrityScope.MaximumScopes) return false;
-        var ids = new HashSet<Guid>();
-        foreach (var scope in scopes)
+        HashSet<Guid>? ids = new();
+        foreach (IntegrityScope? scope in scopes)
             if (scope is null || !scope.IsValid() || !ids.Add(scope.Id)) return false;
         return true;
     }

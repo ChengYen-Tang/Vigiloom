@@ -47,7 +47,7 @@ public sealed class AgentReplayPolicy
 
     public bool Enforce(DateTimeOffset now)
     {
-        var utc = now.ToUniversalTime();
+        DateTimeOffset utc = now.ToUniversalTime();
         if (Phase != AgentReplayPhase.Grace || GraceUntil is null || utc < GraceUntil) return false;
         EnforcedAt = utc;
         Phase = AgentReplayPhase.Enforced;
@@ -57,7 +57,7 @@ public sealed class AgentReplayPolicy
     /// <summary>The caller must first stop and drain every receiver that does not support the cleanup protocol.</summary>
     public bool BeginCleanupCutover(DateTimeOffset now)
     {
-        var utc = now.ToUniversalTime();
+        DateTimeOffset utc = now.ToUniversalTime();
         if (Phase != AgentReplayPhase.Enforced || EnforcedAt is null || utc < EnforcedAt || CleanupCutoverAt is not null)
             return false;
         CleanupCutoverAt = utc;
@@ -70,14 +70,14 @@ public sealed class AgentReplayPolicy
     public AgentReplayGeneration? ChangeInboxSettings(int replaySeconds, int retentionDays, DateTimeOffset now)
     {
         if (!AgentInboxPolicyLimits.IsValid(replaySeconds, retentionDays)) throw new ArgumentException("Invalid replay window or receipt retention.");
-        var utc = now.ToUniversalTime();
+        DateTimeOffset utc = now.ToUniversalTime();
         if (Phase != AgentReplayPhase.Enforced || CleanupCutoverAt is null || InboxSettingsChangedAt is null ||
             utc < CleanupCutoverAt || utc < InboxSettingsChangedAt)
             throw new AgentInboxNotReadyException();
         AgentReplayGeneration? previous = null;
         if (replaySeconds < ReplayWindowSeconds)
         {
-            var deadline = utc.AddSeconds((long)ReplayWindowSeconds + AgentInboxPolicyLimits.FutureSkewSeconds);
+            DateTimeOffset deadline = utc.AddSeconds((long)ReplayWindowSeconds + AgentInboxPolicyLimits.FutureSkewSeconds);
             previous = new AgentReplayGeneration(Id, ReplayWindowSeconds, deadline);
         }
         ReplayWindowSeconds = replaySeconds;

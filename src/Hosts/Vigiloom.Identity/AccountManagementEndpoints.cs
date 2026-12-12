@@ -5,13 +5,12 @@ namespace Vigiloom.Identity;
 
 internal static class AccountManagementEndpoints
 {
-    public static void MapAccountManagementEndpoints(this WebApplication app)
-    {
+    public static void MapAccountManagementEndpoints(this WebApplication app) =>
         app.MapPost("/internal/identity/accounts/{action}", async (string action, AccountManagementRequest request,
             HttpContext context, AdministratorActorValidator actors, AccountAdministration accounts, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            var actor = await actors.FindAsync(request.Actor);
+            System.Security.Claims.ClaimsPrincipal? actor = await actors.FindAsync(request.Actor);
             if (actor is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
             object? result = action switch
             {
@@ -27,5 +26,4 @@ internal static class AccountManagementEndpoints
             };
             return result is null ? Results.NotFound() : Results.Json(result);
         });
-    }
 }

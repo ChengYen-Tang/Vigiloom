@@ -24,25 +24,25 @@ internal static class IntegrityChanges
         if (previous is not null && (previous.ScopeRevision < 1 || previous.ScopeRevision > current.ScopeRevision))
             throw new ArgumentException("A stale scope revision cannot replace a newer baseline.", nameof(current));
 
-        var remaining = new Dictionary<string, IntegrityItem>(keyComparer);
+        Dictionary<string, IntegrityItem>? remaining = new(keyComparer);
         if (previous is not null && previous.ScopeRevision == current.ScopeRevision)
-            foreach (var item in previous.Entries)
+            foreach (IntegrityItem? item in previous.Entries)
                 if (!remaining.TryAdd(item.Key, item)) throw new ArgumentException("Duplicate previous integrity key.", nameof(previous));
 
-        var baseline = previous is null || previous.ScopeRevision != current.ScopeRevision;
-        var seen = new HashSet<string>(keyComparer);
-        var changes = new List<IntegrityChange>();
-        foreach (var item in current.Entries)
+        bool baseline = previous is null || previous.ScopeRevision != current.ScopeRevision;
+        HashSet<string>? seen = new(keyComparer);
+        List<IntegrityChange> changes = new();
+        foreach (IntegrityItem? item in current.Entries)
         {
             if (!seen.Add(item.Key)) throw new ArgumentException("Duplicate current integrity key.", nameof(current));
             if (baseline) continue;
-            if (!remaining.Remove(item.Key, out var before)) changes.Add(new(IntegrityChangeKind.Added, null, item));
+            if (!remaining.Remove(item.Key, out IntegrityItem? before)) changes.Add(new(IntegrityChangeKind.Added, null, item));
             else if (before.Kind != item.Kind || before.ContentDigest != item.ContentDigest ||
                      before.SecurityDigest != item.SecurityDigest || before.Owner != item.Owner)
                 changes.Add(new(IntegrityChangeKind.Modified, before, item));
         }
         if (!baseline)
-            foreach (var item in remaining.Values) changes.Add(new(IntegrityChangeKind.Removed, item, null));
+            foreach (IntegrityItem? item in remaining.Values) changes.Add(new(IntegrityChangeKind.Removed, item, null));
         return new(baseline, changes);
     }
 

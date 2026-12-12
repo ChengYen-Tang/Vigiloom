@@ -15,22 +15,22 @@ internal sealed class InventoryScanScheduler(TimeProvider clock, InventorySource
     {
         if (activeProcessPass is null)
         {
-            var inventoryDue = inventorySources.Length > 0 && inventory.IsDue(inventoryIntervalSeconds);
-            var processDue = processSources.Length > 0 && processes.IsDue(processIntervalSeconds);
+            bool inventoryDue = inventorySources.Length > 0 && inventory.IsDue(inventoryIntervalSeconds);
+            bool processDue = processSources.Length > 0 && processes.IsDue(processIntervalSeconds);
             if (!inventoryDue && !processDue) return null;
             activeProcessPass = processDue && (!inventoryDue || !lastWasProcess);
             index = 0;
             (activeProcessPass.Value ? processes : inventory).Begin();
         }
-        var sources = activeProcessPass.Value ? processSources : inventorySources;
+        InventorySource[] sources = activeProcessPass.Value ? processSources : inventorySources;
         return sources[index];
     }
 
     public void FinishSource(InventorySource source)
     {
         if (activeProcessPass is null) return;
-        var sources = activeProcessPass.Value ? processSources : inventorySources;
-        var finished = Array.IndexOf(sources, source);
+        InventorySource[] sources = activeProcessPass.Value ? processSources : inventorySources;
+        int finished = Array.IndexOf(sources, source);
         // A pending generation from an earlier process can be reconciled first.
         if (finished < 0) return;
         index = finished + 1;

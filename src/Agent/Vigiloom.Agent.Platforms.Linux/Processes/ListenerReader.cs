@@ -6,58 +6,78 @@ using Vigiloom.Contracts.Agent.Inventory;
 
 namespace Vigiloom.Agent.Platforms.Linux.Processes;
 
-[SupportedOSPlatform("linux")]
 public static class ListenerReader
 {
+    [SupportedOSPlatform("linux")]
     public static async Task<InventoryReadResult<ListenerObservation>> ReadAsync(CancellationToken token)
     {
-        var command = await CommandReader.ReadAsync("/usr/bin/ss", ["-H", "-l", "-n", "-t", "-u", "-p"], token);
-        if (command.Status is not (InventoryReadStatus.Complete or InventoryReadStatus.Partial)) return new(command.Status, []);
-        var partial = command.Status == InventoryReadStatus.Partial;
-        var reasons = partial ? InventoryPartialReason.Truncated : 0;
-        var result = new List<ListenerObservation>();
-        foreach (var line in command.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        (InventoryReadStatus Status, string Output) command = await CommandReader.ReadAsync("/usr/bin/ss", ["-H", "-l", "-n", "-t", "-u", "-p"], token);
+        return Parse(command.Output, command.Status, token);
+    }
+
+    internal static InventoryReadResult<ListenerObservation> Parse(string text, InventoryReadStatus status, CancellationToken token)
+    {
+        if (status is not (InventoryReadStatus.Complete or InventoryReadStatus.Partial)) return new(status, []);
+        bool partial = status == InventoryReadStatus.Partial;
+        InventoryPartialReason reasons = partial ? InventoryPartialReason.Truncated : 0;
+        List<ListenerObservation> result = new();
+        Span<Range> fields = stackalloc Range[6];
+        ReadOnlySpan<char> output = text;
+        foreach (Range lineRange in output.Split('\n'))
         {
+            ReadOnlySpan<char> line = output[lineRange];
+            if (line.IsEmpty) continue;
             token.ThrowIfCancellationRequested();
-            var fields = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            if (fields.Length < 6 || fields[0] is not ("tcp" or "udp")) { partial = true; continue; }
-            var local = fields[4];
-            var separator = local.LastIndexOf(':');
-            if (separator < 1 || !int.TryParse(local.AsSpan(separator + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var port) || port is < 1 or > 65535)
+            if (line.SplitAny(fields, ReadOnlySpan<char>.Empty, StringSplitOptions.RemoveEmptyEntries) < 6)
             { partial = true; continue; }
-            var address = local[..separator];
-            if (address.StartsWith('[') && address.EndsWith(']')) address = address[1..^1];
-            if (string.IsNullOrWhiteSpace(address) || address.Length > 256 || address.Any(char.IsControl)) { partial = true; continue; }
-            var (ids, overflow) = ReadProcessIds(line);
+            string? protocol = line[fields[0]] switch { "tcp" => "tcp", "udp" => "udp", _ => null };
+            if (protocol is null) { partial = true; continue; }
+            ReadOnlySpan<char> local = line[fields[4]];
+            int separator = local.LastIndexOf(':');
+            if (separator < 1 || !int.TryParse(local[(separator + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out int port) || port is < 1 or > 65535)
+            { partial = true; continue; }
+            ReadOnlySpan<char> addressField = local[..separator];
+            if (addressField[0] == '[' && addressField[^1] == ']') addressField = addressField[1..^1];
+            if (addressField.IsWhiteSpace() || addressField.Length > 256 || ContainsControl(addressField))
+            { partial = true; continue; }
+            (HashSet<int?> ids, bool overflow) = ReadProcessIds(line);
             partial |= overflow;
             if (overflow) reasons |= InventoryPartialReason.Truncated;
             if (ids.Count == 0) { partial = true; reasons |= InventoryPartialReason.OwnerUnavailable; ids.Add(null); }
-            foreach (var id in ids)
+            string address = addressField.ToString();
+            foreach (int? id in ids)
             {
                 if (result.Count >= 20_000) { partial = true; reasons |= InventoryPartialReason.Truncated; break; }
-                result.Add(new(fields[0], address, port, id));
+                result.Add(new(protocol, address, port, id));
             }
         }
         return new(partial ? InventoryReadStatus.Partial : InventoryReadStatus.Complete, result,
             partial ? reasons == 0 ? InventoryPartialReason.Other : reasons : null);
     }
 
-    internal static (HashSet<int?> Ids, bool Overflow) ReadProcessIds(string line)
+    private static bool ContainsControl(ReadOnlySpan<char> value)
     {
-        var result = new HashSet<int?>();
-        var quoted = false;
-        var escaped = false;
-        for (var index = 0; index < line.Length; index++)
+        foreach (char character in value)
+            if (char.IsControl(character)) return true;
+        return false;
+    }
+
+    internal static (HashSet<int?> Ids, bool Overflow) ReadProcessIds(ReadOnlySpan<char> line)
+    {
+        HashSet<int?>? result = new();
+        bool quoted = false;
+        bool escaped = false;
+        for (int index = 0; index < line.Length; index++)
         {
-            var current = line[index];
+            char current = line[index];
             if (quoted && escaped) { escaped = false; continue; }
             if (quoted && current == '\\') { escaped = true; continue; }
             if (current == '"') { quoted = !quoted; continue; }
-            if (quoted || !line.AsSpan(index).StartsWith(",pid=", StringComparison.Ordinal)) continue;
-            var remaining = line.AsSpan(index + 5);
-            var length = 0;
+            if (quoted || !line[index..].StartsWith(",pid=", StringComparison.Ordinal)) continue;
+            ReadOnlySpan<char> remaining = line[(index + 5)..];
+            int length = 0;
             while (length < remaining.Length && char.IsAsciiDigit(remaining[length])) length++;
-            if (length > 0 && int.TryParse(remaining[..length], NumberStyles.None, CultureInfo.InvariantCulture, out var pid))
+            if (length > 0 && int.TryParse(remaining[..length], NumberStyles.None, CultureInfo.InvariantCulture, out int pid))
             {
                 if (result.Count >= 20_000 && !result.Contains(pid)) return (result, true);
                 result.Add(pid);

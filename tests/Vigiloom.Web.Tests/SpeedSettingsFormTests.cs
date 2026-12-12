@@ -20,9 +20,9 @@ public sealed class SpeedSettingsFormTests(TestContext context)
     public Task ScheduleAndRetentionFormsKeepIndependentVersions() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            var schedule = new Schedule(); var retention = new Retention(schedule);
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            Schedule schedule = new(); Retention retention = new(schedule);
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
                 builder.UseSetting("Hangfire:Enabled", "false");
@@ -32,56 +32,52 @@ public sealed class SpeedSettingsFormTests(TestContext context)
                     services.RemoveAll<ISpeedRetentionSettings>(); services.AddSingleton<ISpeedRetentionSettings>(retention);
                 });
             });
-            using var admin = PingTestSite.Client(web);
-            using var reader = PingTestSite.Client(web);
+            using HttpClient admin = PingTestSite.Client(web);
+            using HttpClient reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token);
             await PingTestSite.LoginAsync(reader, "reader", token);
             const string path = "/settings/speed-tests";
-            using (var denied = await reader.GetAsync(path, token))
+            using (HttpResponseMessage denied = await reader.GetAsync(path, token))
             {
                 Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
                 Assert.Contains("/account/access-denied", denied.Headers.Location?.OriginalString ?? "");
             }
-            using (var page = await admin.GetAsync(path, token))
+            using (HttpResponseMessage page = await admin.GetAsync(path, token))
             {
-                var html = await page.Content.ReadAsStringAsync(token);
+                string html = await page.Content.ReadAsStringAsync(token);
                 Assert.DoesNotContain("開始測速", WebUtility.HtmlDecode(html));
-                var fields = await Fields(html, "speed-settings", token);
-                fields["Input.Automatic"] = "false"; fields["Input.Hours"] = "6";
-                fields["Input.MaxMiB"] = "200"; fields["Input.Timeout"] = "45";
-                using var saved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
-                Assert.AreEqual(HttpStatusCode.OK, saved.StatusCode);
+                Dictionary<string, string> fields = await Fields(html, "speed-schedule", token);
+                fields["Input.Automatic"] = "false"; fields["Input.IntervalHours"] = "6";
+                fields["Input.MaxMiB"] = "200"; fields["Input.TimeoutSeconds"] = "45";
+                using HttpResponseMessage saved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
+                Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
                 Assert.IsFalse(schedule.Current.Automatic);
                 Assert.AreEqual("schedule-2", schedule.Current.Version);
-                using var stale = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
-                Assert.Contains("設定已被其他操作變更", WebUtility.HtmlDecode(await stale.Content.ReadAsStringAsync(token)));
+                using HttpResponseMessage stale = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
+                Assert.Contains("設定已被變更", WebUtility.HtmlDecode(await stale.Content.ReadAsStringAsync(token)));
             }
+            const string retentionPath = "/settings/speed/retention";
             Dictionary<string, string> confirmation;
-            using (var page = await admin.GetAsync(path, token))
+            using (HttpResponseMessage page = await admin.GetAsync(retentionPath, token))
             {
-                var fields = await Fields(await page.Content.ReadAsStringAsync(token), "speed-retention", token);
+                Dictionary<string, string> fields = await Fields(await page.Content.ReadAsStringAsync(token), "preview-retention", token);
                 fields["Input.Days"] = "30";
-                using var preview = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
-                Assert.AreEqual(HttpStatusCode.OK, preview.StatusCode);
-                confirmation = await Fields(await preview.Content.ReadAsStringAsync(token), "speed-retention", token);
-                Assert.AreEqual("confirm", confirmation["Input.ConfirmationToken"]);
+                using HttpResponseMessage preview = await admin.PostAsync(retentionPath, new FormUrlEncodedContent(fields), token);
+                preview.EnsureSuccessStatusCode();
+                confirmation = await Fields(await preview.Content.ReadAsStringAsync(token), "confirm-retention", token);
+                Assert.AreEqual("confirm", confirmation["Input.Confirmation"]);
                 Assert.AreEqual(365, retention.Current.Days);
             }
-            retention.FailScheduleRefresh = true;
-            using (var saved = await admin.PostAsync(path, new FormUrlEncodedContent(confirmation), token))
-            {
-                var html = WebUtility.HtmlDecode(await saved.Content.ReadAsStringAsync(token));
-                Assert.AreEqual(HttpStatusCode.OK, saved.StatusCode);
-                Assert.AreEqual(30, retention.Current.Days);
-                Assert.Contains("保存設定已儲存", html);
-                Assert.Contains("保存期限已儲存，但無法更新測速排程設定", html);
-            }
+            using (HttpResponseMessage saved = await admin.PostAsync(retentionPath, new FormUrlEncodedContent(confirmation), token))
+                Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
+            Assert.AreEqual(30, retention.Current.Days);
+            Assert.AreEqual("schedule-2", schedule.Current.Version);
         }, context.CancellationToken);
 
     private static async Task<Dictionary<string, string>> Fields(string html, string name, CancellationToken token)
     {
-        var document = await new HtmlParser().ParseDocumentAsync(html, token);
-        var form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == name);
+        AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(html, token);
+        AngleSharp.Dom.IElement form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == name);
         return form.QuerySelectorAll("input[name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
     }
     private sealed class Schedule : ISpeedSettings

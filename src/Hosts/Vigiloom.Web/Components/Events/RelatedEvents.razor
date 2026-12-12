@@ -1,0 +1,82 @@
+@using Microsoft.AspNetCore.WebUtilities
+@using System.Security.Claims
+@inject EventTimelineAudit Audit
+@using Vigiloom.Contracts.Events
+@using Vigiloom.Web.Events
+@inject EventTimelineReader Timeline
+@inject TimeProvider Clock
+@inject ILogger<RelatedEvents> Logger
+
+<div class="overlay">
+    <section class="card dialog investigation-dialog" role="dialog" aria-labelledby="related-events-title" aria-modal="true">
+        <div class="heading">
+            <h2 id="related-events-title">@Title / @Scope</h2>
+            <a class="button" href="@Close" autofocus>@T("關閉", "关闭", "Close")</a>
+        </div>
+        @if (data is null) { <p role="alert">@T("暫時無法取得事件", "暂时无法取得事件", "Events unavailable")</p> }
+        else if (data.Items.Count == 0) { <p class="muted">@T("這段時間沒有事件", "这段时间没有事件", "No events in this period")</p> }
+        else if (Selected is int index && index >= 0 && index < data.Items.Count)
+        {
+            <a href="@PageLink(Number)">@T("返回事件", "返回事件", "Back to events")</a>
+            <InvestigationDetails Event="data.Items[index]" Group="Group" />
+        }
+        else
+        {
+            <div class="table"><table>
+                <thead><tr><th>@T("來源", "来源", "Source")</th><th>@T("事件", "事件", "Event")</th><th>UTC</th></tr></thead>
+                <tbody>
+                @for (int i = 0; i < data.Items.Count; i++)
+                {
+                    EventTimelineEntry entry = data.Items[i];
+                    <tr><td>@Investigation.SourceLabel(entry.Source)</td>
+                        <td><a href="@PageLink(Number, i)">@entry.Summary ›</a></td><td>@ConsoleText.Time(entry.Time, "HH:mm")</td></tr>
+                }
+                </tbody>
+            </table></div>
+            <nav class="actions">
+                @if (Number > 1) { <a class="button" href="@PageLink(Number - 1)">@T("上一頁", "上一页", "Previous")</a> }
+                @if (data.HasMore && Number < 20) { <a class="button" href="@PageLink(Number + 1)">@T("下一頁", "下一页", "Next")</a> }
+            </nav>
+        }
+    </section>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public string Scope { get; set; } = "";
+    [Parameter, EditorRequired] public string Close { get; set; } = "";
+    [Parameter, EditorRequired] public string Path { get; set; } = "";
+    [Parameter] public int Hours { get; set; } = 24;
+    [Parameter] public Guid? Group { get; set; }
+    [Parameter] public Guid? Service { get; set; }
+    [Parameter] public bool Security { get; set; }
+    [SupplyParameterFromQuery] private int? Selected { get; set; }
+    [SupplyParameterFromQuery] private int? EventPage { get; set; }
+    [SupplyParameterFromQuery] private long? End { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private int Number => Math.Clamp(EventPage ?? 1, 1, 20);
+    private DateTimeOffset until;
+    private EventTimelinePage? data;
+    private string PageLink(int page, int? selected = null) => QueryHelpers.AddQueryString(Path,
+        new Dictionary<string, string?> { ["eventPage"] = page.ToString(), ["selected"] = selected?.ToString(), ["end"] = until.ToUnixTimeMilliseconds().ToString() });
+
+    protected override async Task OnParametersSetAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        DateTimeOffset now = Clock.GetUtcNow();
+        until = End is > 0 && End <= now.ToUnixTimeMilliseconds() ? DateTimeOffset.FromUnixTimeMilliseconds(End.Value) : DateTimeOffset.FromUnixTimeMilliseconds(now.ToUnixTimeMilliseconds());
+        try
+        {
+            if (!Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return;
+            EventTimelineQuery query = new(until.AddHours(-Hours), until, Group, Page: Number)
+                { ResourceId = Service, SecurityOnly = Security, ExcludeSelf = Group is null && Service is null };
+            EventTimelinePage page = await Timeline.GetAsync(query, token);
+            await Audit.RecordAsync(actor, query, page.Items.Count, false, token);
+            data = page;
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested)
+        {
+            Logger.LogWarning(exception, "Unable to load related events.");
+        }
+    }
+}

@@ -22,7 +22,7 @@ internal static class BaselineEligibility
             !SHA256.HashData(revision.Artifact).AsSpan().SequenceEqual(revision.Digest)) return null;
         try
         {
-            var check = JsonSerializer.Deserialize<BaselineCheck>(revision.Artifact);
+            BaselineCheck? check = JsonSerializer.Deserialize<BaselineCheck>(revision.Artifact);
             return CustomBaselineCheck.IsValid(check) && check!.Id == $"{CustomBaselineCheck.Prefix}{sourceId:D}" ? check : null;
         }
         catch (JsonException) { return null; }
@@ -36,8 +36,8 @@ internal static class BaselineEligibility
 
     internal static async Task<bool> IsEligibleAsync(SecurityAnalysisDbContext db, string key, Guid sourceId, Guid revisionId, CancellationToken token)
     {
-        var definition = BaselineDefinitions.Find(key);
-        var revision = await db.IntelligenceRevisions.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId && x.Id == revisionId, token);
+        BaselineDefinition? definition = BaselineDefinitions.Find(key);
+        IntelligenceRevision? revision = await db.IntelligenceRevisions.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId && x.Id == revisionId, token);
         return revision is not null && (definition is not null ? IsEligible(definition, revision) : IsCustomKey(key, sourceId) && ReadCustom(revision, sourceId) is not null) &&
             !await db.IntelligenceRevisions.AnyAsync(x => x.SourceId == sourceId && x.Digest == revision.Digest && x.Revoked, token);
     }

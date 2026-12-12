@@ -8,7 +8,7 @@ internal sealed class RemoteHostLogSettings(HttpClient client) : IHostLogConfigu
 {
     public async Task<IReadOnlyList<HostLogSourceView>?> ListAsync(Guid deviceId, CancellationToken token)
     {
-        using var response = await client.GetAsync(Path(deviceId), token);
+        using HttpResponseMessage response = await client.GetAsync(Path(deviceId), token);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<HostLogSourceView[]>(cancellationToken: token) ?? throw new InvalidOperationException("Empty host log sources response.");
@@ -25,7 +25,7 @@ internal sealed class RemoteHostLogSettings(HttpClient client) : IHostLogConfigu
 
     private async Task<HostLogConfigurationResult> SendAsync<T>(string path, T input, CancellationToken token)
     {
-        using var response = await client.PostAsJsonAsync(path, input, token);
+        using HttpResponseMessage response = await client.PostAsJsonAsync(path, input, token);
         if (response.StatusCode == HttpStatusCode.NotFound) return new(HostLogConfigurationStatus.NotFound);
         if (response.StatusCode == HttpStatusCode.BadRequest) throw new ArgumentException("Invalid host log source.");
         response.EnsureSuccessStatusCode();

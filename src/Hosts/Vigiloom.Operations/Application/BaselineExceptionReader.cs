@@ -10,7 +10,7 @@ public sealed class BaselineExceptionReader(IDbContextFactory<OperationsDbContex
 {
     public async Task<IReadOnlyList<BaselineExceptionNote>> GetRecentAsync(Guid deviceId, CancellationToken cancellationToken)
     {
-        await using var db = await contexts.CreateDbContextAsync(cancellationToken);
+        await using OperationsDbContext db = await contexts.CreateDbContextAsync(cancellationToken);
         var rows = await db.AuditEvents.AsNoTracking().Where(x => x.ResourceId == deviceId && x.Kind == AuditKinds.BaselineExceptionRecordedV1)
             .OrderByDescending(x => x.OccurredAt).ThenByDescending(x => x.RowId).Take(100)
             .Select(x => new { x.ActorId, x.OccurredAt, x.Details }).ToArrayAsync(cancellationToken);

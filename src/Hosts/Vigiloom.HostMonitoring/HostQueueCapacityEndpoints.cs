@@ -16,7 +16,7 @@ internal static class HostQueueCapacityEndpoints
             UpdateInternalAsync(settings, null, command, token));
         app.MapPost("/internal/v1/agent-queue-capacity/devices/{deviceId:guid}", async (Guid deviceId, AgentQueueCapacityCommand command, HostQueueCapacity settings, IHttpClientFactory clients, CancellationToken token) =>
             await ResourceDevices.ExistsAsync(clients, deviceId, token) ? await UpdateInternalAsync(settings, deviceId, command, token) : Results.NotFound());
-        var admin = app.MapGroup("/api/v1/agent-management/queue-capacity").RequireAuthorization("Administrator").RequireRateLimiting("api-client");
+        RouteGroupBuilder admin = app.MapGroup("/api/v1/agent-management/queue-capacity").RequireAuthorization("Administrator").RequireRateLimiting("api-client");
         admin.MapGet("/platform", (HostQueueCapacity settings, HttpContext context, CancellationToken token) => ReadAsync(settings, null, context, token)).Produces<AgentQueueCapacityView>();
         admin.MapPut("/platform", (AgentQueueCapacityUpdate input, HostQueueCapacity settings, HttpContext context, CancellationToken token) => UpdateAsync(settings, null, input, context, token)).Produces<AgentQueueCapacityView>().ProducesValidationProblem().ProducesProblem(409);
         admin.MapGet("/devices/{deviceId:guid}", async (Guid deviceId, HostQueueCapacity settings, IHttpClientFactory clients, HttpContext context, CancellationToken token) =>
@@ -31,11 +31,11 @@ internal static class HostQueueCapacityEndpoints
         }).RequireAuthorization("MonitoringApiRead").RequireRateLimiting("api-client").Produces<AgentQueueCapacitySnapshot>().ProducesProblem(404);
         app.MapGet("/api/v1/agent/queue-capacity", async (HttpContext context, HostQueueCapacity settings, CancellationToken token) =>
         {
-            var snapshot = await settings.GetForAgentAsync((RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!, token);
-            var tag = new EntityTagHeaderValue($"\"{snapshot.Revision}\"");
+            AgentQueueCapacitySnapshot snapshot = await settings.GetForAgentAsync((RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!, token);
+            EntityTagHeaderValue tag = new($"\"{snapshot.Revision}\"");
             context.Response.GetTypedHeaders().ETag = tag;
             context.Response.Headers.CacheControl = "private, no-store";
-            var requested = context.Request.GetTypedHeaders().IfNoneMatch;
+            IList<EntityTagHeaderValue> requested = context.Request.GetTypedHeaders().IfNoneMatch;
             return requested?.Any(x => x.Equals(EntityTagHeaderValue.Any) || x.Compare(tag, useStrongComparison: false)) == true
                 ? Results.StatusCode(StatusCodes.Status304NotModified) : Results.Ok(snapshot);
         }).Produces<AgentQueueCapacitySnapshot>().Produces(304);
@@ -57,7 +57,7 @@ internal static class HostQueueCapacityEndpoints
     private static async Task<IResult> UpdateInternalAsync(HostQueueCapacity settings, Guid? deviceId, AgentQueueCapacityCommand command, CancellationToken token)
     {
         if (command.Actor == Guid.Empty || command.Input is null || !AgentQueueCapacityConfiguration.Valid(command.Input.Overrides)) return Results.BadRequest();
-        var saved = await settings.UpdateAsync(deviceId, command.Input, command.Actor, token);
+        AgentQueueCapacityView? saved = await settings.UpdateAsync(deviceId, command.Input, command.Actor, token);
         return saved is null ? Results.Conflict() : Results.Ok(saved);
     }
 }

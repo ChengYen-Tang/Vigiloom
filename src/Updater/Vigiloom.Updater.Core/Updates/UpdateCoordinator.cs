@@ -29,12 +29,12 @@ public sealed class UpdateCoordinator(IUpdateJournal journal, IAgentUpdateRuntim
         if (id.Version != 7 || string.IsNullOrWhiteSpace(previousDirectory) || string.IsNullOrWhiteSpace(targetDirectory) ||
             string.Equals(previousDirectory, targetDirectory, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
             throw new ArgumentException("An update requires distinct previous and target directories.");
-        var existing = await journal.ReadAsync(token);
+        UpdateState? existing = await journal.ReadAsync(token);
         if (existing?.Id == id)
         {
             if (existing.Provenance is not null && existing.Provenance != provenance)
                 throw new InvalidOperationException("The update identifier belongs to a different target.");
-            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             if (!string.Equals(existing.PreviousDirectory, previousDirectory, comparison) ||
                 !string.Equals(existing.TargetDirectory, targetDirectory, comparison))
                 throw new InvalidOperationException("The update identifier already belongs to a different version selection.");
@@ -44,13 +44,13 @@ public sealed class UpdateCoordinator(IUpdateJournal journal, IAgentUpdateRuntim
             throw new InvalidOperationException("The previous update must be recovered first.");
         // A temporary inability to verify must not interrupt the running Agent or consume this update ID.
         await EnsureAuthorizedAsync(isCurrent, id, token);
-        var now = clock.GetUtcNow();
-        var steps = new[] { new UpdateStep(UpdatePhase.Prepared, now, null, Guid.CreateVersion7()) };
-        var retained = existing?.Phase == UpdatePhase.Failed
+        DateTimeOffset now = clock.GetUtcNow();
+        UpdateStep[] steps = [new UpdateStep(UpdatePhase.Prepared, now, null, Guid.CreateVersion7())];
+        IReadOnlyList<string>? retained = existing?.Phase == UpdatePhase.Failed
             ? (existing.RetainedFailedDirectories ?? []).Append(existing.TargetDirectory).Distinct(
                 OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal).ToArray()
             : existing?.RetainedFailedDirectories;
-        var state = new UpdateState(id, previousDirectory, targetDirectory, UpdatePhase.Prepared, now, steps,
+        UpdateState? state = new(id, previousDirectory, targetDirectory, UpdatePhase.Prepared, now, steps,
             Provenance: provenance, RetainedFailedDirectories: retained, PendingUpdaterDirectory: pendingUpdaterDirectory,
             PreviousAgentVersion: previousAgentVersion, SequenceOffset: 1);
         await journal.WriteAsync(state, token);
@@ -91,14 +91,14 @@ public sealed class UpdateCoordinator(IUpdateJournal journal, IAgentUpdateRuntim
     /// <summary>Records an interrupted switch without changing the selected Agent version.</summary>
     public async Task<UpdateState?> RecoverAsync(CancellationToken token)
     {
-        var state = await journal.ReadAsync(token);
+        UpdateState? state = await journal.ReadAsync(token);
         if (state is null || state.Phase is UpdatePhase.Succeeded or UpdatePhase.RolledBack or UpdatePhase.Failed) return state;
         return await AdvanceAsync(state with { Error = state.Error ?? "Interrupted", RetryAllowed = false }, UpdatePhase.Failed, token);
     }
 
     private async Task<UpdateState> AdvanceAsync(UpdateState state, UpdatePhase phase, CancellationToken token)
     {
-        var now = clock.GetUtcNow();
+        DateTimeOffset now = clock.GetUtcNow();
         state = state with { Phase = phase, UpdatedAt = now, Steps = [.. state.Steps, new(phase, now, state.Error, Guid.CreateVersion7())] };
         await journal.WriteAsync(state, token);
         return state;

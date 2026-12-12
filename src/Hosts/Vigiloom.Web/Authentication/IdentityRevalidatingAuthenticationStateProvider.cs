@@ -15,7 +15,7 @@ internal sealed class IdentityRevalidatingAuthenticationStateProvider(ILoggerFac
     internal async Task<bool> RevalidateAsync(ClaimsPrincipal principal, CancellationToken cancellationToken)
     {
         if (!SessionLifetime.IsCurrent(principal)) return false;
-        await using var scope = scopeFactory.CreateAsyncScope();
+        await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<RemoteWorkspaceIdentity>()
             .ValidateAsync(principal, cancellationToken, allowLockedOut: true) is not null;
     }

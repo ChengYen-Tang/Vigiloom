@@ -13,7 +13,7 @@ internal sealed class SigmaRuleAccess(IHttpClientFactory clients)
         ReadAsync<SigmaRuleStatePage>($"internal/v1/sigma/states?page={page}", token);
     public async Task<(SigmaRuleTestStatus Status, SigmaRuleTestResponse? Result)> TestAsync(SigmaRuleTestRequest input, Guid actor, CancellationToken token)
     {
-        var response = await SendAsync<TestResult>(HttpMethod.Post, "tests", input, actor, token);
+        TestResult response = await SendAsync<TestResult>(HttpMethod.Post, "tests", input, actor, token);
         return (response.Status, response.Result);
     }
     public Task<SigmaRuleChangeStatus> SetAsync(SigmaRuleStateRequest input, Guid actor, CancellationToken token) =>
@@ -21,15 +21,15 @@ internal sealed class SigmaRuleAccess(IHttpClientFactory clients)
 
     private async Task<T> ReadAsync<T>(string path, CancellationToken token)
     {
-        using var response = await clients.CreateClient("security").GetAsync(path, token);
+        using HttpResponseMessage response = await clients.CreateClient("security").GetAsync(path, token);
         if (response.StatusCode == HttpStatusCode.BadRequest) throw new ArgumentException("Invalid Sigma query.");
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken: token) ?? throw new InvalidOperationException("Security returned an empty Sigma response.");
     }
     private async Task<T> SendAsync<T>(HttpMethod method, string path, object input, Guid actor, CancellationToken token)
     {
-        using var request = new HttpRequestMessage(method, "internal/v1/sigma/" + path) { Content = JsonContent.Create(new { Input = input, ActorId = actor }) };
-        using var response = await clients.CreateClient("security").SendAsync(request, token);
+        using HttpRequestMessage request = new(method, "internal/v1/sigma/" + path) { Content = JsonContent.Create(new { Input = input, ActorId = actor }) };
+        using HttpResponseMessage response = await clients.CreateClient("security").SendAsync(request, token);
         if (response.StatusCode == HttpStatusCode.BadRequest) throw new ArgumentException("Invalid Sigma request.");
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken: token) ?? throw new InvalidOperationException("Security returned an empty Sigma result.");

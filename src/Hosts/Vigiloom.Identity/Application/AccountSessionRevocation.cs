@@ -10,8 +10,8 @@ public sealed class AccountSessionRevocation(IdentityAccessDbContext db, UserMan
 {
     public async Task<bool> RevokeAsync(ClaimsPrincipal principal, CancellationToken token)
     {
-        await using var transaction = await AccountMutationLock.AcquireAsync(db, token);
-        var account = await CurrentAccount.FindValidAsync(db, users, principal, options, allowLockedOut: true);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await AccountMutationLock.AcquireAsync(db, token);
+        Account? account = await CurrentAccount.FindValidAsync(db, users, principal, options, allowLockedOut: true);
         if (account is not null && !(await users.UpdateSecurityStampAsync(account)).Succeeded) return false;
         await transaction.CommitAsync(token);
         return true;

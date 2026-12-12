@@ -17,24 +17,24 @@ public static partial class ProcessIdentityReader
 
     public static unsafe Details Read(ProcessObservation observation, bool includeExecutablePath)
     {
-        using var process = OpenProcess(0x1000, false, (uint)observation.ProcessId); // PROCESS_QUERY_LIMITED_INFORMATION
+        using SafeProcessHandle process = OpenProcess(0x1000, false, (uint)observation.ProcessId); // PROCESS_QUERY_LIMITED_INFORMATION
         if (process.IsInvalid) return new(null, null, NativeReason());
-        if (!GetProcessTimes(process, out var creation, out _, out _, out _)) return new(null, null, NativeReason());
+        if (!GetProcessTimes(process, out long creation, out _, out _, out _)) return new(null, null, NativeReason());
         if (creation != observation.StartedAt.UtcDateTime.ToFileTimeUtc()) return new(null, null, InventoryPartialReason.Other);
         string? account = null;
         InventoryPartialReason? reason = null;
-        var tokenOpened = OpenProcessToken(process, 0x0008, out var token); // TOKEN_QUERY
+        bool tokenOpened = OpenProcessToken(process, 0x0008, out SafeAccessTokenHandle? token); // TOKEN_QUERY
         if (!tokenOpened) reason = NativeReason();
         using (token)
         {
             if (tokenOpened)
-                using (var identity = new WindowsIdentity(token.DangerousGetHandle()))
+                using (WindowsIdentity identity = new(token.DangerousGetHandle()))
                     account = identity.User?.Value;
         }
         string? path = null;
         if (includeExecutablePath)
         {
-            var buffer = new char[2049];
+            char[] buffer = new char[2049];
             uint length = (uint)buffer.Length;
             fixed (char* text = buffer)
             {

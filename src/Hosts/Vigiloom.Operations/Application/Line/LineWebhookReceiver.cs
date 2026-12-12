@@ -10,10 +10,10 @@ public sealed class LineWebhookReceiver(LineChannel channel)
     public async Task<int> ReceiveAsync(Stream input, long? length, string? signature, CancellationToken token)
     {
         if (length > MaximumBytes) return 413;
-        var secret = await channel.GetChannelSecretAsync(token);
+        string? secret = await channel.GetChannelSecretAsync(token);
         if (secret is null) return 503;
-        using var body = new MemoryStream();
-        var buffer = new byte[8192];
+        using MemoryStream body = new();
+        byte[] buffer = new byte[8192];
         int read;
         while ((read = await input.ReadAsync(buffer, token)) > 0)
         {
@@ -22,7 +22,7 @@ public sealed class LineWebhookReceiver(LineChannel channel)
         }
         try
         {
-            var groups = await LineWebhook.ReadGroupsAsync(secret, body.ToArray(), signature, token);
+            IReadOnlyList<string> groups = await LineWebhook.ReadGroupsAsync(secret, body.ToArray(), signature, token);
             await channel.RecordCandidatesAsync(groups, token);
             return 200;
         }

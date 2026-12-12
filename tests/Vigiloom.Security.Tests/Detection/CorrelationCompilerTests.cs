@@ -26,9 +26,9 @@ public sealed class CorrelationCompilerTests
     [TestMethod]
     public void Compile_EventCount_PreservesReferenceGroupsWindowAndThreshold()
     {
-        var bytes = Encoding.UTF8.GetBytes(Rule);
+        byte[] bytes = Encoding.UTF8.GetBytes(Rule);
         Assert.IsTrue(SigmaRuleValidator.Validate(bytes).IsCorrelation);
-        var result = CorrelationCompiler.Compile(bytes, TimeSpan.FromDays(7));
+        CorrelationCompileResult result = CorrelationCompiler.Compile(bytes, TimeSpan.FromDays(7));
         Assert.IsNotNull(result.Rule, result.Error);
         Assert.AreEqual("failed_login", result.Rule.Reference);
         Assert.HasCount(2, result.Rule.GroupBy);
@@ -43,9 +43,9 @@ public sealed class CorrelationCompilerTests
     [DataRow(257, false)]
     public void Compile_ReferenceName_RespectsSigmaLengthLimit(int length, bool supported)
     {
-        var name = new string('a', length);
-        var yaml = Rule.Replace("failed_login", name, StringComparison.Ordinal);
-        var result = CorrelationCompiler.Compile(Encoding.UTF8.GetBytes(yaml), TimeSpan.FromDays(7));
+        string name = new('a', length);
+        string yaml = Rule.Replace("failed_login", name, StringComparison.Ordinal);
+        CorrelationCompileResult result = CorrelationCompiler.Compile(Encoding.UTF8.GetBytes(yaml), TimeSpan.FromDays(7));
         Assert.AreEqual(supported, result.Rule is not null);
     }
 
@@ -59,8 +59,8 @@ public sealed class CorrelationCompilerTests
     [DataRow("type: event_count", "type: event_count\n  generate: true")]
     public void Compile_UnsupportedSemantics_AreRejected(string before, string after)
     {
-        var yaml = Rule.Replace(before, after, StringComparison.Ordinal);
-        var result = CorrelationCompiler.Compile(Encoding.UTF8.GetBytes(yaml), TimeSpan.FromDays(7));
+        string yaml = Rule.Replace(before, after, StringComparison.Ordinal);
+        CorrelationCompileResult result = CorrelationCompiler.Compile(Encoding.UTF8.GetBytes(yaml), TimeSpan.FromDays(7));
         Assert.IsNull(result.Rule);
         Assert.IsNotNull(result.Error);
     }

@@ -17,10 +17,10 @@ internal static class KnownProtobufFields
     internal static Check Inspect(IMessage message, ref long remainingBytes)
     {
         ArgumentNullException.ThrowIfNull(message);
-        var size = message.CalculateSize();
+        int size = message.CalculateSize();
         if (size > MaximumPointBytes || size > remainingBytes) return Check.Capacity;
         remainingBytes -= size;
-        var buffer = ArrayPool<byte>.Shared.Rent(Math.Max(size, 1));
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(Math.Max(size, 1));
         try
         {
             message.WriteTo(buffer.AsSpan(0, size));
@@ -33,45 +33,45 @@ internal static class KnownProtobufFields
     {
         ArgumentNullException.ThrowIfNull(descriptor);
         if (bytes.Length > MaximumPointBytes) return Check.Capacity;
-        var fields = MaximumFields;
+        int fields = MaximumFields;
         return Scan(bytes, descriptor, 0, ref fields);
     }
 
     private static Check Scan(ReadOnlySpan<byte> bytes, MessageDescriptor descriptor, int depth, ref int fields)
     {
         if (depth > MaximumDepth) return Check.Capacity;
-        var offset = 0;
+        int offset = 0;
         while (offset < bytes.Length)
         {
             if (--fields < 0) return Check.Capacity;
-            if (!Varint(bytes, ref offset, out var tag) || tag == 0 || tag > uint.MaxValue) return Check.Unsupported;
-            var number = (int)(tag >> 3);
-            var wire = (int)(tag & 7);
-            var field = descriptor.FindFieldByNumber(number);
+            if (!Varint(bytes, ref offset, out ulong tag) || tag == 0 || tag > uint.MaxValue) return Check.Unsupported;
+            int number = (int)(tag >> 3);
+            int wire = (int)(tag & 7);
+            FieldDescriptor? field = descriptor.FindFieldByNumber(number);
             if (field is null) return Check.Unsupported;
-            var expected = WireType(field.FieldType);
+            int expected = WireType(field.FieldType);
             if (expected < 0 || wire != expected && !(wire == 2 && field.IsRepeated && IsPackable(field.FieldType)))
                 return Check.Unsupported;
             switch (wire)
             {
                 case 0:
-                    if (!Varint(bytes, ref offset, out var numberValue) || !ValidInteger(field.FieldType, numberValue)) return Check.Unsupported;
+                    if (!Varint(bytes, ref offset, out ulong numberValue) || !ValidInteger(field.FieldType, numberValue)) return Check.Unsupported;
                     break;
                 case 1:
                     if (bytes.Length - offset < 8) return Check.Unsupported;
                     offset += 8;
                     break;
                 case 2:
-                    if (!Varint(bytes, ref offset, out var length) || length > (ulong)(bytes.Length - offset)) return Check.Unsupported;
-                    var span = bytes.Slice(offset, (int)length);
+                    if (!Varint(bytes, ref offset, out ulong length) || length > (ulong)(bytes.Length - offset)) return Check.Unsupported;
+                    ReadOnlySpan<byte> span = bytes.Slice(offset, (int)length);
                     if (field.FieldType == FieldType.Message)
                     {
-                        var nested = Scan(span, field.MessageType, depth + 1, ref fields);
+                        Check nested = Scan(span, field.MessageType, depth + 1, ref fields);
                         if (nested != Check.Known) return nested;
                     }
                     else if (field.IsRepeated && IsPackable(field.FieldType))
                     {
-                        var packed = InspectPacked(span, field.FieldType, expected, ref fields);
+                        Check packed = InspectPacked(span, field.FieldType, expected, ref fields);
                         if (packed != Check.Known) return packed;
                     }
                     offset += (int)length;
@@ -91,18 +91,18 @@ internal static class KnownProtobufFields
     {
         if (expected is 1 or 5)
         {
-            var width = expected == 1 ? 8 : 4;
+            int width = expected == 1 ? 8 : 4;
             if (bytes.Length % width != 0) return Check.Unsupported;
-            var count = bytes.Length / width;
+            int count = bytes.Length / width;
             if (count > fields) return Check.Capacity;
             fields -= count;
             return Check.Known;
         }
-        var offset = 0;
+        int offset = 0;
         while (offset < bytes.Length)
         {
             if (--fields < 0) return Check.Capacity;
-            if (!Varint(bytes, ref offset, out var value) || !ValidInteger(type, value)) return Check.Unsupported;
+            if (!Varint(bytes, ref offset, out ulong value) || !ValidInteger(type, value)) return Check.Unsupported;
         }
         return Check.Known;
     }
@@ -117,9 +117,9 @@ internal static class KnownProtobufFields
     private static bool Varint(ReadOnlySpan<byte> bytes, ref int offset, out ulong value)
     {
         value = 0;
-        for (var i = 0; i < 10 && offset < bytes.Length; i++)
+        for (int i = 0; i < 10 && offset < bytes.Length; i++)
         {
-            var current = bytes[offset++];
+            byte current = bytes[offset++];
             if (i == 9 && current > 1) return false;
             value |= (ulong)(current & 0x7f) << (i * 7);
             if ((current & 0x80) == 0) return true;

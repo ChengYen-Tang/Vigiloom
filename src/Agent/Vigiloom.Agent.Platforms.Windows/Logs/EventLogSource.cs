@@ -30,16 +30,16 @@ public static class EventLogSource
         if (string.IsNullOrWhiteSpace(channel) || channel.Length > 512 || channel.Any(char.IsControl))
             throw new ArgumentException("A valid event channel is required.", nameof(channel));
         token.ThrowIfCancellationRequested();
-        var saved = cursor is null ? null : DecodeCursor(cursor);
-        using var query = new NativeEventQuery(channel);
+        Cursor? saved = cursor is null ? null : DecodeCursor(cursor);
+        using NativeEventQuery query = new(channel);
         if (saved is not null)
         {
             try
             {
                 query.Seek(saved.Bookmark);
-                using var previous = query.Next();
+                using NativeEventQuery.EventHandle? previous = query.Next();
                 if (previous is null) return new(EventLogReadStatus.CursorMissing);
-                var previousEvent = Read(previous, channel, maximumCharacters);
+                ReadEvent? previousEvent = Read(previous, channel, maximumCharacters);
                 if (previousEvent.RecordId != saved.RecordId ||
                     !CryptographicOperations.FixedTimeEquals(Convert.FromHexString(previousEvent.Digest), Convert.FromHexString(saved.Digest)))
                     return new(EventLogReadStatus.CursorMissing);
@@ -48,10 +48,10 @@ public static class EventLogSource
             { return new(EventLogReadStatus.CursorMissing); }
         }
         token.ThrowIfCancellationRequested();
-        using var record = query.Next();
+        using NativeEventQuery.EventHandle? record = query.Next();
         if (record is null) return new(EventLogReadStatus.End);
-        var current = Read(record, channel, maximumCharacters);
-        var next = JsonSerializer.Serialize(new Cursor(current.RecordId, current.Bookmark, current.Digest));
+        ReadEvent current = Read(record, channel, maximumCharacters);
+        string next = JsonSerializer.Serialize(new Cursor(current.RecordId, current.Bookmark, current.Digest));
         if (next.Length > MaximumCursorCharacters) throw new InvalidDataException("Event bookmark exceeds the supported cursor size.");
         if (current.Xml is null) return new(EventLogReadStatus.Oversized, NextCursor: next);
         return new(EventLogReadStatus.Record, Parse(current.RecordId, current.Xml), next);
@@ -59,36 +59,36 @@ public static class EventLogSource
 
     private static ReadEvent Read(NativeEventQuery.EventHandle record, string channel, int maximumCharacters)
     {
-        var bookmark = NativeEventQuery.Bookmark(record);
-        var bookmarkNode = ParseXml(bookmark).Descendants().SingleOrDefault(node => node.Name.LocalName == "Bookmark");
-        var bookmarkChannel = (string?)bookmarkNode?.Attribute("Channel");
+        string bookmark = NativeEventQuery.Bookmark(record);
+        XElement? bookmarkNode = ParseXml(bookmark).Descendants().SingleOrDefault(node => node.Name.LocalName == "Bookmark");
+        string? bookmarkChannel = (string?)bookmarkNode?.Attribute("Channel");
         if (!string.Equals(bookmarkChannel, channel, StringComparison.OrdinalIgnoreCase) ||
-            !long.TryParse((string?)bookmarkNode?.Attribute("RecordId"), NumberStyles.None, CultureInfo.InvariantCulture, out var recordId) || recordId < 0)
+            !long.TryParse((string?)bookmarkNode?.Attribute("RecordId"), NumberStyles.None, CultureInfo.InvariantCulture, out long recordId) || recordId < 0)
             throw new InvalidDataException("The event bookmark does not identify the requested channel and record.");
-        var rendered = NativeEventQuery.RenderXml(record, maximumCharacters);
+        NativeEventText rendered = NativeEventQuery.RenderXml(record, maximumCharacters);
         // Oversized events have no complete content hash; system identity and size are a weaker fingerprint across channel resets.
         string fingerprint;
         if (rendered.Text is null)
         {
-            var identity = NativeEventQuery.SystemIdentity(record);
+            NativeEventIdentity identity = NativeEventQuery.SystemIdentity(record);
             if (identity.RecordId != (ulong)recordId) throw new InvalidDataException("Event and bookmark record IDs differ.");
             fingerprint = FormattableString.Invariant($"oversized:{bookmark}:{rendered.RequiredBytes}:{identity.CreatedFileTime}");
         }
         else fingerprint = rendered.Text;
-        var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(fingerprint)));
+        string digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(fingerprint)));
         return new(recordId, bookmark, rendered.Text, digest);
     }
 
     internal static EventLogObservation Parse(long recordId, string xml)
     {
-        var system = ParseXml(xml).Root?.Element(EventNamespace + "System") ?? throw new InvalidDataException("Event system fields are missing.");
-        if (!long.TryParse((string?)system.Element(EventNamespace + "EventRecordID"), NumberStyles.None, CultureInfo.InvariantCulture, out var observedId) || observedId != recordId)
+        XElement? system = ParseXml(xml).Root?.Element(EventNamespace + "System") ?? throw new InvalidDataException("Event system fields are missing.");
+        if (!long.TryParse((string?)system.Element(EventNamespace + "EventRecordID"), NumberStyles.None, CultureInfo.InvariantCulture, out long observedId) || observedId != recordId)
             throw new InvalidDataException("Event and bookmark record IDs differ.");
-        var eventIdText = (string?)system.Element(EventNamespace + "EventID");
-        var eventId = int.TryParse(eventIdText, NumberStyles.None, CultureInfo.InvariantCulture, out var parsedId) && parsedId >= 0 ? parsedId : (int?)null;
-        var timeText = (string?)system.Element(EventNamespace + "TimeCreated")?.Attribute("SystemTime");
-        var occurredAt = DateTimeOffset.TryParse(timeText, CultureInfo.InvariantCulture,
-            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsedTime) ? parsedTime : (DateTimeOffset?)null;
+        string? eventIdText = (string?)system.Element(EventNamespace + "EventID");
+        int? eventId = int.TryParse(eventIdText, NumberStyles.None, CultureInfo.InvariantCulture, out int parsedId) && parsedId >= 0 ? parsedId : (int?)null;
+        string? timeText = (string?)system.Element(EventNamespace + "TimeCreated")?.Attribute("SystemTime");
+        DateTimeOffset? occurredAt = DateTimeOffset.TryParse(timeText, CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset parsedTime) ? parsedTime : (DateTimeOffset?)null;
         return new(recordId, occurredAt, xml, ValidOptional((string?)system.Element(EventNamespace + "Provider")?.Attribute("Name"), 256), eventId,
             ValidOptional((string?)system.Element(EventNamespace + "Level"), 64), ValidOptional((string?)system.Element(EventNamespace + "Security")?.Attribute("UserID"), 256),
             ValidOptional((string?)system.Element(EventNamespace + "Execution")?.Attribute("ProcessID"), 256));
@@ -99,8 +99,8 @@ public static class EventLogSource
 
     private static XDocument ParseXml(string xml)
     {
-        using var text = new StringReader(xml);
-        using var reader = XmlReader.Create(text, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null,
+        using StringReader text = new(xml);
+        using XmlReader reader = XmlReader.Create(text, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null,
             MaxCharactersInDocument = AgentLogBatchCodec.MaximumContentCharacters });
         try { return XDocument.Load(reader); }
         catch (XmlException exception) { throw new InvalidDataException("Invalid event XML.", exception); }
@@ -111,7 +111,7 @@ public static class EventLogSource
         if (cursor.Length is 0 or > MaximumCursorCharacters) throw new InvalidDataException("Invalid event cursor.");
         try
         {
-            var decoded = JsonSerializer.Deserialize<Cursor>(cursor);
+            Cursor? decoded = JsonSerializer.Deserialize<Cursor>(cursor);
             if (decoded is null || decoded.RecordId < 0 || string.IsNullOrEmpty(decoded.Bookmark) ||
                 decoded.Bookmark.Length > MaximumCursorCharacters || decoded.Digest is null || decoded.Digest.Length != 64 ||
                 !decoded.Digest.All(Uri.IsHexDigit)) throw new InvalidDataException("Invalid event cursor.");

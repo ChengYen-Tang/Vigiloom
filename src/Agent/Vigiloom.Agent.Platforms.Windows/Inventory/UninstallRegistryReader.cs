@@ -22,8 +22,8 @@ public static class UninstallRegistryReader
 
         try
         {
-            using var root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
-            using var uninstall = root.OpenSubKey(UninstallPath, writable: false);
+            using RegistryKey root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
+            using RegistryKey? uninstall = root.OpenSubKey(UninstallPath, writable: false);
             if (uninstall is null) return new(InventoryReadStatus.Error, []);
             return ReadKey(uninstall, token);
         }
@@ -40,33 +40,33 @@ public static class UninstallRegistryReader
     internal static InventoryReadResult<InstalledSoftware> ReadKey(RegistryKey uninstall, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (!RegistryRead.Stamp(uninstall.Handle, out var initialCount, out var initialWrite))
+        if (!RegistryRead.Stamp(uninstall.Handle, out uint initialCount, out long initialWrite))
             return new(InventoryReadStatus.Error, []);
-        var entries = new List<InstalledSoftware>();
-        var retainedCharacters = 0;
-        var partial = false;
+        List<InstalledSoftware> entries = new();
+        int retainedCharacters = 0;
+        bool partial = false;
         for (uint index = 0; ; index++)
         {
             token.ThrowIfCancellationRequested();
-            var status = RegistryRead.Name(uninstall.Handle, index, out var name);
+            int status = RegistryRead.Name(uninstall.Handle, index, out string? name);
             if (status == RegistryRead.NoMoreItems) break;
             if (status != 0 || index >= MaximumEntries || name is null) { partial = true; break; }
             try
             {
-                using var key = uninstall.OpenSubKey(name, writable: false);
+                using RegistryKey? key = uninstall.OpenSubKey(name, writable: false);
                 if (key is null) { partial = true; continue; }
-                if (!RegistryRead.Stamp(key.Handle, out var beforeCount, out var beforeWrite)) { partial = true; continue; }
-                if (!RegistryRead.Text(key.Handle, "DisplayName", out var displayName)) { partial = true; continue; }
-                if (!RegistryRead.Text(key.Handle, "DisplayVersion", out var version) ||
-                    !RegistryRead.Text(key.Handle, "Publisher", out var publisher)) { partial = true; continue; }
-                if (!RegistryRead.Stamp(key.Handle, out var afterCount, out var afterWrite) ||
+                if (!RegistryRead.Stamp(key.Handle, out uint beforeCount, out long beforeWrite)) { partial = true; continue; }
+                if (!RegistryRead.Text(key.Handle, "DisplayName", out string? displayName)) { partial = true; continue; }
+                if (!RegistryRead.Text(key.Handle, "DisplayVersion", out string? version) ||
+                    !RegistryRead.Text(key.Handle, "Publisher", out string? publisher)) { partial = true; continue; }
+                if (!RegistryRead.Stamp(key.Handle, out uint afterCount, out long afterWrite) ||
                     beforeCount != afterCount || beforeWrite != afterWrite) { partial = true; continue; }
                 if (string.IsNullOrWhiteSpace(displayName)) continue;
                 if (displayName.Any(char.IsControl) || version?.Any(char.IsControl) == true || publisher?.Any(char.IsControl) == true)
                 { partial = true; continue; }
                 if (string.IsNullOrWhiteSpace(version)) version = null;
                 if (string.IsNullOrWhiteSpace(publisher)) publisher = null;
-                var characters = name.Length + displayName.Length + (version?.Length ?? 0) + (publisher?.Length ?? 0);
+                int characters = name.Length + displayName.Length + (version?.Length ?? 0) + (publisher?.Length ?? 0);
                 if (characters > MaximumRetainedCharacters - retainedCharacters) { partial = true; break; }
                 retainedCharacters += characters;
                 entries.Add(new(name, displayName, version, publisher));
@@ -76,7 +76,7 @@ public static class UninstallRegistryReader
                 partial = true;
             }
         }
-        if (!RegistryRead.Stamp(uninstall.Handle, out var finalCount, out var finalWrite) ||
+        if (!RegistryRead.Stamp(uninstall.Handle, out uint finalCount, out long finalWrite) ||
             initialCount != finalCount || initialWrite != finalWrite) partial = true;
         return new(partial ? InventoryReadStatus.Partial : InventoryReadStatus.Complete, entries);
     }

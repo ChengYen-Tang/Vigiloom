@@ -11,7 +11,7 @@ internal static class HostLogSettingsEndpoints
 {
     public static void MapHostLogSettingsEndpoints(this WebApplication app)
     {
-        var admin = app.MapGroup("/api/v1/agent-management/devices/{deviceId:guid}/log-sources")
+        RouteGroupBuilder admin = app.MapGroup("/api/v1/agent-management/devices/{deviceId:guid}/log-sources")
             .RequireAuthorization("Administrator").RequireRateLimiting("api-client");
         admin.MapGet("/", async (Guid deviceId, HostMonitoringLogConfiguration settings, IHttpClientFactory clients, HttpContext context, CancellationToken token) =>
         {
@@ -78,12 +78,12 @@ internal static class HostLogSettingsEndpoints
         });
         app.MapGet("/api/v1/agent/log-settings", async (HttpContext context, HostMonitoringLogConfiguration settings, IHttpClientFactory clients, CancellationToken token) =>
         {
-            var identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;
-            var snapshot = await settings.GetForAgentAsync(identity, token);
-            var quota = await clients.CreateClient("operations").GetFromJsonAsync<LogQuotaSettings>("internal/v1/log-quota", token)
+            RegisteredAgentIdentity identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;
+            AgentLogSettingsSnapshot? snapshot = await settings.GetForAgentAsync(identity, token);
+            LogQuotaSettings quota = await clients.CreateClient("operations").GetFromJsonAsync<LogQuotaSettings>("internal/v1/log-quota", token)
                 ?? throw new InvalidOperationException("Operations returned empty log quota settings.");
             snapshot = AgentLogSettingsSnapshot.Create(snapshot.Sources, Math.Min(AgentLogBatchCodec.MaximumItems, Math.Min(quota.SourceBurst, quota.GlobalBurst)));
-            var tag = new EntityTagHeaderValue($"\"{snapshot.Revision}\"");
+            EntityTagHeaderValue tag = new($"\"{snapshot.Revision}\"");
             context.Response.GetTypedHeaders().ETag = tag;
             context.Response.Headers.CacheControl = "private, no-store";
             return context.Request.GetTypedHeaders().IfNoneMatch?.Any(x => x.Equals(EntityTagHeaderValue.Any) || x.Compare(tag, useStrongComparison: false)) == true

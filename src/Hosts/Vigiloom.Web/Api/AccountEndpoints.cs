@@ -15,7 +15,7 @@ internal static class AccountEndpoints
         }).RequireAuthorization().ProducesProblem(StatusCodes.Status401Unauthorized)
             .WithSummary("Get an antiforgery token for cookie-authenticated API writes");
 
-        var accounts = app.MapGroup("/api/v1/accounts").RequireAuthorization(AccessPolicies.Administrator);
+        RouteGroupBuilder accounts = app.MapGroup("/api/v1/accounts").RequireAuthorization(AccessPolicies.Administrator);
         accounts.MapGet("/", async (HttpContext context, AccountManagement service, int? page, CancellationToken token) =>
             page is < 1 or > (int.MaxValue / 50) ? Results.BadRequest() :
                 await Guard(async () => Results.Ok(await service.ListAsync(context.User, page ?? 1, token))))
@@ -29,7 +29,7 @@ internal static class AccountEndpoints
             await Write(context, async () =>
             {
                 if (!Valid(request.UserName, 256) || !Valid(request.Role, 64)) return Results.BadRequest();
-                var result = await service.CreateAsync(context.User, request.UserName!, request.Role!, token);
+                ResetCodeResult? result = await service.CreateAsync(context.User, request.UserName!, request.Role!, token);
                 if (result.Result.Status != AccountOperationStatus.Success) return Error(result.Result);
                 context.Response.Headers.CacheControl = "no-store";
                 return Results.Created($"/api/v1/accounts/{result.AccountId:D}", new AccountCreatedResponse(result.AccountId!.Value, result.Code!));
@@ -56,7 +56,7 @@ internal static class AccountEndpoints
         accounts.MapPost("/{id:guid}/password-reset", async (Guid id, HttpContext context, AccountManagement service, CancellationToken token) =>
             await Write(context, async () =>
             {
-                var result = await service.IssuePasswordResetAsync(context.User, id, token);
+                ResetCodeResult? result = await service.IssuePasswordResetAsync(context.User, id, token);
                 if (result.Result.Status != AccountOperationStatus.Success) return Error(result.Result);
                 context.Response.Headers.CacheControl = "no-store";
                 return Results.Ok(new PasswordResetCodeResponse(result.Code!));

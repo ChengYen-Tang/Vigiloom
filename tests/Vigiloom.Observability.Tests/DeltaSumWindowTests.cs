@@ -9,7 +9,7 @@ public sealed class DeltaSumWindowTests
     [TestMethod]
     public void ContiguousDeltasIncludeTheWindowEndAndPreserveIntegerPrecision()
     {
-        var result = DeltaSumWindow.Reduce([
+        DeltaSumWindow.Result result = DeltaSumWindow.Reduce([
             new NumberDataPoint { StartTimeUnixNano = 200, TimeUnixNano = 300, AsInt = 2 },
             new NumberDataPoint { StartTimeUnixNano = 100, TimeUnixNano = 200, AsInt = 9_007_199_254_740_993 }
         ], 100, 300, true);
@@ -22,19 +22,19 @@ public sealed class DeltaSumWindowTests
     [TestMethod]
     public void MissingOverlappingAndCrossBoundaryIntervalsCannotProduceFullTotals()
     {
-        var gap = DeltaSumWindow.Reduce([
+        DeltaSumWindow.Result gap = DeltaSumWindow.Reduce([
             new NumberDataPoint { StartTimeUnixNano = 100, TimeUnixNano = 150, AsInt = 1 },
             new NumberDataPoint { StartTimeUnixNano = 200, TimeUnixNano = 300, AsInt = 2 }
         ], 100, 300, true);
         Assert.IsTrue(gap.Gap);
         Assert.IsNull(gap.Integer);
-        var overlap = DeltaSumWindow.Reduce([
+        DeltaSumWindow.Result overlap = DeltaSumWindow.Reduce([
             new NumberDataPoint { StartTimeUnixNano = 100, TimeUnixNano = 200, AsInt = 1 },
             new NumberDataPoint { StartTimeUnixNano = 150, TimeUnixNano = 300, AsInt = 2 }
         ], 100, 300, true);
         Assert.IsTrue(overlap.Overlap);
         Assert.IsNull(overlap.Integer);
-        var crossing = DeltaSumWindow.Reduce([
+        DeltaSumWindow.Result crossing = DeltaSumWindow.Reduce([
             new NumberDataPoint { StartTimeUnixNano = 50, TimeUnixNano = 300, AsInt = 10 }
         ], 100, 300, true);
         Assert.IsTrue(crossing.CrossesBoundary);
@@ -47,18 +47,18 @@ public sealed class DeltaSumWindowTests
     [TestMethod]
     public void UnknownStartsMissingSamplesAndOverflowRemainUnknown()
     {
-        var missing = DeltaSumWindow.Reduce([
+        DeltaSumWindow.Result missing = DeltaSumWindow.Reduce([
             new NumberDataPoint { TimeUnixNano = 300, AsInt = 1 }
         ], 100, 300, true);
         Assert.AreEqual(1, missing.Missing);
         Assert.IsNull(missing.Integer);
-        var overflow = DeltaSumWindow.Reduce([
+        DeltaSumWindow.Result overflow = DeltaSumWindow.Reduce([
             new NumberDataPoint { StartTimeUnixNano = 100, TimeUnixNano = 200, AsInt = long.MaxValue },
             new NumberDataPoint { StartTimeUnixNano = 200, TimeUnixNano = 300, AsInt = 1 }
         ], 100, 300, true);
         Assert.IsTrue(overflow.Overflow);
         Assert.IsNull(overflow.Integer);
-        var negative = DeltaSumWindow.Reduce([
+        DeltaSumWindow.Result negative = DeltaSumWindow.Reduce([
             new NumberDataPoint { StartTimeUnixNano = 100, TimeUnixNano = 300, AsInt = -1 }
         ], 100, 300, true);
         Assert.AreEqual(1, negative.Invalid);
@@ -68,7 +68,7 @@ public sealed class DeltaSumWindowTests
     [TestMethod]
     public void MixedNumericValuesRetainCancellationAndMissingSemantics()
     {
-        var result = DeltaSumWindow.Reduce([
+        DeltaSumWindow.Result result = DeltaSumWindow.Reduce([
             new NumberDataPoint { StartTimeUnixNano = 100, TimeUnixNano = 200, AsInt = 9_007_199_254_740_992 },
             new NumberDataPoint { StartTimeUnixNano = 200, TimeUnixNano = 300, AsInt = 1 },
             new NumberDataPoint { StartTimeUnixNano = 300, TimeUnixNano = 400, AsInt = -9_007_199_254_740_992 },
@@ -77,18 +77,18 @@ public sealed class DeltaSumWindowTests
         Assert.AreEqual(1.5, result.Floating);
         Assert.IsNull(result.Integer);
         Assert.IsFalse(result.Overflow);
-        var floatingCancellation = DeltaSumWindow.Reduce([
+        DeltaSumWindow.Result floatingCancellation = DeltaSumWindow.Reduce([
             new NumberDataPoint { StartTimeUnixNano = 100, TimeUnixNano = 200, AsDouble = 10_000_000_000_000_000 },
             new NumberDataPoint { StartTimeUnixNano = 200, TimeUnixNano = 300, AsDouble = 1 },
             new NumberDataPoint { StartTimeUnixNano = 300, TimeUnixNano = 400, AsDouble = -10_000_000_000_000_000 }
         ], 100, 400, false);
         Assert.AreEqual(1.0, floatingCancellation.Floating);
-        var missing = DeltaSumWindow.Reduce([
+        DeltaSumWindow.Result missing = DeltaSumWindow.Reduce([
             new NumberDataPoint { StartTimeUnixNano = 100, TimeUnixNano = 200, Flags = 1, AsDouble = double.NaN }
         ], 100, 200, false);
         Assert.AreEqual(1, missing.Missing);
         Assert.AreEqual(0, missing.Invalid);
-        var invalid = DeltaSumWindow.Reduce([
+        DeltaSumWindow.Result invalid = DeltaSumWindow.Reduce([
             new NumberDataPoint { StartTimeUnixNano = 100, TimeUnixNano = 200, AsDouble = double.PositiveInfinity }
         ], 100, 200, false);
         Assert.AreEqual(1, invalid.Invalid);

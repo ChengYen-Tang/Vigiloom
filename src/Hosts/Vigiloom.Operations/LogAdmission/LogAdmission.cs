@@ -17,110 +17,130 @@ public static class LogAdmission
     /// and deduplication before this call. Keep the same transaction through data persistence and
     /// commit. Call once per transaction, for one source. Never acknowledge an uncommitted write.
     /// </remarks>
-    public static async Task<LogAdmissionResult> AdmitAsync(DbConnection connection, DbTransaction transaction,
+    public static Task<LogAdmissionResult> AdmitAsync(DbConnection connection, DbTransaction transaction,
         LogSource source, int count, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(transaction);
         if (connection.State != ConnectionState.Open || !ReferenceEquals(transaction.Connection, connection))
             throw new InvalidOperationException("An open connection and its active transaction are required.");
+        return DebitAsync(connection, transaction, AdmitSql, source, count, token);
+    }
+
+    // A reservation writes only the buckets. Keep its transaction and commit in the same SQL command.
+    internal static Task<LogAdmissionResult> ReserveAsync(DbConnection connection, Guid sourceId, int count, CancellationToken token) =>
+        DebitAsync(connection, null, ReserveSql, new(LogSourceKind.Application, sourceId), count, token);
+
+    private static async Task<LogAdmissionResult> DebitAsync(DbConnection connection, DbTransaction? transaction,
+        string sql, LogSource source, int count, CancellationToken token)
+    {
         if (source.Kind is not (LogSourceKind.Agent or LogSourceKind.Application) || source.Id.Version != 7 || count <= 0)
             throw new ArgumentException("A trusted source and positive record count are required.");
 
-        var policy = await ReadPolicyAsync(connection, transaction, token);
-        if (count > policy.SourceBurst || count > policy.GlobalBurst) return new(LogAdmissionStatus.BatchTooLarge);
-        var locked = await LockAndReadBucketsAsync(connection, transaction, source, token);
-        if (locked is null) return new(LogAdmissionStatus.Busy);
-        var (now, global, individual) = locked.Value;
-        global = TokenBucket.Refill(global, policy.GlobalBurst, policy.GlobalRate, policy.Version, policy.UpdatedAt, now);
-        individual = TokenBucket.Refill(individual, policy.SourceBurst, policy.SourceRate, policy.Version, policy.UpdatedAt, now);
-        var needed = count * TokenBucket.Unit;
-        if (global.Tokens < needed || individual.Tokens < needed)
-        {
-            var globalWait = TokenBucket.RetryMicroseconds(needed - global.Tokens, policy.GlobalRate, global.LastRefill, now);
-            var sourceWait = TokenBucket.RetryMicroseconds(needed - individual.Tokens, policy.SourceRate, individual.LastRefill, now);
-            return new(LogAdmissionStatus.RateLimited, TimeSpan.FromTicks(Math.Max(globalWait, sourceWait) * 10));
-        }
-        await SaveBucketsAsync(connection, transaction, source, global with { Tokens = global.Tokens - needed },
-            individual with { Tokens = individual.Tokens - needed }, token);
-        return new(LogAdmissionStatus.Accepted);
-    }
-
-    private static async Task<Policy> ReadPolicyAsync(DbConnection connection, DbTransaction transaction, CancellationToken token)
-    {
-        await using var command = connection.CreateCommand();
+        // Run the read, refill and debit together so the shared lock never waits for a
+        // client-side read/modify/write round trip.
+        LogQuotaValues defaults = LogQuotaValues.Default;
+        await using DbCommand command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "SELECT [SourceRate], [SourceBurst], [GlobalRate], [GlobalBurst], [Version], [UpdatedAt] FROM [logquota].[Policies] WITH (HOLDLOCK) WHERE [Name] = N'central'";
-        await using var reader = await command.ExecuteReaderAsync(token);
-        return await reader.ReadAsync(token)
-            ? new(reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2), reader.GetInt32(3), reader.GetFieldValue<byte[]>(4), reader.GetFieldValue<DateTimeOffset>(5))
-            : new(20, 100, 1_000, 2_000, [], DateTimeOffset.MinValue);
-    }
-
-    private static async Task<(DateTimeOffset Now, TokenBucket.State? Global, TokenBucket.State? Individual)?> LockAndReadBucketsAsync(
-        DbConnection connection, DbTransaction transaction, LogSource source, CancellationToken token)
-    {
-        await using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = """
-            SET NOCOUNT ON;
-            DECLARE @r int;
-            EXEC @r = sys.sp_getapplock @Resource = N'Vigiloom.LogAdmission', @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 5000;
-            SELECT @r;
-            IF @r >= 0
-            BEGIN
-                SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00');
-                SELECT [Kind], [Microtokens], [LastRefill], [PolicyVersion] FROM [logquota].[Buckets]
-                WHERE ([Kind] = 0 AND [SourceId] = @global) OR ([Kind] = @kind AND [SourceId] = @source);
-            END
-            """;
+        command.CommandText = sql;
         Add(command, "@global", DbType.Guid, Guid.Empty);
-        Add(command, "@kind", DbType.Byte, (byte)source.Kind); Add(command, "@source", DbType.Guid, source.Id);
-        await using var reader = await command.ExecuteReaderAsync(token);
-        await reader.ReadAsync(token);
-        if (reader.GetInt32(0) < 0) return null;
-        await reader.NextResultAsync(token);
-        await reader.ReadAsync(token);
-        var now = reader.GetFieldValue<DateTimeOffset>(0);
-        await reader.NextResultAsync(token);
-        TokenBucket.State? global = null, individual = null;
-        while (await reader.ReadAsync(token))
-        {
-            var bucket = new TokenBucket.State(reader.GetInt64(1), reader.GetFieldValue<DateTimeOffset>(2), reader.GetFieldValue<byte[]>(3), true);
-            if (reader.GetByte(0) == 0) global = bucket;
-            else individual = bucket;
-        }
-        return (now, global, individual);
+        Add(command, "@kind", DbType.Byte, (byte)source.Kind);
+        Add(command, "@source", DbType.Guid, source.Id);
+        Add(command, "@count", DbType.Int32, count);
+        Add(command, "@unit", DbType.Int64, TokenBucket.Unit);
+        Add(command, "@defaultSourceRate", DbType.Int32, defaults.SourceRate);
+        Add(command, "@defaultSourceBurst", DbType.Int32, defaults.SourceBurst);
+        Add(command, "@defaultGlobalRate", DbType.Int32, defaults.GlobalRate);
+        Add(command, "@defaultGlobalBurst", DbType.Int32, defaults.GlobalBurst);
+        return await TokenBucketSql.ExecuteDebitAsync(command, token);
     }
 
-    private static async Task SaveBucketsAsync(DbConnection connection, DbTransaction transaction, LogSource source,
-        TokenBucket.State global, TokenBucket.State individual, CancellationToken token)
+    private static void Add(DbCommand command, string name, DbType type, object value)
     {
-        await using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = Statement("global", global.Exists) + Statement("individual", individual.Exists);
-        AddBucket(command, "global", 0, Guid.Empty, global);
-        AddBucket(command, "individual", (byte)source.Kind, source.Id, individual);
-        await command.ExecuteNonQueryAsync(token);
-    }
-
-    private static string Statement(string prefix, bool exists) => exists
-        ? $"UPDATE [logquota].[Buckets] SET [Microtokens] = @{prefix}Tokens, [LastRefill] = @{prefix}Last, [PolicyVersion] = @{prefix}Version WHERE [Kind] = @{prefix}Kind AND [SourceId] = @{prefix}Source;"
-        : $"INSERT INTO [logquota].[Buckets] ([Kind], [SourceId], [Microtokens], [LastRefill], [PolicyVersion]) VALUES (@{prefix}Kind, @{prefix}Source, @{prefix}Tokens, @{prefix}Last, @{prefix}Version);";
-
-    private static void AddBucket(DbCommand command, string prefix, byte kind, Guid source, TokenBucket.State bucket)
-    {
-        Add(command, $"@{prefix}Kind", DbType.Byte, kind); Add(command, $"@{prefix}Source", DbType.Guid, source);
-        Add(command, $"@{prefix}Tokens", DbType.Int64, bucket.Tokens); Add(command, $"@{prefix}Last", DbType.DateTimeOffset, bucket.LastRefill);
-        Add(command, $"@{prefix}Version", DbType.Binary, bucket.PolicyVersion, 8);
-    }
-
-    private static void Add(DbCommand command, string name, DbType type, object value, int size = 0)
-    {
-        var parameter = command.CreateParameter(); parameter.ParameterName = name; parameter.DbType = type; parameter.Value = value;
-        if (size != 0) parameter.Size = size;
+        DbParameter parameter = command.CreateParameter();
+        parameter.ParameterName = name;
+        parameter.DbType = type;
+        parameter.Value = value;
         command.Parameters.Add(parameter);
     }
 
-    private sealed record Policy(int SourceRate, int SourceBurst, int GlobalRate, int GlobalBurst, byte[] Version, DateTimeOffset UpdatedAt);
+    private const string AdmitSql = DebitSql + "\nSELECT @debitResult;";
+
+    private const string ReserveSql = """
+        IF @@TRANCOUNT <> 0 THROW 51000, 'Log reservation requires an independent transaction.', 1;
+        SET XACT_ABORT ON;
+        BEGIN TRY
+            BEGIN TRANSACTION;
+        """ + "\n" + DebitSql + "\n" + """
+            IF @debitResult = 0 COMMIT TRANSACTION;
+            ELSE ROLLBACK TRANSACTION;
+            SELECT @debitResult;
+        END TRY
+        BEGIN CATCH
+            IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+            THROW;
+        END CATCH;
+        """;
+
+    // Positive values are retry delays in microseconds, zero is admission, and negatives are rejection codes.
+    private const string DebitSql = $$"""
+        SET NOCOUNT ON;
+        DECLARE @debitResult bigint;
+        DECLARE @minTime datetimeoffset(7) = '0001-01-01T00:00:00+00:00', @globalKind tinyint = 0;
+        DECLARE @sourceRate int = @defaultSourceRate, @sourceBurst int = @defaultSourceBurst,
+                @globalRate int = @defaultGlobalRate, @globalBurst int = @defaultGlobalBurst,
+                @version varbinary(8) = 0x, @updatedAt datetimeoffset(7) = @minTime;
+        SELECT @sourceRate = [SourceRate], @sourceBurst = [SourceBurst], @globalRate = [GlobalRate], @globalBurst = [GlobalBurst],
+               @version = [Version], @updatedAt = [UpdatedAt]
+        FROM [logquota].[Policies] WITH (HOLDLOCK) WHERE [Name] = N'central';
+        IF @count > @sourceBurst OR @count > @globalBurst
+        BEGIN
+            SET @debitResult = -2;
+            GOTO DebitFinished;
+        END;
+
+        DECLARE @lockResult int;
+        EXEC @lockResult = sys.sp_getapplock @Resource = N'Vigiloom.LogAdmission', @LockMode = 'Exclusive',
+             @LockOwner = 'Transaction', @LockTimeout = 5000;
+        IF @lockResult < 0
+        BEGIN
+            SET @debitResult = -1;
+            GOTO DebitFinished;
+        END;
+
+        DECLARE @now datetimeoffset(7) = TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00'),
+                @needed bigint = @count * @unit;
+        DECLARE @globalTokens bigint, @sourceTokens bigint, @globalLast datetimeoffset(7), @sourceLast datetimeoffset(7),
+                @retry bigint;
+        SELECT @globalTokens = MAX(CASE WHEN limits.Kind = @globalKind THEN calculated.Remaining ELSE -@needed END),
+               @sourceTokens = MAX(CASE WHEN limits.Kind = @kind THEN calculated.Remaining ELSE -@needed END),
+               @globalLast = MAX(CASE WHEN limits.Kind = @globalKind THEN calculated.LastRefill ELSE @minTime END),
+               @sourceLast = MAX(CASE WHEN limits.Kind = @kind THEN calculated.LastRefill ELSE @minTime END),
+               @retry = MAX(calculated.RetryMicroseconds)
+        FROM (VALUES (@globalKind, @global, @globalBurst * @unit, @globalRate, @needed),
+                     (@kind, @source, @sourceBurst * @unit, @sourceRate, @needed)) limits(Kind, SourceId, Capacity, Rate, Needed)
+        LEFT JOIN [logquota].[Buckets] AS bucket ON bucket.Kind = limits.Kind AND bucket.SourceId = limits.SourceId
+        {{TokenBucketSql.CalculateDebit}};
+
+        IF @retry > 0
+        BEGIN
+            SET @debitResult = @retry;
+            GOTO DebitFinished;
+        END;
+
+        UPDATE bucket SET [Microtokens] = debit.Tokens, [LastRefill] = debit.LastRefill, [PolicyVersion] = @version
+        FROM [logquota].[Buckets] AS bucket
+        JOIN (VALUES (@globalKind, @global, @globalTokens, @globalLast),
+                     (@kind, @source, @sourceTokens, @sourceLast)) debit(Kind, SourceId, Tokens, LastRefill)
+            ON bucket.Kind = debit.Kind AND bucket.SourceId = debit.SourceId;
+        IF @@ROWCOUNT < 2
+            INSERT INTO [logquota].[Buckets] ([Kind], [SourceId], [Microtokens], [LastRefill], [PolicyVersion])
+            SELECT debit.Kind, debit.SourceId, debit.Tokens, debit.LastRefill, @version
+            FROM (VALUES (@globalKind, @global, @globalTokens, @globalLast),
+                         (@kind, @source, @sourceTokens, @sourceLast)) debit(Kind, SourceId, Tokens, LastRefill)
+            WHERE NOT EXISTS (SELECT 1 FROM [logquota].[Buckets] AS bucket
+                              WHERE bucket.Kind = debit.Kind AND bucket.SourceId = debit.SourceId);
+        SET @debitResult = 0;
+        DebitFinished:
+        """;
 }

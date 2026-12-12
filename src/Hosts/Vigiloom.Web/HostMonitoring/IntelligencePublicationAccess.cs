@@ -13,7 +13,7 @@ internal sealed class IntelligencePublicationAccess(IHttpClientFactory clients)
     public async Task<IntelligencePublicationResult> ActivateAsync(Guid sourceId, Guid revisionId, Guid? expectedActiveRevisionId,
         string expectedVersion, bool confirmLargeReduction, bool confirmOfflineSource, Guid actorId, CancellationToken token)
     {
-        using var response = await clients.CreateClient("security").PostAsJsonAsync($"internal/v1/intelligence/sources/{sourceId:D}/activation",
+        using HttpResponseMessage response = await clients.CreateClient("security").PostAsJsonAsync($"internal/v1/intelligence/sources/{sourceId:D}/activation",
             new { Input = new IntelligenceActivationRequest(revisionId, expectedActiveRevisionId, expectedVersion, confirmLargeReduction, confirmOfflineSource), ActorId = actorId }, token);
         if (response.StatusCode == System.Net.HttpStatusCode.BadRequest) throw new ArgumentException("Invalid activation request.");
         response.EnsureSuccessStatusCode();
@@ -22,7 +22,7 @@ internal sealed class IntelligencePublicationAccess(IHttpClientFactory clients)
 
     public async Task<IntelligenceRevocationResult> RevokeAsync(Guid sourceId, Guid revisionId, Guid actorId, CancellationToken token)
     {
-        using var response = await clients.CreateClient("security").PostAsJsonAsync($"internal/v1/intelligence/sources/{sourceId:D}/revisions/{revisionId:D}/revoke", new { ActorId = actorId }, token);
+        using HttpResponseMessage response = await clients.CreateClient("security").PostAsJsonAsync($"internal/v1/intelligence/sources/{sourceId:D}/revisions/{revisionId:D}/revoke", new { ActorId = actorId }, token);
         if (response.StatusCode == System.Net.HttpStatusCode.BadRequest) throw new ArgumentException("Invalid revocation request.");
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<IntelligenceRevocationResult>(cancellationToken: token);

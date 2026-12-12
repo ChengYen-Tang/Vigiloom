@@ -9,13 +9,13 @@ public sealed class SnapshotVerificationTests
     [TestMethod]
     public void Verify_RequiresOneUpdateSourceAcrossRelationshipChunks()
     {
-        var now = DateTimeOffset.UtcNow;
-        var snapshot = Guid.CreateVersion7();
-        var firstId = Guid.CreateVersion7();
-        var secondId = Guid.CreateVersion7();
-        var first = new InventoryEntry($"{firstId:D}:1", "first", UpdateId: firstId, UpdateRevision: 1, UpdateInstalled: true,
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        Guid snapshot = Guid.CreateVersion7();
+        Guid firstId = Guid.CreateVersion7();
+        Guid secondId = Guid.CreateVersion7();
+        InventoryEntry first = new($"{firstId:D}:1", "first", UpdateId: firstId, UpdateRevision: 1, UpdateInstalled: true,
             UpdateRebootRequired: false, UpdateCves: [], UpdateKbs: [], UpdateServerSelection: 0, UpdateServiceId: Guid.Empty, UpdateSupersededIds: []);
-        var second = first with { Key = $"{secondId:D}:1", Name = "second", UpdateId = secondId };
+        InventoryEntry second = first with { Key = $"{secondId:D}:1", Name = "second", UpdateId = secondId };
         Assert.IsTrue(SnapshotVerification.IsComplete(Build(first, second)));
         Assert.IsFalse(SnapshotVerification.IsComplete(Build(first, second with { UpdateServerSelection = 2 })));
         Assert.IsFalse(SnapshotVerification.IsComplete(Build(first, second with { UpdateServiceId = Guid.CreateVersion7() })));
@@ -23,8 +23,8 @@ public sealed class SnapshotVerificationTests
         InventoryChunk[] Build(InventoryEntry a, InventoryEntry b)
         {
             InventoryEntry[][] entries = [[a], [b]];
-            var measured = entries.Select(InventoryDigest.MeasureChunk).ToArray();
-            var digest = InventoryDigest.Combine(measured.Select(x => x.Digest).ToArray());
+            (int Bytes, byte[] Digest)[] measured = entries.Select(InventoryDigest.MeasureChunk).ToArray();
+            byte[] digest = InventoryDigest.Combine(measured.Select(x => x.Digest).ToArray());
             return Enumerable.Range(0, 2).Select(i => new InventoryChunk(InventoryChunkCodec.WindowsUpdateRelationshipsSchemaVersion,
                 Guid.CreateVersion7(), now, snapshot, 1, InventorySource.WindowsUpdate, now, InventoryOutcome.Partial, i, 2, 2,
                 measured.Sum(x => (long)x.Bytes), digest, entries[i])).ToArray();
@@ -34,28 +34,28 @@ public sealed class SnapshotVerificationTests
     [TestMethod]
     public void Verify_RejectsUpdateReferencesOverLimitAcrossValidChunks()
     {
-        var now = DateTimeOffset.UtcNow;
-        var snapshot = Guid.CreateVersion7();
-        var references = Enumerable.Repeat("CVE-2025-1234", 5_000).ToArray();
-        var entries = Enumerable.Range(0, 2).Select(part => Enumerable.Range(0, 11).Select(i =>
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        Guid snapshot = Guid.CreateVersion7();
+        string[] references = Enumerable.Repeat("CVE-2025-1234", 5_000).ToArray();
+        InventoryEntry[][] entries = Enumerable.Range(0, 2).Select(part => Enumerable.Range(0, 11).Select(i =>
         {
-            var id = Guid.CreateVersion7();
+            Guid id = Guid.CreateVersion7();
             return new InventoryEntry($"{id:D}:1", $"update-{part}-{i}", UpdateId: id, UpdateRevision: 1,
                 UpdateInstalled: true, UpdateRebootRequired: false, UpdateCves: references, UpdateKbs: []);
         }).ToArray()).ToArray();
-        var measured = entries.Select(InventoryDigest.MeasureChunk).ToArray();
-        var digest = InventoryDigest.Combine(measured.Select(x => x.Digest).ToArray());
-        var total = measured.Sum(x => (long)x.Bytes);
-        var chunks = Enumerable.Range(0, 2).Select(i => new InventoryChunk(InventoryChunkCodec.WindowsUpdateSchemaVersion,
+        (int Bytes, byte[] Digest)[] measured = entries.Select(InventoryDigest.MeasureChunk).ToArray();
+        byte[] digest = InventoryDigest.Combine(measured.Select(x => x.Digest).ToArray());
+        long total = measured.Sum(x => (long)x.Bytes);
+        InventoryChunk[] chunks = Enumerable.Range(0, 2).Select(i => new InventoryChunk(InventoryChunkCodec.WindowsUpdateSchemaVersion,
             Guid.CreateVersion7(), now, snapshot, 1, InventorySource.WindowsUpdate, now, InventoryOutcome.Partial,
             i, 2, 22, total, digest, entries[i])).ToArray();
-        foreach (var chunk in chunks) Assert.IsTrue(InventoryChunkCodec.TryRead(InventoryChunkCodec.Serialize(chunk), out _));
+        foreach (InventoryChunk? chunk in chunks) Assert.IsTrue(InventoryChunkCodec.TryRead(InventoryChunkCodec.Serialize(chunk), out _));
         Assert.IsFalse(SnapshotVerification.IsComplete(chunks));
     }
     [TestMethod]
     public void Verify_AcceptsOutOfOrderAndRejectsMissingOrMutatedChunks()
     {
-        var chunks = Create();
+        InventoryChunk[] chunks = Create();
         Assert.IsTrue(SnapshotVerification.IsComplete([chunks[1], chunks[0]]));
         Assert.IsFalse(SnapshotVerification.IsComplete([chunks[0]]));
         Assert.IsFalse(SnapshotVerification.IsComplete([chunks[0], chunks[0]]));
@@ -67,18 +67,18 @@ public sealed class SnapshotVerificationTests
     [TestMethod]
     public void Verify_RejectsDuplicateKeysAcrossChunksEvenWithMatchingDigest()
     {
-        var chunks = Create(duplicate: true);
+        InventoryChunk[] chunks = Create(duplicate: true);
         Assert.IsFalse(SnapshotVerification.IsComplete(chunks));
     }
 
     private static InventoryChunk[] Create(bool duplicate = false)
     {
-        var now = DateTimeOffset.UtcNow;
-        var source = Guid.CreateVersion7();
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        Guid source = Guid.CreateVersion7();
         InventoryEntry[][] entries = [[new("a", "a", "1", "amd64")], [new(duplicate ? "a" : "b", "b", "2", "amd64")]];
-        var measured = entries.Select(InventoryDigest.MeasureChunk).ToArray();
-        var digest = InventoryDigest.Combine(measured.Select(item => item.Digest).ToArray());
-        var total = measured.Sum(item => (long)item.Bytes);
+        (int Bytes, byte[] Digest)[] measured = entries.Select(InventoryDigest.MeasureChunk).ToArray();
+        byte[] digest = InventoryDigest.Combine(measured.Select(item => item.Digest).ToArray());
+        long total = measured.Sum(item => (long)item.Bytes);
         return Enumerable.Range(0, 2).Select(index => new InventoryChunk(InventoryChunkCodec.SchemaVersion, Guid.CreateVersion7(), now,
             source, 1, InventorySource.LinuxDpkg, now, InventoryOutcome.Complete, index, 2, 2, total, digest, entries[index])).ToArray();
     }

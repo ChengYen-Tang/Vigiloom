@@ -14,8 +14,8 @@ public readonly record struct DiskCounters(ulong Reads, ulong ReadSectors, ulong
             ReadSectors < previous.ReadSectors || ReadMilliseconds < previous.ReadMilliseconds ||
             Writes < previous.Writes || WriteSectors < previous.WriteSectors || WriteMilliseconds < previous.WriteMilliseconds)
             return null;
-        var reads = Reads - previous.Reads;
-        var writes = Writes - previous.Writes;
+        ulong reads = Reads - previous.Reads;
+        ulong writes = Writes - previous.Writes;
         return new((ReadSectors - previous.ReadSectors) * 512d / elapsed.TotalSeconds,
             (WriteSectors - previous.WriteSectors) * 512d / elapsed.TotalSeconds,
             reads == 0 ? null : (double)(ReadMilliseconds - previous.ReadMilliseconds) / reads,
@@ -35,8 +35,8 @@ public static class DiskReader
     [SupportedOSPlatform("linux")]
     public static async Task<DiskSnapshot?> ReadAsync(CancellationToken token)
     {
-        using var reader = new StreamReader("/proc/diskstats");
-        var lines = new List<string>();
+        using StreamReader reader = new("/proc/diskstats");
+        List<string> lines = new();
         while (await reader.ReadLineAsync(token) is { } line)
         {
             if (lines.Count == MaximumLines) return null;
@@ -47,25 +47,30 @@ public static class DiskReader
 
     public static DiskSnapshot? Parse(IEnumerable<string> lines)
     {
-        var devices = new Dictionary<string, DiskCounters>(StringComparer.Ordinal);
-        var count = 0;
-        var truncated = false;
-        foreach (var line in lines)
+        Dictionary<string, DiskCounters>? devices = new(StringComparer.Ordinal);
+        Span<Range> fields = stackalloc Range[14];
+        int count = 0;
+        bool truncated = false;
+        foreach (string? line in lines)
         {
             if (++count > MaximumLines) return null;
-            var fields = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            if (fields.Length < 14 || !uint.TryParse(fields[0], NumberStyles.None, CultureInfo.InvariantCulture, out var major) ||
-                !uint.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out var minor) ||
-                string.IsNullOrWhiteSpace(fields[2]) || fields[2].Length > 220 || fields[2].Any(char.IsControl) ||
-                !Number(fields[3], out var reads) || !Number(fields[5], out var readSectors) || !Number(fields[6], out var readMs) ||
-                !Number(fields[7], out var writes) || !Number(fields[9], out var writeSectors) || !Number(fields[10], out var writeMs)) return null;
-            var key = $"{major}:{minor}:{fields[2]}";
+            ReadOnlySpan<char> text = line.AsSpan();
+            if (text.SplitAny(fields, ReadOnlySpan<char>.Empty, StringSplitOptions.RemoveEmptyEntries) < fields.Length ||
+                !uint.TryParse(text[fields[0]], NumberStyles.None, CultureInfo.InvariantCulture, out uint major) ||
+                !uint.TryParse(text[fields[1]], NumberStyles.None, CultureInfo.InvariantCulture, out uint minor) ||
+                !Number(text[fields[3]], out ulong reads) || !Number(text[fields[5]], out ulong readSectors) || !Number(text[fields[6]], out ulong readMs) ||
+                !Number(text[fields[7]], out ulong writes) || !Number(text[fields[9]], out ulong writeSectors) || !Number(text[fields[10]], out ulong writeMs)) return null;
+            ReadOnlySpan<char> name = text[fields[2]];
+            if (name.Length > 220) return null;
+            foreach (char character in name)
+                if (char.IsControl(character)) return null;
             if (devices.Count == MaximumDevices) { truncated = true; continue; }
+            string key = $"{major}:{minor}:{name}";
             if (!devices.TryAdd(key, new(reads, readSectors, readMs, writes, writeSectors, writeMs))) return null;
         }
         return new(devices, truncated);
     }
 
-    private static bool Number(string text, out ulong value) =>
+    private static bool Number(ReadOnlySpan<char> text, out ulong value) =>
         ulong.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value);
 }

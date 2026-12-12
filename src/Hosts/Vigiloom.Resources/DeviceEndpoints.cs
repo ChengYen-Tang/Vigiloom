@@ -8,7 +8,7 @@ internal static class DeviceEndpoints
 {
     public static void MapDeviceManagement(this WebApplication app)
     {
-        var devices = app.MapGroup("/api/v1/devices").RequireRateLimiting("api-client");
+        RouteGroupBuilder devices = app.MapGroup("/api/v1/devices").RequireRateLimiting("api-client");
         devices.ProducesProblem(StatusCodes.Status429TooManyRequests);
         devices.MapGet("/", async (string? search, string? sort, bool? descending, bool? archived, int? page, DeviceManagement service, CancellationToken token) =>
             search?.Length > 256 || page is < 1 or > 42949672 || sort is not (null or "name" or "address" or "created")
@@ -25,8 +25,18 @@ internal static class DeviceEndpoints
             await ApiMutation.ExecuteAsync(context, async actor => Response(await service.CreateAsync(input, actor, token), created: true), allowApiCredential: !input.Public))
             .RequireAuthorization("DeviceWrite").Produces<DeviceDetails>(201).ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403);
         devices.MapPut("/{id:guid}", async (Guid id, DeviceInput input, HttpContext context, DeviceManagement service, CancellationToken token) =>
-            await ApiMutation.ExecuteAsync(context, async actor => Response(await service.UpdateAsync(id, input, actor, token))))
+            input.Publication is not null && !context.User.IsInRole("Administrator") ? Results.Forbid() :
+            await ApiMutation.ExecuteAsync(context, async actor => Response(await service.UpdateAsync(id, input, actor, token)), allowApiCredential: input.Publication is null))
             .RequireAuthorization("DeviceWrite").Produces<DeviceDetails>().ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409);
+        devices.MapDelete("/{id:guid}", async (Guid id, [Microsoft.AspNetCore.Mvc.FromBody] DeviceVersionRequest input, HttpContext context, DeviceDeletion service, CancellationToken token) =>
+            await ApiMutation.ExecuteAsync(context, async actor => (await service.DeleteAsync(id, input.Version, actor, token)) switch
+            {
+                DeviceResultStatus.Success => Results.NoContent(),
+                DeviceResultStatus.NotFound => Results.NotFound(),
+                DeviceResultStatus.Conflict => Results.Conflict(),
+                _ => Results.BadRequest()
+            }, allowApiCredential: false))
+            .RequireAuthorization("Administrator").Produces(204).ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409);
         devices.MapPost("/{id:guid}/archive", async (Guid id, DeviceVersionRequest input, HttpContext context, DeviceManagement service, CancellationToken token) =>
             await ApiMutation.ExecuteAsync(context, async actor => Response(await service.SetArchivedAsync(id, true, input.Version, actor, token))))
             .RequireAuthorization("DeviceWrite").Produces<DeviceDetails>().ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409);

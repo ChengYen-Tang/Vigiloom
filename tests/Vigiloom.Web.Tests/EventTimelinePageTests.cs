@@ -22,8 +22,8 @@ public sealed class EventTimelinePageTests(TestContext context)
     public Task DisplaysEmptyResultsAndRejectsInvertedDates() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("Services:Identity:Url", identity.Address);
                 builder.UseSetting("Services:Resources:Url", "http://resources");
@@ -35,21 +35,29 @@ public sealed class EventTimelinePageTests(TestContext context)
                     services.AddHttpClient<RemoteTimelineReader>().ConfigurePrimaryHttpMessageHandler(() => new Timeline());
                 });
             });
-            using var reader = PingTestSite.Client(web);
+            using HttpClient reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(reader, "reader", token);
-            using (var response = await reader.GetAsync("/events", token))
+            using (HttpResponseMessage response = await reader.GetAsync("/events", token))
             {
                 response.EnsureSuccessStatusCode();
-                Assert.Contains("這段時間沒有符合條件的事件", WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token)));
+                Assert.Contains("這段時間沒有事件", WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token)));
             }
-            using (var response = await reader.GetAsync("/events?from=2026-11-22&to=2026-11-21", token))
-                Assert.Contains("開始日期不能晚於結束日期", WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token)));
+            using HttpResponseMessage group = await reader.GetAsync($"/events?group={Groups.Id:D}", token);
+            group.EnsureSuccessStatusCode();
+            string html = WebUtility.HtmlDecode(await group.Content.ReadAsStringAsync(token));
+            Assert.Contains("QA", html);
+            Assert.Contains($"name=\"group\" value=\"{Groups.Id:D}\"", html);
+            using HttpResponseMessage inverted = await reader.GetAsync($"/api/v1/events?groupId={Groups.Id:D}&from=2026-11-22T00:00:00Z&until=2026-11-21T00:00:00Z", token);
+            Assert.AreEqual(HttpStatusCode.BadRequest, inverted.StatusCode);
         }, context.CancellationToken);
 
     private sealed class Groups : HttpMessageHandler
     {
+        public static readonly Guid Id = Guid.CreateVersion7();
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(
-            new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new GroupPage([], 1, 50, 0)) });
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new GroupPage(
+                [new GroupDetails(Id, "QA", null, 0, 0, 0, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, "1")], 1, 50, 1)) });
     }
     private sealed class Timeline : HttpMessageHandler
     {

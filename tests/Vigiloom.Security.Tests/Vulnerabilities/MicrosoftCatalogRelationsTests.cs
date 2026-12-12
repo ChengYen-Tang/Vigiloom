@@ -13,7 +13,7 @@ public sealed class MicrosoftCatalogRelationsTests(TestContext context)
     [DataRow("2023-10 Cumulative Update for Microsoft server operating system version 21H2 for x64-based Systems (KB5031364) extra", false)]
     public void TryTitleKb_RequiresTheSupportedProductArchitectureAndExactKb(string title, bool expected)
     {
-        Assert.AreEqual(expected, MicrosoftCatalogRelations.TryTitleKb(title, out var kb));
+        Assert.AreEqual(expected, MicrosoftCatalogRelations.TryTitleKb(title, out string? kb));
         if (expected) Assert.AreEqual("5031364", kb);
     }
 
@@ -23,9 +23,9 @@ public sealed class MicrosoftCatalogRelationsTests(TestContext context)
     [DataRow("Windows Server 2025", "2025-11 Cumulative Update for Microsoft server operating system version 24H2 for x64-based Systems (KB5068861) (26100.7171)", "5068861")]
     public void TryTitleKb_UsesTheCatalogTitleForEachProduct(string product, string title, string expected)
     {
-        var scope = MicrosoftCatalogRelations.Scope(product);
+        (string CatalogProduct, string TitleProduct)? scope = MicrosoftCatalogRelations.Scope(product);
         Assert.IsNotNull(scope);
-        Assert.IsTrue(MicrosoftCatalogRelations.TryTitleKb(title, scope.Value.TitleProduct, out var kb));
+        Assert.IsTrue(MicrosoftCatalogRelations.TryTitleKb(title, scope.Value.TitleProduct, out string? kb));
         Assert.AreEqual(expected, kb);
         Assert.IsFalse(MicrosoftCatalogRelations.TryTitleKb(title.Replace("x64-based", "ARM64-based", StringComparison.Ordinal), scope.Value.TitleProduct, out _));
     }
@@ -33,11 +33,11 @@ public sealed class MicrosoftCatalogRelationsTests(TestContext context)
     [TestMethod]
     public async Task HostGuard_RejectsOtherDestinations()
     {
-        using var guard = new MicrosoftCatalogHostGuard { InnerHandler = new FakeHandler() };
-        using var client = new HttpClient(guard);
+        using MicrosoftCatalogHostGuard guard = new() { InnerHandler = new FakeHandler() };
+        using HttpClient client = new(guard);
         await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync("https://example.com/Search.aspx", context.CancellationToken));
         await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync("http://www.catalog.update.microsoft.com/Search.aspx", context.CancellationToken));
-        using var response = await client.GetAsync("https://www.catalog.update.microsoft.com/Search.aspx?q=KB5031364", context.CancellationToken);
+        using HttpResponseMessage response = await client.GetAsync("https://www.catalog.update.microsoft.com/Search.aspx?q=KB5031364", context.CancellationToken);
         Assert.IsTrue(response.IsSuccessStatusCode);
     }
 

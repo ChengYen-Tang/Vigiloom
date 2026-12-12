@@ -18,8 +18,8 @@ public sealed class SpeedRetentionSettings(IDbContextFactory<NetworkDbContext> c
     public async Task<SpeedRetentionSnapshot> GetAsync(CancellationToken token)
     {
         await SpeedDatabase.EnsureAsync(contexts, token);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var setting = await db.SpeedSettings.AsNoTracking().SingleAsync(x => x.Name == "central", token);
+        await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
+        Domain.SpeedTests.SpeedSetting setting = await db.SpeedSettings.AsNoTracking().SingleAsync(x => x.Name == "central", token);
         return Snapshot(setting);
     }
 
@@ -27,16 +27,16 @@ public sealed class SpeedRetentionSettings(IDbContextFactory<NetworkDbContext> c
     {
         if (!SpeedRetentionLimits.IsValid(days) || actor == Guid.Empty) throw new ArgumentException("Invalid retention period or administrator.");
         await SpeedDatabase.EnsureAsync(contexts, token);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
-        var setting = await SpeedDatabase.LockAsync(db, token);
+        await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        Domain.SpeedTests.SpeedSetting? setting = await SpeedDatabase.LockAsync(db, token);
         if (!string.Equals(Convert.ToBase64String(setting.Version), version, StringComparison.Ordinal)) return null;
-        var now = await SpeedDatabase.NowAsync(db, token);
-        var cutoff = now.AddDays(-days);
-        var protectedSince = now.AddHours(-24);
-        var count = await SpeedRetentionEligibility.Apply(db.SpeedRuns, cutoff, protectedSince).CountAsync(token);
+        DateTimeOffset now = await SpeedDatabase.NowAsync(db, token);
+        DateTimeOffset cutoff = now.AddDays(-days);
+        DateTimeOffset protectedSince = now.AddHours(-24);
+        int count = await SpeedRetentionEligibility.Apply(db.SpeedRuns, cutoff, protectedSince).CountAsync(token);
         await transaction.CommitAsync(token);
-        var confirmation = protector.Protect(JsonSerializer.Serialize(new PreviewProof(actor, days, version, now)));
+        string confirmation = protector.Protect(JsonSerializer.Serialize(new PreviewProof(actor, days, version, now)));
         return new(days, now, cutoff, count, version, confirmation);
     }
 
@@ -45,21 +45,21 @@ public sealed class SpeedRetentionSettings(IDbContextFactory<NetworkDbContext> c
         ArgumentNullException.ThrowIfNull(input);
         if (!SpeedRetentionLimits.IsValid(input.Days) || actor == Guid.Empty) throw new ArgumentException("Invalid retention settings or administrator.");
         await SpeedDatabase.EnsureAsync(contexts, token);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
-        var setting = await SpeedDatabase.LockAsync(db, token);
-        var previousVersion = Convert.ToBase64String(setting.Version);
+        await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        Domain.SpeedTests.SpeedSetting? setting = await SpeedDatabase.LockAsync(db, token);
+        string? previousVersion = Convert.ToBase64String(setting.Version);
         if (!string.Equals(previousVersion, input.Version, StringComparison.Ordinal)) return null;
-        var now = await SpeedDatabase.NowAsync(db, token);
+        DateTimeOffset now = await SpeedDatabase.NowAsync(db, token);
         if (input.Days < setting.RetentionDays && !ValidProof(input, actor, now))
             throw new ArgumentException("A current preview of the shortened retention period is required.", nameof(input));
-        var previousDays = setting.RetentionDays;
+        int previousDays = setting.RetentionDays;
         setting.RetentionDays = input.Days;
         setting.UpdatedAt = now;
         setting.UpdatedBy = actor;
         db.Entry(setting).Property(x => x.UpdatedAt).IsModified = true;
         await db.SaveChangesAsync(token);
-        var currentVersion = Convert.ToBase64String(setting.Version);
+        string currentVersion = Convert.ToBase64String(setting.Version);
         await audit.AppendAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(),
             new OperationAudit(actor, setting.Id, now, new SpeedRetentionChanged(previousDays, setting.RetentionDays, previousVersion, currentVersion)), token);
         await transaction.CommitAsync(token);
@@ -71,7 +71,7 @@ public sealed class SpeedRetentionSettings(IDbContextFactory<NetworkDbContext> c
         if (input.ConfirmationToken is not { Length: > 0 and <= 4096 }) return false;
         try
         {
-            var proof = JsonSerializer.Deserialize<PreviewProof>(protector.Unprotect(input.ConfirmationToken));
+            PreviewProof? proof = JsonSerializer.Deserialize<PreviewProof>(protector.Unprotect(input.ConfirmationToken));
             return proof is not null && proof.Actor == actor && proof.Days == input.Days &&
                 string.Equals(proof.Version, input.Version, StringComparison.Ordinal) && proof.At.Offset == TimeSpan.Zero &&
                 proof.At <= now && now - proof.At <= PreviewLifetime;

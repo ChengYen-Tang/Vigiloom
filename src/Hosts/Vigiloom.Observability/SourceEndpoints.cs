@@ -7,7 +7,7 @@ internal static class SourceEndpoints
 {
     internal static void MapSourceEndpoints(this WebApplication app)
     {
-        var sources = app.MapGroup("/internal/v1/observation-sources");
+        RouteGroupBuilder sources = app.MapGroup("/internal/v1/observation-sources");
         sources.MapGet("/", async (SourceAdministration administration, CancellationToken token, int page = 1) =>
             page is < 1 or > 200 ? Results.BadRequest() : Results.Ok(await administration.ListAsync(page, token)));
         sources.MapPost("/", async (IssueServiceSourceCommand command, SourceAdministration administration, CancellationToken token) =>

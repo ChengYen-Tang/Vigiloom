@@ -21,15 +21,15 @@ public sealed class AccountValidationMessagesTests
     [DataRow("zh-Hans", "账号已存在。")]
     public void LocalizesIdentityErrorsAfterTransport(string culture, string expected)
     {
-        var previous = CultureInfo.CurrentUICulture;
+        CultureInfo previous = CultureInfo.CurrentUICulture;
         try
         {
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(culture);
-            using var services = new ServiceCollection().AddLogging().AddLocalization().BuildServiceProvider();
-            var text = services.GetRequiredService<IStringLocalizer<SetupText>>();
-            var original = new AccountOperationResult(AccountOperationStatus.ValidationFailed,
+            using ServiceProvider services = new ServiceCollection().AddLogging().AddLocalization().BuildServiceProvider();
+            IStringLocalizer<SetupText> text = services.GetRequiredService<IStringLocalizer<SetupText>>();
+            AccountOperationResult? original = new(AccountOperationStatus.ValidationFailed,
                 ["Original service message"], ["DuplicateUserName"]);
-            var received = JsonSerializer.Deserialize<AccountOperationResult>(JsonSerializer.Serialize(original))!;
+            AccountOperationResult received = JsonSerializer.Deserialize<AccountOperationResult>(JsonSerializer.Serialize(original))!;
             Assert.AreEqual(expected, AccountOperationMessages.DescribeValidation(received, text));
             Assert.AreEqual("Original service message", AccountOperationMessages.DescribeValidation(received with { ErrorCodes = null }, text));
         }

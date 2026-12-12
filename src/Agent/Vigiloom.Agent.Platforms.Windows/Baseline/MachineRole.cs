@@ -12,12 +12,12 @@ internal static partial class MachineRole
     {
         try
         {
-            var result = GetPrimaryDomainInformation(null, 1, out var buffer);
+            uint result = GetPrimaryDomainInformation(null, 1, out nint buffer);
             if (result != 0) return (null, result is 5 or 1314);
             if (buffer == IntPtr.Zero) return (null, false);
             try
             {
-                var role = Marshal.ReadInt32(buffer);
+                int role = Marshal.ReadInt32(buffer);
                 return role is >= 0 and <= 5 ? (role, false) : (null, false);
             }
             finally { FreeMemory(buffer); }

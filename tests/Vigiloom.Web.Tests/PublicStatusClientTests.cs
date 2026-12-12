@@ -11,29 +11,29 @@ public sealed class PublicStatusClientTests(TestContext context)
     [TestMethod]
     public async Task ServerFacadeUsesPublishedProjectionAndBoundsConcurrentReads()
     {
-        var id = Guid.CreateVersion7();
-        var visible = false;
-        var now = DateTimeOffset.UtcNow;
-        var policy = new PublishedDevicePolicy(id, "Public network", "private.example", true, true, true,
+        Guid id = Guid.CreateVersion7();
+        bool visible = false;
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        PublishedDevicePolicy policy = new(id, "Public network", "private.example", true, true, true,
             now, 0, null, "version", "template");
-        using var resources = new HttpClient(new Handler(_ => visible ? Json(policy) : new(HttpStatusCode.NotFound))) { BaseAddress = new Uri("http://resources/") };
-        using var network = new HttpClient(new Handler(request => request.RequestUri!.AbsolutePath.EndsWith("/history", StringComparison.Ordinal)
+        using HttpClient resources = new(new Handler(_ => visible ? Json(policy) : new(HttpStatusCode.NotFound))) { BaseAddress = new Uri("http://resources/") };
+        using HttpClient network = new(new Handler(request => request.RequestUri!.AbsolutePath.EndsWith("/history", StringComparison.Ordinal)
             ? new(HttpStatusCode.NotFound) : Json(new PublicDevice(id, "Public network", "Operational", 2, now)))) { BaseAddress = new Uri("http://network/") };
-        var networkClient = new RemoteNetworkPublicClient(network);
-        var observation = new PublicObservationClient(network);
-        var remote = new RemotePublicReader(resources, networkClient, observation);
-        using var admission = new PublicHistoryAdmission();
-        using var statusAdmission = new PublicStatusAdmission();
+        RemoteNetworkPublicClient networkClient = new(network);
+        PublicObservationClient observation = new(network);
+        RemotePublicReader remote = new(resources, networkClient, observation);
+        using PublicHistoryAdmission admission = new();
+        using PublicStatusAdmission statusAdmission = new();
         IPublicStatusClient client = new ServerPublicStatusClient(new PublicReader(remote), new PublicDeviceHistoryReader(networkClient),
             new PublicServiceHistoryReader(remote, observation), admission, statusAdmission);
-        var token = context.CancellationToken;
+        CancellationToken token = context.CancellationToken;
         Assert.IsNull(await client.DeviceAsync(id, token));
         visible = true;
-        var published = await client.DeviceAsync(id, token);
+        PublicDevice? published = await client.DeviceAsync(id, token);
         Assert.AreEqual("Public network", published!.Name);
         Assert.DoesNotContain("private.example", System.Text.Json.JsonSerializer.Serialize(published));
         Assert.IsNull(await client.DeviceHistoryAsync(id, now.AddHours(-1), now, token));
-        for (var i = 0; i < 32; i++) await statusAdmission.Gate.WaitAsync(token);
+        for (int i = 0; i < 32; i++) await statusAdmission.Gate.WaitAsync(token);
         try { await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => client.DeviceAsync(id, token)); }
         finally { statusAdmission.Gate.Release(32); }
         Assert.IsNotNull(await client.DeviceAsync(id, token));

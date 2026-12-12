@@ -22,8 +22,8 @@ public sealed class IdentityConfigurationTests
     [TestMethod]
     public async Task Policies_EnforceRoleBoundaries()
     {
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder.UseEnvironment("Development"));
-        var authorization = factory.Services.GetRequiredService<IAuthorizationService>();
+        using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder.UseEnvironment("Development"));
+        IAuthorizationService authorization = factory.Services.GetRequiredService<IAuthorizationService>();
         static ClaimsPrincipal Principal(string? role) => role is null
             ? new ClaimsPrincipal(new ClaimsIdentity())
             : new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, role)], "test"));
@@ -36,21 +36,21 @@ public sealed class IdentityConfigurationTests
     [TestMethod]
     public void Identity_UsesBuiltInStoresAndRestrictiveCookieSettings()
     {
-        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        using WebApplicationFactory<Program> factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
             builder.UseSetting("Services:Identity:Url", "http://127.0.0.1:1");
         });
-        using var scope = factory.Services.CreateScope();
-        var services = scope.ServiceProvider;
-        var authentication = services.GetRequiredService<IOptions<AuthenticationOptions>>().Value;
+        using IServiceScope scope = factory.Services.CreateScope();
+        IServiceProvider services = scope.ServiceProvider;
+        AuthenticationOptions authentication = services.GetRequiredService<IOptions<AuthenticationOptions>>().Value;
         Assert.AreEqual(IdentityConstants.ApplicationScheme, authentication.DefaultScheme);
-        using var identity = new WebApplicationFactory<IdentityHost::Program>().WithWebHostBuilder(builder =>
+        using WebApplicationFactory<IdentityHost::Program> identity = new WebApplicationFactory<IdentityHost::Program>().WithWebHostBuilder(builder =>
             builder.UseSetting("ConnectionStrings:VigiloomIdentity", "Server=127.0.0.1;Database=identity-test;Integrated Security=true;TrustServerCertificate=true"));
-        using var identityScope = identity.Services.CreateScope();
+        using IServiceScope identityScope = identity.Services.CreateScope();
         Assert.IsNotNull(identityScope.ServiceProvider.GetRequiredService<UserManager<Account>>());
         Assert.IsNotNull(identityScope.ServiceProvider.GetRequiredService<RoleManager<Role>>());
-        var cookie = services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(IdentityConstants.ApplicationScheme);
+        CookieAuthenticationOptions cookie = services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(IdentityConstants.ApplicationScheme);
         Assert.IsTrue(cookie.Cookie.HttpOnly);
         Assert.AreEqual(Microsoft.AspNetCore.Http.CookieSecurePolicy.SameAsRequest, cookie.Cookie.SecurePolicy);
         Assert.AreEqual(Microsoft.AspNetCore.Http.SameSiteMode.Lax, cookie.Cookie.SameSite);

@@ -13,7 +13,7 @@ public sealed partial class DurableBatchQueue
 {
     private static void EnsureInventoryOutstandingTable(SqliteConnection connection, SqliteTransaction transaction)
     {
-        using var command = connection.CreateCommand();
+        using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
             CREATE TABLE IF NOT EXISTS inventory_outstanding (
@@ -37,21 +37,21 @@ public sealed partial class DurableBatchQueue
         await gate.WaitAsync(token);
         try
         {
-            await using var session = await vault.AcquireForTransportAsync(token);
+            await using Identity.IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
             if (!await IsOwnerAsync(session, owner, token)) throw new InvalidOperationException("Agent identity changed.");
-            using var connection = Open(session.DirectoryPath);
-            using var transaction = connection.BeginTransaction();
+            using SqliteConnection connection = Open(session.DirectoryPath);
+            using SqliteTransaction transaction = connection.BeginTransaction();
             EnsureInventoryOutstandingTable(connection, transaction);
-            using var command = connection.CreateCommand();
+            using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = "SELECT source, generation, snapshot_id FROM inventory_outstanding WHERE singleton = 1";
-            using var reader = command.ExecuteReader();
+            using SqliteDataReader reader = command.ExecuteReader();
             InventoryOutstanding? result = null;
             if (reader.Read())
             {
-                var source = (InventorySource)reader.GetInt32(0);
-                var generation = reader.GetInt64(1);
-                if (!Enum.IsDefined(source) || generation < 1 || !Guid.TryParse(reader.GetString(2), out var snapshot) || snapshot.Version != 7)
+                InventorySource source = (InventorySource)reader.GetInt32(0);
+                long generation = reader.GetInt64(1);
+                if (!Enum.IsDefined(source) || generation < 1 || !Guid.TryParse(reader.GetString(2), out Guid snapshot) || snapshot.Version != 7)
                     throw new InvalidDataException("Outstanding inventory metadata is invalid.");
                 result = new(source, generation, snapshot);
             }
@@ -71,32 +71,32 @@ public sealed partial class DurableBatchQueue
         ArgumentNullException.ThrowIfNull(observed);
         if (observed.Kind != InventoryStatusResultKind.Success || observed.Owner != owner || observed.Sources is null)
             throw new ArgumentException("An authenticated status for the same owner is required.", nameof(observed));
-        var status = observed.Sources.SingleOrDefault(x => x.Source == expected.Source);
-        var exact = status?.LastAttemptGeneration == expected.Generation;
-        var terminal = exact && status!.LastStatus is not null;
+        InventorySourceStatus? status = observed.Sources.SingleOrDefault(x => x.Source == expected.Source);
+        bool exact = status?.LastAttemptGeneration == expected.Generation;
+        bool terminal = exact && status!.LastStatus is not null;
         if (!terminal && (status is null || status.HighWaterGeneration <= expected.Generation)) return InventoryReconcileResult.Pending;
-        var sameSnapshot = terminal && status!.LastSnapshotId == expected.SnapshotId;
-        var success = sameSnapshot && status!.LastStatus is InventoryCompletion.Complete or InventoryCompletion.Partial;
-        var reason = sameSnapshot && status?.LastRejectionReason == InventoryRejectionReason.Capacity ? QueueRejection.PayloadTooLarge :
+        bool sameSnapshot = terminal && status!.LastSnapshotId == expected.SnapshotId;
+        bool success = sameSnapshot && status!.LastStatus is InventoryCompletion.Complete or InventoryCompletion.Partial;
+        QueueRejection reason = sameSnapshot && status?.LastRejectionReason == InventoryRejectionReason.Capacity ? QueueRejection.PayloadTooLarge :
             terminal && (!sameSnapshot || status?.LastStatus == InventoryCompletion.Rejected) ? QueueRejection.Conflict : QueueRejection.Expired;
         await gate.WaitAsync(token);
         try
         {
-            await using var session = await vault.AcquireForTransportAsync(token);
+            await using Identity.IdentityVault.Session session = await vault.AcquireForTransportAsync(token);
             if (!await IsOwnerAsync(session, owner, token)) return InventoryReconcileResult.OwnerChanged;
-            using var connection = Open(session.DirectoryPath);
-            using var transaction = connection.BeginTransaction();
+            using SqliteConnection connection = Open(session.DirectoryPath);
+            using SqliteTransaction transaction = connection.BeginTransaction();
             EnsureInventoryOutstandingTable(connection, transaction);
-            using (var check = connection.CreateCommand())
+            using (SqliteCommand check = connection.CreateCommand())
             {
                 check.Transaction = transaction;
                 check.CommandText = "SELECT source, generation, snapshot_id FROM inventory_outstanding WHERE singleton = 1";
-                using var row = check.ExecuteReader();
+                using SqliteDataReader row = check.ExecuteReader();
                 if (!row.Read() || row.GetInt32(0) != (int)expected.Source || row.GetInt64(1) != expected.Generation ||
                     !string.Equals(row.GetString(2), expected.SnapshotId.ToString("D"), StringComparison.Ordinal))
                     return InventoryReconcileResult.OutstandingChanged;
             }
-            using (var command = connection.CreateCommand())
+            using (SqliteCommand command = connection.CreateCommand())
             {
                 command.Transaction = transaction;
                 command.CommandText = success ? """
@@ -131,10 +131,10 @@ public sealed partial class DurableBatchQueue
 
     private static void CleanupRetainedInventoryAndRestoreVersion(SqliteConnection connection, SqliteTransaction transaction)
     {
-        using var command = connection.CreateCommand();
+        using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "PRAGMA user_version";
-        var version = Convert.ToInt64(command.ExecuteScalar());
+        long version = Convert.ToInt64(command.ExecuteScalar());
         if (version == 10)
         {
             command.CommandText = "DELETE FROM inventory_retained_v10 WHERE batch_id NOT IN (SELECT batch_id FROM batches) AND batch_id NOT IN (SELECT batch_id FROM inventory_outstanding_batches); SELECT EXISTS(SELECT 1 FROM inventory_retained_v10)";
@@ -170,7 +170,7 @@ public sealed partial class DurableBatchQueue
             command.CommandText = "DELETE FROM inventory_retained_v7 WHERE batch_id NOT IN (SELECT batch_id FROM batches) AND batch_id NOT IN (SELECT batch_id FROM inventory_outstanding_batches); SELECT EXISTS(SELECT 1 FROM inventory_retained_v7)";
             if (Convert.ToInt32(command.ExecuteScalar()) != 0) return;
             command.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('integrity_outstanding', 'integrity_outstanding_batches', 'integrity_retained_v6', 'integrity_generations', 'integrity_gap_state')";
-            var integrityTables = Convert.ToInt32(command.ExecuteScalar());
+            int integrityTables = Convert.ToInt32(command.ExecuteScalar());
             if (integrityTables != 5) throw new InvalidDataException("The Agent integrity queue format is incomplete.");
             version = 6;
             command.CommandText = $"PRAGMA user_version = {version}";
@@ -185,7 +185,7 @@ public sealed partial class DurableBatchQueue
         command.CommandText = "CREATE TABLE IF NOT EXISTS inventory_retained_v5 (batch_id TEXT PRIMARY KEY); DELETE FROM inventory_retained_batches WHERE batch_id NOT IN (SELECT batch_id FROM batches); DELETE FROM inventory_retained_v5 WHERE batch_id NOT IN (SELECT batch_id FROM batches)";
         command.ExecuteNonQuery();
         command.CommandText = "SELECT EXISTS(SELECT 1 FROM inventory_outstanding WHERE source > 12) OR EXISTS(SELECT 1 FROM inventory_retained_v5)";
-        var requiredVersion = Convert.ToInt32(command.ExecuteScalar()) != 0 ? 5 : 0;
+        int requiredVersion = Convert.ToInt32(command.ExecuteScalar()) != 0 ? 5 : 0;
         if (requiredVersion == 5)
         {
             if (version == 6) { command.CommandText = "PRAGMA user_version = 5"; command.ExecuteNonQuery(); }
@@ -199,7 +199,7 @@ public sealed partial class DurableBatchQueue
             return;
         }
         command.CommandText = "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'log_sources')";
-        var hasLogSchema = Convert.ToInt32(command.ExecuteScalar()) != 0;
+        bool hasLogSchema = Convert.ToInt32(command.ExecuteScalar()) != 0;
         command.CommandText = hasLogSchema ? "PRAGMA user_version = 3" : "PRAGMA user_version = 2";
         command.ExecuteNonQuery();
     }

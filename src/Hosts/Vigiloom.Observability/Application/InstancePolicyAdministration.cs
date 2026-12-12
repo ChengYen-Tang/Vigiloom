@@ -14,8 +14,8 @@ public sealed class InstancePolicyAdministration(IDbContextFactory<ServiceObserv
 {
     public async Task<InstancePolicySnapshot> GetAsync(CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var policy = await db.InstancePolicies.AsNoTracking().SingleOrDefaultAsync(x => x.Name == "central", token);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        InstancePolicy? policy = await db.InstancePolicies.AsNoTracking().SingleOrDefaultAsync(x => x.Name == "central", token);
         return policy is null ? new(1_000, 100_000, "") : Map(policy);
     }
 
@@ -27,8 +27,8 @@ public sealed class InstancePolicyAdministration(IDbContextFactory<ServiceObserv
         try { version = Convert.FromBase64String(input.Version ?? ""); }
         catch (FormatException) { return null; }
         if (version.Length is not (0 or 8)) return null;
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var policy = await db.InstancePolicies.SingleOrDefaultAsync(x => x.Name == "central", token);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        InstancePolicy? policy = await db.InstancePolicies.SingleOrDefaultAsync(x => x.Name == "central", token);
         if (policy is null)
         {
             if (version.Length != 0) return null;
@@ -40,14 +40,14 @@ public sealed class InstancePolicyAdministration(IDbContextFactory<ServiceObserv
             if (version.Length != 8) return null;
             db.Entry(policy).Property(x => x.Version).OriginalValue = version;
         }
-        var previous = new InstancePolicyValues(policy.PerService, policy.Total);
-        var previousVersion = Convert.ToBase64String(policy.Version);
+        InstancePolicyValues previous = new(policy.PerService, policy.Total);
+        string previousVersion = Convert.ToBase64String(policy.Version);
         policy.PerService = input.PerService;
         policy.Total = input.Total;
         policy.UpdatedAt = clock.GetUtcNow().ToUniversalTime();
         policy.UpdatedBy = actor;
         db.Entry(policy).Property(x => x.UpdatedAt).IsModified = true;
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         try { await db.SaveChangesAsync(token); }
         catch (DbUpdateConcurrencyException) { return null; }
         catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 }) { return null; }

@@ -15,7 +15,7 @@ internal sealed class BrowserPublicationClient(HttpClient client) : IPublication
     public Task<PublicationTemplateItem?> DefaultTemplateAsync(CancellationToken token) => ReadAsync<PublicationTemplateItem>("api/v1/admin/publications/templates/default", token);
     public async Task<TemplateOperationResult<PublicationImpact>> TemplateImpactAsync(Guid id, int page, CancellationToken token)
     {
-        using var response = await client.GetAsync($"api/v1/admin/publications/templates/{id:D}/impact?page={page}", token);
+        using HttpResponseMessage response = await client.GetAsync($"api/v1/admin/publications/templates/{id:D}/impact?page={page}", token);
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) throw new UnauthorizedAccessException();
         if (response.StatusCode == HttpStatusCode.NotFound) return new(TemplateOperationStatus.NotFound);
         if (response.StatusCode == HttpStatusCode.Conflict) return new(TemplateOperationStatus.Conflict);
@@ -38,10 +38,10 @@ internal sealed class BrowserPublicationClient(HttpClient client) : IPublication
 
     private async Task<TemplateOperationResult<T>> MutateAsync<T>(HttpMethod method, string path, object input, CancellationToken token)
     {
-        var antiforgery = await ReadRequiredAsync<AntiforgeryToken>("api/v1/session/antiforgery", token);
-        using var request = new HttpRequestMessage(method, path) { Content = JsonContent.Create(input) };
+        AntiforgeryToken antiforgery = await ReadRequiredAsync<AntiforgeryToken>("api/v1/session/antiforgery", token);
+        using HttpRequestMessage request = new(method, path) { Content = JsonContent.Create(input) };
         request.Headers.Add("RequestVerificationToken", antiforgery.RequestToken);
-        using var response = await client.SendAsync(request, token);
+        using HttpResponseMessage response = await client.SendAsync(request, token);
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) throw new UnauthorizedAccessException();
         if (response.StatusCode == HttpStatusCode.NotFound) return new(TemplateOperationStatus.NotFound);
         if (response.StatusCode == HttpStatusCode.Conflict) return new(TemplateOperationStatus.Conflict);
@@ -53,10 +53,10 @@ internal sealed class BrowserPublicationClient(HttpClient client) : IPublication
 
     public async Task<PublicationSaveResult> SaveAsync(string kind, Guid id, PublicationChange change, CancellationToken token)
     {
-        var antiforgery = await ReadRequiredAsync<AntiforgeryToken>("api/v1/session/antiforgery", token);
-        using var request = new HttpRequestMessage(HttpMethod.Put, Path(kind, id)) { Content = JsonContent.Create(change) };
+        AntiforgeryToken antiforgery = await ReadRequiredAsync<AntiforgeryToken>("api/v1/session/antiforgery", token);
+        using HttpRequestMessage request = new(HttpMethod.Put, Path(kind, id)) { Content = JsonContent.Create(change) };
         request.Headers.Add("RequestVerificationToken", antiforgery.RequestToken);
-        using var response = await client.SendAsync(request, token);
+        using HttpResponseMessage response = await client.SendAsync(request, token);
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) throw new UnauthorizedAccessException();
         if (response.StatusCode == HttpStatusCode.NotFound) return new(PublicationSaveStatus.NotFound);
         if (response.StatusCode == HttpStatusCode.Conflict) return new(PublicationSaveStatus.Conflict);
@@ -67,7 +67,7 @@ internal sealed class BrowserPublicationClient(HttpClient client) : IPublication
 
     private async Task<T?> ReadAsync<T>(string path, CancellationToken token)
     {
-        using var response = await client.GetAsync(path, token);
+        using HttpResponseMessage response = await client.GetAsync(path, token);
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) throw new UnauthorizedAccessException();
         if (response.StatusCode == HttpStatusCode.NotFound) return default;
         response.EnsureSuccessStatusCode();

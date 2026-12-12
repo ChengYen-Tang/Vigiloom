@@ -6,7 +6,7 @@ internal static class ExclusiveLocalLock
 {
     public static async Task<FileStream> AcquireAsync(string path, CancellationToken cancellationToken)
     {
-        var started = Stopwatch.GetTimestamp();
+        long started = Stopwatch.GetTimestamp();
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();

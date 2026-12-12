@@ -8,7 +8,7 @@ internal static class DetectionModel
 {
     internal static void Configure(ModelBuilder model)
     {
-        var ioc = model.Entity<IocDetection>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<IocDetection> ioc = model.Entity<IocDetection>();
         ioc.ToTable("IocDetections");
         ioc.HasKey(x => x.RowId).IsClustered();
         ioc.Property(x => x.RowId).UseIdentityColumn();
@@ -20,7 +20,7 @@ internal static class DetectionModel
         ioc.HasOne<IntelligenceRevision>().WithMany().HasForeignKey(x => new { x.SourceId, x.RevisionId })
             .HasPrincipalKey(x => new { x.SourceId, x.Id }).OnDelete(DeleteBehavior.NoAction);
 
-        var test = model.Entity<SigmaRuleTest>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<SigmaRuleTest> test = model.Entity<SigmaRuleTest>();
         test.ToTable("SigmaRuleTests");
         test.HasKey(x => x.Id).IsClustered(false);
         test.Property(x => x.Id).ValueGeneratedNever();
@@ -36,7 +36,7 @@ internal static class DetectionModel
         test.HasOne<IntelligenceRevision>().WithMany().HasForeignKey(x => new { x.SourceId, x.RevisionId })
             .HasPrincipalKey(x => new { x.SourceId, x.Id }).OnDelete(DeleteBehavior.NoAction);
 
-        var activation = model.Entity<SigmaRuleActivation>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<SigmaRuleActivation> activation = model.Entity<SigmaRuleActivation>();
         activation.ToTable("SigmaRuleActivations");
         activation.HasKey(x => x.Id).IsClustered(false);
         activation.Property(x => x.Id).ValueGeneratedNever();
@@ -48,7 +48,7 @@ internal static class DetectionModel
         activation.HasOne<SigmaRuleTest>().WithMany().HasForeignKey(x => new { x.TestId, x.SourceId })
             .HasPrincipalKey(x => new { x.Id, x.SourceId }).OnDelete(DeleteBehavior.NoAction);
 
-        var result = model.Entity<SigmaDetectionResult>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<SigmaDetectionResult> result = model.Entity<SigmaDetectionResult>();
         result.ToTable("SigmaDetectionResults", t =>
         {
             t.HasCheckConstraint("CK_SigmaDetectionResults_Result", "[Result] IN (1, 2)");
@@ -62,7 +62,7 @@ internal static class DetectionModel
         result.HasOne<SigmaRuleActivation>().WithMany().HasForeignKey(x => x.ActivationId).OnDelete(DeleteBehavior.NoAction);
         result.HasOne<SigmaRuleTest>().WithMany().HasForeignKey(x => x.TestId).OnDelete(DeleteBehavior.NoAction);
 
-        var correlationEvent = model.Entity<SigmaCorrelationEvent>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<SigmaCorrelationEvent> correlationEvent = model.Entity<SigmaCorrelationEvent>();
         correlationEvent.ToTable("SigmaCorrelationEvents", table => table.HasCheckConstraint(
             "CK_SigmaCorrelationEvents_DeviceGeneration", "[DeviceGeneration] >= 0"));
         correlationEvent.HasKey(x => x.RowId).IsClustered();
@@ -72,7 +72,7 @@ internal static class DetectionModel
         correlationEvent.HasIndex(x => new { x.TestId, x.ActivationVersion, x.OccurredAt, x.RowId });
         correlationEvent.HasOne<SigmaRuleTest>().WithMany().HasForeignKey(x => x.TestId).OnDelete(DeleteBehavior.NoAction);
 
-        var coverage = model.Entity<SigmaCorrelationCoverage>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<SigmaCorrelationCoverage> coverage = model.Entity<SigmaCorrelationCoverage>();
         coverage.ToTable("SigmaCorrelationCoverage");
         coverage.HasKey(x => x.RowId).IsClustered();
         coverage.Property(x => x.RowId).UseIdentityColumn();
@@ -80,7 +80,7 @@ internal static class DetectionModel
         coverage.HasIndex(x => new { x.TestId, x.ActivationVersion }).IsUnique();
         coverage.HasOne<SigmaRuleTest>().WithMany().HasForeignKey(x => x.TestId).OnDelete(DeleteBehavior.NoAction);
 
-        var gap = model.Entity<SigmaEventGap>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<SigmaEventGap> gap = model.Entity<SigmaEventGap>();
         gap.ToTable("SigmaEventGaps", t => t.HasCheckConstraint("CK_SigmaEventGaps_Kind", "[Kind] IN (1, 2)"));
         gap.HasKey(x => x.RowId).IsClustered();
         gap.Property(x => x.RowId).UseIdentityColumn();

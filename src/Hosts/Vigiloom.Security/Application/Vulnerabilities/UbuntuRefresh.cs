@@ -17,12 +17,12 @@ public sealed class UbuntuRefresh(IDbContextFactory<SecurityAnalysisDbContext> c
 
     public async Task<UbuntuRefreshResult> RunDueAsync(CancellationToken token)
     {
-        var source = await EnsureSourceAsync(token);
+        IntelligenceSource? source = await EnsureSourceAsync(token);
         if (!source.Enabled) return UbuntuRefreshResult.Disabled;
         if (!IntelligenceRefresh.IsDue(source, clock.GetUtcNow())) return UbuntuRefreshResult.NotDue;
-        await using var lease = await IntelligenceRefreshLease.TryAcquireAsync(contexts, source.Id, token);
+        await using IntelligenceRefreshLease? lease = await IntelligenceRefreshLease.TryAcquireAsync(contexts, source.Id, token);
         if (lease is null) return UbuntuRefreshResult.Busy;
-        await using (var read = await contexts.CreateDbContextAsync(token))
+        await using (SecurityAnalysisDbContext read = await contexts.CreateDbContextAsync(token))
         {
             source = await read.IntelligenceSources.AsNoTracking().SingleAsync(x => x.Id == source.Id, token);
             if (!source.Enabled) return UbuntuRefreshResult.Disabled;
@@ -34,10 +34,10 @@ public sealed class UbuntuRefresh(IDbContextFactory<SecurityAnalysisDbContext> c
         try
         {
             before = await VendorRefreshStatus.CaptureAsync(contexts, source, token);
-            using var client = clients.CreateClient(IntelligenceHttp.UbuntuClientName);
+            using HttpClient client = clients.CreateClient(IntelligenceHttp.UbuntuClientName);
             client.Timeout = TimeSpan.FromMinutes(4);
-            var artifact = await new VendorSnapshotClient(client, Feed).FetchAsync(source.MaximumBytes, token);
-            var staged = await new UbuntuRevisionStage(contexts, clock).StageWithLeaseAsync(source.Id, source.Version, artifact, lease, token);
+            byte[] artifact = await new VendorSnapshotClient(client, Feed).FetchAsync(source.MaximumBytes, token);
+            UbuntuStageResult staged = await new UbuntuRevisionStage(contexts, clock).StageWithLeaseAsync(source.Id, source.Version, artifact, lease, token);
             if (staged.Status is UbuntuStageStatus.Conflict or UbuntuStageStatus.Unavailable) return UbuntuRefreshResult.Conflict;
             if (staged.RevisionId is not { } revision || !await UpdateStatusAsync(source, null, revision, token)) return UbuntuRefreshResult.Conflict;
             observed = revision;
@@ -53,9 +53,9 @@ public sealed class UbuntuRefresh(IDbContextFactory<SecurityAnalysisDbContext> c
 
     internal async Task<IntelligenceSource> EnsureSourceAsync(CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        var source = await db.IntelligenceSources.FromSqlRaw("SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Key] = N'ubuntu-osv'")
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        IntelligenceSource? source = await db.IntelligenceSources.FromSqlRaw("SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Key] = N'ubuntu-osv'")
             .SingleOrDefaultAsync(token);
         if (source is null)
         {

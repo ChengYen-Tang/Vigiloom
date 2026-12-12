@@ -9,12 +9,12 @@ public sealed class BrowserWorkspaceIdentityClientTests
     [TestMethod]
     public async Task GetAsync_PropagatesCancellationToTheHttpRequest()
     {
-        var handler = new WaitingHandler();
-        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://localhost/") };
-        var type = typeof(TimeSeriesChart).Assembly.GetType("Vigiloom.Web.Client.Services.BrowserWorkspaceIdentityClient", throwOnError: true)!;
-        var client = (IWorkspaceIdentityClient)Activator.CreateInstance(type, http)!;
-        using var cancellation = new CancellationTokenSource();
-        var pending = client.GetAsync(cancellation.Token);
+        WaitingHandler handler = new();
+        using HttpClient http = new(handler) { BaseAddress = new Uri("https://localhost/") };
+        Type? type = typeof(TimeSeriesChart).Assembly.GetType("Vigiloom.Web.Client.Services.BrowserWorkspaceIdentityClient", throwOnError: true)!;
+        IWorkspaceIdentityClient client = (IWorkspaceIdentityClient)Activator.CreateInstance(type, http)!;
+        using CancellationTokenSource cancellation = new();
+        Task<WorkspaceIdentity?> pending = client.GetAsync(cancellation.Token);
         await handler.Started.Task;
         await cancellation.CancelAsync();
         await Assert.ThrowsAsync<OperationCanceledException>(async () => await pending);

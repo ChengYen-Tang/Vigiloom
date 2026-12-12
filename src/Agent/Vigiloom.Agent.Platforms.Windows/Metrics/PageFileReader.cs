@@ -15,7 +15,7 @@ public static unsafe partial class PageFileReader
 
     public static PageFileSnapshot Read()
     {
-        var state = new Accumulator();
+        Accumulator state = new();
         if (EnumPageFiles(&Visit, &state) == 0)
         {
             if (state.Invalid != 0) throw new InvalidDataException("Pagefile data exceeded supported bounds.");
@@ -32,8 +32,8 @@ public static unsafe partial class PageFileReader
     private static int Visit(Accumulator* state, PageFileInfo* info, char* filename)
     {
         if (state == null || info == null) return 0;
-        var total = (ulong)info->TotalSize;
-        var used = (ulong)info->TotalInUse;
+        ulong total = (ulong)info->TotalSize;
+        ulong used = (ulong)info->TotalInUse;
         if (++state->Count > MaximumPageFiles || used > total ||
             total > ulong.MaxValue - state->TotalPages || used > ulong.MaxValue - state->UsedPages)
         {

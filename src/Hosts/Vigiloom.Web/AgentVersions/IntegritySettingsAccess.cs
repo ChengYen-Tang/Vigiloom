@@ -11,7 +11,7 @@ internal sealed class IntegritySettingsAccess(IHttpClientFactory clients)
 
     public async Task<IReadOnlyList<IntegrityScopeView>?> ListAsync(Guid deviceId, CancellationToken token)
     {
-        using var response = await Client.GetAsync(Path(deviceId), token);
+        using HttpResponseMessage response = await Client.GetAsync(Path(deviceId), token);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<IntegrityScopeView[]>(cancellationToken: token)
@@ -29,8 +29,8 @@ internal sealed class IntegritySettingsAccess(IHttpClientFactory clients)
 
     private async Task<IntegrityConfigurationResult> SendAsync<T>(HttpMethod method, string path, T command, CancellationToken token)
     {
-        using var request = new HttpRequestMessage(method, path) { Content = JsonContent.Create(command) };
-        using var response = await Client.SendAsync(request, token);
+        using HttpRequestMessage request = new(method, path) { Content = JsonContent.Create(command) };
+        using HttpResponseMessage response = await Client.SendAsync(request, token);
         if (response.StatusCode == HttpStatusCode.BadRequest) throw new ArgumentException("Invalid integrity scope.");
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<IntegrityConfigurationResult>(cancellationToken: token)

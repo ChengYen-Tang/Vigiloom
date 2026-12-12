@@ -19,14 +19,14 @@ public static class TextRecordParser
     {
         if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
         if (input.IsEmpty) return new(TextRecordStatus.NeedMore);
-        var end = 0;
-        var firstLine = true;
+        int end = 0;
+        bool firstLine = true;
         while (end < input.Length)
         {
             if (!firstLine && mode == TextRecordMode.IndentedContinuation && input[end] is not ((byte)' ' or (byte)'\t'))
                 return Decode(input[..end]);
-            var remaining = input[end..];
-            var newline = remaining.IndexOf((byte)'\n');
+            ReadOnlySpan<byte> remaining = input[end..];
+            int newline = remaining.IndexOf((byte)'\n');
             if (newline < 0)
             {
                 if (input.Length > MaximumRecordBytes) return new(TextRecordStatus.Oversized);
@@ -45,7 +45,7 @@ public static class TextRecordParser
     {
         try
         {
-            var content = StrictUtf8.GetString(bytes);
+            string content = StrictUtf8.GetString(bytes);
             return content.Length <= AgentLogBatchCodec.MaximumContentCharacters
                 ? new(TextRecordStatus.Record, bytes.Length, content) : new(TextRecordStatus.Oversized, GapCandidateBytes: bytes.Length);
         }

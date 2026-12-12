@@ -27,10 +27,10 @@ public sealed class IdentityAccessDbContext(DbContextOptions<IdentityAccessDbCon
 
     private void UpdateTimestamps()
     {
-        var now = DateTimeOffset.UtcNow;
-        foreach (var entry in ChangeTracker.Entries<Account>().Where(entry => entry.State == EntityState.Modified))
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        foreach (Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<Account>? entry in ChangeTracker.Entries<Account>().Where(entry => entry.State == EntityState.Modified))
             entry.Property(account => account.UpdatedAt).CurrentValue = now;
-        foreach (var entry in ChangeTracker.Entries<Role>().Where(entry => entry.State == EntityState.Modified))
+        foreach (Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<Role>? entry in ChangeTracker.Entries<Role>().Where(entry => entry.State == EntityState.Modified))
             entry.Property(role => role.UpdatedAt).CurrentValue = now;
     }
 
@@ -38,28 +38,28 @@ public sealed class IdentityAccessDbContext(DbContextOptions<IdentityAccessDbCon
     {
         base.OnModelCreating(modelBuilder);
         modelBuilder.HasDefaultSchema("identity");
-        var account = modelBuilder.Entity<Account>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<Account> account = modelBuilder.Entity<Account>();
         account.ToTable("AspNetUsers", table => table.HasCheckConstraint("CK_AspNetUsers_Id_NotEmpty", "[Id] <> '00000000-0000-0000-0000-000000000000'"));
         account.HasKey(x => x.Id).IsClustered(false);
         account.Property(x => x.Id).ValueGeneratedNever();
         account.Property(x => x.RowId).UseIdentityColumn().Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
         account.HasIndex(x => x.RowId).IsUnique().IsClustered();
         account.Property(x => x.Version).IsRowVersion();
-        var role = modelBuilder.Entity<Role>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<Role> role = modelBuilder.Entity<Role>();
         role.ToTable("AspNetRoles", table => table.HasCheckConstraint("CK_AspNetRoles_Id_NotEmpty", "[Id] <> '00000000-0000-0000-0000-000000000000'"));
         role.HasKey(x => x.Id).IsClustered(false);
         role.Property(x => x.Id).ValueGeneratedNever();
         role.Property(x => x.RowId).UseIdentityColumn().Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
         role.HasIndex(x => x.RowId).IsUnique().IsClustered();
         role.Property(x => x.Version).IsRowVersion();
-        var audit = modelBuilder.Entity<AccountAuditEvent>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<AccountAuditEvent> audit = modelBuilder.Entity<AccountAuditEvent>();
         audit.ToTable("AccountAuditEvents");
         audit.HasKey(x => x.RowId).IsClustered();
         audit.Property(x => x.RowId).UseIdentityColumn();
         audit.Property(x => x.Action).HasMaxLength(64).IsRequired();
         audit.HasIndex(x => new { x.SubjectId, x.OccurredAt, x.RowId });
         audit.HasIndex(x => new { x.OccurredAt, x.RowId });
-        var credential = modelBuilder.Entity<ApiCredential>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<ApiCredential> credential = modelBuilder.Entity<ApiCredential>();
         credential.ToTable("ApiCredentials", table => table.HasCheckConstraint("CK_ApiCredentials_Id_NotEmpty", "[Id] <> '00000000-0000-0000-0000-000000000000'"));
         credential.HasKey(x => x.Id).IsClustered(false);
         credential.Property(x => x.Id).ValueGeneratedNever();
@@ -68,7 +68,7 @@ public sealed class IdentityAccessDbContext(DbContextOptions<IdentityAccessDbCon
         credential.Property(x => x.Name).HasMaxLength(128).IsRequired();
         credential.Property(x => x.Verifier).HasColumnType("binary(32)").IsRequired();
         credential.Property(x => x.Version).IsRowVersion();
-        var credentialAudit = modelBuilder.Entity<ApiCredentialAuditEvent>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<ApiCredentialAuditEvent> credentialAudit = modelBuilder.Entity<ApiCredentialAuditEvent>();
         credentialAudit.ToTable("ApiCredentialAuditEvents");
         credentialAudit.HasKey(x => x.RowId).IsClustered();
         credentialAudit.Property(x => x.RowId).UseIdentityColumn();

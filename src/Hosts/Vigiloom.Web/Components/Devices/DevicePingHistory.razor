@@ -1,0 +1,101 @@
+@using System.Globalization
+@using Vigiloom.Contracts.Network
+@using Vigiloom.Web.Client.Components
+@inject IPingHistoryClient Reader
+@inject NavigationManager Navigation
+@inject TimeProvider Clock
+@inject ILogger<DevicePingHistory> Logger
+
+<section class="card">
+    <h2>@T("Ping 歷史", "Ping 历史", "Ping history")</h2>
+    <form method="get" action="@($"/devices/{Id:D}/ping")" class="filters">
+        @if (Group is Guid group) { <input type="hidden" name="group" value="@group" /> }
+        <label>@T("目標", "目标", "Target")
+            <select name="target">
+                @foreach (string item in Targets)
+                { <option value="@item" selected="@(item == target)">@item</option> }
+            </select>
+        </label>
+        <label>@T("開始時間（UTC）", "开始时间（UTC）", "Start (UTC)")<input type="datetime-local" name="from" step="300" value="@Format(from)" required /></label>
+        <label>@T("結束時間（UTC）", "结束时间（UTC）", "End (UTC)")<input type="datetime-local" name="to" step="300" value="@Format(to)" required /></label>
+        <button class="button" type="submit">@T("查詢", "查询", "Apply")</button>
+    </form>
+    @if (error is not null) { <p role="alert" class="bad">@error</p> }
+    else
+    {
+        <TimeSeriesChart @rendermode="InteractiveAuto" Title="Ping" Unit="ms" Points="points" ShowDataTable="false" />
+        @if (data is { Items.Count: > 0 })
+        {
+            <div class="table"><table><thead><tr><th>UTC</th><th>@T("結果", "结果", "Result")</th><th>ms</th></tr></thead>
+            <tbody>@foreach (PingHistorySample sample in data.Items)
+            { <tr><td>@ConsoleText.Time(sample.OccurredAt)</td><td>@sample.Outcome</td><td>@ConsoleText.Number(sample.LatencyMilliseconds)</td></tr> }</tbody></table></div>
+        }
+        @if (data is not null)
+        {
+            <nav class="actions" aria-label="@T("分頁", "分页", "Pages")">
+                @if (data.Page > 1) { <a class="button" href="@PageLink(data.Page - 1)">@T("上一頁", "上一页", "Previous")</a> }
+                @if ((long)data.Page * data.PageSize < data.Total && data.Page < 10000)
+                { <a class="button" href="@PageLink(data.Page + 1)">@T("下一頁", "下一页", "Next")</a> }
+            </nav>
+        }
+    }
+</section>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [Parameter] public Guid? Group { get; set; }
+    [Parameter, EditorRequired] public IReadOnlyList<string> Targets { get; set; } = [];
+    [Parameter] public DevicePingStatus? Status { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private PingHistoryPage? data;
+    private TimeSeriesPoint[] points = [];
+    private DateTimeOffset from;
+    private DateTimeOffset to;
+    private string? error;
+    private string? target;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        IQueryCollection query = HttpContext.Request.Query;
+        DateTimeOffset now = Clock.GetUtcNow();
+        long bucket = TimeSpan.FromMinutes(5).Ticks;
+        DateTimeOffset rounded = new(now.Ticks - now.Ticks % bucket + bucket, TimeSpan.Zero);
+        bool correctFrom = ReadDate(query["from"], rounded.AddDays(-1), out from);
+        bool correctTo = ReadDate(query["to"], rounded, out to);
+        string? requested = query["target"].FirstOrDefault();
+        target = requested is not null && Targets.Contains(requested, StringComparer.Ordinal) ? requested : Targets.FirstOrDefault();
+        string location = Status?.Targets.FirstOrDefault(item => item.Target == target)?.Location ?? "central";
+        int page = int.TryParse(query["page"], CultureInfo.InvariantCulture, out int number) ? Math.Clamp(number, 1, 10000) : 1;
+        PingHistoryQuery request = new(Id, from, to, target, location, page);
+        if (!correctFrom || !correctTo || !PingHistoryValidation.Valid(request))
+        {
+            error = T("請選擇最多 7 天的有效時間範圍，時間以 5 分鐘為單位。", "请选择最多 7 天的有效时间范围，时间以 5 分钟为单位。",
+                "Select a valid range of up to seven days with five-minute increments.");
+            return;
+        }
+        try
+        {
+            data = await Reader.QueryAsync(request, token);
+            points = data?.Buckets.Select(item => new TimeSeriesPoint(item.Start, item.AverageMilliseconds)).ToArray() ?? [];
+            error = null;
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested)
+        {
+            Logger.LogWarning(exception, "Could not read Ping history for device {DeviceId}.", Id);
+            error = T("暫時無法取得 Ping 歷史", "暂时无法取得 Ping 历史", "Ping history is temporarily unavailable");
+        }
+    }
+
+    private static bool ReadDate(string? text, DateTimeOffset fallback, out DateTimeOffset date)
+    {
+        if (text is not null && DateTimeOffset.TryParseExact(text, "yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out date)) return true;
+        date = fallback;
+        return text is null;
+    }
+
+    private static string Format(DateTimeOffset date) => date.ToString("yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture);
+    private string PageLink(int page) => Navigation.GetUriWithQueryParameters(new Dictionary<string, object?>
+        { ["page"] = page, ["target"] = target, ["from"] = Format(from), ["to"] = Format(to) });
+}

@@ -1,0 +1,69 @@
+@using Vigiloom.Web.Services
+@using Vigiloom.Web.ServiceDetails
+@using Vigiloom.Contracts.Services
+@using Microsoft.AspNetCore.WebUtilities
+@inject IApplicationManagement Applications
+@inject HealthAdmin Health
+@inject ServiceQueries Queries
+
+@if (Relink && service is { IsSelf: false, ArchivedAt: null } current)
+{
+    <RelinkSource Service="current" Back="@SourceLink" />
+}
+else
+{
+<WorkspaceDialog Title="@Title" CloseUrl="@Close">
+    <div class="detail-stack">
+        <div><h2>@Title</h2><small>@Workspace.Detail.Name · @Workspace.Detail.Environment</small></div>
+        @if (updated) { <p class="good" role="status">@T("已更新來源對應", "已更新来源映射", "Source mapping updated")</p> }
+        <div class="cards">
+            <StatCard Title="@T("健康檢查", "健康检查", "Health check")" Value="@ApplicationList.Label(State)" Tone="@ApplicationList.Tone(State)" />
+            <StatCard Title="@T("最近遙測", "最近遥测", "Latest telemetry")" Value="@(Latest.HasValue ? ConsoleText.Time(Latest) + " UTC" : T("未收到", "未收到", "Not received"))" Tone="@(Latest.HasValue ? "good" : "muted")" />
+        </div>
+        <dl class="detail-fields">
+            <div><dt>@T("健康來源", "健康来源", "Health sources")</dt>
+                @foreach (HealthTargetSnapshot target in targets) { <dd>@target.Mode @target.Endpoint</dd> }
+                @if (targets.Count == 0) { <dd>—</dd> }
+            </div>
+            <div><dt>@T("遙測關聯", "遥测关联", "Telemetry mapping")</dt><dd>@service?.SourceName · @Workspace.Detail.ServiceKey · @Workspace.Detail.Environment</dd></div>
+            <div><dt>@T("實例", "实例", "Instances")</dt><dd>@string.Join(" · ", instances?.Items.Where(i => !i.Retired).Select(i => i.Name) ?? [])@(instances?.HasMore == true ? "…" : "")</dd></div>
+        </dl>
+        @if (State == ServiceHealthState.Unknown)
+        {
+            <div class="detail-note">@T("健康檢查和 OTLP 分開判定。收到遙測不代表健康檢查成功。", "健康检查和 OTLP 分开判断。收到遥测不代表健康检查成功。", "Health checks and OTLP are independent. Receiving telemetry does not confirm a successful check.")</div>
+        }
+        <div class="actions">
+            <a class="button" href="@QueryHelpers.AddQueryString(Close, "edit", "true")">@T("編輯健康來源", "编辑健康来源", "Edit health source")</a>
+            @if (service is { IsSelf: false, ArchivedAt: null })
+            {
+                <a class="button" href="@QueryHelpers.AddQueryString(SourceLink, "relink", "true")">@T("重新連結遙測來源", "重新关联遥测来源", "Relink telemetry source")</a>
+            }
+            <a class="button" href="/settings/collector">@T("來源清單", "来源列表", "Sources")</a>
+            <a class="button primary" href="@Close">@T("返回應用", "返回应用", "Back to application")</a>
+        </div>
+    </div>
+</WorkspaceDialog>
+}
+
+@code {
+    [Parameter, EditorRequired] public ApplicationWorkspaceData Workspace { get; set; } = default!;
+    [Parameter, EditorRequired] public string Close { get; set; } = "";
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    [SupplyParameterFromQuery] private bool Relink { get; set; }
+    [SupplyParameterFromQuery(Name = "sourceUpdated")] private bool updated { get; set; }
+    private ManagedServiceSummary? service;
+    private string SourceLink => QueryHelpers.AddQueryString(Close, "sources", "true");
+    private static string Title => T("健康與遙測來源", "健康与遥测来源", "Health & telemetry sources");
+    private ServiceHealthState State => Workspace.Health?.State ?? ServiceHealthState.Unknown;
+    private DateTimeOffset? Latest => new[] { Workspace.Detail.LastLogReceivedAt, Workspace.Detail.LastMetricReceivedAt, Workspace.Detail.LastTraceReceivedAt }.Max();
+    private IReadOnlyList<HealthTargetSnapshot> targets = [];
+    private ServiceInstancePage? instances;
+    protected override async Task OnParametersSetAsync()
+    {
+        CancellationToken token = HttpContext.RequestAborted;
+        service = await Applications.GetServiceAsync(Workspace.Detail.Id, token);
+        if (Relink && service is { IsSelf: false, ArchivedAt: null }) return;
+        targets = await Health.ListTargetsAsync(Workspace.Detail.Id, 1, token);
+        instances = Workspace.Instances ?? await Queries.InstancesAsync(Workspace.Detail.Id, 1, token);
+    }
+}

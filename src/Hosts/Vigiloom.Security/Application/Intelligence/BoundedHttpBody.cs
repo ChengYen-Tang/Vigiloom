@@ -12,9 +12,9 @@ internal static class BoundedHttpBody
             throw new InvalidDataException("Unsupported response content encoding.");
         if (content.Headers.ContentLength is long length && length > maxBytes)
             throw new InvalidDataException("Response exceeds the allowed size.");
-        await using var input = await content.ReadAsStreamAsync(token);
-        using var output = new MemoryStream();
-        var buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+        await using Stream input = await content.ReadAsStreamAsync(token);
+        using MemoryStream output = new();
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
         try
         {
             int read;

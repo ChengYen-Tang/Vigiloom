@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using AngleSharp.Html.Dom;
 using AngleSharp.Html.Parser;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -8,10 +9,12 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vigiloom.Contracts.Devices;
+using Vigiloom.Contracts.Groups;
 using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Resources;
 using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Devices;
+using Vigiloom.Web.Groups;
 using Vigiloom.Web.Tests.Fixtures;
 
 namespace Vigiloom.Web.Tests;
@@ -25,113 +28,148 @@ public sealed class DeviceCreatePageTests(TestContext context)
     public Task AdministratorMustConfirmArchiveAndRestoreStaysDisabled() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            var devices = new Devices();
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-            {
-                builder.UseSetting("Services:Identity:Url", identity.Address); builder.UseSetting("Services:Resources:Url", "http://resources");
-                builder.UseSetting("Services:HostMonitoring:Url", "http://127.0.0.1:1"); builder.UseSetting("Hangfire:Enabled", "false");
-                builder.ConfigureTestServices(services =>
-                {
-                    services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => devices);
-                    services.RemoveAll<IPingStatusReader>(); services.AddSingleton<IPingStatusReader>(new Ping());
-                });
-            });
-            using var admin = PingTestSite.Client(web); await PingTestSite.LoginAsync(admin, "admin", token);
-            var path = $"/devices/{devices.Id:D}";
-            async Task<Dictionary<string, string>> Fields(HttpResponseMessage response)
-            {
-                response.EnsureSuccessStatusCode();
-                var document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
-                var form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "device-archive");
-                return form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
-            }
-            using var page = await admin.GetAsync(path, token);
-            var fields = await Fields(page);
-            using (var denied = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token))
-                Assert.Contains("請先確認操作影響", WebUtility.HtmlDecode(await denied.Content.ReadAsStringAsync(token)));
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            Devices devices = new();
+            using WebApplicationFactory<Program> site = Site(identity.Address, devices);
+            using HttpClient administrator = PingTestSite.Client(site);
+            await PingTestSite.LoginAsync(administrator, "admin", token);
+            string path = $"/devices/{devices.Id:D}?action=archive";
+            using HttpResponseMessage page = await administrator.GetAsync(path, token);
+            Dictionary<string, string> fields = await FieldsAsync(page, "device-lifecycle", token);
+            using HttpResponseMessage unconfirmed = await administrator.PostAsync(path, new FormUrlEncodedContent(fields), token);
+            Assert.Contains("請先確認操作影響", WebUtility.HtmlDecode(await unconfirmed.Content.ReadAsStringAsync(token)));
             Assert.IsFalse(devices.Archived);
-            fields["Action.Confirm"] = "true";
-            using (var archived = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token)) Assert.AreEqual(HttpStatusCode.Redirect, archived.StatusCode);
+
+            fields["confirm"] = "yes";
+            using HttpResponseMessage archived = await administrator.PostAsync(path, new FormUrlEncodedContent(fields), token);
+            Assert.AreEqual(HttpStatusCode.Redirect, archived.StatusCode);
             Assert.IsTrue(devices.Archived);
-            using var archivedPage = await admin.GetAsync(path, token);
-            var restore = await Fields(archivedPage); restore["Action.Confirm"] = "true";
-            using (var restored = await admin.PostAsync(path, new FormUrlEncodedContent(restore), token)) Assert.AreEqual(HttpStatusCode.Redirect, restored.StatusCode);
-            Assert.IsFalse(devices.Archived); Assert.IsFalse(devices.Enabled);
+
+            string restorePath = $"/devices/{devices.Id:D}?action=restore";
+            using HttpResponseMessage archivedPage = await administrator.GetAsync(restorePath, token);
+            Dictionary<string, string> restore = await FieldsAsync(archivedPage, "device-lifecycle", token);
+            restore["confirm"] = "yes";
+            using HttpResponseMessage restored = await administrator.PostAsync(restorePath, new FormUrlEncodedContent(restore), token);
+            Assert.AreEqual(HttpStatusCode.Redirect, restored.StatusCode);
+            Assert.IsFalse(devices.Archived);
+            Assert.IsFalse(devices.Enabled);
         }, context.CancellationToken);
 
     [TestMethod]
-    public Task AdministratorCanCreateAndInvalidInputIsPreserved() =>
+    public Task AdministratorCanCreateWithGroupAndInvalidInputIsPreserved() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-            var devices = new Devices();
-            using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-            {
-                builder.UseSetting("Services:Identity:Url", identity.Address); builder.UseSetting("Services:Resources:Url", "http://resources");
-                builder.UseSetting("Hangfire:Enabled", "false");
-                builder.ConfigureTestServices(services => services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => devices));
-            });
-            using var reader = PingTestSite.Client(web); using var admin = PingTestSite.Client(web);
-            await PingTestSite.LoginAsync(reader, "reader", token); await PingTestSite.LoginAsync(admin, "admin", token);
-            using (var denied = await reader.GetAsync("/devices/new", token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
-            using var page = await admin.GetAsync("/devices/new", token);
-            var document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
-            var form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "device-edit");
-            var fields = form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
-            fields["Input.Name"] = "Test router"; fields["Input.Address"] = "https://invalid.example";
-            fields["Input.DeepMonitoring"] = "false"; fields["Input.Enabled"] = "true";
-            using (var invalid = await admin.PostAsync("/devices/new", new FormUrlEncodedContent(fields), token))
-            {
-                var result = await new HtmlParser().ParseDocumentAsync(await invalid.Content.ReadAsStringAsync(token), token);
-                Assert.Contains("請輸入有效的 IPv4、IPv6 或 DNS 名稱", result.Body!.TextContent);
-                Assert.AreEqual("Test router", result.QuerySelector("#device-name")!.GetAttribute("value"));
-                Assert.AreEqual("https://invalid.example", result.QuerySelector("#device-address")!.GetAttribute("value"));
-            }
-            fields["Input.Address"] = "example.com";
-            using var created = await admin.PostAsync("/devices/new", new FormUrlEncodedContent(fields), token);
-            Assert.AreEqual(HttpStatusCode.Redirect, created.StatusCode); Assert.IsTrue(devices.Created);
-            Assert.Contains($"/devices/{devices.Id:D}", created.Headers.Location?.OriginalString ?? "");
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            Devices devices = new();
+            using WebApplicationFactory<Program> site = Site(identity.Address, devices);
+            using HttpClient reader = PingTestSite.Client(site);
+            using HttpClient administrator = PingTestSite.Client(site);
+            await PingTestSite.LoginAsync(reader, "reader", token);
+            await PingTestSite.LoginAsync(administrator, "admin", token);
+            const string path = "/devices?form=new";
+            using HttpResponseMessage readerPage = await reader.GetAsync(path, token);
+            Assert.DoesNotContain("device-form-title", await readerPage.Content.ReadAsStringAsync(token));
+            using HttpResponseMessage edit = await administrator.GetAsync(path, token);
+            Dictionary<string, string> fields = await FieldsAsync(edit, "device-form", token);
+            fields["Input.Name"] = "Test router";
+            fields["Input.Target"] = "https://invalid.example";
+            fields["Input.Enabled"] = "true";
+            fields["Input.Selected"] = devices.Group.ToString("D");
+            using HttpResponseMessage invalid = await administrator.PostAsync(path, new FormUrlEncodedContent(fields), token);
+            IHtmlDocument invalidPage = await new HtmlParser().ParseDocumentAsync(await invalid.Content.ReadAsStringAsync(token), token);
+            Assert.Contains("請輸入有效的 IPv4、IPv6 或 DNS 名稱", invalidPage.Body!.TextContent);
+            Assert.AreEqual("Test router", invalidPage.QuerySelector("#device-name")!.GetAttribute("value"));
+            Assert.AreEqual("https://invalid.example", invalidPage.QuerySelector("#device-address")!.GetAttribute("value"));
+            fields["Input.Target"] = "example.com";
+            using HttpResponseMessage created = await administrator.PostAsync(path, new FormUrlEncodedContent(fields), token);
+            Assert.AreEqual(HttpStatusCode.Redirect, created.StatusCode);
+            Assert.IsTrue(devices.Created);
+            Assert.AreEqual(new Uri(administrator.BaseAddress!, "/devices"), new Uri(administrator.BaseAddress!, created.Headers.Location!));
         }, context.CancellationToken);
+
+    private static WebApplicationFactory<Program> Site(string identity, Devices devices) =>
+        new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Services:Identity:Url", identity);
+            builder.UseSetting("Services:Resources:Url", "http://resources");
+            builder.UseSetting("Services:HostMonitoring:Url", "http://127.0.0.1:1");
+            builder.UseSetting("Services:Network:Url", "http://127.0.0.1:1");
+            builder.UseSetting("Services:Observability:Url", "http://127.0.0.1:1");
+            builder.UseSetting("Logging:LogLevel:Microsoft", "Warning");
+            builder.UseSetting("Hangfire:Enabled", "false");
+            builder.ConfigureTestServices(services =>
+            {
+                services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => devices);
+                services.AddHttpClient<RemoteGroupManagement>().ConfigurePrimaryHttpMessageHandler(() => new Groups(devices.Group));
+                services.RemoveAll<IPingStatusReader>();
+                services.AddSingleton<IPingStatusReader, Ping>();
+            });
+        });
+
+    private static async Task<Dictionary<string, string>> FieldsAsync(HttpResponseMessage response, string name, CancellationToken token)
+    {
+        response.EnsureSuccessStatusCode();
+        IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
+        AngleSharp.Dom.IElement form = document.QuerySelectorAll("form").Single(item => item.QuerySelector("input[name='_handler']")?.GetAttribute("value") == name);
+        return form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(item => item.GetAttribute("name")!, item => item.GetAttribute("value") ?? "");
+    }
 
     private sealed class Devices : HttpMessageHandler
     {
         public Guid Id { get; } = Guid.CreateVersion7();
+        public Guid Group { get; } = Guid.CreateVersion7();
         public bool Created { get; private set; }
         public bool Archived { get; private set; }
         public bool Enabled { get; private set; } = true;
         private int version = 1;
+        private string Version => Convert.ToBase64String(BitConverter.GetBytes((long)version));
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
+            string path = request.RequestUri!.AbsolutePath;
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            DeviceDetails Read() => new(Id, "Test router", "example.com", [], false, Enabled, Archived, now, now, Version);
             if (request.Method == HttpMethod.Get)
-            {
-                var readAt = DateTimeOffset.UtcNow;
-                return Json(new DeviceDetails(Id, "Test router", "example.com", [], false, Enabled, Archived, readAt, readAt, $"v{version}"));
-            }
-            if (request.RequestUri!.AbsolutePath.EndsWith("/address-matches", StringComparison.Ordinal)) return Json(Array.Empty<DeviceDetails>());
+                return path.EndsWith($"/{Id:D}", StringComparison.Ordinal) ? Json(Read()) : Json(new DevicePage([], 1, 50, 0));
+            if (path.EndsWith("/address-matches", StringComparison.Ordinal)) return Json(Array.Empty<DeviceDetails>());
             Assert.AreEqual(HttpMethod.Post, request.Method);
-            var body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken: token);
+            JsonElement body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken: token);
             Assert.AreNotEqual(Guid.Empty, body.GetProperty("actorId").GetGuid());
-            if (request.RequestUri.AbsolutePath.EndsWith("/archive", StringComparison.Ordinal))
+            if (path.EndsWith("/archive", StringComparison.Ordinal))
             {
-                Assert.AreEqual($"v{version}", body.GetProperty("version").GetString());
-                Archived = body.GetProperty("archive").GetBoolean(); Enabled = false; version++;
-                var changedAt = DateTimeOffset.UtcNow;
-                return Json(new DeviceResult(DeviceResultStatus.Success, new(Id, "Test router", "example.com", [], false, Enabled, Archived, changedAt, changedAt, $"v{version}")));
+                Assert.AreEqual(Version, body.GetProperty("version").GetString());
+                Archived = body.GetProperty("archive").GetBoolean();
+                Enabled = false;
+                version++;
+                return Json(new DeviceResult(DeviceResultStatus.Success, Read()));
             }
-            var input = body.GetProperty("input");
-            var address = input.GetProperty("address").GetString();
-            if (address == "https://invalid.example") return Json(new DeviceResult(DeviceResultStatus.Invalid, Errors: new Dictionary<string, string[]>
-                { ["address"] = ["請輸入有效的 IPv4、IPv6 或 DNS 名稱。"] }));
-            Assert.AreEqual("example.com", address); Created = true; var now = DateTimeOffset.UtcNow;
-            return Json(new DeviceResult(DeviceResultStatus.Success, new(Id, "Test router", address!, [], false, true, false, now, now, "v1")));
+            JsonElement input = body.GetProperty("input");
+            string? address = input.GetProperty("address").GetString();
+            if (address == "https://invalid.example")
+                return Json(new DeviceResult(DeviceResultStatus.Invalid, Errors: new Dictionary<string, string[]>
+                    { ["address"] = ["請輸入有效的 IPv4、IPv6 或 DNS 名稱。"] }));
+            Assert.AreEqual("example.com", address);
+            Assert.AreEqual(Group, input.GetProperty("groupEdits").GetProperty("add")[0].GetGuid());
+            Created = true;
+            return Json(new DeviceResult(DeviceResultStatus.Success, Read()));
         }
-        private static HttpResponseMessage Json<T>(T value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
     }
+
+    private sealed class Groups(Guid group) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+            Task.FromResult(request.RequestUri!.AbsolutePath.EndsWith("/options", StringComparison.Ordinal)
+                ? Json(new[] { new DeviceGroupOption(group, "Test group", false) })
+                : Json(new GroupPage([], 1, 50, 0)));
+    }
+
     private sealed class Ping : IPingStatusReader
     {
-        public Task<DevicePingStatus> GetStatusAsync(Guid id, IReadOnlyList<string> targets, string version, CancellationToken token) => Task.FromResult(new DevicePingStatus(id, []));
+        public Task<DevicePingStatus> GetStatusAsync(Guid id, IReadOnlyList<string> targets, string version, CancellationToken token) =>
+            Task.FromResult(new DevicePingStatus(id, []));
         public Task<IReadOnlyDictionary<Guid, DevicePingStatus>> GetStatusesAsync(IReadOnlyList<PingDeviceSnapshot> devices, CancellationToken token) =>
             Task.FromResult<IReadOnlyDictionary<Guid, DevicePingStatus>>(new Dictionary<Guid, DevicePingStatus>());
     }
+
+    private static HttpResponseMessage Json<T>(T value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
 }

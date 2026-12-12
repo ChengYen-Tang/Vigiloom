@@ -8,7 +8,7 @@ internal static class IntegrityScopeEndpoints
 {
     internal static void MapPublicIntegrityScopes(this WebApplication app)
     {
-        var group = app.MapGroup("/api/v1/agent-management/devices/{deviceId:guid}/integrity-scopes")
+        RouteGroupBuilder group = app.MapGroup("/api/v1/agent-management/devices/{deviceId:guid}/integrity-scopes")
             .RequireAuthorization("Administrator").RequireRateLimiting("api-client");
         group.MapGet("/", async (Guid deviceId, IntegrityConfiguration settings, HttpContext context, CancellationToken token) =>
         {

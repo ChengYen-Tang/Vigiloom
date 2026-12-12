@@ -13,13 +13,13 @@ internal sealed class AgentMetricSettingsRuntime
 
     public AgentMetricSettings? ForOwner(AgentSettingsOwner owner)
     {
-        var current = Volatile.Read(ref state);
+        State current = Volatile.Read(ref state);
         return current.Owner == owner ? current.Saved?.Snapshot.Settings ?? AgentMetricSettings.Default : null;
     }
 
     public Guid? LossWriterFor(AgentSettingsOwner? owner)
     {
-        var current = Volatile.Read(ref lossWriter);
+        LossWriter? current = Volatile.Read(ref lossWriter);
         return owner is not null && current?.Owner == owner ? current.Writer : null;
     }
 
@@ -29,7 +29,7 @@ internal sealed class AgentMetricSettingsRuntime
     {
         while (true)
         {
-            var current = Volatile.Read(ref lossWriter);
+            LossWriter? current = Volatile.Read(ref lossWriter);
             if (current is null || current.Owner != owner) return;
             if (ReferenceEquals(Interlocked.CompareExchange(ref lossWriter, null, current), current)) return;
         }
@@ -39,7 +39,7 @@ internal sealed class AgentMetricSettingsRuntime
     {
         while (true)
         {
-            var current = Volatile.Read(ref state);
+            State current = Volatile.Read(ref state);
             if (current.Owner == owner) return;
             if (ReferenceEquals(Interlocked.CompareExchange(ref state, new(owner, null, null), current), current)) return;
         }
@@ -47,7 +47,7 @@ internal sealed class AgentMetricSettingsRuntime
 
     public bool NeedsRestore(AgentSettingsOwner owner)
     {
-        var current = Volatile.Read(ref state);
+        State current = Volatile.Read(ref state);
         return current.Owner == owner && current.Saved is null;
     }
 
@@ -56,7 +56,7 @@ internal sealed class AgentMetricSettingsRuntime
     {
         while (true)
         {
-            var current = Volatile.Read(ref state);
+            State current = Volatile.Read(ref state);
             if (owner is null || current.Owner != owner || current.Saved is not null || saved.AgentId != owner.AgentId ||
                 !string.Equals(saved.Server, owner.Server, StringComparison.Ordinal)) return;
             if (ReferenceEquals(Interlocked.CompareExchange(ref state, current with { Saved = saved }, current), current)) return;
@@ -67,7 +67,7 @@ internal sealed class AgentMetricSettingsRuntime
     {
         while (true)
         {
-            var current = Volatile.Read(ref state);
+            State current = Volatile.Read(ref state);
             if (current.Owner != owner || (saved is not null && (owner is null || saved.AgentId != owner.AgentId ||
                 !string.Equals(saved.Server, owner.Server, StringComparison.Ordinal)))) return;
             if (ReferenceEquals(Interlocked.CompareExchange(ref state, new(owner, saved, null), current), current)) return;
@@ -78,7 +78,7 @@ internal sealed class AgentMetricSettingsRuntime
     {
         while (true)
         {
-            var current = Volatile.Read(ref state);
+            State current = Volatile.Read(ref state);
             if (current.Owner != owner) return;
             if (ReferenceEquals(Interlocked.CompareExchange(ref state, new(owner, current.Saved, failure), current), current)) return;
         }

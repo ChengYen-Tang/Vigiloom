@@ -15,18 +15,18 @@ public static class IntegrityChunkBuilder
     {
         ArgumentNullException.ThrowIfNull(entries);
         if (entries.Count > IntegrityChunkCodec.MaximumSnapshotItems) throw new ArgumentOutOfRangeException(nameof(entries));
-        var chunks = new List<IReadOnlyList<IntegrityItem>>();
-        var current = new List<IntegrityItem>(IntegrityChunkCodec.MaximumItemsPerChunk);
-        var keys = new HashSet<string>(StringComparer.Ordinal);
-        var size = 2;
+        List<IReadOnlyList<IntegrityItem>> chunks = new();
+        List<IntegrityItem> current = new(IntegrityChunkCodec.MaximumItemsPerChunk);
+        HashSet<string>? keys = new(StringComparer.Ordinal);
+        int size = 2;
         long completedBytes = 0;
-        foreach (var item in entries)
+        foreach (IntegrityItem? item in entries)
         {
             if (item is null || string.IsNullOrWhiteSpace(item.Key) || !keys.Add(item.Key))
                 throw new ArgumentException("Integrity keys must be present and unique within the scope.", nameof(entries));
-            var measured = IntegrityDigest.MeasureEntry(item);
+            int measured = IntegrityDigest.MeasureEntry(item);
             if (measured > MaximumSingleEntryBytes) throw new ArgumentException("One integrity entry exceeds the chunk limit.", nameof(entries));
-            var nextSize = size + measured + (current.Count == 0 ? 0 : 1);
+            int nextSize = size + measured + (current.Count == 0 ? 0 : 1);
             if (current.Count > 0 && (current.Count == IntegrityChunkCodec.MaximumItemsPerChunk || nextSize > TargetBytes))
             {
                 if (chunks.Count >= IntegrityChunkCodec.MaximumChunks - 1) throw new ArgumentException("Too many integrity chunks.", nameof(entries));
@@ -40,15 +40,15 @@ public static class IntegrityChunkBuilder
             current.Add(item);
         }
         if (current.Count > 0 || chunks.Count == 0) chunks.Add(current.ToArray());
-        var measurements = chunks.Select(IntegrityDigest.MeasureChunk).ToArray();
-        var totalBytes = measurements.Sum(x => (long)x.Bytes);
+        (int Bytes, byte[] Digest)[] measurements = chunks.Select(IntegrityDigest.MeasureChunk).ToArray();
+        long totalBytes = measurements.Sum(x => (long)x.Bytes);
         if (totalBytes > IntegrityChunkCodec.MaximumSnapshotBytes) throw new ArgumentException("Integrity snapshot exceeds its size limit.", nameof(entries));
-        var digest = IntegrityDigest.Combine(measurements.Select(x => x.Digest).ToArray());
-        var batches = new List<QueuedBatch>(chunks.Count);
-        for (var index = 0; index < chunks.Count; index++)
+        byte[] digest = IntegrityDigest.Combine(measurements.Select(x => x.Digest).ToArray());
+        List<QueuedBatch> batches = new(chunks.Count);
+        for (int index = 0; index < chunks.Count; index++)
         {
-            var id = Guid.CreateVersion7();
-            var chunk = new IntegrityChunk(IntegrityChunkCodec.SchemaVersion, id, enqueuedAt, scopeId, scopeRevision, snapshotId,
+            Guid id = Guid.CreateVersion7();
+            IntegrityChunk chunk = new(IntegrityChunkCodec.SchemaVersion, id, enqueuedAt, scopeId, scopeRevision, snapshotId,
                 generation, observedAt, outcome, coverageGap, partialReason, index, chunks.Count, entries.Count, totalBytes, digest, chunks[index]);
             batches.Add(new(id, enqueuedAt, Math.Max(1, chunks[index].Count), IntegrityChunkCodec.Serialize(chunk)));
         }

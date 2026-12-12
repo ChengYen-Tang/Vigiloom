@@ -9,7 +9,7 @@ internal static class DetectionEndpoints
 {
     internal static void MapPublicDetections(this WebApplication app)
     {
-        var devices = app.MapGroup("/api/v1/devices/{deviceId:guid}")
+        RouteGroupBuilder devices = app.MapGroup("/api/v1/devices/{deviceId:guid}")
             .RequireAuthorization("MonitoringApiRead").RequireRateLimiting("api-client");
         devices.MapGet("/sigma-detections", async (Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor,
             HttpContext context, SigmaDetectionHistory history, CancellationToken token) =>
@@ -31,9 +31,9 @@ internal static class DetectionEndpoints
             context.Response.Headers.CacheControl = "private, no-store";
             try
             {
-                var result = await history.GetAsync(deviceId, from, until, page ?? 1, token);
+                IocDetectionPage? result = await history.GetAsync(deviceId, from, until, page ?? 1, token);
                 if (result is null) return Results.NotFound();
-                var retention = await clients.CreateClient("observability").GetFromJsonAsync<TelemetryRetentionSnapshot>("internal/v1/telemetry-retention", token)
+                TelemetryRetentionSnapshot retention = await clients.CreateClient("observability").GetFromJsonAsync<TelemetryRetentionSnapshot>("internal/v1/telemetry-retention", token)
                     ?? throw new InvalidOperationException("Observation service returned an empty retention policy.");
                 return Results.Ok(result with { RetentionDays = retention.LogDays });
             }

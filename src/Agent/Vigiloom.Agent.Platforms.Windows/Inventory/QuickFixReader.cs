@@ -14,30 +14,30 @@ public static class QuickFixReader
 
     public static InventoryReadResult<InstalledPatch> Read(CancellationToken token)
     {
-        var items = new List<InstalledPatch>();
-        var partial = false;
+        List<InstalledPatch> items = new();
+        bool partial = false;
         try
         {
             token.ThrowIfCancellationRequested();
             // WMI applies this timeout to enumeration waits; it is not a total query deadline.
-            var options = new System.Management.EnumerationOptions { ReturnImmediately = true, Rewindable = false, Timeout = TimeSpan.FromSeconds(30) };
-            using var searcher = new ManagementObjectSearcher(new ManagementScope(@"root\cimv2"),
+            System.Management.EnumerationOptions options = new() { ReturnImmediately = true, Rewindable = false, Timeout = TimeSpan.FromSeconds(30) };
+            using ManagementObjectSearcher searcher = new(new ManagementScope(@"root\cimv2"),
                 new ObjectQuery("SELECT HotFixID, Description, InstalledOn FROM Win32_QuickFixEngineering"), options);
-            using var results = searcher.Get();
-            using var enumerator = results.GetEnumerator();
+            using ManagementObjectCollection results = searcher.Get();
+            using ManagementObjectCollection.ManagementObjectEnumerator enumerator = results.GetEnumerator();
             while (true)
             {
                 token.ThrowIfCancellationRequested();
                 if (!enumerator.MoveNext()) break;
-                using (var value = (ManagementObject)enumerator.Current)
+                using (ManagementObject value = (ManagementObject)enumerator.Current)
                 {
                     token.ThrowIfCancellationRequested();
                     if (items.Count >= MaximumEntries) { partial = true; break; }
-                    var id = value["HotFixID"];
-                    var description = value["Description"];
-                    var installedOn = value["InstalledOn"];
+                    object id = value["HotFixID"];
+                    object? description = value["Description"];
+                    object? installedOn = value["InstalledOn"];
                     if (id is not string key || description is not (null or string) || installedOn is not (null or string) ||
-                        !TryCreate(key, (string?)description, (string?)installedOn, out var patch)) { partial = true; continue; }
+                        !TryCreate(key, (string?)description, (string?)installedOn, out InstalledPatch? patch)) { partial = true; continue; }
                     items.Add(patch!);
                 }
             }

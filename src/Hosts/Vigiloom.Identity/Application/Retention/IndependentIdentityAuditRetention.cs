@@ -9,18 +9,18 @@ public sealed class IndependentIdentityAuditRetention(IDbContextFactory<Identity
 {
     public async Task<long> CountAsync(DateTimeOffset cutoff, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
-        var count = await retention.CountAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(), cutoff, token);
+        await using IdentityAccessDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        long count = await retention.CountAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(), cutoff, token);
         await transaction.CommitAsync(token);
         return count;
     }
 
     public async Task<int> DeleteBatchAsync(DateTimeOffset cutoff, int batchSize, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
-        var removed = await retention.DeleteBatchAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(), cutoff, batchSize, token);
+        await using IdentityAccessDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        int removed = await retention.DeleteBatchAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(), cutoff, batchSize, token);
         await transaction.CommitAsync(token);
         return removed;
     }

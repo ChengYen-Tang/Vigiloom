@@ -12,11 +12,11 @@ public static class CurrentAccount
 {
     public static async Task<Account?> FindValidAsync(IdentityAccessDbContext db, UserManager<Account> users, ClaimsPrincipal principal, IOptions<IdentityOptions> options, bool allowLockedOut = false)
     {
-        var id = users.GetUserId(principal);
-        var stamp = principal.FindFirstValue(options.Value.ClaimsIdentity.SecurityStampClaimType);
+        string? id = users.GetUserId(principal);
+        string? stamp = principal.FindFirstValue(options.Value.ClaimsIdentity.SecurityStampClaimType);
         if (principal.HasClaim(claim => claim.Type == SessionLifetime.ExpirationClaim) && !SessionLifetime.IsCurrent(principal)) return null;
         if (id is null || stamp is null) return null;
-        var account = await users.FindByIdAsync(id);
+        Account? account = await users.FindByIdAsync(id);
         if (account is null) return null;
         // Cookie validation may have tracked an older copy before this request obtained the mutation lock.
         await db.Entry(account).ReloadAsync();

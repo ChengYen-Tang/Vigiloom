@@ -16,9 +16,9 @@ internal sealed class SamplingCpuBudget(TimeProvider clock, TimeSpan window, Tim
     {
         if (window <= TimeSpan.Zero || allowance <= TimeSpan.Zero || allowance > window)
             throw new InvalidOperationException("Invalid sampling CPU budget.");
-        var now = clock.GetTimestamp();
+        long now = clock.GetTimestamp();
         if (windowStart is null) { windowStart = now; return TimeSpan.Zero; }
-        var elapsed = clock.GetElapsedTime(windowStart.Value, now);
+        TimeSpan elapsed = clock.GetElapsedTime(windowStart.Value, now);
         if (elapsed < TimeSpan.Zero || elapsed >= window)
         {
             windowStart = now;
@@ -34,7 +34,7 @@ internal sealed class SamplingCpuBudget(TimeProvider clock, TimeSpan window, Tim
         // A cycle can cross a window boundary; charge its full cost to the
         // completion window instead of immediately discarding it on rollover.
         _ = Delay();
-        var elapsed = after - before;
+        TimeSpan elapsed = after - before;
         consumed = elapsed >= TimeSpan.MaxValue - consumed ? TimeSpan.MaxValue : consumed + elapsed;
     }
 

@@ -6,6 +6,8 @@ namespace Vigiloom.Web.Client.Services;
 
 internal sealed class BrowserPublicStatusClient(HttpClient client) : IPublicStatusClient
 {
+    public Task<PublicStatusSummary?> SummaryAsync(string? search, Guid? groupId, CancellationToken cancellationToken) =>
+        ReadAsync<PublicStatusSummary>($"api/v1/public/{GroupPrefix(groupId)}summary{Query(search, 1)}", cancellationToken);
     public Task<PublicPage<PublicGroup>> GroupsAsync(string? search, int page, CancellationToken cancellationToken) =>
         ReadRequiredAsync<PublicPage<PublicGroup>>($"api/v1/public/groups{Query(search, page)}", cancellationToken);
     public Task<PublicGroup?> GroupAsync(Guid id, CancellationToken cancellationToken) => ReadAsync<PublicGroup>($"api/v1/public/groups/{id:D}", cancellationToken);
@@ -24,7 +26,7 @@ internal sealed class BrowserPublicStatusClient(HttpClient client) : IPublicStat
 
     private async Task<T?> ReadAsync<T>(string path, CancellationToken token) where T : class
     {
-        using var response = await client.GetAsync(path, token);
+        using HttpResponseMessage response = await client.GetAsync(path, token);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken: token) ?? throw new HttpRequestException("The public response was empty.");

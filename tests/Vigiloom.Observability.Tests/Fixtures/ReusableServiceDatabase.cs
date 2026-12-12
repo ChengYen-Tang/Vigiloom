@@ -25,7 +25,7 @@ internal static class ReusableServiceDatabase
         CancellationToken token, Func<SqlConnection, Task>? resetOverride = null, Func<SqlTestDatabase, ValueTask>? disposeOverride = null) =>
         pool.ExecuteAsync(async (database, ct) =>
         {
-            await using (var connection = new SqlConnection(database.ConnectionString))
+            await using (SqlConnection connection = new(database.ConnectionString))
             {
                 await connection.OpenAsync(ct);
                 await ReadCommittedSnapshot.EnsureAsync(connection, snapshotReads, ct);
@@ -38,16 +38,16 @@ internal static class ReusableServiceDatabase
     private static async Task<Func<SqlConnection, CancellationToken, Task>> InitializeAsync(SqlTestDatabase created, bool snapshotReads, CancellationToken ct)
     {
         await ReadCommittedSnapshot.ConfigureAsync(created, snapshotReads, ct);
-        var options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(created.ConnectionString,
+        DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(created.ConnectionString,
             sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
-        await using (var db = new ServiceObservabilityDbContext(options)) await db.Database.MigrateAsync(ct);
-        var operations = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(created.ConnectionString,
+        await using (ServiceObservabilityDbContext db = new(options)) await db.Database.MigrateAsync(ct);
+        DbContextOptions<OperationsDbContext> operations = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(created.ConnectionString,
             sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
-        await using (var db = new OperationsDbContext(operations)) await db.Database.MigrateAsync(ct);
-        await using var initialConnection = new SqlConnection(created.ConnectionString);
+        await using (OperationsDbContext db = new(operations)) await db.Database.MigrateAsync(ct);
+        await using SqlConnection initialConnection = new(created.ConnectionString);
         await initialConnection.OpenAsync(ct);
-        var seedPolicy = await ReadSeedPolicyAsync(initialConnection, ct);
-        var respawner = await Respawner.CreateAsync(initialConnection, new RespawnerOptions
+        string seedPolicy = await ReadSeedPolicyAsync(initialConnection, ct);
+        Respawner respawner = await Respawner.CreateAsync(initialConnection, new RespawnerOptions
         {
             SchemasToInclude = ["service", "operations"],
             TablesToIgnore = [new Table("service", "__EFMigrationsHistory"), new Table("service", "ReceptionRejections"),
@@ -65,7 +65,7 @@ internal static class ReusableServiceDatabase
 
     private static async Task<string> ReadSeedPolicyAsync(SqlConnection connection, CancellationToken token)
     {
-        await using var command = connection.CreateCommand();
+        await using SqlCommand command = connection.CreateCommand();
         command.CommandTimeout = 30;
         command.CommandText = "SELECT CONCAT((SELECT * FROM [service].[ReceptionRejections] ORDER BY [Kind] FOR JSON PATH, INCLUDE_NULL_VALUES), N'|', (SELECT * FROM [operations].[WorkerDiagnosticSlots] ORDER BY [Slot] FOR JSON PATH, INCLUDE_NULL_VALUES))";
         return (string)(await command.ExecuteScalarAsync(token) ?? throw new InvalidOperationException("Cannot read policy seed."));

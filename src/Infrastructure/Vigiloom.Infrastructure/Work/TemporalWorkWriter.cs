@@ -11,8 +11,8 @@ public sealed class TemporalWorkWriter(OutboxWriter outbox)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(taskQueue);
         ArgumentNullException.ThrowIfNull(work);
-        var deliveryId = Guid.CreateVersion7();
-        var payload = JsonSerializer.Serialize(new TemporalWorkRequest(taskQueue, work));
+        Guid deliveryId = Guid.CreateVersion7();
+        string payload = JsonSerializer.Serialize(new TemporalWorkRequest(taskQueue, work));
         await outbox.WriteAsync(new(deliveryId, TemporalOutboxHandler.Type, payload), db, cancellationToken);
         return deliveryId;
     }

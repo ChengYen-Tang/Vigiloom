@@ -20,7 +20,7 @@ public sealed class RemoteSecurityRetention(HttpClient client) : IAuditRetention
 
     private async Task<T> PostAsync<T>(string path, object request, CancellationToken token)
     {
-        using var response = await client.PostAsJsonAsync(path, request, token);
+        using HttpResponseMessage response = await client.PostAsJsonAsync(path, request, token);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken: token)
             ?? throw new InvalidOperationException("Security returned an empty retention result.");

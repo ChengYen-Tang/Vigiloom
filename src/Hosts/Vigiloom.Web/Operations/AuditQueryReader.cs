@@ -44,7 +44,7 @@ internal sealed class RemoteAuditQuery(HttpClient client)
 {
     public async Task<OperationAuditPage> ReadAsync(string category, OperationAuditQuery query, CancellationToken token)
     {
-        var path = QueryHelpers.AddQueryString($"internal/v1/audit/{category}", new Dictionary<string, string?>
+        string path = QueryHelpers.AddQueryString($"internal/v1/audit/{category}", new Dictionary<string, string?>
         {
             ["from"] = query.From.ToString("O", CultureInfo.InvariantCulture),
             ["to"] = query.To.ToString("O", CultureInfo.InvariantCulture),

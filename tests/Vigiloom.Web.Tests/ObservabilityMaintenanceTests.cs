@@ -23,18 +23,18 @@ public sealed class ObservabilityMaintenanceTests(TestContext context)
     public Task RetentionUsesConfiguredDaysAndContinuesUntilOperationsFinishes() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
-            var options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
+            DbContextOptions<ServiceObservabilityDbContext> options = new DbContextOptionsBuilder<ServiceObservabilityDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "service")).Options;
-            var factory = new ContextFactory(options);
-            await using (var db = factory.CreateDbContext())
+            ContextFactory factory = new(options);
+            await using (ServiceObservabilityDbContext db = factory.CreateDbContext())
             {
                 await db.Database.MigrateAsync(token);
                 db.TelemetryRetentionSettings.Add(new TelemetryRetentionSetting { LogDays = 45 });
                 await db.SaveChangesAsync(token);
             }
-            var handler = new CleanupHandler();
-            using var client = new HttpClient(handler) { BaseAddress = new Uri("http://operations/") };
-            var job = new ObservabilityRetentionJob(
+            CleanupHandler handler = new();
+            using HttpClient client = new(handler) { BaseAddress = new Uri("http://operations/") };
+            ObservabilityRetentionJob job = new(
                 new TelemetryRetentionCleanup(factory, new RemoteHostLogRetention(client)), factory, new ClientFactory(client),
                 NullLogger<ObservabilityRetentionJob>.Instance);
             await job.RunAsync(token);
@@ -56,17 +56,17 @@ public sealed class ObservabilityMaintenanceTests(TestContext context)
         public int HostCount { get; private set; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var path = request.RequestUri!.AbsolutePath;
+            string path = request.RequestUri!.AbsolutePath;
             Assert.IsTrue(path is "/internal/v1/application-logs/cleanup" or "/internal/v1/host-logs/retention/delete" or "/internal/v1/timeline/health-cleanup" or "/internal/v1/timeline/trace-cleanup");
             if (path.EndsWith("host-logs/retention/delete", StringComparison.Ordinal))
             {
-                var retention = await request.Content!.ReadFromJsonAsync<AuditRetentionRequest>(cancellationToken: token);
+                AuditRetentionRequest? retention = await request.Content!.ReadFromJsonAsync<AuditRetentionRequest>(cancellationToken: token);
                 Assert.IsNotNull(retention);
                 Assert.IsLessThan(TimeSpan.FromMinutes(1), (DateTimeOffset.UtcNow.AddDays(-45) - retention.Cutoff).Duration());
                 HostCount++;
                 return new(HttpStatusCode.OK) { Content = JsonContent.Create(1) };
             }
-            var input = await request.Content!.ReadFromJsonAsync<ApplicationLogCleanupRequest>(cancellationToken: token);
+            ApplicationLogCleanupRequest? input = await request.Content!.ReadFromJsonAsync<ApplicationLogCleanupRequest>(cancellationToken: token);
             if (path.EndsWith("timeline/trace-cleanup", StringComparison.Ordinal))
             {
                 Assert.AreEqual(7, input!.RetentionDays);

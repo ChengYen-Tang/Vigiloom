@@ -12,7 +12,6 @@
   <data name="公開狀態" xml:space="preserve"><value>Visibility</value></data>
   <data name="不公開（僅登入後可查看）" xml:space="preserve"><value>Private (visible after sign-in)</value></data>
   <data name="公開（允許訪客查看）" xml:space="preserve"><value>Public (visible to visitors)</value></data>
-  <data name="公開顯示名稱" xml:space="preserve"><value>Public display name</value></data>
   <data name="名稱不可包含 IP 位址或過於複雜的符號組合。請確認名稱適合公開。" xml:space="preserve"><value>The name cannot contain an IP address or overly complex symbol combinations. Make sure it is suitable for public display.</value></data>
   <data name="公開顯示內容" xml:space="preserve"><value>Public content</value></data>
   <data name="僅顯示簡易狀態" xml:space="preserve"><value>Simple status only</value></data>
@@ -32,7 +31,6 @@
   <data name="公開預覽" xml:space="preserve"><value>Public preview</value></data>
   <data name="目前選擇不公開，訪客不會看到此資源。" xml:space="preserve"><value>Private is selected; visitors will not see this resource.</value></data>
   <data name="請選擇可用的公開範本後查看預覽。" xml:space="preserve"><value>Select an available publication template to preview.</value></data>
-  <data name="請輸入公開名稱" xml:space="preserve"><value>Enter a public name</value></data>
   <data name="每日狀態歷史（最多 90 天）" xml:space="preserve"><value>Daily status history (up to 90 days)</value></data>
   <data name="也公開簡易狀態的變更時間。" xml:space="preserve"><value>Status change times are also public.</value></data>
   <data name="公開頁顯示啟用後的每日摘要。" xml:space="preserve"><value>The public page shows daily summaries after enabling.</value></data>
@@ -56,12 +54,10 @@
   <data name="預覽暫時無法讀取，仍可變更公開設定。" xml:space="preserve"><value>Preview is unavailable. You can still change publication settings.</value></data>
   <data name="登入已過期或權限已變更，請重新登入。" xml:space="preserve"><value>Your session expired or permissions changed. Please sign in again.</value></data>
   <data name="無法載入公開設定，請稍後重新整理。" xml:space="preserve"><value>Unable to load publication settings. Refresh and try again.</value></data>
-  <data name="請輸入不含 IP 位址或過於複雜符號組合的公開名稱，並選擇公開範本。" xml:space="preserve"><value>Enter a public name without an IP address or overly complex symbols, and select a publication template.</value></data>
   <data name="公開設定已儲存，但歷史尚未就緒；請稍後重新儲存。" xml:space="preserve"><value>Settings saved, but history is not ready. Save again later.</value></data>
   <data name="公開設定已儲存。" xml:space="preserve"><value>Publication settings saved.</value></data>
   <data name="公開設定已儲存，預覽暫時無法更新。" xml:space="preserve"><value>Settings saved, but preview cannot currently be refreshed.</value></data>
   <data name="設定已變更或資源已封存，請重新整理後再試。" xml:space="preserve"><value>Settings changed or the resource was archived. Refresh and try again.</value></data>
-  <data name="公開名稱或範本無效，請檢查後再試。" xml:space="preserve"><value>Invalid public name or template. Check and try again.</value></data>
   <data name="資源不存在或無法儲存，請重新整理。" xml:space="preserve"><value>The resource does not exist or could not be saved. Please refresh.</value></data>
   <data name="無法確認儲存結果，請重新整理後再試。" xml:space="preserve"><value>Unable to confirm the save result. Refresh and try again.</value></data>
   <data name="可達" xml:space="preserve"><value>Reachable</value></data>

@@ -20,11 +20,11 @@ public sealed class OperationsLogSinkTests
     [DataRow(200, "{\"status\":0}", LogReceiptStatus.Accepted)]
     public async Task OnlyAcceptsConsistentExplicitReceipt(int status, string body, LogReceiptStatus expected)
     {
-        using var client = new HttpClient(new ResponseHandler(status, body)) { BaseAddress = new Uri("http://localhost/") };
-        var sink = new Sink(client, NullLogger<Sink>.Instance);
-        var identity = new RegisteredAgentIdentity(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
-        var now = DateTimeOffset.UtcNow;
-        var batch = new AgentLogBatch(AgentLogBatchCodec.SchemaVersion, Guid.CreateVersion7(), now,
+        using HttpClient client = new(new ResponseHandler(status, body)) { BaseAddress = new Uri("http://localhost/") };
+        Sink sink = new(client, NullLogger<Sink>.Instance);
+        RegisteredAgentIdentity identity = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        AgentLogBatch batch = new(AgentLogBatchCodec.SchemaVersion, Guid.CreateVersion7(), now,
             Guid.CreateVersion7(), AgentLogSourceKind.Journal, "System", 1,
             [new AgentLogRecord(Guid.CreateVersion7(), now, "message", null, null, null, null, null)]);
         Assert.AreEqual(expected, (await sink.ReceiveAsync(identity, batch, TestContext.CancellationToken)).Status);

@@ -4,10 +4,31 @@ using Vigiloom.Contracts.Agent;
 
 namespace Vigiloom.Web.HostMonitoring;
 
-internal sealed class RemoteHostMetrics(HttpClient client) : IHostMetricHistory, IHostMetricRetentionSettings
+internal sealed class RemoteHostMetrics(HttpClient client, ILogger<RemoteHostMetrics> logger) : IHostMetricHistory
 {
     public Task<HostMetricPage?> GetAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, AgentMetricKind? kind, CancellationToken token) =>
         ReadAsync<HostMetricPage>($"internal/v1/devices/{deviceId:D}/host-metrics?from={Escape(from)}&until={Escape(until)}{(cursor is null ? "" : $"&cursor={Escape(cursor)}")}{(kind is null ? "" : $"&kind={(int)kind}")}", token);
+
+    public async Task<HostMetricValue[]?> GetPerformanceAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, CancellationToken token)
+    {
+        HostMetricValue[]? samples = await ReadAsync<HostMetricValue[]>(
+            $"internal/v1/devices/{deviceId:D}/host-metrics/performance?from={Escape(from)}&until={Escape(until)}", token);
+        if (samples is not null) return samples;
+        // An older Host service exposes only the individual pages during a rolling update.
+        HostMetricPage?[] pages = await Task.WhenAll(Read(AgentMetricKind.CpuTotalPercent), Read(AgentMetricKind.MemoryTotalBytes),
+            Read(AgentMetricKind.MemoryAvailableBytes), Read(AgentMetricKind.VolumeTotalBytes), Read(AgentMetricKind.VolumeAvailableBytes));
+        return pages.SelectMany(page => page?.Items ?? []).ToArray();
+
+        async Task<HostMetricPage?> Read(AgentMetricKind kind)
+        {
+            try { return await GetAsync(deviceId, from, until, null, kind, token); }
+            catch (HttpRequestException exception)
+            {
+                logger.LogWarning(exception, "Could not read host metric {MetricKind} for device {DeviceId}.", kind, deviceId);
+                return null;
+            }
+        }
+    }
 
     public Task<HostMetricSeriesPage?> GetSeriesAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, AgentMetricKind kind, int page, CancellationToken token) =>
         ReadAsync<HostMetricSeriesPage>($"internal/v1/devices/{deviceId:D}/host-metrics/series?from={Escape(from)}&until={Escape(until)}&kind={(int)kind}&page={page}", token);
@@ -18,7 +39,7 @@ internal sealed class RemoteHostMetrics(HttpClient client) : IHostMetricHistory,
 
     private async Task<T?> ReadAsync<T>(string path, CancellationToken token) where T : class
     {
-        using var response = await client.GetAsync(path, token);
+        using HttpResponseMessage response = await client.GetAsync(path, token);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         if (response.StatusCode == HttpStatusCode.BadRequest) throw new ArgumentException("Invalid host metric query.");
         response.EnsureSuccessStatusCode();
@@ -28,24 +49,4 @@ internal sealed class RemoteHostMetrics(HttpClient client) : IHostMetricHistory,
 
     private static string Escape(DateTimeOffset value) => Escape(value.ToString("O"));
     private static string Escape(string value) => Uri.EscapeDataString(value);
-
-    public async Task<HostMetricRetentionSnapshot> GetAsync(CancellationToken token) =>
-        await ReadAsync<HostMetricRetentionSnapshot>("internal/v1/host-metrics/retention", token)
-        ?? throw new InvalidOperationException("Host monitoring returned empty retention settings.");
-
-    public Task<HostMetricRetentionPreview?> PreviewAsync(HostMetricRetentionPreviewRequest input, Guid actor, CancellationToken token) =>
-        SendAsync<HostMetricRetentionPreview>("internal/v1/host-metrics/retention/preview", new HostMetricRetentionPreviewCommand(input, actor), token);
-
-    public Task<HostMetricRetentionSnapshot?> UpdateAsync(HostMetricRetentionInput input, Guid actor, CancellationToken token) =>
-        SendAsync<HostMetricRetentionSnapshot>("internal/v1/host-metrics/retention", new HostMetricRetentionCommand(input, actor), token);
-
-    private async Task<T?> SendAsync<T>(string path, object input, CancellationToken token) where T : class
-    {
-        using var response = await client.PostAsJsonAsync(path, input, token);
-        if (response.StatusCode == HttpStatusCode.Conflict) return null;
-        if (response.StatusCode == HttpStatusCode.BadRequest) throw new ArgumentException("Invalid host metric retention settings.");
-        response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<T>(cancellationToken: token)
-            ?? throw new InvalidOperationException("Host monitoring returned an empty retention response.");
-    }
 }

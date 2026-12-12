@@ -1,0 +1,9 @@
+@page "/settings"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
+
+<PageTitle>@SettingsDirectory.Title - Vigiloom</PageTitle>
+<SettingsDirectory Search="@Search" />
+
+@code {
+    [SupplyParameterFromQuery] private string? Search { get; set; }
+}

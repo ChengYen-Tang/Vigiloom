@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.Http.Headers;
 using Vigiloom.Contracts.Resources;
 using Vigiloom.Network.Application;
 
@@ -12,31 +13,154 @@ public sealed class RemoteDevicePingSourceTests
     [TestMethod]
     public async Task ReadsAndVerifiesTargetsFromResourceService()
     {
-        var id = Guid.CreateVersion7();
-        var version = new byte[] { 1, 2, 3 };
-        var handler = new Handler(async request =>
+        Guid id = Guid.CreateVersion7();
+        Guid other = Guid.CreateVersion7();
+        byte[] version = [1, 2, 3];
+        int requests = 0;
+        Handler handler = new(async request =>
         {
+            requests++;
             if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == "/internal/v1/ping-targets")
-                return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new[] { new PingDeviceSnapshot(id, version, ["example.org"]) }) };
+            {
+                Assert.IsTrue(request.RequestUri.Query is "" || request.RequestUri.Query == $"?deviceId={id:D}");
+                // Older Resources instances can ignore the filter during a rolling update.
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new[] { new PingDeviceSnapshot(other, version, ["other.example"]), new(id, version, ["example.org"]) })
+                };
+            }
             if (request.Method == HttpMethod.Post)
             {
-                var target = await request.Content!.ReadFromJsonAsync<PingTargetVerification>(cancellationToken: TestContext.CancellationToken);
+                Assert.AreEqual("/internal/v1/ping-targets/verify", request.RequestUri!.AbsolutePath);
+                PingTargetVerification? target = await request.Content!.ReadFromJsonAsync<PingTargetVerification>(cancellationToken: TestContext.CancellationToken);
                 Assert.IsNotNull(target);
                 Assert.AreEqual(id, target.DeviceId);
-                CollectionAssert.AreEqual(version, target.Version);
-                return new HttpResponseMessage(target.Target == "example.org" ? HttpStatusCode.OK : HttpStatusCode.NotFound);
+                Assert.AreSequenceEqual(version, target.Version);
+                if (request.RequestUri.Query == "?statusOnly=true")
+                    return new HttpResponseMessage(target.Target == "example.org" ? HttpStatusCode.NoContent : HttpStatusCode.NotFound);
+                Assert.AreEqual("", request.RequestUri.Query);
+                return target.Target == "example.org"
+                    ? new(HttpStatusCode.OK) { Content = JsonContent.Create(new DeviceMonitoringContext("Verified", [])) }
+                    : new(HttpStatusCode.NotFound);
             }
             Assert.AreEqual($"/internal/v1/devices/{id:D}/monitoring-context", request.RequestUri!.AbsolutePath);
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new DeviceMonitoringContext("Example", [])) };
         });
-        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://resources/") };
-        var source = new RemoteDevicePingSource(client);
-        var found = new List<PingDeviceSnapshot>();
-        await foreach (var item in source.ReadEnabledAsync(TestContext.CancellationToken)) found.Add(item);
+        using HttpClient client = new(handler) { BaseAddress = new Uri("http://resources/") };
+        RemoteDevicePingSource source = new(client);
+        List<PingDeviceSnapshot> found = new();
+        await foreach (PingDeviceSnapshot? item in source.ReadEnabledAsync(TestContext.CancellationToken)) found.Add(item);
+        Assert.AreSequenceEqual(new[] { other, id }, found.Select(item => item.Id).ToArray());
+        found.Clear();
+        await foreach (PingDeviceSnapshot item in source.ReadEnabledAsync(TestContext.CancellationToken, id)) found.Add(item);
         Assert.AreEqual(id, Assert.ContainsSingle(found).Id);
         Assert.IsTrue(await source.IsCurrentAsync(id, version, "example.org", TestContext.CancellationToken));
         Assert.IsFalse(await source.IsCurrentAsync(id, version, "old.example.org", TestContext.CancellationToken));
+        int previousRequests = requests;
+        DeviceMonitoringContext? verified = await source.VerifyAsync(new(id, version, "example.org"), TestContext.CancellationToken);
+        Assert.IsNotNull(verified);
+        Assert.AreEqual("Verified", verified.Name);
+        Assert.IsNull(await source.VerifyAsync(new(id, version, "old.example.org"), TestContext.CancellationToken));
+        Assert.AreEqual(previousRequests + 2, requests);
         Assert.AreEqual("Example", (await source.GetContextAsync(id, TestContext.CancellationToken)).Name);
+    }
+
+    [TestMethod]
+    public async Task CatalogRetainsOnlyAppliedRevisionAcrossRollout()
+    {
+        PingDeviceSnapshot device = new(Guid.CreateVersion7(), new byte[8], ["router.example"]);
+        EntityTagHeaderValue revision = new("\"fresh\"");
+        int calls = 0;
+        int applications = 0;
+        Handler handler = new(request =>
+        {
+            Assert.AreEqual("/internal/v1/ping-targets?conditional=true", request.RequestUri!.PathAndQuery);
+            calls++;
+            if (calls == 3)
+            {
+                Assert.AreEqual(revision, Assert.ContainsSingle(request.Headers.IfNoneMatch));
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotModified) { Headers = { ETag = revision } });
+            }
+            if (calls == 4) Assert.AreEqual(revision, Assert.ContainsSingle(request.Headers.IfNoneMatch));
+            if (calls <= 2) Assert.IsEmpty(request.Headers.IfNoneMatch);
+            HttpResponseMessage response = new(HttpStatusCode.OK) { Content = JsonContent.Create(new[] { device }) };
+            if (calls != 4) response.Headers.ETag = revision;
+            return Task.FromResult(response);
+        });
+        using HttpClient client = new(handler) { BaseAddress = new Uri("http://resources/") };
+        RemoteDevicePingSource source = new(client);
+        CancellationToken token = TestContext.CancellationToken;
+        Assert.IsNull(await source.ReadCatalogAsync(null, ApplyAsync, token));
+        string? applied = await source.ReadCatalogAsync(null, ApplyAsync, token);
+        Assert.AreEqual(revision.ToString(), applied);
+        Assert.AreEqual(applied, await source.ReadCatalogAsync(applied, ApplyAsync, token));
+        Assert.IsNull(await source.ReadCatalogAsync(applied, ApplyAsync, token));
+        Assert.AreEqual(3, applications);
+
+        async Task<bool> ApplyAsync(IAsyncEnumerable<PingDeviceSnapshot> items, CancellationToken cancellation)
+        {
+            applications++;
+            List<Guid> ids = [];
+            await foreach (PingDeviceSnapshot item in items.WithCancellation(cancellation)) ids.Add(item.Id);
+            Assert.AreEqual(device.Id, Assert.ContainsSingle(ids));
+            return applications > 1;
+        }
+    }
+
+    [TestMethod]
+    public async Task CatalogHttpDeadlineDoesNotCancelLocalApplication()
+    {
+        EntityTagHeaderValue revision = new("\"applied\"");
+        PingDeviceSnapshot item = new(Guid.CreateVersion7(), new byte[8], ["router.example"]);
+        Handler handler = new(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Headers = { ETag = revision },
+            Content = JsonContent.Create(new[] { item })
+        }));
+        using HttpClient client = new(handler) { BaseAddress = new Uri("http://resources/"), Timeout = TimeSpan.FromMilliseconds(250) };
+        RemoteDevicePingSource source = new(client);
+        string? applied = await source.ReadCatalogAsync(null, async (devices, token) =>
+        {
+            await foreach (PingDeviceSnapshot device in devices.WithCancellation(token))
+            {
+                await Task.Delay(client.Timeout + TimeSpan.FromMilliseconds(100), token);
+                Assert.AreEqual(item.Id, device.Id);
+            }
+            return true;
+        }, TestContext.CancellationToken);
+
+        Assert.AreEqual(revision.ToString(), applied);
+    }
+
+    [TestMethod]
+    [DataRow(false, 1)]
+    [DataRow(true, 4)]
+    public async Task VerifiesBatchInOrderAndFallsBackForPreviousResourcesVersion(bool legacy, int expectedCalls)
+    {
+        Guid id = Guid.CreateVersion7();
+        byte[] version = new byte[8];
+        PingTargetVerification[] targets = [new(id, version, "first.example"), new(id, version, "missing.example"), new(id, version, "last.example")];
+        int calls = 0;
+        Handler handler = new(async request =>
+        {
+            Interlocked.Increment(ref calls);
+            if (request.RequestUri!.AbsolutePath == "/internal/v1/ping-targets/verify-batch")
+            {
+                PingTargetVerification[]? requested = await request.Content!.ReadFromJsonAsync<PingTargetVerification[]>(cancellationToken: TestContext.CancellationToken);
+                Assert.IsNotNull(requested);
+                Assert.AreSequenceEqual(targets.Select(target => target.Target), requested.Select(target => target.Target));
+                return legacy ? new(HttpStatusCode.NotFound) : new(HttpStatusCode.OK) { Content = JsonContent.Create(new[] { 2, 0 }) };
+            }
+            Assert.AreEqual("/internal/v1/ping-targets/verify?statusOnly=true", request.RequestUri.PathAndQuery);
+            PingTargetVerification? target = await request.Content!.ReadFromJsonAsync<PingTargetVerification>(cancellationToken: TestContext.CancellationToken);
+            Assert.IsNotNull(target);
+            return new(target.Target == "missing.example" ? HttpStatusCode.NotFound : HttpStatusCode.NoContent);
+        });
+        using HttpClient client = new(handler) { BaseAddress = new Uri("http://resources/") };
+        RemoteDevicePingSource source = new(client);
+
+        Assert.AreSequenceEqual(new[] { true, false, true }, await source.GetCurrentAsync(targets, TestContext.CancellationToken));
+        Assert.AreEqual(expectedCalls, calls);
     }
 
     private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> send) : HttpMessageHandler

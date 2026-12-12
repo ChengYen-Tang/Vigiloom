@@ -18,10 +18,10 @@ public sealed class CollectorFailureComparisonTests
     [TestMethod]
     public void EvaluatesOrderedDistinctSamplesAndDeduplicatesIdenticalRetransmissions()
     {
-        var before = Sample(-45, 8);
-        var latest = Sample(-15, 10);
-        var retransmission = latest with { ReceivedAt = Now.AddSeconds(-5) };
-        var increased = Compare([before, retransmission, latest]);
+        FailureSample before = Sample(-45, 8);
+        FailureSample latest = Sample(-15, 10);
+        FailureSample retransmission = latest with { ReceivedAt = Now.AddSeconds(-5) };
+        FailureComparison increased = Compare([before, retransmission, latest]);
         Assert.AreEqual(FailureObservation.Increased, increased.Observation);
         Assert.AreEqual(before.MeasuredAt, increased.From);
         Assert.AreEqual(latest.MeasuredAt, increased.Through);
@@ -33,8 +33,8 @@ public sealed class CollectorFailureComparisonTests
     [TestMethod]
     public void IncompleteInvalidRestartAndDecreasingCountersRemainUnknown()
     {
-        var before = Sample(-45, 8);
-        var latest = Sample(-15, 10);
+        FailureSample before = Sample(-45, 8);
+        FailureSample latest = Sample(-15, 10);
         Assert.AreEqual(FailureObservation.Unknown, Compare([], complete: true).Observation);
         Assert.AreEqual(FailureObservation.Unknown, Compare([before, latest], complete: false).Observation);
         Assert.AreEqual(FailureObservation.Unknown, Compare([before, latest], active: false).Observation);
@@ -52,9 +52,9 @@ public sealed class CollectorFailureComparisonTests
     [TestMethod]
     public void OldOrReplayedMeasurementsCannotBeMadeFreshByAnotherReceipt()
     {
-        var old = Sample(-120, 5);
+        FailureSample old = Sample(-120, 5);
         Assert.AreEqual(FailureObservation.Stale, Compare([old, old with { ReceivedAt = Now }]).Observation);
-        var latest = Sample(-15, 10);
+        FailureSample latest = Sample(-15, 10);
         Assert.AreEqual(FailureObservation.Stale, Compare([latest with { ReceivedAt = Now.AddSeconds(-100) }, latest]).Observation);
     }
 }

@@ -13,27 +13,30 @@ public sealed class HostMetricMaintenance(IDbContextFactory<HostMonitoringDbCont
     [AutomaticRetry(Attempts = 3)]
     public async Task RollupAsync(CancellationToken token)
     {
-        var elapsed = Stopwatch.StartNew();
+        Stopwatch elapsed = Stopwatch.StartNew();
         while (elapsed.Elapsed < TimeSpan.FromSeconds(45))
         {
-            await using var db = await contexts.CreateDbContextAsync(token);
-            if (await HostMetricRollupCore.RunBatchAsync(db, token) < 100) break;
+            await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
+            if (await HostMetricRollupCore.RunBatchAsync(db, token) < HostMetricRollupCore.BatchSize) break;
         }
     }
 
     [AutomaticRetry(Attempts = 3)]
     public async Task RetainAsync(CancellationToken token)
     {
-        await using (var db = await contexts.CreateDbContextAsync(token)) await HostMetricRetentionSettingsBase<HostMonitoringDbContext>.EnsureAsync(db, token);
+        Stopwatch elapsed = Stopwatch.StartNew();
         long samples = 0, rollups = 0;
-        while (true)
+        while (elapsed.Elapsed < TimeSpan.FromSeconds(45))
         {
-            await using var db = await contexts.CreateDbContextAsync(token);
-            var removed = await HostMetricRetentionCore.RunBatchAsync(db, token);
+            await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
+            (int Samples, int Rollups)? batch = await HostMetricRetentionCore.RunBatchAsync(db, token);
+            if (batch is null) continue;
+            (int Samples, int Rollups) removed = batch.Value;
             samples += removed.Samples;
             rollups += removed.Rollups;
             if (removed.Samples < HostMetricRetentionCore.BatchSize && removed.Rollups < HostMetricRetentionCore.BatchSize) break;
         }
-        logger.LogInformation("Host metric retention removed {SampleCount} samples and {RollupCount} rollups", samples, rollups);
+        if (samples > 0 || rollups > 0)
+            logger.LogInformation("Host metric retention removed {SampleCount} samples and {RollupCount} rollups", samples, rollups);
     }
 }

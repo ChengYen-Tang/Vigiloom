@@ -37,6 +37,8 @@
   <data name="主機日誌" xml:space="preserve"><value>主机日志</value></data>
   <data name="應用程式日誌" xml:space="preserve"><value>应用程序日志</value></data>
   <data name="應用程式追蹤" xml:space="preserve"><value>应用程序追踪</value></data>
+  <data name="應用程式追蹤失敗" xml:space="preserve"><value>应用程序追踪失败</value></data>
+  <data name="應用程式請求延遲" xml:space="preserve"><value>应用程序请求延迟</value></data>
   <data name="服務健康" xml:space="preserve"><value>服务健康</value></data>
   <data name="資產盤點" xml:space="preserve"><value>资产盘点</value></data>
   <data name="完整性" xml:space="preserve"><value>完整性</value></data>
@@ -53,7 +55,7 @@
   <data name="請確認篩選條件與頁碼。" xml:space="preserve"><value>请确认筛选条件与页码。</value></data>
   <data name="無法載入事件，請稍後再試。" xml:space="preserve"><value>无法加载事件，请稍后再试。</value></data>
   <data name="通知紀錄" xml:space="preserve"><value>通知记录</value></data>
-  <data name="查看 Ping、服務健康、行為規則與漏洞評估產生的通知。" xml:space="preserve"><value>查看 Ping、服务健康、行为规则与漏洞评估产生的通知。</value></data>
+  <data name="查看 Ping、服務健康、行為規則、IOC 比對與漏洞評估產生的通知。" xml:space="preserve"><value>查看 Ping、服务健康、行为规则、IOC 比对与漏洞评估产生的通知。</value></data>
   <data name="通知派送狀態" xml:space="preserve"><value>通知派送状态</value></data>
   <data name="LINE 通知" xml:space="preserve"><value>LINE 通知</value></data>
   <data name="管理員可設定 LINE 群組接收通知；此處的紀錄不代表通知已送達。" xml:space="preserve"><value>管理员可设置 LINE 群组接收通知；此处的记录不代表通知已送达。</value></data>
@@ -108,4 +110,8 @@
   <data name="版本 {0}；事件 {1}/{2}" xml:space="preserve"><value>版本 {0}；事件 {1}/{2}</value></data>
   <data name="情報版本 {0}；狀態 {1}" xml:space="preserve"><value>情报版本 {0}；状态 {1}</value></data>
   <data name="版本 {0}；結果 {1}" xml:space="preserve"><value>版本 {0}；结果 {1}</value></data>
+  <data name="已移除" xml:space="preserve"><value>已移除</value></data>
+  <data name="查看最近 LINE 派送" xml:space="preserve"><value>查看最近 LINE 派送</value></data>
+  <data name="重設日期與來源" xml:space="preserve"><value>重置日期与来源</value></data>
+  <data name="時間（UTC）,來源,事件,證據,對象類型,對象識別碼" xml:space="preserve"><value>时间（UTC）,来源,事件,证据,对象类型,对象标识符</value></data>
 </root>

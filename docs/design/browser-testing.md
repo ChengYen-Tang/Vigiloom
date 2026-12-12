@@ -8,7 +8,7 @@ Build the Web test project, then install Playwright's Chromium once before runni
 
 ```powershell
 dotnet build tests/Vigiloom.Web.Tests/Vigiloom.Web.Tests.csproj
-pwsh tests/Vigiloom.Web.Tests/bin/Debug/net10.0/playwright.ps1 install chromium
+pwsh tests/Vigiloom.Web.Tests/bin/Debug/net11.0/playwright.ps1 install chromium
 dotnet test tests/Vigiloom.Web.Tests/Vigiloom.Web.Tests.csproj --filter "TestCategory=Browser"
 ```
 

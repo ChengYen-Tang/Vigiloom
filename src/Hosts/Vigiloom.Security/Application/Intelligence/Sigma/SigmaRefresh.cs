@@ -29,8 +29,8 @@ public sealed class SigmaRefresh(IDbContextFactory<SecurityAnalysisDbContext> co
     private static async Task<int> StageAsync(SecurityAnalysisDbContext db, Guid revisionId, Stream file,
         string commit, int maximumFiles, CancellationToken token)
     {
-        var pending = 0;
-        var count = await SigmaArchive.ReadAsync(file, commit, maximumFiles, async (rulePath, content, metadata, cancellation) =>
+        int pending = 0;
+        int count = await SigmaArchive.ReadAsync(file, commit, maximumFiles, async (rulePath, content, metadata, cancellation) =>
         {
             db.SigmaRules.Add(new SigmaRule { RevisionId = revisionId, Path = rulePath, RuleId = metadata.Id, Title = metadata.Title,
                 Author = metadata.Author, Status = metadata.Status, License = metadata.License, Product = metadata.Product,
@@ -38,11 +38,11 @@ public sealed class SigmaRefresh(IDbContextFactory<SecurityAnalysisDbContext> co
                 Digest = SHA256.HashData(content), Content = content });
             if (++pending < 16) return;
             await db.SaveChangesAsync(cancellation);
-            foreach (var entry in db.ChangeTracker.Entries<SigmaRule>().ToArray()) entry.State = EntityState.Detached;
+            foreach (Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<SigmaRule>? entry in db.ChangeTracker.Entries<SigmaRule>().ToArray()) entry.State = EntityState.Detached;
             pending = 0;
         }, token);
         if (pending != 0) await db.SaveChangesAsync(token);
-        var manifest = await SigmaManifestBuilder.BuildAsync(db, revisionId, commit, token);
+        SigmaManifest manifest = await SigmaManifestBuilder.BuildAsync(db, revisionId, commit, token);
         db.SigmaManifests.Add(manifest);
         await db.SaveChangesAsync(token);
         return count;

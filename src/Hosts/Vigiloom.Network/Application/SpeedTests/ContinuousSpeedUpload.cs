@@ -14,28 +14,28 @@ internal static class ContinuousSpeedUpload
     private const int MaximumBytes = 4 * 1024 * 1024;
     private const int SampleMilliseconds = 500;
 
-    internal static async Task<(long Bytes, long Milliseconds, int Failures, bool TimedOut)> RunAsync(
+    internal static async Task<SpeedPhaseResult> RunAsync(
         HttpClient client, IServer server, SpeedTrafficBudget budget, int maxMiB, int targetMilliseconds,
         double phaseDeadlineSeconds, int maxConnections, Action<double?> update, CancellationToken deadline)
     {
-        using var phase = CancellationTokenSource.CreateLinkedTokenSource(deadline);
+        using CancellationTokenSource phase = CancellationTokenSource.CreateLinkedTokenSource(deadline);
         phase.CancelAfter(TimeSpan.FromSeconds(phaseDeadlineSeconds));
         Uri endpoint;
         try { endpoint = await ResolveEndpointAsync(client, new Uri(server.Url), phase.Token); }
         catch (OperationCanceledException) when (phase.IsCancellationRequested && !deadline.IsCancellationRequested)
         {
-            return (0, 0, 1, true);
+            return new(0, 0, 1, true);
         }
 
-        using var transfer = CancellationTokenSource.CreateLinkedTokenSource(phase.Token);
+        using CancellationTokenSource transfer = CancellationTokenSource.CreateLinkedTokenSource(phase.Token);
         transfer.CancelAfter(TimeSpan.FromMilliseconds(targetMilliseconds));
-        var clock = Stopwatch.StartNew();
-        var before = budget.BytesSent;
-        var phaseLimit = Math.Max(1, maxMiB / 2) * 1024L * 1024L;
-        var gate = new object();
+        Stopwatch clock = Stopwatch.StartNew();
+        long before = budget.BytesSent;
+        long phaseLimit = Math.Max(1, maxMiB / 2) * 1024L * 1024L;
+        object gate = new();
         long assigned = 0, confirmed = 0;
         int failed = 0, active = 0;
-        var samples = new List<(long Bytes, long Milliseconds)>();
+        List<(long Bytes, long Milliseconds)> samples = new();
 
         async Task LaneAsync(int index)
         {
@@ -45,10 +45,10 @@ internal static class ContinuousSpeedUpload
                 // throughput warrants them, without exceeding the configured limit.
                 if (index >= 4)
                 {
-                    var allowed = 4;
+                    int allowed = 4;
                     while (clock.ElapsedMilliseconds < targetMilliseconds / 2 && index >= allowed)
                     {
-                        await Task.Delay(500, transfer.Token);
+                        await Task.Delay(SampleMilliseconds, transfer.Token);
                         allowed = SpeedMeasurementMath.NextDownloadConcurrency(4, 1,
                             Interlocked.Read(ref confirmed), clock.ElapsedMilliseconds);
                     }
@@ -62,18 +62,18 @@ internal static class ContinuousSpeedUpload
                         int size;
                         lock (gate)
                         {
-                            var remaining = phaseLimit - assigned;
+                            long remaining = phaseLimit - assigned;
                             if (remaining <= 0) break;
-                            var elapsed = Math.Max(1, clock.ElapsedMilliseconds);
-                            var estimate = confirmed == 0 ? InitialBytes :
+                            long elapsed = Math.Max(1, clock.ElapsedMilliseconds);
+                            double estimate = confirmed == 0 ? InitialBytes :
                                 Math.Clamp((double)confirmed * 1000 / elapsed / Math.Max(1, Volatile.Read(ref active)), MinimumBytes, MaximumBytes);
                             size = (int)Math.Min(remaining, estimate);
                             assigned += size;
                         }
                         try
                         {
-                            using var content = new UploadContent(size);
-                            using var response = await client.PostAsync(endpoint, content, transfer.Token);
+                            using UploadContent content = new(size);
+                            using HttpResponseMessage response = await client.PostAsync(endpoint, content, transfer.Token);
                             response.EnsureSuccessStatusCode();
                             Interlocked.Add(ref confirmed, size);
                         }
@@ -93,9 +93,11 @@ internal static class ContinuousSpeedUpload
             catch (OperationCanceledException) when (transfer.IsCancellationRequested) { }
         }
 
-        var workers = Task.WhenAll(Enumerable.Range(0, Math.Max(1, maxConnections)).Select(LaneAsync));
+        Task? workers = Task.WhenAll(Enumerable.Range(0, Math.Max(1, maxConnections)).Select(LaneAsync));
         long lastTime = 0, lastBytes = 0;
-        var stoppedAtTarget = false;
+        SpeedStability stability = new();
+        bool stable = false;
+        bool stoppedAtTarget = false;
         try
         {
             while (!workers.IsCompleted && !transfer.IsCancellationRequested)
@@ -104,6 +106,8 @@ internal static class ContinuousSpeedUpload
                 catch (OperationCanceledException) when (transfer.IsCancellationRequested) { }
                 if (transfer.IsCancellationRequested) break;
                 RecordSample();
+                stable = stability.Record(lastTime, budget.BytesSent - before) && lastBytes > 0;
+                if (stable) break;
             }
         }
         finally
@@ -112,18 +116,18 @@ internal static class ContinuousSpeedUpload
             transfer.Cancel();
             await workers;
         }
-        RecordSample();
+        if (!stable) RecordSample();
         deadline.ThrowIfCancellationRequested();
-        var elapsedMilliseconds = stoppedAtTarget ? targetMilliseconds : Math.Min(clock.ElapsedMilliseconds, targetMilliseconds);
-        var timedOut = phase.IsCancellationRequested && !deadline.IsCancellationRequested;
-        return (Math.Max(0, budget.BytesSent - before), elapsedMilliseconds, Volatile.Read(ref failed), timedOut);
+        long elapsedMilliseconds = stoppedAtTarget ? targetMilliseconds : Math.Min(clock.ElapsedMilliseconds, targetMilliseconds);
+        bool timedOut = phase.IsCancellationRequested && !deadline.IsCancellationRequested;
+        return new(Math.Max(0, budget.BytesSent - before), elapsedMilliseconds, Volatile.Read(ref failed), timedOut, stable);
 
         void RecordSample()
         {
-            var now = Math.Min(clock.ElapsedMilliseconds, targetMilliseconds);
-            var current = Interlocked.Read(ref confirmed);
-            var duration = now - lastTime;
-            var bytes = current - lastBytes;
+            long now = Math.Min(clock.ElapsedMilliseconds, targetMilliseconds);
+            long current = Interlocked.Read(ref confirmed);
+            long duration = now - lastTime;
+            long bytes = current - lastBytes;
             if (duration <= 0) return;
             lastTime = now;
             lastBytes = current;
@@ -134,10 +138,10 @@ internal static class ContinuousSpeedUpload
 
     private static async Task<Uri> ResolveEndpointAsync(HttpClient client, Uri endpoint, CancellationToken token)
     {
-        for (var hop = 0; hop < 5; hop++)
+        for (int hop = 0; hop < 5; hop++)
         {
-            using var content = new ByteArrayContent([]);
-            using var response = await client.PostAsync(endpoint, content, token);
+            using ByteArrayContent content = new([]);
+            using HttpResponseMessage response = await client.PostAsync(endpoint, content, token);
             if ((int)response.StatusCode is 301 or 302 or 303 or 307 or 308 && response.Headers.Location is { } location)
             {
                 endpoint = new Uri(endpoint, location);
@@ -158,10 +162,10 @@ internal static class ContinuousSpeedUpload
             SerializeToStreamAsync(stream, context, CancellationToken.None);
         protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken token)
         {
-            var remaining = length;
+            int remaining = length;
             while (remaining > 0)
             {
-                var count = Math.Min(remaining, Payload.Length);
+                int count = Math.Min(remaining, Payload.Length);
                 await stream.WriteAsync(Payload.AsMemory(0, count), token);
                 remaining -= count;
             }

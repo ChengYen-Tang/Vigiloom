@@ -12,7 +12,7 @@ public sealed class SchedulingDbContext(DbContextOptions<SchedulingDbContext> op
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("scheduling");
-        var outbox = modelBuilder.Entity<OutboxRecord>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<OutboxRecord> outbox = modelBuilder.Entity<OutboxRecord>();
         outbox.ToTable("Outbox");
         outbox.HasKey(record => record.RowId).IsClustered();
         outbox.Property(record => record.RowId).UseIdentityColumn();
@@ -23,7 +23,7 @@ public sealed class SchedulingDbContext(DbContextOptions<SchedulingDbContext> op
         outbox.Property(record => record.LastFailureCode).HasMaxLength(128);
         outbox.HasIndex(record => new { record.State, record.AvailableAt, record.RowId });
 
-        var receipt = modelBuilder.Entity<WorkReceipt>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<WorkReceipt> receipt = modelBuilder.Entity<WorkReceipt>();
         receipt.ToTable("WorkReceipts");
         receipt.HasKey(record => record.RowId).IsClustered();
         receipt.Property(record => record.RowId).UseIdentityColumn();
@@ -31,7 +31,7 @@ public sealed class SchedulingDbContext(DbContextOptions<SchedulingDbContext> op
         receipt.HasIndex(record => record.MessageId).IsUnique();
         receipt.Property(record => record.PayloadHash).HasMaxLength(32).IsFixedLength().IsRequired();
 
-        var audit = modelBuilder.Entity<DashboardAuditRecord>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<DashboardAuditRecord> audit = modelBuilder.Entity<DashboardAuditRecord>();
         audit.ToTable("DashboardAudit");
         audit.HasKey(record => record.RowId).IsClustered();
         audit.Property(record => record.RowId).UseIdentityColumn();
@@ -40,7 +40,7 @@ public sealed class SchedulingDbContext(DbContextOptions<SchedulingDbContext> op
         audit.Property(record => record.Result).HasMaxLength(32).IsRequired();
         audit.HasIndex(record => new { record.OccurredAt, record.RowId });
 
-        var setting = modelBuilder.Entity<ScheduleSetting>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<ScheduleSetting> setting = modelBuilder.Entity<ScheduleSetting>();
         setting.ToTable("ScheduleSettings");
         setting.HasKey(record => record.Id).IsClustered(false);
         setting.Property(record => record.Id).ValueGeneratedNever();

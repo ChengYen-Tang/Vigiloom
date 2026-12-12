@@ -39,7 +39,7 @@ public sealed class HealthNetworkPolicy
         if (json is null || json.Length > 4608) throw new InvalidOperationException("Invalid stored network policy.");
         try
         {
-            var values = JsonSerializer.Deserialize<string[]>(json) ?? throw new InvalidOperationException("Invalid stored network policy.");
+            string[] values = JsonSerializer.Deserialize<string[]>(json) ?? throw new InvalidOperationException("Invalid stored network policy.");
             return Normalize(values);
         }
         catch (Exception ex) when (ex is JsonException or ArgumentException)
@@ -50,16 +50,16 @@ public sealed class HealthNetworkPolicy
 
     private static string[] Normalize(IEnumerable<string> networks)
     {
-        var values = networks.Take(MaxNetworks + 1).ToArray();
+        string[] values = networks.Take(MaxNetworks + 1).ToArray();
         if (values.Length > MaxNetworks) throw new ArgumentException("Too many monitoring networks.", nameof(networks));
-        var normalized = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var value in values)
+        HashSet<string> normalized = new(StringComparer.Ordinal);
+        foreach (string? value in values)
         {
             if (string.IsNullOrWhiteSpace(value) || value.Length > 64 || value.Contains('%'))
                 throw new ArgumentException("Each entry must be an IP address or CIDR.", nameof(networks));
-            var text = value.Trim();
+            string? text = value.Trim();
             IPNetwork network;
-            if (!text.Contains('/') && IPAddress.TryParse(text, out var address))
+            if (!text.Contains('/') && IPAddress.TryParse(text, out IPAddress? address))
             {
                 if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !string.Equals(text, address.ToString(), StringComparison.Ordinal))
                     throw new ArgumentException("Use a complete IPv4 address.", nameof(networks));

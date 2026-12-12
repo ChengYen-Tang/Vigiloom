@@ -1,0 +1,14 @@
+@using System.Globalization
+<span class="analysis-bar @Tone">
+    <span aria-hidden="true"><i style="width:@Width%"></i></span>
+    <strong>@Text</strong>
+</span>
+
+@code {
+    [Parameter] public double? Value { get; set; }
+    [Parameter] public double Maximum { get; set; } = 100;
+    [Parameter] public string Text { get; set; } = "—";
+    [Parameter] public string Tone { get; set; } = "mint";
+    private string Width => (Value is double v && Maximum > 0 ? Math.Clamp(v / Maximum * 100, 0, 100) : 0)
+        .ToString("0.##", CultureInfo.InvariantCulture);
+}

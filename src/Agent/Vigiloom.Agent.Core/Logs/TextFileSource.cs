@@ -23,22 +23,22 @@ public static class TextFileSource
             throw new ArgumentException("An absolute log file path is required.", nameof(path));
         if (cursor is not null && (cursor.Identity is null || cursor.Offset < 0 || cursor.Anchor is not { Length: 64 } || !cursor.Anchor.All(Uri.IsHexDigit)))
             throw new ArgumentException("Invalid file cursor.", nameof(cursor));
-        await using var stream = OperatingSystem.IsLinux() ? LinuxFileIdentity.OpenRead(path, MaximumChunkBytes) :
+        await using FileStream stream = OperatingSystem.IsLinux() ? LinuxFileIdentity.OpenRead(path, MaximumChunkBytes) :
             new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
                 MaximumChunkBytes, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        var identity = FileIdentity.FromHandle(stream.SafeFileHandle);
-        var offset = cursor?.Offset ?? 0;
+        FileIdentity identity = FileIdentity.FromHandle(stream.SafeFileHandle);
+        long offset = cursor?.Offset ?? 0;
         if (cursor is not null && (identity != cursor.Identity || stream.Length < offset ||
             !await AnchorMatchesAsync(stream, offset, cursor.Anchor, token))) return Invalidated();
 
         if (stream.Length == offset) return new(TextFileReadStatus.End, ReadOnlyMemory<byte>.Empty, cursor);
 
         stream.Position = offset;
-        var buffer = new byte[maximumBytes];
-        var count = 0;
+        byte[] buffer = new byte[maximumBytes];
+        int count = 0;
         while (count < buffer.Length)
         {
-            var read = await stream.ReadAsync(buffer.AsMemory(count), token);
+            int read = await stream.ReadAsync(buffer.AsMemory(count), token);
             if (read == 0) break;
             count += read;
         }
@@ -46,9 +46,9 @@ public static class TextFileSource
         if (cursor is not null && (stream.Length < offset || !await AnchorMatchesAsync(stream, offset, cursor.Anchor, token)))
             return Invalidated();
         if (count == 0) return new(TextFileReadStatus.End, ReadOnlyMemory<byte>.Empty, cursor);
-        var nextOffset = checked(offset + count);
-        var candidate = await ComputeCandidateAnchorAsync(stream, offset, buffer.AsMemory(0, count), token);
-        var actual = await ComputeAnchorAsync(stream, nextOffset, token);
+        long nextOffset = checked(offset + count);
+        byte[]? candidate = await ComputeCandidateAnchorAsync(stream, offset, buffer.AsMemory(0, count), token);
+        byte[]? actual = await ComputeAnchorAsync(stream, nextOffset, token);
         if (candidate is null || actual is null || !CryptographicOperations.FixedTimeEquals(candidate, actual)) return Invalidated();
         if (cursor is not null && !await AnchorMatchesAsync(stream, offset, cursor.Anchor, token)) return Invalidated();
         return new(TextFileReadStatus.Data, buffer.AsMemory(0, count), new(identity, nextOffset, Convert.ToHexString(candidate)));
@@ -58,18 +58,18 @@ public static class TextFileSource
 
     private static async Task<bool> AnchorMatchesAsync(FileStream stream, long offset, string expected, CancellationToken token)
     {
-        var actual = await ComputeAnchorAsync(stream, offset, token);
+        byte[]? actual = await ComputeAnchorAsync(stream, offset, token);
         return actual is not null && CryptographicOperations.FixedTimeEquals(Convert.FromHexString(expected), actual);
     }
 
     private static async Task<byte[]?> ComputeAnchorAsync(FileStream stream, long offset, CancellationToken token)
     {
-        var length = (int)Math.Min(offset, AnchorSize);
-        var bytes = new byte[length];
-        var read = 0;
+        int length = (int)Math.Min(offset, AnchorSize);
+        byte[] bytes = new byte[length];
+        int read = 0;
         while (read < length)
         {
-            var count = await RandomAccess.ReadAsync(stream.SafeFileHandle, bytes.AsMemory(read), offset - length + read, token);
+            int count = await RandomAccess.ReadAsync(stream.SafeFileHandle, bytes.AsMemory(read), offset - length + read, token);
             if (count == 0) return null;
             read += count;
         }
@@ -78,13 +78,13 @@ public static class TextFileSource
 
     private static async Task<byte[]?> ComputeCandidateAnchorAsync(FileStream stream, long offset, ReadOnlyMemory<byte> data, CancellationToken token)
     {
-        var suffix = Math.Min(data.Length, AnchorSize);
-        var prefix = (int)Math.Min(offset, AnchorSize - suffix);
-        var bytes = new byte[prefix + suffix];
-        var read = 0;
+        int suffix = Math.Min(data.Length, AnchorSize);
+        int prefix = (int)Math.Min(offset, AnchorSize - suffix);
+        byte[] bytes = new byte[prefix + suffix];
+        int read = 0;
         while (read < prefix)
         {
-            var count = await RandomAccess.ReadAsync(stream.SafeFileHandle, bytes.AsMemory(read, prefix - read), offset - prefix + read, token);
+            int count = await RandomAccess.ReadAsync(stream.SafeFileHandle, bytes.AsMemory(read, prefix - read), offset - prefix + read, token);
             if (count == 0) return null;
             read += count;
         }

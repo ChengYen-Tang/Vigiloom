@@ -102,7 +102,7 @@ public sealed record AgentQuarantineBreakdown([property: JsonRequired] long Inva
     public bool IsValid(long total)
     {
         if (total < 0) return false;
-        foreach (var value in (ReadOnlySpan<long>)[InvalidLocalBatch, BadRequest, Conflict, PayloadTooLarge, UnsupportedMediaType, Expired, Other])
+        foreach (long value in (ReadOnlySpan<long>)[InvalidLocalBatch, BadRequest, Conflict, PayloadTooLarge, UnsupportedMediaType, Expired, Other])
         {
             if (value < 0 || value > total) return false;
             total -= value;

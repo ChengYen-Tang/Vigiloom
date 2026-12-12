@@ -3,9 +3,9 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Google.Protobuf;
 using OpenTelemetry.Proto.Collector.Logs.V1;
 using OpenTelemetry.Proto.Logs.V1;
-using Vigiloom.Infrastructure.LogAdmission;
 using Vigiloom.Contracts.Operations;
 using Vigiloom.Observability.Persistence;
+using Vigiloom.Observability.Application.Telemetry.Stability;
 
 namespace Vigiloom.Observability.Application.Telemetry;
 
@@ -14,7 +14,7 @@ public sealed record ExportResult(ExportStatus Status, long Rejected, TimeSpan? 
 
 /// <summary>Atomically commits all accepted groups in an OTLP Log request.</summary>
 internal sealed class LogExport(IDbContextFactory<ServiceObservabilityDbContext> contexts, ICandidateObserver candidates,
-    IApplicationLogDelivery delivery)
+    IApplicationLogDelivery delivery, DiagnosticBuffer? diagnostics = null)
 {
     private const int MaximumRequestBytes = 4 * 1024 * 1024;
     private const int MaximumGroups = 256;
@@ -29,26 +29,26 @@ internal sealed class LogExport(IDbContextFactory<ServiceObservabilityDbContext>
             request.ResourceLogs.Sum(x => x.ScopeLogs.Sum(y => (long)y.LogRecords.Count)) > MaximumRecords)
             return new(ExportStatus.Invalid, 0);
         long rejected = 0;
-        var groups = new List<Group>();
-        foreach (var resource in request.ResourceLogs)
+        List<Group> groups = new();
+        foreach (ResourceLogs? resource in request.ResourceLogs)
         {
-            if (!ResourceIdentity.TryRead(resource.Resource, out var identity) || identity is null)
+            if (!ResourceIdentity.TryRead(resource.Resource, out ResourceIdentity? identity) || identity is null)
             {
                 rejected += resource.ScopeLogs.Sum(x => (long)x.LogRecords.Count);
                 continue;
             }
-            foreach (var scope in resource.ScopeLogs)
+            foreach (ScopeLogs? scope in resource.ScopeLogs)
             {
                 if (scope.LogRecords.Count == 0) continue;
                 if (!LogIngestion.ValidGroup(resource, scope)) rejected += scope.LogRecords.Count;
                 else groups.Add(new(resource, scope, identity));
             }
         }
-        var keys = BatchAuthorization.Order(groups.Select(x => x.Identity));
+        ServiceKey[] keys = BatchAuthorization.Order(groups.Select(x => x.Identity));
         // Discovery uses a different lock order; complete it before any formal write transaction.
-        foreach (var key in keys)
+        foreach (ServiceKey? key in keys)
         {
-            var observation = version is null
+            CandidateObservation observation = version is null
                 ? await candidates.ObserveAsync(authenticatedSourceId, key.Name, key.Environment, key.Name, token, key.Namespace)
                 : await candidates.ObserveAsync(new AuthenticatedSource(authenticatedSourceId, version), key.Name, key.Environment, key.Name, token, key.Namespace);
             if (observation is CandidateObservation.Busy or CandidateObservation.CapacityReached)
@@ -57,33 +57,43 @@ internal sealed class LogExport(IDbContextFactory<ServiceObservabilityDbContext>
         }
         if (groups.Count == 0) return new(rejected == 0 ? ExportStatus.Complete : ExportStatus.Partial, rejected);
 
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var tx = await db.Database.BeginTransactionAsync(token);
-        var connection = db.Database.GetDbConnection();
-        var transaction = tx.GetDbTransaction();
-        var authorization = await BatchAuthorization.LockAsync(db, tx, authenticatedSourceId, keys, token, version);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(token);
+        BatchAuthorizationResult authorization = await BatchAuthorization.LockAsync(db, tx, authenticatedSourceId, keys, token, version, diagnostics?.Options);
         if (authorization.SourceUnavailable) return new(ExportStatus.Unauthorized, 0);
-        var bindings = authorization.Bindings;
-        if (bindings is null) return new(ExportStatus.Retry, 0);
+        BatchInstances? instances = authorization.Instances;
+        if (instances is null) return new(ExportStatus.Retry, 0);
 
-        var received = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
-        var accepted = 0;
-        var serviceNotAuthorized = false;
-        var remoteGroups = new Dictionary<ResourceLogs, List<ApplicationLogScope>>(ReferenceEqualityComparer.Instance);
-        foreach (var group in groups)
+        DateTimeOffset received = authorization.ReceivedAt;
+        int accepted = 0;
+        bool serviceNotAuthorized = false;
+        Dictionary<ResourceLogs, List<ApplicationLogScope>>? remoteGroups = new(ReferenceEqualityComparer.Instance);
+        List<(Guid ServiceId, DiagnosticBatch Batch)> buffered = [];
+        StabilityOptions? policy = authorization.Policy;
+        foreach (Group group in groups)
         {
-            var key = ServiceKey.From(group.Identity);
-            var binding = bindings[key];
+            ServiceKey key = ServiceKey.From(group.Identity);
+            ServiceReceptionBinding? binding = instances.GetBinding(key);
             if (binding is null)
             { rejected += group.Scope.LogRecords.Count; serviceNotAuthorized = true; continue; }
             if (LogIngestion.CheckTimes(group.Scope, binding.ApprovedAt, received) != LogIngestionStatus.Accepted)
             { rejected += group.Scope.LogRecords.Count; continue; }
-            var instance = await ServiceInstanceResolver.ResolveAsync(connection, transaction, authenticatedSourceId,
-                key.Name, key.Environment, group.Identity.InstanceId, token, key.Namespace);
+            InstanceResolution instance = await instances.ResolveAsync(key, group.Identity.InstanceId, token);
             if (instance.Status is InstanceResolutionStatus.Busy or InstanceResolutionStatus.CapacityReached) return new(ExportStatus.Retry, 0);
             if (instance.Status is not (InstanceResolutionStatus.Resolved or InstanceResolutionStatus.Unidentified))
             { rejected += group.Scope.LogRecords.Count; continue; }
-            if (!remoteGroups.TryGetValue(group.Resource, out var scopes))
+            if (diagnostics is not null)
+            {
+                ExportLogsServiceRequest payload = new()
+                {
+                    ResourceLogs = { new ResourceLogs { Resource = group.Resource.Resource,
+                        SchemaUrl = group.Resource.SchemaUrl, ScopeLogs = { group.Scope } } }
+                };
+                buffered.Add((binding.ServiceId, new(DiagnosticSignal.Log, instance.InstanceId, payload.ToByteArray())));
+                accepted += group.Scope.LogRecords.Count;
+                continue;
+            }
+            if (!remoteGroups.TryGetValue(group.Resource, out List<ApplicationLogScope>? scopes))
                 remoteGroups.Add(group.Resource, scopes = []);
             scopes.Add(new ApplicationLogScope(binding.ServiceId, instance.InstanceId, group.Scope.Scope?.ToByteArray() ?? [],
                 group.Scope.SchemaUrl, group.Scope.LogRecords.Select(log => LogIngestion.ToItem(log, received)).ToArray()));
@@ -91,9 +101,15 @@ internal sealed class LogExport(IDbContextFactory<ServiceObservabilityDbContext>
         }
         if (accepted > 0)
         {
-            var resources = remoteGroups.Select(entry => new ApplicationLogResource(entry.Key.Resource.ToByteArray(),
-                entry.Key.SchemaUrl, entry.Value)).ToArray();
-            var receipt = await delivery.SendAsync(new ApplicationLogBatch(authenticatedSourceId, resources), token);
+            LogReceipt receipt;
+            if (diagnostics is not null)
+                receipt = await delivery.ReserveAsync(new(authenticatedSourceId, accepted), token);
+            else
+            {
+                ApplicationLogResource[] resources = remoteGroups.Select(entry => new ApplicationLogResource(entry.Key.Resource.ToByteArray(),
+                    entry.Key.SchemaUrl, entry.Value)).ToArray();
+                receipt = await delivery.SendAsync(new ApplicationLogBatch(authenticatedSourceId, resources), token);
+            }
             if (receipt.Status != LogReceiptStatus.Accepted)
                 return receipt.Status switch
                 {
@@ -104,6 +120,8 @@ internal sealed class LogExport(IDbContextFactory<ServiceObservabilityDbContext>
             await db.SaveChangesAsync(token);
             await tx.CommitAsync(token);
         }
+        if (diagnostics is not null && buffered.Count > 0)
+            await diagnostics.AppendExportAsync(buffered, received, policy, token);
         return new(rejected == 0 ? ExportStatus.Complete : ExportStatus.Partial, rejected, ServiceNotAuthorized: serviceNotAuthorized);
     }
 }

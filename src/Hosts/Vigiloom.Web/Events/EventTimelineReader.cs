@@ -8,7 +8,7 @@ internal sealed class EventTimelineReader(RemoteTimelineReader remote)
 
     public async Task<EventTimelinePage> GetAsync(EventTimelineQuery query, CancellationToken token)
     {
-        var start = query.From.ToUniversalTime(); var end = query.Until.ToUniversalTime();
+        DateTimeOffset start = query.From.ToUniversalTime(); DateTimeOffset end = query.Until.ToUniversalTime();
         if (end <= start || end - start > TimeSpan.FromDays(31) || query.Page is < 1 or > 20 ||
             query.GroupId is { Version: not 7 } || query.Source is { Length: > 0 } source && !Sources.Contains(source, StringComparer.Ordinal))
             throw new ArgumentException("Invalid event query.");

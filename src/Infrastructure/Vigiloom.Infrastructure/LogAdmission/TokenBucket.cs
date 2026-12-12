@@ -11,15 +11,15 @@ public static class TokenBucket
 
     public static State Refill(State? existing, int capacity, int rate, byte[] version, DateTimeOffset policyAt, DateTimeOffset now)
     {
-        var max = capacity * Unit;
+        long max = capacity * Unit;
         if (existing is null) return new(max, now, version, false);
-        var tokens = Math.Min(existing.Tokens, max);
-        var last = existing.LastRefill;
+        long tokens = Math.Min(existing.Tokens, max);
+        DateTimeOffset last = existing.LastRefill;
         if (!existing.PolicyVersion.AsSpan().SequenceEqual(version) && policyAt > last) last = policyAt;
         if (now > last)
         {
-            var elapsed = (now - last).Ticks / 10;
-            var missing = max - tokens;
+            long elapsed = (now - last).Ticks / 10;
+            long missing = max - tokens;
             tokens = elapsed >= WaitMicroseconds(missing, rate) ? max : tokens + elapsed * rate;
             last = now;
         }

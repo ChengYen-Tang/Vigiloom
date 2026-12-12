@@ -13,13 +13,13 @@ public sealed class MachineCredentialStoreTests(TestContext context)
     [TestMethod]
     public async Task RetainsAndReplacesCredentialForIndependentUpdater()
     {
-        var directory = Path.Combine(context.TestRunDirectory!, $"updater-credential-{Guid.CreateVersion7():N}");
+        string directory = Path.Combine(context.TestRunDirectory!, $"updater-credential-{Guid.CreateVersion7():N}");
         Directory.CreateDirectory(directory);
         try
         {
-            var store = new MachineCredentialStore(directory);
-            var first = $"vla_{Guid.CreateVersion7():D}.{new string('a', 43)}";
-            var rotated = $"vla_{Guid.CreateVersion7():D}.{new string('b', 43)}";
+            MachineCredentialStore store = new(directory);
+            string first = $"vla_{Guid.CreateVersion7():D}.{new string('a', 43)}";
+            string rotated = $"vla_{Guid.CreateVersion7():D}.{new string('b', 43)}";
             Assert.IsNull(await store.ReadAsync(context.CancellationToken));
             await store.WriteAsync(first, context.CancellationToken);
             Assert.AreEqual(first, await new MachineCredentialStore(directory).ReadAsync(context.CancellationToken));
@@ -35,19 +35,19 @@ public sealed class MachineCredentialStoreTests(TestContext context)
     [TestMethod]
     public async Task UpdaterPollsCurrentAssignmentWithoutAnAgentHandoff()
     {
-        var directory = Path.Combine(context.TestRunDirectory!, $"updater-poll-{Guid.CreateVersion7():N}");
+        string directory = Path.Combine(context.TestRunDirectory!, $"updater-poll-{Guid.CreateVersion7():N}");
         Directory.CreateDirectory(directory);
         try
         {
-            var store = new MachineCredentialStore(directory);
-            var agent = Guid.CreateVersion7();
-            var device = Guid.CreateVersion7();
-            var credential = $"vla_{agent:D}.{new string('a', 43)}";
-            var target = new AgentVersionTarget(Guid.CreateVersion7(), Guid.CreateVersion7(), "1.0.0", "win-x64",
+            MachineCredentialStore store = new(directory);
+            Guid agent = Guid.CreateVersion7();
+            Guid device = Guid.CreateVersion7();
+            string credential = $"vla_{agent:D}.{new string('a', 43)}";
+            AgentVersionTarget target = new(Guid.CreateVersion7(), Guid.CreateVersion7(), "1.0.0", "win-x64",
                 new string('a', 64), Convert.ToBase64String(new byte[8]));
             await store.WriteAsync(credential, context.CancellationToken);
-            using var http = new HttpClient(new AssignmentHandler(agent, device, target));
-            using var stop = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken);
+            using HttpClient http = new(new AssignmentHandler(agent, device, target));
+            using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken);
             UpdateHandoff? received = null;
             await RecoveryWorker.PollAsync(store, new CentralAssignmentClient(http, TimeProvider.System),
                 new Uri("https://example.test/"), device, (handoff, _) =>
@@ -66,19 +66,19 @@ public sealed class MachineCredentialStoreTests(TestContext context)
     [TestMethod]
     public async Task StagedRotationSurvivesOrdinarySyncAndUpdaterRestart()
     {
-        var directory = Path.Combine(context.TestRunDirectory!, $"updater-rotation-{Guid.CreateVersion7():N}");
+        string directory = Path.Combine(context.TestRunDirectory!, $"updater-rotation-{Guid.CreateVersion7():N}");
         Directory.CreateDirectory(directory);
         try
         {
-            var agent = Guid.CreateVersion7();
-            var current = $"vla_{agent:D}.{new string('a', 43)}";
-            var pending = $"vla_{agent:D}.{new string('b', 43)}";
-            var store = new MachineCredentialStore(directory);
+            Guid agent = Guid.CreateVersion7();
+            string current = $"vla_{agent:D}.{new string('a', 43)}";
+            string pending = $"vla_{agent:D}.{new string('b', 43)}";
+            MachineCredentialStore store = new(directory);
             await store.WriteAsync(current, context.CancellationToken);
             await store.StageAsync(current, pending, context.CancellationToken);
             await store.WriteAsync(current, context.CancellationToken);
-            var restarted = new MachineCredentialStore(directory);
-            var values = await restarted.ReadCandidatesAsync(context.CancellationToken);
+            MachineCredentialStore restarted = new(directory);
+            MachineCredentialStore.Credentials? values = await restarted.ReadCandidatesAsync(context.CancellationToken);
             Assert.IsNotNull(values);
             Assert.AreEqual(current, values.Current);
             Assert.AreEqual(pending, values.Pending);
@@ -94,20 +94,20 @@ public sealed class MachineCredentialStoreTests(TestContext context)
     [TestMethod]
     public async Task PollUsesPendingCredentialAfterCentralFinishesRotation()
     {
-        var directory = Path.Combine(context.TestRunDirectory!, $"updater-pending-{Guid.CreateVersion7():N}");
+        string directory = Path.Combine(context.TestRunDirectory!, $"updater-pending-{Guid.CreateVersion7():N}");
         Directory.CreateDirectory(directory);
         try
         {
-            var agent = Guid.CreateVersion7();
-            var device = Guid.CreateVersion7();
-            var current = $"vla_{agent:D}.{new string('a', 43)}";
-            var pending = $"vla_{agent:D}.{new string('b', 43)}";
-            var target = new AgentVersionTarget(Guid.CreateVersion7(), Guid.CreateVersion7(), "1.0.0", "win-x64",
+            Guid agent = Guid.CreateVersion7();
+            Guid device = Guid.CreateVersion7();
+            string current = $"vla_{agent:D}.{new string('a', 43)}";
+            string pending = $"vla_{agent:D}.{new string('b', 43)}";
+            AgentVersionTarget target = new(Guid.CreateVersion7(), Guid.CreateVersion7(), "1.0.0", "win-x64",
                 new string('a', 64), Convert.ToBase64String(new byte[8]));
-            var store = new MachineCredentialStore(directory);
+            MachineCredentialStore store = new(directory);
             await store.StageAsync(current, pending, context.CancellationToken);
-            using var http = new HttpClient(new RotatedAssignmentHandler(agent, device, target, current));
-            using var stop = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken);
+            using HttpClient http = new(new RotatedAssignmentHandler(agent, device, target, current));
+            using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken);
             string? selected = null;
             await RecoveryWorker.PollAsync(store, new CentralAssignmentClient(http, TimeProvider.System),
                 new Uri("https://example.test/"), device, (handoff, _) =>

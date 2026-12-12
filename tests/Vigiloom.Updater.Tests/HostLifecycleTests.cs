@@ -14,11 +14,11 @@ public sealed class HostLifecycleTests(TestContext testContext)
     [Timeout(10000, CooperativeCancellation = true)]
     public async Task HostWithoutProductConfigurationStops()
     {
-        var builder = UpdaterHost.CreateBuilder([]);
-        using var host = builder.Build();
-        var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
-        var stopping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var registration = lifetime.ApplicationStopping.Register(() => stopping.TrySetResult());
+        HostApplicationBuilder builder = UpdaterHost.CreateBuilder([]);
+        using IHost host = builder.Build();
+        IHostApplicationLifetime lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
+        TaskCompletionSource stopping = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using CancellationTokenRegistration registration = lifetime.ApplicationStopping.Register(() => stopping.TrySetResult());
 
         await host.StartAsync(testContext.CancellationToken);
         await stopping.Task.WaitAsync(testContext.CancellationToken);
@@ -31,32 +31,32 @@ public sealed class HostLifecycleTests(TestContext testContext)
     [Timeout(10000, CooperativeCancellation = true)]
     public async Task HostDoesNotRecoverWhileAnotherUpdaterOwnsTheInstallation()
     {
-        var root = Path.Combine(testContext.TestRunDirectory!, $"ownership-{Guid.NewGuid():N}");
-        var stateDirectory = Path.Combine(root, "state");
+        string root = Path.Combine(testContext.TestRunDirectory!, $"ownership-{Guid.NewGuid():N}");
+        string stateDirectory = Path.Combine(root, "state");
         Directory.CreateDirectory(root);
         try
         {
-            var journal = new UpdateJournal(stateDirectory);
-            var now = DateTimeOffset.UtcNow;
-            var prepared = Path.Combine(root, "staging", Guid.CreateVersion7().ToString("N"));
+            UpdateJournal journal = new(stateDirectory);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            string prepared = Path.Combine(root, "staging", Guid.CreateVersion7().ToString("N"));
             await journal.WriteAsync(new UpdateState(Guid.CreateVersion7(), Path.Combine(root, "old"), prepared,
                 UpdatePhase.Prepared, now, [new(UpdatePhase.Prepared, now, null)]), testContext.CancellationToken);
-            await using var owner = new FileStream(Path.Combine(root, "updater.lock"), FileMode.OpenOrCreate,
+            await using FileStream owner = new(Path.Combine(root, "updater.lock"), FileMode.OpenOrCreate,
                 FileAccess.ReadWrite, FileShare.None);
-            var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var builder = UpdaterHost.CreateBuilder([]);
+            TaskCompletionSource signal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            HostApplicationBuilder builder = UpdaterHost.CreateBuilder([]);
             builder.Logging.AddProvider(new OwnershipLogProvider(signal));
             builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Vigiloom:Updater:InstallationRoot"] = root,
                 ["Vigiloom:Updater:StateDirectory"] = stateDirectory
             });
-            using var host = builder.Build();
-            var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
+            using IHost host = builder.Build();
+            IHostApplicationLifetime lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
             await host.StartAsync(testContext.CancellationToken);
             await signal.Task.WaitAsync(testContext.CancellationToken);
-            var stopping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            using var registration = lifetime.ApplicationStopping.Register(() => stopping.TrySetResult());
+            TaskCompletionSource stopping = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            using CancellationTokenRegistration registration = lifetime.ApplicationStopping.Register(() => stopping.TrySetResult());
             await stopping.Task.WaitAsync(testContext.CancellationToken);
             Assert.AreEqual(UpdatePhase.Prepared, (await journal.ReadAsync(testContext.CancellationToken))?.Phase);
             await host.StopAsync(testContext.CancellationToken);
@@ -68,20 +68,20 @@ public sealed class HostLifecycleTests(TestContext testContext)
     [Timeout(10000, CooperativeCancellation = true)]
     public async Task HostStopsWhenInstalledConfigurationCannotAcceptHandoffs()
     {
-        var root = Path.Combine(testContext.TestRunDirectory!, $"incomplete-{Guid.NewGuid():N}");
+        string root = Path.Combine(testContext.TestRunDirectory!, $"incomplete-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
         try
         {
-            var builder = UpdaterHost.CreateBuilder([]);
+            HostApplicationBuilder builder = UpdaterHost.CreateBuilder([]);
             builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Vigiloom:Updater:InstallationRoot"] = root,
                 ["Vigiloom:Updater:StateDirectory"] = Path.Combine(root, "state")
             });
-            using var host = builder.Build();
-            var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
-            var stopping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            using var registration = lifetime.ApplicationStopping.Register(() => stopping.TrySetResult());
+            using IHost host = builder.Build();
+            IHostApplicationLifetime lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
+            TaskCompletionSource stopping = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            using CancellationTokenRegistration registration = lifetime.ApplicationStopping.Register(() => stopping.TrySetResult());
             await host.StartAsync(testContext.CancellationToken);
             await stopping.Task.WaitAsync(testContext.CancellationToken);
             await host.StopAsync(testContext.CancellationToken);
@@ -93,16 +93,16 @@ public sealed class HostLifecycleTests(TestContext testContext)
     [Timeout(10000, CooperativeCancellation = true)]
     public async Task HostStopsWhenInstalledStatePathIsInvalid()
     {
-        var builder = UpdaterHost.CreateBuilder([]);
+        HostApplicationBuilder builder = UpdaterHost.CreateBuilder([]);
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Vigiloom:Updater:InstallationRoot"] = Path.Combine(testContext.TestRunDirectory!, "installation"),
             ["Vigiloom:Updater:StateDirectory"] = "relative-state"
         });
-        using var host = builder.Build();
-        var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
-        var stopping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var registration = lifetime.ApplicationStopping.Register(() => stopping.TrySetResult());
+        using IHost host = builder.Build();
+        IHostApplicationLifetime lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
+        TaskCompletionSource stopping = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using CancellationTokenRegistration registration = lifetime.ApplicationStopping.Register(() => stopping.TrySetResult());
         await host.StartAsync(testContext.CancellationToken);
         await stopping.Task.WaitAsync(testContext.CancellationToken);
         await host.StopAsync(testContext.CancellationToken);

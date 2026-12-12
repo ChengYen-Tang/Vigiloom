@@ -9,28 +9,26 @@ namespace Vigiloom.HostMonitoring;
 
 internal static class AgentBatchEndpoints
 {
-    public static void MapAgentBatchEndpoints(this WebApplication app)
-    {
+    public static void MapAgentBatchEndpoints(this WebApplication app) =>
         app.MapPost("/api/v1/agent/batches", ReceiveAsync)
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(AgentBatchCodec.MaximumBytes))
             .Produces(204).ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(409)
             .ProducesProblem(410).ProducesProblem(413).ProducesProblem(415).ProducesProblem(429).ProducesProblem(503)
             .WithSummary("Commit an authenticated, validated Agent batch");
-    }
 
     private static async Task<IResult> ReceiveAsync(HttpContext context, HostObservationReceiver receiver, CancellationToken token)
     {
         context.Response.Headers[AgentMetricBatchCodec.SupportedSchemaHeader] =
             context.RequestServices.GetService<IHostSecurityWorkWriter>() is null ? "1, 2, 3" : "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13";
-        var encodings = context.Request.Headers.ContentEncoding;
-        var gzip = encodings.Count == 1 && string.Equals(encodings[0], "gzip", StringComparison.OrdinalIgnoreCase);
+        Microsoft.Extensions.Primitives.StringValues encodings = context.Request.Headers.ContentEncoding;
+        bool gzip = encodings.Count == 1 && string.Equals(encodings[0], "gzip", StringComparison.OrdinalIgnoreCase);
         if (!context.Request.HasJsonContentType() || encodings.Count != 0 && !gzip)
             return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
         if (context.Request.ContentLength > AgentBatchCodec.MaximumBytes)
             return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
-        using var encoded = new MemoryStream();
-        using var decoded = gzip ? new MemoryStream() : null;
-        var chunk = ArrayPool<byte>.Shared.Rent(16 * 1024);
+        using MemoryStream encoded = new();
+        using MemoryStream? decoded = gzip ? new MemoryStream() : null;
+        byte[]? chunk = ArrayPool<byte>.Shared.Rent(16 * 1024);
         try
         {
             // Read the complete wire body before decoding: a gzip decoder can stop
@@ -44,11 +42,11 @@ internal static class AgentBatchEndpoints
             {
                 return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
             }
-            var body = encoded;
+            MemoryStream? body = encoded;
             if (gzip)
             {
                 encoded.Position = 0;
-                using var decompressor = new GZipStream(encoded, CompressionMode.Decompress, leaveOpen: true);
+                using GZipStream decompressor = new(encoded, CompressionMode.Decompress, leaveOpen: true);
                 try
                 {
                     if (!await ReadBoundedAsync(decompressor, decoded!, chunk, token))
@@ -57,7 +55,7 @@ internal static class AgentBatchEndpoints
                 catch (InvalidDataException) { return Results.BadRequest(); }
                 body = decoded!;
             }
-            var result = await receiver.ReceiveDetailedAsync((RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!, body.GetBuffer().AsMemory(0, (int)body.Length), token);
+            BatchReceiptResult result = await receiver.ReceiveDetailedAsync((RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!, body.GetBuffer().AsMemory(0, (int)body.Length), token);
             if (result.Status == BatchReceiptStatus.RateLimited && result.RetryAfter is { } retryAfter)
                 context.Response.Headers.RetryAfter = Math.Max(1, (long)Math.Ceiling(retryAfter.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
             return result.Status switch

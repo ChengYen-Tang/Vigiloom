@@ -9,8 +9,8 @@ internal static class KevNormalizer
 {
     internal static IEnumerable<KevRecord> Read(ReadOnlyMemory<byte> content, Guid revisionId)
     {
-        using var document = JsonDocument.Parse(content);
-        foreach (var item in document.RootElement.GetProperty("vulnerabilities").EnumerateArray())
+        using JsonDocument document = JsonDocument.Parse(content);
+        foreach (JsonElement item in document.RootElement.GetProperty("vulnerabilities").EnumerateArray())
         {
             yield return new KevRecord
             {
@@ -26,11 +26,11 @@ internal static class KevNormalizer
                 RansomwareUse = OptionalString(item, "knownRansomwareCampaignUse"),
                 ForensicTriage = OptionalString(item, "forensicTriage"),
                 Notes = OptionalString(item, "notes"),
-                CwesJson = item.TryGetProperty("cwes", out var cwes) ? cwes.GetRawText() : null
+                CwesJson = item.TryGetProperty("cwes", out JsonElement cwes) ? cwes.GetRawText() : null
             };
         }
     }
 
     private static string? OptionalString(JsonElement item, string name) =>
-        item.TryGetProperty(name, out var value) ? value.GetString() : null;
+        item.TryGetProperty(name, out JsonElement value) ? value.GetString() : null;
 }

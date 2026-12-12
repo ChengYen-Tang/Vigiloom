@@ -1,11 +1,13 @@
 extern alias IdentityHost;
 
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.Playwright;
 using IdentityHost::Vigiloom.Identity.Domain;
 using IdentityHost::Vigiloom.Identity.Persistence;
@@ -25,48 +27,112 @@ public sealed class WorkspaceBrowserTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
+    public Task AccountActions_OpenOverTheCurrentWorkspaceAndPreserveFilters() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+            using BrowserFactory factory = new(database.ConnectionString, "test-only-bootstrap-secret", identityAddress: identity.Address);
+            factory.UseKestrel(0);
+            factory.StartServer();
+            string baseAddress = factory.ClientOptions.BaseAddress.ToString().TrimEnd('/');
+            using IPlaywright playwright = await Playwright.CreateAsync();
+            await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
+            IPage page = await browser.NewPageAsync();
+            await page.GotoAsync(baseAddress + "/?hours=1");
+            await page.GetByRole(AriaRole.Link, new() { Name = "登入", Exact = true }).ClickAsync();
+            await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("admin");
+            await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
+            await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
+            await Assertions.Expect(page).ToHaveURLAsync(baseAddress + "/?hours=1");
+            await OpenAccountMenuAsync(page);
+            const string startScript = "**/start*.js";
+            TaskCompletionSource startRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource releaseStart = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            await page.RouteAsync(startScript, async route =>
+            {
+                startRequested.TrySetResult();
+                await releaseStart.Task;
+                await route.ContinueAsync();
+            });
+            Task openDialog = page.GetByRole(AriaRole.Link, new() { Name = "登入與安全", Exact = true }).ClickAsync();
+            try
+            {
+                await startRequested.Task.WaitAsync(TimeSpan.FromSeconds(15), token);
+                ILocator closedDialog = page.Locator("[data-workspace-dialog]:not([open])");
+                await Assertions.Expect(closedDialog).ToBeAttachedAsync();
+                await Assertions.Expect(closedDialog).ToBeHiddenAsync();
+            }
+            finally
+            {
+                releaseStart.TrySetResult();
+                await openDialog;
+                await page.UnrouteAsync(startScript);
+            }
+
+            ILocator dialog = page.GetByRole(AriaRole.Dialog, new() { Name = "登入與安全", Exact = true });
+            await Assertions.Expect(page.Locator("[data-workspace-dialog]:modal")).ToBeVisibleAsync();
+            await Assertions.Expect(dialog).ToBeVisibleAsync();
+            await Assertions.Expect(page.Locator("[inert] main h1")).ToHaveTextAsync("監控總覽");
+            await dialog.Locator("[data-dialog-close]").PressAsync("Escape");
+            await Assertions.Expect(page).ToHaveURLAsync(baseAddress + "/?hours=1", new() { Timeout = 20000 });
+            await Assertions.Expect(page.Locator("[data-workspace-dialog]")).ToHaveCountAsync(0);
+        }, TestContext.CancellationToken);
+
+    [TestMethod]
     public Task AutoWorkspace_UsesServerThenCachedWebAssembly_AndRechecksAuthorization() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             const string setupSecret = "test-only-bootstrap-secret-with-adequate-length";
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token, seedAccounts: false);
-            using var factory = new BrowserFactory(database.ConnectionString, setupSecret, identityAddress: identity.Address);
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token, seedAccounts: false);
+            using BrowserFactory factory = new(database.ConnectionString, setupSecret, identityAddress: identity.Address);
             factory.UseKestrel(0);
             factory.StartServer();
-            await using (var scope = identity.Services.CreateAsyncScope())
+            await using (AsyncServiceScope scope = identity.Services.CreateAsyncScope())
             {
                 Assert.AreEqual(InitialAdministratorStatus.Created, (await scope.ServiceProvider.GetRequiredService<InitialAdministrator>()
                     .CreateAsync(setupSecret, "admin", "Strong-Password-123", token)).Status);
-                var users = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
-                var reader = new Account { UserName = "browser-reader" };
+                UserManager<Account> users = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
+                Account reader = new() { UserName = "browser-reader" };
                 Assert.IsTrue((await users.CreateAsync(reader, "Reader-Password-123")).Succeeded);
                 Assert.IsTrue((await users.AddToRoleAsync(reader, BuiltInRoles.ReadOnly)).Succeeded);
             }
-            var baseAddress = factory.ClientOptions.BaseAddress.ToString().TrimEnd('/');
-            using var playwright = await Playwright.CreateAsync();
-            await using var browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
-            await using var context = await browser.NewContextAsync();
-            var page = await context.NewPageAsync();
-            await using var wasmGate = await AutoRenderGate.HoldAsync(page);
-            var circuit = new TaskCompletionSource<IWebSocketRoute>(TaskCreationOptions.RunContinuationsAsynchronously);
+            string baseAddress = factory.ClientOptions.BaseAddress.ToString().TrimEnd('/');
+            using IPlaywright playwright = await Playwright.CreateAsync();
+            await using IBrowser browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
+            await using IBrowserContext context = await browser.NewContextAsync();
+            IPage? page = await context.NewPageAsync();
+            await using AutoRenderGate wasmGate = await AutoRenderGate.HoldAsync(page);
+            TaskCompletionSource<IWebSocketRoute> circuit = new(TaskCreationOptions.RunContinuationsAsynchronously);
             await page.RouteWebSocketAsync("**/_blazor*", socket =>
             {
                 socket.ConnectToServer();
                 circuit.TrySetResult(socket);
             });
-            var diagnostics = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            System.Collections.Concurrent.ConcurrentQueue<string> diagnostics = new();
             page.Console += (_, message) => diagnostics.Enqueue($"console {message.Type}: {message.Text}");
             page.PageError += (_, message) => diagnostics.Enqueue($"page error: {message}");
             page.Response += (_, response) => { if (response.Status >= 400 && response.Url.Contains("/_framework/", StringComparison.Ordinal)) diagnostics.Enqueue($"framework response: {response.Status} {new Uri(response.Url).AbsolutePath}"); };
             page.RequestFailed += (_, request) => { if (request.Url.Contains("/_framework/", StringComparison.Ordinal)) diagnostics.Enqueue($"framework request: {request.Failure} {new Uri(request.Url).AbsolutePath}"); };
             await page.GotoAsync(baseAddress + "/workspace");
+            await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "監控總覽" })).ToBeVisibleAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "登入", Exact = true }).ClickAsync();
             await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("browser-reader");
             await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Reader-Password-123");
             await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
-            await page.Locator("[data-runtime='Server']").WaitForAsync(new() { Timeout = 60000 });
+            await Assertions.Expect(page).ToHaveURLAsync(baseAddress + "/workspace");
+            await Assertions.Expect(page.Locator("header").GetByRole(AriaRole.Button, new() { Name = "登出", Exact = true })).ToBeVisibleAsync();
+            await Assertions.Expect(page.Locator("header .language-choice")).ToBeVisibleAsync();
+            try { await Assertions.Expect(page.Locator(".console-session")).ToHaveAttributeAsync("data-runtime", "Server", new() { Timeout = 15000 }); }
+            catch (PlaywrightException)
+            {
+                TestContext.WriteLine(string.Join(Environment.NewLine, diagnostics));
+                throw;
+            }
             await wasmGate.ReleaseAsync();
-            Assert.AreEqual("browser-reader", await page.Locator("#workspace-user").InnerTextAsync());
-            Assert.Contains("Read only", await page.Locator("main.workspace").InnerTextAsync());
+            Assert.AreEqual("browser-reader", await page.Locator("#workspace-user").TextContentAsync());
+            await OpenAccountMenuAsync(page);
+            Assert.Contains("Read only", await page.Locator("[data-account-role]").InnerTextAsync());
+            await Assertions.Expect(page.Locator("#components-reconnect-modal")).ToBeHiddenAsync();
             await page.WaitForFunctionAsync("() => performance.getEntriesByType('resource').some(x => x.name.includes('/_framework/Vigiloom.Web.Client.') && x.name.includes('.wasm') && x.responseEnd > 0)",
                 null, new() { Timeout = 90000 });
             await context.SetOfflineAsync(true);
@@ -74,13 +140,14 @@ public sealed class WorkspaceBrowserTests
             await page.Locator("#components-reconnect-modal[open]").WaitForAsync(new() { Timeout = 30000 });
             Assert.Contains("連線", await page.Locator("#components-reconnect-modal").InnerTextAsync());
             await context.SetOfflineAsync(false);
-            await page.Locator("#components-reconnect-modal[open]").WaitForAsync(new() { State = WaitForSelectorState.Hidden, Timeout = 60000 });
+            await Assertions.Expect(page.Locator("#components-reconnect-modal")).ToBeHiddenAsync(new() { Timeout = 60000 });
+            await OpenAccountMenuAsync(page);
             await page.GetByRole(AriaRole.Button, new() { Name = "重新確認登入狀態" }).ClickAsync();
-            await page.Locator("#workspace-user").WaitForAsync();
-            await using (var scope = identity.Services.CreateAsyncScope())
+            await page.Locator("#workspace-user").WaitForAsync(new() { State = WaitForSelectorState.Attached });
+            await using (AsyncServiceScope scope = identity.Services.CreateAsyncScope())
             {
-                var users = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
-                var reader = await users.FindByNameAsync("browser-reader");
+                UserManager<Account> users = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
+                Account? reader = await users.FindByNameAsync("browser-reader");
                 Assert.IsNotNull(reader);
                 Assert.IsTrue((await users.RemoveFromRoleAsync(reader, BuiltInRoles.ReadOnly)).Succeeded);
                 Assert.IsTrue((await users.AddToRoleAsync(reader, BuiltInRoles.Administrator)).Succeeded);
@@ -92,44 +159,46 @@ public sealed class WorkspaceBrowserTests
             await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("browser-reader");
             await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Reader-Password-123");
             await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
-            await page.Locator("[data-runtime='Server'], [data-runtime='WebAssembly']").WaitForAsync(new() { Timeout = 60000 });
-            await page.Locator("#workspace-user").WaitForAsync(new() { Timeout = 60000 });
-            Assert.Contains("Administrator", await page.Locator("main.workspace").InnerTextAsync());
-            var initialResources = await page.EvaluateAsync<string>("""
+            await page.Locator(".console-session[data-runtime='Server'], .console-session[data-runtime='WebAssembly']").WaitForAsync(new() { Timeout = 60000 });
+            await page.Locator("#workspace-user").WaitForAsync(new() { Timeout = 60000, State = WaitForSelectorState.Attached });
+            await OpenAccountMenuAsync(page);
+            Assert.Contains("Administrator", await page.Locator("[data-account-role]").InnerTextAsync());
+            string initialResources = await page.EvaluateAsync<string>("""
                 async () => JSON.stringify({ caches: await caches.keys(), resources: performance.getEntriesByType('resource')
                     .filter(entry => entry.name.includes('/_framework/')).map(entry => new URL(entry.name).pathname).slice(-12) })
                 """);
 
             // Keep the same browser context so Auto can reuse its downloaded WebAssembly assets.
-            var reachedWebAssembly = await page.Locator("[data-runtime='WebAssembly']").CountAsync() > 0;
-            for (var attempt = 0; attempt < 2 && !reachedWebAssembly; attempt++)
+            bool reachedWebAssembly = await page.Locator(".console-session[data-runtime='WebAssembly']").CountAsync() > 0;
+            for (int attempt = 0; attempt < 2 && !reachedWebAssembly; attempt++)
             {
                 await AutoRenderGate.WaitForWebAssemblyCachedAsync(page);
                 await page.ReloadAsync();
                 try
                 {
-                    await page.Locator("[data-runtime='WebAssembly']").WaitForAsync(new() { Timeout = 5000 });
+                    await page.Locator(".console-session[data-runtime='WebAssembly']").WaitForAsync(new() { Timeout = 5000 });
                     reachedWebAssembly = true;
                 }
                 catch (TimeoutException) { }
             }
-            var finalResources = await page.EvaluateAsync<string>("""
+            string finalResources = await page.EvaluateAsync<string>("""
                 async () => JSON.stringify({ caches: await caches.keys(), resources: performance.getEntriesByType('resource')
                     .filter(entry => entry.name.includes('/_framework/')).map(entry => new URL(entry.name).pathname).slice(-12) })
                 """);
             Assert.IsTrue(reachedWebAssembly, $"Auto did not switch to WebAssembly on a subsequent visit. Initial {initialResources}; final {finalResources}; diagnostics {string.Join(" | ", diagnostics.TakeLast(15))}");
-            Assert.AreEqual("browser-reader", await page.Locator("#workspace-user").InnerTextAsync());
+            Assert.AreEqual("browser-reader", await page.Locator("#workspace-user").TextContentAsync());
             await context.SetOfflineAsync(true);
+            await OpenAccountMenuAsync(page);
             await page.GetByRole(AriaRole.Button, new() { Name = "重新確認登入狀態" }).ClickAsync();
             await page.GetByRole(AriaRole.Heading, new() { Name = "暫時無法確認登入狀態" }).WaitForAsync();
             Assert.AreEqual(0, await page.Locator("#workspace-user").CountAsync());
             await context.SetOfflineAsync(false);
             await page.GetByRole(AriaRole.Button, new() { Name = "重新嘗試" }).ClickAsync();
-            await page.Locator("#workspace-user").WaitForAsync();
-            await using (var scope = identity.Services.CreateAsyncScope())
+            await page.Locator("#workspace-user").WaitForAsync(new() { State = WaitForSelectorState.Attached });
+            await using (AsyncServiceScope scope = identity.Services.CreateAsyncScope())
             {
-                var users = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
-                var reader = await users.FindByNameAsync("browser-reader");
+                UserManager<Account> users = scope.ServiceProvider.GetRequiredService<UserManager<Account>>();
+                Account? reader = await users.FindByNameAsync("browser-reader");
                 Assert.IsNotNull(reader);
                 Assert.IsTrue((await users.UpdateSecurityStampAsync(reader)).Succeeded);
             }
@@ -142,28 +211,34 @@ public sealed class WorkspaceBrowserTests
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             const string setupSecret = "test-only-bootstrap-secret-with-adequate-length";
-            using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token, seedAccounts: false);
-            using var factory = new BrowserFactory(database.ConnectionString, setupSecret, TimeSpan.FromSeconds(15), identity.Address);
+            using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token, seedAccounts: false);
+            TimeSpan cookieLifetime = TimeSpan.FromSeconds(15);
+            using BrowserFactory factory = new(database.ConnectionString, setupSecret, cookieLifetime, identity.Address);
             factory.UseKestrel(0);
             factory.StartServer();
-            await using (var scope = identity.Services.CreateAsyncScope())
+            CookieAuthenticationOptions cookie = factory.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+                .Get(IdentityConstants.ApplicationScheme);
+            Assert.AreEqual(cookieLifetime, cookie.ExpireTimeSpan);
+            Assert.IsFalse(cookie.SlidingExpiration);
+            await using (AsyncServiceScope scope = identity.Services.CreateAsyncScope())
                 Assert.AreEqual(InitialAdministratorStatus.Created, (await scope.ServiceProvider.GetRequiredService<InitialAdministrator>()
                     .CreateAsync(setupSecret, "admin", "Strong-Password-123", token)).Status);
-            var baseAddress = factory.ClientOptions.BaseAddress.ToString().TrimEnd('/');
-            using var playwright = await Playwright.CreateAsync();
-            await using var browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
-            await using var context = await browser.NewContextAsync();
-            var page = await context.NewPageAsync();
-            await using var wasmGate = await AutoRenderGate.HoldAsync(page);
+            string baseAddress = factory.ClientOptions.BaseAddress.ToString().TrimEnd('/');
+            using IPlaywright playwright = await Playwright.CreateAsync();
+            await using IBrowser browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
+            await using IBrowserContext context = await browser.NewContextAsync();
+            IPage page = await context.NewPageAsync();
+            await using AutoRenderGate wasmGate = await AutoRenderGate.HoldAsync(page);
             await page.GotoAsync(baseAddress + "/workspace");
+            await page.GetByRole(AriaRole.Link, new() { Name = "登入", Exact = true }).ClickAsync();
             await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("admin");
             await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
-            var beforeLogin = DateTimeOffset.UtcNow;
             await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
-            await page.Locator("[data-runtime='Server']").WaitForAsync(new() { Timeout = 60000 });
+            await Assertions.Expect(page.Locator(".console-session")).ToHaveAttributeAsync("data-runtime", "Server", new() { Timeout = 15000 });
+            DateTimeOffset latestCookieExpiration = DateTimeOffset.UtcNow + cookieLifetime;
             await wasmGate.ReleaseAsync();
-            Assert.AreEqual("admin", await page.Locator("#workspace-user").InnerTextAsync());
-            var remaining = beforeLogin.AddSeconds(17) - DateTimeOffset.UtcNow;
+            Assert.AreEqual("admin", await page.Locator("#workspace-user").TextContentAsync());
+            TimeSpan remaining = latestCookieExpiration - DateTimeOffset.UtcNow;
             if (remaining > TimeSpan.Zero) await Task.Delay(remaining, token);
             await ConfirmExpiredAsync(page);
             Assert.AreEqual(0, await page.Locator("#workspace-user").CountAsync());
@@ -172,15 +247,18 @@ public sealed class WorkspaceBrowserTests
     [TestMethod]
     public async Task TimeSeriesChart_RendersRealTimeAxisInServerAndWebAssembly()
     {
-        using var factory = new BrowserFactory("Server=unused;Database=unused", "unused");
+        using BrowserFactory factory = new("Server=unused;Database=unused", "unused");
         factory.UseKestrel(0);
         factory.StartServer();
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
-        await using var context = await browser.NewContextAsync();
-        var page = await context.NewPageAsync();
-        await using var wasmGate = await AutoRenderGate.HoldAsync(page);
-        await page.GotoAsync(factory.ClientOptions.BaseAddress.ToString().TrimEnd('/') + "/__test/chart");
+        using IPlaywright playwright = await Playwright.CreateAsync();
+        await using IBrowser browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
+        await using IBrowserContext context = await browser.NewContextAsync();
+        IPage? page = await context.NewPageAsync();
+        await using AutoRenderGate wasmGate = await AutoRenderGate.HoldAsync(page);
+        page.PageError += (_, error) => TestContext.WriteLine(error);
+        page.Console += (_, message) => TestContext.WriteLine($"{message.Type}: {message.Text}");
+        IResponse? response = await page.GotoAsync(factory.ClientOptions.BaseAddress.ToString().TrimEnd('/') + "/__test/chart");
+        Assert.IsTrue(response?.Ok, $"Chart harness HTTP status: {response?.Status}.");
         await AssertChartAsync(page, "Server");
         Assert.IsNull(await page.EvaluateAsync<string?>("() => localStorage.getItem('blazor-resource-hash:Vigiloom.Web.Client')"));
         await wasmGate.ReleaseAsync();
@@ -190,12 +268,23 @@ public sealed class WorkspaceBrowserTests
         await AssertChartAsync(page, "WebAssembly");
     }
 
+    private static async Task OpenAccountMenuAsync(IPage page)
+    {
+        ILocator menu = page.Locator(".console-session:is([data-runtime='Server'], [data-runtime='WebAssembly']) details");
+        if (await menu.GetAttributeAsync("open") is null)
+            await menu.Locator("summary").ClickAsync();
+    }
+
     private static async Task ConfirmExpiredAsync(IPage page)
     {
-        var expired = page.GetByRole(AriaRole.Heading, new() { Name = "登入已過期或權限已變更" });
+        ILocator? expired = page.GetByRole(AriaRole.Heading, new() { Name = "登入已過期或權限已變更" });
         if (!await expired.IsVisibleAsync())
         {
-            try { await page.GetByRole(AriaRole.Button, new() { Name = "重新確認登入狀態" }).ClickAsync(new() { Timeout = 10000 }); }
+            try
+            {
+                await OpenAccountMenuAsync(page);
+                await page.GetByRole(AriaRole.Button, new() { Name = "重新確認登入狀態" }).ClickAsync(new() { Timeout = 10000 });
+            }
             catch (TimeoutException) { if (!await expired.IsVisibleAsync()) throw; }
         }
         await expired.WaitForAsync();
@@ -205,16 +294,19 @@ public sealed class WorkspaceBrowserTests
     {
         await page.Locator($"figure[data-runtime='{runtime}']").WaitForAsync(new() { Timeout = 60000 });
         await page.WaitForFunctionAsync("() => { const el = document.querySelector('.time-series-chart [role=img] > div'); return el && window.echarts?.getInstanceByDom(el); }", null, new() { Timeout = 60000 });
-        var result = await page.EvaluateAsync<System.Text.Json.JsonElement>("""
+        System.Text.Json.JsonElement result = await page.EvaluateAsync<System.Text.Json.JsonElement>("""
             () => {
-                const chart = window.echarts.getInstanceByDom(document.querySelector('.time-series-chart [role=img] > div'));
+                const plot = document.querySelector('.time-series-chart [role=img] > div');
+                const chart = window.echarts.getInstanceByDom(plot);
                 const options = chart.getOption();
-                return { axis: options.xAxis[0].type, data: options.series[0].data, connect: options.series[0].connectNulls };
+                return { axis: options.xAxis[0].type, data: options.series[0].data, connect: options.series[0].connectNulls,
+                    renderedWidth: chart.getWidth(), availableWidth: plot.clientWidth };
             }
             """);
         Assert.AreEqual("time", result.GetProperty("axis").GetString());
         Assert.IsFalse(result.GetProperty("connect").GetBoolean());
-        var data = result.GetProperty("data");
+        Assert.AreEqual(result.GetProperty("availableWidth").GetInt32(), result.GetProperty("renderedWidth").GetInt32(), 2);
+        System.Text.Json.JsonElement data = result.GetProperty("data");
         Assert.AreEqual(3, data.GetArrayLength());
         Assert.AreEqual(60000L, data[1][0].GetInt64() - data[0][0].GetInt64());
         Assert.AreEqual(43140000L, data[2][0].GetInt64() - data[1][0].GetInt64());
@@ -225,6 +317,7 @@ public sealed class WorkspaceBrowserTests
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
+            builder.UseUrls("http://127.0.0.1:0");
             builder.UseEnvironment("Development");
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
             {
@@ -242,10 +335,17 @@ public sealed class WorkspaceBrowserTests
             }));
             builder.ConfigureServices(services => services.AddTransient<IStartupFilter, ChartHarnessStartupFilter>());
             if (cookieLifetime is { } lifetime)
-                builder.ConfigureServices(services => services.ConfigureApplicationCookie(options =>
+                builder.ConfigureServices(services => services.PostConfigure<CookieAuthenticationOptions>(IdentityConstants.ApplicationScheme, options =>
                 {
                     options.ExpireTimeSpan = lifetime;
                     options.SlidingExpiration = false;
+                    Func<CookieValidatePrincipalContext, Task> validate = options.Events.OnValidatePrincipal;
+                    options.Events.OnValidatePrincipal = async context =>
+                    {
+                        await validate(context);
+                        // The application's principal validator can explicitly renew a cookie.
+                        context.ShouldRenew = false;
+                    };
                 }));
         }
     }

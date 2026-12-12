@@ -10,21 +10,22 @@ namespace Vigiloom.Web.Tests;
 public sealed class EventSummaryTests
 {
     [TestMethod]
-    [DataRow("en", "Application logs: 來源：原文 版本")]
-    [DataRow("zh-Hans", "应用程序日志：來源：原文 版本")]
-    public void LocalizesOnlySystemLabel(string culture, string expected)
+    [DataRow("en", "Application logs: 來源：原文 版本", "Slow application request")]
+    [DataRow("zh-Hans", "应用程序日志：來源：原文 版本", "应用程序请求延迟")]
+    public void LocalizesOnlySystemLabel(string culture, string expected, string slowSummary)
     {
-        var previous = CultureInfo.CurrentUICulture;
+        CultureInfo previous = CultureInfo.CurrentUICulture;
         try
         {
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(culture);
-            using var services = new ServiceCollection().AddLogging().AddLocalization().BuildServiceProvider();
-            var localizer = services.GetRequiredService<IStringLocalizer<EventText>>();
-            var entry = new EventTimelineEntry("service-log", DateTimeOffset.UtcNow, Guid.Empty, "service",
+            using ServiceProvider services = new ServiceCollection().AddLogging().AddLocalization().BuildServiceProvider();
+            IStringLocalizer<EventText> localizer = services.GetRequiredService<IStringLocalizer<EventText>>();
+            EventTimelineEntry entry = new("service-log", DateTimeOffset.UtcNow, Guid.Empty, "service",
                 "應用程式日誌：來源：原文 版本", "", "/");
 
             Assert.AreEqual(expected, EventSummary.Format(entry, localizer));
             Assert.AreEqual("未知：原文", EventSummary.Format(entry with { Summary = "未知：原文" }, localizer));
+            Assert.AreEqual(slowSummary, EventSummary.Format(entry with { Source = "service-trace", Summary = TraceTimelineSummary.Slow }, localizer));
         }
         finally { CultureInfo.CurrentUICulture = previous; }
     }
@@ -34,13 +35,13 @@ public sealed class EventSummaryTests
     [DataRow("zh-Hans", "解析版本 2；11111111-1111-1111-1111-111111111111/22222222-2222-2222-2222-222222222222；原文：版本；原文：不變\n來源")]
     public void LocalizesEvidenceWithoutModifyingOriginalLog(string culture, string expected)
     {
-        var previous = CultureInfo.CurrentUICulture;
+        CultureInfo previous = CultureInfo.CurrentUICulture;
         try
         {
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(culture);
-            using var services = new ServiceCollection().AddLogging().AddLocalization().BuildServiceProvider();
-            var localizer = services.GetRequiredService<IStringLocalizer<EventText>>();
-            var entry = new EventTimelineEntry("host-log", DateTimeOffset.UtcNow, Guid.Empty, "device", "",
+            using ServiceProvider services = new ServiceCollection().AddLogging().AddLocalization().BuildServiceProvider();
+            IStringLocalizer<EventText> localizer = services.GetRequiredService<IStringLocalizer<EventText>>();
+            EventTimelineEntry entry = new("host-log", DateTimeOffset.UtcNow, Guid.Empty, "device", "",
                 "解析版本 2；11111111-1111-1111-1111-111111111111/22222222-2222-2222-2222-222222222222；原文：版本；原文：不變\n來源", "/");
 
             Assert.AreEqual(expected, EventEvidence.Format(entry, localizer));
@@ -58,13 +59,13 @@ public sealed class EventSummaryTests
     [DataRow("service-trace", "Trace abc；Span def", "Trace abc；Span def")]
     public void LocalizesKnownEvidenceFormats(string source, string evidence, string expected)
     {
-        var previous = CultureInfo.CurrentUICulture;
+        CultureInfo previous = CultureInfo.CurrentUICulture;
         try
         {
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("en");
-            using var services = new ServiceCollection().AddLogging().AddLocalization().BuildServiceProvider();
-            var localizer = services.GetRequiredService<IStringLocalizer<EventText>>();
-            var entry = new EventTimelineEntry(source, DateTimeOffset.UtcNow, Guid.Empty, "device", "", evidence, "/");
+            using ServiceProvider services = new ServiceCollection().AddLogging().AddLocalization().BuildServiceProvider();
+            IStringLocalizer<EventText> localizer = services.GetRequiredService<IStringLocalizer<EventText>>();
+            EventTimelineEntry entry = new(source, DateTimeOffset.UtcNow, Guid.Empty, "device", "", evidence, "/");
 
             Assert.AreEqual(expected, EventEvidence.Format(entry, localizer));
         }

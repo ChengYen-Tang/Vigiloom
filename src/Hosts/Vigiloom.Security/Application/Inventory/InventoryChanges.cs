@@ -13,23 +13,23 @@ internal static class InventoryChanges
         IEnumerable<InventoryEntry> previous, IEnumerable<InventoryEntry> current)
     {
         // Source keys are case-sensitive even when the SQL Server collation is not.
-        var remaining = new Dictionary<string, InventoryEntry>(StringComparer.Ordinal);
-        foreach (var entry in previous)
+        Dictionary<string, InventoryEntry>? remaining = new(StringComparer.Ordinal);
+        foreach (InventoryEntry? entry in previous)
             if (!remaining.TryAdd(entry.Key, entry))
                 throw new ArgumentException("The previous snapshot contains duplicate keys.", nameof(previous));
 
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        var changes = new List<InventoryChange>();
-        foreach (var entry in current)
+        HashSet<string>? seen = new(StringComparer.Ordinal);
+        List<InventoryChange> changes = new();
+        foreach (InventoryEntry? entry in current)
         {
             if (!seen.Add(entry.Key))
                 throw new ArgumentException("The current snapshot contains duplicate keys.", nameof(current));
-            if (!remaining.Remove(entry.Key, out var before))
+            if (!remaining.Remove(entry.Key, out InventoryEntry? before))
                 changes.Add(new(InventoryChangeKind.Added, null, entry));
             else if (!SameContent(before, entry))
                 changes.Add(new(InventoryChangeKind.Modified, before, entry));
         }
-        foreach (var entry in remaining.Values)
+        foreach (InventoryEntry? entry in remaining.Values)
             changes.Add(new(InventoryChangeKind.Removed, entry, null));
         return changes;
     }

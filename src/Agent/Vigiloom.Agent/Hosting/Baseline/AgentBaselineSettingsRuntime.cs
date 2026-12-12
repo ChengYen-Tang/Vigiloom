@@ -7,7 +7,7 @@ namespace Vigiloom.Agent.Hosting.Baseline;
 /// <summary>Last-good baseline policy bound to the active Agent identity.</summary>
 internal sealed class AgentBaselineSettingsRuntime
 {
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private AgentSettingsOwner? owner;
     private AgentSavedBaselineSettings? saved;
     private AgentConfigurationFailure? failure;

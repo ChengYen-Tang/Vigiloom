@@ -1,5 +1,8 @@
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.HostMonitoring.Application;
@@ -20,20 +23,20 @@ public sealed class HostMetricBehaviorTests(TestContext context)
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             await HostTestDatabase.InitializeAsync(database.ConnectionString, token);
-            var options = Options(database.ConnectionString);
-            var settings = new HostMetricConfiguration(new PooledDbContextFactory<HostMonitoringDbContext>(options), TimeProvider.System);
-            var device = Guid.CreateVersion7();
-            var actor = Guid.CreateVersion7();
-            var platform = await settings.GetAsync(null, token);
-            var updated = await settings.UpdateAsync(null, new(new(45, 90), platform.Version), actor, token);
+            DbContextOptions<HostMonitoringDbContext> options = Options(database.ConnectionString);
+            HostMetricConfiguration settings = new(new PooledDbContextFactory<HostMonitoringDbContext>(options), TimeProvider.System);
+            Guid device = Guid.CreateVersion7();
+            Guid actor = Guid.CreateVersion7();
+            AgentMetricSettingsView platform = await settings.GetAsync(null, token);
+            AgentMetricSettingsView? updated = await settings.UpdateAsync(null, new(new(45, 90), platform.Version), actor, token);
             Assert.IsNotNull(updated);
-            var inherited = await settings.GetAsync(device, token);
+            AgentMetricSettingsView inherited = await settings.GetAsync(device, token);
             Assert.AreEqual(updated.Effective, inherited.Effective);
-            var custom = await settings.UpdateAsync(device, new(new(null, 120), inherited.Version), actor, token);
+            AgentMetricSettingsView? custom = await settings.UpdateAsync(device, new(new(null, 120), inherited.Version), actor, token);
             Assert.IsNotNull(custom);
             Assert.AreEqual(new AgentMetricSettings(45, 120), custom.Effective.Settings);
             Assert.IsNull(await settings.UpdateAsync(device, new(new(null, 180), inherited.Version), actor, token));
-            var cleared = await settings.UpdateAsync(device, new(new(null, null), custom.Version), actor, token);
+            AgentMetricSettingsView? cleared = await settings.UpdateAsync(device, new(new(null, null), custom.Version), actor, token);
             Assert.IsNotNull(cleared);
             Assert.AreEqual(updated.Effective.Settings, cleared.Effective.Settings);
         }, context.CancellationToken);
@@ -43,34 +46,236 @@ public sealed class HostMetricBehaviorTests(TestContext context)
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             await HostTestDatabase.InitializeAsync(database.ConnectionString, token);
-            var options = Options(database.ConnectionString);
-            var factory = new PooledDbContextFactory<HostMonitoringDbContext>(options);
-            var start = new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
-            var device = Guid.CreateVersion7();
-            var agent = Guid.CreateVersion7();
-            var batch = Guid.CreateVersion7();
-            await using (var db = await factory.CreateDbContextAsync(token))
+            DbContextOptions<HostMonitoringDbContext> options = Options(database.ConnectionString);
+            PooledDbContextFactory<HostMonitoringDbContext> factory = new(options);
+            DateTimeOffset start = new(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
+            Guid device = Guid.CreateVersion7();
+            Guid agent = Guid.CreateVersion7();
+            Guid batch = Guid.CreateVersion7();
+            await using (HostMonitoringDbContext db = await factory.CreateDbContextAsync(token))
             {
                 db.InboxStates.Add(new HostInboxState { Id = agent, DeviceId = device, DeviceGeneration = 1 });
-                void Add(int ordinal, int minute, string source, double value) => db.HostMetrics.Add(new HostMetric(agent, batch, ordinal,
-                    new(Guid.CreateVersion7(), start.AddMinutes(minute), AgentMetricKind.CpuCorePercent, source, null, value), start));
+                void Add(int ordinal, int minute, string source, double value, string? dimension = null) => db.HostMetrics.Add(new HostMetric(agent, batch, ordinal,
+                    new(Guid.CreateVersion7(), start.AddMinutes(minute), AgentMetricKind.CpuCorePercent, source, dimension, value), start));
                 Add(0, 1, "cpu", 10); Add(1, 2, "cpu", 20); Add(2, 6, "cpu", 30); Add(3, 6, "CPU", 99);
+                Add(4, 6, "cpu ", 88); Add(5, 6, "cpu", 77, "");
                 await db.SaveChangesAsync(token);
+                string previous = (await db.Database.GetAppliedMigrationsAsync(token))
+                    .Single(x => x.EndsWith("_HostUpdateReceipts", StringComparison.Ordinal));
+                IMigrator migrator = db.GetService<IMigrator>();
+                await migrator.MigrateAsync(previous, token);
+                Assert.AreEqual(0, await db.Database.SqlQueryRaw<int>(
+                    "SELECT COUNT(*) AS [Value] FROM sys.partitions WHERE object_id = OBJECT_ID('agent.HostMetrics') AND index_id > 0 AND data_compression_desc <> 'NONE'").SingleAsync(token));
+                await migrator.MigrateAsync(null, token);
+                Assert.AreEqual(0, await db.Database.SqlQueryRaw<int>(
+                    "SELECT COUNT(*) AS [Value] FROM sys.partitions WHERE object_id = OBJECT_ID('agent.HostMetrics') AND index_id > 0 AND data_compression_desc <> 'PAGE'").SingleAsync(token));
+                Assert.IsFalse(await db.Database.SqlQueryRaw<bool>("""
+                    SELECT [has_filter] AS [Value] FROM sys.indexes
+                    WHERE [object_id] = OBJECT_ID('agent.HostMetrics') AND [name] = 'IX_HostMetrics_Retention'
+                    """).SingleAsync(token));
+                Assert.AreEqual(0, await db.Database.SqlQueryRaw<int>(
+                    "SELECT COUNT(*) AS [Value] FROM sys.partitions WHERE object_id = OBJECT_ID('agent.HostMetricRollups') AND index_id > 0 AND data_compression_desc <> 'PAGE'").SingleAsync(token));
+                Assert.AreEqual(6, await db.HostMetrics.CountAsync(token));
             }
-            await new HostMetricMaintenance(factory, NullLogger<HostMetricMaintenance>.Instance).RollupAsync(token);
-            await using (var db = await factory.CreateDbContextAsync(token))
+            HostMetricMaintenance maintenance = new(factory, NullLogger<HostMetricMaintenance>.Instance);
+            await maintenance.RollupAsync(token);
+            await using (HostMonitoringDbContext db = await factory.CreateDbContextAsync(token))
             {
-                db.HostMetrics.Add(new HostMetric(agent, batch, 4,
-                    new(Guid.CreateVersion7(), start.AddMinutes(7), AgentMetricKind.CpuCorePercent, "cpu", null, 50), start));
+                string? previous = (await db.Database.GetAppliedMigrationsAsync(token))
+                    .Single(x => x.EndsWith("_CompressHostMetrics", StringComparison.Ordinal));
+                IMigrator migrator = db.GetService<IMigrator>();
+                int count = await db.HostMetricRollups.CountAsync(token);
+                Assert.IsGreaterThan(0, count);
+                await migrator.MigrateAsync(previous, token);
+                await migrator.MigrateAsync(null, token);
+                Assert.AreEqual(count, await db.HostMetricRollups.CountAsync(token));
+                previous = (await db.Database.GetAppliedMigrationsAsync(token))
+                    .Single(x => x.EndsWith("_CompressHostMetricRollups", StringComparison.Ordinal));
+                await migrator.MigrateAsync(previous, token);
+                Assert.AreEqual(2, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM sys.computed_columns WHERE object_id = OBJECT_ID('agent.HostMetricRollups') AND name IN ('SourceBytes','DimensionBytes') AND is_persisted = 1").SingleAsync(token));
+                await migrator.MigrateAsync(null, token);
+                Assert.AreEqual(0, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM sys.computed_columns WHERE object_id = OBJECT_ID('agent.HostMetricRollups') AND name IN ('SourceBytes','DimensionBytes') AND is_persisted = 1").SingleAsync(token));
+                Assert.AreEqual(0, await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM sys.partitions WHERE object_id = OBJECT_ID('agent.HostMetricRollups') AND index_id > 0 AND data_compression_desc <> 'PAGE'").SingleAsync(token));
+                List<HostMetricRollup> series = await db.HostMetricRollups.AsNoTracking().ToListAsync(token);
+                Assert.HasCount(count, series);
+                Assert.Contains(x => x.Source == "CPU" && x.Dimension is null, series);
+                Assert.Contains(x => x.Source == "cpu " && x.Dimension is null, series);
+                Assert.Contains(x => x.Source == "cpu" && x.Dimension == "", series);
+                Assert.Contains(x => x.Source == "cpu" && x.Dimension is null, series);
+            }
+            await using (HostMonitoringDbContext db = await factory.CreateDbContextAsync(token))
+            {
+                db.HostMetrics.Add(new HostMetric(agent, batch, 6,
+                    new(Guid.CreateVersion7(), start.AddMinutes(5).AddTicks(1), AgentMetricKind.CpuCorePercent, "cpu", null, 50), start));
                 await db.SaveChangesAsync(token);
             }
-            var result = await new HostMetricReader(factory).AggregateAsync(device, agent, start, start.AddMinutes(10),
+            HostMetricAggregate? result = await new HostMetricReader(factory, new FixedClock(start.AddMinutes(10))).AggregateAsync(device, agent, start, start.AddMinutes(10),
                 AgentMetricKind.CpuCorePercent, "cpu", null, 300, token);
             Assert.IsNotNull(result);
             Assert.HasCount(2, result.Buckets);
             Assert.AreEqual(15d, result.Buckets[0].Average);
             Assert.AreEqual(40d, result.Buckets[1].Average);
             Assert.AreEqual(2L, result.Buckets[1].Samples);
+
+            DateTimeOffset cutoff = start.AddMinutes(2);
+            await maintenance.RollupAsync(token);
+            await maintenance.RollupAsync(token);
+            await using (HostMonitoringDbContext db = await factory.CreateDbContextAsync(token))
+            {
+                DateTimeOffset window = start.AddMinutes(5);
+                byte[] sourceBytes = System.Text.Encoding.Unicode.GetBytes("cpu");
+                HostMetricRollup merged = await db.HostMetricRollups.SingleAsync(rollup =>
+                    rollup.AgentId == agent && rollup.WindowStart == window && rollup.Dimension == null &&
+                    rollup.SourceBytes == sourceBytes, token);
+                Assert.AreEqual(2L, merged.Count);
+                Assert.AreEqual(start.AddMinutes(6), merged.LastOccurredAt);
+                Assert.AreEqual(30d, merged.Minimum);
+                Assert.AreEqual(50d, merged.Maximum);
+                Assert.AreEqual(80d, merged.Sum, 1e-12);
+                await db.HostMetrics.Where(x => x.OccurredAt < cutoff).ExecuteDeleteAsync(token);
+            }
+            HostMetricReader retainedHistory = new(factory, new FixedClock(cutoff.AddHours(24)));
+            HostMetricAggregate? clipped = await retainedHistory.AggregateAsync(device, agent, start, start.AddMinutes(10),
+                AgentMetricKind.CpuCorePercent, "cpu", null, 300, token);
+            Assert.IsNotNull(clipped);
+            Assert.HasCount(2, clipped.Buckets);
+            Assert.AreEqual(20d, clipped.Buckets[0].Average);
+            Assert.IsFalse(clipped.HasIncompleteBuckets);
+        }, context.CancellationToken);
+
+    [TestMethod]
+    public Task PerformanceSamplesMatchEachSeparateMetricPage() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            await HostTestDatabase.InitializeAsync(database.ConnectionString, token);
+            PooledDbContextFactory<HostMonitoringDbContext> factory = new(Options(database.ConnectionString));
+            DateTimeOffset from = new(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
+            DateTimeOffset until = from.AddMinutes(5);
+            Guid device = Guid.CreateVersion7();
+            Guid firstAgent = Guid.CreateVersion7();
+            Guid secondAgent = Guid.CreateVersion7();
+            Guid otherAgent = Guid.CreateVersion7();
+            Guid batch = Guid.CreateVersion7();
+            AgentMetricKind[] kinds = [AgentMetricKind.CpuTotalPercent, AgentMetricKind.MemoryTotalBytes, AgentMetricKind.MemoryAvailableBytes,
+                AgentMetricKind.VolumeTotalBytes, AgentMetricKind.VolumeAvailableBytes];
+            await using (HostMonitoringDbContext db = await factory.CreateDbContextAsync(token))
+            {
+                db.InboxStates.AddRange(new HostInboxState { Id = firstAgent, DeviceId = device, DeviceGeneration = 1 },
+                    new HostInboxState { Id = secondAgent, DeviceId = device, DeviceGeneration = 2 },
+                    new HostInboxState { Id = otherAgent, DeviceId = Guid.CreateVersion7(), DeviceGeneration = 1 });
+                for (int i = 0; i < 202; i++)
+                    Add(i % 2 == 0 ? firstAgent : secondAgent, i, from.AddSeconds(i / 2), AgentMetricKind.CpuTotalPercent);
+                for (int i = 1; i < kinds.Length; i++) Add(firstAgent, 202 + i, from, kinds[i]);
+                Add(firstAgent, 210, until, AgentMetricKind.CpuTotalPercent);
+                Add(firstAgent, 211, from, AgentMetricKind.CpuCorePercent);
+                Add(otherAgent, 212, from.AddSeconds(290), AgentMetricKind.CpuTotalPercent);
+                await db.SaveChangesAsync(token);
+
+                void Add(Guid agent, int ordinal, DateTimeOffset at, AgentMetricKind kind) => db.HostMetrics.Add(new HostMetric(agent, batch, ordinal,
+                    new(Guid.CreateVersion7(), at, kind, "perf", null, ordinal), until));
+            }
+
+            HostMetricReader reader = new(factory, new FixedClock(until));
+            HostMetricValue[] samples = await reader.GetPerformanceAsync(device, from, until, token);
+            Assert.HasCount(204, samples);
+            foreach (AgentMetricKind kind in kinds)
+            {
+                HostMetricPage? page = await reader.GetAsync(device, from, until, null, kind, token);
+                Assert.IsNotNull(page);
+                Assert.AreSequenceEqual(page.Items, samples.Where(sample => sample.Kind == kind));
+            }
+        }, context.CancellationToken);
+
+    [TestMethod]
+    public Task RollupFailureDoesNotMarkRawSamplesAggregated() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            await HostTestDatabase.InitializeAsync(database.ConnectionString, token);
+            PooledDbContextFactory<HostMonitoringDbContext> factory = new(Options(database.ConnectionString));
+            await using HostMonitoringDbContext db = await factory.CreateDbContextAsync(token);
+            DateTimeOffset now = new(2026, 11, 1, 0, 1, 0, TimeSpan.Zero);
+            Guid agent = Guid.CreateVersion7();
+            Guid batch = Guid.CreateVersion7();
+            db.HostMetrics.AddRange(
+                new HostMetric(agent, batch, 0, new(Guid.CreateVersion7(), now, AgentMetricKind.CpuTotalPercent, "cpu", null, 10), now),
+                new HostMetric(agent, batch, 1, new(Guid.CreateVersion7(), now.AddSeconds(1), AgentMetricKind.CpuTotalPercent, "cpu", null, 20), now));
+            await db.SaveChangesAsync(token);
+            await db.Database.ExecuteSqlRawAsync("""
+                ALTER TABLE [agent].[HostMetricRollups] ADD CONSTRAINT CK_RejectRollupForTest CHECK (Maximum <= 15)
+                """, token);
+            HostMetricMaintenance maintenance = new(factory, NullLogger<HostMetricMaintenance>.Instance);
+
+            SqlException error = await Assert.ThrowsAsync<SqlException>(() => maintenance.RollupAsync(token));
+            Assert.AreEqual(547, error.Number);
+            Assert.AreEqual(0, await db.HostMetrics.CountAsync(metric => metric.Aggregated, token));
+            Assert.IsFalse(await db.HostMetricRollups.AnyAsync(token));
+
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE [agent].[HostMetricRollups] DROP CONSTRAINT CK_RejectRollupForTest", token);
+            await maintenance.RollupAsync(token);
+            HostMetricRollup rollup = await db.HostMetricRollups.SingleAsync(token);
+            Assert.AreEqual(2, await db.HostMetrics.CountAsync(metric => metric.Aggregated, token));
+            Assert.AreEqual(2L, rollup.Count);
+            Assert.AreEqual(30d, rollup.Sum, 1e-12);
+        }, context.CancellationToken);
+
+    [TestMethod]
+    [DataRow(300)]
+    [DataRow(60)]
+    public Task SnapshotHistoryReadsCommittedSamplesDuringAnInProgressRollup(int bucketSeconds) =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            SqlConnectionStringBuilder master = new(database.ConnectionString) { InitialCatalog = "master", Pooling = false };
+            await using (SqlConnection connection = new(master.ConnectionString))
+            {
+                await connection.OpenAsync(token);
+                await using SqlCommand enable = connection.CreateCommand();
+                // SqlTestDatabase generates and owns this database name.
+                enable.CommandText = $"ALTER DATABASE [{database.DatabaseName}] SET ALLOW_SNAPSHOT_ISOLATION ON";
+                await enable.ExecuteNonQueryAsync(token);
+            }
+            await HostTestDatabase.InitializeAsync(database.ConnectionString, token);
+            PooledDbContextFactory<HostMonitoringDbContext> factory = new(Options(database.ConnectionString));
+            DateTimeOffset start = new(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
+            DateTimeOffset end = start.AddMinutes(5);
+            DateTimeOffset first = start.AddMinutes(1);
+            DateTimeOffset second = start.AddMinutes(2);
+            Guid device = Guid.CreateVersion7();
+            Guid agent = Guid.CreateVersion7();
+            Guid batch = Guid.CreateVersion7();
+            Guid firstMetric = Guid.CreateVersion7();
+            await using HostMonitoringDbContext writer = await factory.CreateDbContextAsync(token);
+            writer.InboxStates.Add(new HostInboxState { Id = agent, DeviceId = device, DeviceGeneration = 1 });
+            writer.HostMetrics.AddRange(
+                new HostMetric(agent, batch, 0, new(firstMetric, first, AgentMetricKind.CpuCorePercent, "cpu", null, 10), start),
+                new HostMetric(agent, batch, 1, new(Guid.CreateVersion7(), second, AgentMetricKind.CpuCorePercent, "cpu", null, 30), start));
+            await writer.SaveChangesAsync(token);
+
+            await using IDbContextTransaction rollup = await writer.Database.BeginTransactionAsync(token);
+            await writer.Database.ExecuteSqlAsync($"""
+                DECLARE @result int;
+                EXEC @result = sys.sp_getapplock @Resource = N'Vigiloom.HostMetricRollupBackfill',
+                    @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 0;
+                IF @result < 0 THROW 51000, 'Failed to set up the rollup writer lock.', 1;
+                UPDATE agent.HostMetrics SET Aggregated = 1 WHERE AgentId = {agent} AND MessageId = {firstMetric};
+                INSERT agent.HostMetricRollups (AgentId, Kind, Source, WindowStart, LastOccurredAt, [Count], Minimum, Maximum, [Sum])
+                VALUES ({agent}, {(int)AgentMetricKind.CpuCorePercent}, N'cpu', {start}, {first}, 1, 10, 10, 10);
+                """, token);
+            HostMetricReader reader = new(factory, new FixedClock(end));
+            using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(3));
+            HostMetricAggregate? during = await reader.AggregateAsync(device, agent, start, end,
+                AgentMetricKind.CpuCorePercent, "cpu", null, bucketSeconds, deadline.Token);
+            await rollup.CommitAsync(token);
+            HostMetricAggregate? after = await reader.AggregateAsync(device, agent, start, end,
+                AgentMetricKind.CpuCorePercent, "cpu", null, bucketSeconds, token);
+
+            Assert.IsNotNull(during);
+            Assert.IsNotNull(after);
+            Assert.IsFalse(during.HasIncompleteBuckets);
+            Assert.IsFalse(after.HasIncompleteBuckets);
+            Assert.AreEqual(2L, during.Buckets.Sum(bucket => bucket.Samples));
+            Assert.AreEqual(40d, during.Buckets.Sum(bucket => bucket.Average * bucket.Samples));
+            Assert.AreSequenceEqual(during.Buckets, after.Buckets);
         }, context.CancellationToken);
 
     [TestMethod]
@@ -78,31 +283,118 @@ public sealed class HostMetricBehaviorTests(TestContext context)
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             await HostTestDatabase.InitializeAsync(database.ConnectionString, token);
-            var factory = new PooledDbContextFactory<HostMonitoringDbContext>(Options(database.ConnectionString));
-            var now = DateTimeOffset.UtcNow;
-            var agent = Guid.CreateVersion7();
-            var device = Guid.CreateVersion7();
-            var batch = Guid.CreateVersion7();
-            var oldId = Guid.CreateVersion7();
-            var recentId = Guid.CreateVersion7();
-            await using (var db = await factory.CreateDbContextAsync(token))
+            PooledDbContextFactory<HostMonitoringDbContext> factory = new(Options(database.ConnectionString));
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            Guid agent = Guid.CreateVersion7();
+            Guid device = Guid.CreateVersion7();
+            Guid batch = Guid.CreateVersion7();
+            Guid oldId = Guid.CreateVersion7();
+            Guid delayedId = Guid.CreateVersion7();
+            Guid recentId = Guid.CreateVersion7();
+            await using (HostMonitoringDbContext db = await factory.CreateDbContextAsync(token))
             {
                 db.InboxStates.Add(new HostInboxState { Id = agent, DeviceId = device, DeviceGeneration = 1 });
                 db.HostMetrics.Add(new HostMetric(agent, batch, 0,
-                    new(oldId, now.AddDays(-400), AgentMetricKind.CpuCorePercent, "cpu", null, 10), now));
+                    new(oldId, now.AddHours(-25), AgentMetricKind.CpuCorePercent, "cpu", null, 10), now));
                 db.HostMetrics.Add(new HostMetric(agent, batch, 1,
-                    new(recentId, now.AddDays(-1), AgentMetricKind.CpuCorePercent, "cpu", null, 20), now));
+                    new(recentId, now.AddHours(-23), AgentMetricKind.CpuCorePercent, "cpu", null, 20), now));
                 await db.SaveChangesAsync(token);
             }
-            var maintenance = new HostMetricMaintenance(factory, NullLogger<HostMetricMaintenance>.Instance);
+            HostMetricMaintenance maintenance = new(factory, NullLogger<HostMetricMaintenance>.Instance);
             await maintenance.RollupAsync(token);
-            await maintenance.RetainAsync(token);
-            await using var result = await factory.CreateDbContextAsync(token);
+            await using (HostMonitoringDbContext db = await factory.CreateDbContextAsync(token))
+            {
+                db.HostMetrics.Add(new HostMetric(agent, batch, 2,
+                    new(delayedId, now.AddHours(-25), AgentMetricKind.CpuCorePercent, "delayed", null, 30), now));
+                await db.SaveChangesAsync(token);
+            }
+
+            HostMetricReader history = new(factory, new FixedClock(now));
+            HostMetricPage? page = await history.GetAsync(device, now.AddHours(-25), now.AddHours(-1), null, null, token);
+            Assert.IsNotNull(page);
+            Assert.AreEqual(20d, Assert.ContainsSingle(page.Items).Value);
+            HostMetricSeriesPage? series = await history.GetSeriesAsync(device, now.AddHours(-25), now.AddHours(-1), AgentMetricKind.CpuCorePercent, 0, token);
+            Assert.IsNotNull(series);
+            Assert.AreEqual("cpu", Assert.ContainsSingle(series.Items).Source);
+            Assert.AreEqual(1, series.RawRetentionDays);
+            Assert.AreEqual(1, series.RollupRetentionDays);
+            HostMetricAggregate? aggregate = await history.AggregateAsync(device, agent, now.AddHours(-25), now.AddHours(-1),
+                AgentMetricKind.CpuCorePercent, "cpu", null, 300, token);
+            Assert.IsNotNull(aggregate);
+            Assert.AreEqual(20d, Assert.ContainsSingle(aggregate.Buckets).Average);
+            await Assert.ThrowsAsync<ArgumentException>(() => history.GetAsync(device, now.AddHours(-25), now, null, null, token));
+
+            await using (HostMonitoringDbContext writer = await factory.CreateDbContextAsync(token))
+            await using (IDbContextTransaction transaction = await writer.Database.BeginTransactionAsync(token))
+            {
+                writer.HostMetrics.Add(new HostMetric(agent, batch, 3,
+                    new(Guid.CreateVersion7(), now, AgentMetricKind.CpuCorePercent, "cpu", null, 40), now));
+                await writer.SaveChangesAsync(token);
+                using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+                deadline.CancelAfter(TimeSpan.FromSeconds(5));
+                await maintenance.RetainAsync(deadline.Token);
+                await transaction.RollbackAsync(token);
+            }
+            await using HostMonitoringDbContext result = await factory.CreateDbContextAsync(token);
             Assert.IsFalse(await result.HostMetrics.AnyAsync(x => x.MessageId == oldId, token));
+            Assert.IsFalse(await result.HostMetrics.AnyAsync(x => x.MessageId == delayedId, token));
             Assert.IsTrue(await result.HostMetrics.AnyAsync(x => x.MessageId == recentId, token));
-            var rollup = Assert.ContainsSingle(await result.HostMetricRollups.ToListAsync(token));
+            HostMetricRollup rollup = Assert.ContainsSingle(await result.HostMetricRollups.ToListAsync(token));
             Assert.AreEqual(20d, rollup.Sum / rollup.Count);
         }, context.CancellationToken);
+
+    [TestMethod]
+    public Task RetentionRetriesAfterRollupLockTimeout() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            await HostTestDatabase.InitializeAsync(database.ConnectionString, token);
+            PooledDbContextFactory<HostMonitoringDbContext> factory = new(Options(database.ConnectionString));
+            await using HostMonitoringDbContext observer = await factory.CreateDbContextAsync(token);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            Guid expired = Guid.CreateVersion7();
+            observer.HostMetrics.Add(new HostMetric(Guid.CreateVersion7(), Guid.CreateVersion7(), 0,
+                new(expired, now.AddHours(-25), AgentMetricKind.CpuTotalPercent, "cpu", null, 10), now));
+            await observer.SaveChangesAsync(token);
+
+            await using HostMonitoringDbContext rollup = await factory.CreateDbContextAsync(token);
+            await using IDbContextTransaction transaction = await rollup.Database.BeginTransactionAsync(token);
+            await rollup.Database.ExecuteSqlRawAsync("""
+                DECLARE @result int;
+                EXEC @result = sys.sp_getapplock @Resource = N'Vigiloom.HostMetricRollupBackfill',
+                    @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 0;
+                IF @result < 0 THROW 51000, 'The rollup lock fixture could not start.', 1;
+                """, token);
+            using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(10));
+            Task retention = new HostMetricMaintenance(factory, NullLogger<HostMetricMaintenance>.Instance).RetainAsync(deadline.Token);
+            try
+            {
+                bool waiting = false;
+                while (!retention.IsCompleted && !waiting)
+                {
+                    waiting = await observer.Database.SqlQueryRaw<int>("""
+                        SELECT COUNT(*) AS [Value] FROM sys.dm_tran_locks
+                        WHERE resource_database_id = DB_ID() AND resource_type = N'APPLICATION' AND request_status = N'WAIT'
+                        """).SingleAsync(deadline.Token) != 0;
+                    if (!waiting) await Task.Delay(15, deadline.Token);
+                }
+                Assert.IsTrue(waiting, "Retention should wait while rollup holds the maintenance lock.");
+                // Keep the lock beyond the first one-second SQL lock wait.
+                await Task.Delay(TimeSpan.FromMilliseconds(1250), deadline.Token);
+                Assert.IsFalse(retention.IsCompleted, "A lock timeout should leave the retention run active.");
+            }
+            finally
+            {
+                await transaction.RollbackAsync(CancellationToken.None);
+                await retention;
+            }
+            Assert.IsFalse(await observer.HostMetrics.AnyAsync(metric => metric.MessageId == expired, token));
+        }, context.CancellationToken);
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
 
     private static DbContextOptions<HostMonitoringDbContext> Options(string connection) =>
         new DbContextOptionsBuilder<HostMonitoringDbContext>().UseSqlServer(connection,

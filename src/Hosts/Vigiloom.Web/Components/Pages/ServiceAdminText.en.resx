@@ -239,7 +239,7 @@
   <data name="服務發現" xml:space="preserve"><value>Service discovery</value></data>
   <data name="查看最近三分鐘仍有回報的服務；應用服務不需要綁定設備。" xml:space="preserve"><value>View services that have reported in the last three minutes; application services do not need to be bound to devices.</value></data>
   <data name="加入後預設為私人；加入不代表已開始收集或服務正常。" xml:space="preserve"><value>Added services are private by default. Adding a service does not mean collection has started or that it is healthy.</value></data>
-  <data name="立即保存來源憑證" xml:space="preserve"><value>Save the source credential now</value></data>
+  <data name="請保存「{0}」的來源憑證" xml:space="preserve"><value>Save the credential for {0}</value></data>
   <data name="憑證只顯示這一次。請安全保存，不要貼到網址或公開紀錄；遺失時可再次更換憑證。" xml:space="preserve"><value>The credential is shown only once. Store it securely; do not put it in URLs or public records. If lost, rotate it again.</value></data>
   <data name="來源憑證" xml:space="preserve"><value>Source credential</value></data>
   <data name="請將憑證安全交給負責設定應用來源的人員。來源開始回報後，最近三分鐘內有回報的服務會出現在下方清單，供管理員確認加入。" xml:space="preserve"><value>Securely provide the credential to the person configuring the application source. Once reporting begins, services that reported within the last three minutes appear below for administrator approval.</value></data>
@@ -374,6 +374,7 @@
   <data name="來源選擇分頁" xml:space="preserve"><value>Source selection pagination</value></data>
   <data name="上一頁來源" xml:space="preserve"><value>Previous sources</value></data>
   <data name="下一頁來源" xml:space="preserve"><value>Next sources</value></data>
+  <data name="返回執行個體計數" xml:space="preserve"><value>Back to instance counters</value></data>
   <data name="返回 Collector 回報" xml:space="preserve"><value>Back to Collector reports</value></data>
   <data name="請選擇來源並輸入轉送元件名稱。" xml:space="preserve"><value>Select a source and enter an exporter name.</value></data>
   <data name="請確認移除來源對應的影響。" xml:space="preserve"><value>Confirm the effects of removing this source mapping.</value></data>
@@ -568,9 +569,9 @@
   <data name="Agent 收據保存與清理" xml:space="preserve"><value>Agent receipt retention and cleanup</value></data>
   <data name="平台保留收據以辨識重送的批次。符合條件的收據每小時分批清理；清理不會刪除 Agent 已提交的觀測資料。" xml:space="preserve"><value>The platform retains receipts to recognize retried batches. Eligible receipts are cleaned up in batches hourly; cleanup does not delete submitted observation data.</value></data>
   <data name="目前重送期限：{0} 秒；收據保存：{1} 天。已清理 {2} 筆收據。" xml:space="preserve"><value>Current replay deadline: {0} seconds; receipt retention: {1} days. {2} receipts cleaned up.</value></data>
-  <data name="最近一次清理資料（UTC）：{0}。" xml:space="preserve"><value>Last cleanup (UTC): {0}.</value></data>
+  <data name="最近一次刪除收據（UTC）：{0}。" xml:space="preserve"><value>Last receipt deletion (UTC): {0}.</value></data>
   <data name="尚無紀錄" xml:space="preserve"><value>No record yet</value></data>
-  <data name="失敗紀錄可至" xml:space="preserve"><value>Failure records are available in </value></data>
+  <data name="查看背景工作狀態" xml:space="preserve"><value>View background job status</value></data>
   <data name="背景工作" xml:space="preserve"><value>background jobs</value></data>
   <data name="查詢。" xml:space="preserve"><value>.</value></data>
   <data name="目前尚未啟用收據清理。" xml:space="preserve"><value>Receipt cleanup is not enabled.</value></data>
@@ -641,8 +642,6 @@
   <data name="來源類型" xml:space="preserve"><value>Source type</value></data>
   <data name="Windows 事件記錄" xml:space="preserve"><value>Windows event log</value></data>
   <data name="文字檔" xml:space="preserve"><value>Text file</value></data>
-  <data name="例如 System 或 /var/log/syslog" xml:space="preserve"><value>e.g. System or /var/log/syslog</value></data>
-  <data name="Windows 請輸入事件記錄名稱，文字檔請輸入絕對路徑；journald 不需填寫。" xml:space="preserve"><value>Enter an event log name for Windows or an absolute path for a text file; journald needs no location.</value></data>
   <data name="只用於文字檔；文字檔須為 UTF-8。" xml:space="preserve"><value>For text files only; files must be UTF-8.</value></data>
   <data name="無法確認目前帳號。" xml:space="preserve"><value>Unable to confirm the current account.</value></data>
   <data name="來源數量已達上限。" xml:space="preserve"><value>The source limit has been reached.</value></data>
@@ -717,22 +716,27 @@
   <data name="下載中…" xml:space="preserve"><value>Downloading…</value></data>
   <data name="下載 {0} {1}" xml:space="preserve"><value>Download {0} {1}</value></data>
   <data name="下載" xml:space="preserve"><value>Download</value></data>
-  <data name="已下載版本" xml:space="preserve"><value>Downloaded versions</value></data>
+  <data name="平台套件目錄" xml:space="preserve"><value>Platform package catalog</value></data>
+  <data name="移除檔案" xml:space="preserve"><value>Remove file</value></data>
+  <data name="移除平台上的套件檔案後，版本紀錄會保留。需要時，可從上方的 GitHub 發布清單重新下載。" xml:space="preserve"><value>Removing a package file from the platform keeps its version in the catalog. To download it again, use the GitHub releases list above.</value></data>
+  <data name="本頁沒有套件版本。" xml:space="preserve"><value>There are no package versions on this page.</value></data>
+  <data name="平台套件目錄目前沒有版本。" xml:space="preserve"><value>The platform package catalog is empty.</value></data>
   <data name="無法讀取套件清單，請稍後重試。" xml:space="preserve"><value>Unable to load packages. Try again later.</value></data>
-  <data name="已下載的 Agent 套件" xml:space="preserve"><value>Downloaded Agent packages</value></data>
+  <data name="平台套件目錄中的版本" xml:space="preserve"><value>Versions in the platform package catalog</value></data>
   <data name="平台" xml:space="preserve"><value>Platform</value></data>
   <data name="大小" xml:space="preserve"><value>Size</value></data>
-  <data name="刪除 {0} {1}" xml:space="preserve"><value>Delete {0} {1}</value></data>
+  <data name="從平台移除 {0} {1} 的套件檔案" xml:space="preserve"><value>Remove the {0} {1} package file from the platform</value></data>
   <data name="刪除" xml:space="preserve"><value>Delete</value></data>
   <data name="套件清單分頁" xml:space="preserve"><value>Package list pagination</value></data>
   <data name="目前沒有已下載的版本。" xml:space="preserve"><value>No downloaded versions.</value></data>
   <data name="套件已下載。" xml:space="preserve"><value>Package downloaded.</value></data>
+  <data name="返回 Agent 版本" xml:space="preserve"><value>Back to Agent version</value></data>
   <data name="找不到指定的套件。" xml:space="preserve"><value>The specified package was not found.</value></data>
   <data name="版本內容已變更，或舊套件資訊遺失但仍被指派。請確認版本，必要時先清除指派。" xml:space="preserve"><value>The version content changed, or old package information is missing while still assigned. Check the version and clear assignments if needed.</value></data>
   <data name="下載或驗證失敗，請稍後重試。" xml:space="preserve"><value>Download or verification failed. Try again later.</value></data>
-  <data name="已刪除套件。" xml:space="preserve"><value>Package deleted.</value></data>
-  <data name="此版本仍在使用或已被指派，無法刪除。" xml:space="preserve"><value>This version is in use or assigned and cannot be deleted.</value></data>
-  <data name="無法刪除套件，請稍後重試。" xml:space="preserve"><value>Unable to delete the package. Try again later.</value></data>
+  <data name="已從平台移除套件檔案。" xml:space="preserve"><value>Package file removed from the platform.</value></data>
+  <data name="此版本仍在使用或已被指派，無法移除套件檔案。" xml:space="preserve"><value>This version is in use or assigned. Its package file cannot be removed.</value></data>
+  <data name="無法移除套件檔案，請稍後重試。" xml:space="preserve"><value>Unable to remove the package file. Try again later.</value></data>
   <data name="Agent 身分" xml:space="preserve"><value>Agent identity</value></data>
   <data name="無法載入設備" xml:space="preserve"><value>Unable to load device</value></data>
   <data name="設備可能不存在或暫時無法讀取。" xml:space="preserve"><value>The device may not exist or may be temporarily unavailable.</value></data>
@@ -825,7 +829,12 @@
   <data name="試跑規則後再啟用；規則支援不代表設備已收集所需日誌。" xml:space="preserve"><value>Test rules before enabling them. Rule support does not mean the device has collected the required logs.</value></data>
   <data name="正在載入規則…" xml:space="preserve"><value>Loading rules…</value></data>
   <data name="規則來源無法使用" xml:space="preserve"><value>Rule source unavailable</value></data>
-  <data name="請確認情報來源已啟用、已選用版本且資料未過期。" xml:space="preserve"><value>Ensure the intelligence source is enabled, a version is selected, and its data has not expired.</value></data>
+  <data name="SigmaHQ 來源已停用。請在來源的更新設定中啟用。" xml:space="preserve"><value>The SigmaHQ source is disabled. Enable it in the source update settings.</value></data>
+  <data name="尚未選用 SigmaHQ 規則版本。請到來源版本選用要試跑的版本。" xml:space="preserve"><value>No SigmaHQ rule version is selected. Choose a version under Source versions to start testing rules.</value></data>
+  <data name="SigmaHQ 來源資料已過期。請查看更新設定與最近更新結果。" xml:space="preserve"><value>The SigmaHQ source data is stale. Check its update settings and latest update result.</value></data>
+  <data name="SigmaHQ 來源版本已變更。請重新整理規則清單。" xml:space="preserve"><value>The SigmaHQ source version has changed. Refresh the rule list.</value></data>
+  <data name="目前無法載入 SigmaHQ 規則。請查看情報來源狀態。" xml:space="preserve"><value>SigmaHQ rules could not be loaded. Check the intelligence source status.</value></data>
+  <data name="查看 SigmaHQ 來源" xml:space="preserve"><value>View SigmaHQ source</value></data>
   <data name="前往情報來源" xml:space="preserve"><value>Go to intelligence sources</value></data>
   <data name="目前來源的規則" xml:space="preserve"><value>Rules from the current source</value></data>
   <data name="來源版本：{0}" xml:space="preserve"><value>Source version: {0}</value></data>
@@ -992,6 +1001,7 @@
   <data name="無法啟用版本，請確認檢查狀態並重新整理。" xml:space="preserve"><value>Unable to activate the version. Check the status and refresh.</value></data>
   <data name="無法啟用版本，請稍後再試。" xml:space="preserve"><value>Unable to activate the version. Try again later.</value></data>
   <data name="安全設定基準" xml:space="preserve"><value>Security configuration baseline</value></data>
+  <data name="返回安全設定基準" xml:space="preserve"><value>Back to security baseline</value></data>
   <data name="唯讀檢查已選用的安全設定，不會自動修改設備；檢查結果不代表設備沒有其他風險。" xml:space="preserve"><value>Selected security settings are checked read-only; the device is not changed automatically. Results do not rule out other risks.</value></data>
   <data name="無法載入基準檢查結果，請稍後重新整理。" xml:space="preserve"><value>Unable to load baseline results. Refresh and try again.</value></data>
   <data name="目前沒有基準檢查資料。" xml:space="preserve"><value>No baseline check data.</value></data>
@@ -1111,7 +1121,61 @@
   <data name="此版本沒有支援帳密自動註冊的安裝包，請選擇較新的版本。" xml:space="preserve"><value>This version has no installer supporting automatic registration. Choose a newer version.</value></data>
   <data name="指令使用目前瀏覽器的網址；請確認目標電腦可以連線。" xml:space="preserve"><value>The commands use the address in this browser. Make sure the target computer can reach it.</value></data>
   <data name="移除 Agent" xml:space="preserve"><value>Remove Agent</value></data>
-  <data name="預設移除服務並保留本機資料；加入完整移除參數會清除本機 Agent 與 Updater 資料，不會刪除平台資料。" xml:space="preserve"><value>By default, removal keeps local data. The purge option removes local Agent and Updater data without deleting platform data.</value></data>
+  <data name="以系統管理員或 root 移除服務，保留本機程式與資料供還原。" xml:space="preserve"><value>Run as an administrator or root to remove the services and keep local programs and data for restoration.</value></data>
+  <data name="完整移除並清除本機資料" xml:space="preserve"><value>Remove local programs and data permanently</value></data>
+  <data name="這些指令會刪除本機的 Agent、Updater 及其資料。平台上的設備與歷史仍會保留。" xml:space="preserve"><value>These commands delete the local Agent, Updater, and their data. The device and its history remain on the platform.</value></data>
+  <data name="Windows 移除服務指令" xml:space="preserve"><value>Windows service removal command</value></data>
+  <data name="Linux 移除服務指令" xml:space="preserve"><value>Linux service removal command</value></data>
   <data name="Windows 完整移除指令" xml:space="preserve"><value>Windows purge command</value></data>
   <data name="Linux 完整移除指令" xml:space="preserve"><value>Linux purge command</value></data>
+  <data name="HTTP 健康檢查網址（選填）" xml:space="preserve"><value>HTTP health check URL (optional)</value></data>
+  <data name="留空可先加入並收集遙測；網址必須能從 Vigiloom 連線，且位址須在允許的網段內。" xml:space="preserve"><value>Leave blank to join and collect telemetry. Vigiloom must be able to reach this URL, and the address must be in an allowed network.</value></data>
+  <data name="請輸入有效的 HTTP 或 HTTPS 健康檢查網址，不可包含帳號密碼或片段。" xml:space="preserve"><value>Enter a valid HTTP or HTTPS health check URL without credentials or a fragment.</value></data>
+  <data name="服務已加入，健康檢查已儲存。請確認健康檢查允許的網段設定。" xml:space="preserve"><value>The service has been added and its health check saved. Check the allowed health check networks.</value></data>
+  <data name="服務已加入，但健康檢查未儲存；請到健康檢查設定頁再次新增。" xml:space="preserve"><value>The service was added, but the health check was not saved. Add it on the health check settings page.</value></data>
+  <data name="服務已加入，但無法確認健康檢查設定結果；請先到健康檢查設定頁確認，再視需要新增。" xml:space="preserve"><value>The service was added, but the health check result could not be confirmed. Check the health settings before adding it again.</value></data>
+  <data name="開啟此服務的健康檢查設定" xml:space="preserve"><value>Open health check settings for this service</value></data>
+  <data name="原先輸入的健康檢查網址" xml:space="preserve"><value>Health check URL entered</value></data>
+  <data name="新增應用服務" xml:space="preserve"><value>Add application</value></data>
+  <data name="建立應用服務並設定健康檢查與遙測來源；應用服務不需要綁定設備。" xml:space="preserve"><value>Create an application and configure its health check and telemetry source; no device binding is required.</value></data>
+  <data name="請將憑證安全交給負責設定應用來源的人員。建立應用服務時選擇此來源。" xml:space="preserve"><value>Securely provide the credential to the person configuring telemetry. Select this source when creating an application.</value></data>
+  <data name="命名空間（選填）" xml:space="preserve"><value>Namespace (optional)</value></data>
+  <data name="遙測來源" xml:space="preserve"><value>Telemetry source</value></data>
+  <data name="來源憑證用於接收應用遙測；撤銷後，該來源會立即失去回報授權。" xml:space="preserve"><value>Source credentials authorize telemetry reception. Revocation takes effect immediately.</value></data>
+  <data name="建立服務。" xml:space="preserve"><value>create a service.</value></data>
+  <data name="建立應用服務，並選擇對應的來源。" xml:space="preserve"><value>create an application and select its source.</value></data>
+  <data name="應用主動回報" xml:space="preserve"><value>Application reports status</value></data>
+  <data name="平台檢查 HTTP" xml:space="preserve"><value>Platform checks HTTP</value></data>
+  <data name="健康資料來源" xml:space="preserve"><value>Health source</value></data>
+  <data name="HTTP 檢查網址" xml:space="preserve"><value>HTTP check URL</value></data>
+  <data name="選擇應用主動回報時不需填寫網址。" xml:space="preserve"><value>No URL is needed for application reports.</value></data>
+  <data name="此政策只適用於平台主動連線的 HTTP 健康檢查；應用主動回報不受網段設定影響。每行輸入一個 IP 位址或 CIDR 網段。" xml:space="preserve"><value>This policy applies only to platform-initiated HTTP checks. Application reports do not use these networks. Enter one IP address or CIDR per line.</value></data>
+  <data name="尚未設定允許網段，平台不會執行 HTTP 健康檢查。" xml:space="preserve"><value>No networks are allowed; the platform will not run HTTP health checks.</value></data>
+  <data name="應用主動回報時，使用來源憑證在 Authorization 標頭傳送 Bearer 權杖，以 POST 將 JSON 傳至下方路徑；state 1、2、3 分別代表正常、降級、異常。每次檢查產生新的 UUID v7 作為 reportId，重送同一結果時保留原值，observedAt 使用 UTC。" xml:space="preserve"><value>For application reports, POST JSON to the path below using the source credential as a Bearer token. State 1, 2 and 3 mean healthy, degraded and unhealthy. Generate a UUID v7 reportId for each check; retain it on retry. Use UTC for observedAt.</value></data>
+  <data name="選擇 HTTP 時可留空稍後設定；填寫的網址須能從 Vigiloom 連線，且位址須在允許網段內。應用主動回報不需網址。" xml:space="preserve"><value>For HTTP, leave the URL empty to configure it later; a supplied URL must be reachable by Vigiloom and within an allowed network. Application reports need no URL.</value></data>
+  <data name="健康狀態供判斷參考；資料不足不代表實例已移除。" xml:space="preserve"><value>Use health status as a guide; missing data does not mean an instance was removed.</value></data>
+  <data name="健康狀態" xml:space="preserve"><value>Health</value></data>
+  <data name="正常" xml:space="preserve"><value>Healthy</value></data>
+  <data name="降級" xml:space="preserve"><value>Degraded</value></data>
+  <data name="異常" xml:space="preserve"><value>Unhealthy</value></data>
+  <data name="未知或資料不足" xml:space="preserve"><value>Unknown or insufficient data</value></data>
+  <data name="本頁沒有已下載的版本。" xml:space="preserve"><value>No downloaded versions on this page.</value></data>
+  <data name="確認 Agent 已連線" xml:space="preserve"><value>Verify the Agent connection</value></data>
+  <data name="在設備清單選擇剛安裝的主機。設備詳情會顯示 Agent 狀態與最後回報時間。" xml:space="preserve"><value>Select the computer you just installed from the device list. Its details show the Agent status and last report time.</value></data>
+  <data name="查看最新加入的設備" xml:space="preserve"><value>View recently added devices</value></data>
+  <data name="更新掃描進度" xml:space="preserve"><value>Refresh scan status</value></data>
+  <data name="查看主機日誌" xml:space="preserve"><value>View host logs</value></data>
+  <data name="查看檔案完整性" xml:space="preserve"><value>View file integrity</value></data>
+  <data name="返回服務詳情" xml:space="preserve"><value>Back to service details</value></data>
+  <data name="永久刪除" xml:space="preserve"><value>Delete permanently</value></data>
+  <data name="永久刪除「{0}」及其專屬監控歷史與部署關聯？此操作無法復原。平台會保留操作稽核。" xml:space="preserve"><value>Permanently delete “{0}”, its monitoring history, and its deployment links? This cannot be undone. The platform keeps the operation audit.</value></data>
+  <data name="我確認永久刪除這個執行個體" xml:space="preserve"><value>I confirm permanent deletion of this instance</value></data>
+  <data name="確認永久刪除" xml:space="preserve"><value>Confirm permanent deletion</value></data>
+  <data name="已刪除「{0}」。相關服務將在背景清除專屬紀錄。" xml:space="preserve"><value>Deleted “{0}”. Related services will clear its records in the background.</value></data>
+  <data name="選擇由平台檢查 HTTP 端點，或由應用主動回報健康狀態。" xml:space="preserve"><value>Choose an HTTP endpoint for Vigiloom to check, or have the application push health reports.</value></data>
+  <data name="輸入 Windows 事件通道名稱，例如 System。" xml:space="preserve"><value>Enter the Windows event channel name, for example System.</value></data>
+  <data name="輸入文字檔的絕對路徑，例如 /var/log/syslog。" xml:space="preserve"><value>Enter the absolute path to the text file, for example /var/log/syslog.</value></data>
+  <data name="此來源會讀取本機的 systemd journal，無需指定位置。" xml:space="preserve"><value>This source reads the local systemd journal. No location is needed.</value></data>
+  <data name="版本與平台" xml:space="preserve"><value>Version and platform</value></data>
+  <data name="選擇版本" xml:space="preserve"><value>Select version</value></data>
 </root>

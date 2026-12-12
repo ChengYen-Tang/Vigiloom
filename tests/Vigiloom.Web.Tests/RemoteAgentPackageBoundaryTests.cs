@@ -12,14 +12,14 @@ public sealed class RemoteAgentPackageBoundaryTests(TestContext context)
     [TestMethod]
     public async Task PackageRemovalAndAssignmentUseResources()
     {
-        var actor = Guid.CreateVersion7();
-        var agent = Guid.CreateVersion7();
-        var package = Guid.CreateVersion7();
-        using var client = new HttpClient(new Handler(async request =>
+        Guid actor = Guid.CreateVersion7();
+        Guid agent = Guid.CreateVersion7();
+        Guid package = Guid.CreateVersion7();
+        using HttpClient client = new(new Handler(async request =>
         {
             if (request.Method == HttpMethod.Delete)
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(AgentPackageRemovalResult.InUse) };
-            var body = await request.Content!.ReadFromJsonAsync<AgentVersionAssignmentCommand>(cancellationToken: context.CancellationToken);
+            AgentVersionAssignmentCommand? body = await request.Content!.ReadFromJsonAsync<AgentVersionAssignmentCommand>(cancellationToken: context.CancellationToken);
             Assert.AreEqual(actor, body!.ActorId);
             Assert.AreEqual(package, body.PackageId);
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(VersionAssignmentResult.Saved) };

@@ -9,11 +9,11 @@ public sealed class HostLogSourceTests
     [TestMethod]
     public void Change_CreatesNewGenerationAndRetirementPreventsIdentityReuse()
     {
-        var now = DateTimeOffset.UtcNow;
-        var actor = Guid.CreateVersion7();
-        var source = new HostLogSource(Guid.CreateVersion7(), AgentLogSourceKind.TextFile, "app", "/var/log/app.log", true,
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        Guid actor = Guid.CreateVersion7();
+        HostLogSource source = new(Guid.CreateVersion7(), AgentLogSourceKind.TextFile, "app", "/var/log/app.log", true,
             AgentTextLogMode.SingleLine, actor, now);
-        var previous = source.ToSetting();
+        AgentLogSourceSetting previous = source.ToSetting();
         Assert.IsFalse(source.Update("app", true, AgentTextLogMode.SingleLine, actor, now));
         Assert.AreEqual(previous.Generation, source.Generation);
         Assert.ThrowsExactly<ArgumentException>(() => source.Update("app", true, null, actor, now));

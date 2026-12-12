@@ -16,16 +16,16 @@ internal sealed partial class NativeEventQuery : IDisposable
 
     internal NativeEventQuery(string channel)
     {
-        var raw = Native.Query(0, channel, "*", 0x101); // channel path, forward direction
+        nint raw = Native.Query(0, channel, "*", 0x101); // channel path, forward direction
         if (raw == 0) throw new Win32Exception(Marshal.GetLastPInvokeError());
         query = new(raw);
     }
 
     internal EventHandle? Next()
     {
-        if (!Native.Next(query, 1, out var raw, 0, 0, out var returned))
+        if (!Native.Next(query, 1, out nint raw, 0, 0, out int returned))
         {
-            var error = Marshal.GetLastPInvokeError();
+            int error = Marshal.GetLastPInvokeError();
             if (raw != 0) Native.Close(raw);
             if (error == 259) return null; // ERROR_NO_MORE_ITEMS
             throw new Win32Exception(error);
@@ -42,34 +42,34 @@ internal sealed partial class NativeEventQuery : IDisposable
 
     internal static string Bookmark(EventHandle record)
     {
-        var raw = Native.CreateBookmark(null);
+        nint raw = Native.CreateBookmark(null);
         if (raw == 0) throw new Win32Exception(Marshal.GetLastPInvokeError());
-        using var bookmark = new EventHandle(raw);
+        using EventHandle bookmark = new(raw);
         if (!Native.UpdateBookmark(bookmark, record)) throw new Win32Exception(Marshal.GetLastPInvokeError());
-        var rendered = RenderText(bookmark, 2, 4095);
+        NativeEventText rendered = RenderText(bookmark, 2, 4095);
         return rendered.Text ?? throw new InvalidDataException("Event bookmark is too large.");
     }
 
     internal static unsafe NativeEventIdentity SystemIdentity(EventHandle record)
     {
-        var raw = Native.CreateRenderContext(0, 0, 1); // EvtRenderContextSystem
+        nint raw = Native.CreateRenderContext(0, 0, 1); // EvtRenderContextSystem
         if (raw == 0) throw new Win32Exception(Marshal.GetLastPInvokeError());
-        using var context = new EventHandle(raw);
-        if (Native.Render(context.DangerousGetHandle(), record, 0, 0, null, out var required, out _))
+        using EventHandle context = new(raw);
+        if (Native.Render(context.DangerousGetHandle(), record, 0, 0, null, out uint required, out _))
             throw new InvalidDataException("Event system render unexpectedly returned no buffer.");
-        var error = Marshal.GetLastPInvokeError();
+        int error = Marshal.GetLastPInvokeError();
         if (error != 122) throw new Win32Exception(error);
         const uint maxSystemBytes = 64 * 1024;
         if (required < 10 * 16 || required > maxSystemBytes) throw new InvalidDataException("Event system properties exceed the supported size.");
-        var buffer = new byte[required];
+        byte[] buffer = new byte[required];
         fixed (byte* pointer = buffer)
         {
-            if (!Native.Render(context.DangerousGetHandle(), record, 0, required, pointer, out var used, out var count))
+            if (!Native.Render(context.DangerousGetHandle(), record, 0, required, pointer, out uint used, out uint count))
                 throw new Win32Exception(Marshal.GetLastPInvokeError());
             if (used > required || used < 10 * 16 || count < 10 || count > used / 16)
                 throw new InvalidDataException("Invalid event system property buffer.");
-            var time = MemoryMarshal.Read<EventVariant>(buffer.AsSpan(8 * 16, 16));
-            var id = MemoryMarshal.Read<EventVariant>(buffer.AsSpan(9 * 16, 16));
+            EventVariant time = MemoryMarshal.Read<EventVariant>(buffer.AsSpan(8 * 16, 16));
+            EventVariant id = MemoryMarshal.Read<EventVariant>(buffer.AsSpan(9 * 16, 16));
             if (time.Type != 17 || id.Type != 10)
                 throw new InvalidDataException("Event system identity is unavailable.");
             return new(id.Value, time.Value);
@@ -78,9 +78,9 @@ internal sealed partial class NativeEventQuery : IDisposable
 
     internal void Seek(string bookmarkXml)
     {
-        var raw = Native.CreateBookmark(bookmarkXml);
+        nint raw = Native.CreateBookmark(bookmarkXml);
         if (raw == 0) throw new Win32Exception(Marshal.GetLastPInvokeError());
-        using var bookmark = new EventHandle(raw);
+        using EventHandle bookmark = new(raw);
         if (!Native.Seek(query, 0, bookmark, 0, 0x10004)) // strict, relative to bookmark
             throw new Win32Exception(Marshal.GetLastPInvokeError());
     }
@@ -88,17 +88,17 @@ internal sealed partial class NativeEventQuery : IDisposable
     private static unsafe NativeEventText RenderText(EventHandle record, int flags, int maximumCharacters)
     {
         if (maximumCharacters < 1 || maximumCharacters > 65_536) throw new ArgumentOutOfRangeException(nameof(maximumCharacters));
-        var maximumBytes = checked((uint)((maximumCharacters + 1) * sizeof(char)));
-        if (Native.Render(0, record, flags, 0, null, out var required, out _))
+        uint maximumBytes = checked((uint)((maximumCharacters + 1) * sizeof(char)));
+        if (Native.Render(0, record, flags, 0, null, out uint required, out _))
             throw new InvalidDataException("Event render unexpectedly returned no buffer.");
-        var error = Marshal.GetLastPInvokeError();
+        int error = Marshal.GetLastPInvokeError();
         if (error != 122) throw new Win32Exception(error); // ERROR_INSUFFICIENT_BUFFER
         if (required < 2 || (required & 1) != 0) throw new InvalidDataException("Invalid event render buffer size.");
         if (required > maximumBytes) return new(null, required, true);
-        var buffer = new char[required / sizeof(char)];
+        char[] buffer = new char[required / sizeof(char)];
         fixed (char* pointer = buffer)
         {
-            if (!Native.Render(0, record, flags, required, pointer, out var used, out _))
+            if (!Native.Render(0, record, flags, required, pointer, out uint used, out _))
             {
                 error = Marshal.GetLastPInvokeError();
                 if (error == 122 && used > maximumBytes) return new(null, used, true);

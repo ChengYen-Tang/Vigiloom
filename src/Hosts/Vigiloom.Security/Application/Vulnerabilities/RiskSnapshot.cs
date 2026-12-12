@@ -19,8 +19,8 @@ internal sealed record RiskSnapshot(Guid? KevRevision, IntelligenceSource? KevSo
         {
             byte[] version;
             try { version = Convert.FromBase64String(encoded); } catch (FormatException) { version = []; }
-            sources.TryGetValue(sourceId, out var candidate);
-            var active = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId, token);
+            sources.TryGetValue(sourceId, out IntelligenceSource? candidate);
+            IntelligenceActivation? active = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId, token);
             if (version.Length == 8 && candidate is { Enabled: true, Key: "cisa-kev" } && active is not null &&
                 active.RevisionId == revision && active.Version.AsSpan().SequenceEqual(version) &&
                 await KevFreshness.IsFreshAsync(db, candidate, revision, mapping, kev.ReleasedAt, now, token) &&
@@ -29,7 +29,7 @@ internal sealed record RiskSnapshot(Guid? KevRevision, IntelligenceSource? KevSo
                     !db.IntelligenceRevisions.Any(other => other.SourceId == sourceId && other.Digest == x.Digest && other.Revoked), token))
             { kevRevision = revision; kevSource = candidate; }
         }
-        var epssSource = sources.Values.SingleOrDefault(x => x.Key == EpssSnapshotStage.SourceKey);
+        IntelligenceSource? epssSource = sources.Values.SingleOrDefault(x => x.Key == EpssSnapshotStage.SourceKey);
         Guid? epssRevision = null;
         string? epssActivation = null;
         DateTimeOffset? scoredAt = null;
@@ -53,10 +53,10 @@ internal sealed record RiskSnapshot(Guid? KevRevision, IntelligenceSource? KevSo
         if (KevRevision is { } revision && KevSource is { } offlineSource && Kev?.MappingVersion == KevUpdate.OfflineMappingVersion)
             imported = await db.OfflineImports.AsNoTracking().Where(x => x.SourceId == offlineSource.Id && x.RevisionId == revision)
                 .MaxAsync(x => (DateTimeOffset?)x.ImportedAt, token);
-        var now = clock.GetUtcNow();
+        DateTimeOffset now = clock.GetUtcNow();
         if (KevRevision is { } && KevSource is { } sourceValue)
         {
-            var source = sourceValue;
+            IntelligenceSource? source = sourceValue;
             DateTimeOffset? observed = source.LastSuccessfulCheckAt;
             if (Kev?.MappingVersion == KevUpdate.OfflineMappingVersion)
             {

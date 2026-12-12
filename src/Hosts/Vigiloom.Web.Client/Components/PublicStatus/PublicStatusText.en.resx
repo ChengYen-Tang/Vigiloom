@@ -111,9 +111,6 @@
   <data xml:space="preserve" name="查詢條件">
     <value>Filters</value>
   </data>
-  <data xml:space="preserve" name="搜尋公開名稱">
-    <value>Search public names</value>
-  </data>
   <data xml:space="preserve" name="搜尋">
     <value>Search</value>
   </data>
@@ -171,8 +168,11 @@
   <data xml:space="preserve" name="公開延遲歷史">
     <value>Public latency history</value>
   </data>
-  <data xml:space="preserve" name="設備最多顯示所選區間最後 7 天；資料為已結束的五分鐘平均延遲，沒有資料不代表正常或中斷。">
-    <value>Up to the last 7 days of the selected range are shown. Values are completed five-minute average latencies; missing data does not imply availability or an outage.</value>
+  <data xml:space="preserve" name="每個資料點是完整五分鐘的平均延遲。缺少歷史資料時，請參考目前的設備狀態。">
+    <value>Each point shows the average latency over a full five minutes. If history is missing, check the current device status.</value>
+  </data>
+  <data xml:space="preserve" name="設備延遲最多顯示所選區間的最後 7 天，實際可查天數依設備的公開設定而定。">
+    <value>Device latency covers at most the last 7 days of your selection. This device’s public settings may allow fewer days.</value>
   </data>
   <data xml:space="preserve" name="登入後查看設備詳情">
     <value>Sign in to view device details</value>
@@ -240,4 +240,27 @@
   <data xml:space="preserve" name="資料涵蓋率 {0}；可用率 {1}。">
     <value>Data coverage {0}; availability {1}.</value>
   </data>
+  <data xml:space="preserve" name="連線狀態"><value>Connection status</value></data>
+  <data xml:space="preserve" name="最近一次 Ping"><value>Latest ping</value></data>
+  <data xml:space="preserve" name="資料已過期"><value>Stale data</value></data>
+  <data xml:space="preserve" name="歷史範圍"><value>History range</value></data>
+  <data xml:space="preserve" name="清除搜尋"><value>Clear search</value></data>
+  <data xml:space="preserve" name="找不到符合「{0}」的設備。"><value>No devices match “{0}”.</value></data>
+  <data xml:space="preserve" name="找不到符合「{0}」的服務。"><value>No services match “{0}”.</value></data>
+  <data xml:space="preserve" name="等待判定"><value>Awaiting confirmation</value></data>
+  <data xml:space="preserve" name="目前群組：{0}">
+    <value>Selected group: {0}</value>
+  </data>
+  <data name="監控總覽" xml:space="preserve"><value>Overview</value></data>
+  <data name="設備與主機" xml:space="preserve"><value>Devices &amp; hosts</value></data>
+  <data name="應用服務" xml:space="preserve"><value>Applications</value></data>
+  <data name="公開範圍" xml:space="preserve"><value>Public status</value></data>
+  <data name="設備離線" xml:space="preserve"><value>Devices offline</value></data>
+  <data name="服務異常" xml:space="preserve"><value>Unhealthy services</value></data>
+  <data name="公開設備" xml:space="preserve"><value>Public devices</value></data>
+  <data name="公開應用服務" xml:space="preserve"><value>Public applications</value></data>
+  <data name="全部公開群組" xml:space="preserve"><value>All public groups</value></data>
+  <data name="查看歷史" xml:space="preserve"><value>View history</value></data>
+  <data name="設備可達" xml:space="preserve"><value>Reachable devices</value></data>
+  <data name="服務正常" xml:space="preserve"><value>Healthy services</value></data>
 </root>

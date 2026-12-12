@@ -21,8 +21,8 @@ public sealed class CorrelationPlanTests
     [TestMethod]
     public void Create_ReadySource_ResolvesItsBaseRule()
     {
-        var rule = BaseRule();
-        var result = CorrelationPlanner.Create(Encoding.UTF8.GetBytes(Correlation),
+        SigmaCompiledEntry rule = BaseRule();
+        CorrelationPlanResult result = CorrelationPlanner.Create(Encoding.UTF8.GetBytes(Correlation),
             new(Snapshot(), [rule], []) { References = [new(null, "failed_login", rule)] }, TimeSpan.FromDays(1));
 
         Assert.IsNotNull(result.Plan, result.Error);
@@ -33,12 +33,12 @@ public sealed class CorrelationPlanTests
     [TestMethod]
     public void Create_StaleSourceOrAmbiguousReference_DoesNotBuildPlan()
     {
-        var rule = BaseRule();
-        var candidates = new CorrelationCandidate[] { new(null, "failed_login", rule), new(null, "failed_login", null) };
-        var stale = new SigmaRuleSet(Snapshot() with { Availability = SigmaAvailability.Stale }, [rule], []) { References = candidates };
-        var ambiguous = new SigmaRuleSet(Snapshot(), [rule], []) { References = candidates };
+        SigmaCompiledEntry rule = BaseRule();
+        CorrelationCandidate[] candidates = [new(null, "failed_login", rule), new(null, "failed_login", null)];
+        SigmaRuleSet stale = new(Snapshot() with { Availability = SigmaAvailability.Stale }, [rule], []) { References = candidates };
+        SigmaRuleSet ambiguous = new(Snapshot(), [rule], []) { References = candidates };
         Assert.IsNull(CorrelationPlanner.Create(Encoding.UTF8.GetBytes(Correlation), stale, TimeSpan.FromDays(1)).Plan);
-        var result = CorrelationPlanner.Create(Encoding.UTF8.GetBytes(Correlation), ambiguous, TimeSpan.FromDays(1));
+        CorrelationPlanResult result = CorrelationPlanner.Create(Encoding.UTF8.GetBytes(Correlation), ambiguous, TimeSpan.FromDays(1));
         Assert.IsNull(result.Plan);
         Assert.IsNotNull(result.Error);
         Assert.Contains("ambiguous", result.Error);
@@ -56,7 +56,7 @@ public sealed class CorrelationPlanTests
               selection: {EventID: 4625}
               condition: selection
             """;
-        var compiled = SigmaRuleCompiler.Compile(Encoding.UTF8.GetBytes(yaml));
+        SigmaCompileResult compiled = SigmaRuleCompiler.Compile(Encoding.UTF8.GetBytes(yaml));
         Assert.IsNotNull(compiled.Rule, compiled.Error);
         return new(new("rules/login.yml", "Failed login", null, "author", "DRL-1.1", "license", "source", "digest"), compiled.Rule);
     }

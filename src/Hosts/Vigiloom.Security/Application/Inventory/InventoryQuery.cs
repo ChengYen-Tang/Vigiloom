@@ -7,11 +7,67 @@ namespace Vigiloom.Security.Application.Inventory;
 /// <summary>Reads private, bounded inventory data for a resolved device and Agent identity.</summary>
 public sealed class InventoryQuery(IDbContextFactory<SecurityAnalysisDbContext> contexts)
 {
+    public async Task<InventorySoftwarePage> GetSoftwareAsync(Guid deviceId, Guid agentId, InventorySource? source,
+        string? search, int page, CancellationToken token)
+    {
+        if (deviceId.Version != 7 || agentId.Version != 7 || page is < 1 or > 1000 || search?.Length is > 200 ||
+            source is not (null or InventorySource.WindowsSoftware32 or InventorySource.WindowsSoftware64 or InventorySource.LinuxDpkg or InventorySource.LinuxRpm))
+            throw new ArgumentException("Invalid software inventory query.");
+
+        const int pageSize = 15;
+        int skip = (page - 1) * pageSize;
+        List<InventorySoftwareItem> items = new(pageSize);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        IQueryable<byte[]> payloads = from state in db.InventorySources.AsNoTracking()
+            join chunk in db.InventoryChunks.AsNoTracking() on
+                 new { state.AgentId, state.Source, state.CurrentGeneration } equals
+                 new { chunk.AgentId, chunk.Source, CurrentGeneration = (long?)chunk.Generation }
+            where state.AgentId == agentId && state.DeviceId == deviceId &&
+                 (state.Source == InventorySource.WindowsSoftware64 || state.Source == InventorySource.WindowsSoftware32 ||
+                  state.Source == InventorySource.LinuxDpkg || state.Source == InventorySource.LinuxRpm) &&
+                 (source == null || state.Source == source)
+            orderby state.Source descending, chunk.ChunkIndex
+            select chunk.Payload;
+        await foreach (byte[] payload in payloads.AsAsyncEnumerable().WithCancellation(token))
+        {
+            if (!InventoryChunkCodec.TryRead(payload, out InventoryChunk? chunk) || chunk is null)
+                throw new InvalidDataException("The saved inventory chunk is invalid.");
+            foreach (InventoryEntry item in chunk.Items)
+            {
+                if (!string.IsNullOrEmpty(search) && !item.Name.Contains(search, StringComparison.OrdinalIgnoreCase)) continue;
+                if (skip > 0) { skip--; continue; }
+                if (items.Count == pageSize) return new(items, true);
+                items.Add(new(chunk.Source, item.Name, item.Version, item.Architecture));
+            }
+        }
+        return new(items, false);
+    }
+
+    public async Task<int?> GetPendingUpdatesAsync(Guid deviceId, Guid agentId, CancellationToken token)
+    {
+        if (deviceId.Version != 7 || agentId.Version != 7) throw new ArgumentException("Invalid patch inventory query.");
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        IQueryable<byte[]> payloads = from state in db.InventorySources.AsNoTracking()
+            join chunk in db.InventoryChunks.AsNoTracking() on
+                new { state.AgentId, state.Source, state.CurrentGeneration } equals
+                new { chunk.AgentId, chunk.Source, CurrentGeneration = (long?)chunk.Generation }
+            where state.AgentId == agentId && state.DeviceId == deviceId && state.Source == InventorySource.WindowsUpdate
+            select chunk.Payload;
+        int? count = null;
+        await foreach (byte[] payload in payloads.AsAsyncEnumerable().WithCancellation(token))
+        {
+            if (!InventoryChunkCodec.TryRead(payload, out InventoryChunk? chunk) || chunk is null)
+                throw new InvalidDataException("The saved patch inventory chunk is invalid.");
+            count = count.GetValueOrDefault() + chunk.Items.Count(item => item.UpdateInstalled == false);
+        }
+        return count;
+    }
+
     public async Task<DeviceInventoryView> GetAsync(Guid deviceId, Guid? agentId, CancellationToken token)
     {
         if (agentId is null) return new(deviceId, null, []);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var sources = await (from state in db.InventorySources.AsNoTracking()
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        InventorySourceView[] sources = await (from state in db.InventorySources.AsNoTracking()
             join snapshot in db.InventorySnapshots.AsNoTracking() on
                 new { state.AgentId, state.Source, Generation = state.CurrentGeneration } equals
                 new { snapshot.AgentId, snapshot.Source, Generation = (long?)snapshot.Generation } into current
@@ -39,8 +95,8 @@ public sealed class InventoryQuery(IDbContextFactory<SecurityAnalysisDbContext> 
     {
         if (!Enum.IsDefined(source) || snapshotId.Version != 7 || chunkIndex is < 0 or >= InventoryChunkCodec.MaximumChunks)
             throw new ArgumentException("Invalid inventory snapshot query.");
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var payload = await (from state in db.InventorySources.AsNoTracking()
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        byte[]? payload = await (from state in db.InventorySources.AsNoTracking()
             join snapshot in db.InventorySnapshots.AsNoTracking() on
                 new { state.AgentId, state.Source } equals new { snapshot.AgentId, snapshot.Source }
             join chunk in db.InventoryChunks.AsNoTracking() on
@@ -52,7 +108,7 @@ public sealed class InventoryQuery(IDbContextFactory<SecurityAnalysisDbContext> 
                  snapshot.Status == Domain.Inventory.InventorySnapshotStatus.Partial && snapshot.Outcome == InventoryOutcome.Partial)
             select chunk.Payload).SingleOrDefaultAsync(token);
         if (payload is null) return null;
-        if (!InventoryChunkCodec.TryRead(payload, out var parsed) || parsed!.SnapshotId != snapshotId ||
+        if (!InventoryChunkCodec.TryRead(payload, out InventoryChunk? parsed) || parsed!.SnapshotId != snapshotId ||
             parsed.Source != source || parsed.ChunkIndex != chunkIndex)
             throw new InvalidDataException("The saved inventory chunk is invalid.");
         return new(parsed.SnapshotId, parsed.Source, parsed.ObservedAt, parsed.ChunkIndex, parsed.ChunkCount, parsed.Items);

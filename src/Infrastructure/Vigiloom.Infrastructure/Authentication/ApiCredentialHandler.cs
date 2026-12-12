@@ -12,12 +12,12 @@ public sealed class ApiCredentialHandler(IOptionsMonitor<AuthenticationSchemeOpt
     public const string SchemeName = "VigiloomApiCredential";
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        var header = Request.Headers.Authorization.ToString();
+        string? header = Request.Headers.Authorization.ToString();
         const string prefix = "Bearer vlg_";
         if (!header.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return AuthenticateResult.NoResult();
-        var credential = await verifier.VerifyAsync(header[prefix.Length..], Context.RequestAborted);
+        Contracts.Identity.VerifiedApiCredentialResponse? credential = await verifier.VerifyAsync(header[prefix.Length..], Context.RequestAborted);
         if (credential is null) return AuthenticateResult.Fail("Invalid credential.");
-        var claims = new List<Claim>
+        List<Claim> claims = new()
         {
             new(ClaimTypes.NameIdentifier, credential.Id.ToString("D")),
             new(ClaimTypes.Name, credential.Name),
@@ -25,7 +25,7 @@ public sealed class ApiCredentialHandler(IOptionsMonitor<AuthenticationSchemeOpt
             new("scope", "monitoring.read")
         };
         if (credential.CanWrite) claims.Add(new Claim("scope", "monitoring.write"));
-        var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, SchemeName));
+        ClaimsPrincipal principal = new(new ClaimsIdentity(claims, SchemeName));
         return AuthenticateResult.Success(new AuthenticationTicket(principal, SchemeName));
     }
 }

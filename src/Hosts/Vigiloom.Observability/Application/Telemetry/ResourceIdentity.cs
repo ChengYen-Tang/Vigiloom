@@ -12,11 +12,11 @@ internal sealed record ResourceIdentity(string ServiceKey, string Environment, s
         identity = null;
         if (resource is null) return false;
         string? service = null, environment = null, instance = null, serviceNamespace = null;
-        var seenService = false;
-        var seenEnvironment = false;
-        var seenInstance = false;
-        var seenNamespace = false;
-        foreach (var attribute in resource.Attributes)
+        bool seenService = false;
+        bool seenEnvironment = false;
+        bool seenInstance = false;
+        bool seenNamespace = false;
+        foreach (KeyValue? attribute in resource.Attributes)
         {
             switch (attribute.Key)
             {
@@ -54,7 +54,7 @@ internal sealed record ResourceIdentity(string ServiceKey, string Environment, s
 
     internal static bool IsValidUnicode(string value)
     {
-        for (var i = 0; i < value.Length; i++)
+        for (int i = 0; i < value.Length; i++)
         {
             if (!char.IsSurrogate(value[i])) continue;
             if (!char.IsHighSurrogate(value[i]) || i + 1 >= value.Length || !char.IsLowSurrogate(value[++i])) return false;

@@ -34,7 +34,7 @@ public sealed class DeploymentLink
     public void End(DateTimeOffset now)
     {
         if (EndedAt is not null) throw new InvalidOperationException("The relationship has already ended.");
-        var end = now.ToUniversalTime();
+        DateTimeOffset end = now.ToUniversalTime();
         if (end < StartedAt) throw new ArgumentOutOfRangeException(nameof(now));
         EndedAt = end;
     }

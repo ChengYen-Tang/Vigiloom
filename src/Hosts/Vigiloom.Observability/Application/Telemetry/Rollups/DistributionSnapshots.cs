@@ -16,26 +16,34 @@ internal static class DistributionSnapshots
     {
         ArgumentNullException.ThrowIfNull(points);
         if (end <= start || points.Count > GaugeWindow.MaximumPoints) throw new ArgumentOutOfRangeException(nameof(points));
-        var ordered = points.ToArray();
+        return ReduceOwned(points.ToArray(), start, end, time, epoch, flags, count, validate, compatible);
+    }
+
+    internal static Result<T> ReduceOwned<T>(T[] points, ulong start, ulong end,
+        Func<T, ulong> time, Func<T, ulong> epoch, Func<T, uint> flags, Func<T, ulong> count,
+        Func<T, (bool Valid, bool StatisticsUnverified)> validate, Func<T, T, bool>? compatible = null) where T : class, IMessage<T>
+    {
+        if (end <= start || points.Length > GaugeWindow.MaximumPoints) throw new ArgumentOutOfRangeException(nameof(points));
+        T[] ordered = points;
         if (ordered.Any(point => point is null || time(point) < start || time(point) >= end))
             throw new ArgumentException("Every point must belong to the requested window.", nameof(points));
         Array.Sort(ordered, (left, right) => time(left).CompareTo(time(right)));
-        var states = new Dictionary<ulong, State<T>>();
-        var closed = new HashSet<ulong>();
+        Dictionary<ulong, State<T>>? states = new();
+        HashSet<ulong> closed = new();
         ulong? active = null;
-        var missing = 0; var invalid = 0; var unknownStart = false; var ambiguous = false; var overlap = false;
-        var decreased = false; var statistics = false; var unsupported = false; var capacity = false; var incompatible = false;
-        var remainingBytes = KnownProtobufFields.MaximumWindowBytes;
-        for (var i = 0; i < ordered.Length; i++)
+        int missing = 0; int invalid = 0; bool unknownStart = false; bool ambiguous = false; bool overlap = false;
+        bool decreased = false; bool statistics = false; bool unsupported = false; bool capacity = false; bool incompatible = false;
+        long remainingBytes = KnownProtobufFields.MaximumWindowBytes;
+        for (int i = 0; i < ordered.Length; i++)
         {
-            var point = ordered[i];
-            var fields = KnownProtobufFields.Inspect(point, ref remainingBytes);
+            T? point = ordered[i];
+            KnownProtobufFields.Check fields = KnownProtobufFields.Inspect(point, ref remainingBytes);
             if (fields == KnownProtobufFields.Check.Capacity) { capacity = true; break; }
             if (fields == KnownProtobufFields.Check.Unsupported) { unsupported = true; continue; }
-            var timestamp = time(point);
-            var sourceStart = epoch(point);
+            ulong timestamp = time(point);
+            ulong sourceStart = epoch(point);
             if (i > 0 && time(ordered[i - 1]) == timestamp) ambiguous = true;
-            if (!states.TryGetValue(sourceStart, out var state)) states.Add(sourceStart, state = new(timestamp));
+            if (!states.TryGetValue(sourceStart, out State<T>? state)) states.Add(sourceStart, state = new(timestamp));
             if (active != sourceStart)
             {
                 if (active is { } previous)
@@ -47,14 +55,14 @@ internal static class DistributionSnapshots
                 active = sourceStart;
             }
             state.Inputs++;
-            var tied = state.LastObserved == timestamp && state.Inputs > 1;
+            bool tied = state.LastObserved == timestamp && state.Inputs > 1;
             state.LastObserved = timestamp;
             if (sourceStart == 0 || sourceStart == timestamp) unknownStart = true;
-            var isInvalid = (flags(point) & ~1u) != 0 || sourceStart > timestamp;
-            var isMissing = !isInvalid && (flags(point) & 1u) != 0;
+            bool isInvalid = (flags(point) & ~1u) != 0 || sourceStart > timestamp;
+            bool isMissing = !isInvalid && (flags(point) & 1u) != 0;
             if (!isInvalid && !isMissing)
             {
-                var checkedPoint = validate(point);
+                (bool Valid, bool StatisticsUnverified) checkedPoint = validate(point);
                 isInvalid = !checkedPoint.Valid;
                 statistics |= checkedPoint.StatisticsUnverified;
             }
@@ -67,7 +75,7 @@ internal static class DistributionSnapshots
                 continue;
             }
             if (isInvalid || isMissing) { state.Last = null; continue; }
-            var currentCount = count(point);
+            ulong currentCount = count(point);
             if (state.PreviousCount is { } previousCount && currentCount < previousCount) decreased = true;
             if (compatible is not null && state.Previous is { } previousPoint && !compatible(previousPoint, point)) incompatible = true;
             if (state.Inputs == 1) state.First = point;

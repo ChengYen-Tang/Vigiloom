@@ -15,7 +15,7 @@ internal sealed class RemoteHostLogRetention(HttpClient client) : IHostLogRetent
     private static DateTimeOffset Cutoff(DateTimeOffset now, int days) => now - (TimeSpan.FromDays(days) > SigmaCorrelationLimits.RequiredRetention ? TimeSpan.FromDays(days) : SigmaCorrelationLimits.RequiredRetention);
     private async Task<T> SendAsync<T>(string action, AuditRetentionRequest request, CancellationToken token)
     {
-        using var response = await client.PostAsJsonAsync("internal/v1/host-logs/retention/" + action, request, token);
+        using HttpResponseMessage response = await client.PostAsJsonAsync("internal/v1/host-logs/retention/" + action, request, token);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken: token)
             ?? throw new InvalidOperationException("Operations returned an empty host log retention result.");

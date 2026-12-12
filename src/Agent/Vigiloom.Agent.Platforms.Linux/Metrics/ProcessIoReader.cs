@@ -14,14 +14,14 @@ public static class ProcessIoReader
     {
         ArgumentNullException.ThrowIfNull(text);
         ulong? read = null, write = null;
-        using var lines = new StringReader(text);
+        using StringReader lines = new(text);
         while (lines.ReadLine() is { } line)
         {
-            var split = line.IndexOf(':');
+            int split = line.IndexOf(':');
             if (split < 0) continue;
-            var name = line.AsSpan(0, split);
+            ReadOnlySpan<char> name = line.AsSpan(0, split);
             if (!name.SequenceEqual("rchar") && !name.SequenceEqual("wchar")) continue;
-            if (!ulong.TryParse(line.AsSpan(split + 1).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var value)) return null;
+            if (!ulong.TryParse(line.AsSpan(split + 1).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out ulong value)) return null;
             if (name.SequenceEqual("rchar")) { if (read is not null) return null; read = value; }
             else { if (write is not null) return null; write = value; }
         }

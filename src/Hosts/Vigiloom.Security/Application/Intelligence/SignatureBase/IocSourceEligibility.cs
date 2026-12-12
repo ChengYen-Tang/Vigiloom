@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
+using Vigiloom.Security.Domain.Intelligence;
 using Vigiloom.Security.Persistence;
 
 namespace Vigiloom.Security.Application.Intelligence.SignatureBase;
@@ -12,89 +13,129 @@ internal static class IocSourceEligibility
     internal const string HashPath = "iocs/hash-iocs.txt";
     internal const string C2Path = "iocs/c2-iocs.txt";
     internal const string PolicyVersion = "signature-base-ioc-v1";
-    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private static readonly string[] LicenseNotices = ["license", "licence", "spdx", "all rights reserved", "non-commercial", "noncommercial",
         "not for commercial", "no redistribution", "do not redistribute", "gpl-", "gpl ", "cc-by", "cc by", "apache-2.0", "bsd-3-clause"];
 
     internal static async Task<bool> IsEligibleAsync(SecurityAnalysisDbContext db, Guid sourceId, Guid revisionId, CancellationToken token) =>
         await AssessAsync(db, sourceId, revisionId, token) is not null;
 
-    internal static async Task<IocAssessment?> AssessAsync(SecurityAnalysisDbContext db, Guid sourceId, Guid revisionId, CancellationToken token)
+    internal static async Task<IocAssessment?> AssessAsync(SecurityAnalysisDbContext db, Guid sourceId, Guid revisionId,
+        CancellationToken token, IocAssessment? cached = null)
     {
-        var revision = await db.IntelligenceRevisions.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == sourceId && x.Id == revisionId, token);
-        if (revision is null || revision.Revoked || !revision.Normalized || revision.SchemaVersion != SignatureRefresh.SchemaVersion ||
+        Domain.Intelligence.IntelligenceRevision? revision = await db.IntelligenceRevisions.AsNoTracking()
+            .Where(x => x.SourceId == sourceId && x.Id == revisionId && !x.Revoked && x.Normalized)
+            .Where(x => !db.IntelligenceRevisions.Any(other => other.SourceId == sourceId && other.Digest == x.Digest && other.Revoked) &&
+                db.SignatureFiles.Count(file => file.RevisionId == x.Id) == x.RecordCount &&
+                !db.SignatureFiles.Any(file => file.RevisionId == x.Id && file.Kind == (int)SignatureFileKind.LicenseEvidence && file.Path.StartsWith("iocs/")))
+            .SingleOrDefaultAsync(token);
+        if (revision is null || revision.SchemaVersion != SignatureRefresh.SchemaVersion ||
             revision.MappingVersion != SignatureRefresh.MappingVersion || revision.LicenseEvidence != SignatureRefresh.LicenseEvidence ||
             revision.UpstreamVersion.Length != 40 || !revision.UpstreamVersion.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f') ||
-            !CryptographicOperations.FixedTimeEquals(SHA256.HashData(revision.Artifact), revision.Digest) ||
-            await db.IntelligenceRevisions.AnyAsync(x => x.SourceId == sourceId && x.Digest == revision.Digest && x.Revoked, token) ||
-            await db.SignatureFiles.CountAsync(x => x.RevisionId == revisionId, token) != revision.RecordCount ||
-            await db.SignatureFiles.AnyAsync(x => x.RevisionId == revisionId && x.Kind == (int)SignatureFileKind.LicenseEvidence && x.Path.StartsWith("iocs/"), token)) return null;
+            !CryptographicOperations.FixedTimeEquals(SHA256.HashData(revision.Artifact), revision.Digest)) return null;
 
-        var files = await db.SignatureFiles.AsNoTracking().Where(x => x.RevisionId == revisionId &&
+        IOrderedQueryable<SignatureFile> reviewedFiles = db.SignatureFiles.AsNoTracking().Where(x => x.RevisionId == revisionId &&
             (x.Path == "LICENSE" || x.Path == "README.md" || x.Path == HashPath || x.Path == C2Path))
-            .OrderBy(x => x.Path).Select(x => new { x.Path, x.Kind, x.Content, x.Digest }).ToArrayAsync(token);
-        if (files.Length != 4) return null;
-        var indicators = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var unsupported = 0;
-        var hashCount = 0;
-        var c2Count = 0;
-        using var digestBuilder = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        digestBuilder.AppendData(Encoding.UTF8.GetBytes(PolicyVersion + "\0" + revision.UpstreamVersion));
-        foreach (var file in files)
+            .OrderBy(x => x.Path);
+        if (cached is not null && cached.RevisionId == revision.Id && cached.Commit == revision.UpstreamVersion)
         {
-            var digest = SHA256.HashData(file.Content);
+            // The serializable source read proves the current rows still contain the reviewed bytes.
+            IocFileFingerprint[] fingerprints = await reviewedFiles.Where(x => x.Digest == x.ContentFingerprint)
+                .Select(x => new IocFileFingerprint(x.Path, x.Kind, x.Digest)).ToArrayAsync(token);
+            if (cached.Matches(fingerprints)) return cached;
+        }
+
+        ReviewedIocFile[] files = await reviewedFiles.Select(x => new ReviewedIocFile(x.Path, x.Kind, x.Content, x.Digest)).ToArrayAsync(token);
+        if (files.Length != 4) return null;
+        HashSet<string> indicators = new(StringComparer.OrdinalIgnoreCase);
+        int unsupported = 0;
+        int hashCount = 0;
+        int c2Count = 0;
+        ReviewedIocFile? hashes = null;
+        ReviewedIocFile? addresses = null;
+        using IncrementalHash digestBuilder = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        digestBuilder.AppendData(Encoding.UTF8.GetBytes(PolicyVersion + "\0" + revision.UpstreamVersion));
+        foreach (ReviewedIocFile file in files)
+        {
+            byte[]? digest = SHA256.HashData(file.Content);
             if (!CryptographicOperations.FixedTimeEquals(digest, file.Digest)) return null;
             if (file.Path == "LICENSE" && (file.Kind != (int)SignatureFileKind.LicenseEvidence || Convert.ToHexStringLower(digest) != SignatureArchive.LicenseHash)) return null;
             if (file.Path == "README.md" && (file.Kind != (int)SignatureFileKind.LicenseEvidence || Convert.ToHexStringLower(digest) != SignatureArchive.ReadmeHash)) return null;
             if (file.Path is HashPath or C2Path)
             {
-                if (file.Kind != (int)SignatureFileKind.Ioc || ContainsLicenseNotice(file.Path, file.Content)) return null;
+                if (file.Kind != (int)SignatureFileKind.Ioc) return null;
                 try
                 {
-                    var before = indicators.Count;
-                    foreach (var entry in IocParser.Parse(file.Path, file.Content))
+                    string text = IocParser.Decode(file.Content);
+                    if (ContainsLicenseNotice(file.Path, text)) return null;
+                    int before = indicators.Count;
+                    foreach (IocLine entry in IocParser.ParseText(file.Path, text))
                         if (entry.Reason is null) indicators.Add(entry.Kind + ":" + entry.Value); else unsupported++;
-                    if (file.Path == HashPath) hashCount = indicators.Count - before;
-                    else c2Count = indicators.Count - before;
+                    if (file.Path == HashPath)
+                    {
+                        hashes = file;
+                        hashCount = indicators.Count - before;
+                    }
+                    else
+                    {
+                        addresses = file;
+                        c2Count = indicators.Count - before;
+                    }
                 }
                 catch (InvalidDataException) { return null; }
             }
             digestBuilder.AppendData(Encoding.UTF8.GetBytes(file.Path + "\0"));
             digestBuilder.AppendData(digest);
         }
-        var valid = indicators.Count;
-        if (valid == 0 || !files.Any(x => x.Path == "LICENSE") || !files.Any(x => x.Path == "README.md") ||
-            !files.Any(x => x.Path == HashPath) || !files.Any(x => x.Path == C2Path)) return null;
+        int valid = indicators.Count;
+        if (valid == 0 || hashes is null || addresses is null || !files.Any(x => x.Path == "LICENSE") ||
+            !files.Any(x => x.Path == "README.md")) return null;
         Span<byte> counts = stackalloc byte[16];
         BinaryPrimitives.WriteInt32BigEndian(counts, valid);
         BinaryPrimitives.WriteInt32BigEndian(counts[4..], unsupported);
         BinaryPrimitives.WriteInt32BigEndian(counts[8..], hashCount);
         BinaryPrimitives.WriteInt32BigEndian(counts[12..], c2Count);
         digestBuilder.AppendData(counts);
-        return new(valid, unsupported, hashCount, c2Count, Convert.ToHexStringLower(digestBuilder.GetHashAndReset()));
+        return new(revision.Id, valid, unsupported, hashCount, c2Count, Convert.ToHexStringLower(digestBuilder.GetHashAndReset()),
+            revision.UpstreamVersion, hashes, addresses, files.Select(x => new IocFileFingerprint(x.Path, x.Kind, x.Digest)).ToArray());
     }
 
     // Repository terms govern IOC data. A new explicit licensing notice needs review; normal attribution is preserved.
-    private static bool ContainsLicenseNotice(string path, byte[] content)
+    private static bool ContainsLicenseNotice(string path, string text)
     {
-        string text;
-        try { text = StrictUtf8.GetString(content); }
-        catch (DecoderFallbackException) { return true; }
-        using var lines = new StringReader(text);
-        while (lines.ReadLine() is { } line)
+        int offset = 0;
+        while (offset < text.Length)
         {
-            var trimmed = line.AsSpan().TrimStart();
+            ReadOnlySpan<char> trimmed = IocParser.ReadLine(text, ref offset).TrimStart();
             if (!trimmed.StartsWith("#", StringComparison.Ordinal))
             {
-                var separator = path == HashPath ? trimmed.IndexOf(';') : -1;
+                int separator = path == HashPath ? trimmed.IndexOf(';') : -1;
                 if (separator < 0) continue;
                 trimmed = trimmed[(separator + 1)..];
             }
-            foreach (var notice in LicenseNotices)
+            foreach (string? notice in LicenseNotices)
                 if (trimmed.Contains(notice, StringComparison.OrdinalIgnoreCase)) return true;
         }
         return false;
     }
 }
 
-internal sealed record IocAssessment(int ValidCount, int UnsupportedCount, int HashCount, int C2Count, string ManifestSha256);
+internal sealed record IocAssessment(Guid RevisionId, int ValidCount, int UnsupportedCount, int HashCount, int C2Count,
+    string ManifestSha256, string Commit, ReviewedIocFile Hashes, ReviewedIocFile Addresses, IocFileFingerprint[] Fingerprints)
+{
+    internal bool Matches(IocFileFingerprint[] current)
+    {
+        if (current.Length != Fingerprints.Length) return false;
+        for (int index = 0; index < current.Length; index++)
+        {
+            IocFileFingerprint expected = Fingerprints[index];
+            IocFileFingerprint actual = current[index];
+            if (expected.Path != actual.Path || expected.Kind != actual.Kind ||
+                !CryptographicOperations.FixedTimeEquals(expected.Digest, actual.Digest)) return false;
+        }
+        return true;
+    }
+}
+
+internal sealed record IocFileFingerprint(string Path, int Kind, byte[] Digest);
+
+internal sealed record ReviewedIocFile(string Path, int Kind, byte[] Content, byte[] Digest);

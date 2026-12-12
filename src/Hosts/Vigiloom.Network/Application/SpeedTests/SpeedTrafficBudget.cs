@@ -7,7 +7,7 @@ internal enum TrafficDirection { Received, Sent }
 // Shared by all concurrent request and response bodies in one measurement.
 internal sealed class SpeedTrafficBudget
 {
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private readonly long maximum;
     private readonly Action onLimit;
     private readonly CancellationToken stopping;
@@ -31,7 +31,7 @@ internal sealed class SpeedTrafficBudget
 
     public int Reserve(int requested)
     {
-        var reservation = ReserveAsync(requested, stopping);
+        ValueTask<int> reservation = ReserveAsync(requested, stopping);
         return reservation.IsCompletedSuccessfully ? reservation.Result : reservation.AsTask().GetAwaiter().GetResult();
     }
 
@@ -48,7 +48,7 @@ internal sealed class SpeedTrafficBudget
                 if (reached) throw new IOException("Speed-test traffic budget exhausted.");
                 if (remaining > 0)
                 {
-                    var allowed = (int)Math.Min(requested, remaining);
+                    int allowed = (int)Math.Min(requested, remaining);
                     remaining -= allowed;
                     return allowed;
                 }
@@ -63,7 +63,7 @@ internal sealed class SpeedTrafficBudget
 
     public void Complete(int reserved, int actual, TrafficDirection direction = TrafficDirection.Received)
     {
-        var exhausted = false;
+        bool exhausted = false;
         TaskCompletionSource? notify;
         lock (gate)
         {
@@ -91,13 +91,13 @@ internal sealed class SpeedBudgetContent : HttpContent
         this.inner = inner;
         this.budget = budget;
         this.direction = direction;
-        foreach (var header in inner.Headers) Headers.TryAddWithoutValidation(header.Key, header.Value);
+        foreach (KeyValuePair<string, IEnumerable<string>> header in inner.Headers) Headers.TryAddWithoutValidation(header.Key, header.Value);
     }
 
     protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) => SerializeToStreamAsync(stream, context, CancellationToken.None);
     protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken)
     {
-        using var limited = new SpeedBudgetStream(stream, budget, direction, leaveOpen: true);
+        using SpeedBudgetStream limited = new(stream, budget, direction, leaveOpen: true);
         await inner.CopyToAsync(limited, cancellationToken);
     }
     protected override async Task<Stream> CreateContentReadStreamAsync() => new SpeedBudgetStream(await inner.ReadAsStreamAsync(), budget, direction, leaveOpen: false);
@@ -129,16 +129,16 @@ internal sealed class SpeedBudgetStream(Stream inner, SpeedTrafficBudget budget,
 
     public override int Read(byte[] buffer, int offset, int count)
     {
-        var reserved = budget.Reserve(count);
-        var actual = 0;
+        int reserved = budget.Reserve(count);
+        int actual = 0;
         try { return actual = inner.Read(buffer, offset, reserved); }
         finally { budget.Complete(reserved, actual, direction); }
     }
 
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
     {
-        var reserved = await budget.ReserveAsync(buffer.Length, token).ConfigureAwait(false);
-        var actual = 0;
+        int reserved = await budget.ReserveAsync(buffer.Length, token).ConfigureAwait(false);
+        int actual = 0;
         try { return actual = await inner.ReadAsync(buffer[..reserved], token); }
         finally { budget.Complete(reserved, actual, direction); }
     }
@@ -149,8 +149,8 @@ internal sealed class SpeedBudgetStream(Stream inner, SpeedTrafficBudget budget,
     {
         while (count > 0)
         {
-            var reserved = budget.Reserve(count);
-            var actual = 0;
+            int reserved = budget.Reserve(count);
+            int actual = 0;
             try { inner.Write(buffer, offset, reserved); actual = reserved; }
             finally { budget.Complete(reserved, actual, direction); }
             offset += reserved;
@@ -162,8 +162,8 @@ internal sealed class SpeedBudgetStream(Stream inner, SpeedTrafficBudget budget,
     {
         while (!buffer.IsEmpty)
         {
-            var reserved = await budget.ReserveAsync(buffer.Length, token).ConfigureAwait(false);
-            var actual = 0;
+            int reserved = await budget.ReserveAsync(buffer.Length, token).ConfigureAwait(false);
+            int actual = 0;
             try { await inner.WriteAsync(buffer[..reserved], token).ConfigureAwait(false); actual = reserved; }
             finally { budget.Complete(reserved, actual, direction); }
             buffer = buffer[reserved..];

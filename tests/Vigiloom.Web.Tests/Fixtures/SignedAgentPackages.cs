@@ -14,19 +14,19 @@ internal sealed class SignedAgentPackages : IDisposable
     internal SignedAgentPackages(byte[] initialArchive, byte[] agentArchive, string runtimeIdentifier)
     {
         rid = runtimeIdentifier;
-        using var failure = new MemoryStream();
-        using (var zip = new ZipArchive(failure, ZipArchiveMode.Create, leaveOpen: true))
+        using MemoryStream failure = new();
+        using (ZipArchive zip = new(failure, ZipArchiveMode.Create, leaveOpen: true))
         {
             if (rid == "linux-x64")
             {
-                using var writer = new StreamWriter(zip.CreateEntry("Vigiloom.Agent").Open());
+                using StreamWriter writer = new(zip.CreateEntry("Vigiloom.Agent").Open());
                 writer.Write("#!/bin/sh\nexit 1\n");
             }
             else
             {
-                using var initial = new ZipArchive(new MemoryStream(initialArchive), ZipArchiveMode.Read);
-                using var input = (initial.GetEntry("Vigiloom.Agent.exe") ?? throw new InvalidDataException("Agent apphost is missing.")).Open();
-                using var output = zip.CreateEntry("Vigiloom.Agent.exe").Open();
+                using ZipArchive initial = new(new MemoryStream(initialArchive), ZipArchiveMode.Read);
+                using Stream input = (initial.GetEntry("Vigiloom.Agent.exe") ?? throw new InvalidDataException("Agent apphost is missing.")).Open();
+                using Stream output = zip.CreateEntry("Vigiloom.Agent.exe").Open();
                 input.CopyTo(output);
             }
         }
@@ -42,13 +42,13 @@ internal sealed class SignedAgentPackages : IDisposable
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var parts = request.RequestUri!.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-            var tag = parts.FirstOrDefault(part => part.StartsWith("agent-v", StringComparison.Ordinal));
-            if (tag is null || !archives.TryGetValue(tag[7..], out var archive))
+            string[] parts = request.RequestUri!.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            string? tag = parts.FirstOrDefault(part => part.StartsWith("agent-v", StringComparison.Ordinal));
+            if (tag is null || !archives.TryGetValue(tag[7..], out byte[]? archive))
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
             if (request.RequestUri.Host == "github.com")
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(archive) });
-            var release = JsonSerializer.SerializeToUtf8Bytes(new { tag_name = tag, draft = false, prerelease = false,
+            byte[] release = JsonSerializer.SerializeToUtf8Bytes(new { tag_name = tag, draft = false, prerelease = false,
                 assets = new[] { new { name = $"agent-{rid}.zip", size = archive.Length,
                     digest = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(archive)) } } });
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(release) });

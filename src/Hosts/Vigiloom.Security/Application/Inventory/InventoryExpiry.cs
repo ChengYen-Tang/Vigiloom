@@ -13,9 +13,9 @@ public sealed class InventoryExpiry(IDbContextFactory<SecurityAnalysisDbContext>
 
     public async Task<int> RunAsync(CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var now = await DatabaseTimeAsync(db, token);
-        var expired = 0;
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        DateTimeOffset now = await DatabaseTimeAsync(db, token);
+        int expired = 0;
         long afterRow = 0;
         while (expired < MaximumPerScan)
         {
@@ -29,15 +29,15 @@ public sealed class InventoryExpiry(IDbContextFactory<SecurityAnalysisDbContext>
                 afterRow = candidate.RowId;
                 token.ThrowIfCancellationRequested();
                 db.ChangeTracker.Clear();
-                await using var transaction = await db.Database.BeginTransactionAsync(token);
+                await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
                 if (!await InventoryAgentLock.TryAcquireAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(), candidate.AgentId, 0, token))
                     continue;
                 // Re-read under the same lock and database clock used by receipt transactions.
-                var currentTime = await DatabaseTimeAsync(db, token);
-                var source = await db.InventorySources.SingleOrDefaultAsync(x => x.AgentId == candidate.AgentId &&
+                DateTimeOffset currentTime = await DatabaseTimeAsync(db, token);
+                InventorySourceState? source = await db.InventorySources.SingleOrDefaultAsync(x => x.AgentId == candidate.AgentId &&
                     x.Source == candidate.Source && x.ActiveGeneration == candidate.Generation, token);
                 if (source is null) continue;
-                var snapshot = await db.InventorySnapshots.SingleOrDefaultAsync(x => x.AgentId == candidate.AgentId &&
+                InventorySnapshot? snapshot = await db.InventorySnapshots.SingleOrDefaultAsync(x => x.AgentId == candidate.AgentId &&
                     x.Source == candidate.Source && x.Generation == candidate.Generation && x.Status == InventorySnapshotStatus.Staging, token);
                 if (snapshot is null || snapshot.StartedAt > currentTime - StagingLifetime) continue;
                 await InventoryStaging.CloseExpiredAsync(db, source, snapshot, currentTime, token);

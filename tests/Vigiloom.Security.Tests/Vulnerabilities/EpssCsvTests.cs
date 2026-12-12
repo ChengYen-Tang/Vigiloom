@@ -13,10 +13,10 @@ public sealed class EpssCsvTests
     [TestMethod]
     public async Task Read_StreamsMetadataAndExactDecimalScores()
     {
-        var scores = new List<EpssScore>();
+        List<EpssScore> scores = new();
         EpssMetadata? metadata = null;
-        using var stream = Input(Header + "CVE-1999-0001,0.04753,0.92024\nCVE-2025-12345,1.000000000,6e-05\n");
-        var count = await EpssCsv.ReadAsync(stream, Now, 10,
+        using MemoryStream stream = Input(Header + "CVE-1999-0001,0.04753,0.92024\nCVE-2025-12345,1.000000000,6e-05\n");
+        int count = await EpssCsv.ReadAsync(stream, Now, 10,
             (value, _) => { metadata = value; return ValueTask.CompletedTask; },
             (value, _) => { scores.Add(value); return ValueTask.CompletedTask; }, TestContext.CancellationToken);
         Assert.AreEqual(2, count);
@@ -41,30 +41,30 @@ public sealed class EpssCsvTests
     [DataRow("\"CVE-2025-1234,0.1,0.2")]
     public async Task Read_RejectsInvalidOrMalformedRows(string row)
     {
-        using var stream = Input(Header + row + "\n");
+        using MemoryStream stream = Input(Header + row + "\n");
         await Assert.ThrowsExactlyAsync<InvalidDataException>(() => Read(stream));
     }
 
     [TestMethod]
     public async Task Read_RejectsEmptyStaleFormatAndExcessRecords()
     {
-        using var empty = Input(Header);
+        using MemoryStream empty = Input(Header);
         await Assert.ThrowsExactlyAsync<InvalidDataException>(() => Read(empty));
-        using var future = Input(Header.Replace("2026-11-14", "2030-11-14") + "CVE-2025-1234,0.1,0.2\n");
+        using MemoryStream future = Input(Header.Replace("2026-11-14", "2030-11-14") + "CVE-2025-1234,0.1,0.2\n");
         await Assert.ThrowsExactlyAsync<InvalidDataException>(() => Read(future));
-        using var noDate = Input(Header.Replace("2026-11-14T12:00:22Z", "12:00") + "CVE-2025-1234,0.1,0.2\n");
+        using MemoryStream noDate = Input(Header.Replace("2026-11-14T12:00:22Z", "12:00") + "CVE-2025-1234,0.1,0.2\n");
         await Assert.ThrowsExactlyAsync<InvalidDataException>(() => Read(noDate));
-        using var noZone = Input(Header.Replace("2026-11-14T12:00:22Z", "2026-11-14T12:00:22") + "CVE-2025-1234,0.1,0.2\n");
+        using MemoryStream noZone = Input(Header.Replace("2026-11-14T12:00:22Z", "2026-11-14T12:00:22") + "CVE-2025-1234,0.1,0.2\n");
         await Assert.ThrowsExactlyAsync<InvalidDataException>(() => Read(noZone));
-        using var missingYear = Input(Header.Replace("2026-11-14T12:00:22Z", "11-14T12:00:22Z") + "CVE-2025-1234,0.1,0.2\n");
+        using MemoryStream missingYear = Input(Header.Replace("2026-11-14T12:00:22Z", "11-14T12:00:22Z") + "CVE-2025-1234,0.1,0.2\n");
         await Assert.ThrowsExactlyAsync<InvalidDataException>(() => Read(missingYear));
-        using var nonUtc = Input(Header.Replace("2026-11-14T12:00:22Z", "2026-11-14T12:00:22+08:00") + "CVE-2025-1234,0.1,0.2\n");
+        using MemoryStream nonUtc = Input(Header.Replace("2026-11-14T12:00:22Z", "2026-11-14T12:00:22+08:00") + "CVE-2025-1234,0.1,0.2\n");
         await Assert.ThrowsExactlyAsync<InvalidDataException>(() => Read(nonUtc));
-        using var utcOffset = Input(Header.Replace("2026-11-14T12:00:22Z", "2026-11-14T12:00:22+0000") + "CVE-2025-1234,6e-05,0.2\n");
+        using MemoryStream utcOffset = Input(Header.Replace("2026-11-14T12:00:22Z", "2026-11-14T12:00:22+0000") + "CVE-2025-1234,6e-05,0.2\n");
         Assert.AreEqual(1, await Read(utcOffset));
-        using var excess = Input(Header + "CVE-2025-1234,0.1,0.2\nCVE-2025-1235,0.2,0.3\n");
+        using MemoryStream excess = Input(Header + "CVE-2025-1234,0.1,0.2\nCVE-2025-1235,0.2,0.3\n");
         await Assert.ThrowsExactlyAsync<InvalidDataException>(() => Read(excess, 1));
-        using var huge = Input(Header + "CVE-2025-1234," + new string('0', 10_000) + ",0.1\n");
+        using MemoryStream huge = Input(Header + "CVE-2025-1234," + new string('0', 10_000) + ",0.1\n");
         await Assert.ThrowsExactlyAsync<InvalidDataException>(() => Read(huge));
     }
 

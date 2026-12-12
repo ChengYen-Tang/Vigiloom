@@ -24,27 +24,27 @@ public sealed class TemplateChanges(IDbContextFactory<ResourcesDbContext> contex
     public async Task<TemplateOperationResult<PublicationImpact>> ImpactAsync(Guid id, int page, CancellationToken token)
     {
         if (id.Version != 7 || page is < 1 or > int.MaxValue / 50) return new(TemplateOperationStatus.Invalid);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var version = await db.PublicTemplates.AsNoTracking().Where(t => t.Id == id && !t.IsRetired).Select(t => t.Version).SingleOrDefaultAsync(token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        byte[]? version = await db.PublicTemplates.AsNoTracking().Where(t => t.Id == id && !t.IsRetired).Select(t => t.Version).SingleOrDefaultAsync(token);
         if (version is null) return new(TemplateOperationStatus.NotFound);
-        var impact = await TemplateImpact.ReadAsync(db, id, version, page, token);
-        var latest = await db.PublicTemplates.AsNoTracking().Where(t => t.Id == id && !t.IsRetired).Select(t => t.Version).SingleOrDefaultAsync(token);
+        PublicationImpact impact = await TemplateImpact.ReadAsync(db, id, version, page, token);
+        byte[]? latest = await db.PublicTemplates.AsNoTracking().Where(t => t.Id == id && !t.IsRetired).Select(t => t.Version).SingleOrDefaultAsync(token);
         return latest is not null && version.AsSpan().SequenceEqual(latest) ? new(TemplateOperationStatus.Success, impact) : new(TemplateOperationStatus.Conflict);
     }
 
     public async Task<TemplateOperationResult<PublicationTemplateUpdatePreview>> PreviewUpdateAsync(Guid id, PublicationTemplateUpdate input, Guid actor, CancellationToken token)
     {
         if (actor == Guid.Empty || id.Version != 7) return new(TemplateOperationStatus.Invalid);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var row = await db.PublicTemplates.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id && !t.IsRetired, token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        PublicTemplate? row = await db.PublicTemplates.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id && !t.IsRetired, token);
         if (row is null) return new(TemplateOperationStatus.NotFound);
         PublicTemplate candidate;
         try { candidate = new(input.Name!, input.ShowLatency, input.ShowObservedAt, clock.GetUtcNow(), input.HistoryDays ?? row.HistoryDays); }
         catch (ArgumentException) { return new(TemplateOperationStatus.Invalid); }
-        var impact = await ImpactAsync(id, 1, token);
+        TemplateOperationResult<PublicationImpact>? impact = await ImpactAsync(id, 1, token);
         if (impact.Status != TemplateOperationStatus.Success || impact.Value!.TemplateVersion != Convert.ToBase64String(row.Version)) return new(TemplateOperationStatus.Conflict);
-        var proposed = new PublicationTemplateUpdate(candidate.Name, input.ShowLatency, input.ShowObservedAt, candidate.HistoryDays);
-        var proof = new UpdateProof(actor, id, impact.Value.TemplateVersion, impact.Value.Fingerprint, proposed, clock.GetUtcNow().ToUniversalTime());
+        PublicationTemplateUpdate proposed = new(candidate.Name, input.ShowLatency, input.ShowObservedAt, candidate.HistoryDays);
+        UpdateProof proof = new(actor, id, impact.Value.TemplateVersion, impact.Value.Fingerprint, proposed, clock.GetUtcNow().ToUniversalTime());
         return new(TemplateOperationStatus.Success, new(Map(row), proposed, impact.Value, updateProtector.Protect(JsonSerializer.Serialize(proof))));
     }
 
@@ -55,15 +55,15 @@ public sealed class TemplateChanges(IDbContextFactory<ResourcesDbContext> contex
         try { proof = JsonSerializer.Deserialize<UpdateProof>(updateProtector.Unprotect(input.Confirmation)); }
         catch (Exception error) when (error is CryptographicException or JsonException or FormatException) { return new(TemplateOperationStatus.Invalid); }
         if (proof is null || proof.Actor != actor || proof.TemplateId != id || proof.Proposed is null || !ValidTime(proof.IssuedAt, clock.GetUtcNow())) return new(TemplateOperationStatus.Invalid);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         if (!await PublicationMutationLock.TryAcquireAsync(db, token)) return new(TemplateOperationStatus.Conflict);
-        var row = await db.PublicTemplates.SingleOrDefaultAsync(t => t.Id == id && !t.IsRetired, token);
+        PublicTemplate? row = await db.PublicTemplates.SingleOrDefaultAsync(t => t.Id == id && !t.IsRetired, token);
         if (row is null) return new(TemplateOperationStatus.NotFound);
         if (Convert.ToBase64String(row.Version) != proof.Version) return new(TemplateOperationStatus.Conflict);
-        var impact = await TemplateImpact.ReadAsync(db, id, row.Version, 1, token);
+        PublicationImpact impact = await TemplateImpact.ReadAsync(db, id, row.Version, 1, token);
         if (impact.Fingerprint != proof.Fingerprint) return new(TemplateOperationStatus.Conflict);
-        var now = clock.GetUtcNow().ToUniversalTime();
+        DateTimeOffset now = clock.GetUtcNow().ToUniversalTime();
         if (!ValidTime(proof.IssuedAt, now)) return new(TemplateOperationStatus.Invalid);
         try
         {
@@ -82,14 +82,14 @@ public sealed class TemplateChanges(IDbContextFactory<ResourcesDbContext> contex
     public async Task<TemplateOperationResult<PublicationTemplateRetirementPreview>> PreviewRetireAsync(Guid id, PublicationTemplateRetirement input, Guid actor, CancellationToken token)
     {
         if (actor == Guid.Empty || id.Version != 7) return new(TemplateOperationStatus.Invalid);
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var row = await db.PublicTemplates.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id && !t.IsRetired, token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        PublicTemplate? row = await db.PublicTemplates.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id && !t.IsRetired, token);
         if (row is null) return new(TemplateOperationStatus.NotFound);
-        var (replacement, valid) = await ReplacementAsync(db, row, input, token);
+        (PublicTemplate? replacement, bool valid) = await ReplacementAsync(db, row, input, token);
         if (!valid) return new(TemplateOperationStatus.Invalid);
-        var impact = await ImpactAsync(id, 1, token);
+        TemplateOperationResult<PublicationImpact>? impact = await ImpactAsync(id, 1, token);
         if (impact.Status != TemplateOperationStatus.Success || impact.Value!.TemplateVersion != Convert.ToBase64String(row.Version)) return new(TemplateOperationStatus.Conflict);
-        var proof = new RetireProof(actor, id, impact.Value.TemplateVersion, impact.Value.Fingerprint, input, clock.GetUtcNow().ToUniversalTime());
+        RetireProof proof = new(actor, id, impact.Value.TemplateVersion, impact.Value.Fingerprint, input, clock.GetUtcNow().ToUniversalTime());
         return new(TemplateOperationStatus.Success, new(Map(row), replacement is null ? null : Map(replacement), impact.Value,
             retireProtector.Protect(JsonSerializer.Serialize(proof))));
     }
@@ -101,19 +101,19 @@ public sealed class TemplateChanges(IDbContextFactory<ResourcesDbContext> contex
         try { proof = JsonSerializer.Deserialize<RetireProof>(retireProtector.Unprotect(input.Confirmation)); }
         catch (Exception error) when (error is CryptographicException or JsonException or FormatException) { return TemplateOperationStatus.Invalid; }
         if (proof is null || proof.Actor != actor || proof.TemplateId != id || proof.Choice is null || !ValidTime(proof.IssuedAt, clock.GetUtcNow())) return TemplateOperationStatus.Invalid;
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         if (!await PublicationMutationLock.TryAcquireAsync(db, token)) return TemplateOperationStatus.Conflict;
-        var row = await db.PublicTemplates.SingleOrDefaultAsync(t => t.Id == id && !t.IsRetired, token);
+        PublicTemplate? row = await db.PublicTemplates.SingleOrDefaultAsync(t => t.Id == id && !t.IsRetired, token);
         if (row is null) return TemplateOperationStatus.NotFound;
         if (Convert.ToBase64String(row.Version) != proof.Version) return TemplateOperationStatus.Conflict;
-        var (replacement, valid) = await ReplacementAsync(db, row, proof.Choice, token);
+        (PublicTemplate? replacement, bool valid) = await ReplacementAsync(db, row, proof.Choice, token);
         if (!valid) return TemplateOperationStatus.Conflict;
-        var impact = await TemplateImpact.ReadAsync(db, id, row.Version, 1, token);
+        PublicationImpact impact = await TemplateImpact.ReadAsync(db, id, row.Version, 1, token);
         if (impact.Fingerprint != proof.Fingerprint) return TemplateOperationStatus.Conflict;
-        var now = clock.GetUtcNow().ToUniversalTime();
+        DateTimeOffset now = clock.GetUtcNow().ToUniversalTime();
         if (!ValidTime(proof.IssuedAt, now)) return TemplateOperationStatus.Invalid;
-        var wasDefault = row.IsDefault;
+        bool wasDefault = row.IsDefault;
         try
         {
             row.Retire(now);
@@ -137,7 +137,7 @@ public sealed class TemplateChanges(IDbContextFactory<ResourcesDbContext> contex
         if (input.ReplacementDefaultId is not { } id)
             return (null, input.ReplacementDefaultVersion is null && !await db.PublicTemplates.AnyAsync(t => !t.IsRetired && t.Id != current.Id, token));
         if (id.Version != 7 || id == current.Id || string.IsNullOrEmpty(input.ReplacementDefaultVersion)) return (null, false);
-        var replacement = await db.PublicTemplates.SingleOrDefaultAsync(t => t.Id == id && !t.IsRetired, token);
+        PublicTemplate? replacement = await db.PublicTemplates.SingleOrDefaultAsync(t => t.Id == id && !t.IsRetired, token);
         return (replacement, replacement is not null && Convert.ToBase64String(replacement.Version) == input.ReplacementDefaultVersion);
     }
 

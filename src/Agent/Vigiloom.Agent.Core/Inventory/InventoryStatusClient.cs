@@ -20,24 +20,24 @@ public sealed class InventoryStatusClient(HttpClient http, TimeProvider clock)
 
     public async Task<InventoryStatusResult> ReadAsync(IdentityVault vault, Uri server, CancellationToken token)
     {
-        var expected = IdentityClient.NormalizeServer(server);
-        var (identity, mismatch) = await IdentityClient.ReadRegisteredAsync(vault, expected, token);
+        Uri expected = IdentityClient.NormalizeServer(server);
+        (IdentityState? identity, bool mismatch) = await IdentityClient.ReadRegisteredAsync(vault, expected, token);
         if (identity is null) return new(mismatch ? InventoryStatusResultKind.ServerMismatch : InventoryStatusResultKind.NotRegistered);
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15), clock);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(15), clock);
+        using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(expected, "api/v1/agent/inventory/status?contract=5"));
+            using HttpRequestMessage request = new(HttpMethod.Get, new Uri(expected, "api/v1/agent/inventory/status?contract=5"));
             request.Headers.Add("Vigiloom-Windows-Update-Contract", "9");
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", $"vla_{identity.AgentId!.Value:D}.{identity.MachineSecret}");
-            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token);
+            using HttpResponseMessage response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token);
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) return new(InventoryStatusResultKind.Unauthorized);
             if (response.StatusCode != HttpStatusCode.OK) return new(InventoryStatusResultKind.Unavailable);
             await response.Content.LoadIntoBufferAsync(MaximumResponseBytes, linked.Token);
-            var sources = await response.Content.ReadFromJsonAsync<InventorySourceStatus[]>(cancellationToken: linked.Token);
+            InventorySourceStatus[]? sources = await response.Content.ReadFromJsonAsync<InventorySourceStatus[]>(cancellationToken: linked.Token);
             if (sources is null || sources.Length > Enum.GetValues<InventorySource>().Length) return new(InventoryStatusResultKind.Invalid);
-            var seen = new HashSet<InventorySource>();
-            foreach (var source in sources)
+            HashSet<InventorySource>? seen = new();
+            foreach (InventorySourceStatus? source in sources)
             {
                 if (source is null || !Enum.IsDefined(source.Source) || !seen.Add(source.Source) ||
                     source.HighWaterGeneration < 1 || source.ActiveGeneration is <= 0 || source.LastAttemptGeneration is <= 0 ||
@@ -53,13 +53,13 @@ public sealed class InventoryStatusClient(HttpClient http, TimeProvider clock)
                     (source.LastStatus == InventoryCompletion.Rejected) != (source.LastRejectionReason is not null) ||
                     source.LastRejectionReason is { } reason && !Enum.IsDefined(reason)) return new(InventoryStatusResultKind.Invalid);
             }
-            var (current, _) = await IdentityClient.ReadRegisteredAsync(vault, expected, linked.Token);
+            (IdentityState? current, bool _) = await IdentityClient.ReadRegisteredAsync(vault, expected, linked.Token);
             if (current?.AgentId != identity.AgentId) return new(InventoryStatusResultKind.OwnerChanged);
-            var supportsProcessSources = response.Headers.TryGetValues("Vigiloom-Inventory-Contract", out var advertised) &&
+            bool supportsProcessSources = response.Headers.TryGetValues("Vigiloom-Inventory-Contract", out IEnumerable<string>? advertised) &&
                 advertised.SequenceEqual(["5"], StringComparer.Ordinal);
-            var supportsWindowsUpdate = supportsProcessSources && response.Headers.TryGetValues("Vigiloom-Windows-Update-Contract", out var updateContract) &&
+            bool supportsWindowsUpdate = supportsProcessSources && response.Headers.TryGetValues("Vigiloom-Windows-Update-Contract", out IEnumerable<string>? updateContract) &&
                 updateContract.SequenceEqual(["9"], StringComparer.Ordinal);
-            var schemas = response.Headers.TryGetValues("Vigiloom-Inventory-Schemas", out var schemaHeaders)
+            HashSet<string> schemas = response.Headers.TryGetValues("Vigiloom-Inventory-Schemas", out IEnumerable<string>? schemaHeaders)
                 ? schemaHeaders.SelectMany(x => x.Split(',')).Select(x => x.Trim()).ToHashSet(StringComparer.Ordinal) : [];
             if (!supportsProcessSources && sources.Any(x => x.Source > InventorySource.HostVolumes))
                 return new(InventoryStatusResultKind.Invalid);

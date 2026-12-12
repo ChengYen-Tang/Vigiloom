@@ -13,8 +13,8 @@ internal sealed class SchedulerCutover(IServiceScopeFactory scopes, JobStorage s
             {
                 try
                 {
-                    await using var scope = scopes.CreateAsyncScope();
-                    var ready = await scope.ServiceProvider.GetRequiredService<LegacyWorkerRetirement>().RunAsync(stoppingToken);
+                    await using AsyncServiceScope scope = scopes.CreateAsyncScope();
+                    bool ready = await scope.ServiceProvider.GetRequiredService<LegacyWorkerRetirement>().RunAsync(stoppingToken);
                     if (ready && scheduler is null)
                         scheduler = new BackgroundJobServer(new BackgroundJobServerOptions { Queues = ["scheduler"] }, storage);
                     else if (!ready && scheduler is not null)

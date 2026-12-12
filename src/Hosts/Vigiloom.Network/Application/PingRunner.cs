@@ -1,34 +1,44 @@
 using Vigiloom.Contracts.Network;
+using Vigiloom.Contracts.Resources;
 
 namespace Vigiloom.Network.Application;
 
 /// <summary>A bounded scan; the SQL store arbitrates leases across processes.</summary>
 public sealed class PingRunner(PingSettings settings, PingStore store, IPingProbe probe, TimeProvider clock)
 {
-    public async Task RunOnceAsync(CancellationToken token)
+    public async Task<string?> RunOnceAsync(CancellationToken token, string? revision = null)
     {
         await settings.EnsureAsync(token);
-        var current = await settings.GetAsync(token);
-        await store.ReconcileAsync(current, token);
-        var cutoff = await store.ClaimCutoffAsync(token);
-        const int claimSize = 8;
-        var running = new List<Task>(current.MaxConcurrency);
-        var stopClaiming = 0;
+        PingSettingsSnapshot? current = await settings.GetAsync(token);
+        string? applied = await store.ReconcileAsync(current, token, revision);
+        DateTimeOffset cutoff = await store.ClaimCutoffAsync(token);
+        List<Task> running = new(current.MaxConcurrency);
+        int stopClaiming = 0;
         try
         {
             while (true)
             {
-                var available = current.MaxConcurrency - running.Count;
+                int available = current.MaxConcurrency - running.Count;
                 if (available > 0 && Volatile.Read(ref stopClaiming) == 0)
                 {
-                    var leases = await store.ClaimAsync(current, Math.Min(claimSize, available), cutoff, token);
-                    foreach (var lease in leases) running.Add(MeasureAsync(lease));
-                    if (leases.Count > 0) continue;
+                    IReadOnlyList<PingLease> leases = await store.ClaimAsync(current,
+                        Math.Min(PingTargetVerification.MaximumBatchSize, available), cutoff, token);
+                    if (leases.Count > 0)
+                    {
+                        Task<bool[]> verification = store.GetCurrentAsync(leases, token);
+                        for (int i = 0; i < leases.Count; i++) running.Add(MeasureAsync(leases[i], verification, i));
+                        continue;
+                    }
                 }
-                if (running.Count == 0) return;
-                var completed = await Task.WhenAny(running);
-                running.Remove(completed);
-                await completed;
+                if (running.Count == 0) return applied;
+                await Task.WhenAny(running);
+                for (int i = running.Count - 1; i >= 0; i--)
+                {
+                    Task completed = running[i];
+                    if (!completed.IsCompleted) continue;
+                    running.RemoveAt(i);
+                    await completed;
+                }
             }
         }
         finally
@@ -36,15 +46,15 @@ public sealed class PingRunner(PingSettings settings, PingStore store, IPingProb
             await Task.WhenAll(running);
         }
 
-        async Task MeasureAsync(PingLease lease)
+        async Task MeasureAsync(PingLease lease, Task<bool[]> verification, int position)
         {
-            if (!await store.IsCurrentAsync(lease, token))
+            if (!(await verification)[position])
             {
                 await store.RefreshDeviceAsync(lease.DeviceId, lease.DeviceVersion, current, token);
                 return;
             }
-            var measuredAt = clock.GetUtcNow();
-            var result = await probe.MeasureAsync(lease.Target, current.TimeoutSeconds, token);
+            DateTimeOffset measuredAt = clock.GetUtcNow();
+            PingMeasurement? result = await probe.MeasureAsync(lease.Target, current.TimeoutSeconds, token);
             if (!await store.CommitAsync(lease, current, result, measuredAt, "central", token))
                 Interlocked.Exchange(ref stopClaiming, 1);
         }

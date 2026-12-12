@@ -11,16 +11,23 @@ internal sealed class RemoteServiceMembership(HttpClient client) : IServiceMembe
     public Task<ServiceGroupLinkPage> ListGroupsAsync(Guid serviceId, int page, CancellationToken token) =>
         GetAsync<ServiceGroupLinkPage>($"{Root}/service/{serviceId:D}?page={page}", token);
 
-    public Task<GroupServicePage> ListAsync(Guid? groupId, bool ungrouped, bool? member, string? search, int page, CancellationToken token) =>
+    public Task<GroupServicePage> ListAsync(Guid? groupId, bool ungrouped, bool? member, string? search, int page, CancellationToken token, bool excludeSelf = false) =>
         GetAsync<GroupServicePage>(QueryHelpers.AddQueryString($"{Root}/services", new Dictionary<string, string?>
         {
             ["groupId"] = groupId?.ToString("D"), ["ungrouped"] = ungrouped.ToString(), ["member"] = member?.ToString(),
-            ["search"] = search, ["page"] = page.ToString()
+            ["search"] = search, ["page"] = page.ToString(), ["excludeSelf"] = excludeSelf.ToString()
+        }), token);
+
+    public Task<GroupServiceOverviewPage> ListForOverviewAsync(Guid? groupId, int page, CancellationToken token) =>
+        GetAsync<GroupServiceOverviewPage>(QueryHelpers.AddQueryString($"{Root}/services", new Dictionary<string, string?>
+        {
+            ["groupId"] = groupId?.ToString("D"), ["ungrouped"] = "false", ["member"] = groupId.HasValue ? "true" : null,
+            ["page"] = page.ToString(), ["excludeSelf"] = groupId.HasValue ? null : "true", ["overview"] = "true"
         }), token);
 
     public async Task<GroupResult> ChangeAsync(Guid id, GroupMembershipChange change, Guid actor, CancellationToken token)
     {
-        using var response = await client.PutAsJsonAsync($"{Root}/{id:D}/services", new GroupMembersRequest(change, actor), token);
+        using HttpResponseMessage response = await client.PutAsJsonAsync($"{Root}/{id:D}/services", new GroupMembersRequest(change, actor), token);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<GroupResult>(cancellationToken: token)
             ?? throw new InvalidOperationException("Resource service returned an empty response.");

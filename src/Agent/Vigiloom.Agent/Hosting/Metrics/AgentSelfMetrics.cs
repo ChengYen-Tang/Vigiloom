@@ -14,10 +14,10 @@ internal sealed class AgentSelfMetrics(IMetricResourceMonitor resources, TimePro
         if (identity is null) return null;
         try
         {
-            var cpu = resources.ReadCpuTime();
-            var memory = resources.ReadWorkingSetBytes();
-            var timestamp = clock.GetTimestamp();
-            var elapsed = previousCpu is null ? TimeSpan.Zero : clock.GetElapsedTime(previousTimestamp, timestamp);
+            TimeSpan cpu = resources.ReadCpuTime();
+            long memory = resources.ReadWorkingSetBytes();
+            long timestamp = clock.GetTimestamp();
+            TimeSpan elapsed = previousCpu is null ? TimeSpan.Zero : clock.GetElapsedTime(previousTimestamp, timestamp);
             double? percent = previousCpu is { } previous && cpu >= previous && elapsed > TimeSpan.Zero
                 ? (cpu - previous).TotalSeconds / elapsed.TotalSeconds * 100 : null;
             previousCpu = cpu;

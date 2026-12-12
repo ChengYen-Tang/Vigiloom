@@ -8,7 +8,7 @@ internal static class IntelligenceEndpoints
 {
     public static void MapIntelligenceEndpoints(this WebApplication app)
     {
-        var admin = app.MapGroup("/api/v1/admin/intelligence/sources")
+        RouteGroupBuilder admin = app.MapGroup("/api/v1/admin/intelligence/sources")
             .RequireAuthorization(AccessPolicies.Administrator).RequireRateLimiting("api-client");
         admin.MapGet("/{sourceId:guid}/revisions/{revisionId:guid}/baseline-check", async (Guid sourceId, Guid revisionId,
             CustomBaselineAccess stage, HttpContext context, CancellationToken token) =>
@@ -32,14 +32,14 @@ internal static class IntelligenceEndpoints
         admin.MapGet("/", async (int? page, IntelligenceStatusAccess status, HttpContext context, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "private, no-store";
-            var selected = page ?? 1;
+            int selected = page ?? 1;
             return selected is < 1 or > 1000 ? Results.BadRequest() : Results.Ok(await status.GetSourcesAsync(selected, token));
         }).Produces<IntelligenceSourcePage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403)
             .WithSummary("List intelligence source status");
         admin.MapGet("/{sourceId:guid}/revisions", async (Guid sourceId, int? page, IntelligenceStatusAccess status, HttpContext context, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "private, no-store";
-            var selected = page ?? 1;
+            int selected = page ?? 1;
             if (selected is < 1 or > 1000) return Results.BadRequest();
             return await status.GetRevisionsAsync(sourceId, selected, token) is { } result ? Results.Ok(result) : Results.NotFound();
         }).Produces<IntelligenceRevisionPage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404)
@@ -47,7 +47,7 @@ internal static class IntelligenceEndpoints
         admin.MapGet("/{sourceId:guid}/revisions/{revisionId:guid}/sigma-rules", async (Guid sourceId, Guid revisionId, int? page, IntelligenceStatusAccess status, HttpContext context, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "private, no-store";
-            var selected = page ?? 1;
+            int selected = page ?? 1;
             if (selected is < 1 or > 1000) return Results.BadRequest();
             return await status.GetSigmaRulesAsync(sourceId, revisionId, selected, token) is { } result ? Results.Ok(result) : Results.NotFound();
         }).Produces<SigmaRulePage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404)
@@ -55,7 +55,7 @@ internal static class IntelligenceEndpoints
         admin.MapGet("/{sourceId:guid}/revisions/{revisionId:guid}/signature-files", async (Guid sourceId, Guid revisionId, int? page, IntelligenceStatusAccess status, HttpContext context, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "private, no-store";
-            var selected = page ?? 1;
+            int selected = page ?? 1;
             if (selected is < 1 or > 1000) return Results.BadRequest();
             return await status.GetSignatureFilesAsync(sourceId, revisionId, selected, token) is { } result ? Results.Ok(result) : Results.NotFound();
         }).Produces<SignatureFilePage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404)
@@ -70,7 +70,7 @@ internal static class IntelligenceEndpoints
         admin.MapGet("/{sourceId:guid}/revisions/{revisionId:guid}/ioc-issues", async (Guid sourceId, Guid revisionId, string? path, int? page, IntelligenceStatusAccess status, HttpContext context, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "private, no-store";
-            var selected = page ?? 1;
+            int selected = page ?? 1;
             if (selected is < 1 or > 2000 || path is null || path.Length is < 1 or > 512) return Results.BadRequest();
             return await status.GetIocIssuesAsync(sourceId, revisionId, path, selected, token) is { } result ? Results.Ok(result) : Results.NotFound();
         }).Produces<IocIssuePage>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404)

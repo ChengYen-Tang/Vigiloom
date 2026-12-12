@@ -11,7 +11,7 @@ public sealed record BaselineSelection(Guid SourceId, Guid RevisionId, string Ac
     public static bool IsActivationVersionValid(string? value)
     {
         Span<byte> bytes = stackalloc byte[8];
-        return value is { Length: <= 64 } && Convert.TryFromBase64String(value, bytes, out var written) && written == bytes.Length;
+        return value is { Length: <= 64 } && Convert.TryFromBase64String(value, bytes, out int written) && written == bytes.Length;
     }
 }
 
@@ -24,8 +24,8 @@ public sealed record BaselineSettingsSnapshot(int SchemaVersion, string Revision
 
     public static BaselineSettingsSnapshot Create(int intervalSeconds, IReadOnlyList<BaselineSelection> checks)
     {
-        var sorted = checks.OrderBy(x => x.SourceId).ThenBy(x => x.Check.Id, StringComparer.Ordinal).ToArray();
-        var snapshot = new BaselineSettingsSnapshot(CurrentSchema, string.Empty, intervalSeconds, sorted);
+        BaselineSelection[] sorted = checks.OrderBy(x => x.SourceId).ThenBy(x => x.Check.Id, StringComparer.Ordinal).ToArray();
+        BaselineSettingsSnapshot? snapshot = new(CurrentSchema, string.Empty, intervalSeconds, sorted);
         if (!snapshot.HasValidContents()) throw new ArgumentException("Invalid baseline settings.", nameof(checks));
         return snapshot with { Revision = RevisionFor(intervalSeconds, sorted) };
     }
@@ -35,8 +35,8 @@ public sealed record BaselineSettingsSnapshot(int SchemaVersion, string Revision
     private bool HasValidContents()
     {
         if (SchemaVersion != CurrentSchema || ScanIntervalSeconds is < 900 or > 604800 || Checks is not { Count: <= 100 }) return false;
-        var seen = new HashSet<(Guid, string)>();
-        foreach (var selection in Checks)
+        HashSet<(Guid, string)>? seen = new();
+        foreach (BaselineSelection? selection in Checks)
         {
             if (selection is null || selection.SourceId.Version != 7 || selection.RevisionId.Version != 7 ||
                 !BaselineSelection.IsActivationVersionValid(selection.ActivationVersion) || selection.Check is not { } check || !Text(check.Id, 128) ||
@@ -52,8 +52,8 @@ public sealed record BaselineSettingsSnapshot(int SchemaVersion, string Revision
 
     private static string RevisionFor(int interval, IReadOnlyList<BaselineSelection> checks)
     {
-        var ordered = checks.OrderBy(x => x.SourceId).ThenBy(x => x.Check.Id, StringComparer.Ordinal);
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(new { SchemaVersion = CurrentSchema, ScanIntervalSeconds = interval, Checks = ordered });
+        IOrderedEnumerable<BaselineSelection> ordered = checks.OrderBy(x => x.SourceId).ThenBy(x => x.Check.Id, StringComparer.Ordinal);
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(new { SchemaVersion = CurrentSchema, ScanIntervalSeconds = interval, Checks = ordered });
         return Convert.ToHexStringLower(SHA256.HashData(bytes));
     }
 

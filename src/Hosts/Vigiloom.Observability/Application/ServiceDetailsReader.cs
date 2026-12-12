@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Observability.Persistence;
+using Vigiloom.Observability.Application.Telemetry.Stability;
+using Vigiloom.Observability.Application.Health;
 
 namespace Vigiloom.Observability.Application;
 
@@ -12,13 +14,14 @@ public interface IApplicationLogOverview
 
 public sealed class ServiceDetailsReader(IDbContextFactory<ServiceObservabilityDbContext> contexts, IApplicationLogOverview? remoteLogs = null)
 {
+    internal DiagnosticBuffer? Diagnostics { get; init; }
     private const int PageSize = 50;
 
     public async Task<ServiceDetails?> ReadAsync(Guid id, CancellationToken token)
     {
         if (id.Version != 7) throw new ArgumentException("Invalid service identifier.", nameof(id));
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var result = await db.Services.AsNoTracking().Where(x => x.Id == id)
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        ServiceDetails? result = await db.Services.AsNoTracking().Where(x => x.Id == id)
             .Select(x => new ServiceDetails(x.Id, x.DisplayName, x.ServiceKey, x.ServiceNamespace, x.Environment, x.ApprovedAt, x.RevokedAt != null,
                 db.Sources.Any(source => source.Id == x.SourceId && source.RevokedAt != null),
                 db.LogRecords.Where(log => log.ServiceId == x.Id).Max(log => (DateTimeOffset?)log.ReceivedAt),
@@ -28,20 +31,39 @@ public sealed class ServiceDetailsReader(IDbContextFactory<ServiceObservabilityD
         if (result is null) return null;
         var retention = await db.TelemetryRetentionSettings.AsNoTracking().Where(x => x.Slot == 1)
             .Select(x => new { x.LogDays, x.TraceDays, x.HealthDays }).SingleOrDefaultAsync(token);
-        return result with { LastLogReceivedAt = remoteLogs is null ? result.LastLogReceivedAt : await remoteLogs.LastReceivedAsync(id, token),
+        DateTimeOffset? log = remoteLogs is null ? result.LastLogReceivedAt : await remoteLogs.LastReceivedAsync(id, token);
+        DateTimeOffset? trace = result.LastTraceReceivedAt;
+        DateTimeOffset? metric = result.LastMetricReceivedAt;
+        if (Diagnostics is not null)
+        {
+            Task<DateTimeOffset?>[] recent = [
+                Diagnostics.LastReceivedAsync(id, DiagnosticSignal.Log, token),
+                Diagnostics.LastReceivedAsync(id, DiagnosticSignal.Trace, token),
+                Diagnostics.LastReceivedAsync(id, DiagnosticSignal.Metric, token)
+            ];
+            DateTimeOffset?[] received = await Task.WhenAll(recent);
+            log = Latest(log, received[0]);
+            trace = Latest(trace, received[1]);
+            metric = Latest(metric, received[2]);
+        }
+        return result with { LastLogReceivedAt = log, LastTraceReceivedAt = trace, LastMetricReceivedAt = metric,
             ServerTime = await DiscoveryTransaction.NowAsync(db, token),
             LogRetentionDays = retention?.LogDays ?? 14, TraceRetentionDays = retention?.TraceDays ?? 7, HealthRetentionDays = retention?.HealthDays ?? 365 };
     }
 
+    private static DateTimeOffset? Latest(DateTimeOffset? stored, DateTimeOffset? buffered) =>
+        stored is null || buffered > stored ? buffered : stored;
+
     public async Task<ServiceInstancePage?> InstancesAsync(Guid id, int page, CancellationToken token)
     {
         if (id.Version != 7 || page is < 1 or > 1000) throw new ArgumentException("Invalid service or page.");
-        await using var db = await contexts.CreateDbContextAsync(token);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
         if (!await db.Services.AsNoTracking().AnyAsync(x => x.Id == id, token)) return null;
-        var rows = await db.Instances.AsNoTracking().Where(x => x.ServiceId == id)
+        ServiceInstanceDetails[] rows = await db.Instances.AsNoTracking().Where(x => x.ServiceId == id)
             .OrderBy(x => x.RowId).Skip((page - 1) * PageSize).Take(PageSize + 1)
             .Select(x => new ServiceInstanceDetails(x.Id, x.ExternalInstanceId, x.CreatedAt, x.RetiredAt != null))
             .ToArrayAsync(token);
-        return new ServiceInstancePage(rows.Take(PageSize).ToArray(), rows.Length > PageSize);
+        IReadOnlyDictionary<Guid, ServiceHealthState>? states = (await new HealthStatusReader(contexts).ReadManyAsync([id], token)).GetValueOrDefault(id)?.InstanceStates;
+        return new ServiceInstancePage(rows.Take(PageSize).Select(x => x with { Health = states?.GetValueOrDefault(x.Id) }).ToArray(), rows.Length > PageSize);
     }
 }

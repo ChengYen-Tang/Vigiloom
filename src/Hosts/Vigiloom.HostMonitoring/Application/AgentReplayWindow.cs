@@ -14,7 +14,7 @@ public static class AgentReplayWindow
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(window, TimeSpan.Zero);
         ArgumentOutOfRangeException.ThrowIfLessThan(allowedFutureSkew, TimeSpan.Zero);
-        var age = authorityTime - enqueuedAt;
+        TimeSpan age = authorityTime - enqueuedAt;
         if (cleanedBefore is { } fence && enqueuedAt < fence || age > window) return BatchReceiptStatus.Expired;
         if (age < -allowedFutureSkew) return BatchReceiptStatus.TimestampAhead;
         return null;
@@ -33,7 +33,7 @@ public static class AgentReplayWindow
         ReadOnlySpan<ReplayWindowObligation> previous)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(current, TimeSpan.Zero);
-        foreach (var obligation in previous)
+        foreach (ReplayWindowObligation obligation in previous)
         {
             ArgumentOutOfRangeException.ThrowIfLessThan(obligation.Window, TimeSpan.Zero);
             if (authorityTime <= obligation.Until && obligation.Window > current) current = obligation.Window;

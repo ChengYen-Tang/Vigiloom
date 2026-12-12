@@ -12,6 +12,18 @@ internal sealed class InventoryAccess(IHttpClientFactory clients)
     public Task<DeviceInventoryView> GetAsync(Guid deviceId, Guid? agentId, CancellationToken token) =>
         ReadAsync<DeviceInventoryView>(agentId is { } id ? QueryHelpers.AddQueryString(Path(deviceId), "agentId", id.ToString("D")) : Path(deviceId), token);
 
+    public Task<InventorySoftwarePage> GetSoftwareAsync(Guid deviceId, Guid agentId, InventorySource? source, string? search, int page, CancellationToken token) =>
+        ReadAsync<InventorySoftwarePage>(QueryHelpers.AddQueryString(Path(deviceId) + "software", new Dictionary<string, string?>
+        {
+            ["agentId"] = agentId.ToString("D"), ["source"] = source?.ToString(), ["search"] = search,
+            ["page"] = page.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        }), token);
+
+    public async Task<int?> GetPendingUpdatesAsync(Guid deviceId, Guid agentId, CancellationToken token) =>
+        (await ReadAsync<PendingUpdates>(QueryHelpers.AddQueryString(Path(deviceId) + "pending-updates", "agentId", agentId.ToString("D")), token)).Count;
+
+    private sealed record PendingUpdates(int? Count);
+
     public Task<InventoryChangePage> GetChangesAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, InventorySource? source, string? cursor, CancellationToken token) =>
         ReadAsync<InventoryChangePage>(QueryHelpers.AddQueryString(Path(deviceId) + "changes", new Dictionary<string, string?>
         {
@@ -21,8 +33,8 @@ internal sealed class InventoryAccess(IHttpClientFactory clients)
 
     public async Task<InventorySnapshotChunkView?> GetChunkAsync(Guid deviceId, Guid agentId, InventorySource source, Guid snapshotId, int chunkIndex, CancellationToken token)
     {
-        var path = QueryHelpers.AddQueryString(Path(deviceId) + $"{(int)source}/snapshots/{snapshotId:D}/chunks/{chunkIndex}", "agentId", agentId.ToString("D"));
-        using var response = await clients.CreateClient("security").GetAsync(path, token);
+        string path = QueryHelpers.AddQueryString(Path(deviceId) + $"{(int)source}/snapshots/{snapshotId:D}/chunks/{chunkIndex}", "agentId", agentId.ToString("D"));
+        using HttpResponseMessage response = await clients.CreateClient("security").GetAsync(path, token);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         if (response.StatusCode == HttpStatusCode.BadRequest) throw new ArgumentException("Invalid inventory query.");
         response.EnsureSuccessStatusCode();
@@ -32,7 +44,7 @@ internal sealed class InventoryAccess(IHttpClientFactory clients)
 
     private async Task<T> ReadAsync<T>(string path, CancellationToken token)
     {
-        using var response = await clients.CreateClient("security").GetAsync(path, token);
+        using HttpResponseMessage response = await clients.CreateClient("security").GetAsync(path, token);
         if (response.StatusCode == HttpStatusCode.BadRequest) throw new ArgumentException("Invalid inventory query.");
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken: token)

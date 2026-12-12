@@ -12,9 +12,9 @@ public sealed class RemoteSecurityAccessTests
     [TestMethod]
     public async Task RemoteQueriesDoNotRequireLocalSecurityServices()
     {
-        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        IConfigurationRoot config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         { ["Services:Security:Url"] = "http://security", ["Services:Security:IntelligenceEnabled"] = "true" }).Build();
-        var services = new ServiceCollection();
+        ServiceCollection services = new();
         services.AddSingleton<IConfiguration>(config);
         services.AddHttpClient("security", client => client.BaseAddress = new Uri("http://security/"))
             .ConfigurePrimaryHttpMessageHandler(() => new BadRequestHandler());
@@ -33,11 +33,11 @@ public sealed class RemoteSecurityAccessTests
         services.AddScoped<SigmaRuleAccess>();
         services.AddScoped<CustomBaselineAccess>();
         services.AddScoped<YaraScanAccess>();
-        using var provider = services.BuildServiceProvider();
-        using var scope = provider.CreateScope();
-        var id = Guid.CreateVersion7();
-        var start = DateTimeOffset.UtcNow.AddHours(-1);
-        var end = DateTimeOffset.UtcNow;
+        using ServiceProvider provider = services.BuildServiceProvider();
+        using IServiceScope scope = provider.CreateScope();
+        Guid id = Guid.CreateVersion7();
+        DateTimeOffset start = DateTimeOffset.UtcNow.AddHours(-1);
+        DateTimeOffset end = DateTimeOffset.UtcNow;
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => scope.ServiceProvider.GetRequiredService<DetectionAccess>().GetEventsAsync(id, start, end, null, CancellationToken.None));
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => scope.ServiceProvider.GetRequiredService<InventoryAccess>().GetAsync(id, null, CancellationToken.None));
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => scope.ServiceProvider.GetRequiredService<VulnerabilityAccess>().GetCurrentAsync(id, 1, null, null, CancellationToken.None));

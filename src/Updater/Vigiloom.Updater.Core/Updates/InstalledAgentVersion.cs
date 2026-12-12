@@ -14,27 +14,27 @@ public static class InstalledAgentVersion
 
     private static string ReadAssembly(string versionDirectory, string assemblyName)
     {
-        var path = Path.Combine(versionDirectory, assemblyName + ".dll");
-        using var stream = File.OpenRead(path);
-        using var image = new PEReader(stream);
+        string path = Path.Combine(versionDirectory, assemblyName + ".dll");
+        using FileStream stream = File.OpenRead(path);
+        using PEReader image = new(stream);
         if (!image.HasMetadata) throw new InvalidDataException("The installed Agent assembly has no metadata.");
-        var metadata = image.GetMetadataReader();
+        MetadataReader? metadata = image.GetMetadataReader();
         if (!metadata.IsAssembly) throw new InvalidDataException("The installed Agent is not an assembly.");
-        var assembly = metadata.GetAssemblyDefinition();
+        AssemblyDefinition assembly = metadata.GetAssemblyDefinition();
         if (metadata.GetString(assembly.Name) != assemblyName)
             throw new InvalidDataException("The installed assembly does not match the expected component.");
-        foreach (var handle in assembly.GetCustomAttributes())
+        foreach (CustomAttributeHandle handle in assembly.GetCustomAttributes())
         {
-            var attribute = metadata.GetCustomAttribute(handle);
+            CustomAttribute attribute = metadata.GetCustomAttribute(handle);
             if (attribute.Constructor.Kind != HandleKind.MemberReference) continue;
-            var constructor = metadata.GetMemberReference((MemberReferenceHandle)attribute.Constructor);
+            MemberReference constructor = metadata.GetMemberReference((MemberReferenceHandle)attribute.Constructor);
             if (constructor.Parent.Kind != HandleKind.TypeReference) continue;
-            var type = metadata.GetTypeReference((TypeReferenceHandle)constructor.Parent);
+            TypeReference type = metadata.GetTypeReference((TypeReferenceHandle)constructor.Parent);
             if (metadata.GetString(type.Namespace) != "System.Reflection" ||
                 metadata.GetString(type.Name) != "AssemblyInformationalVersionAttribute") continue;
-            var blob = metadata.GetBlobReader(attribute.Value);
+            BlobReader blob = metadata.GetBlobReader(attribute.Value);
             if (blob.ReadUInt16() != 1) break;
-            var version = Normalize(blob.ReadSerializedString());
+            string? version = Normalize(blob.ReadSerializedString());
             if (version is not null) return version;
             break;
         }
@@ -43,8 +43,8 @@ public static class InstalledAgentVersion
 
     internal static string? Normalize(string? value)
     {
-        var version = value?.Split('+', 2)[0];
-        return version is { Length: > 0 and <= 128 } && NuGetVersion.TryParse(version, out var parsed) &&
+        string? version = value?.Split('+', 2)[0];
+        return version is { Length: > 0 and <= 128 } && NuGetVersion.TryParse(version, out NuGetVersion? parsed) &&
             !parsed.HasMetadata && version == parsed.ToNormalizedString() ? version : null;
     }
 }

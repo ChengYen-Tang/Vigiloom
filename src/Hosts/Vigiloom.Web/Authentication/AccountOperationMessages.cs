@@ -9,7 +9,7 @@ internal static class AccountOperationMessages
         string.Join(" ", result.Errors.Select((message, index) =>
         {
             if (result.ErrorCodes is not { } codes || index >= codes.Count) return message;
-            var localized = text[$"Identity.{codes[index]}"];
+            LocalizedString localized = text[$"Identity.{codes[index]}"];
             return localized.ResourceNotFound ? message : localized.Value;
         }));
 

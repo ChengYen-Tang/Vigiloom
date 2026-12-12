@@ -35,7 +35,7 @@ internal static class DebianMatch
         {
             DebianAdvisoryState.NotAffected => Result(MatchState.NotAffected, MatchReason.VendorNotAffected),
             DebianAdvisoryState.Open => Result(MatchState.Affected, MatchReason.OpenWithoutFix),
-            DebianAdvisoryState.FixedVersion when DebianVersion.TryCompare(inventory.SourceVersion, advisory.FixedVersion, out var order) =>
+            DebianAdvisoryState.FixedVersion when DebianVersion.TryCompare(inventory.SourceVersion, advisory.FixedVersion, out int order) =>
                 order < 0 ? Result(MatchState.Affected, MatchReason.VersionBelowFix) : Result(MatchState.Fixed, MatchReason.VersionMeetsFix),
             DebianAdvisoryState.FixedVersion => Result(MatchState.Unknown, MatchReason.InvalidVersion),
             _ => Result(MatchState.Unknown, MatchReason.VendorUndetermined)

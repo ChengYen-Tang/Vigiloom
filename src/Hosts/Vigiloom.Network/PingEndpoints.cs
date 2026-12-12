@@ -14,7 +14,7 @@ internal static class PingEndpoints
             string location, ResourceDevices devices, PingHistoryReader history, HttpContext context, CancellationToken token,
             string? target = null, int page = 1, bool descending = true) =>
         {
-            var query = new PingHistoryQuery(id, from, to, target, location, page, descending);
+            PingHistoryQuery? query = new(id, from, to, target, location, page, descending);
             if (!PingHistoryReader.Valid(query)) return Results.ValidationProblem(new Dictionary<string, string[]> { ["range"] = ["Use a five-minute-aligned UTC range of at most seven days and a valid target and location."] });
             if (await devices.GetAsync(id, token) is null) return Results.NotFound();
             context.Response.Headers.CacheControl = "no-store";
@@ -24,7 +24,7 @@ internal static class PingEndpoints
             .WithSummary("Query authorized Ping samples and five-minute statistics");
         app.MapGet("/api/v1/devices/{id:guid}/ping", async (Guid id, ResourceDevices devices, PingStore store, CancellationToken token) =>
         {
-            var device = await devices.GetAsync(id, token);
+            Contracts.Devices.DeviceDetails? device = await devices.GetAsync(id, token);
             if (device is null) return Results.NotFound();
             if (device.Archived || !device.Enabled) return Results.Ok(new DevicePingStatus(id, []));
             return Results.Ok(await store.GetStatusAsync(id, device.AdditionalTargets.Prepend(device.Address).ToArray(), device.Version, token));

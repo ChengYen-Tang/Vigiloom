@@ -10,11 +10,11 @@ public sealed class HostInboxRetentionJob(HostInboxCleanup cleanup, HostLogIdent
     [AutomaticRetry(Attempts = 3)]
     public async Task RunAsync(CancellationToken token)
     {
-        var count = await cleanup.RunAsync(token);
+        int count = await cleanup.RunAsync(token);
         logger.LogInformation("Removed {Count} expired Agent receipts", count);
-        var removedIds = await identities.RunAsync(token);
+        int removedIds = await identities.RunAsync(token);
         logger.LogInformation("Removed {Count} obsolete host Log identities", removedIds);
-        var removedWork = await work.RunAsync(token);
+        int removedWork = await work.RunAsync(token);
         logger.LogInformation("Removed {Count} completed Host work records", removedWork);
     }
 }

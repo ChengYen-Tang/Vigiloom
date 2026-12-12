@@ -16,7 +16,7 @@ public sealed class EpssRefresh(IDbContextFactory<SecurityAnalysisDbContext> con
 
     public async Task<EpssRefreshResult> RunDueAsync(CancellationToken token)
     {
-        var source = await EnsureSourceAsync(token);
+        IntelligenceSource? source = await EnsureSourceAsync(token);
         if (!source.Enabled) return EpssRefreshResult.Disabled;
         if (!IntelligenceRefresh.IsDue(source, clock.GetUtcNow())) return EpssRefreshResult.NotDue;
         VendorRefreshStatus.PublicationSnapshot before;
@@ -25,9 +25,9 @@ public sealed class EpssRefresh(IDbContextFactory<SecurityAnalysisDbContext> con
         try
         {
             before = await VendorRefreshStatus.CaptureAsync(contexts, source, token);
-            using var client = clients.CreateClient(IntelligenceHttp.EpssClientName);
+            using HttpClient client = clients.CreateClient(IntelligenceHttp.EpssClientName);
             client.Timeout = TimeSpan.FromMinutes(4);
-            var result = await new EpssSnapshotStage(contexts, clock).StageAsync(source.Id, source.Version, new EpssClient(client), LicenseEvidence, token);
+            EpssStageResult? result = await new EpssSnapshotStage(contexts, clock).StageAsync(source.Id, source.Version, new EpssClient(client), LicenseEvidence, token);
             if (result.Status is EpssStageStatus.Conflict or EpssStageStatus.Unavailable || result.RevisionId is null) return EpssRefreshResult.Conflict;
             if (!await UpdateStatusAsync(source, null, result.RevisionId, token)) return EpssRefreshResult.Conflict;
             observed = result.RevisionId.Value;
@@ -43,9 +43,9 @@ public sealed class EpssRefresh(IDbContextFactory<SecurityAnalysisDbContext> con
 
     internal async Task<IntelligenceSource> EnsureSourceAsync(CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        var source = await db.IntelligenceSources.FromSqlRaw("SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Key] = N'first-epss'").SingleOrDefaultAsync(token);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
+        IntelligenceSource? source = await db.IntelligenceSources.FromSqlRaw("SELECT * FROM [security].[IntelligenceSources] WITH (UPDLOCK, HOLDLOCK) WHERE [Key] = N'first-epss'").SingleOrDefaultAsync(token);
         if (source is null)
         {
             source = new IntelligenceSource { Key = EpssSnapshotStage.SourceKey, Enabled = false, MaximumBytes = 16 * 1024 * 1024, MaximumRecords = 1000000 };

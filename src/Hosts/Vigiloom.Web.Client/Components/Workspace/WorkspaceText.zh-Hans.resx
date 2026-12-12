@@ -192,4 +192,31 @@
   <data xml:space="preserve" name="待確認">
     <value>待确认</value>
   </data>
+  <data name="最後接收遙測" xml:space="preserve"><value>最后接收遥测</value></data>
+  <data name="等待首次回報" xml:space="preserve"><value>等待首次上报</value></data>
+  <data name="無法讀取" xml:space="preserve"><value>无法读取</value></data>
+  <data name="尚未設定健康檢查" xml:space="preserve"><value>尚未设置健康检查</value></data>
+  <data name="待加入服務" xml:space="preserve"><value>待加入服务</value></data>
+  <data name="尚無資料或目前無法取得" xml:space="preserve"><value>暂无数据或目前无法获取</value></data>
+  <data name="等待足夠的健康資料" xml:space="preserve"><value>等待足够的健康数据</value></data>
+  <data name="新增應用服務" xml:space="preserve"><value>新增应用服务</value></data>
+  <data name="查看全平台監控" xml:space="preserve"><value>查看全平台监控</value></data>
+  <data name="{0} 台設備 · {1} 個服務" xml:space="preserve"><value>{0} 台设备 · {1} 个服务</value></data>
+  <data name="未分組設備" xml:space="preserve"><value>未分组设备</value></data>
+  <data name="未分組服務" xml:space="preserve"><value>未分组服务</value></data>
+  <data name="查看服務" xml:space="preserve"><value>查看服务</value></data>
+  <data name="需要留意 / 共 {0} 筆" xml:space="preserve"><value>需要留意 / 共 {0} 项</value></data>
+  <data name="監控總覽" xml:space="preserve"><value>监控总览</value></data>
+  <data name="全部群組" xml:space="preserve"><value>全部群组</value></data>
+  <data name="設備離線" xml:space="preserve"><value>设备离线</value></data>
+  <data name="服務異常" xml:space="preserve"><value>服务异常</value></data>
+  <data name="Agent 心跳中斷" xml:space="preserve"><value>Agent 心跳中断</value></data>
+  <data name="查看詳情" xml:space="preserve"><value>查看详情</value></data>
+  <data name="設備可達" xml:space="preserve"><value>设备可达</value></data>
+  <data name="服務正常" xml:space="preserve"><value>服务正常</value></data>
+  <data name="Agent 已連線" xml:space="preserve"><value>Agent 已连接</value></data>
+  <data xml:space="preserve" name="帳號設定"><value>账号设置</value></data>
+  <data xml:space="preserve" name="修改密碼"><value>修改密码</value></data>
+  <data xml:space="preserve" name="登入與安全"><value>登录与安全</value></data>
+  <data xml:space="preserve" name="登出"><value>退出登录</value></data>
 </root>

@@ -4,7 +4,9 @@ using System.Net;
 using AngleSharp.Dom;
 using AngleSharp.Html.Parser;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Playwright;
 using System.Net.Http.Json;
 using Vigiloom.Contracts.Services;
 using Vigiloom.Web.Publishing;
@@ -14,6 +16,7 @@ using ResourcesHost::Vigiloom.Resources.Persistence;
 using ResourcesHost::Vigiloom.Resources.Domain;
 using Vigiloom.Contracts.Devices;
 using Vigiloom.Contracts.Groups;
+using Vigiloom.Contracts.Publishing;
 using Vigiloom.Web.Tests.Fixtures;
 
 namespace Vigiloom.Web.Tests;
@@ -24,98 +27,182 @@ namespace Vigiloom.Web.Tests;
 public sealed class GroupManagementTests(TestContext context)
 {
     [TestMethod]
+    [TestCategory("Browser")]
     public Task GroupPagesRetainInputAndUpdateMembershipThroughResources() => PublicationTestSite.ExecuteAsync(async (web, resources, token) =>
     {
-        using var groupWeb = web.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        using WebApplicationFactory<Program> groupWeb = web.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             services.AddHttpClient<PublicObservationClient>().ConfigurePrimaryHttpMessageHandler(() => new UnknownObservation())));
-        using var client = groupWeb.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
-        using (var loginPage = await client.GetAsync("/account/login", token))
+        using HttpClient client = groupWeb.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        using (HttpResponseMessage loginPage = await client.GetAsync("/account/login", token))
         {
-            var fields = await FieldsAsync(loginPage, "login", token);
+            Dictionary<string, string>? fields = await FieldsAsync(loginPage, "login", token);
             fields["Input.UserName"] = "admin";
             fields["Input.Password"] = "Strong-Password-123";
-            using var login = await client.PostAsync("/account/login", new FormUrlEncodedContent(fields), token);
+            using HttpResponseMessage login = await client.PostAsync("/account/login", new FormUrlEncodedContent(fields), token);
             Assert.AreEqual(HttpStatusCode.Redirect, login.StatusCode);
         }
-        var actor = Guid.CreateVersion7();
-        await using var scope = groupWeb.Services.CreateAsyncScope();
-        var groups = scope.ServiceProvider.GetRequiredService<IGroupManagement>();
-        var devices = scope.ServiceProvider.GetRequiredService<IDeviceManagement>();
-        var created = await groups.CreateAsync(new GroupInput("Office", "Test"), actor, token);
+        Guid actor = Guid.CreateVersion7();
+        await using AsyncServiceScope scope = groupWeb.Services.CreateAsyncScope();
+        IGroupManagement? groups = scope.ServiceProvider.GetRequiredService<IGroupManagement>();
+        IDeviceManagement devices = scope.ServiceProvider.GetRequiredService<IDeviceManagement>();
+        GroupResult? created = await groups.CreateAsync(new GroupInput("Office", "Test"), actor, token);
         Assert.AreEqual(GroupResultStatus.Success, created.Status);
-        var group = created.Group!;
-        var device = await devices.CreateAsync(new DeviceInput("Router", "router.example", [], false), actor, token);
+        GroupDetails? group = created.Group!;
+        DeviceResult device = await devices.CreateAsync(new DeviceInput("Router", "router.example", [], false), actor, token);
         Assert.IsNotNull(device.Device);
-        using (var edit = await client.GetAsync("/groups/new", token))
+        const string createGroup = "/groups?edit=true";
+        using (HttpResponseMessage edit = await client.GetAsync(createGroup, token))
         {
-            var fields = await FieldsAsync(edit, "group-edit", token);
+            Dictionary<string, string> fields = await FieldsAsync(edit, "group-edit", token);
             fields["Input.Name"] = "Office";
             fields["Input.Description"] = "Original description";
-            using var duplicate = await client.PostAsync("/groups/new", new FormUrlEncodedContent(fields), token);
-            var document = await new HtmlParser().ParseDocumentAsync(await duplicate.Content.ReadAsStringAsync(token), token);
-            Assert.AreEqual("Office", document.QuerySelector("#group-name")!.GetAttribute("value"));
-            Assert.AreEqual("Original description", document.QuerySelector("#group-description")!.TextContent);
-            Assert.IsNotNull(document.QuerySelector(".device-field-error"));
+            using HttpResponseMessage duplicate = await client.PostAsync(createGroup, new FormUrlEncodedContent(fields), token);
+            IDocument document = await new HtmlParser().ParseDocumentAsync(await duplicate.Content.ReadAsStringAsync(token), token);
+            Assert.AreEqual("Office", document.QuerySelector("input[name='Input.Name']")?.GetAttribute("value"));
+            Assert.AreEqual("Original description", document.QuerySelector("textarea[name='Input.Description']")?.TextContent.Trim());
+            Assert.IsNotNull(document.QuerySelector("[role='alert']"));
         }
-        using (var available = await client.GetAsync($"/groups/{group.Id:D}?filter=available", token))
+
+        string editor = $"/groups/{group.Id:D}?edit=true";
+        using (HttpResponseMessage edit = await client.GetAsync(editor, token))
         {
-            var document = await new HtmlParser().ParseDocumentAsync(await available.Content.ReadAsStringAsync(token), token);
-            var form = FindForm(document, "group-members");
-            Assert.IsNotNull(form.QuerySelector($"input[name='deviceIds'][value='{device.Device.Id:D}']"));
-            var fields = Hidden(form);
-            fields["deviceIds"] = device.Device.Id.ToString("D");
-            fields["operation"] = "add";
-            using var response = await client.PostAsync($"/groups/{group.Id:D}?filter=available", new FormUrlEncodedContent(fields), token);
-            Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode, await response.Content.ReadAsStringAsync(token));
+            Dictionary<string, string> fields = await FieldsAsync(edit, "group-edit", token);
+            fields["Input.Name"] = "Office monitoring";
+            fields["Input.Description"] = "Monitored assets";
+            fields["Input.IsPublic"] = "true";
+            using HttpResponseMessage saved = await client.PostAsync(editor, new FormUrlEncodedContent(fields), token);
+            Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
         }
+        GroupDetails published = (await groups.GetAsync(group.Id, token))!;
+        Assert.AreEqual("Office monitoring", published.Name);
+        Assert.AreEqual("Monitored assets", published.Description);
+        Assert.IsTrue(published.IsPublic);
+
+        await SetMemberAsync(editor, device.Device.Id, include: true);
         Assert.AreEqual(1, (await groups.GetAsync(group.Id, token))!.DeviceCount);
-        using (var members = await client.GetAsync($"/groups/{group.Id:D}", token))
-        {
-            var form = FindForm(await new HtmlParser().ParseDocumentAsync(await members.Content.ReadAsStringAsync(token), token), "group-members");
-            var fields = Hidden(form);
-            fields["deviceIds"] = device.Device.Id.ToString("D");
-            fields["operation"] = "remove";
-            using var response = await client.PostAsync($"/groups/{group.Id:D}", new FormUrlEncodedContent(fields), token);
-            Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode, await response.Content.ReadAsStringAsync(token));
-        }
+        Assert.AreEqual(device.Device.Id, (await devices.ListForOverviewAsync(1, token, group.Id)).Items.Single().Id);
+        GroupDetails alternate = (await groups.CreateAsync(new GroupInput("Remote site", ""), actor, token)).Group!;
+        await VerifyGroupNavigationAsync(groupWeb, group.Id, published.Name, alternate.Id, device.Device.Id);
+        await SetMemberAsync(editor, device.Device.Id, include: false);
         Assert.AreEqual(0, (await groups.GetAsync(group.Id, token))!.DeviceCount);
-        var candidate = new ApplicationCandidate(Guid.CreateVersion7(), "orders", "production", "Orders", "", DateTimeOffset.UtcNow);
-        var application = new ApplicationService(candidate, DateTimeOffset.UtcNow);
-        await using (var db = await resources.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
+
+        ApplicationCandidate candidate = new(Guid.CreateVersion7(), "orders", "production", "Orders", "", DateTimeOffset.UtcNow);
+        ApplicationService application = new(candidate, DateTimeOffset.UtcNow);
+        await using (ResourcesDbContext db = await resources.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
         {
             db.ApplicationServices.Add(application);
             await db.SaveChangesAsync(token);
         }
-        using (var available = await client.GetAsync($"/groups/{group.Id:D}?serviceFilter=available", token))
-        {
-            var form = FindForm(await new HtmlParser().ParseDocumentAsync(await available.Content.ReadAsStringAsync(token), token), "group-services");
-            Assert.IsNotNull(form.QuerySelector($"input[name='serviceIds'][value='{application.Id:D}']"));
-            var fields = Hidden(form);
-            fields["serviceIds"] = application.Id.ToString("D");
-            fields["serviceOperation"] = "add";
-            using var response = await client.PostAsync($"/groups/{group.Id:D}?serviceFilter=available", new FormUrlEncodedContent(fields), token);
-            Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode, await response.Content.ReadAsStringAsync(token));
-        }
+        string serviceEditor = editor + "&members=services";
+        await SetMemberAsync(serviceEditor, application.Id, include: true);
         Assert.AreEqual(1, (await groups.GetAsync(group.Id, token))!.ServiceCount);
-        using (var members = await client.GetAsync($"/groups/{group.Id:D}", token))
-        {
-            var form = FindForm(await new HtmlParser().ParseDocumentAsync(await members.Content.ReadAsStringAsync(token), token), "group-services");
-            var fields = Hidden(form);
-            fields["serviceIds"] = application.Id.ToString("D");
-            fields["serviceOperation"] = "remove";
-            using var response = await client.PostAsync($"/groups/{group.Id:D}", new FormUrlEncodedContent(fields), token);
-            Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode, await response.Content.ReadAsStringAsync(token));
-        }
+        await SetMemberAsync(serviceEditor, application.Id, include: false);
         Assert.AreEqual(0, (await groups.GetAsync(group.Id, token))!.ServiceCount);
-        using (var page = await client.GetAsync($"/groups/{group.Id:D}", token))
+
+        string createDevice = $"/devices?group={group.Id:D}&form=new";
+        using (HttpResponseMessage page = await client.GetAsync(createDevice, token))
         {
-            var fields = await FieldsAsync(page, "group-delete", token);
-            fields["Deletion.Confirm"] = "true";
-            using var response = await client.PostAsync($"/groups/{group.Id:D}", new FormUrlEncodedContent(fields), token);
-            Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode, await response.Content.ReadAsStringAsync(token));
+            IDocument document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
+            IElement form = FindForm(document, "device-form");
+            Assert.IsNotNull(form.QuerySelector($"input[name='Input.Selected'][value='{group.Id:D}'][checked]"));
+            Dictionary<string, string> fields = Hidden(form);
+            fields["Input.Name"] = "Grouped device";
+            fields["Input.Target"] = "grouped.example";
+            fields["Input.Enabled"] = "true";
+            fields["Input.Selected"] = group.Id.ToString("D");
+            using HttpResponseMessage saved = await client.PostAsync(createDevice, new FormUrlEncodedContent(fields), token);
+            Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
+            DeviceDetails grouped = (await devices.FindAddressMatchesAsync(["grouped.example"], null, token)).Single();
+            Assert.AreEqual(group.Id, (await groups.ListForDeviceAsync(grouped.Id, 1, token)).Items.Single().Id);
+
+            // A missing destination group must roll back both the rename and the publication change.
+            DeviceInput move = new("Renamed device", grouped.Address, [], false, Version: grouped.Version,
+                GroupEdits: new([Guid.CreateVersion7()], [group.Id]),
+                Publication: new(true, PublicationPolicy.BaselineVersion, grouped.Version));
+            Assert.AreEqual(DeviceResultStatus.Conflict, (await devices.UpdateAsync(grouped.Id, move, actor, token)).Status);
+            await using ResourcesDbContext verify = await resources.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token);
+            Device unchanged = await verify.Devices.SingleAsync(item => item.Id == grouped.Id, token);
+            Assert.AreEqual(grouped.Name, unchanged.Name);
+            Assert.IsFalse(unchanged.IsPublic);
+            Assert.IsTrue(await verify.DeviceGroups.AnyAsync(item => item.DeviceId == grouped.Id && item.GroupId == group.Id, token));
         }
+        DeviceInput invalidGroup = new("Missing group", "rejected.example", [], false, GroupEdits: new([Guid.CreateVersion7()], []));
+        Assert.AreEqual(DeviceResultStatus.Invalid, (await devices.CreateAsync(invalidGroup, actor, token)).Status);
+        Assert.IsEmpty(await devices.FindAddressMatchesAsync(["rejected.example"], null, token));
+
+        GroupDetails beforeDeletion = (await groups.GetAsync(group.Id, token))!;
+        Assert.AreEqual(GroupResultStatus.Success, (await groups.DeleteAsync(group.Id, beforeDeletion.Version, actor, token)).Status);
         Assert.IsNull(await groups.GetAsync(group.Id, token));
+
+        async Task SetMemberAsync(string address, Guid member, bool include)
+        {
+            using HttpResponseMessage page = await client.GetAsync(address, token);
+            Dictionary<string, string> fields = await FieldsAsync(page, "group-members", token);
+            fields["visibleMember"] = member.ToString("D");
+            if (include) fields["selected"] = member.ToString("D");
+            using HttpResponseMessage saved = await client.PostAsync(address, new FormUrlEncodedContent(fields), token);
+            Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
+        }
+
+        await using ResourcesDbContext selfDb = await resources.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token);
+        Group self = new("Self", DateTimeOffset.UtcNow);
+        selfDb.Groups.Add(self);
+        await selfDb.SaveChangesAsync(token);
+        GroupDetails? selfGroup = await groups.GetAsync(self.Id, token);
+        Assert.IsTrue(selfGroup!.IsSelf);
+        using HttpResponseMessage selfPage = await client.GetAsync($"/groups/{self.Id:D}", token);
+        selfPage.EnsureSuccessStatusCode();
+        AngleSharp.Html.Dom.IHtmlDocument selfDocument = await new HtmlParser().ParseDocumentAsync(await selfPage.Content.ReadAsStringAsync(token), token);
+        Assert.IsNull(selfDocument.QuerySelector("input[value='group-delete']"));
+        Assert.AreEqual(GroupResultStatus.Protected, (await groups.DeleteAsync(self.Id, selfGroup.Version, actor, token)).Status);
+        Assert.AreEqual(GroupResultStatus.Invalid, (await groups.UpdateAsync(self.Id, new("Renamed", null, selfGroup.Version), actor, token)).Status);
+        Assert.IsNotNull(await groups.GetAsync(self.Id, token));
     }, context.CancellationToken);
+
+    private static async Task VerifyGroupNavigationAsync(WebApplicationFactory<Program> groupWeb, Guid groupId, string groupName, Guid emptyGroupId, Guid deviceId)
+    {
+        using WebApplicationFactory<Program> preview = groupWeb.WithWebHostBuilder(builder => builder.UseUrls("http://127.0.0.1:0"));
+        preview.UseKestrel(0);
+        preview.StartServer();
+        using IPlaywright playwright = await Playwright.CreateAsync();
+        await using IBrowser browser = await playwright.Chromium.LaunchAsync();
+        IPage page = await browser.NewPageAsync(new() { ViewportSize = new() { Width = 1440, Height = 960 } });
+        string destination = $"/workspace?group={groupId:D}";
+        await page.GotoAsync(new Uri(preview.ClientOptions.BaseAddress,
+            "/account/login?ReturnUrl=" + Uri.EscapeDataString(destination)).ToString());
+        await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("admin");
+        await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
+        await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
+        ILocator filter = page.Locator(".group-filter");
+        await Assertions.Expect(filter.Locator("summary")).ToHaveTextAsync(groupName);
+        await page.SetViewportSizeAsync(390, 844);
+        Assert.IsTrue(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+        await filter.Locator("summary").ClickAsync();
+        await filter.GetByRole(AriaRole.Link, new() { Name = "Remote site", Exact = true }).ClickAsync();
+        await Assertions.Expect(filter.Locator("summary")).ToHaveTextAsync("Remote site");
+        Assert.Contains($"group={emptyGroupId:D}", new Uri(page.Url).Query);
+
+        string editUrl = new Uri(preview.ClientOptions.BaseAddress, $"/devices/{deviceId:D}?edit=true").ToString();
+        await page.GotoAsync(editUrl);
+        ILocator office = page.GetByRole(AriaRole.Checkbox, new() { Name = groupName, Exact = true });
+        await Assertions.Expect(office).ToBeCheckedAsync();
+        await office.UncheckAsync();
+        await SaveDeviceAsync();
+        await page.GetByRole(AriaRole.Dialog).WaitForAsync(new() { State = WaitForSelectorState.Detached });
+        await page.GotoAsync(editUrl);
+        await Assertions.Expect(office).Not.ToBeCheckedAsync();
+        await office.CheckAsync();
+        await SaveDeviceAsync();
+        await page.GetByRole(AriaRole.Dialog).WaitForAsync(new() { State = WaitForSelectorState.Detached });
+
+        async Task SaveDeviceAsync()
+        {
+            IResponse result = await page.RunAndWaitForResponseAsync(
+                () => page.GetByRole(AriaRole.Dialog).GetByRole(AriaRole.Button, new() { Name = "儲存", Exact = true }).ClickAsync(),
+                response => response.Request.Method == "POST" && response.Url == editUrl);
+            Assert.AreEqual(302, result.Status);
+        }
+    }
 
     private static async Task<Dictionary<string, string>> FieldsAsync(HttpResponseMessage response, string name, CancellationToken token) =>
         Hidden(FindForm(await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token), name));

@@ -23,8 +23,6 @@ using SecurityHost::Vigiloom.Security.Domain.Intelligence;
 using SecurityHost::Vigiloom.Security.Persistence;
 using Vigiloom.Web.Tests.Fixtures;
 
-using SecurityHost::Vigiloom.Security.Domain.Detection;
-
 namespace Vigiloom.Web.Tests;
 
 [TestClass]
@@ -33,81 +31,20 @@ namespace Vigiloom.Web.Tests;
 public sealed class IntelligenceHttpTests(TestContext context)
 {
     [TestMethod]
-    public Task SigmaSavedRule_AdministratorCanDisableWhenSourceIsUnavailable() =>
+    public Task UbuntuVersion_CanBeActivatedAndReportedOutdated() =>
         IntelligenceTestSite.ExecuteAsync(async (factory, security, identity, token) =>
         {
-            var source = new IntelligenceSource { Key = "sigmahq-rules", Enabled = false };
-            var revision = new IntelligenceRevision { SourceId = source.Id, UpstreamVersion = "test", RetrievedAt = DateTimeOffset.UtcNow,
-                Digest = new byte[32], Artifact = [], SchemaVersion = "test", MappingVersion = "test", LicenseEvidence = "test" };
-            var tested = new SigmaRuleTest { Id = Guid.CreateVersion7(), SourceId = source.Id, RevisionId = revision.Id, Path = "rules/test.yml",
-                Digest = new string('a', 64), ActivationVersion = "version", MatcherVersion = "1", SamplesJson = "[]",
-                Passed = true, ActorId = Guid.CreateVersion7(), TestedAt = DateTimeOffset.UtcNow };
-            var activation = new SigmaRuleActivation { Id = Guid.CreateVersion7(), SourceId = source.Id, Path = tested.Path, TestId = tested.Id,
-                Enabled = true, UpdatedBy = Guid.CreateVersion7(), UpdatedAt = DateTimeOffset.UtcNow };
-            await using (var db = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
-            {
-                db.IntelligenceSources.Add(source); db.IntelligenceRevisions.Add(revision); db.SigmaRuleTests.Add(tested); db.SigmaRuleActivations.Add(activation);
-                await db.SaveChangesAsync(token);
-            }
-            using var admin = PingTestSite.Client(factory);
-            using var reader = PingTestSite.Client(factory);
-            await PingTestSite.LoginAsync(admin, "admin", token);
-            await PingTestSite.LoginAsync(reader, "reader", token);
-            admin.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en");
-            using (var english = await admin.GetAsync("/settings/sigma", token))
-            {
-                var text = (await new HtmlParser().ParseDocumentAsync(await english.Content.ReadAsStringAsync(token), token)).Body!.TextContent;
-                Assert.Contains("Rule source unavailable", text);
-                Assert.Contains("rules/test.yml", text);
-            }
-            admin.DefaultRequestHeaders.AcceptLanguage.Clear();
-            admin.DefaultRequestHeaders.AcceptLanguage.ParseAdd("zh-Hans");
-            using (var simplified = await admin.GetAsync("/settings/sigma", token))
-            {
-                var text = (await new HtmlParser().ParseDocumentAsync(await simplified.Content.ReadAsStringAsync(token), token)).Body!.TextContent;
-                Assert.Contains("规则来源无法使用", text);
-            }
-            admin.DefaultRequestHeaders.AcceptLanguage.Clear();
-            using var list = await admin.GetAsync("/settings/sigma", token);
-            var listDoc = await new HtmlParser().ParseDocumentAsync(await list.Content.ReadAsStringAsync(token), token);
-            Assert.Contains("規則來源無法使用", listDoc.Body!.TextContent);
-            var link = listDoc.QuerySelector("a[href^='/settings/sigma/saved?']")?.GetAttribute("href");
-            Assert.IsNotNull(link);
-            admin.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en");
-            using (var englishDetail = await admin.GetAsync(link, token))
-            {
-                var text = (await new HtmlParser().ParseDocumentAsync(await englishDetail.Content.ReadAsStringAsync(token), token)).Body!.TextContent;
-                Assert.Contains("Saved rule settings", text);
-                Assert.Contains("rules/test.yml", text);
-            }
-            admin.DefaultRequestHeaders.AcceptLanguage.Clear();
-            using var readOnly = await reader.GetAsync(link, token);
-            Assert.AreNotEqual(HttpStatusCode.OK, readOnly.StatusCode);
-            using var detail = await admin.GetAsync(link, token);
-            var detailDoc = await new HtmlParser().ParseDocumentAsync(await detail.Content.ReadAsStringAsync(token), token);
-            var form = detailDoc.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "sigma-saved-disable");
-            var fields = form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
-            using var response = await admin.PostAsync(link, new FormUrlEncodedContent(fields), token);
-            Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
-            Assert.Contains("規則已停用", (await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token)).Body!.TextContent);
-            await using var verify = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token);
-            Assert.IsFalse((await verify.SigmaRuleActivations.AsNoTracking().SingleAsync(token)).Enabled);
-        }, context.CancellationToken);
-
-    [TestMethod]
-    public Task UbuntuVersion_CanBeActivatedFromManagementPage() =>
-        IntelligenceTestSite.ExecuteAsync(async (factory, security, identity, token) =>
-        {
-            var now = DateTimeOffset.UtcNow;
-            var source = new IntelligenceSource { Key = "ubuntu-osv", Enabled = true, LastSuccessfulCheckAt = now };
-            var revision = new IntelligenceRevision { SourceId = source.Id, UpstreamVersion = "ubuntu-test", RetrievedAt = now,
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            IntelligenceSource? source = new() { Key = "ubuntu-osv", Enabled = true, LastSuccessfulCheckAt = now };
+            IntelligenceRevision revision = new()
+            { SourceId = source.Id, UpstreamVersion = "ubuntu-test", RetrievedAt = now,
                 Digest = new byte[32], Artifact = [], SchemaVersion = "osv-1", MappingVersion = "ubuntu-osv-v1",
                 LicenseEvidence = "Canonical Ubuntu Security Notices, CC BY-SA 4.0; https://github.com/canonical/ubuntu-security-notices/blob/main/LICENSE",
                 RecordCount = 1, Normalized = true };
             source.LastObservedRevisionId = revision.Id;
-            var digest = Enumerable.Repeat((byte)7, 32).ToArray();
+            byte[] digest = Enumerable.Repeat((byte)7, 32).ToArray();
             const string advisory = "UBUNTU-CVE-2025-0012";
-            await using (var db = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
+            await using (SecurityAnalysisDbContext db = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
             {
                 db.IntelligenceSources.Add(source);
                 db.IntelligenceRevisions.Add(revision);
@@ -117,266 +54,186 @@ public sealed class IntelligenceHttpTests(TestContext context)
                     MappingVersion = revision.MappingVersion, AdvisoryId = advisory });
                 await db.SaveChangesAsync(token);
             }
-            using var admin = PingTestSite.Client(factory);
+            using HttpClient admin = PingTestSite.Client(factory);
             await PingTestSite.LoginAsync(admin, "admin", token);
-            var url = $"/settings/intelligence?source={source.Id:D}";
-            using var page = await admin.GetAsync(url, token);
-            var doc = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
-            var form = doc.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "intelligence-activation");
-            var fields = form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
-            fields["ActivationInput.RevisionId"] = revision.Id.ToString("D");
-            using var response = await admin.PostAsync(url, new FormUrlEncodedContent(fields), token);
-            var result = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
-            Assert.Contains("版本已啟用", result.Body!.TextContent);
-            await using var verify = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token);
+            await CookieApi.UseAntiforgeryAsync(admin, token);
+            await ActivateAsync(admin, source.Id, revision.Id, token);
+            await using SecurityAnalysisDbContext verify = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token);
             Assert.AreEqual(revision.Id, (await verify.IntelligenceActivations.SingleAsync(x => x.SourceId == source.Id, token)).RevisionId);
-            var newer = new IntelligenceRevision { SourceId = source.Id, UpstreamVersion = "ubuntu-newer", RetrievedAt = now,
+            IntelligenceRevision newer = new()
+            { SourceId = source.Id, UpstreamVersion = "ubuntu-newer", RetrievedAt = now,
                 Digest = Enumerable.Repeat((byte)9, 32).ToArray(), Artifact = [], SchemaVersion = revision.SchemaVersion,
                 MappingVersion = revision.MappingVersion, LicenseEvidence = revision.LicenseEvidence, RecordCount = 1, Normalized = true };
             verify.IntelligenceRevisions.Add(newer);
             await verify.SaveChangesAsync(token);
             await verify.IntelligenceSources.Where(x => x.Id == source.Id).ExecuteUpdateAsync(x => x.SetProperty(s => s.LastObservedRevisionId, newer.Id), token);
-            using var outdated = await admin.GetAsync(url, token);
-            var outdatedDoc = await new HtmlParser().ParseDocumentAsync(await outdated.Content.ReadAsStringAsync(token), token);
-            Assert.Contains("選用的版本不是最新確認資料", outdatedDoc.Body!.TextContent);
-            Assert.Contains("設備漏洞結果將標示為過期", outdatedDoc.Body.TextContent);
+            IntelligenceSourceView reported = await SourceAsync(admin, source.Id, token);
+            Assert.AreEqual(revision.Id, reported.ActiveRevisionId);
+            Assert.IsTrue(reported.ActiveVersionOutdated);
         }, context.CancellationToken);
 
     [TestMethod]
     public Task OfflineImport_RequiresAdministratorAndAntiforgery_AndShowsProvenance() =>
         IntelligenceTestSite.ExecuteAsync(async (factory, security, identity, token) =>
         {
-            var source = new IntelligenceSource { Key = "cisa-kev", Enabled = true };
-            await using (var db = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
+            IntelligenceSource source = new() { Key = "cisa-kev", Enabled = true };
+            await using (SecurityAnalysisDbContext db = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
             { db.IntelligenceSources.Add(source); await db.SaveChangesAsync(token); }
-            using var admin = PingTestSite.Client(factory);
-            using var reader = PingTestSite.Client(factory);
+            using HttpClient admin = PingTestSite.Client(factory);
+            using HttpClient reader = PingTestSite.Client(factory);
             await PingTestSite.LoginAsync(admin, "admin", token);
             await PingTestSite.LoginAsync(reader, "reader", token);
-            var pageUrl = $"/settings/intelligence?source={source.Id:D}";
-            var uploadUrl = $"/settings/intelligence/{source.Id:D}/offline-import";
-            using var page = await admin.GetAsync(pageUrl, token);
-            var document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
-            var form = document.QuerySelector($"form[action='{uploadUrl}']");
-            Assert.IsNotNull(form);
-            var csrf = form.QuerySelector("input[name='__RequestVerificationToken']")?.GetAttribute("value");
-            Assert.IsFalse(string.IsNullOrEmpty(csrf));
-            var payload = System.Text.Encoding.UTF8.GetBytes($"{{\"catalogVersion\":\"offline-test\",\"dateReleased\":\"{DateTimeOffset.UtcNow:O}\",\"count\":0,\"vulnerabilities\":[]}}");
-            MultipartFormDataContent Upload(string? tokenValue, bool includeFile = true)
+            string uploadUrl = $"/settings/intelligence/{source.Id:D}/offline-import";
+            byte[] payload = System.Text.Encoding.UTF8.GetBytes($"{{\"catalogVersion\":\"offline-test\",\"dateReleased\":\"{DateTimeOffset.UtcNow:O}\",\"count\":0,\"vulnerabilities\":[]}}");
+            MultipartFormDataContent Upload(bool includeFile = true)
             {
-                var content = new MultipartFormDataContent();
-                if (tokenValue is not null) content.Add(new StringContent(tokenValue), "__RequestVerificationToken");
+                MultipartFormDataContent content = new();
                 if (includeFile) content.Add(new ByteArrayContent(payload), "file", "catalog.json");
                 return content;
             }
-            using (var content = Upload(null)) using (var response = await admin.PostAsync(uploadUrl, content, token)) Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
-            using (var content = Upload(csrf, false)) using (var response = await admin.PostAsync(uploadUrl, content, token)) Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
-            using (var content = Upload(csrf)) using (var response = await reader.PostAsync(uploadUrl, content, token))
+            using (MultipartFormDataContent content = Upload()) using (HttpResponseMessage response = await admin.PostAsync(uploadUrl, content, token)) Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
+            await CookieApi.UseAntiforgeryAsync(admin, token);
+            using (MultipartFormDataContent content = Upload(false)) using (HttpResponseMessage response = await admin.PostAsync(uploadUrl, content, token)) Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
+            using (MultipartFormDataContent content = Upload()) using (HttpResponseMessage response = await reader.PostAsync(uploadUrl, content, token))
                 Assert.IsFalse(response.StatusCode == HttpStatusCode.Redirect && response.Headers.Location?.ToString().Contains("import=saved", StringComparison.Ordinal) == true);
-            await using (var db = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
+            await using (SecurityAnalysisDbContext db = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
                 Assert.AreEqual(0, await db.OfflineImports.CountAsync(token));
-            using (var content = Upload(csrf)) using (var response = await admin.PostAsync(uploadUrl, content, token))
+            using (MultipartFormDataContent content = Upload()) using (HttpResponseMessage response = await admin.PostAsync(uploadUrl, content, token))
             {
                 Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode);
                 Assert.Contains("import=saved", response.Headers.Location!.ToString());
             }
-            using var imported = await admin.GetAsync(pageUrl, token);
-            var importedDoc = await new HtmlParser().ParseDocumentAsync(await imported.Content.ReadAsStringAsync(token), token);
-            Assert.Contains("offline-test", importedDoc.Body!.TextContent);
-            Assert.Contains("管理員離線匯入", importedDoc.Body.TextContent);
-            Assert.Contains("未驗證上游身分", importedDoc.Body.TextContent);
-            Guid revisionId;
-            await using (var db = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
-                revisionId = (await db.IntelligenceRevisions.SingleAsync(token)).Id;
-            var activateForm = importedDoc.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "intelligence-activation");
-            var activate = activateForm.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
-            activate["ActivationInput.RevisionId"] = revisionId.ToString("D");
-            activate["ActivationInput.ConfirmReduction"] = "true";
-            using (var noConfirmation = await admin.PostAsync(pageUrl, new FormUrlEncodedContent(activate), token))
-                Assert.Contains("請確認離線檔案來源", (await new HtmlParser().ParseDocumentAsync(await noConfirmation.Content.ReadAsStringAsync(token), token)).Body!.TextContent);
-            activate["ActivationInput.ConfirmOffline"] = "true";
-            using (var confirmed = await admin.PostAsync(pageUrl, new FormUrlEncodedContent(activate), token))
-                Assert.Contains("版本已啟用", (await new HtmlParser().ParseDocumentAsync(await confirmed.Content.ReadAsStringAsync(token), token)).Body!.TextContent);
-            var audit = await ReadAuditsAsync(security, token);
-            Assert.IsTrue(audit.Any(x => x.ResourceId == source.Id && x.Details is IntelligenceOfflineImported detail && detail.RevisionId == revisionId));
+            string sourcePath = $"/api/v1/admin/intelligence/sources/{source.Id:D}";
+            using HttpResponseMessage imported = await admin.GetAsync(sourcePath + "/revisions", token);
+            imported.EnsureSuccessStatusCode();
+            IntelligenceRevisionPage? revisions = await imported.Content.ReadFromJsonAsync<IntelligenceRevisionPage>(token);
+            Assert.IsNotNull(revisions);
+            IntelligenceRevisionView revision = Assert.ContainsSingle(revisions.Items);
+            Assert.AreEqual("offline-test", revision.UpstreamVersion);
+            Assert.IsNotNull(revision.LastOfflineImportAt);
+            Guid revisionId = revision.Id;
+            IntelligenceSourceView state = await SourceAsync(admin, source.Id, token);
+            IntelligenceActivationRequest activation = new(revisionId, state.ActiveRevisionId, state.ActivationVersion, true);
+            using (HttpResponseMessage unconfirmed = await admin.PostAsJsonAsync(sourcePath + "/activation", activation, token))
+            {
+                Assert.AreEqual(HttpStatusCode.Conflict, unconfirmed.StatusCode);
+                Assert.Contains("offline-confirmation-required", await unconfirmed.Content.ReadAsStringAsync(token));
+            }
+            await ActivateAsync(admin, source.Id, revisionId, token, confirmOffline: true);
+            OperationAudit[] audit = await ReadAuditsAsync(security, token);
+            Assert.Contains(x => x.ResourceId == source.Id && x.Details is IntelligenceOfflineImported detail && detail.RevisionId == revisionId, audit);
         }, context.CancellationToken);
 
     [TestMethod]
-    public Task ManagementPage_ActivatesVersionAndProtectsCredential() =>
+    public Task ManagementApi_ActivatesVersionAndProtectsCredential() =>
         IntelligenceTestSite.ExecuteAsync(async (factory, security, identity, token) =>
         {
-            var kev = new IntelligenceSource { Key = "cisa-kev", Enabled = true, LastSuccessfulCheckAt = DateTimeOffset.UtcNow };
-            var gh = new IntelligenceSource { Key = "github-reviewed", Enabled = true };
-            var sigma = new IntelligenceSource { Key = "sigmahq-rules", Enabled = true };
-            var signature = new IntelligenceSource { Key = "signature-base", Enabled = true, LastSuccessfulCheckAt = DateTimeOffset.UtcNow,
+            IntelligenceSource kev = new() { Key = "cisa-kev", Enabled = true, LastSuccessfulCheckAt = DateTimeOffset.UtcNow };
+            IntelligenceSource gh = new() { Key = "github-reviewed", Enabled = true };
+            IntelligenceSource sigma = new() { Key = "sigmahq-rules", Enabled = true };
+            IntelligenceSource signature = new()
+            { Key = "signature-base", Enabled = true, LastSuccessfulCheckAt = DateTimeOffset.UtcNow,
                 LastError = "Signature-Base license unavailable or changed." };
-            var revision = new IntelligenceRevision { SourceId = kev.Id, UpstreamVersion = "v-test", RetrievedAt = DateTimeOffset.UtcNow,
+            IntelligenceRevision revision = new()
+            { SourceId = kev.Id, UpstreamVersion = "v-test", RetrievedAt = DateTimeOffset.UtcNow,
                 Digest = new byte[32], Artifact = [], SchemaVersion = "a795af4c4afc47df12906b4c04e656156cf06493", MappingVersion = "kev-cve-v1",
                 LicenseEvidence = "CISA KEV: CC0-1.0; cisagov/kev-data@a795af4c4afc47df12906b4c04e656156cf06493", RecordCount = 1, Normalized = true };
-            var secondRevision = new IntelligenceRevision { SourceId = kev.Id, UpstreamVersion = "v-test-2", RetrievedAt = DateTimeOffset.UtcNow,
+            IntelligenceRevision secondRevision = new()
+            { SourceId = kev.Id, UpstreamVersion = "v-test-2", RetrievedAt = DateTimeOffset.UtcNow,
                 Digest = Enumerable.Repeat((byte)1, 32).ToArray(), Artifact = [], SchemaVersion = revision.SchemaVersion, MappingVersion = revision.MappingVersion,
                 LicenseEvidence = revision.LicenseEvidence, RecordCount = 1, Normalized = true };
-            var sigmaRevision = new IntelligenceRevision { SourceId = sigma.Id, UpstreamVersion = "test-sigma-commit", RetrievedAt = DateTimeOffset.UtcNow,
+            IntelligenceRevision sigmaRevision = new()
+            { SourceId = sigma.Id, UpstreamVersion = "test-sigma-commit", RetrievedAt = DateTimeOffset.UtcNow,
                 Digest = new byte[32], Artifact = [], SchemaVersion = "sigma-yaml-source-v1", MappingVersion = "sigma-rule-source-v2",
                 LicenseEvidence = "SigmaHQ rules: DRL-1.1, subject to individual rule terms; SigmaHQ/sigma@54967d64e6dda2b4daa81f47f7a8bf1f591b68a0", RecordCount = 1, Normalized = true };
-            var rule = new SigmaRule { RevisionId = sigmaRevision.Id, Path = "rules/windows/example.yml", RuleId = "sample-rule", Title = "Example behavior",
+            SigmaRule rule = new()
+            { RevisionId = sigmaRevision.Id, Path = "rules/windows/example.yml", RuleId = "sample-rule", Title = "Example behavior",
                 Author = "Example Author", Product = "windows", Digest = new byte[32], Content = System.Text.Encoding.UTF8.GetBytes("SECRET-RULE-CONTENT") };
-            var signatureRevision = new IntelligenceRevision { SourceId = signature.Id, UpstreamVersion = "signature-test", RetrievedAt = DateTimeOffset.UtcNow,
+            IntelligenceRevision signatureRevision = new()
+            { SourceId = signature.Id, UpstreamVersion = "signature-test", RetrievedAt = DateTimeOffset.UtcNow,
                 Digest = new byte[32], Artifact = [], SchemaVersion = "signature-base-files-v1", MappingVersion = "signature-base-source-v2",
                 LicenseEvidence = "Signature-Base repository terms and per-rule exceptions require review; Neo23x0/signature-base@eb8c53cb08ed103d031fe9c98d1d23e94904839d", RecordCount = 2, Normalized = true };
-            var signatureFile = new SignatureFile { RevisionId = signatureRevision.Id, Path = "iocs/hash-iocs.txt", Kind = 0,
+            SignatureFile signatureFile = new()
+            { RevisionId = signatureRevision.Id, Path = "iocs/hash-iocs.txt", Kind = 0,
                 Digest = new byte[32], Content = System.Text.Encoding.UTF8.GetBytes("SECRET-IOC-CONTENT") };
-            var yaraBytes = System.Text.Encoding.UTF8.GetBytes("rule example {\n meta:\n author = \"<script>alert(1)</script>\"\n license = \"Example\"\n condition: true\n}");
-            var yaraFile = new SignatureFile { RevisionId = signatureRevision.Id, Path = "yara/example.yar", Kind = 1,
+            byte[] yaraBytes = System.Text.Encoding.UTF8.GetBytes("rule example {\n meta:\n author = \"<script>alert(1)</script>\"\n license = \"Example\"\n condition: true\n}");
+            SignatureFile yaraFile = new()
+            { RevisionId = signatureRevision.Id, Path = "yara/example.yar", Kind = 1,
                 Digest = SHA256.HashData(yaraBytes), Content = yaraBytes };
-            await using (var db = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
+            await using (SecurityAnalysisDbContext db = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
             {
                 db.IntelligenceSources.AddRange(kev, gh, sigma, signature); db.IntelligenceRevisions.AddRange(revision, secondRevision, sigmaRevision, signatureRevision);
                 db.SigmaRules.Add(rule); db.SignatureFiles.AddRange(signatureFile, yaraFile); await db.SaveChangesAsync(token);
                 db.IocEntries.Add(new IocEntry { SignatureFileRowId = signatureFile.RowId, LineNumber = 1, Kind = "unsupported", Reason = "invalid-hash" });
                 await db.SaveChangesAsync(token);
             }
-            using var admin = PingTestSite.Client(factory);
+            using HttpClient admin = PingTestSite.Client(factory);
             await PingTestSite.LoginAsync(admin, "admin", token);
-            using (var sourcePage = await admin.GetAsync($"/settings/intelligence?source={sigma.Id:D}", token))
-            {
-                var body = await sourcePage.Content.ReadAsStringAsync(token);
-                var doc = await new HtmlParser().ParseDocumentAsync(body, token);
-                Assert.Contains("Example behavior", doc.Body!.TextContent);
-                Assert.Contains("Example Author", doc.Body.TextContent);
-                Assert.Contains("windows", doc.Body.TextContent);
-                Assert.Contains("不會部署規則或啟用偵測", doc.Body.TextContent);
-                Assert.DoesNotContain("SECRET-RULE-CONTENT", body);
-                Assert.IsTrue(doc.QuerySelectorAll("form").Any(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "intelligence-activation"));
-            }
-            using (var rulesResponse = await admin.GetAsync($"/api/v1/admin/intelligence/sources/{sigma.Id:D}/revisions/{sigmaRevision.Id:D}/sigma-rules", token))
+            using (HttpResponseMessage rulesResponse = await admin.GetAsync($"/api/v1/admin/intelligence/sources/{sigma.Id:D}/revisions/{sigmaRevision.Id:D}/sigma-rules", token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, rulesResponse.StatusCode);
-                var body = await rulesResponse.Content.ReadAsStringAsync(token);
+                string body = await rulesResponse.Content.ReadAsStringAsync(token);
                 Assert.Contains("Example behavior", body);
                 Assert.DoesNotContain("SECRET-RULE-CONTENT", body);
             }
-            using (var signaturePage = await admin.GetAsync($"/settings/intelligence?source={signature.Id:D}", token))
-            {
-                var body = await signaturePage.Content.ReadAsStringAsync(token);
-                var doc = await new HtmlParser().ParseDocumentAsync(body, token);
-                Assert.Contains("iocs/hash-iocs.txt", doc.Body!.TextContent);
-                Assert.Contains("1 筆未支援", doc.Body.TextContent);
-                Assert.Contains("必須重新確認授權", doc.Body.TextContent);
-                Assert.Contains("消費端相容性尚未驗證", doc.Body.TextContent);
-                Assert.DoesNotContain("SECRET-IOC-CONTENT", body);
-            }
-            using (var response = await admin.GetAsync($"/api/v1/admin/intelligence/sources/{signature.Id:D}/revisions/{signatureRevision.Id:D}/signature-files", token))
+            using (HttpResponseMessage response = await admin.GetAsync($"/api/v1/admin/intelligence/sources/{signature.Id:D}/revisions/{signatureRevision.Id:D}/signature-files", token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
-                var body = await response.Content.ReadAsStringAsync(token);
+                string body = await response.Content.ReadAsStringAsync(token);
                 Assert.Contains("iocs/hash-iocs.txt", body);
                 Assert.DoesNotContain("SECRET-IOC-CONTENT", body);
             }
-            using (var evidencePage = await admin.GetAsync($"/settings/intelligence?source={signature.Id:D}&rulesRevision={signatureRevision.Id:D}&evidencePath=yara%2Fexample.yar", token))
-            {
-                var body = await evidencePage.Content.ReadAsStringAsync(token);
-                var doc = await new HtmlParser().ParseDocumentAsync(body, token);
-                Assert.Contains("來源授權線索", doc.Body!.TextContent);
-                Assert.Contains("規則邊界與授權尚未解析或確認", doc.Body.TextContent);
-                Assert.Contains("<script>alert(1)</script>", doc.Body.TextContent);
-                Assert.DoesNotContain("<script>alert(1)</script>", body);
-            }
-            var evidenceUrl = $"/api/v1/admin/intelligence/sources/{signature.Id:D}/revisions/{signatureRevision.Id:D}/signature-evidence?path=yara%2Fexample.yar";
-            using (var response = await admin.GetAsync(evidenceUrl, token))
+            string evidenceUrl = $"/api/v1/admin/intelligence/sources/{signature.Id:D}/revisions/{signatureRevision.Id:D}/signature-evidence?path=yara%2Fexample.yar";
+            using (HttpResponseMessage response = await admin.GetAsync(evidenceUrl, token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
                 Assert.Contains("no-store", response.Headers.CacheControl!.ToString());
-                var evidence = await response.Content.ReadFromJsonAsync<SignatureEvidenceView>(cancellationToken: token);
+                SignatureEvidenceView? evidence = await response.Content.ReadFromJsonAsync<SignatureEvidenceView>(cancellationToken: token);
                 Assert.IsNotNull(evidence); Assert.IsTrue(evidence.IntegrityValid); Assert.HasCount(2, evidence.Lines);
             }
-            using (var response = await admin.GetAsync(evidenceUrl + "&line=3", token))
+            using (HttpResponseMessage response = await admin.GetAsync(evidenceUrl + "&line=3", token))
             {
-                var evidence = await response.Content.ReadFromJsonAsync<SignatureEvidenceView>(cancellationToken: token);
+                SignatureEvidenceView? evidence = await response.Content.ReadFromJsonAsync<SignatureEvidenceView>(cancellationToken: token);
                 Assert.IsNotNull(evidence); Assert.AreEqual(3, evidence.ContextLine); Assert.IsNotNull(evidence.Context);
-                Assert.IsTrue(evidence.Context.Any(x => x.Text.Contains("rule example", StringComparison.Ordinal)));
+                Assert.Contains(x => x.Text.Contains("rule example", StringComparison.Ordinal), evidence.Context);
             }
-            using (var anon = PingTestSite.Client(factory))
-            using (var forbidden = await anon.GetAsync(evidenceUrl, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, forbidden.StatusCode);
-            var issuesUrl = $"/api/v1/admin/intelligence/sources/{signature.Id:D}/revisions/{signatureRevision.Id:D}/ioc-issues?path=iocs%2Fhash-iocs.txt";
-            using (var response = await admin.GetAsync(issuesUrl, token))
+            using (HttpClient anon = PingTestSite.Client(factory))
+            using (HttpResponseMessage forbidden = await anon.GetAsync(evidenceUrl, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, forbidden.StatusCode);
+            string issuesUrl = $"/api/v1/admin/intelligence/sources/{signature.Id:D}/revisions/{signatureRevision.Id:D}/ioc-issues?path=iocs%2Fhash-iocs.txt";
+            using (HttpResponseMessage response = await admin.GetAsync(issuesUrl, token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
-                var body = await response.Content.ReadAsStringAsync(token);
+                string body = await response.Content.ReadAsStringAsync(token);
                 Assert.Contains("invalid-hash", body);
                 Assert.DoesNotContain("SECRET-IOC-CONTENT", body);
             }
-            using (var issuePage = await admin.GetAsync($"/settings/intelligence?source={signature.Id:D}&rulesRevision={signatureRevision.Id:D}&iocPath=iocs%2Fhash-iocs.txt", token))
-            {
-                var body = await issuePage.Content.ReadAsStringAsync(token);
-                var doc = await new HtmlParser().ParseDocumentAsync(body, token);
-                Assert.Contains("雜湊格式無效", doc.Body!.TextContent);
-                Assert.DoesNotContain("SECRET-IOC-CONTENT", body);
-            }
-            using (var anon = PingTestSite.Client(factory))
-            using (var forbidden = await anon.GetAsync(issuesUrl, token))
+            using (HttpClient anon = PingTestSite.Client(factory))
+            using (HttpResponseMessage forbidden = await anon.GetAsync(issuesUrl, token))
                 Assert.AreEqual(HttpStatusCode.Unauthorized, forbidden.StatusCode);
-            async Task<Dictionary<string, string>> Form(string url, string name)
-            {
-                using var page = await admin.GetAsync(url, token);
-                Assert.AreEqual(HttpStatusCode.OK, page.StatusCode);
-                var doc = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
-                var form = doc.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == name);
-                return form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
-            }
-            var kevUrl = $"/settings/intelligence?source={kev.Id:D}";
-            var activate = await Form(kevUrl, "intelligence-activation");
-            activate["ActivationInput.RevisionId"] = revision.Id.ToString("D");
-            activate["ActivationInput.ConfirmReduction"] = "false";
-            using (var response = await admin.PostAsync(kevUrl, new FormUrlEncodedContent(activate), token))
-            {
-                var doc = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
-                Assert.Contains("版本已啟用", doc.Body!.TextContent);
-                var next = doc.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "intelligence-activation");
-                var nextFields = next.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
-                nextFields["ActivationInput.RevisionId"] = secondRevision.Id.ToString("D");
-                using var nextResponse = await admin.PostAsync(kevUrl, new FormUrlEncodedContent(nextFields), token);
-                var nextDocument = await new HtmlParser().ParseDocumentAsync(await nextResponse.Content.ReadAsStringAsync(token), token);
-                Assert.Contains("版本已啟用", nextDocument.Body!.TextContent);
-            }
-            var revoke = await Form(kevUrl, "intelligence-revocation");
-            revoke["RevocationInput.RevisionId"] = secondRevision.Id.ToString("D");
-            revoke["RevocationInput.Confirm"] = "true";
-            using (var response = await admin.PostAsync(kevUrl, new FormUrlEncodedContent(revoke), token))
-            {
-                var doc = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
-                Assert.Contains("版本已撤銷", doc.Body!.TextContent);
-                Assert.Contains("目前版本不可使用", doc.Body.TextContent);
-                var form = doc.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "intelligence-activation");
-                var fields = form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
-                fields["ActivationInput.RevisionId"] = revision.Id.ToString("D");
-                using var restore = await admin.PostAsync(kevUrl, new FormUrlEncodedContent(fields), token);
-                var restored = await new HtmlParser().ParseDocumentAsync(await restore.Content.ReadAsStringAsync(token), token);
-                Assert.Contains("版本已啟用", restored.Body!.TextContent);
-            }
-            var ghUrl = $"/settings/intelligence?source={gh.Id:D}";
-            var revisionAudits = await ReadAuditsAsync(security, token);
-            Assert.IsTrue(revisionAudits.Any(x => x.ResourceId == kev.Id && x.Details is IntelligenceRevisionRevoked revoked && revoked.RevisionId == secondRevision.Id));
-            var credentials = await Form(ghUrl, "intelligence-credential");
-            credentials["CredentialInput.Clear"] = "false";
-            credentials["CredentialInput.Value"] = "sensitive-test-token";
-            using (var response = await admin.PostAsync(ghUrl, new FormUrlEncodedContent(credentials), token))
-            {
-                var body = await response.Content.ReadAsStringAsync(token);
-                Assert.DoesNotContain("sensitive-test-token", body);
-                var doc = await new HtmlParser().ParseDocumentAsync(body, token);
-                Assert.Contains("憑證設定已儲存", doc.Body!.TextContent);
-                var clearForm = doc.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "intelligence-credential");
-                var clear = clearForm.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
-                clear["CredentialInput.Clear"] = "True";
-                using var cleared = await admin.PostAsync(ghUrl, new FormUrlEncodedContent(clear), token);
-                var clearedDocument = await new HtmlParser().ParseDocumentAsync(await cleared.Content.ReadAsStringAsync(token), token);
-                Assert.Contains("憑證設定已儲存", clearedDocument.Body!.TextContent);
-            }
-            var credentialAudits = await ReadAuditsAsync(security, token);
-            Assert.IsTrue(credentialAudits.Any(x => x.ResourceId == gh.Id && x.Details is AdvisoryCredentialChanged { Configured: true }));
+            await CookieApi.UseAntiforgeryAsync(admin, token);
+            await ActivateAsync(admin, kev.Id, revision.Id, token);
+            await ActivateAsync(admin, kev.Id, secondRevision.Id, token);
+            using (HttpResponseMessage revoked = await admin.PostAsync(
+                $"/api/v1/admin/intelligence/sources/{kev.Id:D}/revisions/{secondRevision.Id:D}/revoke", null, token))
+                Assert.AreEqual(HttpStatusCode.NoContent, revoked.StatusCode);
+            Assert.IsTrue((await SourceAsync(admin, kev.Id, token)).ActiveUnavailable);
+            await ActivateAsync(admin, kev.Id, revision.Id, token);
+            OperationAudit[] revisionAudits = await ReadAuditsAsync(security, token);
+            Assert.Contains(item => item.ResourceId == kev.Id && item.Details is IntelligenceRevisionRevoked revoked && revoked.RevisionId == secondRevision.Id, revisionAudits);
+
+            string credentialUrl = $"/api/v1/admin/intelligence/sources/{gh.Id:D}/advisory-credential";
+            IntelligenceSourceView sourceState = await SourceAsync(admin, gh.Id, token);
+            using (HttpResponseMessage response = await admin.PutAsJsonAsync(credentialUrl, new AdvisoryCredentialUpdate(sourceState.Version, false, "sensitive-test-token"), token))
+                Assert.AreEqual(HttpStatusCode.NoContent, response.StatusCode);
+            sourceState = await SourceAsync(admin, gh.Id, token);
+            Assert.IsTrue(sourceState.HasCredential);
+            Assert.DoesNotContain("sensitive-test-token", JsonSerializer.Serialize(sourceState));
+            using (HttpResponseMessage cleared = await admin.PutAsJsonAsync(credentialUrl, new AdvisoryCredentialUpdate(sourceState.Version, true, null), token))
+                Assert.AreEqual(HttpStatusCode.NoContent, cleared.StatusCode);
+            OperationAudit[] credentialAudits = await ReadAuditsAsync(security, token);
+            Assert.Contains(x => x.ResourceId == gh.Id && x.Details is AdvisoryCredentialChanged { Configured: true }, credentialAudits);
             Assert.DoesNotContain("sensitive-test-token", JsonSerializer.Serialize(credentialAudits));
-            await using var check = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token);
+            await using SecurityAnalysisDbContext check = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token);
             Assert.AreEqual(revision.Id, (await check.IntelligenceActivations.SingleAsync(x => x.SourceId == kev.Id, token)).RevisionId);
             Assert.IsTrue((await check.IntelligenceRevisions.SingleAsync(x => x.Id == secondRevision.Id, token)).Revoked);
             Assert.IsNull((await check.IntelligenceSources.SingleAsync(x => x.Id == gh.Id, token)).ProtectedCredential);
@@ -386,90 +243,57 @@ public sealed class IntelligenceHttpTests(TestContext context)
     public Task ManagementPage_ProtectsAccessAndSavesSourcePolicy() =>
         IntelligenceTestSite.ExecuteAsync(async (factory, security, identity, token) =>
         {
-            var source = new IntelligenceSource { Key = "cisa-kev", Enabled = true };
-            await using (var db = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
+            IntelligenceSource source = new() { Key = "cisa-kev", Enabled = true };
+            await using (SecurityAnalysisDbContext db = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
             { db.IntelligenceSources.Add(source); await db.SaveChangesAsync(token); }
-            using var anonymous = PingTestSite.Client(factory);
-            using var reader = PingTestSite.Client(factory);
-            using var admin = PingTestSite.Client(factory);
+            using HttpClient anonymous = PingTestSite.Client(factory);
+            using HttpClient reader = PingTestSite.Client(factory);
+            using HttpClient admin = PingTestSite.Client(factory);
             await PingTestSite.LoginAsync(reader, "reader", token);
             await PingTestSite.LoginAsync(admin, "admin", token);
-            var url = $"/settings/intelligence?source={source.Id:D}";
-            using (var response = await anonymous.GetAsync(url, token)) Assert.AreNotEqual(HttpStatusCode.OK, response.StatusCode);
-            using (var response = await reader.GetAsync(url, token)) Assert.AreNotEqual(HttpStatusCode.OK, response.StatusCode);
-            using var page = await admin.GetAsync(url, token);
+            string url = $"/settings/intelligence?source={source.Id:D}";
+            using (HttpResponseMessage response = await anonymous.GetAsync(url, token)) Assert.AreNotEqual(HttpStatusCode.OK, response.StatusCode);
+            using (HttpResponseMessage response = await reader.GetAsync(url, token)) Assert.AreNotEqual(HttpStatusCode.OK, response.StatusCode);
+            using HttpResponseMessage page = await admin.GetAsync(url, token);
             Assert.AreEqual(HttpStatusCode.OK, page.StatusCode);
-            var document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
+            AngleSharp.Html.Dom.IHtmlDocument? document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
             Assert.Contains("CISA Known Exploited Vulnerabilities", document.Body!.TextContent);
-            var form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "intelligence-policy");
-            var fields = form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
-            fields["PolicyInput.Enabled"] = "true";
-            fields["PolicyInput.Interval"] = "43200";
-            fields["PolicyInput.Stale"] = "259200";
-            fields["PolicyInput.MiB"] = "16";
-            fields["PolicyInput.Records"] = "50000";
-            using var saved = await admin.PostAsync(url, new FormUrlEncodedContent(fields), token);
-            Assert.AreEqual(HttpStatusCode.OK, saved.StatusCode);
-            var savedDocument = await new HtmlParser().ParseDocumentAsync(await saved.Content.ReadAsStringAsync(token), token);
-            Assert.Contains("設定已儲存", savedDocument.Body!.TextContent);
-            var nextForm = savedDocument.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "intelligence-policy");
-            var nextFields = nextForm.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
-            nextFields["PolicyInput.Enabled"] = "true";
-            nextFields["PolicyInput.Interval"] = "21600";
-            nextFields["PolicyInput.Stale"] = "259200";
-            nextFields["PolicyInput.MiB"] = "16";
-            nextFields["PolicyInput.Records"] = "50000";
-            using var savedAgain = await admin.PostAsync(url, new FormUrlEncodedContent(nextFields), token);
-            var againDocument = await new HtmlParser().ParseDocumentAsync(await savedAgain.Content.ReadAsStringAsync(token), token);
-            Assert.Contains("設定已儲存", againDocument.Body!.TextContent);
-            var latestForm = againDocument.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "intelligence-policy");
-            var latestFields = latestForm.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
-            latestFields["PolicyInput.Enabled"] = "true";
-            latestFields["PolicyInput.Interval"] = "43200";
-            latestFields["PolicyInput.Stale"] = "259200";
-            latestFields["PolicyInput.MiB"] = "16";
-            latestFields["PolicyInput.Records"] = "50000";
-            foreach (var (key, value) in new[] { ("PolicyInput.Enabled", "invalid"), ("PolicyInput.Interval", "99999999999999999999"), ("PolicyInput.SourceId", "not-a-guid"), ("PolicyInput.MiB", "0.0000001") })
-            {
-                var malformed = new Dictionary<string, string>(latestFields) { [key] = value };
-                using var rejected = await admin.PostAsync(url, new FormUrlEncodedContent(malformed), token);
-                Assert.AreNotEqual(HttpStatusCode.InternalServerError, rejected.StatusCode);
-            }
-            await using var check = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token);
-            var persisted = await check.IntelligenceSources.SingleAsync(x => x.Id == source.Id, token);
-            Assert.AreEqual(21600, persisted.UpdateIntervalSeconds);
-            Assert.IsTrue(persisted.Enabled);
-            var exact = new Dictionary<string, string>(latestFields) { ["PolicyInput.MiB"] = "0.0009765625" };
-            using var exactResponse = await admin.PostAsync(url, new FormUrlEncodedContent(exact), token);
-            var exactDocument = await new HtmlParser().ParseDocumentAsync(await exactResponse.Content.ReadAsStringAsync(token), token);
-            Assert.Contains("設定已儲存", exactDocument.Body!.TextContent);
-            await check.Entry(persisted).ReloadAsync(token);
-            Assert.AreEqual(1024, persisted.MaximumBytes);
-            var toggleForm = exactDocument.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "intelligence-policy");
-            var toggle = toggleForm.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
-            toggle["PolicyInput.Enabled"] = "false"; toggle["PolicyInput.Interval"] = "43200"; toggle["PolicyInput.Stale"] = "259200";
-            toggle["PolicyInput.MiB"] = "0.0009765625"; toggle["PolicyInput.Records"] = "50000";
-            using var toggled = await admin.PostAsync(url, new FormUrlEncodedContent(toggle), token);
-            Assert.Contains("設定已儲存", (await new HtmlParser().ParseDocumentAsync(await toggled.Content.ReadAsStringAsync(token), token)).Body!.TextContent);
-            var audit = await ReadAuditsAsync(security, token);
-            Assert.IsTrue(audit.Any(x => x.ResourceId == source.Id && x.Details is IntelligencePolicyChanged changed && !changed.Current.Enabled));
+            AngleSharp.Dom.IElement form = document.QuerySelectorAll("form").Single(element => element.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "intelligence-edit");
+            Dictionary<string, string> fields = form.QuerySelectorAll("input[type=hidden][name]")
+                .ToDictionary(element => element.GetAttribute("name")!, element => element.GetAttribute("value") ?? "");
+            fields["Input.Enabled"] = "false";
+            fields["Input.Interval"] = "21600";
+            fields["Input.Stale"] = "259200";
+            fields["Input.Bytes"] = "1024";
+            fields["Input.Records"] = "50000";
+            using (HttpResponseMessage saved = await admin.PostAsync(url, new FormUrlEncodedContent(fields), token))
+                Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
+            fields["Input.Interval"] = "43200";
+            using (HttpResponseMessage stale = await admin.PostAsync(url, new FormUrlEncodedContent(fields), token))
+                Assert.Contains("無法儲存來源設定", WebUtility.HtmlDecode(await stale.Content.ReadAsStringAsync(token)));
+            IntelligenceSourceView current = await SourceAsync(admin, source.Id, token);
+            Assert.IsFalse(current.Enabled);
+            Assert.AreEqual(21600, current.UpdateIntervalSeconds);
+            Assert.AreEqual(1024, current.MaximumBytes);
+            OperationAudit[] audit = await ReadAuditsAsync(security, token);
+            Assert.Contains(item => item.ResourceId == source.Id && item.Details is IntelligencePolicyChanged changed && !changed.Current.Enabled, audit);
         }, context.CancellationToken);
 
     [TestMethod]
     public Task Management_RequiresAdministratorAndAntiforgery_AndNeverReturnsArtifact() =>
         IntelligenceTestSite.ExecuteAsync(async (factory, security, identity, token) =>
         {
-            var source = new IntelligenceSource { Key = "cisa-kev", Enabled = true, LastSuccessfulCheckAt = DateTimeOffset.UtcNow };
-            var advisorySource = new IntelligenceSource { Key = "github-reviewed", Enabled = true };
-            var secret = "SECRET-ARTIFACT-MUST-NOT-BE-RETURNED";
-            var revision = new IntelligenceRevision
+            IntelligenceSource source = new() { Key = "cisa-kev", Enabled = true, LastSuccessfulCheckAt = DateTimeOffset.UtcNow };
+            IntelligenceSource advisorySource = new() { Key = "github-reviewed", Enabled = true };
+            string secret = "SECRET-ARTIFACT-MUST-NOT-BE-RETURNED";
+            IntelligenceRevision revision = new()
             {
                 SourceId = source.Id, UpstreamVersion = "v1", ReleasedAt = DateTimeOffset.UtcNow, RetrievedAt = DateTimeOffset.UtcNow,
                 Digest = new byte[32], Artifact = System.Text.Encoding.UTF8.GetBytes(secret),
                 SchemaVersion = "a795af4c4afc47df12906b4c04e656156cf06493", MappingVersion = "kev-cve-v1",
                 LicenseEvidence = "CISA KEV: CC0-1.0; cisagov/kev-data@a795af4c4afc47df12906b4c04e656156cf06493", RecordCount = 1, Normalized = true
             };
-            await using (var db = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
+            await using (SecurityAnalysisDbContext db = await security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>().CreateDbContextAsync(token))
             {
                 db.IntelligenceSources.Add(source);
                 db.IntelligenceSources.Add(advisorySource);
@@ -481,115 +305,130 @@ public sealed class IntelligenceHttpTests(TestContext context)
                 await db.SaveChangesAsync(token);
             }
             string apiCredential;
-            await using (var scope = identity.Services.CreateAsyncScope())
+            await using (AsyncServiceScope scope = identity.Services.CreateAsyncScope())
             {
-                var account = await scope.ServiceProvider.GetRequiredService<UserManager<Account>>().FindByNameAsync("admin");
+                Account? account = await scope.ServiceProvider.GetRequiredService<UserManager<Account>>().FindByNameAsync("admin");
                 Assert.IsNotNull(account);
-                var bytes = RandomNumberGenerator.GetBytes(32);
-                var credential = new ApiCredential("test", SHA256.HashData(bytes), true, DateTimeOffset.UtcNow.AddDays(1), account.Id);
-                var db = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
+                byte[] bytes = RandomNumberGenerator.GetBytes(32);
+                ApiCredential credential = new("test", SHA256.HashData(bytes), true, DateTimeOffset.UtcNow.AddDays(1), account.Id);
+                IdentityAccessDbContext db = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
                 db.ApiCredentials.Add(credential);
                 await db.SaveChangesAsync(token);
                 apiCredential = $"vlg_{credential.Id:D}.{WebEncoders.Base64UrlEncode(bytes)}";
             }
-            using var anonymous = PingTestSite.Client(factory);
-            using var reader = PingTestSite.Client(factory);
-            using var admin = PingTestSite.Client(factory);
-            using var api = PingTestSite.Client(factory);
+            using HttpClient anonymous = PingTestSite.Client(factory);
+            using HttpClient reader = PingTestSite.Client(factory);
+            using HttpClient admin = PingTestSite.Client(factory);
+            using HttpClient api = PingTestSite.Client(factory);
             api.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", apiCredential);
             await PingTestSite.LoginAsync(reader, "reader", token);
             await PingTestSite.LoginAsync(admin, "admin", token);
             const string path = "/api/v1/admin/intelligence/sources/";
-            using (var result = await anonymous.GetAsync(path, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, result.StatusCode);
-            using (var result = await reader.GetAsync(path, token)) Assert.AreEqual(HttpStatusCode.Forbidden, result.StatusCode);
-            using (var result = await api.GetAsync(path, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, result.StatusCode);
-            using (var result = await admin.GetAsync(path, token))
+            using (HttpResponseMessage result = await anonymous.GetAsync(path, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, result.StatusCode);
+            using (HttpResponseMessage result = await reader.GetAsync(path, token)) Assert.AreEqual(HttpStatusCode.Forbidden, result.StatusCode);
+            using (HttpResponseMessage result = await api.GetAsync(path, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, result.StatusCode);
+            using (HttpResponseMessage result = await admin.GetAsync(path, token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, result.StatusCode);
                 Assert.IsTrue(result.Headers.CacheControl?.NoStore);
-                var body = await result.Content.ReadAsStringAsync(token);
+                string body = await result.Content.ReadAsStringAsync(token);
                 Assert.DoesNotContain(secret, body);
             }
-            using (var result = await admin.GetAsync($"{path}{source.Id:D}/revisions", token))
+            using (HttpResponseMessage result = await admin.GetAsync($"{path}{source.Id:D}/revisions", token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, result.StatusCode);
                 Assert.DoesNotContain(secret, await result.Content.ReadAsStringAsync(token));
             }
-            var progressPath = $"{path}{advisorySource.Id:D}/advisory-progress";
+            string progressPath = $"{path}{advisorySource.Id:D}/advisory-progress";
             AdvisoryImportProgressView? advisoryProgress = null;
-            using (var result = await anonymous.GetAsync(progressPath, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, result.StatusCode);
-            using (var result = await reader.GetAsync(progressPath, token)) Assert.AreEqual(HttpStatusCode.Forbidden, result.StatusCode);
-            using (var result = await api.GetAsync(progressPath, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, result.StatusCode);
-            using (var result = await admin.GetAsync(progressPath, token))
+            using (HttpResponseMessage result = await anonymous.GetAsync(progressPath, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, result.StatusCode);
+            using (HttpResponseMessage result = await reader.GetAsync(progressPath, token)) Assert.AreEqual(HttpStatusCode.Forbidden, result.StatusCode);
+            using (HttpResponseMessage result = await api.GetAsync(progressPath, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, result.StatusCode);
+            using (HttpResponseMessage result = await admin.GetAsync(progressPath, token))
             {
                 Assert.AreEqual(HttpStatusCode.OK, result.StatusCode);
                 Assert.IsTrue(result.Headers.CacheControl?.NoStore);
-                var body = await result.Content.ReadAsStringAsync(token);
+                string body = await result.Content.ReadAsStringAsync(token);
                 Assert.DoesNotContain("SECRET-CURSOR", body);
                 advisoryProgress = JsonSerializer.Deserialize<AdvisoryImportProgressView>(body, new JsonSerializerOptions(JsonSerializerDefaults.Web));
                 Assert.IsNotNull(advisoryProgress);
                 Assert.AreEqual("failed", advisoryProgress.State);
                 Assert.AreEqual("fetch-failed", advisoryProgress.FailureCode);
             }
-            using (var result = await admin.GetAsync($"{path}{source.Id:D}/advisory-progress", token)) Assert.AreEqual(HttpStatusCode.NotFound, result.StatusCode);
-            using (var result = await admin.GetAsync($"{path}?page=0", token)) Assert.AreEqual(HttpStatusCode.BadRequest, result.StatusCode);
-            using (var result = await admin.GetAsync($"{path}{Guid.CreateVersion7():D}/revisions", token)) Assert.AreEqual(HttpStatusCode.NotFound, result.StatusCode);
-            var request = new IntelligenceActivationRequest(revision.Id, null, "", false);
-            using (var result = await admin.PostAsJsonAsync($"{path}{source.Id:D}/activation", request, token)) Assert.AreEqual(HttpStatusCode.BadRequest, result.StatusCode);
+            using (HttpResponseMessage result = await admin.GetAsync($"{path}{source.Id:D}/advisory-progress", token)) Assert.AreEqual(HttpStatusCode.NotFound, result.StatusCode);
+            using (HttpResponseMessage result = await admin.GetAsync($"{path}?page=0", token)) Assert.AreEqual(HttpStatusCode.BadRequest, result.StatusCode);
+            using (HttpResponseMessage result = await admin.GetAsync($"{path}{Guid.CreateVersion7():D}/revisions", token)) Assert.AreEqual(HttpStatusCode.NotFound, result.StatusCode);
+            IntelligenceActivationRequest request = new(revision.Id, null, "", false);
+            using (HttpResponseMessage result = await admin.PostAsJsonAsync($"{path}{source.Id:D}/activation", request, token)) Assert.AreEqual(HttpStatusCode.BadRequest, result.StatusCode);
             Assert.IsNotNull(advisoryProgress?.ImportId);
             Assert.IsNotNull(advisoryProgress.Version);
-            var recovery = new AdvisoryImportRecoveryRequest(advisoryProgress.ImportId.Value, advisoryProgress.Version);
-            var recoveryPath = $"{path}{advisorySource.Id:D}/advisory-recovery";
-            var credentialPath = $"{path}{advisorySource.Id:D}/advisory-credential";
-            var credentialUpdate = new AdvisoryCredentialUpdate(Convert.ToBase64String(advisorySource.Version), false, "sensitive-github-token");
-            using (var result = await anonymous.PostAsJsonAsync(recoveryPath, recovery, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, result.StatusCode);
-            using (var result = await reader.PostAsJsonAsync(recoveryPath, recovery, token)) Assert.AreEqual(HttpStatusCode.Forbidden, result.StatusCode);
-            using (var result = await api.PostAsJsonAsync(recoveryPath, recovery, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, result.StatusCode);
-            using (var result = await admin.PostAsJsonAsync(recoveryPath, recovery, token)) Assert.AreEqual(HttpStatusCode.BadRequest, result.StatusCode);
-            using (var result = await anonymous.PutAsJsonAsync(credentialPath, credentialUpdate, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, result.StatusCode);
-            using (var result = await reader.PutAsJsonAsync(credentialPath, credentialUpdate, token)) Assert.AreEqual(HttpStatusCode.Forbidden, result.StatusCode);
-            using (var result = await api.PutAsJsonAsync(credentialPath, credentialUpdate, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, result.StatusCode);
-            using (var result = await admin.PutAsJsonAsync(credentialPath, credentialUpdate, token)) Assert.AreEqual(HttpStatusCode.BadRequest, result.StatusCode);
-            using (var anti = await admin.GetAsync("/api/v1/session/antiforgery", token))
-            using (var json = JsonDocument.Parse(await anti.Content.ReadAsStringAsync(token)))
+            AdvisoryImportRecoveryRequest recovery = new(advisoryProgress.ImportId.Value, advisoryProgress.Version);
+            string recoveryPath = $"{path}{advisorySource.Id:D}/advisory-recovery";
+            string credentialPath = $"{path}{advisorySource.Id:D}/advisory-credential";
+            AdvisoryCredentialUpdate credentialUpdate = new(Convert.ToBase64String(advisorySource.Version), false, "sensitive-github-token");
+            using (HttpResponseMessage result = await anonymous.PostAsJsonAsync(recoveryPath, recovery, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, result.StatusCode);
+            using (HttpResponseMessage result = await reader.PostAsJsonAsync(recoveryPath, recovery, token)) Assert.AreEqual(HttpStatusCode.Forbidden, result.StatusCode);
+            using (HttpResponseMessage result = await api.PostAsJsonAsync(recoveryPath, recovery, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, result.StatusCode);
+            using (HttpResponseMessage result = await admin.PostAsJsonAsync(recoveryPath, recovery, token)) Assert.AreEqual(HttpStatusCode.BadRequest, result.StatusCode);
+            using (HttpResponseMessage result = await anonymous.PutAsJsonAsync(credentialPath, credentialUpdate, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, result.StatusCode);
+            using (HttpResponseMessage result = await reader.PutAsJsonAsync(credentialPath, credentialUpdate, token)) Assert.AreEqual(HttpStatusCode.Forbidden, result.StatusCode);
+            using (HttpResponseMessage result = await api.PutAsJsonAsync(credentialPath, credentialUpdate, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, result.StatusCode);
+            using (HttpResponseMessage result = await admin.PutAsJsonAsync(credentialPath, credentialUpdate, token)) Assert.AreEqual(HttpStatusCode.BadRequest, result.StatusCode);
+            using (HttpResponseMessage anti = await admin.GetAsync("/api/v1/session/antiforgery", token))
+            using (JsonDocument json = JsonDocument.Parse(await anti.Content.ReadAsStringAsync(token)))
                 admin.DefaultRequestHeaders.Add("RequestVerificationToken", json.RootElement.GetProperty("requestToken").GetString());
-            using (var result = await admin.PostAsJsonAsync(recoveryPath, recovery with { Version = Convert.ToBase64String(new byte[8]) }, token)) Assert.AreEqual(HttpStatusCode.Conflict, result.StatusCode);
-            using (var result = await admin.PostAsJsonAsync(recoveryPath, recovery, token)) Assert.AreEqual(HttpStatusCode.NoContent, result.StatusCode);
-            using (var result = await admin.PostAsJsonAsync(recoveryPath, recovery, token)) Assert.AreEqual(HttpStatusCode.Conflict, result.StatusCode);
-            using (var result = await admin.PutAsJsonAsync(credentialPath, credentialUpdate, token)) Assert.AreEqual(HttpStatusCode.NoContent, result.StatusCode);
-            using (var result = await admin.PutAsJsonAsync(credentialPath, credentialUpdate, token)) Assert.AreEqual(HttpStatusCode.Conflict, result.StatusCode);
-            using (var result = await admin.GetAsync(path, token))
+            using (HttpResponseMessage result = await admin.PostAsJsonAsync(recoveryPath, recovery with { Version = Convert.ToBase64String(new byte[8]) }, token)) Assert.AreEqual(HttpStatusCode.Conflict, result.StatusCode);
+            using (HttpResponseMessage result = await admin.PostAsJsonAsync(recoveryPath, recovery, token)) Assert.AreEqual(HttpStatusCode.NoContent, result.StatusCode);
+            using (HttpResponseMessage result = await admin.PostAsJsonAsync(recoveryPath, recovery, token)) Assert.AreEqual(HttpStatusCode.Conflict, result.StatusCode);
+            using (HttpResponseMessage result = await admin.PutAsJsonAsync(credentialPath, credentialUpdate, token)) Assert.AreEqual(HttpStatusCode.NoContent, result.StatusCode);
+            using (HttpResponseMessage result = await admin.PutAsJsonAsync(credentialPath, credentialUpdate, token)) Assert.AreEqual(HttpStatusCode.Conflict, result.StatusCode);
+            using (HttpResponseMessage result = await admin.GetAsync(path, token))
             {
-                var body = await result.Content.ReadAsStringAsync(token);
+                string body = await result.Content.ReadAsStringAsync(token);
                 Assert.DoesNotContain("sensitive-github-token", body);
-                var items = JsonSerializer.Deserialize<IntelligenceSourcePage>(body, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                IntelligenceSourcePage? items = JsonSerializer.Deserialize<IntelligenceSourcePage>(body, new JsonSerializerOptions(JsonSerializerDefaults.Web));
                 Assert.IsTrue(items?.Items.Single(x => x.Id == advisorySource.Id).HasCredential);
             }
-            using (var result = await admin.PostAsJsonAsync($"{path}{source.Id:D}/activation", request, token)) Assert.AreEqual(HttpStatusCode.NoContent, result.StatusCode);
-            using (var result = await admin.PostAsJsonAsync($"{path}{source.Id:D}/activation", request, token)) Assert.AreEqual(HttpStatusCode.Conflict, result.StatusCode);
-            var sourcePage = await admin.GetFromJsonAsync<IntelligenceSourcePage>(path, token);
+            using (HttpResponseMessage result = await admin.PostAsJsonAsync($"{path}{source.Id:D}/activation", request, token)) Assert.AreEqual(HttpStatusCode.NoContent, result.StatusCode);
+            using (HttpResponseMessage result = await admin.PostAsJsonAsync($"{path}{source.Id:D}/activation", request, token)) Assert.AreEqual(HttpStatusCode.Conflict, result.StatusCode);
+            IntelligenceSourcePage? sourcePage = await admin.GetFromJsonAsync<IntelligenceSourcePage>(path, token);
             Assert.IsNotNull(sourcePage);
-            var current = sourcePage.Items.Single(x => x.Id == source.Id);
-            var policy = new IntelligencePolicyUpdate(true, 43_200, current.StaleAfterSeconds, current.MaximumBytes, current.MaximumRecords, current.Version);
-            using (var result = await admin.PutAsJsonAsync($"{path}{source.Id:D}/policy", policy with { MaximumBytes = 67_108_865 }, token)) Assert.AreEqual(HttpStatusCode.BadRequest, result.StatusCode);
-            using (var result = await admin.PutAsJsonAsync($"{path}{source.Id:D}/policy", policy, token)) Assert.AreEqual(HttpStatusCode.NoContent, result.StatusCode);
-            using (var result = await admin.PutAsJsonAsync($"{path}{source.Id:D}/policy", policy, token)) Assert.AreEqual(HttpStatusCode.Conflict, result.StatusCode);
-            using (var result = await reader.PutAsJsonAsync($"{path}{source.Id:D}/policy", policy, token)) Assert.AreEqual(HttpStatusCode.Forbidden, result.StatusCode);
-            using (var result = await api.PutAsJsonAsync($"{path}{source.Id:D}/policy", policy, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, result.StatusCode);
-            var audit = await ReadAuditsAsync(security, token);
-            Assert.IsTrue(audit.Any(x => x.Details is IntelligenceRevisionActivated));
-            Assert.IsTrue(audit.Any(x => x.Details is IntelligencePolicyChanged));
-            Assert.IsTrue(audit.Any(x => x.Details is AdvisoryImportAbandoned abandoned && abandoned.ImportId == recovery.ImportId));
-            Assert.IsTrue(audit.Any(x => x.Details is AdvisoryCredentialChanged { Configured: true }));
+            IntelligenceSourceView current = sourcePage.Items.Single(x => x.Id == source.Id);
+            IntelligencePolicyUpdate policy = new(true, 43_200, current.StaleAfterSeconds, current.MaximumBytes, current.MaximumRecords, current.Version);
+            using (HttpResponseMessage result = await admin.PutAsJsonAsync($"{path}{source.Id:D}/policy", policy with { MaximumBytes = 67_108_865 }, token)) Assert.AreEqual(HttpStatusCode.BadRequest, result.StatusCode);
+            using (HttpResponseMessage result = await admin.PutAsJsonAsync($"{path}{source.Id:D}/policy", policy, token)) Assert.AreEqual(HttpStatusCode.NoContent, result.StatusCode);
+            using (HttpResponseMessage result = await admin.PutAsJsonAsync($"{path}{source.Id:D}/policy", policy, token)) Assert.AreEqual(HttpStatusCode.Conflict, result.StatusCode);
+            using (HttpResponseMessage result = await reader.PutAsJsonAsync($"{path}{source.Id:D}/policy", policy, token)) Assert.AreEqual(HttpStatusCode.Forbidden, result.StatusCode);
+            using (HttpResponseMessage result = await api.PutAsJsonAsync($"{path}{source.Id:D}/policy", policy, token)) Assert.AreEqual(HttpStatusCode.Unauthorized, result.StatusCode);
+            OperationAudit[] audit = await ReadAuditsAsync(security, token);
+            Assert.Contains(x => x.Details is IntelligenceRevisionActivated, audit);
+            Assert.Contains(x => x.Details is IntelligencePolicyChanged, audit);
+            Assert.Contains(x => x.Details is AdvisoryImportAbandoned abandoned && abandoned.ImportId == recovery.ImportId, audit);
+            Assert.Contains(x => x.Details is AdvisoryCredentialChanged { Configured: true }, audit);
         }, context.CancellationToken);
+    private static async Task<IntelligenceSourceView> SourceAsync(HttpClient admin, Guid sourceId, CancellationToken token)
+    {
+        IntelligenceSourcePage? page = await admin.GetFromJsonAsync<IntelligenceSourcePage>("/api/v1/admin/intelligence/sources", token);
+        Assert.IsNotNull(page);
+        return page.Items.Single(item => item.Id == sourceId);
+    }
+
+    private static async Task ActivateAsync(HttpClient admin, Guid sourceId, Guid revisionId, CancellationToken token, bool confirmOffline = false)
+    {
+        IntelligenceSourceView source = await SourceAsync(admin, sourceId, token);
+        IntelligenceActivationRequest input = new(revisionId, source.ActiveRevisionId, source.ActivationVersion, true, confirmOffline);
+        using HttpResponseMessage response = await admin.PostAsJsonAsync($"/api/v1/admin/intelligence/sources/{sourceId:D}/activation", input, token);
+        Assert.AreEqual(HttpStatusCode.NoContent, response.StatusCode, await response.Content.ReadAsStringAsync(token));
+    }
+
     private static async Task<OperationAudit[]> ReadAuditsAsync(WebApplicationFactory<SecurityHost::Program> security, CancellationToken token)
     {
-        var contexts = security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>();
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var payloads = await db.Database.SqlQueryRaw<string>("SELECT [Payload] AS [Value] FROM [scheduling].[Outbox]").ToArrayAsync(token);
-        return payloads.Select(payload => JsonSerializer.Deserialize<TemporalWorkRequest>(payload))
-            .Where(request => request?.Work.Kind == OperationAuditWork.Kind)
-            .Select(request => JsonSerializer.Deserialize<OperationAudit>(request!.Work.Payload)!).ToArray();
+        IDbContextFactory<SecurityAnalysisDbContext> contexts = security.Services.GetRequiredService<IDbContextFactory<SecurityAnalysisDbContext>>();
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        string[] payloads = await db.Database.SqlQueryRaw<string>("SELECT [Payload] AS [Value] FROM [scheduling].[Outbox]").ToArrayAsync(token);
+        return payloads.Select(payload => JsonSerializer.Deserialize<Vigiloom.Infrastructure.Messaging.ServiceEvent>(payload))
+            .Where(request => request?.Kind == OperationAuditWork.Kind)
+            .Select(request => JsonSerializer.Deserialize<OperationAudit>(request!.Payload)!).ToArray();
     }
 
 }

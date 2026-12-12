@@ -23,7 +23,7 @@ internal static partial class RegistryRead
     {
         char* buffer = stackalloc char[256];
         uint length = 256;
-        var status = RegEnumKeyEx(key, index, buffer, &length, null, null, null, null);
+        int status = RegEnumKeyEx(key, index, buffer, &length, null, null, null, null);
         name = status == Success ? new string(buffer, 0, (int)length) : null;
         return status;
     }
@@ -32,7 +32,7 @@ internal static partial class RegistryRead
     {
         char* buffer = stackalloc char[2049];
         uint length = 2049;
-        var status = RegEnumValue(key, index, buffer, &length, null, null, null, null);
+        int status = RegEnumValue(key, index, buffer, &length, null, null, null, null);
         name = status == Success ? new string(buffer, 0, (int)length) : null;
         return status;
     }
@@ -42,14 +42,14 @@ internal static partial class RegistryRead
         // A single bounded call also handles values that grow concurrently: ERROR_MORE_DATA is incomplete.
         char* buffer = stackalloc char[2049];
         uint bytes = 2049 * sizeof(char);
-        var status = RegQueryValueEx(key, valueName, null, out var type, (byte*)buffer, &bytes);
+        int status = RegQueryValueEx(key, valueName, null, out uint type, (byte*)buffer, &bytes);
         value = null;
         if (status == NotFound) return true;
         if (status != Success || type is not (1 or 2) || bytes % 2 != 0) return false;
-        var length = (int)(bytes / sizeof(char));
+        int length = (int)(bytes / sizeof(char));
         if (length > 0 && buffer[length - 1] == '\0') length--;
         if (length > 2048) return false;
-        var text = new ReadOnlySpan<char>(buffer, length);
+        ReadOnlySpan<char> text = new(buffer, length);
         if (text.Contains('\0')) return false;
         value = text.ToString();
         return true;
@@ -59,7 +59,7 @@ internal static partial class RegistryRead
     {
         uint data = 0;
         uint bytes = sizeof(uint);
-        var status = RegQueryValueEx(key, valueName, null, out var type, (byte*)&data, &bytes);
+        int status = RegQueryValueEx(key, valueName, null, out uint type, (byte*)&data, &bytes);
         value = null;
         if (status == NotFound) return true;
         if (status != Success || type != 4 || bytes != sizeof(uint) || data > int.MaxValue) return false;

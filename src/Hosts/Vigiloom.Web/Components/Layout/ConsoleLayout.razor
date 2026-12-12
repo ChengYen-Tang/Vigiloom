@@ -1,0 +1,93 @@
+@inherits LayoutComponentBase
+@using System.Security.Claims
+@using Microsoft.AspNetCore.WebUtilities
+@using Vigiloom.Web.Components.Account
+@inject NavigationManager Navigation
+
+<div class="console">
+    <aside class="rail">
+        <a class="brand" href="/"><span aria-hidden="true">V</span>Vigiloom</a>
+        @NavigationLinks
+    </aside>
+    <div class="console-main">
+        <header class="platform-header">
+            <div class="mobile-navigation">
+                <a class="brand" href="/">Vigiloom</a>
+                <details class="navigation-select mobile-menu">
+                    <summary>@T("選單", "菜单", "Menu")</summary>
+                    <div class="mobile-menu-panel">
+                        @NavigationLinks
+                    </div>
+                </details>
+            </div>
+            <div class="platform-utilities">
+                <LanguageChoice CompactOnMobile="true" />
+                @if (identity is not null)
+                {
+                    <Vigiloom.Web.Client.Components.Workspace.ConsoleAccount @rendermode="InteractiveAuto" InitialIdentity="identity" SignIn="@SignIn"
+                        ChangePassword="@AccountNavigation.WithReturnUrl("/account/change-password", AccountOrigin)"
+                        SignInSecurity="@AccountNavigation.WithReturnUrl("/account/two-factor-settings", AccountOrigin)" />
+                    <form method="post" action="@AccountNavigation.WithReturnUrl("/account/logout", CurrentUrl)" data-enhance="false">
+                        <AntiforgeryToken />
+                        <input type="hidden" name="_handler" value="logout" />
+                        <button class="button" type="submit">@T("登出", "登出", "Sign out")</button>
+                    </form>
+                }
+                else
+                {
+                    <a class="button primary" href="@SignIn" data-enhance-nav="false">@T("登入", "登录", "Sign in")</a>
+                }
+            </div>
+        </header>
+        @Body
+    </div>
+</div>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = default!;
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+    private static (string Path, string Label)[] Links =>
+        [("/", T("監控總覽", "监控总览", "Overview")), ("/devices", T("設備與主機", "设备与主机", "Devices & hosts")),
+        ("/services", T("應用服務", "应用服务", "Applications")), ("/events", T("事件", "事件", "Events")),
+        ("/speed-tests", T("網路測速", "网络测速", "Network speed")), ("/security", T("安全監控", "安全监控", "Security"))];
+    private WorkspaceIdentity? identity;
+    private bool canRead;
+    private bool admin;
+    private Guid? activeGroup;
+    private string CurrentUrl => new Uri(Navigation.Uri).PathAndQuery;
+    private string SignIn => AccountNavigation.WithReturnUrl("/account/login", CurrentUrl);
+    private string AccountOrigin => Path is "/account/change-password" or "/account/two-factor-settings"
+        ? AccountNavigation.ReturnDestination(HttpContext?.Request.Query["ReturnUrl"].ToString()) : CurrentUrl;
+    private string Path => new Uri(Navigation.Uri).AbsolutePath.TrimEnd('/').ToLowerInvariant();
+    private bool IsOverview => Path is "" or "/workspace";
+    private bool ShortRange => HttpContext?.Request.Query["hours"].ToString() == "1";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        ClaimsPrincipal user = (await Authentication).User;
+        admin = user.IsInRole(WorkspaceAccess.Administrator);
+        canRead = admin || user.IsInRole(WorkspaceAccess.ReadOnly);
+        identity = user.Identity?.IsAuthenticated == true && user.Identity.Name is string userName
+            ? new WorkspaceIdentity(userName, user.FindAll(ClaimTypes.Role).Select(role => role.Value).ToArray())
+            : null;
+        activeGroup = Guid.TryParse(HttpContext?.Request.Query["group"].ToString(), out Guid selected) ? selected : null;
+    }
+
+    private string WithGroup(string path, Guid? selected, bool keepRange = false) => QueryHelpers.AddQueryString(path,
+        new Dictionary<string, string?>
+        {
+            ["group"] = selected?.ToString("D"),
+            ["hours"] = keepRange && ShortRange ? "1" : null
+        });
+
+    private RenderFragment NavigationLinks => @<nav class="rail-links" aria-label="@T("監控工作區", "监控工作区", "Monitoring workspace")">
+        <small>@T("監控工作區", "监控工作区", "Monitoring workspace")</small>
+        @foreach ((string path, string label) in canRead ? Links : Links.Take(3))
+        {
+            bool selected = path == "/" ? IsOverview : Path == path || Path.StartsWith(path + "/", StringComparison.Ordinal);
+            <a href="@WithGroup(path, path == "/speed-tests" ? null : activeGroup, path == "/")" class="@(selected ? "active" : null)" aria-current="@(selected ? "page" : null)">@label</a>
+        }
+        @if (admin) { <NavLink href="/settings">@T("平台管理", "平台管理", "Platform settings")</NavLink> }
+    </nav>;
+
+}

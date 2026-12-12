@@ -12,7 +12,7 @@ internal sealed class RemoteNetworkPublicClient(HttpClient client)
     public Task<PublicDeviceHistory?> PreviewAsync(Guid id, CancellationToken token) => GetAsync<PublicDeviceHistory>($"internal/v1/ping/{id:D}/publication-preview", token);
     public async Task<PublicDevice[]> DevicesAsync(Guid[] ids, CancellationToken token)
     {
-        using var response = await client.PostAsJsonAsync("internal/v1/public-ping", ids, token);
+        using HttpResponseMessage response = await client.PostAsJsonAsync("internal/v1/public-ping", ids, token);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<PublicDevice[]>(cancellationToken: token)
             ?? throw new InvalidOperationException("Network service returned an empty response.");
@@ -23,7 +23,7 @@ internal sealed class RemoteNetworkPublicClient(HttpClient client)
 
     private async Task<T?> GetAsync<T>(string path, CancellationToken token) where T : class
     {
-        using var response = await client.GetAsync(path, token);
+        using HttpResponseMessage response = await client.GetAsync(path, token);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken: token)

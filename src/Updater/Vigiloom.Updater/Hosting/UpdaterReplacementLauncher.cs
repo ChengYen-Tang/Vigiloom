@@ -13,20 +13,20 @@ internal static class UpdaterReplacementLauncher
     {
         if (state.Id.Version != 7 || state.PendingUpdaterDirectory is null || state.Phase != UpdatePhase.Succeeded)
             throw new ArgumentException("A completed update with a bundled Updater is required.", nameof(state));
-        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        var target = Path.GetFullPath(state.TargetDirectory);
-        var staging = Path.GetFullPath(Path.Combine(agentRoot, "staging"));
-        var source = Path.GetFullPath(state.PendingUpdaterDirectory);
+        StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        string? target = Path.GetFullPath(state.TargetDirectory);
+        string? staging = Path.GetFullPath(Path.Combine(agentRoot, "staging"));
+        string? source = Path.GetFullPath(state.PendingUpdaterDirectory);
         if (!string.Equals(Path.GetDirectoryName(target), staging, comparison) ||
-            !Guid.TryParseExact(Path.GetFileName(target), "N", out var targetId) || targetId.Version != 7 ||
+            !Guid.TryParseExact(Path.GetFileName(target), "N", out Guid targetId) || targetId.Version != 7 ||
             !string.Equals(source, Path.Combine(target, "updater"), comparison))
             throw new InvalidDataException("The bundled Updater is outside the verified staging directory.");
 
-        var operation = state.Id.ToString("N");
-        var windows = OperatingSystem.IsWindows();
-        var suffix = windows ? ".ps1" : ".sh";
-        var script = Path.Combine(stateDirectory, "replace-updater-" + operation + suffix);
-        var original = Path.Combine(AppContext.BaseDirectory, "Maintenance", windows ? "replace-windows.ps1" : "replace-linux.sh");
+        string operation = state.Id.ToString("N");
+        bool windows = OperatingSystem.IsWindows();
+        string suffix = windows ? ".ps1" : ".sh";
+        string script = Path.Combine(stateDirectory, "replace-updater-" + operation + suffix);
+        string original = Path.Combine(AppContext.BaseDirectory, "Maintenance", windows ? "replace-windows.ps1" : "replace-linux.sh");
         File.Copy(original, script, overwrite: true);
         if (windows)
             await LaunchWindowsAsync(script, agentRoot, source, stateDirectory, operation, token);
@@ -40,10 +40,10 @@ internal static class UpdaterReplacementLauncher
         string operation, CancellationToken token)
     {
         static string Quote(string value) => '"' + value + '"';
-        var command = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + Quote(script) +
+        string command = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + Quote(script) +
             " -AgentRoot " + Quote(agentRoot) + " -Source " + Quote(source) + " -State " + Quote(stateDirectory) + " -Operation " + operation;
-        var boundary = DateTime.Now.AddMinutes(2).ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture);
-        var xml = $"""
+        string boundary = DateTime.Now.AddMinutes(2).ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture);
+        string xml = $"""
             <?xml version="1.0" encoding="UTF-16"?>
             <Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
               <Triggers><TimeTrigger><StartBoundary>{boundary}</StartBoundary><Enabled>true</Enabled></TimeTrigger></Triggers>
@@ -52,21 +52,21 @@ internal static class UpdaterReplacementLauncher
               <Actions Context="System"><Exec><Command>powershell.exe</Command><Arguments>{SecurityElement.Escape(command)}</Arguments></Exec></Actions>
             </Task>
             """;
-        var file = Path.Combine(stateDirectory, "replace-updater-" + operation + ".xml");
+        string file = Path.Combine(stateDirectory, "replace-updater-" + operation + ".xml");
         await File.WriteAllTextAsync(file, xml, Encoding.Unicode, token);
-        var name = "Vigiloom-Updater-" + operation;
+        string name = "Vigiloom-Updater-" + operation;
         await RunAsync("schtasks.exe", ["/Create", "/TN", name, "/XML", file, "/RU", "SYSTEM", "/F"], token);
         await RunAsync("schtasks.exe", ["/Run", "/TN", name], token);
     }
 
     private static async Task RunAsync(string executable, string[] arguments, CancellationToken token)
     {
-        var info = new ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = true,
+        ProcessStartInfo info = new(executable) { UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var argument in arguments) info.ArgumentList.Add(argument);
-        using var process = Process.Start(info) ?? throw new IOException("Could not launch the updater replacement.");
-        var output = process.StandardOutput.ReadToEndAsync(token);
-        var error = process.StandardError.ReadToEndAsync(token);
+        foreach (string? argument in arguments) info.ArgumentList.Add(argument);
+        using Process process = Process.Start(info) ?? throw new IOException("Could not launch the updater replacement.");
+        Task<string> output = process.StandardOutput.ReadToEndAsync(token);
+        Task<string> error = process.StandardError.ReadToEndAsync(token);
         await process.WaitForExitAsync(token);
         await Task.WhenAll(output, error);
         if (process.ExitCode != 0) throw new IOException($"Updater replacement launch failed with exit code {process.ExitCode}.");

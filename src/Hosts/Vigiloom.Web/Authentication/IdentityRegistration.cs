@@ -44,9 +44,9 @@ internal static class IdentityRegistration
             options.Cookie.SameSite = SameSiteMode.Lax;
             options.Events.OnValidatePrincipal = async context =>
             {
-                var id = context.Principal?.FindFirstValue(ClaimTypes.Name);
-                var stamp = context.Principal?.FindFirstValue(AccountCookies.TwoFactorStampClaim);
-                var validator = context.HttpContext.RequestServices.GetRequiredService<RemoteCookieValidator>();
+                string? id = context.Principal?.FindFirstValue(ClaimTypes.Name);
+                string? stamp = context.Principal?.FindFirstValue(AccountCookies.TwoFactorStampClaim);
+                RemoteCookieValidator? validator = context.HttpContext.RequestServices.GetRequiredService<RemoteCookieValidator>();
                 if (!await validator.ValidateTwoFactorAsync(id, stamp, context.HttpContext.RequestAborted)) context.RejectPrincipal();
             };
         });
@@ -63,7 +63,7 @@ internal static class IdentityRegistration
             {
                 await context.HttpContext.RequestServices.GetRequiredService<IdentityCookieValidator>().ValidateAsync(context);
                 if (context.Principal?.Identity is not ClaimsIdentity identity || context.Properties.ExpiresUtc is not { } expires) return;
-                foreach (var claim in identity.FindAll(SessionLifetime.ExpirationClaim).ToArray()) identity.RemoveClaim(claim);
+                foreach (Claim? claim in identity.FindAll(SessionLifetime.ExpirationClaim).ToArray()) identity.RemoveClaim(claim);
                 identity.AddClaim(new Claim(SessionLifetime.ExpirationClaim, expires.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture)));
             };
             options.Events.OnRedirectToLogin = context =>

@@ -15,21 +15,21 @@ public sealed class AgentVersionClient(HttpClient http, TimeProvider clock)
 {
     public async Task<AgentVersionFetch> GetAsync(IdentityVault vault, Uri server, CancellationToken token)
     {
-        var expected = IdentityClient.NormalizeServer(server);
-        var (identity, mismatch) = await IdentityClient.ReadRegisteredAsync(vault, expected, token);
+        Uri expected = IdentityClient.NormalizeServer(server);
+        (IdentityState? identity, bool mismatch) = await IdentityClient.ReadRegisteredAsync(vault, expected, token);
         if (identity is null) return new(mismatch ? AgentVersionFetchStatus.ServerMismatch : AgentVersionFetchStatus.NotRegistered);
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15), clock);
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(15), clock);
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(expected, "api/v1/agent/version-assignment"));
+            using HttpRequestMessage request = new(HttpMethod.Get, new Uri(expected, "api/v1/agent/version-assignment"));
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", $"vla_{identity.AgentId!.Value:D}.{identity.MachineSecret}");
-            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            using HttpResponseMessage response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             if (response.StatusCode == HttpStatusCode.NoContent) return new(AgentVersionFetchStatus.NoAssignment, AgentId: identity.AgentId);
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) return new(AgentVersionFetchStatus.Unauthorized);
             if (response.StatusCode != HttpStatusCode.OK) return new(AgentVersionFetchStatus.Unavailable);
             await response.Content.LoadIntoBufferAsync(4096, timeout.Token);
-            var target = await response.Content.ReadFromJsonAsync<AgentVersionTarget>(cancellationToken: timeout.Token);
+            AgentVersionTarget? target = await response.Content.ReadFromJsonAsync<AgentVersionTarget>(cancellationToken: timeout.Token);
             return target?.IsValid() == true ? new(AgentVersionFetchStatus.Available, target, identity.AgentId) : new(AgentVersionFetchStatus.Invalid);
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { return new(AgentVersionFetchStatus.Unavailable); }
@@ -45,11 +45,12 @@ public sealed class AgentVersionClient(HttpClient http, TimeProvider clock)
             (fetched.Status != AgentVersionFetchStatus.NoAssignment &&
              (fetched.Status != AgentVersionFetchStatus.Available || fetched.Target?.IsValid() != true)))
             return null;
-        var expected = IdentityClient.NormalizeServer(server);
-        var (identity, _) = await IdentityClient.ReadRegisteredAsync(vault, expected, token);
+        Uri expected = IdentityClient.NormalizeServer(server);
+        (IdentityState? identity, bool _) = await IdentityClient.ReadRegisteredAsync(vault, expected, token);
         if (identity?.AgentId != fetched.AgentId) return null;
-        var sync = syncOnly || fetched.Status == AgentVersionFetchStatus.NoAssignment;
-        var handoff = new UpdateHandoff { UpdateId = sync ? Guid.Empty : fetched.Target!.UpdateId,
+        bool sync = syncOnly || fetched.Status == AgentVersionFetchStatus.NoAssignment;
+        UpdateHandoff handoff = new()
+        { UpdateId = sync ? Guid.Empty : fetched.Target!.UpdateId,
             SyncOnly = sync, Credential = $"vla_{identity.AgentId:D}.{identity.MachineSecret}" };
         return handoff.IsValid() ? handoff : null;
     }

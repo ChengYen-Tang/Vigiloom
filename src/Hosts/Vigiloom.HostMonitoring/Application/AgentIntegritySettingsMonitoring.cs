@@ -15,7 +15,7 @@ internal static class AgentIntegritySettingsMonitoring
     {
         if (!device.Eligible) return Empty(AgentSettingsApplyState.Disabled);
         if (agent is null) return Empty(AgentSettingsApplyState.NotRegistered);
-        var matching = agent.QueueReportEpoch is not null && agent.QueueReportSequence is not null &&
+        bool matching = agent.QueueReportEpoch is not null && agent.QueueReportSequence is not null &&
             agent.IntegrityConfigurationEpoch == agent.QueueReportEpoch && agent.IntegrityConfigurationSequence == agent.QueueReportSequence;
         IntegritySettingsReport? report = null;
         if (matching && agent.IntegrityConfigurationJson is { } json)
@@ -24,10 +24,10 @@ internal static class AgentIntegritySettingsMonitoring
             catch (JsonException) { }
             if (report is not null && !report.IsValid()) report = null;
         }
-        var reportedAt = report is null ? null : agent.IntegrityConfigurationReportedAt;
-        var basis = agent.LastHeartbeatAt ?? agent.CreatedAt;
-        var offlineAfter = Math.Max(AgentMonitoring.OfflineAfterSeconds, agent.HeartbeatSafetyIntervalSeconds * 3);
-        var state = basis > now ? AgentSettingsApplyState.ClockUncertain
+        DateTimeOffset? reportedAt = report is null ? null : agent.IntegrityConfigurationReportedAt;
+        DateTimeOffset basis = agent.LastHeartbeatAt ?? agent.CreatedAt;
+        int offlineAfter = Math.Max(AgentMonitoring.OfflineAfterSeconds, agent.HeartbeatSafetyIntervalSeconds * 3);
+        AgentSettingsApplyState state = basis > now ? AgentSettingsApplyState.ClockUncertain
             : now - basis >= TimeSpan.FromSeconds(offlineAfter) ? AgentSettingsApplyState.Offline
             : agent.LastHeartbeatAt is null ? AgentSettingsApplyState.WaitingForHeartbeat
             : reportedAt is null ? AgentSettingsApplyState.WaitingForReport

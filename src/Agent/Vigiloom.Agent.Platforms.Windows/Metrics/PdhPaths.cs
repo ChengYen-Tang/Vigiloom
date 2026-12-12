@@ -15,17 +15,17 @@ internal static partial class PdhPaths
 
     public static string[] Expand(string englishPath)
     {
-        if (OpenQuery(null, 0, out var raw) != 0) throw new InvalidOperationException("Unable to open a PDH query.");
-        using var query = new QueryHandle(raw);
-        if (AddEnglish(query, englishPath, 0, out var counter) != 0)
+        if (OpenQuery(null, 0, out nint raw) != 0) throw new InvalidOperationException("Unable to open a PDH query.");
+        using QueryHandle query = new(raw);
+        if (AddEnglish(query, englishPath, 0, out nint counter) != 0)
             throw new InvalidOperationException("Unable to locate the Windows disk counter.");
-        var localized = GetLocalizedPath(counter);
-        for (var attempt = 0; attempt < 3; attempt++)
+        string localized = GetLocalizedPath(counter);
+        for (int attempt = 0; attempt < 3; attempt++)
         {
             uint length = 0;
-            var status = ExpandWildcard(null, localized, null, ref length, RefreshCounters);
+            uint status = ExpandWildcard(null, localized, null, ref length, RefreshCounters);
             if (status != MoreData || length is 0 or > MaxBytes / 2) throw new InvalidOperationException("Unable to enumerate Windows disk counters.");
-            var buffer = new char[length];
+            char[] buffer = new char[length];
             status = ExpandWildcard(null, localized, buffer, ref length, 0);
             if (status == MoreData) continue;
             if (status != 0 || length > buffer.Length) throw new InvalidOperationException("Unable to enumerate Windows disk counters.");
@@ -39,12 +39,12 @@ internal static partial class PdhPaths
         uint length = 0;
         if (GetInfo(counter, 0, ref length, 0) != MoreData || length is 0 or > MaxBytes)
             throw new InvalidOperationException("Unable to localize the Windows disk counter.");
-        var buffer = Marshal.AllocHGlobal((int)length);
+        nint buffer = Marshal.AllocHGlobal((int)length);
         try
         {
             if (GetInfo(counter, 0, ref length, buffer) != 0) throw new InvalidOperationException("Unable to localize the Windows disk counter.");
             // PDH_COUNTER_INFO starts with six 32-bit fields followed by two DWORD_PTR fields.
-            var pathPointer = Marshal.ReadIntPtr(buffer, 24 + 2 * IntPtr.Size);
+            nint pathPointer = Marshal.ReadIntPtr(buffer, 24 + 2 * IntPtr.Size);
             return Marshal.PtrToStringUni(pathPointer) ?? throw new InvalidOperationException("The localized disk counter path is missing.");
         }
         finally { Marshal.FreeHGlobal(buffer); }

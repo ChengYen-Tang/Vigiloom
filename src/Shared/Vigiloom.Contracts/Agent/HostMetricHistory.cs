@@ -17,8 +17,8 @@ public sealed record HostMetricSeries(Guid AgentId, string Source, string? Dimen
 /// <summary>A page of metric sources available in the requested history.</summary>
 public sealed record HostMetricSeriesPage(IReadOnlyList<HostMetricSeries> Items, bool HasMore)
 {
-    public int RawRetentionDays { get; init; } = 30;
-    public int RollupRetentionDays { get; init; } = 365;
+    public int RawRetentionDays { get; init; } = HostMetricRetention.Hours / 24;
+    public int RollupRetentionDays { get; init; } = HostMetricRetention.Hours / 24;
 }
 
 /// <summary>A populated UTC time bucket for a single Agent and metric series.</summary>

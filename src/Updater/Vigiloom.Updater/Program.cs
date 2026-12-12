@@ -2,13 +2,13 @@ using Vigiloom.Updater.Hosting;
 
 if (args is ["recovery-status", ..])
 {
-    if (args is not [_, var stateDirectory])
+    if (args is not [_, string stateDirectory])
     {
         Console.Error.WriteLine("Usage: recovery-status <absolute-state-directory>");
         Environment.ExitCode = 2;
         return;
     }
-    var status = await RecoveryStatusReader.ReadAsync(stateDirectory, CancellationToken.None);
+    RecoveryStatus status = await RecoveryStatusReader.ReadAsync(stateDirectory, CancellationToken.None);
     Console.WriteLine(status.ToString().ToLowerInvariant());
     Environment.ExitCode = (int)status;
     return;
@@ -21,6 +21,6 @@ if (args is ["check-runtime"])
     return;
 }
 
-var builder = UpdaterHost.CreateBuilder(args);
-using var host = builder.Build();
+HostApplicationBuilder? builder = UpdaterHost.CreateBuilder(args);
+using IHost host = builder.Build();
 await host.RunAsync();

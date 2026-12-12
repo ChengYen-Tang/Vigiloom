@@ -14,23 +14,23 @@ internal sealed class DebianPackageEvaluation(IDbContextFactory<SecurityAnalysis
 
     internal async Task<LinuxPackageAssessment> EvaluateAsync(InventoryOwner owner, TimeSpan maximumAge, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        var now = clock.GetUtcNow();
-        var inventory = await LinuxInventory.LoadAsync(db, owner, now, maximumAge, token, debian: true);
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        DateTimeOffset now = clock.GetUtcNow();
+        LinuxInventoryEvidence? inventory = await LinuxInventory.LoadAsync(db, owner, now, maximumAge, token, debian: true);
         if (inventory.Status != LinuxInventoryStatus.Ready) return new(LinuxEvaluationStatus.InventoryUnavailable, inventory.Status);
-        var source = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Key == DebianRevisionStage.SourceKey, token);
+        Domain.Intelligence.IntelligenceSource? source = await db.IntelligenceSources.AsNoTracking().SingleOrDefaultAsync(x => x.Key == DebianRevisionStage.SourceKey, token);
         if (source is null || !source.Enabled || source.LastSuccessfulCheckAt is not { } checkedAt ||
             checkedAt > now || checkedAt < now.AddSeconds(-source.StaleAfterSeconds)) return new(LinuxEvaluationStatus.SourceUnavailable);
-        var active = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == source.Id, token);
+        Domain.Intelligence.IntelligenceActivation? active = await db.IntelligenceActivations.AsNoTracking().SingleOrDefaultAsync(x => x.SourceId == source.Id, token);
         if (active is null || source.LastObservedRevisionId != active.RevisionId ||
             !await DebianRevisionEligibility.IsEligibleAsync(db, source.Id, active.RevisionId, token))
             return new(LinuxEvaluationStatus.SourceUnavailable);
 
-        var findings = new List<LinuxPackageFinding>();
-        foreach (var group in inventory.Packages!.GroupBy(x => x.SourcePackageName, StringComparer.Ordinal))
+        List<LinuxPackageFinding> findings = new();
+        foreach (IGrouping<string?, InventoryEntry>? group in inventory.Packages!.GroupBy(x => x.SourcePackageName, StringComparer.Ordinal))
         {
-            var packages = new List<InventoryEntry>();
-            foreach (var package in group)
+            List<InventoryEntry> packages = new();
+            foreach (InventoryEntry? package in group)
             {
                 if (string.IsNullOrWhiteSpace(package.SourcePackageName) || package.SourcePackageName.Length > 256 ||
                     string.IsNullOrWhiteSpace(package.SourcePackageVersion) || string.IsNullOrWhiteSpace(package.Architecture))
@@ -40,24 +40,24 @@ internal sealed class DebianPackageEvaluation(IDbContextFactory<SecurityAnalysis
             }
             if (packages.Count == 0) continue;
             long cursor = 0;
-            var found = false;
-            var complete = false;
-            for (var page = 0; page < MaximumPagesPerPackage; page++)
+            bool found = false;
+            bool complete = false;
+            for (int page = 0; page < MaximumPagesPerPackage; page++)
             {
-                var advisories = await db.DebianAdvisories.AsNoTracking().Where(x => x.RevisionId == active.RevisionId &&
+                Domain.Intelligence.DebianAdvisory[] advisories = await db.DebianAdvisories.AsNoTracking().Where(x => x.RevisionId == active.RevisionId &&
                     x.Release == inventory.Ecosystem && x.SourcePackage == group.Key && x.RowId > cursor)
                     .OrderBy(x => x.RowId).Take(PageSize).ToArrayAsync(token);
                 if ((long)findings.Count + (long)packages.Count * advisories.Length > MaximumFindings)
                     return new(LinuxEvaluationStatus.Incomplete);
-                foreach (var advisory in advisories)
+                foreach (Domain.Intelligence.DebianAdvisory? advisory in advisories)
                 {
                     found = true;
-                    foreach (var package in packages)
+                    foreach (InventoryEntry? package in packages)
                     {
-                        var match = DebianMatch.Evaluate(new(inventory.Ecosystem, package.SourcePackageName, package.SourcePackageVersion,
+                        DebianMatchResult match = DebianMatch.Evaluate(new(inventory.Ecosystem, package.SourcePackageName, package.SourcePackageVersion,
                             package.Architecture, true, PackageOrigin.AssumedDistribution),
                             new(advisory.Release, advisory.SourcePackage, (DebianAdvisoryState)advisory.State, advisory.FixedVersion, null, true));
-                        var fix = match.State == MatchState.Affected
+                        UbuntuFixStatus? fix = match.State == MatchState.Affected
                             ? advisory.FixedVersion is not null ? UbuntuFixStatus.Available : UbuntuFixStatus.NoConfirmedFix
                             : (UbuntuFixStatus?)null;
                         findings.Add(new(package.Key, advisory.AdvisoryId, match.State, match.Origin,
@@ -70,7 +70,7 @@ internal sealed class DebianPackageEvaluation(IDbContextFactory<SecurityAnalysis
             }
             if (!complete) return new(LinuxEvaluationStatus.Incomplete);
             if (!found)
-                foreach (var package in packages) findings.Add(new(package.Key, null, MatchState.Unknown, PackageOrigin.AssumedDistribution,
+                foreach (InventoryEntry? package in packages) findings.Add(new(package.Key, null, MatchState.Unknown, PackageOrigin.AssumedDistribution,
                     LinuxFindingReason.NoAdvisoryEvidence, package.SourcePackageName, package.SourcePackageVersion, package.Version, package.Architecture));
             if (findings.Count > MaximumFindings) return new(LinuxEvaluationStatus.Incomplete);
         }

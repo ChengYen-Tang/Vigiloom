@@ -28,7 +28,7 @@ internal sealed class IntelligenceStatusAccess(IHttpClientFactory clients)
 
     private async Task<T?> ReadAsync<T>(string path, CancellationToken token)
     {
-        using var response = await clients.CreateClient("security").GetAsync(path, token);
+        using HttpResponseMessage response = await clients.CreateClient("security").GetAsync(path, token);
         if (response.StatusCode == HttpStatusCode.NotFound) return default;
         if (response.StatusCode == HttpStatusCode.BadRequest) throw new ArgumentException("Invalid intelligence query.");
         response.EnsureSuccessStatusCode();

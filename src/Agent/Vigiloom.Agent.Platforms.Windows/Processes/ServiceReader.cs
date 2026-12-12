@@ -19,18 +19,18 @@ public static class ServiceReader
         catch (Win32Exception ex) when (ex.NativeErrorCode == 5) { return new(InventoryReadStatus.PermissionDenied, []); }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException) { return new(InventoryReadStatus.Error, []); }
 
-        var partial = services.Length > 20_000;
-        var reasons = partial ? InventoryPartialReason.Truncated : 0;
-        var result = new List<ServiceObservation>(Math.Min(services.Length, 20_000));
+        bool partial = services.Length > 20_000;
+        InventoryPartialReason reasons = partial ? InventoryPartialReason.Truncated : 0;
+        List<ServiceObservation> result = new(Math.Min(services.Length, 20_000));
         try
         {
-            foreach (var service in services.Take(20_000))
+            foreach (ServiceController? service in services.Take(20_000))
             {
                 token.ThrowIfCancellationRequested();
                 try
                 {
-                    var key = service.ServiceName;
-                    var name = service.DisplayName;
+                    string? key = service.ServiceName;
+                    string? name = service.DisplayName;
                     if (!Valid(key) || !Valid(name)) { partial = true; continue; }
                     string status;
                     string? mode;
@@ -48,7 +48,7 @@ public static class ServiceReader
             return new(partial ? InventoryReadStatus.Partial : InventoryReadStatus.Complete, result,
                 partial ? reasons == 0 ? InventoryPartialReason.Other : reasons : null);
         }
-        finally { foreach (var service in services) service.Dispose(); }
+        finally { foreach (ServiceController? service in services) service.Dispose(); }
     }
 
     private static bool Valid(string? text) => !string.IsNullOrWhiteSpace(text) && text.Length <= 2048 && !text.Any(char.IsControl);

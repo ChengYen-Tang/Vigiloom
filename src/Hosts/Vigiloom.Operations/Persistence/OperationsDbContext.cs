@@ -21,17 +21,36 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("operations");
-        var networkDiagnostic = modelBuilder.Entity<NetworkDiagnostic>();
+        modelBuilder.Entity<DeletedDevice>(entry =>
+        {
+            entry.ToTable("DeletedDevices");
+            entry.HasKey(x => x.DeviceId);
+            entry.Property(x => x.DeviceId).ValueGeneratedNever();
+        });
+        modelBuilder.Entity<DeletedServiceInstance>(entry =>
+        {
+            entry.ToTable("DeletedServiceInstances");
+            entry.HasKey(x => x.InstanceId);
+            entry.Property(x => x.InstanceId).ValueGeneratedNever();
+        });
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<NetworkDiagnostic> networkDiagnostic = modelBuilder.Entity<NetworkDiagnostic>();
         networkDiagnostic.ToTable("NetworkDiagnostics");
         networkDiagnostic.HasKey(x => x.Id).IsClustered(false);
         networkDiagnostic.Property(x => x.Id).ValueGeneratedNever();
         networkDiagnostic.Property(x => x.RowId).UseIdentityColumn();
         networkDiagnostic.HasIndex(x => x.RowId).IsUnique().IsClustered();
         networkDiagnostic.HasIndex(x => x.LeaseUntil);
-        var timeline = modelBuilder.Entity<TimelineRecord>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<TimelineRecord> timeline = modelBuilder.Entity<TimelineRecord>();
         timeline.ToTable("TimelineRecords");
         timeline.HasKey(x => x.RowId).IsClustered();
         timeline.Property(x => x.RowId).UseIdentityColumn();
+        modelBuilder.Entity<TraceFailureInstance>(owner =>
+        {
+            owner.ToTable("TraceFailureInstances");
+            owner.HasKey(x => new { x.TimelineRowId, x.InstanceId }).IsClustered();
+            owner.HasIndex(x => x.InstanceId);
+            owner.HasOne<TimelineRecord>().WithMany().HasForeignKey(x => x.TimelineRowId).OnDelete(DeleteBehavior.Cascade);
+        });
         timeline.Property(x => x.MessageId).ValueGeneratedNever();
         timeline.Property(x => x.Source).HasMaxLength(32).IsRequired();
         timeline.Property(x => x.ResourceKind).HasMaxLength(16).IsRequired();
@@ -39,16 +58,18 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
         timeline.Property(x => x.Evidence).IsRequired();
         timeline.Property(x => x.Link).IsRequired();
         timeline.HasIndex(x => x.MessageId).IsUnique();
+        timeline.Property(x => x.TraceId).HasColumnType("binary(16)");
+        timeline.HasIndex(x => new { x.ResourceId, x.TraceId }).IsUnique().HasFilter("[TraceId] IS NOT NULL");
         timeline.HasIndex(x => new { x.Time, x.RowId });
         timeline.HasIndex(x => new { x.ResourceId, x.Time, x.RowId });
-        var audit = modelBuilder.Entity<OperationAuditRecord>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<OperationAuditRecord> audit = modelBuilder.Entity<OperationAuditRecord>();
         audit.ToTable("AuditEvents");
         audit.HasKey(x => x.RowId).IsClustered();
         audit.Property(x => x.RowId).UseIdentityColumn();
         audit.Property(x => x.Details).HasMaxLength(2048).IsRequired();
         audit.HasIndex(x => new { x.OccurredAt, x.RowId });
 
-        var retention = modelBuilder.Entity<AuditRetentionSetting>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<AuditRetentionSetting> retention = modelBuilder.Entity<AuditRetentionSetting>();
         retention.ToTable("AuditRetentionSettings", table =>
         {
             table.HasCheckConstraint("CK_AuditRetentionSettings_Id", "[Id] <> '00000000-0000-0000-0000-000000000000'");
@@ -63,7 +84,7 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
         retention.Property(x => x.Days).HasDefaultValue(365);
         retention.Property(x => x.Version).IsRowVersion();
 
-        var slot = modelBuilder.Entity<WorkerDiagnosticSlot>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<WorkerDiagnosticSlot> slot = modelBuilder.Entity<WorkerDiagnosticSlot>();
         slot.ToTable("WorkerDiagnosticSlots", table =>
         {
             table.HasCheckConstraint("CK_WorkerDiagnosticSlots_Slot", "[Slot] BETWEEN 1 AND 64");
@@ -72,7 +93,7 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
         slot.HasKey(x => x.Slot).IsClustered();
         slot.Property(x => x.Slot).ValueGeneratedNever();
 
-        var alert = modelBuilder.Entity<PingAlert>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<PingAlert> alert = modelBuilder.Entity<PingAlert>();
         alert.ToTable("PingAlerts");
         alert.HasKey(x => x.Id).IsClustered(false);
         alert.Property(x => x.Id).ValueGeneratedNever();
@@ -82,7 +103,7 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
         alert.HasIndex(x => new { x.DeviceId, x.Target }).IsUnique().HasFilter("[RecoveredAt] IS NULL");
         alert.HasIndex(x => new { x.DeviceId, x.OpenedAt });
 
-        var alertEvent = modelBuilder.Entity<PingAlertEvent>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<PingAlertEvent> alertEvent = modelBuilder.Entity<PingAlertEvent>();
         alertEvent.ToTable("PingAlertEvents");
         alertEvent.HasKey(x => x.RowId).IsClustered();
         alertEvent.Property(x => x.RowId).UseIdentityColumn();
@@ -94,20 +115,20 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
         alertEvent.HasIndex(x => new { x.AlertId, x.Generation }).IsUnique();
         alertEvent.HasOne<PingAlert>().WithMany().HasForeignKey(x => x.AlertId).OnDelete(DeleteBehavior.Cascade);
 
-        var pingCursor = modelBuilder.Entity<PingTransitionCursor>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<PingTransitionCursor> pingCursor = modelBuilder.Entity<PingTransitionCursor>();
         pingCursor.ToTable("PingTransitionCursors");
         pingCursor.HasKey(x => x.RowId).IsClustered();
         pingCursor.Property(x => x.RowId).UseIdentityColumn();
         pingCursor.Property(x => x.Target).HasMaxLength(253).IsRequired();
         pingCursor.HasIndex(x => new { x.DeviceId, x.Target }).IsUnique();
 
-        var healthCursor = modelBuilder.Entity<HealthTransitionCursor>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<HealthTransitionCursor> healthCursor = modelBuilder.Entity<HealthTransitionCursor>();
         healthCursor.ToTable("HealthTransitionCursors");
         healthCursor.HasKey(x => x.RowId).IsClustered();
         healthCursor.Property(x => x.RowId).UseIdentityColumn();
         healthCursor.HasIndex(x => x.TargetId).IsUnique();
 
-        var notification = modelBuilder.Entity<Notification>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<Notification> notification = modelBuilder.Entity<Notification>();
         notification.ToTable("Notifications");
         notification.HasKey(x => x.Id).IsClustered(false);
         notification.Property(x => x.Id).ValueGeneratedNever();
@@ -120,7 +141,7 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
         notification.Property(x => x.Title).HasMaxLength(256).IsRequired();
         notification.Property(x => x.Detail).IsRequired();
 
-        var serviceAlert = modelBuilder.Entity<ServiceHealthAlert>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<ServiceHealthAlert> serviceAlert = modelBuilder.Entity<ServiceHealthAlert>();
         serviceAlert.ToTable("ServiceHealthAlerts");
         serviceAlert.HasKey(x => x.Id).IsClustered(false);
         serviceAlert.Property(x => x.Id).ValueGeneratedNever();
@@ -129,7 +150,7 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
         serviceAlert.HasIndex(x => x.TargetId).IsUnique().HasFilter("[RecoveredAt] IS NULL");
         serviceAlert.HasIndex(x => new { x.ServiceId, x.OpenedAt });
 
-        var lineSettings = modelBuilder.Entity<LineSettings>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<LineSettings> lineSettings = modelBuilder.Entity<LineSettings>();
         lineSettings.ToTable("LineSettings", table => table.HasCheckConstraint("CK_LineSettings_Slot", "[Slot] = 1"));
         lineSettings.HasKey(x => x.Id).IsClustered(false);
         lineSettings.Property(x => x.Id).ValueGeneratedNever();
@@ -139,7 +160,7 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
         lineSettings.Property(x => x.Slot).ValueGeneratedNever();
         lineSettings.Property(x => x.AggregationSeconds).HasDefaultValue(10).HasSentinel(-1);
 
-        var lineGroup = modelBuilder.Entity<LineGroup>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<LineGroup> lineGroup = modelBuilder.Entity<LineGroup>();
         lineGroup.ToTable("LineGroups");
         lineGroup.HasKey(x => x.Id).IsClustered(false);
         lineGroup.Property(x => x.Id).ValueGeneratedNever();
@@ -149,7 +170,7 @@ public sealed class OperationsDbContext(DbContextOptions<OperationsDbContext> op
         lineGroup.HasIndex(x => x.ExternalId).IsUnique();
         lineGroup.Property(x => x.Name).HasMaxLength(256);
 
-        var lineDelivery = modelBuilder.Entity<LineDelivery>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<LineDelivery> lineDelivery = modelBuilder.Entity<LineDelivery>();
         lineDelivery.ToTable("LineDeliveries");
         lineDelivery.HasKey(x => x.Id).IsClustered(false);
         lineDelivery.Property(x => x.Id).ValueGeneratedNever();

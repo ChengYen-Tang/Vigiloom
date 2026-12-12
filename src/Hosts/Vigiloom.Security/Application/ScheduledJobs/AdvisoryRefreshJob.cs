@@ -13,7 +13,7 @@ public sealed class AdvisoryRefreshJob(AdvisoryRefresh refresh, ILogger<Advisory
     [AutomaticRetry(Attempts = 0)]
     public async Task RunAsync(CancellationToken token)
     {
-        var result = await refresh.RunDueAsync(token);
+        AdvisoryRefreshResult result = await refresh.RunDueAsync(token);
         if (result == AdvisoryRefreshResult.Failed)
             throw new InvalidOperationException("Advisory refresh failed; its staged import requires attention.");
         if (result == AdvisoryRefreshResult.Conflict)

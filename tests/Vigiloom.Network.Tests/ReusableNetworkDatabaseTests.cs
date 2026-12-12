@@ -20,28 +20,28 @@ public sealed class ReusableNetworkDatabaseTests(TestContext context)
     [DataRow(true)]
     public async Task Reset_ClearsSettingsRunsAndAuditInEitherOrder(bool reverse)
     {
-        var intervals = reverse ? new[] { 12, 8 } : new[] { 8, 12 };
-        foreach (var interval in intervals)
+        int[] intervals = reverse ? [12, 8] : [8, 12];
+        foreach (int interval in intervals)
             await ReusableNetworkDatabase.ExecuteAsync(async (database, token) =>
             {
-                var options = Options(database.ConnectionString);
-                await using (var db = new NetworkDbContext(options))
+                DbContextOptions<NetworkDbContext> options = Options(database.ConnectionString);
+                await using (NetworkDbContext db = new(options))
                 {
                     Assert.AreEqual(0, await db.SpeedRuns.CountAsync(token));
                     Assert.AreEqual(0, await db.SpeedSettings.CountAsync(token));
                 }
-                var settings = new SpeedSettings(new Factory(options), new OperationAuditWriter());
-                var initial = await settings.GetAsync(token);
-                var updated = await settings.UpdateAsync(new SpeedSettingsInput(false, interval, 100, 45, initial.Version), Guid.CreateVersion7(), token);
+                SpeedSettings settings = new(new Factory(options), new OperationAuditWriter());
+                SpeedSettingsSnapshot initial = await settings.GetAsync(token);
+                SpeedSettingsSnapshot? updated = await settings.UpdateAsync(new SpeedSettingsInput(false, interval, 100, 45, initial.Version), Guid.CreateVersion7(), token);
                 Assert.IsNotNull(updated);
-                await using (var db = new NetworkDbContext(options))
+                await using (NetworkDbContext db = new(options))
                 {
                     db.SpeedRuns.Add(new SpeedRun { RequestId = Guid.CreateVersion7(), RequestedAt = DateTimeOffset.UtcNow, State = SpeedTestState.Queued });
                     await db.SaveChangesAsync(token);
                 }
-                await using var connection = new SqlConnection(database.ConnectionString);
+                await using SqlConnection connection = new(database.ConnectionString);
                 await connection.OpenAsync(token);
-                await using var command = connection.CreateCommand();
+                await using SqlCommand command = connection.CreateCommand();
                 command.CommandText = "SELECT COUNT(*) FROM [operations].[AuditEvents]";
                 Assert.AreEqual(1, Convert.ToInt32(await command.ExecuteScalarAsync(token)));
             }, context.CancellationToken);
@@ -51,15 +51,15 @@ public sealed class ReusableNetworkDatabaseTests(TestContext context)
     public async Task SnapshotDatabase_IsReusedAndIsolatedFromOrdinaryReads()
     {
         string? snapshotName = null;
-        for (var attempt = 0; attempt < 2; attempt++)
+        for (int attempt = 0; attempt < 2; attempt++)
             await ReusableNetworkDatabase.ExecuteSnapshotAsync(async (database, token) =>
             {
                 snapshotName ??= database.DatabaseName;
                 Assert.AreEqual(snapshotName, database.DatabaseName);
-                await using var connection = new SqlConnection(database.ConnectionString);
+                await using SqlConnection connection = new(database.ConnectionString);
                 await connection.OpenAsync(token);
                 await Vigiloom.Testing.SqlServer.ReadCommittedSnapshot.EnsureAsync(connection, true, token);
-                await using var db = new NetworkDbContext(Options(database.ConnectionString));
+                await using NetworkDbContext db = new(Options(database.ConnectionString));
                 Assert.AreEqual(0, await db.SpeedRuns.CountAsync(token));
                 db.SpeedRuns.Add(new SpeedRun { RequestId = Guid.CreateVersion7(), RequestedAt = DateTimeOffset.UtcNow, State = SpeedTestState.Queued });
                 await db.SaveChangesAsync(token);
@@ -68,7 +68,7 @@ public sealed class ReusableNetworkDatabaseTests(TestContext context)
         await ReusableNetworkDatabase.ExecuteAsync(async (database, token) =>
         {
             Assert.AreNotEqual(snapshotName, database.DatabaseName);
-            await using var connection = new SqlConnection(database.ConnectionString);
+            await using SqlConnection connection = new(database.ConnectionString);
             await connection.OpenAsync(token);
             await Vigiloom.Testing.SqlServer.ReadCommittedSnapshot.EnsureAsync(connection, false, token);
         }, context.CancellationToken);
@@ -81,9 +81,9 @@ public sealed class ReusableNetworkDatabaseTests(TestContext context)
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => ReusableNetworkDatabase.ExecuteAsync(async (database, token) =>
         {
             previous = database.DatabaseName;
-            await using var connection = new SqlConnection(database.ConnectionString);
+            await using SqlConnection connection = new(database.ConnectionString);
             await connection.OpenAsync(token);
-            await using var command = connection.CreateCommand();
+            await using SqlCommand command = connection.CreateCommand();
             command.CommandText = "UPDATE [operations].[WorkerDiagnosticSlots] SET [PingFailures] = [PingFailures] + 1 WHERE [Slot] = 64";
             Assert.AreEqual(1, await command.ExecuteNonQueryAsync(token));
         }, context.CancellationToken));

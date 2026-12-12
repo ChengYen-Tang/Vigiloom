@@ -15,25 +15,25 @@ internal static class PackageCommand
     public static async Task<InventoryReadResult<InstalledSoftware>> ReadAsync(string command, IReadOnlyList<string> arguments,
         Func<string, (LineStatus Status, InstalledSoftware? Item)> parse, CancellationToken token)
     {
-        var start = new ProcessStartInfo(command)
+        ProcessStartInfo? start = new(command)
         {
             UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
             CreateNoWindow = true, StandardOutputEncoding = new UTF8Encoding(false, true)
         };
-        foreach (var argument in arguments) start.ArgumentList.Add(argument);
+        foreach (string? argument in arguments) start.ArgumentList.Add(argument);
         start.Environment["LC_ALL"] = "C";
-        using var process = new Process { StartInfo = start };
+        using Process process = new() { StartInfo = start };
         Task? errorDrain = null;
-        var started = false;
+        bool started = false;
         try
         {
             if (!process.Start()) return new(InventoryReadStatus.Error, []);
             started = true;
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromMinutes(2));
             errorDrain = process.StandardError.BaseStream.CopyToAsync(Stream.Null, deadline.Token);
-            var items = new List<InstalledSoftware>();
-            var (partial, exceeded) = await ReadRowsAsync(process.StandardOutput, items, parse, deadline.Token);
+            List<InstalledSoftware> items = new();
+            (bool partial, bool exceeded) = await ReadRowsAsync(process.StandardOutput, items, parse, deadline.Token);
             if (exceeded) StopIfRunning(process);
             await process.WaitForExitAsync(deadline.Token);
             await errorDrain;
@@ -63,7 +63,7 @@ internal static class PackageCommand
             if (started)
             {
                 StopIfRunning(process);
-                using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                using CancellationTokenSource cleanup = new(TimeSpan.FromSeconds(5));
                 await process.WaitForExitAsync(cleanup.Token);
                 if (errorDrain is not null)
                 {
@@ -87,22 +87,22 @@ internal static class PackageCommand
         const int maximumLine = 7 * MaximumTextLength + 8;
         const int maximumOutput = 32 * 1024 * 1024;
         const int maximumRetainedCharacters = 4_000_000;
-        var buffer = new char[4096];
-        var line = new StringBuilder();
-        var partial = false;
-        var oversized = false;
-        var total = 0;
-        var retained = 0;
+        char[] buffer = new char[4096];
+        StringBuilder line = new();
+        bool partial = false;
+        bool oversized = false;
+        int total = 0;
+        int retained = 0;
         void FinishLine()
         {
             if (oversized) partial = true;
             else
             {
-                var (status, item) = parse(line.ToString());
+                (LineStatus status, InstalledSoftware? item) = parse(line.ToString());
                 if (status == LineStatus.Invalid) partial = true;
                 else if (status == LineStatus.Installed && item is not null)
                 {
-                    var size = item.SourceKey.Length + item.Name.Length + (item.Version?.Length ?? 0) +
+                    int size = item.SourceKey.Length + item.Name.Length + (item.Version?.Length ?? 0) +
                         (item.Supplier?.Length ?? 0) + (item.Architecture?.Length ?? 0) +
                         (item.SourcePackageName?.Length ?? 0) + (item.SourcePackageVersion?.Length ?? 0);
                     if (items.Count >= MaximumEntries || size > maximumRetainedCharacters - retained) partial = true;
@@ -114,13 +114,13 @@ internal static class PackageCommand
         }
         while (true)
         {
-            var read = await reader.ReadAsync(buffer.AsMemory(), token);
+            int read = await reader.ReadAsync(buffer.AsMemory(), token);
             if (read == 0) break;
             total += read;
             if (total > maximumOutput) return (true, true);
-            for (var i = 0; i < read; i++)
+            for (int i = 0; i < read; i++)
             {
-                var c = buffer[i];
+                char c = buffer[i];
                 if (c == '\n') FinishLine();
                 else if (line.Length < maximumLine && !oversized) line.Append(c);
                 else oversized = true;

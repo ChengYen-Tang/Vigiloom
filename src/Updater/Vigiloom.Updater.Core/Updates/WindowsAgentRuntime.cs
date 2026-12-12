@@ -23,23 +23,23 @@ public sealed partial class WindowsAgentRuntime(string installationRoot) : IAgen
     public Task<string> GetSelectedDirectoryAsync(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        using var service = new ServiceController(ServiceName);
-        using var handle = service.ServiceHandle;
-        var (executable, _) = ParseServiceCommand(ReadServiceCommand(handle));
+        using ServiceController service = new(ServiceName);
+        using SafeHandle handle = service.ServiceHandle;
+        (string executable, string _) = ParseServiceCommand(ReadServiceCommand(handle));
         if (!Path.IsPathFullyQualified(executable)) throw new InvalidOperationException("The Agent service executable path is not absolute.");
         return Task.FromResult(Path.GetDirectoryName(Path.GetFullPath(executable))!);
     }
 
     public async Task StopAsync(CancellationToken token)
     {
-        using var service = new ServiceController(ServiceName);
-        var status = await WaitWhileAsync(service, ServiceControllerStatus.StartPending, token);
+        using ServiceController service = new(ServiceName);
+        ServiceControllerStatus status = await WaitWhileAsync(service, ServiceControllerStatus.StartPending, token);
         if (status == ServiceControllerStatus.Stopped)
         {
             await WaitForInstalledProcessesAsync(token);
             return;
         }
-        using var process = status is ServiceControllerStatus.Running or ServiceControllerStatus.Paused
+        using Process? process = status is ServiceControllerStatus.Running or ServiceControllerStatus.Paused
             ? OpenServiceProcess(service) : null;
         if (status != ServiceControllerStatus.StopPending) service.Stop(stopDependentServices: false);
         await WaitForAsync(service, ServiceControllerStatus.Stopped, token);
@@ -52,8 +52,8 @@ public sealed partial class WindowsAgentRuntime(string installationRoot) : IAgen
 
     public async Task StartAsync(CancellationToken token)
     {
-        using var service = new ServiceController(ServiceName);
-        var status = await WaitWhileAsync(service, ServiceControllerStatus.StopPending, token);
+        using ServiceController service = new(ServiceName);
+        ServiceControllerStatus status = await WaitWhileAsync(service, ServiceControllerStatus.StopPending, token);
         if (status == ServiceControllerStatus.Running) return;
         if (status != ServiceControllerStatus.StartPending) service.Start();
         await WaitForAsync(service, ServiceControllerStatus.Running, token);
@@ -62,14 +62,14 @@ public sealed partial class WindowsAgentRuntime(string installationRoot) : IAgen
     public Task SelectVersionAsync(string versionDirectory, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var target = Path.GetFullPath(versionDirectory);
-        var executable = Path.Combine(target, "Vigiloom.Agent.exe");
+        string? target = Path.GetFullPath(versionDirectory);
+        string? executable = Path.Combine(target, "Vigiloom.Agent.exe");
         if (!target.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
             !File.Exists(executable) || executable.Contains('"'))
             throw new InvalidOperationException("The selected Agent version is not present under the installation root.");
-        using var service = new ServiceController(ServiceName);
-        using var handle = service.ServiceHandle;
-        var (_, arguments) = ParseServiceCommand(ReadServiceCommand(handle));
+        using ServiceController service = new(ServiceName);
+        using SafeHandle handle = service.ServiceHandle;
+        (string _, string arguments) = ParseServiceCommand(ReadServiceCommand(handle));
         if (ChangeServiceConfig(handle, NoChange, NoChange, NoChange, $"\"{executable}\"{arguments}", 0, 0, 0, 0, 0, 0) == 0)
             throw new Win32Exception(Marshal.GetLastPInvokeError(), "Could not switch the Agent service executable.");
         return Task.CompletedTask;
@@ -77,17 +77,17 @@ public sealed partial class WindowsAgentRuntime(string installationRoot) : IAgen
 
     public async Task<bool> WaitHealthyAsync(CancellationToken token)
     {
-        using var service = new ServiceController(ServiceName);
-        using var handle = service.ServiceHandle;
-        var elapsed = Stopwatch.StartNew();
-        var stable = Stopwatch.StartNew();
+        using ServiceController service = new(ServiceName);
+        using SafeHandle handle = service.ServiceHandle;
+        Stopwatch elapsed = Stopwatch.StartNew();
+        Stopwatch stable = Stopwatch.StartNew();
         uint previousPid = 0;
         while (elapsed.Elapsed < HealthTimeout)
         {
             token.ThrowIfCancellationRequested();
-            if (QueryServiceStatusEx(handle, 0, out var status, (uint)Marshal.SizeOf<ServiceStatusProcess>(), out _) == 0)
+            if (QueryServiceStatusEx(handle, 0, out ServiceStatusProcess status, (uint)Marshal.SizeOf<ServiceStatusProcess>(), out _) == 0)
                 throw new Win32Exception(Marshal.GetLastPInvokeError(), "Could not query the Agent service.");
-            var pid = status.CurrentState == (uint)ServiceControllerStatus.Running ? status.ProcessId : 0;
+            uint pid = status.CurrentState == (uint)ServiceControllerStatus.Running ? status.ProcessId : 0;
             if (pid == 0 || pid != previousPid) { previousPid = pid; stable.Restart(); }
             else if (stable.Elapsed >= StableDuration) return true;
             await Task.Delay(TimeSpan.FromSeconds(1), token);
@@ -97,12 +97,12 @@ public sealed partial class WindowsAgentRuntime(string installationRoot) : IAgen
 
     private static async Task<ServiceControllerStatus> WaitWhileAsync(ServiceController service, ServiceControllerStatus pending, CancellationToken token)
     {
-        var elapsed = Stopwatch.StartNew();
+        Stopwatch elapsed = Stopwatch.StartNew();
         while (true)
         {
             token.ThrowIfCancellationRequested();
             service.Refresh();
-            var status = service.Status;
+            ServiceControllerStatus status = service.Status;
             if (status != pending) return status;
             if (elapsed.Elapsed >= TransitionTimeout) throw new System.TimeoutException("The Agent service transition timed out.");
             await Task.Delay(TimeSpan.FromMilliseconds(250), token);
@@ -111,7 +111,7 @@ public sealed partial class WindowsAgentRuntime(string installationRoot) : IAgen
 
     private static async Task WaitForAsync(ServiceController service, ServiceControllerStatus expected, CancellationToken token)
     {
-        var elapsed = Stopwatch.StartNew();
+        Stopwatch elapsed = Stopwatch.StartNew();
         while (true)
         {
             token.ThrowIfCancellationRequested();
@@ -124,14 +124,14 @@ public sealed partial class WindowsAgentRuntime(string installationRoot) : IAgen
 
     private static Process? OpenServiceProcess(ServiceController service)
     {
-        using var handle = service.ServiceHandle;
-        if (QueryServiceStatusEx(handle, 0, out var status, (uint)Marshal.SizeOf<ServiceStatusProcess>(), out _) == 0)
+        using SafeHandle handle = service.ServiceHandle;
+        if (QueryServiceStatusEx(handle, 0, out ServiceStatusProcess status, (uint)Marshal.SizeOf<ServiceStatusProcess>(), out _) == 0)
             throw new Win32Exception(Marshal.GetLastPInvokeError(), "Could not query the Agent service process.");
         if (status.CurrentState is not ((uint)ServiceControllerStatus.Running) and not ((uint)ServiceControllerStatus.Paused) || status.ProcessId == 0)
             throw new InvalidOperationException("The Agent service process is no longer available.");
         try
         {
-            var process = Process.GetProcessById(checked((int)status.ProcessId));
+            Process process = Process.GetProcessById(checked((int)status.ProcessId));
             try { _ = process.Handle; return process; }
             catch { process.Dispose(); throw; }
         }
@@ -142,28 +142,28 @@ public sealed partial class WindowsAgentRuntime(string installationRoot) : IAgen
     {
         // Recovery may start after the SCM has already entered StopPending, when its PID is not reliable.
         // Check the protected installation path as well so that an old process cannot outlive the stop.
-        var prefix = Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar;
-        var processes = Process.GetProcessesByName("Vigiloom.Agent");
+        string prefix = Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar;
+        Process[] processes = Process.GetProcessesByName("Vigiloom.Agent");
         try
         {
-            foreach (var process in processes)
+            foreach (Process? process in processes)
             {
                 token.ThrowIfCancellationRequested();
                 try
                 {
-                    var path = ProcessImagePath(process);
+                    string path = ProcessImagePath(process);
                     if (Path.GetFullPath(path).StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                         await WaitForExitAsync(process, token);
                 }
                 catch (InvalidOperationException) when (process.HasExited) { }
             }
         }
-        finally { foreach (var process in processes) process.Dispose(); }
+        finally { foreach (Process? process in processes) process.Dispose(); }
     }
 
     private static unsafe string ProcessImagePath(Process process)
     {
-        var buffer = new char[32768];
+        char[] buffer = new char[32768];
         uint length = (uint)buffer.Length;
         fixed (char* pointer = buffer)
         {
@@ -175,7 +175,7 @@ public sealed partial class WindowsAgentRuntime(string installationRoot) : IAgen
 
     private static async Task WaitForExitAsync(Process process, CancellationToken token)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TransitionTimeout);
         try { await process.WaitForExitAsync(timeout.Token); }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
@@ -184,15 +184,15 @@ public sealed partial class WindowsAgentRuntime(string installationRoot) : IAgen
 
     private static string ReadServiceCommand(SafeHandle service)
     {
-        if (QueryServiceConfig(service, 0, 0, out var required) != 0 || Marshal.GetLastPInvokeError() != 122 || required == 0)
+        if (QueryServiceConfig(service, 0, 0, out uint required) != 0 || Marshal.GetLastPInvokeError() != 122 || required == 0)
             throw new Win32Exception(Marshal.GetLastPInvokeError(), "Could not read the Agent service configuration.");
-        var buffer = Marshal.AllocHGlobal(checked((int)required));
+        nint buffer = Marshal.AllocHGlobal(checked((int)required));
         try
         {
             if (QueryServiceConfig(service, buffer, required, out _) == 0)
                 throw new Win32Exception(Marshal.GetLastPInvokeError(), "Could not read the Agent service configuration.");
-            var config = Marshal.PtrToStructure<ServiceConfiguration>(buffer);
-            var command = Marshal.PtrToStringUni(config.BinaryPath) ?? throw new InvalidOperationException("The Agent service executable is missing.");
+            ServiceConfiguration config = Marshal.PtrToStructure<ServiceConfiguration>(buffer);
+            string command = Marshal.PtrToStringUni(config.BinaryPath) ?? throw new InvalidOperationException("The Agent service executable is missing.");
             return command;
         }
         finally { Marshal.FreeHGlobal(buffer); }
@@ -200,14 +200,14 @@ public sealed partial class WindowsAgentRuntime(string installationRoot) : IAgen
 
     internal static (string Executable, string Arguments) ParseServiceCommand(string command)
     {
-        var start = command.AsSpan().TrimStart();
+        ReadOnlySpan<char> start = command.AsSpan().TrimStart();
         if (start.IsEmpty) throw new InvalidOperationException("The Agent service executable is missing.");
-        var quoted = start[0] == '"';
-        var end = quoted ? start[1..].IndexOf('"') + 2 : start.IndexOfAny(' ', '\t');
+        bool quoted = start[0] == '"';
+        int end = quoted ? start[1..].IndexOf('"') + 2 : start.IndexOfAny(' ', '\t');
         if (quoted && end == 1) throw new InvalidOperationException("The Agent service command line has invalid quotes.");
         if (quoted && end < start.Length && start[end] is not (' ' or '\t'))
             throw new InvalidOperationException("The Agent service command line has invalid quotes.");
-        var executable = quoted ? start[1..(end - 1)] : end < 0 ? start : start[..end];
+        ReadOnlySpan<char> executable = quoted ? start[1..(end - 1)] : end < 0 ? start : start[..end];
         if (!Path.GetFileName(executable).Equals("Vigiloom.Agent.exe", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("The Agent service command line has an unexpected or unquoted executable path.");
         return (executable.ToString(), end < 0 ? "" : start[end..].ToString());

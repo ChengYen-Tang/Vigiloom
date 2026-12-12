@@ -13,12 +13,14 @@ namespace Vigiloom.Security.Persistence.Migrations
     [DbContext(typeof(SecurityAnalysisDbContext))]
     partial class SecurityAnalysisDbContextModelSnapshot : ModelSnapshot
     {
+        public override string LastMigrationId => "20261210041421_FingerprintReviewedSignatureFiles";
+
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("security")
-                .HasAnnotation("ProductVersion", "10.0.14")
+                .HasAnnotation("ProductVersion", "11.0.0")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -84,6 +86,18 @@ namespace Vigiloom.Security.Persistence.Migrations
                     b.HasIndex("DeviceId", "CheckId", "ObservedAt", "RowId");
 
                     b.ToTable("BaselineObservations", "security");
+                });
+
+            modelBuilder.Entity("Vigiloom.Security.Domain.DeletedDevice", b =>
+                {
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("DeviceId");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("DeviceId"));
+
+                    b.ToTable("DeletedDevices", "security");
                 });
 
             modelBuilder.Entity("Vigiloom.Security.Domain.Detection.IocDetection", b =>
@@ -736,8 +750,6 @@ namespace Vigiloom.Security.Persistence.Migrations
                     b.HasKey("RowId");
 
                     SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("RowId"));
-
-                    b.HasIndex("ScopeId");
 
                     b.HasIndex("DeviceId", "OccurredAt", "RowId");
 
@@ -1405,6 +1417,10 @@ namespace Vigiloom.Security.Persistence.Migrations
 
                     SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("RowId"));
 
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("SourceId", "Digest")
+                        .HasDatabaseName("IX_IntelligenceRevisions_RevokedDigest")
+                        .HasFilter("[Revoked] = 1"), false);
+
                     b.HasIndex("SourceId", "Digest", "MappingVersion")
                         .IsUnique();
 
@@ -1921,6 +1937,11 @@ namespace Vigiloom.Security.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("varbinary(max)");
 
+                    b.Property<byte[]>("ContentFingerprint")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("binary(32)")
+                        .HasComputedColumnSql("CASE WHEN [Path] IN (N'LICENSE', N'README.md', N'iocs/hash-iocs.txt', N'iocs/c2-iocs.txt') THEN CONVERT(binary(32), HASHBYTES('SHA2_256', [Content])) END", true);
+
                     b.Property<byte[]>("Digest")
                         .IsRequired()
                         .HasColumnType("binary(32)");
@@ -1946,7 +1967,7 @@ namespace Vigiloom.Security.Persistence.Migrations
 
                     b.ToTable("SignatureFiles", "security", t =>
                         {
-                            t.HasCheckConstraint("CK_SignatureFiles_Content", "DATALENGTH([Content]) BETWEEN 1 AND 1048576");
+                            t.HasCheckConstraint("CK_SignatureFiles_Content", "DATALENGTH([Content]) BETWEEN 1 AND CASE WHEN [Kind] = 1 THEN 2097152 ELSE 1048576 END");
 
                             t.HasCheckConstraint("CK_SignatureFiles_Kind", "[Kind] BETWEEN 0 AND 2");
                         });
@@ -2282,8 +2303,6 @@ namespace Vigiloom.Security.Persistence.Migrations
                     b.HasKey("RowId");
 
                     SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("RowId"));
-
-                    b.HasIndex("SettingId");
 
                     b.HasIndex("OccurredAt", "RowId");
 
@@ -3035,15 +3054,6 @@ namespace Vigiloom.Security.Persistence.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("Vigiloom.Security.Domain.Integrity.IntegrityScopeAudit", b =>
-                {
-                    b.HasOne("Vigiloom.Security.Domain.Integrity.IntegrityScopeSetting", null)
-                        .WithMany()
-                        .HasForeignKey("ScopeId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-                });
-
             modelBuilder.Entity("Vigiloom.Security.Domain.Integrity.IntegrityScopeState", b =>
                 {
                     b.HasOne("Vigiloom.Security.Domain.Integrity.IntegrityScopeSetting", null)
@@ -3307,15 +3317,6 @@ namespace Vigiloom.Security.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("AgentId", "Source", "Generation")
                         .HasPrincipalKey("AgentId", "Source", "Generation")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Vigiloom.Security.Domain.Inventory.InventorySettingAudit", b =>
-                {
-                    b.HasOne("Vigiloom.Security.Domain.Inventory.InventorySetting", null)
-                        .WithMany()
-                        .HasForeignKey("SettingId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });

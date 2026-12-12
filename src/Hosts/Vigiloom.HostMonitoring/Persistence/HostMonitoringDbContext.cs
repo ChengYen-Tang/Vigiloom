@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using Vigiloom.HostMonitoring.Domain;
+using Vigiloom.Infrastructure.Persistence;
 
 namespace Vigiloom.HostMonitoring.Persistence;
 
@@ -19,12 +20,17 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
     public DbSet<RuntimeObservation> RuntimeObservations => Set<RuntimeObservation>();
     public DbSet<HostMetric> HostMetrics => Set<HostMetric>();
     public DbSet<HostMetricRollup> HostMetricRollups => Set<HostMetricRollup>();
-    public DbSet<HostMetricRetentionSetting> HostMetricRetentionSettings => Set<HostMetricRetentionSetting>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("agent");
-        var status = modelBuilder.Entity<HostAgentStatus>();
+        modelBuilder.Entity<DeletedHostDevice>(device =>
+        {
+            device.ToTable("DeletedHostDevices");
+            device.HasKey(x => x.DeviceId);
+            device.Property(x => x.DeviceId).ValueGeneratedNever();
+        });
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<HostAgentStatus> status = modelBuilder.Entity<HostAgentStatus>();
         status.ToTable("HostAgentStatuses");
         status.HasKey(x => x.Id).IsClustered(false);
         status.Property(x => x.Id).ValueGeneratedNever();
@@ -41,13 +47,13 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
         status.Property(x => x.RuntimeVersion).HasMaxLength(128);
         status.Property(x => x.RuntimeIdentifier).HasMaxLength(32).IsUnicode(false);
         status.Property(x => x.RuntimeModuleFailuresJson).HasMaxLength(1024);
-        var inbox = modelBuilder.Entity<HostInboxState>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<HostInboxState> inbox = modelBuilder.Entity<HostInboxState>();
         inbox.ToTable("HostInboxStates");
         inbox.HasKey(x => x.Id).IsClustered(false);
         inbox.Property(x => x.Id).ValueGeneratedNever();
         inbox.Property(x => x.RowId).UseIdentityColumn();
         inbox.HasIndex(x => x.RowId).IsUnique().IsClustered();
-        var replay = modelBuilder.Entity<AgentReplayPolicy>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<AgentReplayPolicy> replay = modelBuilder.Entity<AgentReplayPolicy>();
         replay.ToTable("ReplayPolicies", table =>
         {
             table.HasCheckConstraint("CK_ReplayPolicies_Id_NotEmpty", "[Id] <> '00000000-0000-0000-0000-000000000000'");
@@ -68,36 +74,39 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
         replay.Property(x => x.ReplayWindowSeconds).HasDefaultValue(86400);
         replay.Property(x => x.ReceiptRetentionDays).HasDefaultValue(7);
 
-        var generation = modelBuilder.Entity<AgentReplayGeneration>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<AgentReplayGeneration> generation = modelBuilder.Entity<AgentReplayGeneration>();
         generation.ToTable("ReplayGenerations", table => table.HasCheckConstraint("CK_ReplayGenerations_WindowSeconds", "[WindowSeconds] BETWEEN 1 AND 2592000"));
         generation.HasKey(x => x.RowId).IsClustered();
         generation.Property(x => x.RowId).UseIdentityColumn();
         generation.HasIndex(x => new { x.PolicyId, x.ValidThrough }).IncludeProperties(x => x.WindowSeconds);
         generation.HasOne<AgentReplayPolicy>().WithMany().HasForeignKey(x => x.PolicyId).OnDelete(DeleteBehavior.NoAction);
 
-        var batch = modelBuilder.Entity<ReceivedBatch>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<ReceivedBatch> batch = modelBuilder.Entity<ReceivedBatch>();
         batch.ToTable("ReceivedBatches");
         batch.HasKey(x => x.RowId).IsClustered();
         batch.Property(x => x.RowId).UseIdentityColumn();
         batch.Property(x => x.Digest).HasColumnType("binary(32)").IsRequired();
         batch.Property<bool>("PendingDelivery").HasDefaultValue(false);
-        batch.HasIndex(x => new { x.AgentId, x.BatchId }).IsUnique();
+        batch.HasIndex(x => new { x.AgentId, x.BatchId }).IsUnique().IncludeProperties(x => x.ByteCount);
         batch.HasIndex(x => new { x.AgentId, x.ReceivedAt, x.RowId });
 
-        var logId = modelBuilder.Entity<HostLogMessageId>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<HostLogMessageId> logId = modelBuilder.Entity<HostLogMessageId>();
         logId.ToTable("HostLogMessageIds");
         logId.HasKey(x => new { x.AgentId, x.MessageId }).IsClustered();
         logId.HasIndex(x => x.ReceivedAt);
 
-        var securityBatch = modelBuilder.Entity<HostSecurityBatch>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<HostSecurityBatch> securityBatch = modelBuilder.Entity<HostSecurityBatch>();
         securityBatch.ToTable("HostSecurityBatches");
         securityBatch.HasKey(x => x.RowId).IsClustered();
         securityBatch.Property(x => x.RowId).UseIdentityColumn();
         securityBatch.Property(x => x.Kind).HasMaxLength(32).IsRequired();
         securityBatch.Property(x => x.Payload).IsRequired();
         securityBatch.HasIndex(x => new { x.AgentId, x.BatchId }).IsUnique();
+        securityBatch.HasIndex(x => new { x.AgentId, x.InventorySnapshotId, x.InventorySource, x.InventoryDeliveryId })
+            .HasFilter("[InventorySnapshotId] IS NOT NULL");
+        securityBatch.HasIndex(x => x.InventoryDeliveryId).HasFilter("[InventoryDeliveryId] IS NOT NULL");
 
-        var updateReceipt = modelBuilder.Entity<AgentUpdateReceipt>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<AgentUpdateReceipt> updateReceipt = modelBuilder.Entity<AgentUpdateReceipt>();
         updateReceipt.ToTable("UpdateReceipts", table => table.HasCheckConstraint("CK_UpdateReceipts_Result",
             "[Sequence] > 0 AND [Result] IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10) AND ([Failure] IS NULL OR [Failure] IN (1, 2, 3)) AND ([Result] IN (2, 3, 10) OR ([RetryAllowed] = 0 AND [Failure] IS NULL))"));
         updateReceipt.HasKey(x => x.RowId).IsClustered();
@@ -106,7 +115,7 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
         updateReceipt.HasIndex(x => new { x.AgentId, x.ReceivedAt, x.RowId });
         updateReceipt.HasIndex(x => new { x.UpdateId, x.Sequence }).IsUnique();
 
-        var observation = modelBuilder.Entity<RuntimeObservation>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<RuntimeObservation> observation = modelBuilder.Entity<RuntimeObservation>();
         observation.ToTable("RuntimeObservations");
         observation.HasKey(x => x.RowId).IsClustered();
         observation.Property(x => x.RowId).UseIdentityColumn();
@@ -116,7 +125,7 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
         observation.HasIndex(x => new { x.AgentId, x.MessageId }).IsUnique();
         observation.HasIndex(x => new { x.AgentId, x.OccurredAt, x.RowId });
 
-        var metric = modelBuilder.Entity<HostMetric>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<HostMetric> metric = modelBuilder.Entity<HostMetric>();
         metric.ToTable("HostMetrics");
         metric.HasKey(x => x.RowId).IsClustered();
         metric.Property(x => x.RowId).UseIdentityColumn();
@@ -126,36 +135,22 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
         metric.HasIndex(x => new { x.AgentId, x.OccurredAt, x.RowId });
         metric.HasIndex(x => new { x.AgentId, x.Kind, x.OccurredAt, x.RowId });
         metric.HasIndex(x => x.RowId).HasFilter("[Aggregated] = 0").HasDatabaseName("IX_HostMetrics_Unaggregated");
-        metric.HasIndex(x => new { x.OccurredAt, x.RowId }).HasFilter("[Aggregated] = 1").HasDatabaseName("IX_HostMetrics_Retention");
+        metric.HasIndex(x => new { x.OccurredAt, x.RowId }).HasDatabaseName("IX_HostMetrics_Retention");
 
-        var rollup = modelBuilder.Entity<HostMetricRollup>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<HostMetricRollup> rollup = modelBuilder.Entity<HostMetricRollup>();
         rollup.ToTable("HostMetricRollups");
         rollup.HasKey(x => x.RowId).IsClustered();
         rollup.Property(x => x.RowId).UseIdentityColumn();
         rollup.Property(x => x.Source).HasMaxLength(128).IsRequired();
         rollup.Property(x => x.Dimension).HasMaxLength(256);
         rollup.Property(x => x.SourceBytes).HasColumnType("varbinary(256)")
-            .HasComputedColumnSql("CONVERT(varbinary(256), [Source])", stored: true);
+            .HasComputedColumnSql("CONVERT(varbinary(256), [Source])", stored: false);
         rollup.Property(x => x.DimensionBytes).HasColumnType("varbinary(512)")
-            .HasComputedColumnSql("CONVERT(varbinary(512), [Dimension])", stored: true);
+            .HasComputedColumnSql("CONVERT(varbinary(512), [Dimension])", stored: false);
         rollup.HasIndex(x => new { x.AgentId, x.Kind, x.WindowStart, x.SourceBytes, x.DimensionBytes }).IsUnique().HasFilter(null);
         rollup.HasIndex(x => new { x.WindowStart, x.RowId }).HasDatabaseName("IX_HostMetricRollups_Retention");
 
-        var retention = modelBuilder.Entity<HostMetricRetentionSetting>();
-        retention.ToTable("HostMetricRetentionSettings", table =>
-        {
-            table.HasCheckConstraint("CK_HostMetricRetentionSettings_Id", "[Id] <> '00000000-0000-0000-0000-000000000000'");
-            table.HasCheckConstraint("CK_HostMetricRetentionSettings_Slot", "[Slot] = 1");
-            table.HasCheckConstraint("CK_HostMetricRetentionSettings_Days", "[RawDays] BETWEEN 1 AND 3650 AND [RollupDays] BETWEEN [RawDays] AND 3650");
-        });
-        retention.HasKey(x => x.Id).IsClustered(false);
-        retention.Property(x => x.Id).ValueGeneratedNever();
-        retention.Property(x => x.RowId).UseIdentityColumn();
-        retention.HasIndex(x => x.RowId).IsUnique().IsClustered();
-        retention.HasIndex(x => x.Slot).IsUnique();
-        retention.Property(x => x.Version).IsRowVersion();
-
-        var logSource = modelBuilder.Entity<HostLogSource>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<HostLogSource> logSource = modelBuilder.Entity<HostLogSource>();
         logSource.ToTable("HostLogSources");
         logSource.HasKey(x => x.Id).IsClustered(false);
         logSource.Property(x => x.Id).ValueGeneratedNever();
@@ -167,16 +162,15 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
         logSource.Property(x => x.Target).HasMaxLength(1024).IsRequired();
         logSource.Property(x => x.Version).IsRowVersion();
 
-        var logSourceAudit = modelBuilder.Entity<HostLogSourceAudit>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<HostLogSourceAudit> logSourceAudit = modelBuilder.Entity<HostLogSourceAudit>();
         logSourceAudit.ToTable("HostLogSourceAudits");
         logSourceAudit.HasKey(x => x.RowId).IsClustered();
         logSourceAudit.Property(x => x.RowId).UseIdentityColumn();
         logSourceAudit.Property(x => x.Version).HasColumnType("binary(8)").IsRequired();
         logSourceAudit.HasIndex(x => new { x.DeviceId, x.OccurredAt, x.RowId });
         logSourceAudit.HasIndex(x => new { x.OccurredAt, x.RowId });
-        logSourceAudit.HasOne<HostLogSource>().WithMany().HasForeignKey(x => x.SourceId).OnDelete(DeleteBehavior.NoAction);
 
-        var setting = modelBuilder.Entity<AgentSetting>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<AgentSetting> setting = modelBuilder.Entity<AgentSetting>();
         setting.ToTable("Settings", table => table.HasCheckConstraint("CK_AgentSettings_Id_NotEmpty", "[Id] <> '00000000-0000-0000-0000-000000000000'"));
         setting.HasKey(x => x.Id).IsClustered(false);
         setting.Property(x => x.Id).ValueGeneratedNever();
@@ -185,7 +179,7 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
         setting.HasIndex(x => x.DeviceId).IsUnique().HasFilter(null);
         setting.Property(x => x.Version).IsRowVersion();
 
-        var settingAudit = modelBuilder.Entity<AgentSettingAudit>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<AgentSettingAudit> settingAudit = modelBuilder.Entity<AgentSettingAudit>();
         settingAudit.ToTable("SettingAudits");
         settingAudit.HasKey(x => x.RowId).IsClustered();
         settingAudit.Property(x => x.RowId).UseIdentityColumn();
@@ -193,9 +187,8 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
         settingAudit.Property(x => x.ChangeVersion).HasColumnType("binary(8)").IsRequired();
         settingAudit.HasIndex(x => new { x.DeviceId, x.OccurredAt, x.RowId });
         settingAudit.HasIndex(x => new { x.OccurredAt, x.RowId });
-        settingAudit.HasOne<AgentSetting>().WithMany().HasForeignKey(x => x.SettingId).OnDelete(DeleteBehavior.NoAction);
 
-        var capacity = modelBuilder.Entity<AgentQueueCapacitySetting>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<AgentQueueCapacitySetting> capacity = modelBuilder.Entity<AgentQueueCapacitySetting>();
         capacity.ToTable("QueueCapacitySettings", table => table.HasCheckConstraint("CK_QueueCapacitySettings_Id_NotEmpty", "[Id] <> '00000000-0000-0000-0000-000000000000'"));
         capacity.HasKey(x => x.Id).IsClustered(false);
         capacity.Property(x => x.Id).ValueGeneratedNever();
@@ -204,7 +197,7 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
         capacity.HasIndex(x => x.DeviceId).IsUnique().HasFilter(null);
         capacity.Property(x => x.Version).IsRowVersion();
 
-        var capacityAudit = modelBuilder.Entity<AgentQueueCapacityAudit>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<AgentQueueCapacityAudit> capacityAudit = modelBuilder.Entity<AgentQueueCapacityAudit>();
         capacityAudit.ToTable("QueueCapacityAudits");
         capacityAudit.HasKey(x => x.RowId).IsClustered();
         capacityAudit.Property(x => x.RowId).UseIdentityColumn();
@@ -212,9 +205,8 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
         capacityAudit.Property(x => x.ChangeVersion).HasColumnType("binary(8)").IsRequired();
         capacityAudit.HasIndex(x => new { x.DeviceId, x.OccurredAt, x.RowId });
         capacityAudit.HasIndex(x => new { x.OccurredAt, x.RowId });
-        capacityAudit.HasOne<AgentQueueCapacitySetting>().WithMany().HasForeignKey(x => x.SettingId).OnDelete(DeleteBehavior.NoAction);
 
-        var threshold = modelBuilder.Entity<HostMetricThreshold>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<HostMetricThreshold> threshold = modelBuilder.Entity<HostMetricThreshold>();
         threshold.ToTable("HostMetricThresholds", table =>
         {
             table.HasCheckConstraint("CK_HostMetricThresholds_Id_NotEmpty", "[Id] <> '00000000-0000-0000-0000-000000000000'");
@@ -232,15 +224,16 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
         threshold.Property(x => x.Dimension).HasMaxLength(256);
         threshold.Property(x => x.Version).IsRowVersion();
 
-        var thresholdAudit = modelBuilder.Entity<HostMetricThresholdAudit>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<HostMetricThresholdAudit> thresholdAudit = modelBuilder.Entity<HostMetricThresholdAudit>();
         thresholdAudit.ToTable("HostMetricThresholdAudits");
         thresholdAudit.HasKey(x => x.RowId).IsClustered();
         thresholdAudit.Property(x => x.RowId).UseIdentityColumn();
+        thresholdAudit.Property(x => x.Source).HasMaxLength(128);
+        thresholdAudit.Property(x => x.Dimension).HasMaxLength(256);
         thresholdAudit.Property(x => x.Version).HasColumnType("binary(8)").IsRequired();
         thresholdAudit.HasIndex(x => new { x.DeviceId, x.OccurredAt, x.RowId });
-        thresholdAudit.HasOne<HostMetricThreshold>().WithMany().HasForeignKey(x => x.ThresholdId).OnDelete(DeleteBehavior.NoAction);
 
-        var metricSetting = modelBuilder.Entity<AgentMetricSetting>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<AgentMetricSetting> metricSetting = modelBuilder.Entity<AgentMetricSetting>();
         metricSetting.ToTable("MetricSettings", table => table.HasCheckConstraint("CK_MetricSettings_Id_NotEmpty", "[Id] <> '00000000-0000-0000-0000-000000000000'"));
         metricSetting.HasKey(x => x.Id).IsClustered(false);
         metricSetting.Property(x => x.Id).ValueGeneratedNever();
@@ -249,7 +242,7 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
         metricSetting.HasIndex(x => x.DeviceId).IsUnique().HasFilter(null);
         metricSetting.Property(x => x.Version).IsRowVersion();
 
-        var metricAudit = modelBuilder.Entity<AgentMetricSettingAudit>();
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<AgentMetricSettingAudit> metricAudit = modelBuilder.Entity<AgentMetricSettingAudit>();
         metricAudit.ToTable("MetricSettingAudits");
         metricAudit.HasKey(x => x.RowId).IsClustered();
         metricAudit.Property(x => x.RowId).UseIdentityColumn();
@@ -261,7 +254,6 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
         metricAudit.Property(x => x.ChangeVersion).HasColumnType("binary(8)").IsRequired();
         metricAudit.HasIndex(x => new { x.DeviceId, x.OccurredAt, x.RowId });
         metricAudit.HasIndex(x => new { x.OccurredAt, x.RowId });
-        metricAudit.HasOne<AgentMetricSetting>().WithMany().HasForeignKey(x => x.SettingId).OnDelete(DeleteBehavior.NoAction);
     }
 }
 
@@ -270,6 +262,7 @@ public sealed class HostMonitoringDesignTimeFactory : IDesignTimeDbContextFactor
     public HostMonitoringDbContext CreateDbContext(string[] args) => new(
         new DbContextOptionsBuilder<HostMonitoringDbContext>()
             .UseSqlServer("Server=(localdb)\\MSSQLLocalDB;Database=Vigiloom_Host_Development;Integrated Security=true;Encrypt=false",
-                sql => sql.MigrationsHistoryTable(HostMonitoringDbContext.MigrationHistory, "agent"))
+                sql => sql.UseCompatibilityLevel(SqlServerRegistration.CompatibilityLevel)
+                    .MigrationsHistoryTable(HostMonitoringDbContext.MigrationHistory, "agent"))
             .Options);
 }

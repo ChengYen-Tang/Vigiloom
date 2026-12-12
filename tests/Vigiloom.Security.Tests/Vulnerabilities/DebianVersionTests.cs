@@ -22,9 +22,9 @@ public sealed class DebianVersionTests
     [DataRow("1.0a", "1.0.", -1)]
     public void Compare_UsesDebianPolicy(string left, string right, int expected)
     {
-        Assert.IsTrue(DebianVersion.TryCompare(left, right, out var result));
+        Assert.IsTrue(DebianVersion.TryCompare(left, right, out int result));
         Assert.AreEqual(expected, Math.Sign(result));
-        Assert.IsTrue(DebianVersion.TryCompare(right, left, out var reverse));
+        Assert.IsTrue(DebianVersion.TryCompare(right, left, out int reverse));
         Assert.AreEqual(-expected, Math.Sign(reverse));
     }
 
@@ -67,15 +67,15 @@ public sealed class DebianVersionTests
             ("1.0a", "1.0+"), ("1.0A", "1.0a"),
             ("1.0", "1.0a"), ("1.0a", "1.0.")
         ];
-        foreach (var (left, right) in pairs)
+        foreach ((string left, string right) in pairs)
         {
-            Assert.IsTrue(DebianVersion.TryCompare(left, right, out var actual));
-            var operation = actual < 0 ? "lt" : actual > 0 ? "gt" : "eq";
-            var start = new ProcessStartInfo("/usr/bin/dpkg") { UseShellExecute = false, RedirectStandardError = false };
+            Assert.IsTrue(DebianVersion.TryCompare(left, right, out int actual));
+            string operation = actual < 0 ? "lt" : actual > 0 ? "gt" : "eq";
+            ProcessStartInfo start = new("/usr/bin/dpkg") { UseShellExecute = false, RedirectStandardError = false };
             start.ArgumentList.Add("--compare-versions"); start.ArgumentList.Add(left); start.ArgumentList.Add(operation); start.ArgumentList.Add(right);
-            using var process = Process.Start(start);
+            using Process? process = Process.Start(start);
             Assert.IsNotNull(process);
-            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(5));
             Exception? failure = null;
             try
             {
@@ -93,7 +93,7 @@ public sealed class DebianVersionTests
                         try { process.Kill(entireProcessTree: true); }
                         catch (InvalidOperationException) when (process.HasExited) { }
                         catch (Exception ex) { cleanupError = ex; }
-                        using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                        using CancellationTokenSource cleanup = new(TimeSpan.FromSeconds(5));
                         try { await process.WaitForExitAsync(cleanup.Token); }
                         catch (Exception ex) { cleanupError = cleanupError is null ? ex : new AggregateException(cleanupError, ex); }
                     }

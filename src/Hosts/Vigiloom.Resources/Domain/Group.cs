@@ -20,7 +20,6 @@ public sealed class Group
     public string Name { get; private set; } = null!;
     public string? Description { get; private set; }
     public bool IsPublic { get; private set; }
-    public string? PublicDisplayName { get; private set; }
     public string? PublicPolicyVersion { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
@@ -36,12 +35,12 @@ public sealed class Group
 
     public void Touch(DateTimeOffset now) => UpdatedAt = now.ToUniversalTime();
 
-    public void SetPublication(bool isPublic, string? displayName, string? policyVersion, DateTimeOffset now)
+    public void SetPublication(bool isPublic, string? policyVersion, DateTimeOffset now)
     {
-        if (isPublic && (policyVersion != PublicationPolicy.BaselineVersion || !PublicationPolicy.TryValidateName(displayName, out _)))
-            throw new ArgumentException("An approved publication policy and public name are required.");
+        if (isPublic && (policyVersion != PublicationPolicy.BaselineVersion || !PublicationPolicy.TryValidateName(Name, out _)))
+            throw new ArgumentException("An approved publication policy and a valid group name are required.");
         IsPublic = isPublic;
-        if (isPublic) { PublicDisplayName = displayName; PublicPolicyVersion = policyVersion; }
+        if (isPublic) PublicPolicyVersion = policyVersion;
         Touch(now);
     }
 }

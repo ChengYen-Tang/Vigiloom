@@ -9,7 +9,7 @@ internal static class HostInboxEndpoints
 {
     public static void MapHostInboxEndpoints(this WebApplication app)
     {
-        var inbox = app.MapGroup("/api/v1/settings/agent-inbox").RequireAuthorization("Administrator").RequireRateLimiting("api-client");
+        RouteGroupBuilder inbox = app.MapGroup("/api/v1/settings/agent-inbox").RequireAuthorization("Administrator").RequireRateLimiting("api-client");
         inbox.MapGet("/", async (HostInboxSettings settings, CancellationToken token) => Results.Ok(await settings.GetAsync(token)))
             .Produces<AgentInboxSettingsSnapshot>().ProducesProblem(401).ProducesProblem(403).ProducesProblem(429);
         inbox.MapPost("/cutover", async (AgentInboxCutoverRequest input, HostInboxSettings settings, HttpContext context, CancellationToken token) =>
@@ -38,7 +38,7 @@ internal static class HostInboxEndpoints
                 catch (AgentInboxNotReadyException) { return Results.Conflict(); }
             }, allowApiCredential: false);
         }).Produces(204).Produces(409).ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403).ProducesProblem(429);
-        var replay = app.MapGroup("/api/v1/agent-management/replay-policy").RequireAuthorization("Administrator").RequireRateLimiting("api-client");
+        RouteGroupBuilder replay = app.MapGroup("/api/v1/agent-management/replay-policy").RequireAuthorization("Administrator").RequireRateLimiting("api-client");
         replay.MapGet("/", async (HttpContext context, HostReplayPolicy policy, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "no-store";
@@ -61,8 +61,8 @@ internal static class HostInboxEndpoints
         {
             try
             {
-                var input = command.Input;
-                var preview = await settings.PreviewAsync(input.ReplaySeconds, input.RetentionDays, input.Version, command.Actor, token);
+                AgentInboxPreviewRequest input = command.Input;
+                AgentInboxSettingsPreview? preview = await settings.PreviewAsync(input.ReplaySeconds, input.RetentionDays, input.Version, command.Actor, token);
                 return preview is null ? Results.Conflict() : Results.Ok(preview);
             }
             catch (ArgumentException) { return Results.BadRequest(); }
@@ -71,7 +71,7 @@ internal static class HostInboxEndpoints
         {
             try
             {
-                var input = command.Input;
+                AgentInboxSettingsUpdate input = command.Input;
                 return await settings.UpdateAsync(input.ReplaySeconds, input.RetentionDays, input.Version, input.ConfirmationToken, command.Actor, token)
                     ? Results.NoContent() : Results.Conflict();
             }
@@ -83,7 +83,7 @@ internal static class HostInboxEndpoints
         {
             try
             {
-                var result = await policy.TransitionAsync(command.Input.Target, command.Input.Version, command.Actor, token);
+                AgentReplayPolicyView? result = await policy.TransitionAsync(command.Input.Target, command.Input.Version, command.Actor, token);
                 return result is null ? Results.Conflict() : Results.Ok(result);
             }
             catch (ArgumentException) { return Results.BadRequest(); }

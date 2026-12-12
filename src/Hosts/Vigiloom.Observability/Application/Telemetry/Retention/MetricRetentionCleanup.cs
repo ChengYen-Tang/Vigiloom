@@ -13,11 +13,11 @@ internal sealed class MetricRetentionCleanup(IDbContextFactory<ServiceObservabil
     internal async Task<(long Pruned, long Expired)> RunAsync(CancellationToken token)
     {
         await TelemetryRetentionSettings.EnsureAsync(contexts, token);
-        await using var query = await contexts.CreateDbContextAsync(token);
-        var policy = await query.TelemetryRetentionSettings.AsNoTracking().SingleAsync(x => x.Slot == 1, token);
-        var now = await query.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
-        var cutoff = now.AddDays(-policy.MetricRawDays).AddMinutes(-5);
-        var summaryCutoff = now.AddDays(-policy.MetricRollupDays).AddMinutes(-5);
+        await using ServiceObservabilityDbContext query = await contexts.CreateDbContextAsync(token);
+        Domain.Telemetry.TelemetryRetentionSetting? policy = await query.TelemetryRetentionSettings.AsNoTracking().SingleAsync(x => x.Slot == 1, token);
+        DateTimeOffset now = await query.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
+        DateTimeOffset cutoff = now.AddDays(-policy.MetricRawDays).AddMinutes(-5);
+        DateTimeOffset summaryCutoff = now.AddDays(-policy.MetricRollupDays).AddMinutes(-5);
         DateTimeOffset cursorStart = DateTimeOffset.UnixEpoch;
         long cursorRow = 0, pruned = 0, expired = 0;
         while (true)
@@ -41,7 +41,7 @@ internal sealed class MetricRetentionCleanup(IDbContextFactory<ServiceObservabil
         }
         while (true)
         {
-            var ids = query.MetricContexts.Where(x => !query.MetricPoints.Any(point => point.ContextId == x.RowId && point.ServiceId == x.ServiceId))
+            IQueryable<long> ids = query.MetricContexts.Where(x => !query.MetricPoints.Any(point => point.ContextId == x.RowId && point.ServiceId == x.ServiceId))
                 .OrderBy(x => x.RowId).Select(x => x.RowId).Take(500);
             if (await query.MetricContexts.Where(x => ids.Contains(x.RowId)).ExecuteDeleteAsync(token) < 500) break;
         }
@@ -50,23 +50,23 @@ internal sealed class MetricRetentionCleanup(IDbContextFactory<ServiceObservabil
 
     internal async Task<int> ProcessAsync(Guid serviceId, long rowId, CancellationToken token)
     {
-        await using var db = await contexts.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
-        var policy = await db.TelemetryRetentionSettings.FromSqlRaw("SELECT * FROM [service].[TelemetryRetentionSettings] WITH (UPDLOCK, HOLDLOCK) WHERE [Slot] = 1").SingleAsync(token);
+        await using ServiceObservabilityDbContext db = await contexts.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+        Domain.Telemetry.TelemetryRetentionSetting? policy = await db.TelemetryRetentionSettings.FromSqlRaw("SELECT * FROM [service].[TelemetryRetentionSettings] WITH (UPDLOCK, HOLDLOCK) WHERE [Slot] = 1").SingleAsync(token);
         if (!await ServiceInstanceResolver.LockServiceAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(), serviceId, token)) return 0;
-        var state = await db.MetricRollupWindows.SingleOrDefaultAsync(x => x.RowId == rowId && x.ServiceId == serviceId, token);
+        Domain.Telemetry.MetricRollupWindow? state = await db.MetricRollupWindows.SingleOrDefaultAsync(x => x.RowId == rowId && x.ServiceId == serviceId, token);
         if (state is null) return 0;
-        var service = await db.Services.SingleAsync(x => x.Id == serviceId, token);
-        var now = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
-        var end = state.WindowStart.AddMinutes(5);
-        var expiring = service.MetricRetainedAfter >= end;
+        Domain.MonitoredService? service = await db.Services.SingleAsync(x => x.Id == serviceId, token);
+        DateTimeOffset now = await db.Database.SqlQueryRaw<DateTimeOffset>("SELECT TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00') AS [Value]").SingleAsync(token);
+        DateTimeOffset end = state.WindowStart.AddMinutes(5);
+        bool expiring = service.MetricRetainedAfter >= end;
         if (!expiring && end > now.AddDays(-policy.MetricRawDays)) return 0;
 
         if (expiring || end <= now.AddDays(-policy.MetricRollupDays))
         {
             // Advance the rejection boundary in time order so existing older windows remain readable.
             if (await db.MetricRollupWindows.AnyAsync(x => x.ServiceId == serviceId && x.WindowStart < state.WindowStart, token)) return 0;
-            var (safe, finished) = await MetricWindowPruning.RemoveExpiredBatchAsync(db, state, token);
+            (bool safe, bool finished) = await MetricWindowPruning.RemoveExpiredBatchAsync(db, state, token);
             if (!safe) return 0;
             if (service.MetricRetainedAfter is null || service.MetricRetainedAfter < end) service.MetricRetainedAfter = end;
             if (!finished)

@@ -9,8 +9,8 @@ public sealed class AdministratorRecovery(IdentityAccessDbContext db, UserManage
 {
     public async Task<string?> IssueCodeAsync(string userName, CancellationToken cancellationToken = default)
     {
-        await using var transaction = await AccountMutationLock.AcquireAsync(db, cancellationToken);
-        var account = await users.FindByNameAsync(userName);
+        await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await AccountMutationLock.AcquireAsync(db, cancellationToken);
+        Account? account = await users.FindByNameAsync(userName);
         if (account is null || !await users.IsInRoleAsync(account, BuiltInRoles.Administrator)) return null;
         if (await users.HasPasswordAsync(account)) EnsureSuccess(await users.RemovePasswordAsync(account));
         if (await users.GetTwoFactorEnabledAsync(account))
@@ -21,7 +21,7 @@ public sealed class AdministratorRecovery(IdentityAccessDbContext db, UserManage
         }
         if (await users.IsLockedOutAsync(account)) EnsureSuccess(await users.SetLockoutEndDateAsync(account, null));
         EnsureSuccess(await users.UpdateSecurityStampAsync(account));
-        var code = await users.GeneratePasswordResetTokenAsync(account);
+        string code = await users.GeneratePasswordResetTokenAsync(account);
         db.AccountAuditEvents.Add(new AccountAuditEvent(null, account.Id, "LocalAdministratorRecovery", DateTimeOffset.UtcNow));
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);

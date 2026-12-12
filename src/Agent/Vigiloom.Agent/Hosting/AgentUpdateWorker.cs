@@ -15,26 +15,26 @@ internal sealed class AgentUpdateWorker(AgentVersionClient client, AgentSettings
         string? previousStatus = null;
         while (!stoppingToken.IsCancellationRequested)
         {
-            var directory = configuration["Vigiloom:Agent:StateDirectory"];
-            var server = configuration["Vigiloom:Agent:Server"];
-            var socket = configuration["Vigiloom:Agent:UpdaterSocket"];
-            var pipe = configuration["Vigiloom:Agent:UpdaterPipe"];
-            var rid = OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.X64 && !string.IsNullOrWhiteSpace(socket)
+            string? directory = configuration["Vigiloom:Agent:StateDirectory"];
+            string? server = configuration["Vigiloom:Agent:Server"];
+            string? socket = configuration["Vigiloom:Agent:UpdaterSocket"];
+            string? pipe = configuration["Vigiloom:Agent:UpdaterPipe"];
+            string? rid = OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.X64 && !string.IsNullOrWhiteSpace(socket)
                 ? "linux-x64" : OperatingSystem.IsWindows() && pipe == WindowsUpdaterClient.PipeName
                     ? RuntimeInformation.ProcessArchitecture switch { Architecture.X64 => "win-x64", Architecture.X86 => "win-x86", _ => null }
                     : null;
             if (rid is not null && !string.IsNullOrWhiteSpace(directory) &&
-                Uri.TryCreate(server, UriKind.Absolute, out var uri))
+                Uri.TryCreate(server, UriKind.Absolute, out Uri? uri))
             {
                 try
                 {
-                    var vault = new IdentityVault(directory);
-                    var fetched = await client.GetAsync(vault, uri, stoppingToken);
-                    var status = fetched.Status.ToString();
+                    IdentityVault vault = new(directory);
+                    AgentVersionFetch fetched = await client.GetAsync(vault, uri, stoppingToken);
+                    string? status = fetched.Status.ToString();
                     if (fetched.Status is AgentVersionFetchStatus.NoAssignment or AgentVersionFetchStatus.Available)
                     {
-                        var incompatible = fetched.Status == AgentVersionFetchStatus.Available && fetched.Target?.RuntimeIdentifier != rid;
-                        var handoff = await client.CreateHandoffAsync(vault, uri, fetched, stoppingToken, incompatible);
+                        bool incompatible = fetched.Status == AgentVersionFetchStatus.Available && fetched.Target?.RuntimeIdentifier != rid;
+                        UpdateHandoff? handoff = await client.CreateHandoffAsync(vault, uri, fetched, stoppingToken, incompatible);
                         // A changed runtime configuration must not send an old target or credential.
                         if (handoff is not null && directory == configuration["Vigiloom:Agent:StateDirectory"] &&
                             server == configuration["Vigiloom:Agent:Server"] && socket == configuration["Vigiloom:Agent:UpdaterSocket"] &&
@@ -64,7 +64,7 @@ internal sealed class AgentUpdateWorker(AgentVersionClient client, AgentSettings
                     }
                 }
             }
-            var seconds = settings.Current.SettingsPollSeconds * (0.8 + Random.Shared.NextDouble() * 0.4);
+            double seconds = settings.Current.SettingsPollSeconds * (0.8 + Random.Shared.NextDouble() * 0.4);
             try
             {
                 if (notifications is null) await Task.Delay(TimeSpan.FromSeconds(seconds), clock, stoppingToken);

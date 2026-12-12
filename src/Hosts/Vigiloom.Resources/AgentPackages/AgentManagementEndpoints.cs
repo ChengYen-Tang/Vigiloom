@@ -11,7 +11,7 @@ internal static class AgentManagementEndpoints
 {
     internal static void MapAgentManagement(this WebApplication app)
     {
-        var admin = app.MapGroup("/api/v1/agent-management").RequireAuthorization(WorkspaceAccess.Administrator).RequireRateLimiting("api-client");
+        RouteGroupBuilder admin = app.MapGroup("/api/v1/agent-management").RequireAuthorization(WorkspaceAccess.Administrator).RequireRateLimiting("api-client");
         admin.MapGet("/devices/{id:guid}", async (Guid id, HttpContext context, AgentRegistration agents, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "no-store";
@@ -20,7 +20,7 @@ internal static class AgentManagementEndpoints
         admin.MapPost("/devices/{id:guid}/enrollments", async (Guid id, HttpContext context, AgentRegistration agents, CancellationToken token) =>
             await ApiMutation.ExecuteAsync(context, async actor =>
             {
-                var result = await agents.IssueAsync(id, actor, token);
+                AgentEnrollmentIssue? result = await agents.IssueAsync(id, actor, token);
                 context.Response.Headers.CacheControl = "no-store";
                 return result.Status switch
                 {
@@ -62,7 +62,7 @@ internal static class AgentManagementEndpoints
         {
             try
             {
-                var stream = await installers.OpenAsync(version, rid, token);
+                Stream? stream = await installers.OpenAsync(version, rid, token);
                 return stream is null ? Results.NotFound() : Results.File(stream, "application/octet-stream", GitHubAgentReleases.InstallerName(rid));
             }
             catch (ArgumentException) { return Results.BadRequest(); }

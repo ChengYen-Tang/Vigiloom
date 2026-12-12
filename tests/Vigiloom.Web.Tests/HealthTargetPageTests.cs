@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using AngleSharp.Html.Parser;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -20,12 +19,12 @@ namespace Vigiloom.Web.Tests;
 public sealed class HealthTargetPageTests(TestContext context)
 {
     [TestMethod]
-    public Task AdministratorCanConfigureNetworkAndHealthTarget() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+    public Task AdministratorCanConfigureNetworkAndHealthTargetThroughApi() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
     {
-        using var identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
-        var serviceId = Guid.CreateVersion7();
-        var state = new Observation(serviceId);
-        using var web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+        Guid serviceId = Guid.CreateVersion7();
+        Observation state = new(serviceId);
+        using WebApplicationFactory<Program> web = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Services:Identity:Url", identity.Address);
             builder.UseSetting("Services:Observability:Url", "http://observability");
@@ -37,38 +36,31 @@ public sealed class HealthTargetPageTests(TestContext context)
                 services.AddHttpClient<InstanceManagement>().ConfigurePrimaryHttpMessageHandler(() => state);
             });
         });
-        using var anonymous = PingTestSite.Client(web);
-        using var reader = PingTestSite.Client(web);
-        using var admin = PingTestSite.Client(web);
+        using HttpClient anonymous = PingTestSite.Client(web);
+        using HttpClient reader = PingTestSite.Client(web);
+        using HttpClient admin = PingTestSite.Client(web);
         await PingTestSite.LoginAsync(reader, "reader", token);
         await PingTestSite.LoginAsync(admin, "admin", token);
-        var url = $"/settings/service-health?service={serviceId:D}";
-        using (var denied = await anonymous.GetAsync(url, token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
-        using (var denied = await reader.GetAsync(url, token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
-        using (var denied = await admin.PutAsJsonAsync("/api/v1/service-health/networks/", new HealthNetworkPolicyInput(["10.0.0.0/8"], "v1"), token))
+        const string networks = "/api/v1/service-health/networks";
+        const string targets = "/api/v1/service-health/targets";
+        HealthNetworkPolicyInput networkInput = new(["10.0.0.0/8"], "v1");
+        using (HttpResponseMessage denied = await anonymous.GetAsync(networks, token))
+            Assert.AreEqual(HttpStatusCode.Unauthorized, denied.StatusCode);
+        using (HttpResponseMessage denied = await reader.PutAsJsonAsync(networks, networkInput, token))
+            Assert.AreEqual(HttpStatusCode.Forbidden, denied.StatusCode);
+        using (HttpResponseMessage denied = await admin.PutAsJsonAsync(networks, networkInput, token))
             Assert.AreEqual(HttpStatusCode.BadRequest, denied.StatusCode);
-        async Task<Dictionary<string, string>> Form(string name)
-        {
-            using var response = await admin.GetAsync(url, token);
-            var doc = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
-            var form = doc.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == name);
-            return form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
-        }
-        var networks = await Form("health-networks");
-        networks["NetworkForm.Text"] = "10.0.0.0/8";
-        using (var saved = await admin.PostAsync(url, new FormUrlEncodedContent(networks), token))
-            Assert.Contains("網段設定已儲存", WebUtility.HtmlDecode(await saved.Content.ReadAsStringAsync(token)));
+
+        await CookieApi.UseAntiforgeryAsync(admin, token);
+        using (HttpResponseMessage saved = await admin.PutAsJsonAsync(networks, networkInput, token))
+            saved.EnsureSuccessStatusCode();
         Assert.Contains("10.0.0.0/8", state.Networks);
-        var target = await Form("health-target");
-        target["TargetForm.Endpoint"] = "https://example.test/health";
-        target["TargetForm.IntervalSeconds"] = "30";
-        target["TargetForm.TimeoutSeconds"] = "5";
-        target["TargetForm.FailureThreshold"] = "3";
-        target["TargetForm.RecoveryThreshold"] = "2";
-        target["TargetForm.Enabled"] = "true";
-        using (var saved = await admin.PostAsync(url, new FormUrlEncodedContent(target), token))
-            Assert.Contains("健康檢查設定已儲存", WebUtility.HtmlDecode(await saved.Content.ReadAsStringAsync(token)));
-        Assert.AreEqual("https://example.test/health", state.Target?.Endpoint);
+
+        HealthTargetInput settings = new("https://example.test/health", 30, 5, 3, 2, true, "v1");
+        using HttpResponseMessage created = await admin.PostAsJsonAsync(targets, new CreateHealthTargetInput(serviceId, null, settings), token);
+        Assert.AreEqual(HttpStatusCode.Created, created.StatusCode);
+        Assert.AreEqual(settings.Endpoint, state.Target?.Endpoint);
+        Assert.AreEqual(serviceId, state.Target?.ServiceId);
     }, context.CancellationToken);
 
     private sealed class Applications(Guid id) : IApplicationManagement
@@ -86,13 +78,13 @@ public sealed class HealthTargetPageTests(TestContext context)
         public HealthTargetSnapshot? Target { get; private set; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var path = request.RequestUri!.AbsolutePath;
+            string path = request.RequestUri!.AbsolutePath;
             object value;
             if (path.EndsWith("/networks", StringComparison.Ordinal))
             {
                 if (request.Method == HttpMethod.Put)
                 {
-                    var command = (await request.Content!.ReadFromJsonAsync<UpdateHealthNetworkCommand>(cancellationToken: token))!;
+                    UpdateHealthNetworkCommand command = (await request.Content!.ReadFromJsonAsync<UpdateHealthNetworkCommand>(cancellationToken: token))!;
                     Assert.AreNotEqual(Guid.Empty, command.ActorId);
                     Networks = command.Input.Networks;
                 }
@@ -102,14 +94,14 @@ public sealed class HealthTargetPageTests(TestContext context)
             {
                 if (request.Method == HttpMethod.Post)
                 {
-                    var command = (await request.Content!.ReadFromJsonAsync<CreateHealthTargetCommand>(cancellationToken: token))!;
+                    CreateHealthTargetCommand command = (await request.Content!.ReadFromJsonAsync<CreateHealthTargetCommand>(cancellationToken: token))!;
                     Assert.AreEqual(serviceId, command.Input.ServiceId);
                     Assert.AreNotEqual(Guid.Empty, command.ActorId);
-                    var input = command.Input.Settings;
+                    HealthTargetInput input = command.Input.Settings;
                     Target = new(Guid.CreateVersion7(), serviceId, null, input.Endpoint, input.IntervalSeconds, input.TimeoutSeconds, input.FailureThreshold, input.RecoveryThreshold, input.Enabled, "v1");
                     value = new HealthTargetResult(HealthTargetStatus.Saved, Target);
                 }
-                else value = Target is null ? Array.Empty<HealthTargetSnapshot>() : new[] { Target };
+                else value = Target is null ? Array.Empty<HealthTargetSnapshot>() : [Target];
             }
             else if (path.EndsWith("/observations", StringComparison.Ordinal)) value = Array.Empty<HealthCheckObservation>();
             else if (path.EndsWith("/lookup", StringComparison.Ordinal) || path.Contains("/instance-admin/services/", StringComparison.Ordinal)) value = Array.Empty<ServiceInstanceSummary>();
