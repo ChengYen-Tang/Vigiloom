@@ -17,10 +17,10 @@ public sealed class ContinuousSpeedUploadTests
         using HttpClient client = new(handler);
         SpeedTrafficBudget budget = new(20 * 1024 * 1024, () => { }, TestContext.CancellationToken);
         OoklaServer server = new() { Id = 1, Url = "http://speedtest.example.com:8080/speedtest/upload.php" };
-        Task<(long Bytes, long Milliseconds, int Failures, bool TimedOut)> pending = ContinuousSpeedUpload.RunAsync(client, server, budget, 10, 1000, 5, 4,
+        Task<SpeedPhaseResult> pending = ContinuousSpeedUpload.RunAsync(client, server, budget, 10, 1000, 5, 4,
             _ => { }, TestContext.CancellationToken);
         await handler.NextRequestStarted.Task.WaitAsync(TimeSpan.FromSeconds(3), TestContext.CancellationToken);
-        (long Bytes, long Milliseconds, int Failures, bool TimedOut) result = await pending;
+        SpeedPhaseResult result = await pending;
         Assert.AreEqual(1, handler.Probes);
         Assert.IsGreaterThanOrEqualTo(5, handler.Requests);
         Assert.AreEqual(0, result.Failures);

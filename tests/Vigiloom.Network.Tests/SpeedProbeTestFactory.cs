@@ -23,7 +23,7 @@ internal static class SpeedProbeTestFactory
                 try { sample = await service.GetUploadSpeedAsync(server, phase.Token); }
                 catch (OperationCanceledException) when (phase.IsCancellationRequested && !token.IsCancellationRequested)
                 {
-                    return (bytes, elapsed, failures + 1, true);
+                    return new(bytes, elapsed, failures + 1, true);
                 }
                 long transferred = Math.Max(0, sample.BytesProcessed);
                 long duration = Math.Max(0, sample.ElapsedMilliseconds);
@@ -41,6 +41,6 @@ internal static class SpeedProbeTestFactory
                     update(SpeedMeasurementMath.CalculateTrimmedRate(samples));
                 }
             }
-            return (bytes, elapsed, failures, false);
+            return new(bytes, elapsed, failures, false);
         });
 }

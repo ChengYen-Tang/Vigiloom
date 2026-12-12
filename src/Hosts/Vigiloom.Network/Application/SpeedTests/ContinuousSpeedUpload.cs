@@ -14,7 +14,7 @@ internal static class ContinuousSpeedUpload
     private const int MaximumBytes = 4 * 1024 * 1024;
     private const int SampleMilliseconds = 500;
 
-    internal static async Task<(long Bytes, long Milliseconds, int Failures, bool TimedOut)> RunAsync(
+    internal static async Task<SpeedPhaseResult> RunAsync(
         HttpClient client, IServer server, SpeedTrafficBudget budget, int maxMiB, int targetMilliseconds,
         double phaseDeadlineSeconds, int maxConnections, Action<double?> update, CancellationToken deadline)
     {
@@ -24,7 +24,7 @@ internal static class ContinuousSpeedUpload
         try { endpoint = await ResolveEndpointAsync(client, new Uri(server.Url), phase.Token); }
         catch (OperationCanceledException) when (phase.IsCancellationRequested && !deadline.IsCancellationRequested)
         {
-            return (0, 0, 1, true);
+            return new(0, 0, 1, true);
         }
 
         using CancellationTokenSource transfer = CancellationTokenSource.CreateLinkedTokenSource(phase.Token);
@@ -48,7 +48,7 @@ internal static class ContinuousSpeedUpload
                     int allowed = 4;
                     while (clock.ElapsedMilliseconds < targetMilliseconds / 2 && index >= allowed)
                     {
-                        await Task.Delay(500, transfer.Token);
+                        await Task.Delay(SampleMilliseconds, transfer.Token);
                         allowed = SpeedMeasurementMath.NextDownloadConcurrency(4, 1,
                             Interlocked.Read(ref confirmed), clock.ElapsedMilliseconds);
                     }
@@ -95,6 +95,8 @@ internal static class ContinuousSpeedUpload
 
         Task? workers = Task.WhenAll(Enumerable.Range(0, Math.Max(1, maxConnections)).Select(LaneAsync));
         long lastTime = 0, lastBytes = 0;
+        SpeedStability stability = new();
+        bool stable = false;
         bool stoppedAtTarget = false;
         try
         {
@@ -104,6 +106,8 @@ internal static class ContinuousSpeedUpload
                 catch (OperationCanceledException) when (transfer.IsCancellationRequested) { }
                 if (transfer.IsCancellationRequested) break;
                 RecordSample();
+                stable = stability.Record(lastTime, budget.BytesSent - before) && lastBytes > 0;
+                if (stable) break;
             }
         }
         finally
@@ -112,11 +116,11 @@ internal static class ContinuousSpeedUpload
             transfer.Cancel();
             await workers;
         }
-        RecordSample();
+        if (!stable) RecordSample();
         deadline.ThrowIfCancellationRequested();
         long elapsedMilliseconds = stoppedAtTarget ? targetMilliseconds : Math.Min(clock.ElapsedMilliseconds, targetMilliseconds);
         bool timedOut = phase.IsCancellationRequested && !deadline.IsCancellationRequested;
-        return (Math.Max(0, budget.BytesSent - before), elapsedMilliseconds, Volatile.Read(ref failed), timedOut);
+        return new(Math.Max(0, budget.BytesSent - before), elapsedMilliseconds, Volatile.Read(ref failed), timedOut, stable);
 
         void RecordSample()
         {

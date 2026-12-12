@@ -23,7 +23,7 @@ public sealed class SpeedtestNetProbe : ISpeedProbe
     internal const int DefaultParallelRequests = 4;
     private readonly ISpeedTestService? testService;
     private readonly Func<IServer, SpeedLease, Action<double?>, CancellationToken,
-        Task<(long Bytes, long Milliseconds, int Failures, bool TimedOut)>>? testUpload;
+        Task<SpeedPhaseResult>>? testUpload;
     private readonly IHttpMessageHandlerFactory? handlerFactory;
     private readonly int targetMilliseconds;
     private readonly int parallelRequests;
@@ -39,7 +39,7 @@ public sealed class SpeedtestNetProbe : ISpeedProbe
     }
     internal SpeedtestNetProbe(ISpeedTestService testService, int targetMilliseconds,
         Func<IServer, SpeedLease, Action<double?>, CancellationToken,
-            Task<(long Bytes, long Milliseconds, int Failures, bool TimedOut)>> testUpload)
+            Task<SpeedPhaseResult>> testUpload)
     {
         this.testService = testService;
         this.testUpload = testUpload;
@@ -128,12 +128,14 @@ public sealed class SpeedtestNetProbe : ISpeedProbe
                 downloadServers = [selected];
             }
             latency = (await service.GetServerLatencyAsync(selected, deadline.Token)).LatencyMilliseconds;
-            (long Bytes, long Milliseconds, int Failures, bool TimedOut) down = await MeasureDownloadAsync(value => download = value);
-            (long Bytes, long Milliseconds, int Failures, bool TimedOut) up = await MeasureUploadAsync(value => upload = value);
+            SpeedPhaseResult down = await MeasureDownloadAsync(value => download = value);
+            SpeedPhaseResult up = await MeasureUploadAsync(value => upload = value);
             bytes = down.Bytes + up.Bytes;
-            bool sufficientDuration = down.Milliseconds >= targetMilliseconds && up.Milliseconds >= targetMilliseconds;
+            deadline.Token.ThrowIfCancellationRequested();
+            bool sufficientDuration = down.HasEnoughData(targetMilliseconds) && up.HasEnoughData(targetMilliseconds);
             SpeedTestState state = budget.Reached ? SpeedTestState.BudgetExceeded :
-                download is not null && upload is not null && down.Failures == 0 && up.Failures == 0 && sufficientDuration
+                download is not null && upload is not null && down.Failures == 0 && up.Failures == 0 &&
+                !down.TimedOut && !up.TimedOut && sufficientDuration
                 ? SpeedTestState.Success : download is not null || upload is not null ? SpeedTestState.Partial : SpeedTestState.Failed;
             return Result(state, state == SpeedTestState.Success ? null : down.TimedOut || up.TimedOut ? "phase_timeout" : sufficientDuration ? "measurement_incomplete" : "short_sample");
         }
@@ -169,7 +171,7 @@ public sealed class SpeedtestNetProbe : ISpeedProbe
             return ids.Where(found.ContainsKey).Select(id => found[id]).ToArray();
         }
 
-        Task<(long Bytes, long Milliseconds, int Failures, bool TimedOut)> MeasureUploadAsync(Action<double?> update) =>
+        Task<SpeedPhaseResult> MeasureUploadAsync(Action<double?> update) =>
             testUpload is not null
                 ? testUpload(selected!, lease, update, deadline.Token)
                 : ContinuousSpeedUpload.RunAsync(transport!, selected!, budget, lease.MaxMiB,
@@ -177,12 +179,12 @@ public sealed class SpeedtestNetProbe : ISpeedProbe
                     multiServerDownload && serverId is null ? 6 : parallelRequests,
                     update, deadline.Token);
 
-        async Task<(long Bytes, long Milliseconds, int Failures, bool TimedOut)> MeasureDownloadAsync(Action<double?> update)
+        async Task<SpeedPhaseResult> MeasureDownloadAsync(Action<double?> update)
         {
             long total = 0, milliseconds = 0;
             List<(long Bytes, long Milliseconds)> rateSamples = new();
             int failures = 0;
-            bool timedOut = false;
+            bool timedOut = false, downloadStable = false, retried = false;
             int batchMiB = 1;
             int maximumDownloadSize = 4000;
             int downloadConcurrency = parallelRequests;
@@ -190,19 +192,33 @@ public sealed class SpeedtestNetProbe : ISpeedProbe
             using CancellationTokenSource phaseDeadline = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
             phaseDeadline.CancelAfter(TimeSpan.FromSeconds(PhaseDeadlineSeconds(lease.TimeoutSeconds)));
             long phaseLimit = Math.Max(1, lease.MaxMiB / 2) * 1024L * 1024L;
+            SpeedStability stability = new();
+            long initialBytes = budget.BytesReceived;
+            long windowStart = 0;
+            Task? tick = null;
             for (int round = 0; round < 256 && milliseconds < targetMilliseconds && total < phaseLimit; round++)
             {
                 int downloadSize = DownloadSize(batchMiB, maximumDownloadSize);
-                ISpeedTestService current = testService ?? CreateService(batchMiB, transport!, parallelRequests, maximumDownloadSize);
                 long before = budget.BytesReceived;
                 System.Diagnostics.Stopwatch batchClock = System.Diagnostics.Stopwatch.StartNew();
                 SpeedHttpTransport.DownloadBatchResponses? responses = guard?.TrackDownloadBatch();
                 SpeedTestResult sample;
                 try
                 {
-                    sample = multiServerDownload && serverId is null && transport is not null
-                        ? await MeasureMultipleAsync()
-                        : await current.GetDownloadSpeedAsync(selected!, phaseDeadline.Token);
+                    Task<SpeedTestResult> batch = multiServerDownload && serverId is null && transport is not null
+                        ? MeasureMultipleAsync()
+                        : (testService ?? CreateService(batchMiB, transport!, downloadConcurrency, maximumDownloadSize))
+                            .GetDownloadSpeedAsync(selected!, null, responses, phaseDeadline.Token, CancellationToken.None);
+                    // Observe actual traffic independently of batch size. Finish the current
+                    // batch normally so all of its bytes and failures contribute to the result.
+                    while (!batch.IsCompleted && !phaseDeadline.IsCancellationRequested)
+                    {
+                        tick ??= Task.Delay(SpeedStability.IntervalMilliseconds, phaseDeadline.Token);
+                        if (await Task.WhenAny(batch, tick) == batch) break;
+                        tick = null;
+                        downloadStable = stability.Record(stopwatch.ElapsedMilliseconds - windowStart, budget.BytesReceived - initialBytes);
+                    }
+                    sample = await batch;
 
                     async Task<SpeedTestResult> MeasureMultipleAsync()
                     {
@@ -225,7 +241,7 @@ public sealed class SpeedtestNetProbe : ISpeedProbe
                                 SpeedTestResult part;
                                 try
                                 {
-                                    part = await worker.GetDownloadSpeedAsync(server, batchDeadline.Token);
+                                    part = await worker.GetDownloadSpeedAsync(server, null, responses, phaseDeadline.Token, batchDeadline.Token);
                                 }
                                 catch (OperationCanceledException) when (batchDeadline.IsCancellationRequested && !phaseDeadline.IsCancellationRequested)
                                 {
@@ -234,12 +250,12 @@ public sealed class SpeedtestNetProbe : ISpeedProbe
                                 bytesProcessed += Math.Max(0, part.BytesProcessed);
                                 succeeded += part.RequestsSucceeded;
                                 failed += part.RequestsFailed;
-                                if (part.RequestsFailed > 0) break;
                                 if (budget.BytesReceived - before >= targetBytes)
                                 {
                                     batchDeadline.Cancel();
                                     break;
                                 }
+                                if (part.RequestsFailed > 0) break;
                                 if (part.RequestsSucceeded == 0)
                                 {
                                     if (!batchDeadline.IsCancellationRequested) failed++;
@@ -278,6 +294,21 @@ public sealed class SpeedtestNetProbe : ISpeedProbe
                 {
                     if (responses is not null) guard!.StopTrackingDownloadBatch(responses);
                 }
+                long transferred = transport is null ? sample.BytesProcessed : budget.BytesReceived - before;
+                total += Math.Max(0, transferred);
+                if (!retried && total < phaseLimit && responses?.OnlyIoFailures(sample.RequestsFailed) == true)
+                {
+                    // Discard one interrupted batch, but charge all its traffic. Require fresh
+                    // stability evidence from the retry, even if the previous window was steady.
+                    retried = true;
+                    downloadConcurrency = Math.Max(downloadServers.Length, downloadConcurrency / 2);
+                    downloadStable = false;
+                    tick = null;
+                    stability = new();
+                    windowStart = stopwatch.ElapsedMilliseconds;
+                    initialBytes = budget.BytesReceived;
+                    continue;
+                }
                 if (downloadSize > 1000 && sample.RequestsSucceeded == 0 &&
                     responses?.OnlyMissingFiles(sample.RequestsFailed) == true)
                 {
@@ -286,8 +317,6 @@ public sealed class SpeedtestNetProbe : ISpeedProbe
                     maximumDownloadSize = SmallerDownloadSize(downloadSize);
                     continue;
                 }
-                long transferred = transport is null ? sample.BytesProcessed : budget.BytesReceived - before;
-                total += Math.Max(0, transferred);
                 milliseconds += Math.Max(0, sample.ElapsedMilliseconds);
                 failures += sample.RequestsFailed;
                 if (sample.RequestsSucceeded == 0 || sample.ElapsedMilliseconds < 0 || transferred <= 0)
@@ -307,11 +336,12 @@ public sealed class SpeedtestNetProbe : ISpeedProbe
                 }
                 rateSamples.Add((transferred, sample.ElapsedMilliseconds));
                 update(SpeedMeasurementMath.CalculateTrimmedRate(rateSamples));
-                if (multiServerDownload && serverId is null && transport is not null && milliseconds < targetMilliseconds / 2)
+                if (downloadStable) break;
+                if (!retried && multiServerDownload && serverId is null && transport is not null && milliseconds < targetMilliseconds / 2)
                     downloadConcurrency = SpeedMeasurementMath.NextDownloadConcurrency(downloadConcurrency, downloadServers.Length, transferred, sample.ElapsedMilliseconds);
                 batchMiB = SpeedMeasurementMath.NextBatchMiB(batchMiB, transferred, sample.ElapsedMilliseconds, milliseconds, phaseLimit - total, targetMilliseconds);
             }
-            return (total, milliseconds, failures, timedOut);
+            return new(total, milliseconds, failures, timedOut, downloadStable);
         }
 
         SpeedMeasurement Result(SpeedTestState state, string? diagnostic)

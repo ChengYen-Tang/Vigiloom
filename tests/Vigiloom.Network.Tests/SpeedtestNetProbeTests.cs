@@ -96,6 +96,20 @@ public sealed class SpeedtestNetProbeTests
         Assert.IsTrue(sides.Skip(firstFallback).All(side => side <= 1500), "A later batch must not retry an unsupported size.");
     }
 
+    [TestMethod]
+    [DataRow(1, SpeedTestState.Success)]
+    [DataRow(int.MaxValue, SpeedTestState.Partial)]
+    public async Task Download_RetriesOneInterruptedBatchOnly(int interruptions, SpeedTestState expected)
+    {
+        ControlledPhaseHandler handler = new(downloadDelayMs: 20, uploadDelayMs: 20, downloadInterruptions: interruptions);
+        SpeedtestNetProbe probe = new(new ControlledPhaseFactory(handler), 150, 4);
+        SpeedMeasurement result = await probe.MeasureAsync(new(Guid.CreateVersion7(), Guid.CreateVersion7(), 512, 10),
+            TestContext.CancellationToken);
+        Assert.AreEqual(expected, result.State, result.DiagnosticCode);
+        if (expected == SpeedTestState.Success) Assert.IsNotNull(result.DownloadMbps);
+        else Assert.IsNull(result.DownloadMbps);
+    }
+
     private static int DownloadSide(string path)
     {
         string file = Path.GetFileNameWithoutExtension(path);

@@ -28,7 +28,8 @@ internal static class SpeedMeasurementMath
     internal static int NextDownloadConcurrency(int current, int serverCount, long bytes, long milliseconds)
     {
         if (serverCount < 1 || milliseconds <= 0 || bytes <= 0) return current;
-        int max = Math.Min(24, serverCount * 6);
+        // Limit simultaneous transfers during the initial burst across multiple servers.
+        int max = Math.Min(12, serverCount * 6);
         double estimated = bytes / (double)milliseconds * 1000d / 750_000d;
         return Math.Clamp((int)Math.Min(max, Math.Ceiling(estimated)), Math.Min(current, max), max);
     }

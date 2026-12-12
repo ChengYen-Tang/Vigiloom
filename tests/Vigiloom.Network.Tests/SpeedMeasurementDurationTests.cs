@@ -15,7 +15,41 @@ public sealed class SpeedMeasurementDurationTests
     private static SpeedTestResult Sample() => new() { BytesProcessed = 1_048_576, ElapsedMilliseconds = 2000, RequestsSucceeded = 1, RequestsFailed = 0, Latency = null };
 
     [TestMethod]
-    public async Task MeasureAsync_DefaultWaitsForFifteenSecondsInEachDirection()
+    public void Concurrency_GrowsWithThroughputWithinConnectionLimits()
+    {
+        Assert.AreEqual(4, SpeedMeasurementMath.NextDownloadConcurrency(4, 4, 1_000_000, 1000));
+        Assert.AreEqual(12, SpeedMeasurementMath.NextDownloadConcurrency(4, 4, 100_000_000, 1000));
+        Assert.AreEqual(6, SpeedMeasurementMath.NextDownloadConcurrency(4, 1, 100_000_000, 1000));
+    }
+
+    [TestMethod]
+    public void Stability_WaitsFiveSecondsAndIgnoresWarmup()
+    {
+        SpeedStability window = new();
+        long bytes = 0;
+        for (int interval = 1; interval < 10; interval++)
+        {
+            bytes += interval <= 2 ? 100 : 1000;
+            Assert.IsFalse(window.Record(interval * 500, bytes));
+        }
+        Assert.IsTrue(window.Record(5000, bytes + 1000));
+    }
+
+    [TestMethod]
+    [DataRow(0, 1000)]
+    [DataRow(500, 1000)]
+    [DataRow(2000, 2000)]
+    public void Stability_RequiresFreshWindowAfterStallFluctuationOrMissedSample(int increment, int duration)
+    {
+        SpeedStability window = new();
+        for (int i = 1; i <= 5; i++) window.Record(i * 1000, i * 1000);
+        Assert.IsFalse(window.Record(5000 + duration, 5000 + increment));
+        for (int i = 1; i <= 4; i++)
+            Assert.AreEqual(i == 4, window.Record(5000 + duration + i * 1000, 5000 + increment + i * 1000));
+    }
+
+    [TestMethod]
+    public async Task MeasureAsync_WithoutStabilityEvidenceWaitsForFifteenSecondsInEachDirection()
     {
         OoklaServer server = Server();
         int downloadCount = 0;
@@ -36,7 +70,7 @@ public sealed class SpeedMeasurementDurationTests
     }
 
     [TestMethod]
-    public async Task MeasureAsync_BudgetTooSmallForFifteenSecondsIsPartial()
+    public async Task MeasureAsync_ShortUnconfirmedWindowIsPartial()
     {
         OoklaServer server = Server();
         SpeedTestMock service = new()

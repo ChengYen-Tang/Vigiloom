@@ -6,7 +6,7 @@ internal sealed class ControlledPhaseFactory(ControlledPhaseHandler handler) : I
 }
 
 internal sealed class ControlledPhaseHandler(int downloadDelayMs = 200, int uploadDelayMs = 100, int probeDelayMs = 0,
-    bool slowUploads = false, int maximumDownloadSide = 4000) : HttpMessageHandler
+    bool slowUploads = false, int maximumDownloadSide = 4000, int downloadInterruptions = 0) : HttpMessageHandler
 {
     private static readonly byte[] Download = new byte[2 * 1048576];
     private static readonly byte[] UploadResponse = new byte[131072];
@@ -79,6 +79,7 @@ internal sealed class ControlledPhaseHandler(int downloadDelayMs = 200, int uplo
         else
         {
             DownloadPaths.Enqueue(path);
+            if (Interlocked.Decrement(ref downloadInterruptions) >= 0) throw new IOException("Interrupted download");
             string file = Path.GetFileNameWithoutExtension(path);
             int side = int.Parse(file.AsSpan(6, file.IndexOf('x') - 6));
             bool unavailable = side > maximumDownloadSide;
