@@ -80,6 +80,7 @@ internal sealed class AdvisoryImportStore(IDbContextFactory<SecurityAnalysisDbCo
         };
         db.AdvisoryImportPages.Add(storedPage);
         await db.SaveChangesAsync(token);
+        List<AdvisoryComparison> differences = [];
         for (int i = 0; i < page.Records.Count; i++)
         {
             AdvisoryRecord record = page.Records[i];
@@ -87,8 +88,15 @@ internal sealed class AdvisoryImportStore(IDbContextFactory<SecurityAnalysisDbCo
             if (existing.TryGetValue(record.Id, out AdvisoryImportEntry? previous))
             {
                 if (record.UpdatedAt < previous.UpdatedAt) continue;
-                if (record.UpdatedAt == previous.UpdatedAt && !digest.AsSpan().SequenceEqual(previous.Digest)) return AdvisoryStageResult.Invalid;
-                if (record.UpdatedAt == previous.UpdatedAt) continue;
+                if (record.UpdatedAt == previous.UpdatedAt)
+                {
+                    if (!digest.AsSpan().SequenceEqual(previous.Digest))
+                        differences.Add(new(previous, new AdvisoryImportEntry
+                        {
+                            AdvisoryId = record.Id, PageRowId = storedPage.RowId, Ordinal = i, Digest = digest
+                        }));
+                    continue;
+                }
                 previous.PageRowId = storedPage.RowId;
                 previous.Ordinal = i;
                 previous.Digest = digest;
@@ -102,6 +110,7 @@ internal sealed class AdvisoryImportStore(IDbContextFactory<SecurityAnalysisDbCo
                     Digest = digest, UpdatedAt = record.UpdatedAt, WithdrawnAt = record.WithdrawnAt
                 });
         }
+        if (!await AdvisoryComparison.MatchesAsync(db, differences, token)) return AdvisoryStageResult.Invalid;
         import.PageCount++;
         if (reconciliation) import.ReconciliationRecordCount += newCount;
         else import.RecordCount += newCount;
@@ -118,15 +127,30 @@ internal sealed class AdvisoryImportStore(IDbContextFactory<SecurityAnalysisDbCo
         await db.SaveChangesAsync(token);
         if (reconciliation && import.ReconciliationPhase == 3)
         {
-            IQueryable<AdvisoryImportEntry> original = db.AdvisoryImportEntries.Where(x => x.ImportId == importId && !x.Reconciliation);
-            IQueryable<AdvisoryImportEntry>? verified = db.AdvisoryImportEntries.Where(x => x.ImportId == importId && x.Reconciliation);
-            bool differs = import.RecordCount != import.ReconciliationRecordCount || await original.AnyAsync(a =>
-                !verified.Any(b => b.AdvisoryId == a.AdvisoryId && b.Digest == a.Digest && b.UpdatedAt == a.UpdatedAt && b.WithdrawnAt == a.WithdrawnAt), token);
-            if (differs) import.ReconciliationPhase = 4;
+            if (!await ReconciledAsync(db, import, allowNewer: false, token)) import.ReconciliationPhase = 4;
             await db.SaveChangesAsync(token);
         }
         await transaction.CommitAsync(token);
         return AdvisoryStageResult.Stored;
+    }
+
+    private static async Task<bool> ReconciledAsync(SecurityAnalysisDbContext db, AdvisoryImport import,
+        bool allowNewer, CancellationToken token)
+    {
+        if (import.RecordCount != import.ReconciliationRecordCount) return false;
+        IQueryable<AdvisoryImportEntry> entries = db.AdvisoryImportEntries.AsNoTracking().Where(x => x.ImportId == import.Id);
+        IQueryable<AdvisoryImportEntry> original = entries.Where(x => !x.Reconciliation);
+        IQueryable<AdvisoryImportEntry> verified = entries.Where(x => x.Reconciliation);
+        if (await original.AnyAsync(a => !verified.Any(b => b.AdvisoryId == a.AdvisoryId &&
+            (allowNewer && b.UpdatedAt > a.UpdatedAt || b.UpdatedAt == a.UpdatedAt && b.WithdrawnAt == a.WithdrawnAt)), token))
+            return false;
+
+        List<AdvisoryComparison> differences = await (from a in original
+            join b in verified on a.AdvisoryId equals b.AdvisoryId
+            where a.UpdatedAt == b.UpdatedAt && a.Digest != b.Digest
+            orderby a.PageRowId
+            select new AdvisoryComparison(a, b)).ToListAsync(token);
+        return await AdvisoryComparison.MatchesAsync(db, differences, token);
     }
 
     internal async Task<bool> AcceptNewerReconciliationAsync(Guid sourceId, Guid importId, byte[] expectedVersion, CancellationToken token)
@@ -147,12 +171,7 @@ internal sealed class AdvisoryImportStore(IDbContextFactory<SecurityAnalysisDbCo
             (active is null ? import.BaseActivationVersion is not null : !active.Version.AsSpan().SequenceEqual(import.BaseActivationVersion)))
             return false;
 
-        IQueryable<AdvisoryImportEntry> original = db.AdvisoryImportEntries.Where(x => x.ImportId == importId && !x.Reconciliation);
-        IQueryable<AdvisoryImportEntry>? verified = db.AdvisoryImportEntries.Where(x => x.ImportId == importId && x.Reconciliation);
-        if (import.RecordCount != import.ReconciliationRecordCount || await original.AnyAsync(a =>
-            !verified.Any(b => b.AdvisoryId == a.AdvisoryId && b.UpdatedAt >= a.UpdatedAt &&
-                (b.UpdatedAt > a.UpdatedAt || b.Digest == a.Digest && b.WithdrawnAt == a.WithdrawnAt)), token))
-            return false;
+        if (!await ReconciledAsync(db, import, allowNewer: true, token)) return false;
         await db.Database.ExecuteSqlAsync($"""
             UPDATE original SET [PageRowId] = verified.[PageRowId], [Ordinal] = verified.[Ordinal],
                 [Digest] = verified.[Digest], [UpdatedAt] = verified.[UpdatedAt], [WithdrawnAt] = verified.[WithdrawnAt]
@@ -247,6 +266,12 @@ internal sealed class AdvisoryImportStore(IDbContextFactory<SecurityAnalysisDbCo
             .FromSql($"SELECT * FROM [security].[AdvisoryImports] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {importId} AND [SourceId] = {sourceId}")
             .SingleOrDefaultAsync(token);
         if (import is null || import.Phase is not (1 or 2 or 3) || !import.Version.AsSpan().SequenceEqual(expectedVersion)) return false;
+        // Retry the same page without discarding the validated prefix or shortening a server backoff.
+        if (code == "invalid-response" && import is not { Phase: 3, ReconciliationPhase: >= 3 })
+        {
+            DateTimeOffset retry = clock.GetUtcNow().AddHours(1);
+            if (import.NotBefore is null || import.NotBefore < retry) import.NotBefore = retry;
+        }
         import.FailureCode = code;
         await db.SaveChangesAsync(token);
         await transaction.CommitAsync(token);

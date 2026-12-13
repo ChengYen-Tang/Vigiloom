@@ -41,11 +41,16 @@ internal sealed class AdvisoryRevisionBuilder(IDbContextFactory<SecurityAnalysis
 
         IQueryable<AdvisoryImportEntry> candidate = db.AdvisoryImportEntries.Where(x => x.ImportId == importId && !x.Reconciliation);
         if (await candidate.CountAsync(token) != import.RecordCount) return new(AdvisoryBuildStatus.Conflict);
-        if (useBase && await (from old in db.AdvisoryRevisionEntries
-            join oldEntry in db.AdvisoryImportEntries on old.EntryRowId equals oldEntry.RowId
-            join current in candidate on old.AdvisoryId equals current.AdvisoryId
-            where old.RevisionId == active!.RevisionId && oldEntry.UpdatedAt == current.UpdatedAt && oldEntry.Digest != current.Digest
-            select old.RowId).AnyAsync(token)) return new(AdvisoryBuildStatus.InvalidContent);
+        if (useBase)
+        {
+            List<AdvisoryComparison> differences = await (from old in db.AdvisoryRevisionEntries
+                join oldEntry in db.AdvisoryImportEntries.AsNoTracking() on old.EntryRowId equals oldEntry.RowId
+                join current in candidate.AsNoTracking() on old.AdvisoryId equals current.AdvisoryId
+                where old.RevisionId == active!.RevisionId && oldEntry.UpdatedAt == current.UpdatedAt && oldEntry.Digest != current.Digest
+                orderby oldEntry.PageRowId
+                select new AdvisoryComparison(oldEntry, current)).ToListAsync(token);
+            if (!await AdvisoryComparison.MatchesAsync(db, differences, token)) return new(AdvisoryBuildStatus.InvalidContent);
+        }
 
         // The temporary digest is unique to this not-yet-visible transaction; it is replaced by the manifest digest before commit.
         IntelligenceRevision? revision = new()

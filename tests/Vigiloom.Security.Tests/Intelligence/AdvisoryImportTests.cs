@@ -1,4 +1,6 @@
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -279,6 +281,46 @@ public sealed class AdvisoryImportTests(TestContext context)
                 Assert.AreEqual(4, (await db.AdvisoryImportPages.SingleAsync(x => x.RowId == entry.PageRowId, token)).Number);
                 Assert.AreEqual(0, await db.IntelligenceActivations.CountAsync(token));
             }
+        }, context.CancellationToken);
+
+    [TestMethod]
+    public Task WithdrawnAdvisoryWithUpdatedEpssCanResumeAndReconcileWithoutChangingRawDigest() =>
+        ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
+        {
+            Factory contexts = new(new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options);
+            IntelligenceSource source = new() { Key = "github-reviewed", Enabled = true };
+            await using SecurityAnalysisDbContext db = contexts.CreateDbContext();
+            db.IntelligenceSources.Add(source);
+            await db.SaveChangesAsync(token);
+            AdvisoryImportStore store = new(contexts, TimeProvider.System);
+            AdvisoryImport? state = await store.BeginAsync(source.Id, new(2023, 1, 1), new(2023, 2, 1), token);
+            Assert.IsNotNull(state);
+
+            AdvisoryPage WithScore(int score, bool withdrawn)
+            {
+                AdvisoryPage page = Page("GHSA-abcd-1234-efgh", "2023-01-03T00:00:00Z", "2023-01-02T00:00:00Z", "same", null, withdrawn);
+                JsonNode data = JsonNode.Parse(page.RawBytes)!;
+                data[0]!["epss"] = new JsonObject { ["percentage"] = score };
+                byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(data);
+                return page with { Records = AdvisoryPageValidator.Validate(bytes), RawBytes = bytes };
+            }
+
+            for (int index = 0; index < 4; index++)
+            {
+                bool withdrawn = index % 2 == 1;
+                AdvisoryPage page = WithScore(index, withdrawn);
+                Assert.AreEqual(AdvisoryStageResult.Stored,
+                    await store.StageAsync(source.Id, state.Id, state.Version, null, withdrawn, page, token));
+                state = await ReadAsync(contexts, token);
+            }
+            Assert.AreEqual(3, state.ReconciliationPhase);
+            Assert.AreEqual(1, state.RecordCount);
+            AdvisoryImportEntry[] entries = await db.AdvisoryImportEntries.AsNoTracking().ToArrayAsync(token);
+            Assert.HasCount(2, entries);
+            Assert.IsFalse(entries[0].Digest.SequenceEqual(entries[1].Digest));
+            AdvisoryBuildResult result = await new AdvisoryRevisionBuilder(contexts, TimeProvider.System)
+                .StageAsync(source.Id, state.Id, state.Version, token);
+            Assert.IsNotNull(result.RevisionId);
         }, context.CancellationToken);
 
     [TestMethod]
