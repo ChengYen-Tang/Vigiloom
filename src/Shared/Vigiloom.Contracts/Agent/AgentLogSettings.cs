@@ -5,6 +5,14 @@ using System.Text.Json.Serialization;
 
 namespace Vigiloom.Contracts.Agent;
 
+public sealed record WindowsLogCatalog(string[] Channels)
+{
+    public const int Limit = 4096;
+    public static bool ValidChannel(string? name) => name is { Length: > 0 and <= 512 } &&
+        !string.IsNullOrWhiteSpace(name) && !name.Any(char.IsControl);
+    public bool IsValid() => Channels is { Length: <= Limit } && Channels.All(ValidChannel);
+}
+
 public enum AgentTextLogMode { SingleLine = 1, IndentedContinuation = 2 }
 
 /// <summary>A source configuration and its optimistic concurrency version.</summary>

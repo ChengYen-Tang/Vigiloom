@@ -7,6 +7,14 @@ namespace Vigiloom.HostMonitoring.Tests;
 public sealed class HostLogSourceTests
 {
     [TestMethod]
+    public void ChannelCatalog_ValidatesNativeNamesAndBounds()
+    {
+        Assert.IsTrue(new WindowsLogCatalog(["System", "Microsoft-Windows-Sysmon/Operational"]).IsValid());
+        Assert.IsFalse(new WindowsLogCatalog(["invalid\nname"]).IsValid());
+        Assert.IsFalse(new WindowsLogCatalog(new string[WindowsLogCatalog.Limit + 1]).IsValid());
+    }
+
+    [TestMethod]
     public void Change_CreatesNewGenerationAndRetirementPreventsIdentityReuse()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;

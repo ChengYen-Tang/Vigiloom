@@ -76,6 +76,15 @@ internal static class HostLogSettingsEndpoints
             try { return Results.Ok(await settings.RetireAsync(deviceId, sourceId, command.Version, command.Actor, token)); }
             catch (ArgumentException) { return Results.BadRequest(); }
         });
+        app.MapPost("/api/v1/agent/log-settings/channels", async (HttpContext context, WindowsLogCatalog catalog, LogChannelCache cache, CancellationToken token) =>
+        {
+            if (!catalog.IsValid()) return Results.BadRequest();
+            RegisteredAgentIdentity identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;
+            await cache.SaveAsync(identity.DeviceId, identity.AgentId, catalog.Channels, token);
+            return Results.NoContent();
+        }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(1024 * 1024));
+        app.MapGet(root + "/channels/{agentId:guid}", async (Guid deviceId, Guid agentId, LogChannelCache cache, CancellationToken token) =>
+            Results.Ok(await cache.ReadAsync(deviceId, agentId, token)));
         app.MapGet("/api/v1/agent/log-settings", async (HttpContext context, HostMonitoringLogConfiguration settings, IHttpClientFactory clients, CancellationToken token) =>
         {
             RegisteredAgentIdentity identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;

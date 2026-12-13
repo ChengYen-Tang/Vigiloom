@@ -19,6 +19,7 @@ internal sealed class RemoteHostLogs(HttpClient client, IDeviceManagement device
             ["cursor"] = cursor, ["sourceId"] = sourceId?.ToString("D"), ["kind"] = filter?.SourceKind?.ToString(),
             ["level"] = filter?.Level, ["search"] = filter?.Search, ["summaryOnly"] = "true",
             ["channel"] = filter?.Channel, ["provider"] = filter?.Provider, ["eventId"] = filter?.EventId?.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["exact"] = filter?.Exact == true ? "true" : null, ["facets"] = filter?.IncludeFacets == true ? "true" : null,
             ["user"] = filter?.User, ["process"] = filter?.Process
         });
         using HttpResponseMessage response = await client.GetAsync(path, token);

@@ -175,8 +175,8 @@ public sealed class HostAgentMonitoring(IDbContextFactory<HostMonitoringDbContex
         AgentReplayIssueObservation? issue = inbox?.LastReplayIssue is { } reason && Enum.IsDefined(reason) && inbox.LastReplayIssueAt is { } issueAt
             ? new AgentReplayIssueObservation(reason, issueAt) : null;
         Domain.AgentStatus.ModuleStatus? modules = agent.ReadModules();
-        AgentProcessMetrics? process = agent.RuntimeReportedAt is { } runtimeAt && (agent.RuntimeCpuPercent is not null || agent.RuntimeWorkingSetBytes is not null || modules is not null)
-            ? new AgentProcessMetrics(agent.RuntimeCpuPercent, agent.RuntimeWorkingSetBytes, runtimeAt, modules?.Failures, modules?.Capabilities) : null;
+        AgentProcessMetrics? process = agent.RuntimeReportedAt is { } runtimeAt && (agent.RuntimeCpuPercent is not null || agent.RuntimeWorkingSetBytes is not null || modules is not null || agent.RuntimeIdentifier is not null)
+            ? new AgentProcessMetrics(agent.RuntimeCpuPercent, agent.RuntimeWorkingSetBytes, runtimeAt, modules?.Failures, modules?.Capabilities, agent.RuntimeIdentifier) : null;
         return new(device.DeviceId, state, agent.LastHeartbeatAt, offlineAfter, queue, batchTime?.ReceivedAt, batchTime, capacity, issue, metricLoss, process);
     }
 }

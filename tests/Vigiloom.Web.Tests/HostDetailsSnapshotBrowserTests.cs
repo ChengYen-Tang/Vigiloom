@@ -80,18 +80,19 @@ public sealed class HostDetailsSnapshotBrowserTests
         await Assertions.Expect(host.GetByText("older log", new() { Exact = true })).ToBeVisibleAsync();
         await host.GetByText("進階篩選", new() { Exact = true }).ClickAsync();
         await host.GetByLabel("事件 ID").FillAsync("1");
-        await host.GetByLabel("程序或 PID").FillAsync("agent.exe");
+        await host.GetByLabel("程序", new() { Exact = true }).FillAsync("agent.exe");
         await host.GetByRole(AriaRole.Button, new() { Name = "搜尋", Exact = true }).ClickAsync();
         await Assertions.Expect(host.GetByRole(AriaRole.Table).GetByText("資訊", new() { Exact = true })).ToBeVisibleAsync();
         await Assertions.Expect(host.GetByText("agent.exe", new() { Exact = true })).ToBeVisibleAsync();
         await host.GetByRole(AriaRole.Link, new() { Name = "查看", Exact = true }).ClickAsync();
-        ILocator dialog = page.GetByRole(AriaRole.Dialog);
+        ILocator dialog = page.GetByRole(AriaRole.Region, new() { Name = "日誌詳細資料" });
+        await dialog.GetByText("詳細資料", new() { Exact = true }).ClickAsync();
         await Assertions.Expect(dialog.GetByText("Image", new() { Exact = true })).ToBeVisibleAsync();
         await Assertions.Expect(dialog.GetByText("<Event />")).ToBeHiddenAsync();
-        await dialog.GetByText("檢視原文").ClickAsync();
+        await dialog.GetByText("原始 XML").ClickAsync();
         await Assertions.Expect(dialog.GetByText("<Event />")).ToBeVisibleAsync();
         await dialog.GetByRole(AriaRole.Link, new() { Name = "關閉" }).ClickAsync();
-        await Assertions.Expect(host.GetByLabel("程序或 PID")).ToHaveValueAsync("agent.exe");
+        await Assertions.Expect(host.GetByLabel("程序", new() { Exact = true })).ToHaveValueAsync("agent.exe");
     }, TestContext.CancellationToken);
 
     private static WebApplicationFactory<Program> CreateSnapshotFactory(string identityAddress, SnapshotClient client, Guid deviceId) =>

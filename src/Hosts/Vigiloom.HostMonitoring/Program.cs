@@ -128,6 +128,15 @@ builder.Services.AddHttpClient<IRecordedAgentTargetReader, RecordedAgentTargets>
     string address = services.GetRequiredService<IConfiguration>()["Services:Resources:Url"] ?? "http://vigiloom-resources";
     client.BaseAddress = new Uri(address.TrimEnd('/') + "/");
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
+builder.Services.AddMemoryCache();
+if (builder.Configuration.GetConnectionString("Garnet") is { Length: > 0 } cacheAddress)
+    builder.Services.AddSingleton<StackExchange.Redis.IConnectionMultiplexer>(_ =>
+    {
+        StackExchange.Redis.ConfigurationOptions options = StackExchange.Redis.ConfigurationOptions.Parse(cacheAddress);
+        options.AbortOnConnectFail = false;
+        return StackExchange.Redis.ConnectionMultiplexer.Connect(options);
+    });
+builder.Services.AddSingleton<LogChannelCache>();
 ISignalRServerBuilder? signalR = builder.Services.AddSignalR();
 if (builder.Configuration.GetConnectionString("SignalR") is { Length: > 0 } backplane)
     signalR.AddStackExchangeRedis(backplane);

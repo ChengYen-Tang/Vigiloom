@@ -255,6 +255,12 @@ public sealed class HostLogTests(TestContext context)
             Assert.AreEqual(windows.MessageId, process.MessageId);
             Assert.AreEqual(@"C:\test\run.exe", process.Summary);
             Assert.AreEqual("", process.Content);
+            HostLogPage? exact = await client.GetFromJsonAsync<HostLogPage>(historyUrl + "&facets=true&exact=true&channel=Operational", token);
+            Assert.IsEmpty(exact!.Items);
+            Assert.AreEqual(1L, exact.Facets!.Categories.Single(x => x.Channel == "example.service").Count);
+            HostLogPage? unit = await client.GetFromJsonAsync<HostLogPage>(historyUrl + "&facets=true&exact=true&channel=example.service&level=Error", token);
+            Assert.IsEmpty(unit!.Items);
+            Assert.AreEqual(1L, unit.Facets!.Levels.Single(x => x.Level == "Warning").Count);
             HostLogPage? warning = await client.GetFromJsonAsync<HostLogPage>(historyUrl + "&level=Warning", token);
             Assert.AreEqual("job=start", warning!.Items.Single().Summary);
             Assert.AreEqual("example.service", warning.Items.Single().Channel);

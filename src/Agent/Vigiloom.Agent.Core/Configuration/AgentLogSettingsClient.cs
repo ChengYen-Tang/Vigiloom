@@ -12,6 +12,18 @@ public sealed class AgentLogSettingsClient(HttpClient http, TimeProvider clock)
 {
     private const int MaximumResponseBytes = 512 * 1024;
 
+    public async Task PublishChannelsAsync(IdentityVault vault, Uri server, Guid owner, WindowsLogCatalog catalog, CancellationToken token)
+    {
+        Uri expected = IdentityClient.NormalizeServer(server);
+        (IdentityState? identity, _) = await IdentityClient.ReadRegisteredAsync(vault, expected, token);
+        if (identity is null || identity.AgentId != owner) return;
+        using HttpRequestMessage request = new(HttpMethod.Post, new Uri(expected, "api/v1/agent/log-settings/channels"));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", $"vla_{owner:D}.{identity.MachineSecret}");
+        request.Content = JsonContent.Create(catalog);
+        using HttpResponseMessage response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+        response.EnsureSuccessStatusCode();
+    }
+
     public async Task<AgentLogSettingsSyncResult> LoadSavedAsync(IdentityVault vault, Uri server, CancellationToken token)
     {
         Uri expected = IdentityClient.NormalizeServer(server);

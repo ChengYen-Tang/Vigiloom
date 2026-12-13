@@ -31,8 +31,44 @@ public sealed class HostLogHistory(IDbContextFactory<CentralLogsDbContext> conte
             throw new ArgumentException("Invalid host Log query.");
         await using CentralLogsDbContext db = await contexts.CreateDbContextAsync(token);
         IQueryable<HostLog> query = ForDevice(db, deviceId).Where(x => x.ReceivedAt >= from && x.ReceivedAt < until);
+        LogCategory[] categories = filter?.IncludeFacets == true
+            ? await query.GroupBy(x => new
+                {
+                    x.SourceKind,
+                    Channel = x.SourceKind == AgentLogSourceKind.Journal ? x.Channel ?? x.Provider : x.Channel,
+                    FileId = x.SourceKind == AgentLogSourceKind.TextFile ? (Guid?)x.SourceId : null
+                })
+                .OrderByDescending(g => g.LongCount()).ThenBy(g => g.Key.Channel).Take(1024)
+                .Select(g => new LogCategory(g.Key.SourceKind, g.Key.Channel, g.Key.FileId,
+                    g.Key.FileId == null ? null : g.Max(x => x.SourceName), g.LongCount()))
+                .ToArrayAsync(token)
+            : [];
         if (sourceId is { } source) query = query.Where(x => x.SourceId == source);
         if (filter?.SourceKind is { } sourceKind) query = query.Where(x => x.SourceKind == sourceKind);
+        if (filter?.EventId is long eventId) query = query.Where(x => x.EventId == eventId);
+        if (filter?.Channel is { Length: > 0 } channel)
+            query = filter.Exact
+                ? query.Where(x => x.Channel == channel || (x.SourceKind == AgentLogSourceKind.Journal && x.Channel == null && x.Provider == channel))
+                : query.Where(x => x.Channel != null && x.Channel.Contains(channel));
+        string[] providers = filter?.IncludeFacets == true
+            ? await query.Where(x => x.Provider != null).Select(x => x.Provider!).Distinct().OrderBy(x => x).Take(512).ToArrayAsync(token)
+            : [];
+        if (filter?.Provider is { Length: > 0 } provider)
+            query = filter.Exact ? query.Where(x => x.Provider == provider) : query.Where(x => x.Provider != null && x.Provider.Contains(provider));
+        if (filter?.User is { Length: > 0 } user)
+            query = query.Where(x => x.User == user || x.EventUser != null && x.EventUser.Contains(user));
+        if (filter?.Process is { Length: > 0 } process)
+            query = query.Where(x => x.Process == process || x.EventProcess != null && x.EventProcess.Contains(process));
+        if (filter?.Search is { Length: > 0 } search) query = query.Where(x => x.Content.Contains(search) || x.Summary != null && x.Summary.Contains(search));
+        HostLogFacets? facets = null;
+        if (filter?.IncludeFacets == true)
+        {
+            LogCount[] counts = await query.GroupBy(x => new { x.SourceKind, x.Level })
+                .Select(g => new LogCount(HostLogLevels.Display(g.Key.SourceKind, g.Key.Level), g.LongCount()))
+                .ToArrayAsync(token);
+            facets = new(categories, counts.GroupBy(x => x.Level, StringComparer.OrdinalIgnoreCase)
+                .Select(g => new LogCount(g.Key, g.Sum(x => x.Count))).ToArray(), providers);
+        }
         if (filter?.Level is { Length: > 0 } level)
         {
             string[] windows = HostLogLevels.Codes(AgentLogSourceKind.WindowsEvent, level);
@@ -43,14 +79,6 @@ public sealed class HostLogHistory(IDbContextFactory<CentralLogsDbContext> conte
                  x.SourceKind == AgentLogSourceKind.Journal && journal.Contains(x.Level) ||
                  x.SourceKind == AgentLogSourceKind.TextFile && file.Contains(x.Level)));
         }
-        if (filter?.EventId is long eventId) query = query.Where(x => x.EventId == eventId);
-        if (filter?.Channel is { Length: > 0 } channel) query = query.Where(x => x.Channel != null && x.Channel.Contains(channel));
-        if (filter?.Provider is { Length: > 0 } provider) query = query.Where(x => x.Provider != null && x.Provider.Contains(provider));
-        if (filter?.User is { Length: > 0 } user)
-            query = query.Where(x => x.User == user || x.EventUser != null && x.EventUser.Contains(user));
-        if (filter?.Process is { Length: > 0 } process)
-            query = query.Where(x => x.Process == process || x.EventProcess != null && x.EventProcess.Contains(process));
-        if (filter?.Search is { Length: > 0 } search) query = query.Where(x => x.Content.Contains(search) || x.Summary != null && x.Summary.Contains(search));
         if (position is { } last) query = query.Where(x => x.ReceivedAt < last.Time || x.ReceivedAt == last.Time && x.RowId < last.RowId);
         PageRow[] rows = await query.OrderByDescending(x => x.ReceivedAt).ThenByDescending(x => x.RowId)
             .Take(26).Select(x => new PageRow(x.RowId, new HostLogEntry(x.AgentId, x.MessageId, x.SourceId, x.SourceKind,
@@ -58,7 +86,7 @@ public sealed class HostLogHistory(IDbContextFactory<CentralLogsDbContext> conte
                 x.EventId, x.Level, x.User, x.Process, x.GapReason == null ? null : new AgentLogGap(x.GapReason.Value, x.GapAffectedCount),
                 x.Channel, x.EventUser, x.EventProcess, x.Summary))).ToArrayAsync(token);
         string? next = rows.Length > 25 ? WriteCursor(rows[24].Entry.ReceivedAt, rows[24].Id) : null;
-        return new(rows.Take(25).Select(x => WithSummary(x.Entry, summaryOnly)).ToArray(), next);
+        return new(rows.Take(25).Select(x => WithSummary(x.Entry, summaryOnly)).ToArray(), next, Facets: facets);
     }
 
     // Old instances may still write during a rolling upgrade.
