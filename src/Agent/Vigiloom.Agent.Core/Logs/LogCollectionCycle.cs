@@ -42,8 +42,11 @@ public sealed class LogCollectionCycle(AgentSettingsOwner owner, DurableBatchQue
                 ILogSourceReader? reader = createReader(setting);
                 if (reader is null) { results.Add(Observed(setting.SourceId, LogSourceCycleStatus.Unsupported, 0)); continue; }
                 LogCursor? cursor = await queue.ReadLogCursorAsync(owner, setting.SourceId, token);
-                if (cursor?.Generation != setting.Generation &&
-                    !await queue.BindLogSourceAsync(owner, setting.SourceId, cursor?.Generation, setting.Generation, false, token))
+                // A previous build may have bound the source before a permission failure.
+                string? initial = cursor?.Position is null ? reader.InitialCursor(token) : null;
+                if ((cursor?.Generation != setting.Generation || initial is not null) &&
+                    !await queue.BindLogSourceAsync(owner, setting.SourceId, cursor?.Generation, setting.Generation, false, token,
+                        initial))
                 { results.Add(Observed(setting.SourceId, LogSourceCycleStatus.Conflict, 0)); continue; }
                 LogSource source = new(setting.SourceId, setting.Generation, setting.Kind, setting.Name, setting.ParserVersion);
                 LogCollectBatchResult outcome = await collector.CollectBatchAsync(owner, source, reader,

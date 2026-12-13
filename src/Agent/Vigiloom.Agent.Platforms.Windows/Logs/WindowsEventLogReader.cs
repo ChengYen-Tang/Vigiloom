@@ -8,6 +8,12 @@ namespace Vigiloom.Agent.Platforms.Windows.Logs;
 [SupportedOSPlatform("windows")]
 public sealed class WindowsEventLogReader(string channel) : ILogSourceReader
 {
+    public string? InitialCursor(CancellationToken token)
+    {
+        try { return EventLogSource.Tail(channel, token) is { } bookmark ? NativeLogCursor.Encode(bookmark) : NativeLogCursor.Restart; }
+        catch (Win32Exception exception) when (exception.NativeErrorCode == 5) { throw new UnauthorizedAccessException("Windows event source access was denied.", exception); }
+    }
+
     public ValueTask<LogReadResult> ReadAsync(string? cursor, CancellationToken token)
     {
         EventLogReadResult result;

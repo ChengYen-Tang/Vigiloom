@@ -96,7 +96,7 @@ trap cleanup_failed_install ERR
 umask 077
 useradd --system --user-group --no-create-home --home-dir "$agent_state" --shell /usr/sbin/nologin vigiloom-agent
 created_account=1
-if getent group systemd-journal >/dev/null; then usermod -aG systemd-journal vigiloom-agent; fi
+bash "$bundle/install-dependencies.sh" --journal-only
 agent_uid=$(id -u vigiloom-agent)
 agent_gid=$(id -g vigiloom-agent)
 [[ -d /opt/vigiloom ]] || install -d -m 0755 /opt/vigiloom

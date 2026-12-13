@@ -14,9 +14,9 @@ internal sealed partial class NativeEventQuery : IDisposable
 {
     private readonly EventHandle query;
 
-    internal NativeEventQuery(string channel)
+    internal NativeEventQuery(string channel, bool reverse = false)
     {
-        nint raw = Native.Query(0, channel, "*", 0x101); // channel path, forward direction
+        nint raw = Native.Query(0, channel, "*", reverse ? 0x201 : 0x101); // channel path, reverse/forward
         if (raw == 0) throw new Win32Exception(Marshal.GetLastPInvokeError());
         query = new(raw);
     }

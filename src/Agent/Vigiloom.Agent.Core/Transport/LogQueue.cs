@@ -30,10 +30,12 @@ public sealed partial class DurableBatchQueue
 
     /// <summary>CAS-bind a source configuration generation. A source ID denotes the same native source; replacing it requires a new ID.</summary>
     public async Task<bool> BindLogSourceAsync(AgentSettingsOwner owner, Guid sourceId, Guid? expectedGeneration, Guid generation,
-        bool resetCursor, CancellationToken token)
+        bool resetCursor, CancellationToken token, string? initialCursor = null)
     {
         ArgumentNullException.ThrowIfNull(owner);
         ValidateSource(sourceId);
+        if (initialCursor is not null && (resetCursor || !ValidCursor(initialCursor, false)))
+            throw new ArgumentException("Invalid initial cursor.", nameof(initialCursor));
         if (generation.Version != 7 || expectedGeneration is { Version: not 7 }) throw new ArgumentException("Source generations must be version 7 UUIDs.");
         if (resetCursor && expectedGeneration == generation) throw new ArgumentException("Resetting a cursor requires a new generation.");
         await gate.WaitAsync(token);
@@ -50,15 +52,18 @@ public sealed partial class DurableBatchQueue
             command.Transaction = transaction;
             command.Parameters.AddWithValue("$source", sourceId.ToString("D"));
             command.Parameters.AddWithValue("$generation", generation.ToString("D"));
+            command.Parameters.AddWithValue("$cursor", (object?)initialCursor ?? DBNull.Value);
             if (expectedGeneration is null)
-                command.CommandText = "INSERT INTO log_sources(source_id, generation) VALUES ($source, $generation) ON CONFLICT(source_id) DO NOTHING";
+            {
+                command.CommandText = "INSERT INTO log_sources(source_id, generation, cursor) VALUES ($source, $generation, $cursor) ON CONFLICT(source_id) DO NOTHING";
+            }
             else
             {
                 command.CommandText = """
-                    UPDATE log_sources SET generation = $generation, cursor = CASE WHEN $reset = 1 THEN NULL ELSE cursor END,
+                    UPDATE log_sources SET generation = $generation, cursor = CASE WHEN $reset = 1 THEN NULL ELSE COALESCE(cursor, $cursor) END,
                         last_batch_id = CASE WHEN generation = $generation THEN last_batch_id ELSE NULL END,
                         last_digest = CASE WHEN generation = $generation THEN last_digest ELSE NULL END
-                    WHERE source_id = $source AND generation = $expected
+                    WHERE source_id = $source AND generation = $expected AND ($cursor IS NULL OR cursor IS NULL)
                     """;
                 command.Parameters.AddWithValue("$expected", expectedGeneration.Value.ToString("D"));
                 command.Parameters.AddWithValue("$reset", resetCursor ? 1 : 0);

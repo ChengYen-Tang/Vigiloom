@@ -12,6 +12,8 @@ public sealed record LogReadResult(LogReadStatus Status, string? NextCursor = nu
 /// <summary>A source returns a candidate cursor only; the collector commits it with the corresponding batch.</summary>
 public interface ILogSourceReader
 {
+    // Native channels start at their current tail. Text files retain their original start policy.
+    string? InitialCursor(CancellationToken token) => null;
     ValueTask<LogReadResult> ReadAsync(string? cursor, CancellationToken token);
 }
 

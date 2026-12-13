@@ -22,6 +22,40 @@ public static partial class JournalSource
     private const int MaximumFieldBytes = 32 * 1024;
     private const int MaximumEntryBytes = 40 * 1024;
 
+    internal static string Tail(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        Check(Native.Open(out nint journal, 1));
+        try
+        {
+            Check(Native.SeekTail(journal));
+            // A service awaiting its group grant may see an empty journal.
+            // Do not persist a head cursor that would replay years of logs after restart.
+            if (Check(Native.Previous(journal)) == 0)
+                throw new IOException("No readable journal entry is available for the initial cursor.");
+            return GetCursor(journal);
+        }
+        finally { Native.Close(journal); }
+    }
+
+    private static unsafe string GetCursor(nint journal)
+    {
+        Check(Native.GetCursor(journal, out nint pointer));
+        string next;
+        try
+        {
+            if (pointer == 0) throw new InvalidDataException("Journal cursor is missing.");
+            byte* bytes = (byte*)pointer;
+            int length = 0;
+            while (length <= MaximumCursorCharacters && bytes[length] != 0) length++;
+            if (length is 0 or > MaximumCursorCharacters) throw new InvalidDataException("Journal cursor exceeds the supported size.");
+            next = System.Text.Encoding.UTF8.GetString(new ReadOnlySpan<byte>(bytes, length));
+        }
+        finally { NativeMemory.Free((void*)pointer); }
+        if (next.Length is 0 or > MaximumCursorCharacters) throw new InvalidDataException("Journal cursor exceeds the supported size.");
+        return next;
+    }
+
     // The journal handle is opened, used and closed synchronously on the same thread.
     public static unsafe JournalReadResult ReadNext(string? cursor, CancellationToken token)
     {
@@ -42,19 +76,7 @@ public static partial class JournalSource
                 moved = Check(Native.Next(journal));
             }
             if (moved == 0) return new(JournalReadStatus.End);
-            Check(Native.GetCursor(journal, out nint pointer));
-            string next;
-            try
-            {
-                if (pointer == 0) throw new InvalidDataException("Journal cursor is missing.");
-                byte* bytes = (byte*)pointer;
-                int length = 0;
-                while (length <= MaximumCursorCharacters && bytes[length] != 0) length++;
-                if (length is 0 or > MaximumCursorCharacters) throw new InvalidDataException("Journal cursor exceeds the supported size.");
-                next = System.Text.Encoding.UTF8.GetString(new ReadOnlySpan<byte>(bytes, length));
-            }
-            finally { NativeMemory.Free((void*)pointer); }
-            if (next.Length is 0 or > MaximumCursorCharacters) throw new InvalidDataException("Journal cursor exceeds the supported size.");
+            string next = GetCursor(journal);
             Check(Native.GetRealtimeUsec(journal, out ulong usec));
             DateTimeOffset occurredAt = DateTimeOffset.UnixEpoch.AddTicks(checked((long)usec * 10));
             List<JournalField> fields = new();
@@ -96,6 +118,10 @@ public static partial class JournalSource
         internal static partial int SetDataThreshold(nint journal, nuint size);
         [LibraryImport(Library, EntryPoint = "sd_journal_seek_head")]
         internal static partial int SeekHead(nint journal);
+        [LibraryImport(Library, EntryPoint = "sd_journal_seek_tail")]
+        internal static partial int SeekTail(nint journal);
+        [LibraryImport(Library, EntryPoint = "sd_journal_previous")]
+        internal static partial int Previous(nint journal);
         [LibraryImport(Library, EntryPoint = "sd_journal_seek_cursor", StringMarshalling = StringMarshalling.Utf8)]
         internal static partial int SeekCursor(nint journal, string cursor);
         [LibraryImport(Library, EntryPoint = "sd_journal_test_cursor", StringMarshalling = StringMarshalling.Utf8)]

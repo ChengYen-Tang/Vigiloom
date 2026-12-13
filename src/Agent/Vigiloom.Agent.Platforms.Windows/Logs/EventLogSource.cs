@@ -51,10 +51,23 @@ public static class EventLogSource
         using NativeEventQuery.EventHandle? record = query.Next();
         if (record is null) return new(EventLogReadStatus.End);
         ReadEvent current = Read(record, channel, maximumCharacters);
-        string next = JsonSerializer.Serialize(new Cursor(current.RecordId, current.Bookmark, current.Digest));
-        if (next.Length > MaximumCursorCharacters) throw new InvalidDataException("Event bookmark exceeds the supported cursor size.");
+        string next = Bookmark(current);
         if (current.Xml is null) return new(EventLogReadStatus.Oversized, NextCursor: next);
         return new(EventLogReadStatus.Record, Parse(current.RecordId, current.Xml), next);
+    }
+
+    internal static string? Tail(string channel, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        using NativeEventQuery query = new(channel, reverse: true);
+        using NativeEventQuery.EventHandle? record = query.Next();
+        return record is null ? null : Bookmark(Read(record, channel, AgentLogBatchCodec.MaximumContentCharacters));
+    }
+
+    private static string Bookmark(ReadEvent current)
+    {
+        string next = JsonSerializer.Serialize(new Cursor(current.RecordId, current.Bookmark, current.Digest));
+        return next.Length <= MaximumCursorCharacters ? next : throw new InvalidDataException("Event bookmark exceeds the supported cursor size.");
     }
 
     private static ReadEvent Read(NativeEventQuery.EventHandle record, string channel, int maximumCharacters)
