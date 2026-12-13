@@ -7,6 +7,13 @@ namespace Vigiloom.Agent.Platforms.Linux.Logs;
 [SupportedOSPlatform("linux")]
 public sealed class JournalLogReader : ILogSourceReader
 {
+    public string InitialCursor(CancellationToken token)
+    {
+        try { return NativeLogCursor.Encode(JournalSource.Tail(token)); }
+        catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException)
+        { throw new IOException("System journal support is unavailable.", exception); }
+    }
+
     public ValueTask<LogReadResult> ReadAsync(string? cursor, CancellationToken token)
     {
         JournalReadResult result;

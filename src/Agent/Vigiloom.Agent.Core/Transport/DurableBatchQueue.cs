@@ -477,7 +477,38 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
     // its sequence and queue snapshot under the same cross-process lock.
     internal QueueStatus ReadStatusLocked(IdentityVault.Session session) => ReadDiagnosticsLocked(session).Status;
 
-    internal (QueueStatus Status, AgentQuarantineBreakdown Quarantine) ReadDiagnosticsLocked(IdentityVault.Session session)
+    // Only terminal Expired rejections are disposable. Keep a day for diagnosis and
+    // release capacity in bounded transactions without touching unacknowledged work.
+    private static (int Count, long Bytes) ReleaseExpired(SqliteConnection connection, DateTimeOffset now)
+    {
+        using SqliteTransaction transaction = connection.BeginTransaction();
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            DELETE FROM batches WHERE ordinal IN (
+                SELECT ordinal FROM batches WHERE rejection = $expired AND created_ticks < $cutoff ORDER BY ordinal LIMIT 256
+            ) RETURNING length(payload)
+            """;
+        command.Parameters.AddWithValue("$expired", (int)QueueRejection.Expired);
+        command.Parameters.AddWithValue("$cutoff", now.AddDays(-1).UtcTicks);
+        long bytes = 0;
+        int count = 0;
+        using (SqliteDataReader reader = command.ExecuteReader())
+            while (reader.Read()) { bytes += reader.GetInt64(0); count++; }
+        if (count == 0) return default;
+        command.CommandText = """
+            UPDATE queue_state SET queued_bytes = queued_bytes - $bytes, queued_count = queued_count - $count
+            WHERE singleton = 1 AND queued_bytes >= $bytes AND queued_count >= $count
+            """;
+        command.Parameters.AddWithValue("$bytes", bytes);
+        command.Parameters.AddWithValue("$count", count);
+        if (command.ExecuteNonQuery() != 1) throw new InvalidDataException("Inconsistent Agent queue counters.");
+        CleanupRetainedInventoryAndRestoreVersion(connection, transaction);
+        transaction.Commit();
+        return (count, bytes);
+    }
+
+    internal (QueueStatus Status, AgentQuarantineBreakdown Quarantine) ReadDiagnosticsLocked(IdentityVault.Session session, DateTimeOffset? pruneAt = null)
     {
         using SqliteConnection connection = Open(session.DirectoryPath);
         using SqliteCommand command = connection.CreateCommand();
@@ -498,6 +529,13 @@ public sealed partial class DurableBatchQueue(IdentityVault vault, Guid agentId,
         QueueStatus status = new(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2));
         AgentQuarantineBreakdown breakdown = new(reader.GetInt64(3), reader.GetInt64(4), reader.GetInt64(5),
             reader.GetInt64(6), reader.GetInt64(7), reader.GetInt64(8), reader.GetInt64(9));
+        if (pruneAt is { } now && breakdown.Expired > 0)
+        {
+            reader.Close();
+            (int count, long bytes) = ReleaseExpired(connection, now);
+            status = new(status.TotalBytes - bytes, status.TotalBatches - count, status.QuarantinedBatches - count);
+            breakdown = breakdown with { Expired = breakdown.Expired - count };
+        }
         return (status, breakdown);
     }
 

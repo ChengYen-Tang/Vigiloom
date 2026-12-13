@@ -59,8 +59,8 @@ public sealed class AgentHeartbeatClient(HttpClient http, IAgentHeartbeatTranspo
             (IdentityState? state, bool mismatch) = await IdentityClient.ReadRegisteredAsync(vault, expected, token);
             if (state is null) return mismatch ? HeartbeatResult.ServerMismatch : HeartbeatResult.NotRegistered;
             Guid id = state.AgentId!.Value;
-            if (runtime?.ModuleFailures is not null && (runtimeOwner is null || !runtimeOwner.Matches(id, expected, vault)))
-                runtime = runtime with { ModuleFailures = null };
+            if (runtime is { } && (runtime.ModuleFailures is not null || runtime.Capabilities is not null) && (runtimeOwner is null || !runtimeOwner.Matches(id, expected, vault)))
+                runtime = runtime with { ModuleFailures = null, Capabilities = null };
             AgentConfigurationReport? settingsReport = configuration is not null && configuration.Owner.Matches(id, expected, vault) ? configuration.Report : null;
             bool capacityOwnerMatches = capacityObservation is not null && capacityObservation.Owner.Matches(id, expected, vault);
             AgentLogStatusReport? logReport = logObservation is not null && logObservation.Owner.Matches(id, expected, vault) && logObservation.Report.IsValid()
@@ -106,7 +106,7 @@ public sealed class AgentHeartbeatClient(HttpClient http, IAgentHeartbeatTranspo
                     AgentMetricLossReport? metricLoss = null;
                     try
                     {
-                        (QueueStatus status, AgentQuarantineBreakdown details) = new DurableBatchQueue(vault, id).ReadDiagnosticsLocked(lease);
+                        (QueueStatus status, AgentQuarantineBreakdown details) = new DurableBatchQueue(vault, id).ReadDiagnosticsLocked(lease, DateTimeOffset.UtcNow);
                         AgentAppliedQueueCapacity? appliedCapacity = await AgentQueueCapacityStore.ReadLockedAsync(lease, id, expected.AbsoluteUri, token);
                         AgentQueueCapacity capacity = appliedCapacity?.Snapshot.Capacity ?? AgentQueueCapacity.Default;
                         snapshot = new(status.TotalBytes, status.TotalBatches, status.QuarantinedBatches,
@@ -140,6 +140,12 @@ public sealed class AgentHeartbeatClient(HttpClient http, IAgentHeartbeatTranspo
             while (true)
             {
                 using HttpResponseMessage response = await PostHeartbeatAsync(expected, credential, candidate, token);
+                if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.RequestEntityTooLarge &&
+                    candidate?.Runtime is { Capabilities: not null } process)
+                {
+                    candidate = candidate with { Runtime = process with { Capabilities = null } };
+                    continue;
+                }
                 if (response.StatusCode == HttpStatusCode.RequestEntityTooLarge && candidate?.Runtime is not null)
                 {
                     candidate = candidate with { Runtime = null };

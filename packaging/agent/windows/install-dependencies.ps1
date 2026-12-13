@@ -28,11 +28,13 @@ try {
     $bits = if ($Architecture -eq 'x86') { '32' } else { '64' }
     $sha = if ($bits -eq '32') { 'aa43639d542ca45c9d0c2f589bdf8ecd1c2399c8b0d052c4631354d198a45c52' }
            else { '5e7124f173ed442458429ac0f79a4db2c024cc183c595737d477a7575d81e6dc' }
-    Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 `
-        -Uri "https://github.com/VirusTotal/yara/releases/download/v4.6.0/yara-4.6.0-2443-win$bits.zip" -OutFile $archive
-    if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $sha) { throw 'The YARA package failed SHA-256 verification.' }
     $yara = Join-Path $ToolsDirectory "yara$bits.exe"
-    Expand-Tool $archive @("yara$bits.exe", 'yara.exe') $yara
+    if (-not (Test-Path -LiteralPath $yara -PathType Leaf)) {
+        Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 `
+            -Uri "https://github.com/VirusTotal/yara/releases/download/v4.6.0/yara-4.6.0-2443-win$bits.zip" -OutFile $archive
+        if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $sha) { throw 'The YARA package failed SHA-256 verification.' }
+        Expand-Tool $archive @("yara$bits.exe", 'yara.exe') $yara
+    }
     & $yara --version
     if ($LASTEXITCODE -eq -1073741515) {
         Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -Uri "https://aka.ms/vc14/vc_redist.$Architecture.exe" -OutFile $runtime
@@ -44,7 +46,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "The YARA CLI could not start (exit code $LASTEXITCODE)." }
 
     $channel = Get-WinEvent -ListLog 'Microsoft-Windows-Sysmon/Operational' -ErrorAction SilentlyContinue
-    if (-not $channel) {
+    if (-not $channel -and -not (Get-Service -Name Sysmon, Sysmon64 -ErrorAction SilentlyContinue)) {
         Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -Uri 'https://download.sysinternals.com/files/Sysmon.zip' -OutFile $archive
         $name = if ([Environment]::Is64BitOperatingSystem) { 'Sysmon64.exe' } else { 'Sysmon.exe' }
         Expand-Tool $archive @($name) $sysmon

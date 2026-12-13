@@ -2,7 +2,9 @@
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.MonitoringRead)]
 @using System.ComponentModel.DataAnnotations
 @using System.Security.Claims
+@using Vigiloom.Contracts.Agent
 @using Vigiloom.Contracts.Agent.Security
+@inject IAgentStatusReader Agents
 @using Vigiloom.Contracts.Operations
 @using Vigiloom.Web.AgentVersions
 @using Vigiloom.Web.Events
@@ -19,7 +21,8 @@
         @if (device is { Archived: false, DeepMonitoring: true, Enabled: true })
         {
             <AuthorizeView Roles="@WorkspaceAccess.Administrator" Context="administrator">
-                <a class="button primary" href="@Navigation.GetUriWithQueryParameter("create", true)">@T("建立掃描", "创建扫描", "Create scan")</a>
+                @if (unavailable is not null) { <span class="warn">@unavailable</span> }
+                else { <a class="button primary" href="@Navigation.GetUriWithQueryParameter("create", true)">@T("建立掃描", "创建扫描", "Create scan")</a> }
             </AuthorizeView>
         }
     </div>
@@ -87,7 +90,7 @@
             </section>
         }
     </section>
-    @if (Create && device is { Archived: false, DeepMonitoring: true, Enabled: true })
+    @if (Create && unavailable is null && device is { Archived: false, DeepMonitoring: true, Enabled: true })
     {
         <AuthorizeView Roles="@WorkspaceAccess.Administrator" Context="administrator">
             <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="yara-create">
@@ -119,6 +122,14 @@
     private DeviceDetails? device;
     private IReadOnlyList<YaraScanJob> jobs = [];
     private string? message;
+    private string? unavailable;
+    internal static string? Unavailable(AgentCapabilities? capabilities) => capabilities switch
+    {
+        null => null,
+        _ when (capabilities.Enabled & AgentFeatures.Yara) == 0 => T("YARA 已停用", "YARA 已停用", "YARA disabled"),
+        _ when (capabilities.Ready & AgentFeatures.Yara) == 0 => T("YARA 工具無法使用", "YARA 工具无法使用", "YARA unavailable"),
+        _ => null
+    };
     private static string Title => T("YARA 掃描", "YARA 扫描", "YARA scans");
     private string Url => HostDialog.WithGroup($"/devices/{Id:D}/yara-scans", Group);
     private string Back => HostDialog.Back(Id, "security", Group);
@@ -133,6 +144,16 @@
         {
             device = await Devices.GetAsync(Id, token);
             if (device is null) return;
+            unavailable = null;
+            if (HttpContext.User.IsInRole(WorkspaceAccess.Administrator))
+            {
+                try
+                {
+                    AgentConnectionStatus? connection = await Agents.GetAsync(Id, token);
+                    if (connection?.State == AgentConnectionState.Online) unavailable = Unavailable(connection.Process?.Capabilities);
+                }
+                catch (HttpRequestException error) { Logger.LogWarning(error, "Could not read Agent status for YARA."); }
+            }
             IReadOnlyList<YaraScanJob> result = Scan is Guid id
                 ? await Scans.GetAsync(Id, id, token) is { } one ? [one] : []
                 : await Scans.ListAsync(Id, token);
@@ -149,7 +170,7 @@
     private async Task CreateAsync()
     {
         if (!HttpContext.User.IsInRole(WorkspaceAccess.Administrator) || Actor is not Guid actor ||
-            device is not { Enabled: true, Archived: false, DeepMonitoring: true }) return;
+            unavailable is not null || device is not { Enabled: true, Archived: false, DeepMonitoring: true }) return;
         try
         {
             YaraScanJob? result = await Scans.CreateAsync(Id, new(Input.Path, Input.Rules, Input.MaximumMiB * 1_048_576L, Input.TimeoutSeconds),

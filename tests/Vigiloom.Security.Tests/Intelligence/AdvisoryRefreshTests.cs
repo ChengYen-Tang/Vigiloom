@@ -22,6 +22,28 @@ public sealed class AdvisoryRefreshTests(TestContext context)
 {
     private static readonly IDataProtectionProvider Protection = new EphemeralDataProtectionProvider();
     [TestMethod]
+    public Task InvalidPageRetriesAfterDelayWithoutDiscardingProgress() =>
+        ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
+        {
+            Factory contexts = new(new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options);
+            TestClock clock = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+            int calls = 0;
+            ClientFactory clients = new(_ => new HttpResponseMessage(HttpStatusCode.OK)
+                { Content = new StringContent(++calls == 2 ? "invalid" : "[]", Encoding.UTF8, "application/json") });
+            AdvisoryRefresh refresh = new(contexts, clients, clock, Protection);
+            Assert.AreEqual(AdvisoryRefreshResult.Failed, await refresh.RunDueAsync(token));
+            Assert.AreEqual(AdvisoryRefreshResult.Failed, await refresh.RunDueAsync(token));
+            Assert.AreEqual(2, calls);
+            clock.Advance(TimeSpan.FromHours(1));
+            Assert.AreEqual(AdvisoryRefreshResult.Staged, await refresh.RunDueAsync(token));
+            Assert.AreEqual(5, calls);
+            await using SecurityAnalysisDbContext db = contexts.CreateDbContext();
+            AdvisoryImport saved = await db.AdvisoryImports.SingleAsync(token);
+            Assert.IsNull(saved.FailureCode);
+            Assert.AreEqual(4, saved.PageCount);
+        }, context.CancellationToken);
+
+    [TestMethod]
     public Task RunDue_RecordsInterruptedResponseWithoutAdvancingImport() =>
         ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {

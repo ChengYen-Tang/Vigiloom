@@ -1,4 +1,5 @@
 using Vigiloom.Agent.Core.Identity;
+using Vigiloom.Agent.Core.Security;
 using Vigiloom.Agent.Core.Configuration;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Agent.Core.Transport;
@@ -16,6 +17,8 @@ internal sealed class HeartbeatWorker(AgentHeartbeatClient client, AgentSettings
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         string? previous = null;
+        string? verifiedYara = null;
+        DateTimeOffset verifyAgain = DateTimeOffset.MinValue;
         using MetricResourceMonitor resources = new();
         AgentSelfMetrics selfMetrics = new(resources, clock);
         using PeriodicTimer timer = new(TimeSpan.FromSeconds(AgentSettings.Default.HeartbeatSeconds), clock);
@@ -70,7 +73,23 @@ internal sealed class HeartbeatWorker(AgentHeartbeatClient client, AgentSettings
                         AgentLogStatusObservation? logReport = logStatus?.ForOwner(owner);
                         if (owner is null || logs.ForOwner(owner)?.Revision != logReport?.Report.Revision) logReport = null;
                         AgentRuntimeReport? runtime = selfMetrics.Read(AgentRuntimeInfo.Report);
-                        if (runtime is not null && failures is not null) runtime = runtime with { ModuleFailures = failures.ForOwner(owner) };
+                        if (runtime is not null && failures is not null && owner is not null)
+                        {
+                            AgentFeatures enabled = settings.Current.Features ?? AgentFeatures.All;
+                            (AgentFeatures ready, AgentModuleFailure[] errors) = failures.Snapshot(owner);
+                            if ((enabled & AgentFeatures.Yara) != 0 && YaraScanWorker.ResolveExecutable(configuration) is { } executable)
+                            {
+                                DateTimeOffset now = clock.GetUtcNow();
+                                if (now >= verifyAgain || executable != verifiedYara)
+                                {
+                                    verifiedYara = await YaraScanner.ReadVersionAsync(executable, stoppingToken) is not null ? executable : null;
+                                    verifyAgain = now.AddMinutes(5);
+                                }
+                                if (verifiedYara is not null) ready |= AgentFeatures.Yara;
+                            }
+                            else verifiedYara = null;
+                            runtime = runtime with { ModuleFailures = errors, Capabilities = new(enabled, ready & enabled) };
+                        }
                         status = (await client.SendAsync(vault, uri, settings.Report(), capacity.Report(), metrics.LossWriterFor(owner), logReport, inventory?.Report(owner), integrity?.Report(owner), baseline?.Report(owner), stoppingToken, runtime, owner)).ToString();
                     }
                 }

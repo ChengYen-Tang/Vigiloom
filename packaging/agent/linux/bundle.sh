@@ -30,7 +30,7 @@ mkdir -p -- "$stage/payload/agent" "$stage/payload/updater"
 cp -a -- "$agent/." "$stage/payload/agent/"
 cp -a -- "$updater/." "$stage/payload/updater/"
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-cp -- "$source_dir/install.sh" "$source_dir/remove.sh" "$source_dir/restore.sh" "$source_dir/repair-updater.sh" "$source_dir/vigiloom-agent.service" "$source_dir/vigiloom-updater.service" "$stage/"
+cp -- "$source_dir/install.sh" "$source_dir/install-dependencies.sh" "$source_dir/remove.sh" "$source_dir/restore.sh" "$source_dir/repair-updater.sh" "$source_dir/vigiloom-agent.service" "$source_dir/vigiloom-updater.service" "$stage/"
 chmod 0755 "$stage/install.sh" "$stage/remove.sh" "$stage/restore.sh" "$stage/repair-updater.sh" "$stage/payload/agent/Vigiloom.Agent" "$stage/payload/updater/Vigiloom.Updater"
 tar -C "$stage" -czf "$artifact" .
 complete=1

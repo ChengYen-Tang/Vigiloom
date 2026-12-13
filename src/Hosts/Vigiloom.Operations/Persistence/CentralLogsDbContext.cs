@@ -26,6 +26,10 @@ public sealed class CentralLogsDbContext(DbContextOptions<CentralLogsDbContext> 
         host.Property(x => x.SourceName).HasMaxLength(512).IsRequired();
         host.Property(x => x.Content).IsRequired();
         host.Property(x => x.Provider).HasMaxLength(256);
+        host.Property(x => x.Channel).HasMaxLength(512);
+        host.Property(x => x.EventUser).HasMaxLength(256);
+        host.Property(x => x.EventProcess).HasMaxLength(512);
+        host.Property(x => x.Summary).HasMaxLength(240);
         host.Property(x => x.Level).HasMaxLength(64);
         host.Property(x => x.User).HasMaxLength(256);
         host.Property(x => x.Process).HasMaxLength(256);

@@ -174,12 +174,9 @@ public sealed class HostAgentMonitoring(IDbContextFactory<HostMonitoringDbContex
             AgentBatchReceiver.MaximumRetainedBytesPerAgent);
         AgentReplayIssueObservation? issue = inbox?.LastReplayIssue is { } reason && Enum.IsDefined(reason) && inbox.LastReplayIssueAt is { } issueAt
             ? new AgentReplayIssueObservation(reason, issueAt) : null;
-        AgentModuleFailure[]? failures = null;
-        try { if (agent.RuntimeModuleFailuresJson is { } json) failures = JsonSerializer.Deserialize<AgentModuleFailure[]>(json); }
-        catch (JsonException) { }
-        if (failures is not null && (failures.Length > 5 || failures.Any(x => x is null || !x.IsValid()))) failures = null;
-        AgentProcessMetrics? process = agent.RuntimeReportedAt is { } runtimeAt && (agent.RuntimeCpuPercent is not null || agent.RuntimeWorkingSetBytes is not null || failures is not null)
-            ? new AgentProcessMetrics(agent.RuntimeCpuPercent, agent.RuntimeWorkingSetBytes, runtimeAt, failures) : null;
+        Domain.AgentStatus.ModuleStatus? modules = agent.ReadModules();
+        AgentProcessMetrics? process = agent.RuntimeReportedAt is { } runtimeAt && (agent.RuntimeCpuPercent is not null || agent.RuntimeWorkingSetBytes is not null || modules is not null)
+            ? new AgentProcessMetrics(agent.RuntimeCpuPercent, agent.RuntimeWorkingSetBytes, runtimeAt, modules?.Failures, modules?.Capabilities) : null;
         return new(device.DeviceId, state, agent.LastHeartbeatAt, offlineAfter, queue, batchTime?.ReceivedAt, batchTime, capacity, issue, metricLoss, process);
     }
 }

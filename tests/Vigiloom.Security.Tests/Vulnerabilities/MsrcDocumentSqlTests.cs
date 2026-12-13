@@ -449,7 +449,7 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
             }
         }, context.CancellationToken);
     [TestMethod]
-    public Task Refresh_IsDisabledByDefaultAndRetainsOnlyCompleteDownloads() =>
+    public Task Refresh_IsEnabledByDefaultAndRetainsOnlyCompleteDownloads() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString,
@@ -458,8 +458,12 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
             await db.Database.MigrateAsync(token);
             using MsrcHandler handler = new();
             MsrcRefresh refresh = new(new Factory(options), new HttpFactory(handler), TimeProvider.System, new IntelligencePublication(new Factory(options), new OperationAuditWriter(), TimeProvider.System));
+            IntelligenceSource source = await refresh.EnsureSourceAsync(token);
+            Assert.IsTrue(source.Enabled);
+            source = await db.IntelligenceSources.SingleAsync(token);
+            source.Enabled = false;
+            await db.SaveChangesAsync(token);
             Assert.AreEqual(MsrcRefreshResult.Disabled, await refresh.RunDueAsync(token));
-            IntelligenceSource? source = await db.IntelligenceSources.SingleAsync(token);
             Assert.AreEqual(512 * 1024 * 1024, source.MaximumBytes);
             source.Enabled = true; await db.SaveChangesAsync(token); db.ChangeTracker.Clear();
             Assert.AreEqual(MsrcRefreshResult.Staged, await refresh.RunDueAsync(token));
@@ -510,12 +514,8 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
             Factory factory = new(options);
             IntelligencePublication publication = new(factory, new NoopAudit(), TimeProvider.System);
             MsrcRefresh refresh = new(factory, new HttpFactory(handler), TimeProvider.System, publication);
-            Assert.AreEqual(MsrcRefreshResult.Disabled, await refresh.RunDueAsync(token));
-            IntelligenceSource? source = await db.IntelligenceSources.SingleAsync(token);
-            source.Enabled = true;
-            await db.SaveChangesAsync(token);
-            db.ChangeTracker.Clear();
             Assert.AreEqual(MsrcRefreshResult.Staged, await refresh.RunDueAsync(token));
+            IntelligenceSource source = await db.IntelligenceSources.SingleAsync(token);
             Guid first = (await db.IntelligenceActivations.AsNoTracking().SingleAsync(token)).RevisionId;
             await db.IntelligenceActivations.ExecuteDeleteAsync(token);
             await MakeDue();

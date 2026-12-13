@@ -176,8 +176,28 @@ public abstract class AgentStatus
         RuntimeReportedAt = report is null ? null : now.ToUniversalTime();
         RuntimeCpuPercent = report?.CpuPercent;
         RuntimeWorkingSetBytes = report?.WorkingSetBytes;
-        RuntimeModuleFailuresJson = report?.ModuleFailures is { } failures ? JsonSerializer.Serialize(failures) : null;
+        RuntimeModuleFailuresJson = report?.Capabilities is { } capabilities
+            ? JsonSerializer.Serialize(new ModuleStatus(report.ModuleFailures, capabilities))
+            : report?.ModuleFailures is { } failures ? JsonSerializer.Serialize(failures) : null;
     }
+    // Pre-capability Agents stored a bare array in this heartbeat snapshot.
+    internal sealed record ModuleStatus(IReadOnlyList<AgentModuleFailure>? Failures, AgentCapabilities? Capabilities);
+
+    internal ModuleStatus? ReadModules()
+    {
+        if (RuntimeModuleFailuresJson is not { } json) return null;
+        try
+        {
+            ModuleStatus? status = json.StartsWith('[')
+                ? new(JsonSerializer.Deserialize<AgentModuleFailure[]>(json), null)
+                : JsonSerializer.Deserialize<ModuleStatus>(json);
+            if (status?.Capabilities?.IsValid() == false || status?.Failures is { } failures &&
+                (failures.Count > 5 || failures.Any(item => item is null || !item.IsValid()))) return null;
+            return status;
+        }
+        catch (JsonException) { return null; }
+    }
+
     public void BeginQueueSession(Guid epoch)
     {
         RuntimeVersion = null;

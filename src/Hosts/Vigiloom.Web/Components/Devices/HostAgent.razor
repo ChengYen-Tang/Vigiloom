@@ -97,16 +97,39 @@
         deviceSettings = await settings;
         HostLogStatusView? logStatus = await logs;
         DeviceIntegrityView? integrityStatus = await integrity;
-        DateTimeOffset? metricFailure = Connection?.Process?.ModuleFailures?.FirstOrDefault(item => item.Module == AgentModule.Metrics)?.OccurredAt;
+        AgentProcessMetrics? process = Connection?.Process;
+        Capability Module(string title, AgentFeatures feature, AgentModule? module, bool warning = false, DateTimeOffset? reported = null)
+        {
+            AgentCapabilities? current = process?.Capabilities;
+            DateTimeOffset? at = reported ?? process?.ReceivedAt;
+            if (Connection?.State != AgentConnectionState.Online) return Row(title, at, false, false);
+            if (current is not null && (current.Enabled & feature) == 0)
+                return new(title, T("已停用", "已停用", "Disabled"), "neutral", at);
+            if (feature == AgentFeatures.Integrity && integrityStatus?.Scopes.Count == 0)
+                return new(title, T("尚未設定", "尚未设置", "Not configured"), "neutral", null);
+            if (warning || process?.ModuleFailures?.Any(item => item.Module == module) == true)
+                return Row(title, at, true);
+            if (current is null) return Row(title, reported, false);
+            if (feature == AgentFeatures.Yara)
+                return (current.Ready & feature) != 0
+                    ? new(title, T("工具可用", "工具可用", "Tool ready"), "good", at)
+                    : new(title, T("工具無法使用", "工具无法使用", "Tool unavailable"), "warn", at);
+            if ((current.Ready & feature) == 0)
+                return new(title, T("等待採集", "等待采集", "Awaiting collection"), "neutral", at);
+            return Row(title, at, false);
+        }
         bool logWarning = logStatus?.Report is { } report && (report.Throttled ||
             report.Sources.Any(item => item.PermissionDenied || item.State is not (AgentLogSourceState.End or AgentLogSourceState.Collected)));
         DateTimeOffset? integrityAt = integrityStatus?.Scopes.Select(item => item.LastAttemptAt).Max();
         bool integrityWarning = integrityStatus?.Scopes.Any(item => item.CoverageGap == true) == true;
         capabilities =
         [
-            Row(T("效能", "性能", "Performance"), Connection?.Process?.ReceivedAt, metricFailure.HasValue),
-            Row(T("主機日誌", "主机日志", "Host logs"), logStatus?.ReceivedAt, logWarning),
-            Row(T("完整性", "完整性", "Integrity"), integrityAt, integrityWarning),
+            Module(T("效能", "性能", "Performance"), AgentFeatures.Metrics, AgentModule.Metrics),
+            Module(T("主機日誌", "主机日志", "Host logs"), AgentFeatures.Logs, AgentModule.Logs, logWarning, logStatus?.ReceivedAt),
+            Module(T("盤點", "盘点", "Inventory"), AgentFeatures.Inventory, AgentModule.Inventory),
+            Module(T("完整性", "完整性", "Integrity"), AgentFeatures.Integrity, AgentModule.Integrity, integrityWarning, integrityAt),
+            Module(T("安全基準", "安全基线", "Baseline"), AgentFeatures.Baseline, AgentModule.Baseline),
+            Module("YARA", AgentFeatures.Yara, null),
             Row(T("離線佇列", "离线队列", "Offline queue"), Connection?.Queue?.ReportedAt, false, Connection?.Queue?.Snapshot is not null)
         ];
     }

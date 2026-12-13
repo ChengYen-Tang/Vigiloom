@@ -2,11 +2,13 @@
 
   <PropertyGroup>
     <NoDefaultLaunchSettingsFile>true</NoDefaultLaunchSettingsFile>
-    <Version>1.0.2</Version>
+    <Version>1.0.3</Version>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="../Vigiloom.Updater.Core/Vigiloom.Updater.Core.csproj" />
+    <Content Include="../../../packaging/agent/windows/install-dependencies.ps1;../../../packaging/agent/windows/grant-sysmon-read.ps1;../../../packaging/agent/linux/install-dependencies.sh"
+             Link="Maintenance/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Maintenance/replace-linux.sh" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Maintenance/replace-windows.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />

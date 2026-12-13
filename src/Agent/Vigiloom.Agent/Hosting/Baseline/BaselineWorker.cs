@@ -123,7 +123,13 @@ internal sealed class BaselineWorker(AgentBaselineSettingsRuntime settings, Agen
             byte[] payload = BaselineBatchCodec.Serialize(batch);
             EnqueueResult queued = await new DurableBatchQueue(vault, owner.AgentId).EnqueueManyForOwnerAsync(
                 [new QueuedBatch(batch.BatchId, now, items.Count, payload)], owner, token);
-            if (queued is EnqueueResult.Queued or EnqueueResult.AlreadyQueued) return true;
+            if (queued is EnqueueResult.Queued or EnqueueResult.AlreadyQueued)
+            {
+                if (items.Any(item => item.Outcome is BaselineOutcome.PermissionDenied or BaselineOutcome.Error))
+                    failures?.Record(owner, AgentModule.Baseline);
+                else failures?.ReportSuccess(owner, AgentModule.Baseline);
+                return true;
+            }
             logger.LogWarning("Agent baseline result was not queued: {Status}.", queued);
             return false;
         }

@@ -21,6 +21,7 @@ internal sealed class InventoryWorker(InventoryStatusClient statusClient, AgentM
     {
         InventoryScanScheduler schedule = new(clock, Sources(), OperatingSystem.IsWindows() || OperatingSystem.IsLinux()
             ? [InventorySource.HostProcesses, InventorySource.HostServices, InventorySource.HostListeners] : []);
+        SourceFailures<InventorySource> unavailable = new();
         AgentSettingsOwner? active = null;
         IAsyncDisposable? ownership = null;
         using IMetricResourceMonitor resources = resourceMonitor ?? new MetricResourceMonitor();
@@ -52,6 +53,7 @@ internal sealed class InventoryWorker(InventoryStatusClient statusClient, AgentM
                             ownership = owner is null ? null : vault.AcquireInventoryOwnership();
                             active = owner;
                             schedule.Reset();
+                            unavailable.Clear();
                         }
                         InventorySettings? inventoryPolicy = owner is null ? null : inventorySettings.ApplyForOwner(owner, clock.GetUtcNow());
                         AgentMetricSettings? metricPolicy = owner is null ? null : settings.ForOwner(owner);
@@ -60,6 +62,8 @@ internal sealed class InventoryWorker(InventoryStatusClient statusClient, AgentM
                         if (owner is not null && inventoryPolicy is not null && source is { } selectedSource)
                         {
                             InventoryCycleResult result = await cycle.RunAsync(vault, uri, selectedSource, CollectAsync, stoppingToken, owner, ContinueUnderBudget);
+                            if (result.Kind is InventoryCycleKind.QueuedFailure or InventoryCycleKind.TooLarge or InventoryCycleKind.Rejected)
+                                unavailable.Add(result.Source);
                             if (result.Kind == InventoryCycleKind.QueuedFailure)
                             { failures?.Record(owner, AgentModule.Inventory); logger.LogWarning("Agent inventory source {Source} exceeded a collection or queue limit; a failed read was queued.", result.Source); }
                             if (result.Kind is InventoryCycleKind.Complete or InventoryCycleKind.Rejected or InventoryCycleKind.TooLarge or InventoryCycleKind.ServerUnsupported)
@@ -78,7 +82,14 @@ internal sealed class InventoryWorker(InventoryStatusClient statusClient, AgentM
                                     CollectWithCurrentPolicy(inventorySettings, owner, clock, source,
                                         (selected, enabled, ct) => collectOverride is null ? collector.ReadAsync(selected, ct, enabled) : collectOverride(selected, ct), inner), token, true);
                                 if (result.Status is InventoryReadStatus.Error or InventoryReadStatus.PermissionDenied)
+                                {
+                                    unavailable.Add(source);
                                     failures?.Record(owner, AgentModule.Inventory);
+                                }
+                                else if (result.Status == InventoryReadStatus.Complete)
+                                {
+                                    if (unavailable.Recovered(source)) failures?.ReportSuccess(owner, AgentModule.Inventory);
+                                }
                                 return result;
                             }
 

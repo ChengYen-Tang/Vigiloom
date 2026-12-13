@@ -25,6 +25,11 @@ public sealed class HostHeartbeat(IDbContextFactory<HostMonitoringDbContext> con
             agent.RecordInventoryConfiguration(report.InventoryConfiguration, report.Sequence, now);
             agent.RecordIntegrityConfiguration(report.IntegrityConfiguration, report.Sequence, now);
             agent.RecordBaselineConfiguration(report.BaselineConfiguration, now);
+            // Older Agents read native logs from the beginning. Only provision for
+            // Agents reporting module capabilities and supporting an initial bookmark.
+            if (report.Runtime is { Capabilities: not null } runtime &&
+                (agent.RuntimeIdentifier != runtime.RuntimeIdentifier || agent.RuntimeVersion != runtime.Version))
+                await HostLogDefaults.EnsureAsync(db, identity, runtime.RuntimeIdentifier, now, token);
             agent.RecordRuntime(report.Runtime, now);
             if (report.Configuration is { } settings) agent.RecordConfigurationStatus(settings, now);
             if (report.CapacityConfiguration is { } capacity) agent.RecordQueueCapacityStatus(capacity, report.Sequence, now);

@@ -39,7 +39,10 @@ public sealed class AdvisoryRefresh(IDbContextFactory<SecurityAnalysisDbContext>
             return await store.AbandonAsync(source.Id, import.Id, import.Version, token)
                 ? AdvisoryRefreshResult.Deferred : AdvisoryRefreshResult.Conflict;
         }
-        if (import?.FailureCode is "invalid-response" or "cursor-rejected" or "limit-exceeded" or "invalid-base" or "credential-unavailable") return AdvisoryRefreshResult.Failed;
+        if (import is { FailureCode: "invalid-response" } &&
+            (import.NotBefore > clock.GetUtcNow() || import is { Phase: 3, ReconciliationPhase: >= 3 }))
+            return AdvisoryRefreshResult.Failed;
+        if (import?.FailureCode is "cursor-rejected" or "limit-exceeded" or "invalid-base" or "credential-unavailable") return AdvisoryRefreshResult.Failed;
         if (import is null)
         {
             await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);

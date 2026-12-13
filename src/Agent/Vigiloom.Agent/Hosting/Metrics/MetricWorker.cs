@@ -192,9 +192,14 @@ internal sealed class MetricWorker(AgentMetricSettingsRuntime settings, IConfigu
                                     else logger.LogWarning("Agent metric queue: {Status}.", status);
                                     lastStatus = status;
                                 }
+                                if (result.UnavailableSources.Count > 0) failures?.Record(owner, AgentModule.Metrics);
+                                else if (result.Sampled && !cycle.HasUnavailableSources && result.Status == EnqueueResult.Queued)
+                                {
+                                    failures?.ReportSuccess(owner, AgentModule.Metrics);
+                                    loggedUnavailable.Clear();
+                                }
                                 foreach (string? source in result.UnavailableSources)
                                 {
-                                    failures?.Record(owner, AgentModule.Metrics);
                                     if (loggedUnavailable.Add(source)) logger.LogWarning("Agent metric source unavailable: {Source}.", source);
                                 }
                                 if (result.Delay > TimeSpan.Zero && result.Delay < delay) delay = result.Delay;

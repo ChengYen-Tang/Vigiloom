@@ -143,6 +143,25 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
         }
     }
 
+    private Guid? checkedDependencies;
+
+    // The first update from an older installation is applied by the OLD Updater.
+    // The replacement must also verify dependencies when it resumes that journal.
+    private async Task CheckDependenciesAsync(UpdateState state, string root, CancellationToken token)
+    {
+        if (checkedDependencies == state.Id) return;
+        checkedDependencies = state.Id;
+        try
+        {
+            await AgentDependencies.EnsureAsync(root, token);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception
+            or System.Security.SecurityException or TimeoutException or InvalidOperationException)
+        {
+            logger.LogWarning(error, "Agent dependencies could not be prepared. The Agent remains installed.");
+        }
+    }
+
     private async Task StartPendingReplacementAsync(UpdateJournal journal, IAgentUpdateRuntime runtime, string root,
         string stateDirectory, string runningVersion, CancellationToken token)
     {
@@ -158,6 +177,7 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
         string? source = Path.Combine(target, "updater");
         if (state.PendingUpdaterDirectory is null)
         {
+            await CheckDependenciesAsync(state, root, token);
             if (Directory.Exists(source) && (File.GetAttributes(source) & FileAttributes.ReparsePoint) == 0)
                 Directory.Delete(source, recursive: true);
             return;
@@ -170,6 +190,7 @@ internal sealed class RecoveryWorker(IConfiguration configuration, IHostApplicat
         if (running >= replacement)
         {
             await journal.WriteAsync(state with { PendingUpdaterDirectory = null }, token);
+            await CheckDependenciesAsync(state, root, token);
             if (Directory.Exists(source) && (File.GetAttributes(source) & FileAttributes.ReparsePoint) == 0)
                 Directory.Delete(source, recursive: true);
             return;

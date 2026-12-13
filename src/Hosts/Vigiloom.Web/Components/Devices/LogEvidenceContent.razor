@@ -1,0 +1,64 @@
+@using System.Security.Claims
+@using Vigiloom.Contracts.Agent
+@using Vigiloom.Contracts.Operations
+@using Vigiloom.Web.Events
+@using Vigiloom.Web.HostMonitoring
+@inject HostLogEvidenceReader Logs
+@inject IDeviceManagement Devices
+@inject EventTimelineAudit Audit
+@inject ILogger<LogEvidenceContent> Logger
+
+@if (evidence is { } entry)
+{
+    <small>@entry.SourceName · @ConsoleText.Time(entry.ReceivedAt) UTC</small>
+    <p class="log-text">@(entry.Summary ?? entry.Content)</p>
+    @if (entry.Fields is { Count: > 0 } fields)
+    {
+        <dl class="event-fields">
+            @foreach (HostLogField field in fields)
+            {
+                <dt>@field.Name</dt>
+                <dd class="log-text">@field.Value</dd>
+            }
+        </dl>
+    }
+    @if (!string.IsNullOrEmpty(entry.Content) && entry.Content != entry.Summary)
+    {
+        <details class="event-raw">
+            <summary>@T("檢視原文", "查看原文", "View original")</summary>
+            <pre class="log-text">@entry.Content</pre>
+        </details>
+    }
+}
+else if (failed) { <p role="alert">@T("暫時無法讀取日誌", "暂时无法读取日志", "Log temporarily unavailable")</p> }
+else { <p class="muted">@T("找不到這筆日誌", "找不到这条日志", "Log not found")</p> }
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [Parameter] public Guid AgentId { get; set; }
+    [Parameter] public Guid MessageId { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private HostLogEvidenceView? evidence;
+    private bool failed;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        evidence = null;
+        failed = false;
+        CancellationToken token = HttpContext.RequestAborted;
+        if (!Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return;
+        try
+        {
+            if (await Devices.GetAsync(Id, token) is null) return;
+            HostLogEvidenceView? entry = await Logs.GetAsync(Id, AgentId, MessageId, token);
+            if (entry is null) return;
+            await Audit.RecordEvidenceAsync(actor, new EventEvidenceAccessed("host-log", MessageId, Id, AgentId), token);
+            evidence = entry;
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested)
+        {
+            Logger.LogWarning(exception, "Could not read and audit host log evidence.");
+            failed = true;
+        }
+    }
+}

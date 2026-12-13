@@ -101,6 +101,8 @@ internal sealed class LogWorker(AgentLogSettingsRuntime settings, AgentMetricSet
                                         delay = TimeSpan.FromMilliseconds(250);
                                     HashSet<Guid>? activeIds = saved.Snapshot.Sources.Where(source => source.Enabled).Select(source => source.SourceId).ToHashSet();
                                     foreach (Guid removed in last.Keys.Where(id => !activeIds.Contains(id)).ToArray()) last.Remove(removed);
+                                    if (results.Count > 0 && results.All(item => item.Status is LogSourceCycleStatus.Queued or LogSourceCycleStatus.End))
+                                        failures?.ReportSuccess(owner, AgentModule.Logs);
                                     foreach (LogSourceCycleResult? result in results)
                                     {
                                         if (result.Status is LogSourceCycleStatus.Unsupported or LogSourceCycleStatus.Unavailable or LogSourceCycleStatus.PermissionDenied or LogSourceCycleStatus.Conflict)

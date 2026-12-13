@@ -65,7 +65,9 @@ public sealed class HostObservationMigrationTests(TestContext context)
             Assert.IsNull((await heartbeat.GetSessionAsync(identity, token))!.Epoch);
             Assert.AreEqual(AgentIdentityStatus.Success, await heartbeat.BeginSessionAsync(identity, new(null, epoch), token));
             Assert.AreEqual(AgentIdentityStatus.Success, await heartbeat.BeginSessionAsync(identity, new(null, epoch), token));
-            Assert.AreEqual(AgentIdentityStatus.Success, await heartbeat.RecordAsync(identity, new AgentHeartbeatReport(1, epoch, 2, null), token));
+            AgentCapabilities capabilities = new(AgentFeatures.All, AgentFeatures.Metrics | AgentFeatures.Yara);
+            AgentRuntimeReport runtime = new("0.1.0", "win-x64", ModuleFailures: [new(AgentModule.Inventory, DateTimeOffset.UtcNow)], Capabilities: capabilities);
+            Assert.AreEqual(AgentIdentityStatus.Success, await heartbeat.RecordAsync(identity, new AgentHeartbeatReport(1, epoch, 2, null, Runtime: runtime), token));
             Assert.AreEqual(AgentIdentityStatus.Success, await heartbeat.RecordAsync(identity, new AgentHeartbeatReport(1, epoch, 1, null), token));
             Assert.AreEqual(AgentIdentityStatus.Conflict, await heartbeat.BeginSessionAsync(identity, new(null, Guid.CreateVersion7()), token));
             await using HostMonitoringDbContext db = await factory.CreateDbContextAsync(token);
@@ -79,6 +81,8 @@ public sealed class HostObservationMigrationTests(TestContext context)
             AgentRegistrationSummary registration = new(identity.AgentId, identity.DeviceGeneration, DateTimeOffset.UtcNow, null);
             AgentConnectionStatus status = await monitor.GetAsync(device, registration, token);
             Assert.AreEqual(AgentConnectionState.Online, status.State);
+            Assert.AreEqual(capabilities, status.Process?.Capabilities);
+            Assert.AreEqual(AgentModule.Inventory, status.Process?.ModuleFailures?.Single().Module);
             Assert.IsNotNull(status.LastHeartbeatAt);
             Assert.AreEqual(AgentConnectionState.NotRegistered, (await monitor.GetAsync(device, null, token)).State);
             Assert.AreEqual(AgentConnectionState.Disabled, (await monitor.GetAsync(device with { Eligible = false }, registration, token)).State);

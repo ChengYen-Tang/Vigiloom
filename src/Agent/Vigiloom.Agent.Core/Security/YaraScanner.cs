@@ -63,7 +63,7 @@ public static class YaraScanner
         }
     }
 
-    private static async Task<string?> ReadVersionAsync(string executable, CancellationToken token)
+    public static async Task<string?> ReadVersionAsync(string executable, CancellationToken token)
     {
         try
         {
