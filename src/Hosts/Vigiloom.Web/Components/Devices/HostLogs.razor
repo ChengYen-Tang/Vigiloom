@@ -28,6 +28,17 @@
     </select>
     <input type="search" name="search" maxlength="200" value="@filter.Search" aria-label="@T("搜尋日誌", "搜索日志", "Search logs")" placeholder="@T("搜尋日誌", "搜索日志", "Search logs")" />
     <button class="button" type="submit">@T("搜尋", "搜索", "Search")</button>
+    <a class="button" href="@ResetLink">@T("重設", "重置", "Reset")</a>
+    <details class="event-filters" open="@HasFilters">
+        <summary>@T("進階篩選", "高级筛选", "More filters")</summary>
+        <div>
+            <label>@T("通道或 systemd 單元", "通道或 systemd 单元", "Channel or systemd unit")<input name="channel" maxlength="512" value="@filter.Channel" /></label>
+            <label>@T("提供者或識別碼", "提供程序或标识符", "Provider or identifier")<input name="provider" maxlength="256" value="@filter.Provider" /></label>
+            <label>@T("事件 ID", "事件 ID", "Event ID")<input type="number" name="eventId" min="0" value="@filter.EventId" /></label>
+            <label>@T("使用者或 UID", "用户或 UID", "User or UID")<input name="user" maxlength="256" value="@filter.User" /></label>
+            <label>@T("程序或 PID", "进程或 PID", "Process or PID")<input name="process" maxlength="512" value="@filter.Process" /></label>
+        </div>
+    </details>
 </form>
 <section class="card">
     <div class="heading"><h2>@T("日誌", "日志", "Logs")</h2>
@@ -41,9 +52,15 @@
             <tbody>
             @foreach (HostLogEntry entry in data?.Items ?? [])
             {
-                <tr @key="entry.MessageId"><td>@ConsoleText.Time(entry.OccurredAt ?? entry.ReceivedAt, "HH:mm:ss")</td><td>@entry.SourceName</td>
-                    <td><span class="badge @LevelTone(entry.Level)">@LevelLabel(entry.Level)</span></td>
-                    <td>@Excerpt(entry.Content)</td>
+                string? level = HostLogLevels.Display(entry.SourceKind, entry.Level);
+                <tr @key="entry.MessageId"><td>@ConsoleText.Time(entry.OccurredAt ?? entry.ReceivedAt, "MM/dd HH:mm:ss")</td>
+                    <td class="event-source">@(entry.Channel ?? entry.SourceName)
+                        <small>@entry.Provider @if (entry.EventId is long number) { <strong>· @number</strong> }</small></td>
+                    <td><span class="badge @LevelTone(level)">@LevelLabel(level)</span></td>
+                    <td class="event-message">@Message(entry)
+                        @if (entry.EventUser is not null || entry.User is not null)
+                        { <small>@(entry.EventUser ?? entry.User)</small> }
+                    </td>
                     <td><a class="button" href="@Link(cursor, entry.MessageId)">@T("查看", "查看", "View")</a></td></tr>
             }
             </tbody>
@@ -58,8 +75,8 @@
     <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="host-log-detail">
         <div class="heading"><h2 id="host-log-detail">@T("日誌證據", "日志证据", "Log evidence") · @ConsoleText.Time(detail.OccurredAt ?? detail.ReceivedAt, "HH:mm:ss") UTC</h2>
             <a class="button" href="@Link(cursor)">@T("關閉", "关闭", "Close")</a></div>
-        <div class="actions"><span>@detail.SourceName</span><span class="badge @LevelTone(detail.Level)">@LevelLabel(detail.Level)</span></div>
-        <p class="log-text">@detail.Content</p>
+        <div class="actions"><span>@detail.SourceName</span><span class="badge @LevelTone(HostLogLevels.Display(detail.SourceKind, detail.Level))">@LevelLabel(HostLogLevels.Display(detail.SourceKind, detail.Level))</span></div>
+        <LogEvidenceContent Id="Id" AgentId="detail.AgentId" MessageId="detail.MessageId" />
     </section></div>
 }
 
@@ -76,12 +93,15 @@
     private string? cursor;
     private string? error;
     private string BaseUrl => $"/devices/{Id:D}";
+    private bool HasFilters => filter.Channel is not null || filter.Provider is not null || filter.EventId is not null || filter.User is not null || filter.Process is not null;
+    private string ResetLink => HostDialog.WithGroup(BaseUrl + "?tab=logs", Group);
     private string SourceSettings => Group is Guid group ? QueryHelpers.AddQueryString(BaseUrl + "/log-sources", "group", group.ToString("D")) : BaseUrl + "/log-sources";
     private static (string Key, string Label)[] Levels =>
     [
         ("Critical", T("嚴重", "严重", "Critical")), ("Error", T("錯誤", "错误", "Error")),
         ("Warning", T("警告", "警告", "Warning")), ("Information", T("資訊", "信息", "Information")),
-        ("Debug", T("偵錯", "调试", "Debug")), ("Trace", T("追蹤", "跟踪", "Trace"))
+        ("Notice", T("注意", "注意", "Notice")), ("Verbose", T("詳細", "详细", "Verbose")),
+        ("LogAlways", T("一律記錄", "始终记录", "Log always")), ("Debug", T("偵錯", "调试", "Debug")), ("Trace", T("追蹤", "跟踪", "Trace"))
     ];
 
     protected override async Task OnParametersSetAsync()
@@ -92,10 +112,11 @@
         bool fromValid = TryTime(query["from"].FirstOrDefault(), end.AddMinutes(-30), out from);
         bool untilValid = TryTime(query["until"].FirstOrDefault(), end, out until);
         cursor = query["cursor"].FirstOrDefault();
-        string? level = query["level"].FirstOrDefault();
-        string? search = query["search"].FirstOrDefault()?.Trim();
-        AgentLogSourceKind? kind = Enum.TryParse(query["kind"], out AgentLogSourceKind parsed) && Enum.IsDefined(parsed) ? parsed : null;
-        filter = new(kind, string.IsNullOrWhiteSpace(level) ? null : level, string.IsNullOrWhiteSpace(search) ? null : search);
+        string? Value(string name) => query[name].FirstOrDefault()?.Trim() is { Length: > 0 } value ? value : null;
+        AgentLogSourceKind? kind = Enum.TryParse(Value("kind"), out AgentLogSourceKind parsed) && Enum.IsDefined(parsed) ? parsed : null;
+        long? eventId = Value("eventId") is not string id ? null :
+            long.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out long number) ? number : -1;
+        filter = new(kind, Value("level"), Value("search"), Value("channel"), Value("provider"), eventId, Value("user"), Value("process"));
         data = null;
         selected = null;
         if (!fromValid || !untilValid || until <= from || until - from > TimeSpan.FromDays(31) || !filter.IsValid())
@@ -121,6 +142,8 @@
     private string Link(string? next, Guid? entry = null) => QueryHelpers.AddQueryString(BaseUrl, new Dictionary<string, string?>
     {
         ["tab"] = "logs", ["group"] = Group?.ToString("D"), ["from"] = Format(from), ["until"] = Format(until),
+        ["channel"] = filter.Channel, ["provider"] = filter.Provider, ["eventId"] = filter.EventId?.ToString(CultureInfo.InvariantCulture),
+        ["user"] = filter.User, ["process"] = filter.Process,
         ["kind"] = filter.SourceKind?.ToString(), ["level"] = filter.Level, ["search"] = filter.Search, ["cursor"] = next, ["entry"] = entry?.ToString("D")
     });
 
@@ -133,7 +156,9 @@
         return value is null;
     }
 
-    private static string Excerpt(string text) => text.Length > 120 ? text[..120] + "…" : text;
+    private static string Message(HostLogEntry entry) => entry.Gap is { } gap
+        ? $"{T("採集缺口", "采集缺口", "Collection gap")} · {gap.Reason}"
+        : entry.Summary ?? entry.Content;
     private static string LevelLabel(string? level) => Levels.FirstOrDefault(item => string.Equals(item.Key, level, StringComparison.OrdinalIgnoreCase)).Label ?? level ?? "—";
     private static string LevelTone(string? level) => level?.ToUpperInvariant() switch
     {

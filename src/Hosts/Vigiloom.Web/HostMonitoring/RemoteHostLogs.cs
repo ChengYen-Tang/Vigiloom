@@ -17,7 +17,9 @@ internal sealed class RemoteHostLogs(HttpClient client, IDeviceManagement device
         {
             ["from"] = from.ToUniversalTime().ToString("O"), ["until"] = until.ToUniversalTime().ToString("O"),
             ["cursor"] = cursor, ["sourceId"] = sourceId?.ToString("D"), ["kind"] = filter?.SourceKind?.ToString(),
-            ["level"] = filter?.Level, ["search"] = filter?.Search
+            ["level"] = filter?.Level, ["search"] = filter?.Search, ["summaryOnly"] = "true",
+            ["channel"] = filter?.Channel, ["provider"] = filter?.Provider, ["eventId"] = filter?.EventId?.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["user"] = filter?.User, ["process"] = filter?.Process
         });
         using HttpResponseMessage response = await client.GetAsync(path, token);
         if (response.StatusCode == HttpStatusCode.BadRequest) throw new ArgumentException("Invalid host log query.");

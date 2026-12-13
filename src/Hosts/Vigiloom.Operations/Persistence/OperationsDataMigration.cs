@@ -20,7 +20,7 @@ public static class OperationsDataMigration
         new("logquota", "Buckets", "logquota", "Buckets"),
         new("logquota", "TracePolicies", "logquota", "TracePolicies"),
         new("logquota", "TraceBuckets", "logquota", "TraceBuckets"),
-        new("agent", "HostLogs", "logs", "HostLogs"),
+        new("agent", "HostLogs", "logs", "HostLogs", OptionalSourceColumns: ["Channel", "EventUser", "EventProcess", "Summary"]),
         new("service", "LogContexts", "logs", "LogContexts"),
         new("service", "LogRecords", "logs", "LogRecords"),
         new("scheduling", "Outbox", "scheduling", "Outbox", "MessageType", "line.push.v1")

@@ -15,7 +15,8 @@ internal static class HostLogEndpoints
 {
     internal static void MapHostLogQuery(this WebApplication app) =>
         app.MapGet("/api/v1/devices/{deviceId:guid}/host-logs", async (Guid deviceId, DateTimeOffset from, DateTimeOffset until,
-            string? cursor, Guid? sourceId, AgentLogSourceKind? kind, string? level, string? search, HttpContext context, HostLogHistory history, IHttpClientFactory clients,
+            string? cursor, Guid? sourceId, AgentLogSourceKind? kind, string? level, string? search,
+            string? channel, string? provider, long? eventId, string? user, string? process, bool? summaryOnly, HttpContext context, HostLogHistory history, IHttpClientFactory clients,
             IDbContextFactory<OperationsDbContext> contexts, IOperationAuditWriter<OperationAudit> audit, TimeProvider clock, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "private, no-store";
@@ -27,7 +28,7 @@ internal static class HostLogEndpoints
                 using HttpResponseMessage device = await clients.CreateClient("Resources").GetAsync($"internal/v1/devices/{deviceId:D}/agent", token);
                 if (device.StatusCode == HttpStatusCode.NotFound) return Results.Problem(statusCode: 404, title: "Device not found");
                 device.EnsureSuccessStatusCode();
-                HostLogPage page = await history.GetAsync(deviceId, from, until, cursor, sourceId, token, new(kind, level, search));
+                HostLogPage page = await history.GetAsync(deviceId, from, until, cursor, sourceId, token, new(kind, level, search, channel, provider, eventId, user, process), summaryOnly == true);
                 TelemetryRetentionSnapshot retention = await clients.CreateClient("Observability").GetFromJsonAsync<TelemetryRetentionSnapshot>("internal/v1/telemetry-retention", token)
                     ?? throw new InvalidOperationException("Observation service returned an empty retention policy.");
                 await using OperationsDbContext db = await contexts.CreateDbContextAsync(token);

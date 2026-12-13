@@ -230,5 +230,39 @@ public sealed class HostLogTests(TestContext context)
             Assert.AreEqual(multiline.Content, storedMultiline.Content);
             Assert.AreEqual(AgentLogGapReason.InvalidEncoding, storedGap.Gap!.Reason);
             Assert.AreEqual(1L, storedGap.Gap.AffectedCount);
+
+            AgentLogRecord windows = new(Guid.CreateVersion7(), item.OccurredAt, """
+                <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System><Channel>Sysmon/Operational</Channel><EventID>1</EventID></System>
+                <EventData><Data Name="Image">C:\test\run.exe</Data><Data Name="User">test-account</Data></EventData></Event>
+                """, "Sysmon", 1, "4", "S-1-5-18", "42");
+            AgentLogRecord journal = new(Guid.CreateVersion7(), item.OccurredAt, """
+                [{"Encoding":"utf8","Value":"MESSAGE=job=start"},{"Encoding":"base64","Value":"8A=="},{"Encoding":"utf8","Value":"_SYSTEMD_UNIT=example.service"},{"Encoding":"utf8","Value":"_COMM=example"}]
+                """, "test-daemon", null, "4", "1000", "69");
+            foreach ((AgentLogSourceKind kind, AgentLogRecord native) in new[] { (AgentLogSourceKind.WindowsEvent, windows), (AgentLogSourceKind.Journal, journal) })
+            {
+                using HttpResponseMessage received = await client.PostAsJsonAsync("/internal/v1/host-logs",
+                    input with { Batch = batch with { BatchId = Guid.CreateVersion7(), SourceId = Guid.CreateVersion7(), SourceKind = kind, Items = [native] } }, token);
+                received.EnsureSuccessStatusCode();
+            }
+            await logs.Database.ExecuteSqlAsync($"UPDATE logs.HostLogs SET Summary = NULL, Channel = NULL WHERE MessageId = {windows.MessageId}", token);
+            HostLogPage? duringUpgrade = await client.GetFromJsonAsync<HostLogPage>($"/internal/v1/host-logs/{input.DeviceId:D}?from={from}&until={until}&summaryOnly=true&eventId=1", token);
+            Assert.AreEqual(@"C:\test\run.exe", duringUpgrade!.Items.Single().Summary);
+            Assert.AreEqual("", duringUpgrade.Items.Single().Content);
+            await HostLogBackfill.RunAsync(provider.GetRequiredService<IDbContextFactory<CentralLogsDbContext>>(), token);
+            string historyUrl = $"/internal/v1/host-logs/{input.DeviceId:D}?from={from}&until={until}&summaryOnly=true";
+            HostLogPage? info = await client.GetFromJsonAsync<HostLogPage>(historyUrl + "&level=Information&eventId=1&provider=Sysmon&channel=Operational&user=account&process=run.exe", token);
+            HostLogEntry process = info!.Items.Single();
+            Assert.AreEqual(windows.MessageId, process.MessageId);
+            Assert.AreEqual(@"C:\test\run.exe", process.Summary);
+            Assert.AreEqual("", process.Content);
+            HostLogPage? warning = await client.GetFromJsonAsync<HostLogPage>(historyUrl + "&level=Warning", token);
+            Assert.AreEqual("job=start", warning!.Items.Single().Summary);
+            Assert.AreEqual("example.service", warning.Items.Single().Channel);
+            Assert.AreEqual("example", warning.Items.Single().EventProcess);
+            HostLogEvidenceView? raw = await client.GetFromJsonAsync<HostLogEvidenceView>($"/internal/v1/host-logs/{input.DeviceId:D}/{input.AgentId:D}/{journal.MessageId:D}", token);
+            Assert.AreEqual(journal.Content, raw!.Content);
+            Assert.AreEqual("job=start", raw.Fields!.Single(x => x.Name == "MESSAGE").Value);
+            using HttpResponseMessage unrelated = await client.GetAsync($"/internal/v1/host-logs/{Guid.CreateVersion7():D}/{input.AgentId:D}/{journal.MessageId:D}", token);
+            Assert.AreEqual(HttpStatusCode.NotFound, unrelated.StatusCode);
         }, context.CancellationToken);
 }

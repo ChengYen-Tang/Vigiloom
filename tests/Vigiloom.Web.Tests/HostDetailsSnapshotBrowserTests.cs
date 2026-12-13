@@ -78,6 +78,20 @@ public sealed class HostDetailsSnapshotBrowserTests
         await Assertions.Expect(host.GetByText("latest log", new() { Exact = true })).ToBeVisibleAsync();
         await host.GetByRole(AriaRole.Link, new() { Name = "下一頁", Exact = true }).ClickAsync();
         await Assertions.Expect(host.GetByText("older log", new() { Exact = true })).ToBeVisibleAsync();
+        await host.GetByText("進階篩選", new() { Exact = true }).ClickAsync();
+        await host.GetByLabel("事件 ID").FillAsync("1");
+        await host.GetByLabel("程序或 PID").FillAsync("agent.exe");
+        await host.GetByRole(AriaRole.Button, new() { Name = "搜尋", Exact = true }).ClickAsync();
+        await Assertions.Expect(host.GetByRole(AriaRole.Table).GetByText("資訊", new() { Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(host.GetByText("agent.exe", new() { Exact = true })).ToBeVisibleAsync();
+        await host.GetByRole(AriaRole.Link, new() { Name = "查看", Exact = true }).ClickAsync();
+        ILocator dialog = page.GetByRole(AriaRole.Dialog);
+        await Assertions.Expect(dialog.GetByText("Image", new() { Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(dialog.GetByText("<Event />")).ToBeHiddenAsync();
+        await dialog.GetByText("檢視原文").ClickAsync();
+        await Assertions.Expect(dialog.GetByText("<Event />")).ToBeVisibleAsync();
+        await dialog.GetByRole(AriaRole.Link, new() { Name = "關閉" }).ClickAsync();
+        await Assertions.Expect(host.GetByLabel("程序或 PID")).ToHaveValueAsync("agent.exe");
     }, TestContext.CancellationToken);
 
     private static WebApplicationFactory<Program> CreateSnapshotFactory(string identityAddress, SnapshotClient client, Guid deviceId) =>
@@ -98,9 +112,19 @@ public sealed class HostDetailsSnapshotBrowserTests
                 services.RemoveAll<IPingStatusReader>(); services.AddSingleton<IPingStatusReader>(new SnapshotStatus());
                 services.RemoveAll<IAgentStatusReader>(); services.AddSingleton<IAgentStatusReader>(new SnapshotStatus());
                 services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotDevice(deviceId));
+                services.AddHttpClient<HostLogEvidenceReader>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotEvidence());
+                services.AddHttpClient<Vigiloom.Web.Events.RemoteTimelineReader>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotEvidence());
                 services.AddHttpClient("security").ConfigurePrimaryHttpMessageHandler(() => new SnapshotNotFound());
             });
         });
+
+    private sealed class SnapshotEvidence : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+            Task.FromResult(request.Method == HttpMethod.Post ? new HttpResponseMessage(HttpStatusCode.NoContent) :
+                new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new HostLogEvidenceView(
+                    "system", 1, DateTimeOffset.UtcNow, "<Event />", "agent.exe", [new("Image", "agent.exe")])) });
+    }
 
     private sealed class SnapshotDevice(Guid id) : HttpMessageHandler
     {
@@ -121,6 +145,7 @@ public sealed class HostDetailsSnapshotBrowserTests
 
     private sealed class SnapshotClient : IHostMonitoringClient, IHostPerformanceReader
     {
+        private readonly Guid message = Guid.CreateVersion7();
         private readonly Guid agent = Guid.CreateVersion7();
         private readonly DateTimeOffset now = DateTimeOffset.UtcNow;
         public (TimeSpan Range, int BucketSeconds) AggregateRequest { get; private set; }
@@ -131,7 +156,10 @@ public sealed class HostDetailsSnapshotBrowserTests
         public Task<HostMetricValue[]?> GetPerformanceAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, CancellationToken token) =>
             Task.FromResult<HostMetricValue[]?>([new HostMetricValue(now, now, AgentMetricKind.CpuTotalPercent, "cpu-a", null, 15) { AgentId = agent }]);
         public Task<HostLogPage?> GetLogsAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token, HostLogFilter? filter = null) =>
-            Task.FromResult<HostLogPage?>(new([new(agent, Guid.CreateVersion7(), Guid.CreateVersion7(), AgentLogSourceKind.TextFile,
+            Task.FromResult<HostLogPage?>(filter is { EventId: 1, Process: "agent.exe" }
+                ? new([new(agent, message, Guid.CreateVersion7(), AgentLogSourceKind.WindowsEvent, "System", 1, now, now, "",
+                    "Sysmon", 1, "4", null, null, null, Summary: "agent.exe")], null)
+                : new([new(agent, Guid.CreateVersion7(), Guid.CreateVersion7(), AgentLogSourceKind.TextFile,
                 "log", 1, now, now, cursor is null ? "latest log" : "older log", null, null, null, null, null, null)], cursor is null ? "next" : null));
         public Task<HostMetricThresholdStatus?> GetMetricThresholdAsync(Guid deviceId, Guid agentId, AgentMetricKind kind, string source, string? dimension, CancellationToken token) =>
             Task.FromResult<HostMetricThresholdStatus?>(null);
