@@ -22,6 +22,7 @@ internal sealed class IntegrityWorker(IntegrityStatusClient statusClient, AgentI
     {
         IntegritySchedule schedule = new(clock);
         Dictionary<Guid, long>? marked = new();
+        SourceFailures<Guid> unavailable = new();
         IntegrityCycle cycle = new(statusClient, clock);
         AgentSettingsOwner? active = null;
         IAsyncDisposable? ownership = null;
@@ -51,6 +52,7 @@ internal sealed class IntegrityWorker(IntegrityStatusClient statusClient, AgentI
                             active = null;
                             schedule.Reset();
                             marked.Clear();
+                            unavailable.Clear();
                             ownership = owner is null ? null : vault.AcquireIntegrityOwnership();
                             active = owner;
                         }
@@ -65,6 +67,8 @@ internal sealed class IntegrityWorker(IntegrityStatusClient statusClient, AgentI
                                 System.Collections.Immutable.ImmutableArray<IntegrityScope> scopes = saved.Snapshot.Scopes;
                                 IntegrityScope[] enabled = scopes.Where(x => x.Enabled).ToArray();
                                 HashSet<Guid>? present = enabled.Select(x => x.Id).ToHashSet();
+                                if (unavailable.RetiredLastFailure(present) || present.Count == 0)
+                                    failures?.Reset(owner, AgentModule.Integrity);
                                 foreach (Guid id in marked.Keys.Where(id => !present.Contains(id)).ToArray()) marked.Remove(id);
                                 foreach (IntegrityScope? scope in enabled)
                                 {
@@ -82,6 +86,7 @@ internal sealed class IntegrityWorker(IntegrityStatusClient statusClient, AgentI
                                         else schedule.Defer(selected, PollInterval);
                                         if (result.Kind is IntegrityCycleKind.TooLarge or IntegrityCycleKind.QueueFull)
                                         {
+                                            unavailable.Add(selected.Id);
                                             failures?.Record(owner, AgentModule.Integrity);
                                             logger.LogWarning("Agent integrity scope {ScopeId} could not be queued: {Reason}.", selected.Id, result.Kind);
                                         }
@@ -91,6 +96,7 @@ internal sealed class IntegrityWorker(IntegrityStatusClient statusClient, AgentI
                                         UnauthorizedAccessException or CryptographicException or System.Data.Common.DbException or Win32Exception)
                                     {
                                         schedule.Defer(selected, PollInterval);
+                                        unavailable.Add(selected.Id);
                                         failures?.Record(owner, AgentModule.Integrity);
                                         logger.LogWarning("Agent integrity scope {ScopeId} is unavailable: {ErrorType}.", selected.Id, ex.GetType().Name);
                                     }
@@ -101,8 +107,15 @@ internal sealed class IntegrityWorker(IntegrityStatusClient statusClient, AgentI
                                 => await WithBudget(async inner =>
                                 {
                                     IntegrityReadResult result = await (collectOverride ?? IntegrityCollector.ReadAsync)(selected, inner);
-                                    if (result.Outcome is IntegrityScanOutcome.Error or IntegrityScanOutcome.PermissionDenied)
+                                    if (result.Outcome is IntegrityScanOutcome.Error or IntegrityScanOutcome.PermissionDenied or IntegrityScanOutcome.Unsupported)
+                                    {
+                                        unavailable.Add(selected.Id);
                                         failures?.Record(owner, AgentModule.Integrity);
+                                    }
+                                    else if (result.Outcome == IntegrityScanOutcome.Complete)
+                                    {
+                                        if (unavailable.Recovered(selected.Id)) failures?.ReportSuccess(owner, AgentModule.Integrity);
+                                    }
                                     // Snapshot comparisons cannot observe transient changes between passes.
                                     return result with { CoverageGap = true };
                                 }, token, true);

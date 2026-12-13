@@ -70,6 +70,34 @@ internal sealed class YaraScanWorker(AgentYaraClient client, AgentSettingsRuntim
         }
     }
 
+    internal static string? ResolveExecutable(IConfiguration configuration)
+    {
+        string name = OperatingSystem.IsWindows() ? RuntimeInformation.ProcessArchitecture == Architecture.X86 ? "yara32.exe" : "yara64.exe" : "yara";
+        string? configured = configuration["Vigiloom:Agent:ToolsDirectory"];
+        if (!string.IsNullOrWhiteSpace(configured) && Path.IsPathFullyQualified(configured))
+        {
+            string installed = Path.Combine(configured, name);
+            if (File.Exists(installed)) return installed;
+        }
+        // An Agent started by a pre-1.0.3 Updater may not have the service variable yet.
+        if (OperatingSystem.IsWindows())
+        {
+            DirectoryInfo? root = new DirectoryInfo(AppContext.BaseDirectory).Parent;
+            if (root?.Name == "staging") root = root.Parent;
+            if (root?.Name == "Agent" && root.Parent is { } installation)
+            {
+                string shared = Path.Combine(installation.FullName, "Tools", name);
+                if (File.Exists(shared)) return shared;
+            }
+        }
+        string local = Path.Combine(AppContext.BaseDirectory, name);
+        if (File.Exists(local)) return local;
+        if (OperatingSystem.IsLinux())
+            foreach (string directory in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
+                if (Path.IsPathFullyQualified(directory) && File.Exists(Path.Combine(directory, name))) return Path.Combine(directory, name);
+        return null;
+    }
+
     private bool IsCurrent(string directory, string server) =>
         string.Equals(directory, configuration["Vigiloom:Agent:StateDirectory"], StringComparison.Ordinal) &&
         string.Equals(server, configuration["Vigiloom:Agent:Server"], StringComparison.Ordinal);
@@ -143,10 +171,9 @@ internal sealed class YaraScanWorker(AgentYaraClient client, AgentSettingsRuntim
         try
         {
             await File.WriteAllTextAsync(rules, request.Rules, token);
-            string name = OperatingSystem.IsWindows() ? RuntimeInformation.ProcessArchitecture == Architecture.X86 ? "yara32.exe" : "yara64.exe" : "yara";
-            string? tools = configuration["Vigiloom:Agent:ToolsDirectory"];
-            string installed = Path.Combine(string.IsNullOrEmpty(tools) ? AppContext.BaseDirectory : tools, name);
-            YaraScanResult result = await YaraScanner.ScanAsync(File.Exists(installed) ? installed : name, rules, request.FilePath,
+            if (ResolveExecutable(configuration) is not { } installed)
+                return new(YaraScanOutcome.Unavailable, "", "YARA is not installed.", false, clock.GetUtcNow());
+            YaraScanResult result = await YaraScanner.ScanAsync(installed, rules, request.FilePath,
                 request.MaximumBytes, TimeSpan.FromSeconds(request.TimeoutSeconds), token);
             await using (IAsyncDisposable lease = await budget.AcquireAsync(token))
             {

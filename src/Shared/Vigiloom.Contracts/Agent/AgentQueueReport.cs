@@ -30,14 +30,22 @@ public sealed record AgentHeartbeatReport([property: JsonRequired] int Version, 
 
 /// <summary>The currently running Agent, not a confirmation that a specific update succeeded.</summary>
 public sealed record AgentRuntimeReport([property: JsonRequired] string Version, [property: JsonRequired] string RuntimeIdentifier,
-    double? CpuPercent = null, long? WorkingSetBytes = null, IReadOnlyList<AgentModuleFailure>? ModuleFailures = null)
+    double? CpuPercent = null, long? WorkingSetBytes = null, IReadOnlyList<AgentModuleFailure>? ModuleFailures = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AgentCapabilities? Capabilities = null)
 {
     public bool IsValid() => !string.IsNullOrWhiteSpace(Version) && Version.Length <= 128 && !Version.Any(char.IsControl) &&
         RuntimeIdentifier is "win-x64" or "win-x86" or "linux-x64" &&
         (CpuPercent is null || double.IsFinite(CpuPercent.Value) && CpuPercent >= 0) &&
         (WorkingSetBytes is null || WorkingSetBytes >= 0) &&
+        (Capabilities is null || Capabilities.IsValid()) &&
         (ModuleFailures is null || ModuleFailures.Count <= 5 && ModuleFailures.All(x => x is not null && x.IsValid()) &&
             ModuleFailures.Select(x => x.Module).Distinct().Count() == ModuleFailures.Count);
+}
+
+/// <summary>Applied switches and modules that actually completed a collection or executable check.</summary>
+public sealed record AgentCapabilities([property: JsonRequired] AgentFeatures Enabled, [property: JsonRequired] AgentFeatures Ready)
+{
+    public bool IsValid() => (Enabled & ~AgentFeatures.All) == 0 && (Ready & ~Enabled) == 0;
 }
 
 public enum AgentModule { Metrics = 1, Logs = 2, Inventory = 3, Integrity = 4, Baseline = 5 }

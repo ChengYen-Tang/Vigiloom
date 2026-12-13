@@ -22,8 +22,12 @@
         <ul class="list">
             @foreach (BaselineCheckView check in view.Checks)
             {
-                <li><details><summary>@CheckTitle(check) · @(check.Latest?.Outcome.ToString() ?? "—")</summary>
-                    <small>@ConsoleText.Time(check.Latest?.ObservedAt) UTC</small>
+                <li><details><summary>@CheckTitle(check) · @Outcome(check)</summary>
+                    @if (check.Definition is { } definition)
+                    {
+                        <small>@T("適用範圍", "适用范围", "Applies to") · @string.Join(", ", definition.Versions.Select(Platform))</small>
+                    }
+                    @if (check.Latest is { } latest) { <small>@ConsoleText.Time(latest.ObservedAt) UTC</small> }
                     @if (check.Latest?.Evidence is { } evidence) { <p class="log-text">@evidence</p> }
                     @foreach (BaselineExceptionNote note in check.Notes ?? []) { <p>@note.Reason</p> }
                 </details></li>
@@ -93,6 +97,24 @@
         public string Source { get; set; } = "";
         public string Reason { get; set; } = "";
     }
+
+    private static string Platform(string version) => version == "server:2022:member"
+        ? T("Windows Server 2022 成員伺服器", "Windows Server 2022 成员服务器", "Windows Server 2022 member server")
+        : version;
+
+    private static string Outcome(BaselineCheckView check) => check switch
+    {
+        { SourceAvailability: BaselineSourceAvailability.Disabled } => T("已停用", "已停用", "Disabled"),
+        { SourceAvailability: not BaselineSourceAvailability.Ready } => T("基準尚未就緒", "基线尚未就绪", "Baseline not ready"),
+        { Latest: null } => T("等待檢查", "等待检查", "Awaiting check"),
+        { Latest.Current: false } => T("結果已過期", "结果已过期", "Stale result"),
+        { Latest.Outcome: BaselineOutcome.NotApplicable } => T("不適用", "不适用", "Not applicable"),
+        { Latest.Outcome: BaselineOutcome.Pass } => T("符合", "符合", "Passed"),
+        { Latest.Outcome: BaselineOutcome.Fail } => T("不符合", "不符合", "Failed"),
+        { Latest.Outcome: BaselineOutcome.PermissionDenied } => T("權限不足", "权限不足", "Permission denied"),
+        { Latest.Outcome: BaselineOutcome.Error } => T("檢查失敗", "检查失败", "Check failed"),
+        _ => T("未知", "未知", "Unknown")
+    };
 
     private string CheckTitle(BaselineCheckView check) => check.SourceKey switch
     {

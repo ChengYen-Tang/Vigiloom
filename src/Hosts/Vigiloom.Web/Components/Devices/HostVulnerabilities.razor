@@ -24,6 +24,16 @@
         </div>
         @if (page is { } view)
         {
+            @if (Notice(view) is { } notice)
+            {
+                <p role="status" class="warn">@notice</p>
+                @if (view.Windows is { IntelligenceStatus: "Unavailable" })
+                {
+                    <AuthorizeView Roles="@WorkspaceAccess.Administrator">
+                        <a class="button" href="/settings/intelligence">@T("管理情報來源", "管理情报来源", "Manage intelligence sources")</a>
+                    </AuthorizeView>
+                }
+            }
             <div class="table"><table>
                 <thead><tr><th>@T("漏洞", "漏洞", "Advisory")</th><th>@T("套件", "软件包", "Package")</th><th>@T("目前版本", "当前版本", "Installed")</th><th>@T("修補版本", "修复版本", "Fixed")</th><th>UTC</th><th>@T("明細", "明细", "Details")</th></tr></thead>
                 <tbody>@foreach (CurrentVulnerability row in view.Items)
@@ -50,7 +60,12 @@
                     </td></tr>
                 }</tbody>
             </table></div>
-            @if (view.Items.Count == 0) { <p class="muted">@T("沒有符合條件的紀錄", "没有符合条件的记录", "No matching findings")</p> }
+            @if (view.Items.Count == 0 && Notice(view) is null)
+            {
+                <p class="muted">@(view.Page == 1 && string.IsNullOrWhiteSpace(Search)
+                    ? T("已完成評估，未發現漏洞", "已完成评估，未发现漏洞", "Assessment complete. No vulnerabilities found.")
+                    : T("沒有符合條件的紀錄", "没有符合条件的记录", "No matching findings"))</p>
+            }
             <nav class="actions" aria-label="Pagination">
                 @if (view.Page > 1) { <a class="button" href="@Navigation.GetUriWithQueryParameter("page", view.Page - 1)">@T("上一頁", "上一页", "Previous")</a> }
                 @if (view.HasMore) { <a class="button" href="@Navigation.GetUriWithQueryParameter("page", view.Page + 1)">@T("下一頁", "下一页", "Next")</a> }
@@ -72,6 +87,20 @@
     private DeviceDetails? device;
     private CurrentVulnerabilityPage? page;
     private static string Title => T("漏洞與修補", "漏洞与修复", "Vulnerabilities and fixes");
+    internal static string? Notice(CurrentVulnerabilityPage view) => view switch
+    {
+        { Status: VulnerabilityCoverageStatus.Unsupported } => T("不支援此作業系統", "不支持此操作系统", "Unsupported operating system"),
+        { RankingChanged: true } => T("情報已變更，請重新查詢", "情报已变更，请重新查询", "Intelligence changed. Refresh the results."),
+        { Windows: { ObservedAt: null } } => T("等待 Windows 更新盤點", "等待 Windows 更新盘点", "Waiting for Windows Update inventory"),
+        { Windows.IntelligenceStatus: "Unavailable" } => T("Microsoft 漏洞情報尚未就緒", "Microsoft 漏洞情报尚未就绪", "Microsoft vulnerability intelligence is unavailable"),
+        { Status: VulnerabilityCoverageStatus.Missing } => T("等待漏洞評估", "等待漏洞评估", "Awaiting vulnerability assessment"),
+        { Status: VulnerabilityCoverageStatus.Stale } or { Windows.Stale: true } => T("評估資料已過期", "评估数据已过期", "Assessment data is stale"),
+        { UnknownPackageCount: > 0 } or { WindowsProductDiscoveryComplete: false } or { WindowsCatalogComplete: false } or
+            { Windows: not null, WindowsProductDiscoveryComplete: null } or { Windows: not null, WindowsCatalogComplete: null } or
+            { Windows.IntelligenceStatus: not "Ready" } => T("評估範圍不完整", "评估范围不完整", "Assessment coverage is incomplete"),
+        _ => null
+    };
+
     protected override async Task OnParametersSetAsync()
     {
         CancellationToken token = HttpContext.RequestAborted;

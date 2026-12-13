@@ -35,6 +35,7 @@
         </tbody>
     </table></div>
     @if (readError) { <p role="alert" class="bad">@T("暫時無法取得完整性紀錄", "暂时无法获取完整性记录", "Integrity records are temporarily unavailable")</p> }
+    else if (noScopes) { <small>@T("尚未設定完整性監控範圍", "尚未设置完整性监控范围", "No integrity scopes configured")</small> }
     else if ((changes?.Items.Count ?? 0) + recordedScopes.Length == 0) { <small>@T("這段時間沒有完整性紀錄", "这段时间没有完整性记录", "No integrity records in this period")</small> }
 </section>
 <BaselinePanel DeviceId="Id" />
@@ -61,7 +62,9 @@
             else { <br /><small>@T("尚無掃描紀錄", "暂无扫描记录", "No scan history")</small> }
         </div>
         <AuthorizeView Roles="@WorkspaceAccess.Administrator">
-            @if (CanScan)
+            @if (ScanHistory.Unavailable(Capabilities) is { } unavailable)
+            { <span class="warn">@unavailable</span> }
+            else if (CanScan)
             { <a class="button primary" href="@Link("/yara-scans", create: true)">@T("建立掃描", "创建扫描", "Create scan")</a> }
         </AuthorizeView>
     </div>
@@ -71,6 +74,7 @@
 @code {
     [Parameter] public Guid Id { get; set; }
     [Parameter] public Guid? Group { get; set; }
+    [Parameter] public AgentCapabilities? Capabilities { get; set; }
     [Parameter] public bool CanScan { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private IntegrityChangePage? changes;
@@ -78,6 +82,7 @@
     private SigmaDetectionEventPage? detections;
     private YaraScanJob? lastScan;
     private bool readError;
+    private bool noScopes;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -93,7 +98,9 @@
         changes = await changeTask;
         detections = await detectionTask;
         lastScan = (await scanTask)?.MaxBy(item => item.RequestedAt);
-        recordedScopes = (await scopeTask)?.Scopes.Where(item => item.SnapshotAt is { } time && time >= from)
+        DeviceIntegrityView? scopes = await scopeTask;
+        noScopes = scopes?.Scopes.Count == 0;
+        recordedScopes = scopes?.Scopes.Where(item => item.SnapshotAt is { } time && time >= from)
             .OrderByDescending(item => item.SnapshotAt).Take(5).ToArray() ?? [];
     }
 
