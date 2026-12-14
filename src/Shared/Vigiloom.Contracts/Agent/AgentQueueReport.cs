@@ -16,6 +16,9 @@ public sealed record AgentHeartbeatReport([property: JsonRequired] int Version, 
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] BaselineSettingsReport? BaselineConfiguration = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AgentRuntimeReport? Runtime = null)
 {
+    // Bound the payload, including per-source status, independently of the source count.
+    public const int MaximumBytes = 512 * 1024;
+
     public bool IsValid() => Version == 1 && Epoch.Version == 7 && Sequence >= 1 &&
         (Queue is null || Queue.IsValid()) && (Configuration is null || Configuration.IsValid()) &&
         (Quarantine is null || Queue is not null && Quarantine.IsValid(Queue.QuarantinedBatches)) && (MetricLoss is null || MetricLoss.IsValid()) &&

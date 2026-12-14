@@ -187,8 +187,6 @@
                 AgentLogSourceSetting source = current.Settings;
                 result = await Sources.UpdateAsync(Id, source.SourceId, new(source.Name, !source.Enabled, source.TextMode, current.Version), actor, token);
             }
-            if (result.Status == HostLogConfigurationStatus.LimitReached)
-                error = T("已達日誌來源上限。", "已达日志来源上限。", "Log source limit reached.");
             if (result.Status == HostLogConfigurationStatus.Success) Navigation.NavigateTo(Navigation.Uri, forceLoad: true);
         }
         catch (Exception ex) when (ex is ArgumentException or HttpRequestException)

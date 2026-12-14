@@ -137,7 +137,8 @@ if (builder.Configuration.GetConnectionString("Garnet") is { Length: > 0 } cache
         return StackExchange.Redis.ConnectionMultiplexer.Connect(options);
     });
 builder.Services.AddSingleton<LogChannelCache>();
-ISignalRServerBuilder? signalR = builder.Services.AddSignalR();
+ISignalRServerBuilder signalR = builder.Services.AddSignalR()
+    .AddHubOptions<AgentChannel>(options => options.MaximumReceiveMessageSize = AgentHeartbeatEndpoint.HubMessageBytes);
 if (builder.Configuration.GetConnectionString("SignalR") is { Length: > 0 } backplane)
     signalR.AddStackExchangeRedis(backplane);
 bool temporalEnabled = builder.Configuration.GetValue("Temporal:Enabled", true);
@@ -194,7 +195,8 @@ app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/v1/agent/ch
     context.Request.Path.StartsWithSegments("/api/v1/agent/settings") ||
     context.Request.Path.StartsWithSegments("/api/v1/agent/metric-settings") ||
     context.Request.Path.StartsWithSegments("/api/v1/agent/log-settings"), agent => agent.UseMiddleware<AgentAccess>());
-app.MapHub<AgentChannel>("/api/v1/agent/channel");
+app.MapHub<AgentChannel>("/api/v1/agent/channel", options =>
+    options.ApplicationMaxBufferSize = AgentHeartbeatEndpoint.HubMessageBytes);
 app.MapGet("/api/v1/agent/identity", (HttpContext context) =>
 {
     RegisteredAgentIdentity identity = (RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!;

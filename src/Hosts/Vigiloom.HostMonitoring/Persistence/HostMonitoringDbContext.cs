@@ -40,7 +40,6 @@ public sealed class HostMonitoringDbContext(DbContextOptions<HostMonitoringDbCon
         status.Property(x => x.HeartbeatSafetyIntervalSeconds).HasDefaultValue(30);
         status.Property(x => x.AppliedConfigurationRevision).HasMaxLength(64);
         status.Property(x => x.QueueCapacityAppliedRevision).HasMaxLength(64);
-        status.Property(x => x.LogStatusJson).HasMaxLength(8192);
         status.Property(x => x.InventoryConfigurationJson).HasMaxLength(2048);
         status.Property(x => x.IntegrityConfigurationJson).HasMaxLength(512);
         status.Property(x => x.BaselineConfigurationJson).HasMaxLength(512);

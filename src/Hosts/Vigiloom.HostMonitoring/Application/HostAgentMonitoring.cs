@@ -35,7 +35,7 @@ public sealed class HostAgentMonitoring(IDbContextFactory<HostMonitoringDbContex
         if (status is null || status.DeviceId != device.DeviceId || status.DeviceGeneration != device.Generation ||
             status.LogStatusReportEpoch is null || status.LogStatusReportEpoch != status.QueueReportEpoch ||
             status.LogStatusReportSequence != status.QueueReportSequence || status.LogStatusReportedAt is not { } received ||
-            status.LogStatusJson is not { Length: > 0 and <= 8192 } json) return null;
+            status.LogStatusJson is not { Length: > 0 } json) return null;
         try
         {
             AgentLogStatusReport? report = JsonSerializer.Deserialize<AgentLogStatusReport>(json);

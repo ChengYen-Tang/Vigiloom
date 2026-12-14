@@ -818,10 +818,10 @@ public sealed class HostBatchIntegrationTests(TestContext context)
             using (StringContent duplicate = new("{\"version\":1,\"version\":1,\"queue\":null}", System.Text.Encoding.UTF8, "application/json"))
             using (HttpResponseMessage rejected = await client.PostAsync("/api/v1/agent/heartbeat", duplicate, token))
                 Assert.AreEqual(HttpStatusCode.BadRequest, rejected.StatusCode);
-            using (ByteArrayContent oversized = new(new byte[8193]))
+            using (ByteArrayContent oversized = new(new byte[AgentHeartbeatReport.MaximumBytes + 1]))
             using (HttpResponseMessage rejected = await client.PostAsync("/api/v1/agent/heartbeat", oversized, token))
                 Assert.AreEqual(HttpStatusCode.RequestEntityTooLarge, rejected.StatusCode);
-            using (UnknownLengthContent oversized = new(8193))
+            using (UnknownLengthContent oversized = new(AgentHeartbeatReport.MaximumBytes + 1))
             using (HttpResponseMessage rejected = await client.PostAsync("/api/v1/agent/heartbeat", oversized, token))
                 Assert.AreEqual(HttpStatusCode.RequestEntityTooLarge, rejected.StatusCode);
             using (HttpResponseMessage heartbeat = await client.PostAsJsonAsync("/api/v1/agent/heartbeat", new AgentHeartbeatReport(1, epoch, 1, null), token))
@@ -890,10 +890,13 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                 Guid.CreateVersion7(), (_, _, _, _) => Task.CompletedTask, token));
             AgentQueueSnapshot queue = new(0, 0, 0, capacity.Capacity.PayloadBytes, capacity.Capacity.BatchCount);
             AgentQueueCapacityReport capacityReport = new(capacity, DateTimeOffset.UtcNow, null);
-            using (HttpResponseMessage heartbeat = await client.PostAsJsonAsync("/api/v1/agent/heartbeat", new AgentHeartbeatReport(1, epoch, 2, queue, CapacityConfiguration: capacityReport, LogStatus: new(logRevision, false, []), InventoryConfiguration: new(null, null, null), IntegrityConfiguration: new(null, null, null, null), BaselineConfiguration: new(null, null, DateTimeOffset.UtcNow, null), Runtime: new("1.2.3", "win-x64")), token))
+            AgentLogSourceObservation[] observations = Enumerable.Range(0, 256).Select(_ =>
+                new AgentLogSourceObservation(Guid.CreateVersion7(), Guid.CreateVersion7(), AgentLogSourceState.End, DateTimeOffset.UtcNow, 0)).ToArray();
+            using (HttpResponseMessage heartbeat = await client.PostAsJsonAsync("/api/v1/agent/heartbeat", new AgentHeartbeatReport(1, epoch, 2, queue, CapacityConfiguration: capacityReport, LogStatus: new(logRevision, false, observations), InventoryConfiguration: new(null, null, null), IntegrityConfiguration: new(null, null, null, null), BaselineConfiguration: new(null, null, DateTimeOffset.UtcNow, null), Runtime: new("1.2.3", "win-x64")), token))
                 Assert.AreEqual(HttpStatusCode.NoContent, heartbeat.StatusCode);
             HostLogStatusView? logStatus = await client.GetFromJsonAsync<HostLogStatusView>($"/internal/v1/devices/{identity.DeviceId:D}/agent-log-status", token);
             Assert.AreEqual(logRevision, logStatus!.Report.Revision);
+            Assert.AreSequenceEqual(observations, logStatus.Report.Sources);
             SecurityObservation? securityStatus = await client.GetFromJsonAsync<SecurityObservation>($"/internal/v1/devices/{identity.DeviceId:D}/agent-security-observation", token);
             Assert.AreEqual(identity.AgentId, securityStatus!.Agent!.Id);
             Assert.AreEqual(epoch, securityStatus.Agent.InventoryConfigurationEpoch);
@@ -1317,7 +1320,8 @@ public sealed class HostBatchIntegrationTests(TestContext context)
             }).Build())
             {
                 await channel.StartAsync(token);
-                AgentHeartbeatReport channelReport = new(1, epoch, 3, queue, Runtime: new("2.0.0", "win-x64"));
+                AgentHeartbeatReport channelReport = new(1, epoch, 3, queue,
+                    LogStatus: new(logRevision, false, observations), Runtime: new("2.0.0", "win-x64"));
                 Assert.AreEqual(204, await channel.InvokeAsync<int>("Heartbeat", "valid", channelReport, token));
                 await using HostMonitoringDbContext channelDb = new(hostOptions);
                 Assert.AreEqual(3L, (await channelDb.AgentStatuses.SingleAsync(token)).QueueReportSequence);

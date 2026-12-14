@@ -8,7 +8,9 @@ namespace Vigiloom.HostMonitoring;
 
 internal static class AgentHeartbeatEndpoint
 {
-    public const int MaximumBytes = 8192;
+    public const int MaximumBytes = AgentHeartbeatReport.MaximumBytes;
+    // SignalR adds its invocation envelope and the Agent credential.
+    public const int HubMessageBytes = MaximumBytes + 8192;
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
     {
         AllowDuplicateProperties = false,
@@ -21,7 +23,8 @@ internal static class AgentHeartbeatEndpoint
     {
         if (context.Request.Headers.ContainsKey("Content-Encoding")) return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
         if (context.Request.ContentLength > MaximumBytes) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(MaximumBytes + 1);
+        int initialSize = context.Request.ContentLength is long length ? (int)length + 1 : 8192;
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(initialSize);
         try
         {
             int count = 0;
@@ -29,7 +32,14 @@ internal static class AgentHeartbeatEndpoint
             {
                 while (count <= MaximumBytes)
                 {
-                    int read = await context.Request.Body.ReadAsync(buffer.AsMemory(count, MaximumBytes + 1 - count), token);
+                    if (count == buffer.Length)
+                    {
+                        byte[] larger = ArrayPool<byte>.Shared.Rent(Math.Min(count * 2, MaximumBytes + 1));
+                        buffer.AsSpan(0, count).CopyTo(larger);
+                        ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+                        buffer = larger;
+                    }
+                    int read = await context.Request.Body.ReadAsync(buffer.AsMemory(count, Math.Min(buffer.Length, MaximumBytes + 1) - count), token);
                     if (read == 0) break;
                     count += read;
                 }

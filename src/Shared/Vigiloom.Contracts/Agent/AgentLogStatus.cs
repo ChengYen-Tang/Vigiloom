@@ -21,7 +21,7 @@ public sealed record AgentLogStatusReport([property: JsonRequired] string Revisi
     public bool IsValid()
     {
         if (Revision is not { Length: 64 } || !Revision.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f') ||
-            Sources is null || Sources.Count > AgentLogSettingsSnapshot.MaximumSources) return false;
+            Sources is null) return false;
         HashSet<Guid>? ids = new();
         foreach (AgentLogSourceObservation? source in Sources)
             if (source is null || !source.IsValid() || !ids.Add(source.SourceId)) return false;

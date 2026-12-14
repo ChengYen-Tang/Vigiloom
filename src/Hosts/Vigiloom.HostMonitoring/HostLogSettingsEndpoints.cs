@@ -34,7 +34,7 @@ internal static class HostLogSettingsEndpoints
                 try { return SourceResult(await settings.CreateAsync(deviceId, input, actor, token), deviceId, true); }
                 catch (ArgumentException) { return Invalid(); }
             }, allowApiCredential: false);
-        }).Produces<HostLogSourceView>(201).ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409).ProducesProblem(429);
+        }).Produces<HostLogSourceView>(201).ProducesValidationProblem().ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(429);
         admin.MapPut("/{sourceId:guid}", async (Guid deviceId, Guid sourceId, HostLogSourceUpdate input, HostMonitoringLogConfiguration settings, IHttpClientFactory clients, HttpContext context, CancellationToken token) =>
         {
             context.Response.Headers.CacheControl = "no-store";
@@ -109,7 +109,6 @@ internal static class HostLogSettingsEndpoints
             : Results.Ok(source),
         HostLogConfigurationStatus.NotFound => Results.NotFound(),
         HostLogConfigurationStatus.Conflict => Results.Problem(statusCode: 409, title: "Source settings changed; reload and try again."),
-        HostLogConfigurationStatus.LimitReached => Results.Problem(statusCode: 409, title: "The device source limit has been reached."),
         _ => throw new InvalidOperationException("Unknown source configuration result.")
     };
 }

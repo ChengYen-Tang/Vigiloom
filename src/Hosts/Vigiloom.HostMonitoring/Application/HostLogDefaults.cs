@@ -7,7 +7,11 @@ namespace Vigiloom.HostMonitoring.Application;
 
 internal static class HostLogDefaults
 {
-    private static readonly string[] WindowsChannels = ["System", "Application", "Microsoft-Windows-Sysmon/Operational"];
+    private static readonly string[] WindowsChannels =
+    [
+        "System", "Application", "Security",
+        "Microsoft-Windows-Windows Defender/Operational", "Microsoft-Windows-Sysmon/Operational"
+    ];
 
     // Called while the heartbeat holds the device lock and transaction.
     internal static async Task EnsureAsync(HostMonitoringDbContext db, RegisteredAgentIdentity identity,
@@ -23,9 +27,8 @@ internal static class HostLogDefaults
         List<string> existing = await sources.Where(x => x.Kind == kind && targets.Contains(x.Target))
             .Select(x => x.Target).Distinct().ToListAsync(token);
         if (targets.All(target => existing.Contains(target, StringComparer.OrdinalIgnoreCase))) return;
-        int available = AgentLogSettingsSnapshot.MaximumSources - await sources.CountAsync(x => x.RetiredAt == null, token);
         List<HostLogSource> created = [];
-        foreach (string target in targets.Except(existing, StringComparer.OrdinalIgnoreCase).Take(available))
+        foreach (string target in targets.Except(existing, StringComparer.OrdinalIgnoreCase))
         {
             string name = linux ? "systemd journal" : target;
             created.Add(new(device, kind, name, target, true, null, identity.AgentId, now));

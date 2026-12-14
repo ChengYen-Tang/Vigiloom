@@ -55,7 +55,13 @@ try {
         $process = Start-Process -FilePath $sysmon -ArgumentList '-accepteula', '-i' -Wait -PassThru -WindowStyle Hidden
         if ($process.ExitCode -ne 0) { throw "Sysmon installation failed (exit code $($process.ExitCode))." }
     }
-    & (Join-Path $PSScriptRoot 'grant-sysmon-read.ps1')
+    $grantRead = Join-Path $PSScriptRoot 'grant-sysmon-read.ps1'
+    & $grantRead
+    foreach ($eventChannel in 'Security', 'Microsoft-Windows-Windows Defender/Operational') {
+        # Some Windows editions omit Defender. Domain policy can also restrict a channel.
+        try { & $grantRead -Channel $eventChannel }
+        catch { Write-Warning "Check Vigiloom Agent read access to $eventChannel. $($_.Exception.Message)" }
+    }
 } finally {
     foreach ($temporary in @($archive, $sysmon, $runtime)) {
         if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Force }

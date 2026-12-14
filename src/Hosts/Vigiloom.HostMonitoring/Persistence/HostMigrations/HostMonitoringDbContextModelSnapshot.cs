@@ -661,7 +661,6 @@ namespace Vigiloom.HostMonitoring.Persistence.HostMigrations
                         .HasColumnType("datetimeoffset");
 
                     b.Property<string>("LogStatusJson")
-                        .HasMaxLength(8192)
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<Guid?>("LogStatusReportEpoch")
