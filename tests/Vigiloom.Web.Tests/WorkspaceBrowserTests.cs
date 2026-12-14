@@ -207,19 +207,21 @@ public sealed class WorkspaceBrowserTests
         }, TestContext.CancellationToken);
 
     [TestMethod]
-    public Task ServerCircuit_RejectsAnExpiredCookieWithoutAStampChange() =>
+    [DataRow(false)]
+    [DataRow(true)]
+    public Task ServerCircuit_ChecksTheBrowserTicketWhenTheOriginalLifetimeEnds(bool renew) =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {
             const string setupSecret = "test-only-bootstrap-secret-with-adequate-length";
             using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token, seedAccounts: false);
             TimeSpan cookieLifetime = TimeSpan.FromSeconds(15);
-            using BrowserFactory factory = new(database.ConnectionString, setupSecret, cookieLifetime, identity.Address);
+            using BrowserFactory factory = new(database.ConnectionString, setupSecret, cookieLifetime, identity.Address, renew);
             factory.UseKestrel(0);
             factory.StartServer();
             CookieAuthenticationOptions cookie = factory.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
                 .Get(IdentityConstants.ApplicationScheme);
             Assert.AreEqual(cookieLifetime, cookie.ExpireTimeSpan);
-            Assert.IsFalse(cookie.SlidingExpiration);
+            Assert.AreEqual(renew, cookie.SlidingExpiration);
             await using (AsyncServiceScope scope = identity.Services.CreateAsyncScope())
                 Assert.AreEqual(InitialAdministratorStatus.Created, (await scope.ServiceProvider.GetRequiredService<InitialAdministrator>()
                     .CreateAsync(setupSecret, "admin", "Strong-Password-123", token)).Status);
@@ -238,8 +240,26 @@ public sealed class WorkspaceBrowserTests
             DateTimeOffset latestCookieExpiration = DateTimeOffset.UtcNow + cookieLifetime;
             await wasmGate.ReleaseAsync();
             Assert.AreEqual("admin", await page.Locator("#workspace-user").TextContentAsync());
+            if (renew)
+            {
+                // Another tab makes an authenticated HTTP request while the original circuit stays open.
+                await Task.Delay(cookieLifetime / 2 + TimeSpan.FromSeconds(1), token);
+                await using IAPIResponse response = await context.APIRequest.GetAsync(baseAddress + "/api/v1/workspace/identity");
+                Assert.AreEqual(200, response.Status);
+            }
             TimeSpan remaining = latestCookieExpiration - DateTimeOffset.UtcNow;
             if (remaining > TimeSpan.Zero) await Task.Delay(remaining, token);
+            if (renew)
+            {
+                await OpenAccountMenuAsync(page);
+                IResponse check = await page.RunAndWaitForResponseAsync(
+                    () => page.GetByRole(AriaRole.Button, new() { Name = "重新確認登入狀態" }).ClickAsync(),
+                    baseAddress + "/api/v1/workspace/session");
+                Assert.AreEqual(200, check.Status);
+                await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "重新確認登入狀態" })).ToBeEnabledAsync();
+                Assert.AreEqual("admin", await page.Locator("#workspace-user").TextContentAsync());
+                return;
+            }
             await ConfirmExpiredAsync(page);
             Assert.AreEqual(0, await page.Locator("#workspace-user").CountAsync());
         }, TestContext.CancellationToken);
@@ -313,7 +333,7 @@ public sealed class WorkspaceBrowserTests
         Assert.AreEqual(System.Text.Json.JsonValueKind.Null, data[1][1].ValueKind);
     }
 
-    private sealed class BrowserFactory(string connectionString, string setupSecret, TimeSpan? cookieLifetime = null, string? identityAddress = null) : WebApplicationFactory<Program>
+    private sealed class BrowserFactory(string connectionString, string setupSecret, TimeSpan? cookieLifetime = null, string? identityAddress = null, bool sliding = false) : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -338,7 +358,8 @@ public sealed class WorkspaceBrowserTests
                 builder.ConfigureServices(services => services.PostConfigure<CookieAuthenticationOptions>(IdentityConstants.ApplicationScheme, options =>
                 {
                     options.ExpireTimeSpan = lifetime;
-                    options.SlidingExpiration = false;
+                    options.SlidingExpiration = sliding;
+                    if (sliding) return;
                     Func<CookieValidatePrincipalContext, Task> validate = options.Events.OnValidatePrincipal;
                     options.Events.OnValidatePrincipal = async context =>
                     {

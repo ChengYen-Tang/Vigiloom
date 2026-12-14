@@ -2,7 +2,6 @@ using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
 using System.Security.Claims;
-using System.Globalization;
 using Vigiloom.Infrastructure.Authentication;
 
 namespace Vigiloom.Web.Authentication;
@@ -59,12 +58,11 @@ internal static class IdentityRegistration
             options.AccessDeniedPath = "/account/access-denied";
             options.ExpireTimeSpan = TimeSpan.FromHours(8);
             options.SlidingExpiration = true;
+            options.Events.OnSigningIn = BrowserSession.SigningInAsync;
             options.Events.OnValidatePrincipal = async context =>
             {
                 await context.HttpContext.RequestServices.GetRequiredService<IdentityCookieValidator>().ValidateAsync(context);
-                if (context.Principal?.Identity is not ClaimsIdentity identity || context.Properties.ExpiresUtc is not { } expires) return;
-                foreach (Claim? claim in identity.FindAll(SessionLifetime.ExpirationClaim).ToArray()) identity.RemoveClaim(claim);
-                identity.AddClaim(new Claim(SessionLifetime.ExpirationClaim, expires.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture)));
+                BrowserSession.AttachLifetime(context);
             };
             options.Events.OnRedirectToLogin = context =>
             {

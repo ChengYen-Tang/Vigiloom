@@ -527,6 +527,8 @@ app.MapHealthTargetEndpoints();
 app.MapLogQuotaEndpoints();
 app.MapOperationAuditEndpoints();
 app.MapPlatformStatusEndpoints();
+app.MapGet("/api/v1/workspace/session", BrowserSession.Read)
+    .RequireAuthorization(AccessPolicies.MonitoringRead).ExcludeFromDescription();
 app.MapGet("/api/v1/workspace/identity", async (HttpContext context, WorkspaceIdentityService service, CancellationToken token) =>
     (await service.GetAsync(context.User, token)) is { } identity ? Results.Ok(identity) : Results.Unauthorized())
     .RequireAuthorization(AccessPolicies.MonitoringRead).Produces<WorkspaceIdentity>().ProducesProblem(401).ProducesProblem(403)

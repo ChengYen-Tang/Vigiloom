@@ -88,6 +88,15 @@ document.addEventListener("click", async ({ target }) => {
     }
 });
 
+window.vigiloomSession = async () => {
+    const response = await fetch("/api/v1/workspace/session", {
+        credentials: "same-origin", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(10000)
+    });
+    if (response.status === 401 || response.status === 403) return null;
+    if (!response.ok) throw new Error("Session check failed");
+    return response.text();
+};
+
 openWorkspaceDialog();
 Blazor.start({ webAssembly: { applicationCulture: document.documentElement.lang } })
     .then(() => Blazor.addEventListener("enhancedload", openWorkspaceDialog));
