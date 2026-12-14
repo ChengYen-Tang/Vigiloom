@@ -80,13 +80,16 @@ public sealed class HostLogHistory(IDbContextFactory<CentralLogsDbContext> conte
                  x.SourceKind == AgentLogSourceKind.TextFile && file.Contains(x.Level)));
         }
         if (position is { } last) query = query.Where(x => x.ReceivedAt < last.Time || x.ReceivedAt == last.Time && x.RowId < last.RowId);
-        PageRow[] rows = await query.OrderByDescending(x => x.ReceivedAt).ThenByDescending(x => x.RowId)
-            .Take(26).Select(x => new PageRow(x.RowId, new HostLogEntry(x.AgentId, x.MessageId, x.SourceId, x.SourceKind,
+        const int size = HostLogPage.PageSize;
+        query = query.OrderByDescending(x => x.ReceivedAt).ThenByDescending(x => x.RowId);
+        // Sequential browsing seeks by cursor. Only direct jumps need an offset.
+        if (position is null && filter is { Page: > 1 }) query = query.Skip((filter.Page - 1) * size);
+        PageRow[] rows = await query.Take(size + 1).Select(x => new PageRow(x.RowId, new HostLogEntry(x.AgentId, x.MessageId, x.SourceId, x.SourceKind,
                 x.SourceName, x.ParserVersion, x.OccurredAt, x.ReceivedAt, summaryOnly && x.Summary != null ? "" : x.Content, x.Provider,
                 x.EventId, x.Level, x.User, x.Process, x.GapReason == null ? null : new AgentLogGap(x.GapReason.Value, x.GapAffectedCount),
                 x.Channel, x.EventUser, x.EventProcess, x.Summary))).ToArrayAsync(token);
-        string? next = rows.Length > 25 ? WriteCursor(rows[24].Entry.ReceivedAt, rows[24].Id) : null;
-        return new(rows.Take(25).Select(x => WithSummary(x.Entry, summaryOnly)).ToArray(), next, Facets: facets);
+        string? next = rows.Length > size ? WriteCursor(rows[size - 1].Entry.ReceivedAt, rows[size - 1].Id) : null;
+        return new(rows.Take(size).Select(x => WithSummary(x.Entry, summaryOnly)).ToArray(), next, Facets: facets);
     }
 
     // Old instances may still write during a rolling upgrade.

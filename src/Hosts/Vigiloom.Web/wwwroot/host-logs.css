@@ -29,6 +29,11 @@
 .tree-row button.recording { color: var(--muted); }
 .tree-row button:hover { text-decoration: underline; }
 .log-levels, .log-pages { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.log-pages { align-items: center; font-variant-numeric: tabular-nums; gap: 4px; }
+.log-pages .muted { margin-right: auto; }
+.log-pages a, .log-pages strong { padding: 7px 9px; min-width: 32px; text-align: center; border-radius: 6px; }
+.log-pages a:hover { background: var(--raised); text-decoration: none; }
+.log-pages strong { background: var(--mint); color: #0d2122; }
 .log-levels a { background: var(--raised); padding: 7px 12px; border-radius: 7px; color: var(--text); }
 .log-levels a.bad { color: #ff929e; }
 .log-levels a.warn { color: var(--warn); }
@@ -71,6 +76,8 @@
 #general:checked ~ .general, #properties:checked ~ .properties, #raw:checked ~ .raw { display: grid; gap: 12px; }
 #raw:checked ~ .raw { display: block; }
 @media (max-width: 950px) {
+    .log-pages { justify-content: center; }
+    .log-pages .muted { flex-basis: 100%; text-align: center; }
     .native-logs { grid-template-columns: minmax(0, 1fr); }
     .tree-scroll { max-height: 210px; }
     .log-levels { justify-content: start; }

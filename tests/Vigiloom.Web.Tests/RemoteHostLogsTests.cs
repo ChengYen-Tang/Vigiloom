@@ -11,7 +11,9 @@ namespace Vigiloom.Web.Tests;
 public sealed class RemoteHostLogsTests(TestContext context)
 {
     [TestMethod]
-    public async Task ReadsOperationsLogsForExistingResource()
+    [DataRow("a+b=", 2)]
+    [DataRow(null, 3)]
+    public async Task ReadsOperationsLogsForExistingResource(string? cursor, int page)
     {
         Guid id = Guid.CreateVersion7();
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -20,11 +22,21 @@ public sealed class RemoteHostLogsTests(TestContext context)
         using HttpClient operations = new(new Handler(request =>
         {
             Assert.AreEqual($"/internal/v1/host-logs/{id:D}", request.RequestUri!.AbsolutePath);
-            Assert.Contains("cursor=a%2Bb%3D", request.RequestUri.Query);
+            if (cursor is null)
+            {
+                Assert.Contains("page=3", request.RequestUri.Query);
+                Assert.DoesNotContain("cursor=", request.RequestUri.Query);
+            }
+            else
+            {
+                Assert.Contains("cursor=a%2Bb%3D", request.RequestUri.Query);
+                Assert.DoesNotContain("page=", request.RequestUri.Query);
+            }
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new HostLogPage([], null)) };
         })) { BaseAddress = new Uri("http://operations/") };
         RemoteHostLogs history = new(operations, new RemoteDeviceManagement(resources));
-        HostLogPage? result = await history.GetAsync(id, now.AddHours(-1), now, "a+b=", null, context.CancellationToken);
+        HostLogPage? result = await history.GetAsync(id, now.AddHours(-24), now, cursor, null, context.CancellationToken,
+            new(null, null, null, Page: page));
         Assert.IsNotNull(result);
         Assert.IsEmpty(result.Items);
     }

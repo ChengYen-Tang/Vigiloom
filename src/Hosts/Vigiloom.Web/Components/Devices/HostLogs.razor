@@ -36,10 +36,10 @@
             <input type="hidden" name="channel" value="@filter.Channel" />
             <input type="hidden" name="exact" value="1" />
             <details class="navigation-select">
-                <summary>@($"{from:MM/dd HH:mm}–{until:HH:mm} UTC")</summary>
+                <summary>@($"{from:MM/dd HH:mm} – {until:MM/dd HH:mm} UTC")</summary>
                 <div class="card log-range">
-                    <label>@T("開始時間", "开始时间", "Start time")<input type="datetime-local" name="from" value="@Format(from)" required /></label>
-                    <label>@T("結束時間", "结束时间", "End time")<input type="datetime-local" name="until" value="@Format(until)" required /></label>
+                    <label>@T("開始時間", "开始时间", "Start time")<input type="datetime-local" name="from" step="1" value="@Format(from)" required /></label>
+                    <label>@T("結束時間", "结束时间", "End time")<input type="datetime-local" name="until" step="1" value="@Format(until)" required /></label>
                     <button class="button" type="submit">@T("套用時段", "应用时段", "Apply range")</button>
                 </div>
             </details>
@@ -82,7 +82,11 @@
             </details>
         </form>
         @if (error is not null) { <p class="bad" role="alert">@error</p> }
-        else if (data?.Items.Count is null or 0) { <p class="muted empty-log">@T("這段時間沒有符合條件的日誌", "这段时间没有符合条件的日志", "No matching logs in this period")</p> }
+        else if (data?.Items.Count is null or 0)
+        {
+            <p class="muted empty-log">@T("這段時間沒有符合條件的日誌", "这段时间没有符合条件的日志", "No matching logs in this period")</p>
+            @if (filter.Page > 1) { <a href="@PageLink(1)">@T("回到第一頁", "回到第一页", "First page")</a> }
+        }
         else
         {
             <div class="table log-grid"><table>
@@ -107,13 +111,7 @@
                 }
                 </tbody>
             </table></div>
-            @if (data.NextCursor is not null || cursor is not null)
-            {
-                <div class="log-pages">
-                    @if (cursor is not null) { <a href="@Link(null)">@T("最新", "最新", "Latest")</a> }
-                    @if (data.NextCursor is { } next) { <a href="@Link(next)">@T("下一頁", "下一页", "Next")</a> }
-                </div>
-            }
+            <LogPagination Page="filter.Page" Total="MatchingCount" HasNext="@(data.NextCursor is not null)" PageLink="PageLink" />
         }
         @if (selected is { } detail)
         {
@@ -165,17 +163,19 @@
     protected override async Task OnParametersSetAsync()
     {
         DateTimeOffset now = Clock.GetUtcNow();
-        DateTimeOffset end = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero).AddMinutes(now.Hour * 60 + now.Minute + 1);
+        DateTimeOffset end = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerSecond));
         IQueryCollection query = HttpContext.Request.Query;
-        bool fromValid = TryTime(query["from"].FirstOrDefault(), end.AddMinutes(-30), out from);
         bool untilValid = TryTime(query["until"].FirstOrDefault(), end, out until);
+        bool fromValid = TryTime(query["from"].FirstOrDefault(), end.AddHours(-24), out from);
         cursor = query["cursor"].FirstOrDefault();
         string? Value(string name) => query[name].FirstOrDefault()?.Trim() is { Length: > 0 } value ? value : null;
         AgentLogSourceKind? kind = Enum.TryParse(Value("kind"), out AgentLogSourceKind parsed) && Enum.IsDefined(parsed) ? parsed : null;
         long? eventId = Value("eventId") is not string id ? null :
             long.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out long number) ? number : -1;
+        int page = int.TryParse(Value("logPage"), NumberStyles.None, CultureInfo.InvariantCulture, out int parsedPage)
+            ? parsedPage : cursor is null ? 1 : 2;
         filter = new(kind, Value("level"), Value("search"), Value("channel"), Value("provider"), eventId, Value("user"), Value("process"),
-            Value("exact") == "1", Guid.TryParse(Value("file"), out Guid file) ? file : null, IncludeFacets: true);
+            Value("exact") == "1", Guid.TryParse(Value("file"), out Guid file) ? file : null, IncludeFacets: true, Page: page);
         data = null;
         selected = null;
         if (!fromValid || !untilValid || until <= from || until - from > TimeSpan.FromDays(31) || !filter.IsValid())
@@ -198,10 +198,16 @@
         }
     }
 
-    private string LevelLink(string? level) => Link(null, criteria: filter with { Level = level });
+    private long MatchingCount => data?.Facets?.Levels
+        .Where(x => filter.Level is null || string.Equals(x.Level, filter.Level, StringComparison.OrdinalIgnoreCase))
+        .Sum(x => x.Count) ?? 0;
+
+    private string PageLink(int page) => Link(page == filter.Page + 1 ? data?.NextCursor : null, criteria: filter with { Page = page });
+
+    private string LevelLink(string? level) => Link(null, criteria: filter with { Level = level, Page = 1 });
 
     private string CategoryLink(AgentLogSourceKind? kind, string? channel, Guid? file) =>
-        Link(null, criteria: filter with { SourceKind = kind, Channel = channel, FileId = file, Provider = null, EventId = null, Exact = true });
+        Link(null, criteria: filter with { SourceKind = kind, Channel = channel, FileId = file, Provider = null, EventId = null, Exact = true, Page = 1 });
 
     private string Link(string? next, Guid? entry = null, HostLogFilter? criteria = null)
     {
@@ -210,16 +216,17 @@
         {
             ["file"] = selectedFilter.FileId?.ToString("D"), ["exact"] = selectedFilter.Exact ? "1" : null,
             ["tab"] = "logs", ["group"] = Group?.ToString("D"), ["from"] = Format(from), ["until"] = Format(until),
+            ["logPage"] = selectedFilter.Page > 1 ? selectedFilter.Page.ToString(CultureInfo.InvariantCulture) : null,
             ["channel"] = selectedFilter.Channel, ["provider"] = selectedFilter.Provider, ["eventId"] = selectedFilter.EventId?.ToString(CultureInfo.InvariantCulture),
             ["user"] = selectedFilter.User, ["process"] = selectedFilter.Process,
             ["kind"] = selectedFilter.SourceKind?.ToString(), ["level"] = selectedFilter.Level, ["search"] = selectedFilter.Search, ["cursor"] = next, ["entry"] = entry?.ToString("D")
         });
     }
 
-    private static string Format(DateTimeOffset time) => time.ToString("yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture);
+    private static string Format(DateTimeOffset time) => time.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture);
     private static bool TryTime(string? value, DateTimeOffset fallback, out DateTimeOffset time)
     {
-        if (value is not null && DateTimeOffset.TryParseExact(value, "yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out time))
+        if (value is not null && DateTimeOffset.TryParseExact(value, ["yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm"], CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out time))
         { time = time.ToUniversalTime(); return true; }
         time = fallback;
         return value is null;

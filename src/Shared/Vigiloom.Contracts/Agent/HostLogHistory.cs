@@ -8,7 +8,10 @@ public sealed record HostLogEntry(Guid AgentId, Guid MessageId, Guid SourceId, A
 
 /// <summary>A bounded receipt-time page; the continuation token is opaque to clients.</summary>
 public sealed record HostLogPage(IReadOnlyList<HostLogEntry> Items, string? NextCursor, int RetentionDays = 14,
-    HostLogFacets? Facets = null);
+    HostLogFacets? Facets = null)
+{
+    public const int PageSize = 25;
+}
 
 public sealed record HostLogFacets(IReadOnlyList<LogCategory> Categories, IReadOnlyList<LogCount> Levels,
     IReadOnlyList<string> Providers);
@@ -16,9 +19,10 @@ public sealed record LogCategory(AgentLogSourceKind Kind, string? Channel, Guid?
 public sealed record LogCount(string? Level, long Count);
 
 public sealed record HostLogFilter(AgentLogSourceKind? SourceKind, string? Level, string? Search,
-    string? Channel = null, string? Provider = null, long? EventId = null, string? User = null, string? Process = null, bool Exact = false, Guid? FileId = null, bool IncludeFacets = false)
+    string? Channel = null, string? Provider = null, long? EventId = null, string? User = null, string? Process = null, bool Exact = false, Guid? FileId = null, bool IncludeFacets = false, int Page = 1)
 {
-    public bool IsValid() => FileId is not { Version: not 7 } && (SourceKind is null || Enum.IsDefined(SourceKind.Value)) &&
+    public bool IsValid() => Page is >= 1 and <= int.MaxValue / HostLogPage.PageSize &&
+        FileId is not { Version: not 7 } && (SourceKind is null || Enum.IsDefined(SourceKind.Value)) &&
         Level?.Length is not > 64 && Search?.Length is not > 200 && Channel?.Length is not > 512 &&
         Provider?.Length is not > 256 && EventId is not < 0 && User?.Length is not > 256 && Process?.Length is not > 512;
 }

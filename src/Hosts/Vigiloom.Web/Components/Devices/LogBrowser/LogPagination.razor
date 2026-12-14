@@ -1,0 +1,30 @@
+@using Vigiloom.Contracts.Agent
+
+@if (Page > 1 || HasNext)
+{
+    <nav class="log-pages" aria-label="@T("日誌分頁", "日志分页", "Log pages")">
+        <span class="muted">@T($"第 {Page:N0} / {Pages:N0} 頁", $"第 {Page:N0} / {Pages:N0} 页", $"Page {Page:N0} of {Pages:N0}")</span>
+        @if (Page > 1) { <a rel="prev" href="@PageLink(Page - 1)">@T("上一頁", "上一页", "Previous")</a> }
+        @if (Page > 2) { <a href="@PageLink(1)">1</a> }
+        @if (Page > 3) { <span aria-hidden="true">…</span> }
+        @for (int number = Math.Max(1, Page - 1); number <= Math.Min(Page + 1, Pages); number++)
+        {
+            @if (number == Page) { <strong aria-current="page">@number</strong> }
+            else { <a href="@PageLink(number)">@number</a> }
+        }
+        @if (Page < Pages - 2) { <span aria-hidden="true">…</span> }
+        @if (Page < Pages - 1) { <a href="@PageLink(Pages)">@Pages</a> }
+        @if (HasNext) { <a rel="next" href="@PageLink(Page + 1)">@T("下一頁", "下一页", "Next")</a> }
+    </nav>
+}
+
+@code {
+    [Parameter] public int Page { get; set; }
+    [Parameter] public long Total { get; set; }
+    [Parameter] public bool HasNext { get; set; }
+    [Parameter, EditorRequired] public Func<int, string> PageLink { get; set; } = default!;
+
+    private int Pages => HasNext
+        ? (int)Math.Clamp((Total - 1) / HostLogPage.PageSize + 1, Page + 1L, int.MaxValue / HostLogPage.PageSize)
+        : Page;
+}

@@ -190,6 +190,12 @@ public sealed class HostLogTests(TestContext context)
             Assert.HasCount(2, hostSecond!.Items);
             Assert.IsNull(hostSecond.NextCursor);
             Assert.HasCount(27, hostFirst.Items.Concat(hostSecond.Items).Select(x => x.MessageId).Distinct());
+            string hostUrl = $"/internal/v1/host-logs/{input.DeviceId:D}?from={from}&until={until}&facets=true";
+            HostLogPage? jumped = await client.GetFromJsonAsync<HostLogPage>($"{hostUrl}&page=2", token);
+            Assert.AreSequenceEqual(hostSecond.Items.Select(x => x.MessageId), jumped!.Items.Select(x => x.MessageId));
+            Assert.AreEqual(27L, jumped.Facets!.Levels.Sum(level => level.Count));
+            using (HttpResponseMessage invalidPage = await client.GetAsync($"{hostUrl}&page=0", token))
+                Assert.AreEqual(HttpStatusCode.BadRequest, invalidPage.StatusCode);
             DateTimeOffset oldTime = DateTimeOffset.UtcNow.AddDays(-30);
             Domain.Logs.LogContext oldContext = new() { ServiceId = appLog.ServiceId, ResourcePayload = [], ScopePayload = [], ResourceSchemaUrl = "", ScopeSchemaUrl = "" };
             logs.LogRecords.Add(new Vigiloom.Operations.Domain.Logs.LogRecord
