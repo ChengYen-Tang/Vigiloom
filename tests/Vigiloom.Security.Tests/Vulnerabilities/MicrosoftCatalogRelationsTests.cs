@@ -18,6 +18,7 @@ public sealed class MicrosoftCatalogRelationsTests(TestContext context)
     }
 
     [TestMethod]
+    [DataRow("Windows 11 Version 26H2 for x64-based Systems", "2026-11 Cumulative Update for Windows 11, version 26H2 for x64-based Systems (KB5132061) (26300.9974)", "5132061")]
     [DataRow("Windows Server 2016", "2025-11 Cumulative Update for Windows Server 2016 for x64-based Systems (KB5068864)", "5068864")]
     [DataRow("Windows Server 2019", "2025-11 Cumulative Update for Windows Server 2019 for x64-based Systems (KB5068791)", "5068791")]
     [DataRow("Windows Server 2025", "2025-11 Cumulative Update for Microsoft server operating system version 24H2 for x64-based Systems (KB5068861) (26100.7171)", "5068861")]
