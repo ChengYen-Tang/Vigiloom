@@ -23,6 +23,18 @@ public sealed class MsrcCatalogReaderTests
     }
 
     [TestMethod]
+    public void Read_KeepsDistinctDocumentsForBothMonthFormats()
+    {
+        string input = Catalog.Replace("2017-May-B", "2026-Dec").Replace("2018-FEB", "Dec-2026");
+        IReadOnlyList<MsrcCatalogEntry> entries = MsrcCatalogReader.Read(Encoding.UTF8.GetBytes(input), 10000, 10);
+        Assert.AreEqual("2026-Dec", entries[0].Id);
+        Assert.AreEqual("Dec-2026", entries[1].Id);
+        Assert.IsFalse(MsrcCatalogReader.ValidId("Dec-0000"));
+        Assert.IsFalse(MsrcCatalogReader.ValidId("Dec-20/6"));
+        Assert.IsFalse(MsrcCatalogReader.ValidId("Xxx-2026"));
+    }
+
+    [TestMethod]
     public void Read_RejectsPartialAndAmbiguousCatalogs()
     {
         Assert.ThrowsExactly<InvalidDataException>(() => MsrcCatalogReader.Read(Encoding.UTF8.GetBytes(Catalog.Replace("{\"value\"", "{\"@odata.nextLink\":\"next\",\"value\"")), 10000, 10));

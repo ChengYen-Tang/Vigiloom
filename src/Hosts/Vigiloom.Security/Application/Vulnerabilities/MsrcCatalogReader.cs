@@ -45,12 +45,19 @@ internal static class MsrcCatalogReader
 
     internal static bool ValidId(string? id)
     {
-        if (id is null || id.Length is < 8 or > 16 || id[4] != '-' ||
-            id.AsSpan(0, 4).ContainsAnyExceptInRange('0', '9') || id.AsSpan(0, 4).SequenceEqual("0000")) return false;
-        string? month = id.Substring(5, 3);
-        if (!new[] { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" }.Contains(month, StringComparer.OrdinalIgnoreCase)) return false;
-        return id.Length == 8 || id[8] == '-' && id.Length > 9 && id.AsSpan(9).IndexOfAnyExceptInRange('A', 'Z') < 0;
+        if (id is null || id.Length is < 8 or > 16) return false;
+        // MSRC publishes distinct documents under both 2026-Dec and Dec-2026.
+        if (id.Length == 8 && id[3] == '-')
+            return ValidYear(id.AsSpan(4)) && Months.Contains(id[..3]);
+        return id[4] == '-' && ValidYear(id.AsSpan(0, 4)) && Months.Contains(id[5..8]) &&
+            (id.Length == 8 || id.Length > 9 && id[8] == '-' && !id.AsSpan(9).ContainsAnyExceptInRange('A', 'Z'));
     }
+
+    private static readonly HashSet<string> Months = new(StringComparer.OrdinalIgnoreCase)
+        { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+
+    private static bool ValidYear(ReadOnlySpan<char> year) =>
+        !year.ContainsAnyExceptInRange('0', '9') && !year.SequenceEqual("0000");
 
     private static InvalidDataException Invalid() => new("Invalid MSRC catalog.");
 }
