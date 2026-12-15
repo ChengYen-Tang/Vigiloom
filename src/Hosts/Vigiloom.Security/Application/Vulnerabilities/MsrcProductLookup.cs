@@ -12,6 +12,7 @@ internal sealed record MsrcProductPage(MsrcCandidateStatus Status, IReadOnlyList
 internal sealed class MsrcProductLookup(IDbContextFactory<SecurityAnalysisDbContext> contexts, TimeProvider clock)
 {
     private const int PageSize = 200;
+    private readonly MsrcCandidateLookup lookup = new(contexts, clock, productEvaluation: true);
 
     internal async Task<MsrcProductPage> FindAsync(Guid sourceId, Guid revisionId, string product, string? afterCve, CancellationToken token,
         MsrcProductPage? previous = null)
@@ -20,7 +21,7 @@ internal sealed class MsrcProductLookup(IDbContextFactory<SecurityAnalysisDbCont
             product.Any(char.IsControl) || afterCve is { Length: > 64 } || (afterCve?.Any(char.IsControl) ?? false) ||
             (afterCve is not null && previous is null))
             throw new ArgumentException("Invalid MSRC product request.");
-        MsrcCandidateLookup? lookup = new(contexts, clock);
+        if (previous is null) lookup.ClearPage();
         MsrcCandidateResult? initial = await lookup.FindAsync(sourceId, revisionId, [], token);
         if (initial.Status != MsrcCandidateStatus.Ready) return new(initial.Status, [], false, false, null);
         if (previous is not null && (previous.Status != MsrcCandidateStatus.Ready || !previous.HasMore || previous.Product != product || previous.NextCve != afterCve ||

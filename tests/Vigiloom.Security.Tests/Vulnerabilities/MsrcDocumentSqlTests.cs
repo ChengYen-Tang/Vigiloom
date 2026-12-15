@@ -67,6 +67,7 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
             Assert.HasCount(200, firstCves);
             Assert.HasCount(6, secondCves);
             Assert.IsFalse(firstCves.Overlaps(secondCves));
+            Assert.Contains(next => first.Items.Any(prior => ReferenceEquals(prior.Document, next.Document)), second.Items);
             await db.IntelligenceActivations.Where(x => x.SourceId == source.Id).ExecuteUpdateAsync(x => x.SetProperty(a => a.ActivatedAt, DateTimeOffset.UtcNow), token);
             MsrcProductPage changed = await lookup.FindAsync(source.Id, staged.RevisionId.Value, product, first.NextCve, token, first);
             Assert.AreEqual(MsrcCandidateStatus.Changed, changed.Status);

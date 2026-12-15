@@ -12,12 +12,17 @@ internal sealed record MsrcCandidateResult(MsrcCandidateStatus Status, IReadOnly
     Guid? RevisionId = null, byte[]? SourceVersion = null, byte[]? ActivationVersion = null);
 
 /// <summary>Finds candidate vendor documents for known CVEs; a missing candidate never establishes safety.</summary>
-internal sealed class MsrcCandidateLookup(IDbContextFactory<SecurityAnalysisDbContext> contexts, TimeProvider clock)
+internal sealed class MsrcCandidateLookup(IDbContextFactory<SecurityAnalysisDbContext> contexts, TimeProvider clock, bool productEvaluation = false)
 {
     private const int MaximumCves = 200;
     private const int MaximumDocuments = 256;
-    private const int MaximumBytes = 32 * 1024 * 1024;
+    private readonly int maximumBytes = (productEvaluation ? 96 : 32) * 1024 * 1024;
+    private sealed record DocumentReference(string DocumentId, byte[] Digest, int? Length);
+    // Reuse verified, immutable documents only across consecutive pages of one host evaluation.
+    private readonly Dictionary<string, MsrcDocument>? previousPage = productEvaluation ? new(StringComparer.Ordinal) : null;
     private const int MaximumCandidates = 20_000;
+
+    internal void ClearPage() => previousPage?.Clear();
 
     internal async Task<MsrcCandidateResult> FindAsync(Guid sourceId, Guid revisionId, IReadOnlyCollection<string> cves, CancellationToken token)
     {
@@ -31,25 +36,37 @@ internal sealed class MsrcCandidateLookup(IDbContextFactory<SecurityAnalysisDbCo
             !Fresh(source.LastSuccessfulCheckAt, source.StaleAfterSeconds) ||
             !await MsrcRevisionEligibility.IsPublishableAsync(db, sourceId, revisionId, token)) return new(MsrcCandidateStatus.Unavailable, []);
         string[] ids = requested.ToArray();
-        var documents = await (from index in db.MsrcCveIndexes.AsNoTracking()
+        DocumentReference[] documents = await (from index in db.MsrcCveIndexes.AsNoTracking()
             join document in db.MsrcDocuments.AsNoTracking() on index.Digest equals document.Digest
             where document.RevisionId == revisionId && ids.Contains(index.Cve)
             select new { document.DocumentId, document.Digest }).Distinct().OrderBy(x => x.DocumentId)
-            .Take(MaximumDocuments + 1).ToArrayAsync(token);
-        if (documents.Length > MaximumDocuments) return new(MsrcCandidateStatus.TooLarge, []);
+            .Take(MaximumDocuments + 1)
+            .Select(x => new DocumentReference(x.DocumentId, x.Digest, db.MsrcArtifacts
+                .Where(a => a.Digest == x.Digest).Select(a => (int?)a.Content.Length).FirstOrDefault()))
+            .ToArrayAsync(token);
+        if (documents.Any(x => x.Length is null)) return new(MsrcCandidateStatus.Unavailable, []);
+        if (documents.Length > MaximumDocuments || documents.Sum(x => (long)x.Length!.Value) > maximumBytes)
+            return new(MsrcCandidateStatus.TooLarge, []);
+        if (previousPage is { Count: > 0 } && documents.Length > 0)
+        {
+            HashSet<string> needed = documents.Select(x => Convert.ToHexString(x.Digest)).ToHashSet(StringComparer.Ordinal);
+            foreach (string digest in previousPage.Keys)
+                if (!needed.Contains(digest)) previousPage.Remove(digest);
+        }
         List<MsrcCandidate> matches = new();
-        int totalBytes = 0;
-        foreach (var entry in documents)
+        foreach (DocumentReference entry in documents)
         {
             token.ThrowIfCancellationRequested();
-            byte[]? content = await db.MsrcArtifacts.AsNoTracking().Where(x => x.Digest == entry.Digest).Select(x => x.Content).SingleOrDefaultAsync(token);
-            if (content is null) return new(MsrcCandidateStatus.Unavailable, []);
-            if (content.Length > MaximumBytes - totalBytes) return new(MsrcCandidateStatus.TooLarge, []);
-            totalBytes += content.Length;
-            if (!SHA256.HashData(content).AsSpan().SequenceEqual(entry.Digest)) return new(MsrcCandidateStatus.Unavailable, []);
-            MsrcDocument parsed;
-            try { parsed = MsrcCvrfReader.Read(content, MaximumBytes, IntelligencePolicyLimits.MsrcMaximumRecords); }
-            catch (InvalidDataException) { return new(MsrcCandidateStatus.Unavailable, []); }
+            string key = Convert.ToHexString(entry.Digest);
+            if (previousPage is null || !previousPage.TryGetValue(key, out MsrcDocument? parsed))
+            {
+                byte[]? content = await db.MsrcArtifacts.AsNoTracking().Where(x => x.Digest == entry.Digest).Select(x => x.Content).SingleOrDefaultAsync(token);
+                if (content is null || content.Length != entry.Length || !SHA256.HashData(content).AsSpan().SequenceEqual(entry.Digest))
+                    return new(MsrcCandidateStatus.Unavailable, []);
+                try { parsed = MsrcCvrfReader.Read(content, MsrcSnapshotStage.MaximumDocumentBytes, IntelligencePolicyLimits.MsrcMaximumRecords); }
+                catch (InvalidDataException) { return new(MsrcCandidateStatus.Unavailable, []); }
+                previousPage?.Add(key, parsed);
+            }
             if (parsed.Id != entry.DocumentId) return new(MsrcCandidateStatus.Unavailable, []);
             foreach (MsrcAdvisory? advisory in parsed.Advisories)
                 if (requested.Contains(advisory.Cve))
