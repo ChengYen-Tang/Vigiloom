@@ -62,12 +62,16 @@ public sealed record IntelligencePolicyUpdate(bool Enabled, int UpdateIntervalSe
 
 public static class IntelligencePolicyLimits
 {
+    // A single monthly CVRF can contain over 100,000 product associations.
+    public const int MsrcMaximumRecords = 200_000;
+
     public static bool Valid(int interval, int stale, int bytes, int records) => interval is >= 300 and <= 604800 &&
         stale is >= 3600 and <= 2592000 && bytes is >= 1024 and <= 1073741824 && records is >= 1 and <= 1000000;
 
     public static bool ValidForSource(string key, int bytes, int records) => key switch
     {
-        "github-reviewed" or "msrc-cvrf" => bytes <= 1073741824 && records <= 100000,
+        "github-reviewed" => bytes <= 1073741824 && records <= 100000,
+        "msrc-cvrf" => bytes <= 1073741824 && records <= MsrcMaximumRecords,
         "debian-security" or "ubuntu-osv" => bytes <= 268435456 && records <= 1000000,
         "sigmahq-rules" or "signature-base" => bytes <= 67108864 && records <= 50000,
         _ => bytes <= 67108864

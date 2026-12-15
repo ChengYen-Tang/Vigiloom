@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Data;
 using Microsoft.EntityFrameworkCore;
+using Vigiloom.Contracts.Intelligence;
 using Vigiloom.Security.Persistence;
 
 namespace Vigiloom.Security.Application.Vulnerabilities;
@@ -47,7 +48,7 @@ internal sealed class MsrcCandidateLookup(IDbContextFactory<SecurityAnalysisDbCo
             totalBytes += content.Length;
             if (!SHA256.HashData(content).AsSpan().SequenceEqual(entry.Digest)) return new(MsrcCandidateStatus.Unavailable, []);
             MsrcDocument parsed;
-            try { parsed = MsrcCvrfReader.Read(content, MaximumBytes, 100_000); }
+            try { parsed = MsrcCvrfReader.Read(content, MaximumBytes, IntelligencePolicyLimits.MsrcMaximumRecords); }
             catch (InvalidDataException) { return new(MsrcCandidateStatus.Unavailable, []); }
             if (parsed.Id != entry.DocumentId) return new(MsrcCandidateStatus.Unavailable, []);
             foreach (MsrcAdvisory? advisory in parsed.Advisories)
