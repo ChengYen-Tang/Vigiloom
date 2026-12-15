@@ -105,7 +105,7 @@ public sealed class InventoryPublicationTests
             InventoryOwner owner = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
             Guid id = Guid.Parse("11111111-1111-4111-8111-111111111111");
             InventoryEntry item = new($"{id:D}:1", "update", UpdateId: id, UpdateRevision: 1,
-                UpdateInstalled: true, UpdateRebootRequired: false, UpdateCves: ["CVE-2025-1234"], UpdateKbs: []);
+                UpdateInstalled: false, UpdateRebootRequired: false, UpdateCves: ["CVE-2025-1234"], UpdateKbs: []);
             (int Bytes, byte[] Digest) measured = InventoryDigest.MeasureChunk([item]);
             InventoryChunk chunk = new(InventoryChunkCodec.WindowsUpdateSchemaVersion, Guid.CreateVersion7(), now,
                 Guid.CreateVersion7(), 1, InventorySource.WindowsUpdate, now, InventoryOutcome.Partial, 0, 1, 1,
@@ -120,6 +120,12 @@ public sealed class InventoryPublicationTests
             Assert.IsNull(state.CurrentGeneration);
             Assert.AreEqual(InventorySnapshotStatus.Partial, state.LastStatus);
             Assert.AreEqual(1, await db.InventoryChunks.CountAsync(x => x.AgentId == owner.AgentId, token));
+            InventoryQuery query = new(new TestFactory(options));
+            Assert.AreEqual(1, await query.GetPendingUpdatesAsync(owner.DeviceId, owner.AgentId, token));
+            InventorySourceView updates = (await query.GetAsync(owner.DeviceId, owner.AgentId, token)).Sources.Single();
+            Assert.AreEqual(chunk.SnapshotId, updates.PartialSnapshotId);
+            Assert.IsNull(updates.CurrentSnapshotId);
+            Assert.IsNull(await query.GetPendingUpdatesAsync(Guid.CreateVersion7(), owner.AgentId, token));
         }, TestContext.CancellationToken);
 
     [TestMethod]

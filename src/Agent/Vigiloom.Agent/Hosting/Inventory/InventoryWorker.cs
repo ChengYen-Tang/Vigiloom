@@ -86,7 +86,8 @@ internal sealed class InventoryWorker(InventoryStatusClient statusClient, AgentM
                                     unavailable.Add(source);
                                     failures?.Record(owner, AgentModule.Inventory);
                                 }
-                                else if (result.Status == InventoryReadStatus.Complete)
+                                else if (result.Status == InventoryReadStatus.Complete ||
+                                    source == InventorySource.WindowsUpdate && result.Status == InventoryReadStatus.Partial && result.Items.Count > 0)
                                 {
                                     if (unavailable.Recovered(source)) failures?.ReportSuccess(owner, AgentModule.Inventory);
                                 }

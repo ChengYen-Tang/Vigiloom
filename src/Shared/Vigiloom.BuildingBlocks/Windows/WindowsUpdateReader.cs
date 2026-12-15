@@ -1,9 +1,17 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Microsoft.CSharp.RuntimeBinder;
-using Vigiloom.Agent.Core.Inventory;
 
-namespace Vigiloom.Agent.Platforms.Windows.Inventory;
+namespace Vigiloom.BuildingBlocks.Windows;
+
+public enum WindowsScanStatus { Error, PermissionDenied, Partial }
+
+public sealed record WindowsUpdateScan(WindowsScanStatus Status, IReadOnlyList<WindowsUpdateObservation> Items)
+{
+    public const string PipeName = "Vigiloom.Updater.WindowsUpdateInventory";
+    // WUA permits up to eight million characters here, including JSON-escaped titles.
+    public const int MaximumBytes = 64 * 1024 * 1024;
+}
 
 /// <summary>A WUA cache observation, not proof that the cache contains every relevant update.</summary>
 public sealed record WindowsUpdateObservation(Guid UpdateId, int Revision, string Title, bool Installed,
@@ -22,18 +30,18 @@ public static class WindowsUpdateReader
     private static readonly SemaphoreSlim SearchGate = new(1, 1);
     private static readonly TimeSpan SearchTimeout = TimeSpan.FromSeconds(30);
 
-    public static Task<InventoryReadResult<WindowsUpdateObservation>> ReadAsync(CancellationToken token) =>
+    public static Task<WindowsUpdateScan> ReadAsync(CancellationToken token) =>
         RunBoundedAsync(ReadCoreAsync, SearchTimeout, SearchGate, token);
 
-    internal static async Task<InventoryReadResult<WindowsUpdateObservation>> RunBoundedAsync(
-        Func<CancellationToken, Task<InventoryReadResult<WindowsUpdateObservation>>> read, TimeSpan timeout,
+    internal static async Task<WindowsUpdateScan> RunBoundedAsync(
+        Func<CancellationToken, Task<WindowsUpdateScan>> read, TimeSpan timeout,
         SemaphoreSlim gate, CancellationToken token)
     {
-        if (!await gate.WaitAsync(timeout, token).ConfigureAwait(false)) return new(InventoryReadStatus.Error, []);
+        if (!await gate.WaitAsync(timeout, token).ConfigureAwait(false)) return new(WindowsScanStatus.Error, []);
         CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(timeout);
         CancellationToken deadlineToken = deadline.Token;
-        Task<InventoryReadResult<WindowsUpdateObservation>> operation = Task.Run(() => read(deadlineToken), CancellationToken.None);
+        Task<WindowsUpdateScan> operation = Task.Run(() => read(deadlineToken), CancellationToken.None);
         _ = operation.ContinueWith(static (completed, state) =>
         {
             _ = completed.Exception; // Observe errors even if the caller has already timed out.
@@ -42,10 +50,10 @@ public static class WindowsUpdateReader
             lockGate.Release();
         }, (deadline, gate), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         try { return await operation.WaitAsync(deadlineToken).ConfigureAwait(false); }
-        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return new(InventoryReadStatus.Error, []); }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return new(WindowsScanStatus.Error, []); }
     }
 
-    private static async Task<InventoryReadResult<WindowsUpdateObservation>> ReadCoreAsync(CancellationToken token)
+    private static async Task<WindowsUpdateScan> ReadCoreAsync(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         object? session = null, searcher = null, job = null, result = null, updates = null;
@@ -58,7 +66,7 @@ public static class WindowsUpdateReader
             ((dynamic)searcher).Online = false;
             ((dynamic)searcher).IncludePotentiallySupersededUpdates = true;
             int serverSelection = (int)((dynamic)searcher).ServerSelection;
-            if (serverSelection is < 0 or > 3) return new(InventoryReadStatus.Partial, []);
+            if (serverSelection is < 0 or > 3) return new(WindowsScanStatus.Partial, []);
             string? rawServiceId = (string?)((dynamic)searcher).ServiceID;
             Guid? serviceId = Guid.TryParse(rawServiceId, out Guid parsedServiceId) ? parsedServiceId : null;
             token.ThrowIfCancellationRequested();
@@ -74,10 +82,10 @@ public static class WindowsUpdateReader
             await callback.Done.Task.ConfigureAwait(false);
             result = ((dynamic)searcher).EndSearch((dynamic)job);
             token.ThrowIfCancellationRequested();
-            if ((int)((dynamic)result).ResultCode != 2) return new(InventoryReadStatus.Error, []);
+            if ((int)((dynamic)result).ResultCode != 2) return new(WindowsScanStatus.Error, []);
             updates = ((dynamic)result).Updates;
             int count = (int)((dynamic)updates).Count;
-            if (count < 0 || count > MaximumUpdates) return new(InventoryReadStatus.Partial, []);
+            if (count < 0 || count > MaximumUpdates) return new(WindowsScanStatus.Partial, []);
             List<WindowsUpdateObservation> items = new(count);
             int totalReferences = 0;
             int totalCharacters = 0;
@@ -100,7 +108,7 @@ public static class WindowsUpdateReader
                         !TryReadStrings(kbs, ref totalReferences, ref totalCharacters, token, out IReadOnlyList<string>? kbIds) ||
                         !TryReadStrings(superseded, ref totalReferences, ref totalCharacters, token, out IReadOnlyList<string>? rawSuperseded) ||
                         !TryNormalizeIds(rawSuperseded, out IReadOnlyList<string>? supersededIds))
-                        return new(InventoryReadStatus.Partial, []);
+                        return new(WindowsScanStatus.Partial, []);
                     items.Add(new(id, (int)((dynamic)identity).RevisionNumber, title,
                         (bool)((dynamic)update).IsInstalled, (bool)((dynamic)update).RebootRequired, cveIds, kbIds,
                         serverSelection, serviceId, supersededIds));
@@ -108,17 +116,17 @@ public static class WindowsUpdateReader
                 finally { Release(superseded); Release(kbs); Release(cves); Release(identity); Release(update); }
             }
             // Offline cache freshness and completeness are not established by a successful search.
-            return new(InventoryReadStatus.Partial, items);
+            return new(WindowsScanStatus.Partial, items);
         }
         catch (Exception ex) when (token.IsCancellationRequested && ex is COMException or UnauthorizedAccessException)
         {
             token.ThrowIfCancellationRequested();
             throw;
         }
-        catch (UnauthorizedAccessException) { return new(InventoryReadStatus.PermissionDenied, []); }
-        catch (COMException ex) when ((uint)ex.HResult == 0x80070005) { return new(InventoryReadStatus.PermissionDenied, []); }
+        catch (UnauthorizedAccessException) { return new(WindowsScanStatus.PermissionDenied, []); }
+        catch (COMException ex) when ((uint)ex.HResult == 0x80070005) { return new(WindowsScanStatus.PermissionDenied, []); }
         catch (Exception ex) when (ex is COMException or RuntimeBinderException or InvalidCastException)
-        { return new(InventoryReadStatus.Error, []); }
+        { return new(WindowsScanStatus.Error, []); }
         finally
         {
             if (started && job is not null)

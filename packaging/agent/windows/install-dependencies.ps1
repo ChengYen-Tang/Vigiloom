@@ -5,6 +5,21 @@ param(
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
+# PDH requires Performance Monitor Users for a virtual service account.
+# Use the well-known SID on localized Windows installations.
+$agentAccount = 'NT SERVICE\Vigiloom Agent'
+$performanceGroup = 'S-1-5-32-558'
+try {
+    $agentSid = ([Security.Principal.NTAccount]::new($agentAccount)).Translate([Security.Principal.SecurityIdentifier])
+    if ($agentSid -notin (Get-LocalGroupMember -SID $performanceGroup).SID) {
+        Add-LocalGroupMember -SID $performanceGroup -Member $agentAccount
+        # An already running service needs a fresh token after an upgrade.
+        if ((Get-Service -Name 'Vigiloom Agent').Status -eq 'Running') {
+            Restart-Service -Name 'Vigiloom Agent' -ErrorAction Stop
+        }
+    }
+} catch { Write-Warning "Check Vigiloom Agent performance counter access. $($_.Exception.Message)" }
+
 function Expand-Tool([string]$Archive, [string[]]$Names, [string]$Destination) {
     $zip = [IO.Compression.ZipFile]::OpenRead($Archive)
     try {

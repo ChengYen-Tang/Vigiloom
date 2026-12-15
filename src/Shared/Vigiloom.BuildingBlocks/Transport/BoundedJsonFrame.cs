@@ -13,13 +13,13 @@ public static class BoundedJsonFrame
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
     { MaxDepth = 8, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
 
-    public static async Task WriteAsync<T>(Stream stream, T value, CancellationToken token)
+    public static async Task WriteAsync<T>(Stream stream, T value, CancellationToken token, int maximumBytes = MaximumBytes)
     {
         ArgumentNullException.ThrowIfNull(stream);
         byte[] payload = JsonSerializer.SerializeToUtf8Bytes(value, Options);
         try
         {
-            if (payload.Length is 0 or > MaximumBytes) throw new InvalidDataException("The local message is too large.");
+            if (payload.Length == 0 || payload.Length > maximumBytes) throw new InvalidDataException("The local message is too large.");
             byte[] header = new byte[sizeof(int)];
             BinaryPrimitives.WriteInt32BigEndian(header, payload.Length);
             await stream.WriteAsync(header, token);
@@ -29,13 +29,13 @@ public static class BoundedJsonFrame
         finally { CryptographicOperations.ZeroMemory(payload); }
     }
 
-    public static async Task<T> ReadAsync<T>(Stream stream, CancellationToken token)
+    public static async Task<T> ReadAsync<T>(Stream stream, CancellationToken token, int maximumBytes = MaximumBytes)
     {
         ArgumentNullException.ThrowIfNull(stream);
         byte[] header = new byte[sizeof(int)];
         await stream.ReadExactlyAsync(header, token);
         int length = BinaryPrimitives.ReadInt32BigEndian(header);
-        if (length is <= 0 or > MaximumBytes) throw new InvalidDataException("The local message has an invalid length.");
+        if (length <= 0 || length > maximumBytes) throw new InvalidDataException("The local message has an invalid length.");
         byte[] buffer = ArrayPool<byte>.Shared.Rent(length);
         try
         {

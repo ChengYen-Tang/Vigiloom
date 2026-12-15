@@ -1,6 +1,7 @@
 @page "/devices/{Id:guid}/vulnerabilities"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.MonitoringRead)]
 @using Vigiloom.Contracts.Vulnerabilities
+@using Vigiloom.Contracts.Agent.Inventory
 @inject IVulnerabilityClient Vulnerabilities
 @inject IDeviceManagement Devices
 @inject NavigationManager Navigation
@@ -27,7 +28,7 @@
             @if (Notice(view) is { } notice)
             {
                 <p role="status" class="warn">@notice</p>
-                @if (view.Windows is { IntelligenceStatus: "Unavailable" })
+                @if (view.Windows is { IntelligenceStatus: "Unavailable", ObservedAt: not null })
                 {
                     <AuthorizeView Roles="@WorkspaceAccess.Administrator">
                         <a class="button" href="/settings/intelligence">@T("管理情報來源", "管理情报来源", "Manage intelligence sources")</a>
@@ -91,6 +92,8 @@
     {
         { Status: VulnerabilityCoverageStatus.Unsupported } => T("不支援此作業系統", "不支持此操作系统", "Unsupported operating system"),
         { RankingChanged: true } => T("情報已變更，請重新查詢", "情报已变更，请重新查询", "Intelligence changed. Refresh the results."),
+        { Windows.InventoryStatus: InventoryOutcome.PermissionDenied } => T("Windows Update 盤點權限不足，漏洞評估未完成", "Windows Update 盘点权限不足，漏洞评估未完成", "Windows Update access denied. Assessment incomplete."),
+        { Windows.InventoryStatus: InventoryOutcome.Error } => T("Windows Update 盤點失敗，漏洞評估未完成", "Windows Update 盘点失败，漏洞评估未完成", "Windows Update inventory failed. Assessment incomplete."),
         { Windows: { ObservedAt: null } } => T("等待 Windows 更新盤點", "等待 Windows 更新盘点", "Waiting for Windows Update inventory"),
         { Windows.IntelligenceStatus: "Unavailable" } => T("Microsoft 漏洞情報尚未就緒", "Microsoft 漏洞情报尚未就绪", "Microsoft vulnerability intelligence is unavailable"),
         { Status: VulnerabilityCoverageStatus.Missing } => T("等待漏洞評估", "等待漏洞评估", "Awaiting vulnerability assessment"),

@@ -11,8 +11,9 @@
     <div class="inventory-summary">
         <div><strong>@(system?.OperatingSystem ?? "—")</strong><small>@T("作業系統", "操作系统", "Operating system") · @(system?.Architecture ?? "—")</small></div>
         <div><strong>@(softwareCount?.ToString() ?? "—")</strong><small>@T("已安裝軟體", "已安装软件", "Installed software")</small></div>
-        <div><strong class="@(pendingUpdates > 0 ? "warn" : null)">@(pendingUpdates?.ToString() ?? "—")</strong><small>@T("待修補", "待修补", "Pending updates")</small></div>
+        <div><strong class="@(pendingUpdates > 0 ? "warn" : null)">@(pendingUpdates?.ToString() ?? "—")</strong><small>@T("待安裝更新", "待安装更新", "Pending updates")</small></div>
     </div>
+    @if (PatchNotice is { } notice) { <small class="warn" role="status">@notice</small> }
 </section>
 <section class="card">
     <div class="heading">
@@ -51,6 +52,7 @@
     <div class="heading"><h2>@T("修補與本機帳號", "补丁与本机账号", "Patches and local accounts")</h2>
         <div class="actions">
             <a class="button" href="@Link(page, "patches")">@T("修補紀錄", "补丁记录", "Patch records")</a>
+            <a class="button" href="@Vulnerabilities">@T("漏洞與修補", "漏洞与修复", "Vulnerabilities and fixes")</a>
             <a class="button" href="@Link(page, "accounts")">@T("帳號盤點", "账号盘点", "Account inventory")</a>
         </div>
     </div>
@@ -63,6 +65,7 @@
             <h2 id="inventory-detail">@(detail == "patches" ? T("修補紀錄", "补丁记录", "Patch records") : T("本機帳號盤點", "本机账号盘点", "Local accounts"))</h2>
             <a class="button" href="@Link(page)">@T("關閉", "关闭", "Close")</a>
         </div>
+        @if (detail == "patches" && PatchNotice is { } patchNotice) { <p class="warn">@patchNotice</p> }
         <div class="table"><table>
             <thead><tr><th>@T("名稱", "名称", "Name")</th><th>@(detail == "patches" ? T("狀態", "状态", "State") : T("帳號 ID", "账号 ID", "Account ID"))</th></tr></thead>
             <tbody>@foreach (InventoryEntry item in evidence?.Items ?? [])
@@ -93,12 +96,21 @@
     private DateTimeOffset? lastComplete;
     private int? softwareCount;
     private int? pendingUpdates;
+    private InventorySourceView? updates;
+    private string? PatchNotice => updates switch
+    {
+        { LastOutcome: InventoryOutcome.PermissionDenied } => T("Windows Update 盤點權限不足，僅顯示已知修補紀錄", "Windows Update 盘点权限不足，仅显示已知补丁记录", "Windows Update access denied. Only known patches are shown."),
+        { LastOutcome: InventoryOutcome.Error } => T("Windows Update 盤點失敗", "Windows Update 盘点失败", "Windows Update inventory failed"),
+        { PartialSnapshotId: not null } => T("僅涵蓋 Windows Update 本機快取", "仅涵盖 Windows Update 本地缓存", "Limited to the local Windows Update cache"),
+        _ => null
+    };
     private bool failed;
     private InventorySource? source;
     private string? search;
     private string? detail;
     private int page;
     private string DevicePath => $"/devices/{Id:D}";
+    private string Vulnerabilities => Group is Guid group ? $"{DevicePath}/vulnerabilities?group={group:D}" : $"{DevicePath}/vulnerabilities";
 
     protected override async Task OnParametersSetAsync()
     {
@@ -112,6 +124,9 @@
         {
             DeviceInventoryView? inventory = await Host.GetInventoryAsync(Id, token);
             IReadOnlyList<InventorySourceView> sources = inventory?.Sources ?? [];
+            updates = sources.FirstOrDefault(item => item.Source == InventorySource.WindowsUpdate);
+            bool hasUpdates = updates is { PartialSnapshotId: not null, PartialItemCount: > 0 } or
+                { LastOutcome: InventoryOutcome.Complete, CurrentSnapshotId: not null };
             InventorySourceView[] softwareSources = sources.Where(item => SoftwareSources.Contains(item.Source) && item.CurrentItemCount.HasValue).ToArray();
             lastComplete = sources.Select(item => item.LastCompleteAt).DefaultIfEmpty().Max();
             availableSources = SoftwareSources.Where(choice => softwareSources.Any(item => item.Source == choice)).ToArray();
@@ -121,14 +136,12 @@
             Task<InventorySnapshotChunkView?> host = ReadSnapshotAsync(sources.FirstOrDefault(item => item.Source == InventorySource.HostSystem), 0, token);
             InventorySourceView? detailSource = detail switch
             {
-                "patches" => sources.FirstOrDefault(item => item.Source == InventorySource.WindowsUpdate && item.CurrentSnapshotId.HasValue)
-                    ?? sources.FirstOrDefault(item => item.Source == InventorySource.WindowsQuickFix),
+                "patches" => hasUpdates ? updates : sources.FirstOrDefault(item => item.Source == InventorySource.WindowsQuickFix),
                 "accounts" => sources.FirstOrDefault(item => item.Source is InventorySource.WindowsAccounts or InventorySource.LinuxAccounts && item.CurrentSnapshotId.HasValue),
                 _ => null
             };
             Task<InventorySnapshotChunkView?> record = ReadSnapshotAsync(detailSource, detailPage, token);
-            Task<int?> pending = inventory?.AgentId is Guid agent && sources.Any(item =>
-                item.Source == InventorySource.WindowsUpdate && item.CurrentSnapshotId.HasValue)
+            Task<int?> pending = inventory?.AgentId is Guid agent && hasUpdates
                 ? Inventory.GetPendingUpdatesAsync(Id, agent, token) : Task.FromResult<int?>(null);
             await Task.WhenAll(list, host, record, pending);
             pendingUpdates = await pending;
@@ -148,6 +161,8 @@
         agent is Guid id && search?.Length is not > 200 ? await Inventory.GetSoftwareAsync(Id, id, source, search, page, token) : null;
 
     private Task<InventorySnapshotChunkView?> ReadSnapshotAsync(InventorySourceView? view, int index, CancellationToken token) =>
+        view is { Source: InventorySource.WindowsUpdate, PartialSnapshotId: Guid partialId, PartialChunkCount: > 0 }
+            ? Host.GetInventoryChunkAsync(Id, view.Source, partialId, Math.Clamp(index, 0, view.PartialChunkCount.Value - 1), token) :
         view is { CurrentSnapshotId: Guid id, CurrentChunkCount: > 0 }
             ? Host.GetInventoryChunkAsync(Id, view.Source, id, Math.Clamp(index, 0, view.CurrentChunkCount.Value - 1), token)
             : Task.FromResult<InventorySnapshotChunkView?>(null);

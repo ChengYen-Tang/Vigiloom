@@ -38,6 +38,10 @@
                 </AuthorizeView>
                 <span class="badge @DeviceList.Tone(primary?.State)">Ping · @DeviceList.PingLabel(primary?.State, device.Enabled)</span>
                 @if (device.DeepMonitoring) { <span class="badge @AgentTone">Agent · @AgentLabel</span> }
+                @if (device.DeepMonitoring && agent is { State: AgentConnectionState.Online, Process.ModuleFailures.Count: > 0 })
+                {
+                    <a class="badge warn" href="@Link("agent")">@T("部分採集異常", "部分采集异常", "Collection issues")</a>
+                }
                 @if (!device.Archived)
                 {
                     <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button primary" href="@Link(Active, edit: true)">@T("編輯設備", "编辑设备", "Edit device")</a></AuthorizeView>

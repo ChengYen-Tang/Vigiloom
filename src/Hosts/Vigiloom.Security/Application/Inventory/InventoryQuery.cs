@@ -48,17 +48,24 @@ public sealed class InventoryQuery(IDbContextFactory<SecurityAnalysisDbContext> 
         if (deviceId.Version != 7 || agentId.Version != 7) throw new ArgumentException("Invalid patch inventory query.");
         await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
         IQueryable<byte[]> payloads = from state in db.InventorySources.AsNoTracking()
+            join snapshot in db.InventorySnapshots.AsNoTracking() on
+                new { state.AgentId, state.Source, Generation = state.LastAttemptGeneration } equals
+                new { snapshot.AgentId, snapshot.Source, Generation = (long?)snapshot.Generation }
             join chunk in db.InventoryChunks.AsNoTracking() on
-                new { state.AgentId, state.Source, state.CurrentGeneration } equals
-                new { chunk.AgentId, chunk.Source, CurrentGeneration = (long?)chunk.Generation }
+                new { snapshot.AgentId, snapshot.Source, snapshot.Generation } equals
+                new { chunk.AgentId, chunk.Source, chunk.Generation }
             where state.AgentId == agentId && state.DeviceId == deviceId && state.Source == InventorySource.WindowsUpdate
+                && snapshot.DeviceId == state.DeviceId && snapshot.DeviceGeneration == state.DeviceGeneration
+                && (snapshot.Generation == state.CurrentGeneration ||
+                    snapshot.Status == Domain.Inventory.InventorySnapshotStatus.Partial && snapshot.Outcome == InventoryOutcome.Partial)
             select chunk.Payload;
         int? count = null;
         await foreach (byte[] payload in payloads.AsAsyncEnumerable().WithCancellation(token))
         {
             if (!InventoryChunkCodec.TryRead(payload, out InventoryChunk? chunk) || chunk is null)
                 throw new InvalidDataException("The saved patch inventory chunk is invalid.");
-            count = count.GetValueOrDefault() + chunk.Items.Count(item => item.UpdateInstalled == false);
+            if (chunk.Items.Count > 0)
+                count = count.GetValueOrDefault() + chunk.Items.Count(item => item.UpdateInstalled == false);
         }
         return count;
     }
