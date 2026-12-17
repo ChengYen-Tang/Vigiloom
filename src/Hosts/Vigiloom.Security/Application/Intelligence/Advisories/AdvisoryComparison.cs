@@ -8,7 +8,7 @@ using Vigiloom.Security.Persistence;
 
 namespace Vigiloom.Security.Application.Intelligence.Advisories;
 
-// GitHub can refresh the top-level EPSS score without changing updated_at.
+// GitHub can refresh the top-level EPSS score and contributor credits without changing updated_at.
 // Keep the original bytes and digests for audit. Only compare decoded content on hash mismatch.
 internal sealed record AdvisoryComparison(AdvisoryImportEntry Previous, AdvisoryImportEntry Incoming)
 {
@@ -36,6 +36,7 @@ internal sealed record AdvisoryComparison(AdvisoryImportEntry Previous, Advisory
                         !SHA256.HashData(raw).AsSpan().SequenceEqual(entry.Digest)) return false;
                     JsonObject content = JsonNode.Parse(raw)!.AsObject();
                     content.Remove("epss");
+                    content.Remove("credits");
                     records[entry] = content;
                 }
             }

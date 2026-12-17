@@ -284,7 +284,7 @@ public sealed class AdvisoryImportTests(TestContext context)
         }, context.CancellationToken);
 
     [TestMethod]
-    public Task WithdrawnAdvisoryWithUpdatedEpssCanResumeAndReconcileWithoutChangingRawDigest() =>
+    public Task WithdrawnAdvisoryWithUpdatedEpssAndCreditsCanResumeAndReconcileWithoutChangingRawDigest() =>
         ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
         {
             Factory contexts = new(new DbContextOptionsBuilder<SecurityAnalysisDbContext>().UseSqlServer(database.ConnectionString).Options);
@@ -301,6 +301,7 @@ public sealed class AdvisoryImportTests(TestContext context)
                 AdvisoryPage page = Page("GHSA-abcd-1234-efgh", "2023-01-03T00:00:00Z", "2023-01-02T00:00:00Z", "same", null, withdrawn);
                 JsonNode data = JsonNode.Parse(page.RawBytes)!;
                 data[0]!["epss"] = new JsonObject { ["percentage"] = score };
+                if (score >= 2) data[0]!["credits"] = new JsonArray(new JsonObject { ["type"] = "reporter" });
                 byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(data);
                 return page with { Records = AdvisoryPageValidator.Validate(bytes), RawBytes = bytes };
             }
