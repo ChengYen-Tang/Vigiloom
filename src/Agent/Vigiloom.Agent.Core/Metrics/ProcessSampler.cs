@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using Vigiloom.Agent.Core.Processes;
 
 namespace Vigiloom.Agent.Core.Metrics;
 
@@ -7,10 +8,10 @@ public sealed record ProcessCounters(int Id, long StartedUtcTicks, TimeSpan CpuT
 public sealed record ProcessRate(ProcessCounters Counters, double? CpuPercent);
 public sealed record ProcessSample(IReadOnlyList<ProcessRate> Processes, int UnavailableProcesses, bool Truncated, bool BudgetExhausted = false);
 
-/// <summary>Samples at most 256 processes per pass; CPU percent is relative to one logical CPU.</summary>
+/// <summary>Samples readable processes within the collection budget. CPU percent is relative to one logical CPU.</summary>
 public sealed class ProcessSampler(TimeProvider clock)
 {
-    public const int MaximumProcesses = 256;
+    public const int MaximumProcesses = ProcessReader.MaximumProcesses;
     private readonly ProcessRateTracker tracker = new(clock);
 
     public void Reset() => tracker.Reset();
@@ -24,7 +25,6 @@ public sealed class ProcessSampler(TimeProvider clock)
         Process[] processes = Process.GetProcesses();
         try
         {
-            Array.Sort(processes, static (a, b) => a.Id.CompareTo(b.Id));
             List<ProcessCounters> samples = new(Math.Min(processes.Length, MaximumProcesses));
             int unavailable = 0;
             bool exhausted = false;
@@ -36,6 +36,7 @@ public sealed class ProcessSampler(TimeProvider clock)
                 try
                 {
                     Process process = processes[i];
+                    if (process.Id == 0) continue;
                     // Clear the enumeration snapshot before reading and recheck the
                     // process instance after the individual OS property reads.
                     process.Refresh();
@@ -46,15 +47,18 @@ public sealed class ProcessSampler(TimeProvider clock)
                     // is required to detect PID reuse across the property reads.
                     Process verification;
                     try { verification = Process.GetProcessById(process.Id); }
-                    catch (ArgumentException) { unavailable++; continue; }
+                    catch (ArgumentException) { continue; }
                     using (verification)
                     {
                         long verifiedStart = verification.StartTime.ToUniversalTime().Ticks;
-                        if (started <= 0 || started != verifiedStart || cpu < TimeSpan.Zero || workingSet < 0) { unavailable++; continue; }
+                        if (started != verifiedStart) continue;
+                        if (started <= 0 || cpu < TimeSpan.Zero || workingSet < 0) { unavailable++; continue; }
                         samples.Add(new(process.Id, started, cpu, workingSet));
                     }
                 }
-                catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException or UnauthorizedAccessException)
+                // A process can exit or be protected by the OS. Neither means the sampler failed.
+                catch (Exception ex) when (IsSkippedProcess(ex)) { }
+                catch (Exception ex) when (ex is Win32Exception or NotSupportedException)
                 {
                     unavailable++;
                 }
@@ -66,6 +70,12 @@ public sealed class ProcessSampler(TimeProvider clock)
             foreach (Process? process in processes) process.Dispose();
         }
     }
+
+    internal static bool IsSkippedProcess(Exception error) =>
+        error is InvalidOperationException or UnauthorizedAccessException ||
+        error is Win32Exception native && (OperatingSystem.IsWindows()
+            ? native.NativeErrorCode is 5 or 87
+            : native.NativeErrorCode is 1 or 3 or 13);
 }
 
 /// <summary>Only calculates CPU for the same PID and start time in consecutive samples.</summary>
