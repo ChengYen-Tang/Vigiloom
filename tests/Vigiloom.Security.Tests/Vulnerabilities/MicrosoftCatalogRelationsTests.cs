@@ -6,6 +6,17 @@ namespace Vigiloom.Security.Tests.Vulnerabilities;
 public sealed class MicrosoftCatalogRelationsTests(TestContext context)
 {
     [TestMethod]
+    public void PartialRetryUsesAttemptTimeWithoutExtendingCatalogEvidence()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        DateTimeOffset oldHit = now.AddHours(-10);
+        Assert.IsTrue(WindowsReassessment.CanReuseCatalog(false, oldHit, now.AddMinutes(-5), now));
+        Assert.IsFalse(WindowsReassessment.CanReuseCatalog(false, oldHit, now.AddMinutes(-15), now));
+        Assert.IsFalse(WindowsReassessment.CanReuseCatalog(true, now.AddDays(-1), now, now));
+        Assert.IsTrue(WindowsReassessment.CanReuseCatalog(true, oldHit, now, now));
+    }
+
+    [TestMethod]
     [DataRow("2023-10 Cumulative Update for Microsoft server operating system version 21H2 for x64-based Systems (KB5031364)", true)]
     [DataRow("2023-10 Cumulative Update for Microsoft server operating system, version 22H2 for x64-based Systems (KB5031364)", false)]
     [DataRow("2023-10 Cumulative Update for Microsoft server operating system version 21H2 for ARM64-based Systems (KB5031364)", false)]

@@ -98,7 +98,13 @@
         { Windows.IntelligenceStatus: "Unavailable" } => T("Microsoft 漏洞情報尚未就緒", "Microsoft 漏洞情报尚未就绪", "Microsoft vulnerability intelligence is unavailable"),
         { Status: VulnerabilityCoverageStatus.Missing } => T("等待漏洞評估", "等待漏洞评估", "Awaiting vulnerability assessment"),
         { Status: VulnerabilityCoverageStatus.Stale } or { Windows.Stale: true } => T("評估資料已過期", "评估数据已过期", "Assessment data is stale"),
-        { UnknownPackageCount: > 0 } or { WindowsProductDiscoveryComplete: false } or { WindowsCatalogComplete: false } or
+        { WindowsProductDiscoveryComplete: false, WindowsCatalogComplete: false } =>
+            T("Microsoft 公告的產品對應與更新目錄比對均不完整", "Microsoft 公告的产品对应与更新目录比对均不完整", "Microsoft product mappings and update catalog checks are incomplete"),
+        { WindowsProductDiscoveryComplete: false } =>
+            T("部分 Microsoft 公告無法確認適用產品", "部分 Microsoft 公告无法确认适用产品", "Some Microsoft advisories lack a clear product mapping"),
+        { WindowsCatalogComplete: false } =>
+            T("Microsoft 更新目錄比對未完成", "Microsoft 更新目录比对未完成", "Microsoft Update Catalog checks are incomplete"),
+        { UnknownPackageCount: > 0 } or
             { Windows: not null, WindowsProductDiscoveryComplete: null } or { Windows: not null, WindowsCatalogComplete: null } or
             { Windows.IntelligenceStatus: not "Ready" } => T("評估範圍不完整", "评估范围不完整", "Assessment coverage is incomplete"),
         _ => null
