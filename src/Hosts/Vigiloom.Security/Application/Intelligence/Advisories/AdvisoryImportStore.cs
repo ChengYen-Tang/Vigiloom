@@ -137,7 +137,10 @@ internal sealed class AdvisoryImportStore(IDbContextFactory<SecurityAnalysisDbCo
     private static async Task<bool> ReconciledAsync(SecurityAnalysisDbContext db, AdvisoryImport import,
         bool allowNewer, CancellationToken token)
     {
-        if (import.RecordCount != import.ReconciliationRecordCount) return false;
+        // The second pass can see new advisories while a multi-page import is running.
+        // It must still account for every original ID, including withdrawals.
+        if (import.ReconciliationRecordCount < import.RecordCount ||
+            !allowNewer && import.ReconciliationRecordCount != import.RecordCount) return false;
         IQueryable<AdvisoryImportEntry> entries = db.AdvisoryImportEntries.AsNoTracking().Where(x => x.ImportId == import.Id);
         IQueryable<AdvisoryImportEntry> original = entries.Where(x => !x.Reconciliation);
         IQueryable<AdvisoryImportEntry> verified = entries.Where(x => x.Reconciliation);
@@ -182,6 +185,20 @@ internal sealed class AdvisoryImportStore(IDbContextFactory<SecurityAnalysisDbCo
             WHERE original.[ImportId] = {importId} AND original.[Reconciliation] = 0
                 AND verified.[UpdatedAt] > original.[UpdatedAt]
             """, token);
+        if (import.ReconciliationRecordCount > import.RecordCount)
+        {
+            int added = await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO [security].[AdvisoryImportEntries]
+                    ([ImportId], [PageRowId], [Ordinal], [AdvisoryId], [Digest], [UpdatedAt], [WithdrawnAt], [Reconciliation])
+                SELECT v.[ImportId], v.[PageRowId], v.[Ordinal], v.[AdvisoryId], v.[Digest], v.[UpdatedAt], v.[WithdrawnAt], 0
+                FROM [security].[AdvisoryImportEntries] AS v
+                WHERE v.[ImportId] = {importId} AND v.[Reconciliation] = 1 AND NOT EXISTS (
+                    SELECT 1 FROM [security].[AdvisoryImportEntries] AS a
+                    WHERE a.[ImportId] = v.[ImportId] AND a.[Reconciliation] = 0 AND a.[AdvisoryId] = v.[AdvisoryId])
+                """, token);
+            if (added != import.ReconciliationRecordCount - import.RecordCount) return false;
+            import.RecordCount = import.ReconciliationRecordCount;
+        }
         import.ReconciliationPhase = 3;
         await db.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
