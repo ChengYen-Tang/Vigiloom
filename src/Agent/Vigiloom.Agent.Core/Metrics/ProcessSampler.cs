@@ -9,17 +9,13 @@ public sealed record ProcessRate(ProcessCounters Counters, double? CpuPercent);
 public sealed record ProcessSample(IReadOnlyList<ProcessRate> Processes, int UnavailableProcesses, bool Truncated, bool BudgetExhausted = false);
 
 /// <summary>Samples readable processes within the collection budget. CPU percent is relative to one logical CPU.</summary>
-public sealed class ProcessSampler(TimeProvider clock)
+public static class ProcessSampler
 {
     public const int MaximumProcesses = ProcessReader.MaximumProcesses;
-    private readonly ProcessRateTracker tracker = new(clock);
 
-    public void Reset() => tracker.Reset();
-
-    public ProcessSample Sample(TimeSpan maximumInterval, CancellationToken token, TimeSpan? collectionBudget = null)
+    public static ProcessSample Sample(TimeProvider clock, ProcessRateTracker tracker, TimeSpan maximumInterval, CancellationToken token, TimeSpan budget)
     {
         token.ThrowIfCancellationRequested();
-        TimeSpan budget = collectionBudget ?? TimeSpan.FromSeconds(2);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(budget, TimeSpan.Zero);
         long startedAt = clock.GetTimestamp();
         Process[] processes = Process.GetProcesses();
