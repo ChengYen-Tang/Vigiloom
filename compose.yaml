@@ -28,7 +28,7 @@ x-platform: &platform
   restart: unless-stopped
   user: "0:0"
   volumes:
-    - ${VIGILOOM_DATA_PATH:-./data}/keys:/data/keys
+    - keys:/data/keys
   depends_on:
     migrator: { condition: service_completed_successfully }
     temporal: { condition: service_healthy }
@@ -43,7 +43,7 @@ services:
       MSSQL_PID: Developer
       MSSQL_SA_PASSWORD: ${VIGILOOM_SQL_PASSWORD:-P@ssw0rd}
     volumes:
-      - ${VIGILOOM_DATA_PATH:-./data}/sqlserver:/var/opt/mssql
+      - sql-data:/var/opt/mssql
 
   sql-init:
     image: mcr.microsoft.com/mssql/server:2025-latest
@@ -80,7 +80,7 @@ services:
       POSTGRES_USER: temporal
       POSTGRES_PASSWORD: ${VIGILOOM_TEMPORAL_PASSWORD:-P@ssw0rd}
     volumes:
-      - ${VIGILOOM_DATA_PATH:-./data}/postgres:/var/lib/postgresql/data
+      - postgres-data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U temporal"]
       interval: 5s
@@ -184,8 +184,8 @@ services:
       Vigiloom__SetupToken: ${VIGILOOM_SETUP_TOKEN:-VigiloomPreviewSetupToken-ChangeMe-2026}
       Vigiloom__AgentPackages__CachePath: /data/packages
     volumes:
-      - ${VIGILOOM_DATA_PATH:-./data}/keys:/data/keys
-      - ${VIGILOOM_DATA_PATH:-./data}/packages:/data/packages
+      - keys:/data/keys
+      - packages:/data/packages
 
   vigiloom-identity:
     <<: *platform
@@ -211,8 +211,8 @@ services:
       ConnectionStrings__Resources: "Server=sqlserver;Database=VigiloomResources;User ID=sa;Password=${VIGILOOM_SQL_PASSWORD:-P@ssw0rd};TrustServerCertificate=True"
       Vigiloom__AgentPackages__CachePath: /data/packages
     volumes:
-      - ${VIGILOOM_DATA_PATH:-./data}/keys:/data/keys
-      - ${VIGILOOM_DATA_PATH:-./data}/packages:/data/packages
+      - keys:/data/keys
+      - packages:/data/packages
 
   vigiloom-network:
     <<: *platform
@@ -275,7 +275,11 @@ configs:
     file: ./packaging/server/compose-instance.sh
 
 volumes:
+  sql-data:
   rabbitmq-data:
+  postgres-data:
+  keys:
+  packages:
 
 networks:
   default:

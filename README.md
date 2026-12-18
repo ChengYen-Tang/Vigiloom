@@ -44,7 +44,7 @@ Vigiloom 是一個開源的集中監控平台。從網路設備、伺服器到�
 
 ## 啟動預覽版
 
-在 Linux 主機安裝並啟動 Docker Engine（含 Compose），將專案與資料目錄放在 Linux 檔案系統後，在專案目錄執行：
+安裝並啟動支援 Linux 容器的 Docker 與 Compose，然後在專案目錄執行下列指令。
 
 ```sh
 docker compose up -d --build
@@ -54,7 +54,9 @@ docker compose up -d --build
 
 更新原始碼後，使用相同的 `docker compose up -d --build` 重建服務與資料庫移轉程式，並在服務啟動前套用必要移轉。
 
-資料預設保存在專案的 `data` 目錄，包含 SQL Server、PostgreSQL、平台金鑰與 Agent 套件；可透過 `VIGILOOM_DATA_PATH` 指定其他位置。RabbitMQ 資料保存在 Docker volume。使用 `docker compose down` 停止服務不會刪除這些資料。
+預覽版使用 Docker 具名磁碟區保存 SQL Server、PostgreSQL、RabbitMQ、平台金鑰與 Agent 套件。在同一個 Compose 專案下，執行 `docker compose down` 再啟動會沿用這些資料。**請勿加上 `-v`，以免刪除磁碟區及資料。**
+
+若從舊版升級，請先停機並備份原有的 `data` 目錄或 `VIGILOOM_DATA_PATH` 指定的位置。新版預覽設定不會自動搬移這些檔案。請在啟動前將 `sqlserver`、`postgres`、`keys`、`packages` 目錄的內容分別移入同一專案的 `sql-data`、`postgres-data`、`keys`、`packages` 磁碟區，保留原有檔案權限。已使用具名磁碟區的項目可直接沿用。
 
 若部署多個應用觀測服務實例，升級至支援指標彙總壓縮的版本時，請先停止所有應用觀測實例，完成資料庫升級後再一起啟動新版。若需降版，須先停止所有實例並執行對應的資料庫降版移轉，將已壓縮的彙總還原後再啟動舊版。
 
