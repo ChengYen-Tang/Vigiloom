@@ -15,6 +15,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.Net.Http.Headers;
@@ -102,7 +103,8 @@ public sealed class BrowserSessionTests(TestContext context)
             Assert.IsNull(BrowserSession.Renew(snapshot, await upgraded.Content.ReadAsStringAsync(token), protection));
             provider.SetAuthenticationState(Task.FromResult(new AuthenticationState(snapshot)));
             ServerWorkspaceIdentityClient client = new(provider, circuit.ServiceProvider.GetRequiredService<WorkspaceIdentityService>(),
-                new SessionProof(await continued.Content.ReadAsStringAsync(token)), protection);
+                new SessionProof(await continued.Content.ReadAsStringAsync(token)), protection,
+                circuit.ServiceProvider.GetRequiredService<IHostApplicationLifetime>());
             Assert.IsNotNull(await client.GetAsync(token));
             // Emulate the periodic revalidator clearing a dormant circuit after another tab renewed.
             current.RemoveClaim(current.FindFirst("Vigiloom.RenewAfterUnixMs"));

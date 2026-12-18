@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -17,12 +18,41 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using ResourcesHost::Vigiloom.Resources.Persistence;
 using Vigiloom.Contracts.Publishing;
+using Vigiloom.Contracts.Workspace;
+using Vigiloom.Infrastructure.Authentication;
+using Vigiloom.Web.Authentication;
 
 namespace Vigiloom.Web.Tests;
 
 [TestClass]
 public sealed class WebHostTests(TestContext testContext)
 {
+    [TestMethod]
+    public async Task RetainedCircuit_StopsBothSessionChecksWhenHostShutsDown()
+    {
+        await using WebApplicationFactory<Program> factory = CreateFactory("Development");
+        await using AsyncServiceScope circuit = factory.Services.CreateAsyncScope();
+        IWorkspaceIdentityClient account = circuit.ServiceProvider.GetRequiredService<IWorkspaceIdentityClient>();
+        IdentityRevalidatingAuthenticationStateProvider provider =
+            (IdentityRevalidatingAuthenticationStateProvider)circuit.ServiceProvider.GetRequiredService<AuthenticationStateProvider>();
+        ClaimsPrincipal user = new(new ClaimsIdentity([new Claim(SessionLifetime.ExpirationClaim,
+            DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture))], "test"));
+        TaskCompletionSource<AuthenticationState> snapshot = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        provider.SetAuthenticationState(snapshot.Task);
+        Assert.IsFalse(account.Stopping.IsCancellationRequested);
+        using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(account.Stopping, testContext.CancellationToken);
+        Task<WorkspaceIdentity?> refresh = account.GetAsync(lifetime.Token);
+        Assert.IsFalse(refresh.IsCompleted);
+
+        // Keep the circuit alive past shutdown, as happens when a disconnected tab can reconnect.
+        await factory.DisposeAsync();
+        Assert.IsTrue(account.Stopping.IsCancellationRequested);
+        snapshot.SetResult(new AuthenticationState(user));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => refresh);
+        await Assert.ThrowsAsync<OperationCanceledException>(() => account.GetAsync(testContext.CancellationToken));
+        Assert.IsFalse(await provider.RevalidateAsync(user, testContext.CancellationToken));
+    }
+
     [TestMethod]
     public async Task PublicStaticAssets_DoNotRevalidateAnAuthenticatedCookie()
     {

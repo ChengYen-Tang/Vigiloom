@@ -8,16 +8,19 @@ using Vigiloom.Contracts.Workspace;
 namespace Vigiloom.Web.Authentication;
 
 internal sealed class ServerWorkspaceIdentityClient(AuthenticationStateProvider authentication, WorkspaceIdentityService service,
-    IJSRuntime browser, IDataProtectionProvider protection)
+    IJSRuntime browser, IDataProtectionProvider protection, IHostApplicationLifetime host)
     : IWorkspaceIdentityClient
 {
+    public CancellationToken Stopping { get; } = host.ApplicationStopping;
+
     // A dormant circuit can be signed out by the timer while another tab renews the cookie.
     // Retain its identity only to match a fresh proof, never to authorize a request.
     private ClaimsPrincipal? lastUser;
 
     public async Task<WorkspaceIdentity?> GetAsync(CancellationToken cancellationToken = default)
     {
-        AuthenticationState state = await authentication.GetCurrentStateAsync();
+        Stopping.ThrowIfCancellationRequested();
+        AuthenticationState state = await authentication.GetCurrentStateAsync().WaitAsync(cancellationToken);
         if (state.User.Identity?.IsAuthenticated == true) lastUser = state.User;
         if (lastUser is not { } user) return null;
         if (authentication is not ServerAuthenticationStateProvider server || !BrowserSession.Due(user))
@@ -31,7 +34,8 @@ internal sealed class ServerWorkspaceIdentityClient(AuthenticationStateProvider 
         }
         if (BrowserSession.Renew(user, proof, protection) is not { } renewed) return null;
         WorkspaceIdentity? identity = await service.GetAsync(renewed, cancellationToken);
-        if (identity is null || !ReferenceEquals(state, await authentication.GetCurrentStateAsync())) return null;
+        if (identity is null || !ReferenceEquals(state, await authentication.GetCurrentStateAsync().WaitAsync(cancellationToken))) return null;
+        Stopping.ThrowIfCancellationRequested();
         if (renewed != state.User) server.SetAuthenticationState(Task.FromResult(new AuthenticationState(renewed)));
         return identity;
     }
