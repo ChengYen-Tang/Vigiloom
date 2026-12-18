@@ -22,13 +22,13 @@
 @ChildContent
 <section class="card">
     <h2>@T("關聯 Trace", "关联 Trace", "Related traces")</h2>
-    <div class="table evidence-table"><table>
+    <div class="table evidence-table record-table"><table>
         <thead><tr><th>UTC</th><th>Span</th><th>@T("結果", "结果", "Result")</th><th>ms</th><th>@Actions</th></tr></thead>
         <tbody>
         @foreach (ServiceTraceEvidence trace in Workspace.Traces?.Items ?? [])
         {
-            <tr><td>@ConsoleText.Time(trace.StartedAt, "HH:mm:ss")</td><td class="log-text">@trace.Name</td><td class="@(trace.Status == "Error" ? "bad" : null)">@trace.Status</td>
-                <td>@ConsoleText.Number((trace.EndedAt - trace.StartedAt).TotalMilliseconds)</td>
+            <tr><td data-label="UTC">@ConsoleText.Time(trace.StartedAt, "HH:mm:ss")</td><td class="log-text" data-label="Span">@trace.Name</td><td data-label="@T("結果", "结果", "Result")" class="@(trace.Status == "Error" ? "bad" : null)">@trace.Status</td>
+                <td data-label="ms">@ConsoleText.Number((trace.EndedAt - trace.StartedAt).TotalMilliseconds)</td>
                 <td><TraceDetails Selected="trace" Instance="@Name(trace.InstanceId)" Spans="byTrace[trace.TraceId]" Related="@Filter(InstanceId, trace.TraceId)" More="@(PageNumber > 1 || Workspace.Traces?.HasMore == true || Workspace.Traces?.Truncated == true)" /></td>
             </tr>
         }
@@ -38,11 +38,11 @@
 </section>
 <section class="card">
     <h2>@T("關聯日誌", "关联日志", "Related logs")</h2>
-    <div class="table evidence-table"><table><thead><tr><th>UTC</th><th>@Severity</th><th>@Message</th><th>@T("實例", "实例", "Instance")</th><th>@Actions</th></tr></thead>
+    <div class="table evidence-table record-table"><table><thead><tr><th>UTC</th><th>@Severity</th><th>@Message</th><th>@T("實例", "实例", "Instance")</th><th>@Actions</th></tr></thead>
         <tbody>
         @foreach (ServiceLogEvidence log in Workspace.Logs?.Items ?? [])
         {
-            <tr><td>@ConsoleText.Time(log.OccurredAt, "HH:mm:ss")</td><td>@log.Severity</td><td class="log-text">@Preview(log.Body)</td><td>@Name(log.InstanceId)</td><td>
+            <tr><td data-label="UTC">@ConsoleText.Time(log.OccurredAt, "HH:mm:ss")</td><td data-label="@Severity">@log.Severity</td><td class="log-text" data-label="@Message">@Preview(log.Body)</td><td data-label="@T("實例", "实例", "Instance")">@Name(log.InstanceId)</td><td>
                 <DetailDialog Label="@T("檢視日誌", "查看日志", "View log")" Title="@($"{T("應用日誌", "应用日志", "Application log")} · {Preview(log.Body)}")"
                               Subtitle="@($"{ConsoleText.Time(log.OccurredAt, "HH:mm:ss")} UTC · {Name(log.InstanceId)}")" Back="@T("返回證據", "返回证据", "Back to evidence")">
                     <ChildContent>

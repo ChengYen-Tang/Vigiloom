@@ -41,15 +41,15 @@
                     <span class="warn">@T("等待資料", "等待数据", "Waiting for data") @(Section.Attention - affected)</span>
                 }
             </div>
-            <div class="table"><table>
+            <div class="table record-table"><table>
                 <thead><tr><th>@Title · @Section.Total</th><th>@T("狀態", "状态", "Status")</th><th>@(Kind == "services" ? T("正常實例", "正常实例", "Healthy instances") : "UTC")</th></tr></thead>
                 <tbody>
                     @foreach (WorkspaceItem item in Section.Items)
                     {
                         <tr @key="item.Id">
                             <td><a href="@(Kind == "services" ? QueryHelpers.AddQueryString(Base, "service", item.Id.ToString("D")) : ResourceLink(item))">@item.Name ›</a></td>
-                            <td class="@(item.Priority switch { 0 => "bad", 2 => "good", _ => "warn" })">@Labels[item.State]</td>
-                            <td>@(Kind != "services" ? ConsoleText.Time(item.ObservedAt, "HH:mm")
+                            <td data-label="@T("狀態", "状态", "Status")" class="@(item.Priority switch { 0 => "bad", 2 => "good", _ => "warn" })">@Labels[item.State]</td>
+                            <td data-label="@(Kind == "services" ? T("正常實例", "正常实例", "Healthy instances") : "UTC")">@(Kind != "services" ? ConsoleText.Time(item.ObservedAt, "HH:mm")
                                 : summaries.GetValueOrDefault(item.Id) is { ActiveInstances: > 0, HealthyInstances: int healthy } s ? $"{healthy} / {s.ActiveInstances}" : "—")</td>
                         </tr>
                     }

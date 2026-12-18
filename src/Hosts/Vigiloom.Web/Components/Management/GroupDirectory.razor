@@ -12,12 +12,12 @@
         <a class="button primary" href="/groups?edit=true">@T("新增群組", "新增群组", "Add group")</a>
     </div>
     <section class="card">
-        <div class="table"><table>
+        <div class="table group-table"><table>
             <thead><tr><th>@T("群組", "群组", "Group")</th><th>@T("設備", "设备", "Devices")</th><th>@T("應用服務", "应用服务", "Applications")</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
             <tbody>
                 @foreach (GroupDetails item in groups?.Items ?? [])
                 {
-                    <tr><td><a href="@($"/workspace?group={item.Id:D}")">@item.Name</a></td><td>@item.DeviceCount</td><td>@item.ServiceCount</td>
+                    <tr><td><a href="@($"/workspace?group={item.Id:D}")">@item.Name</a></td><td data-label="@T("設備", "设备", "Devices")">@item.DeviceCount</td><td data-label="@T("應用服務", "应用服务", "Applications")">@item.ServiceCount</td>
                         <td><div class="actions">
                             <a class="button" href="@($"/devices?group={item.Id:D}")">@T("設備", "设备", "Devices")</a>
                             <a class="button" href="@($"/services?group={item.Id:D}")">@T("應用服務", "应用服务", "Applications")</a>

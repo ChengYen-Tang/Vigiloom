@@ -105,7 +105,7 @@
                         <td class="event-source">@(entry.Provider ?? entry.SourceName)
                             @if (filter.Channel is null && entry.Channel is not null) { <small>@entry.Channel</small> }
                         </td>
-                        <td>@(Linux ? entry.Process : entry.EventId?.ToString(CultureInfo.InvariantCulture))</td>
+                        <td data-label="@(Linux ? "PID" : EventLabel)">@(Linux ? entry.Process : entry.EventId?.ToString(CultureInfo.InvariantCulture))</td>
                         <td class="event-message"><a href="@(Link(cursor, entry.MessageId) + "#log-detail")" aria-label="@T("查看", "查看", "View")" title="@Message(entry)">@Message(entry)</a></td>
                     </tr>
                 }

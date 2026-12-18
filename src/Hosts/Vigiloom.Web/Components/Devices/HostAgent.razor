@@ -27,12 +27,12 @@
             <a class="button" href="@DeviceLink("/agent-settings")">@T("編輯採集設定", "编辑采集设置", "Edit collection settings")</a>
         </AuthorizeView>
     </div>
-    <div class="table"><table>
+    <div class="table record-table"><table>
         <thead><tr><th>@T("模組", "模块", "Module")</th><th>@T("最新狀態", "最新状态", "Latest state")</th><th>@T("最近回報", "最近上报", "Last reported") (UTC)</th></tr></thead>
         <tbody>
             @foreach (Capability item in capabilities)
             {
-                <tr @key="item.Module"><td>@item.Module</td><td><span class="badge @item.Tone">@item.State</span></td><td>@ConsoleText.Time(item.At, "HH:mm")</td></tr>
+                <tr @key="item.Module"><td data-label="@T("模組", "模块", "Module")">@item.Module</td><td data-label="@T("最新狀態", "最新状态", "Latest state")"><span class="badge @item.Tone">@item.State</span></td><td data-label="@T("最近回報", "最近上报", "Last reported") (UTC)">@ConsoleText.Time(item.At, "HH:mm")</td></tr>
             }
         </tbody>
     </table></div>
@@ -50,13 +50,13 @@
     </div>
     @if (History.Count > 0)
     {
-        <div class="table"><table>
+        <div class="table record-table"><table>
             <thead><tr><th>UTC</th><th>@T("工作", "任务", "Job")</th><th>@T("目標版本", "目标版本", "Target version")</th><th>@T("結果", "结果", "Result")</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
             <tbody>
                 @foreach (AgentUpdateResultView item in History)
                 {
-                    <tr @key="item.UpdateId"><td>@At(item.OccurredAt)</td><td>@T("更新", "更新", "Update")</td><td>@item.PackageVersion</td>
-                        <td><span class="badge @ResultTone(item.Result)">@JobLabel(item.Result)</span></td>
+                    <tr @key="item.UpdateId"><td data-label="UTC">@At(item.OccurredAt)</td><td data-label="@T("工作", "任务", "Job")">@T("更新", "更新", "Update")</td><td data-label="@T("目標版本", "目标版本", "Target version")">@item.PackageVersion</td>
+                        <td data-label="@T("結果", "结果", "Result")"><span class="badge @ResultTone(item.Result)">@JobLabel(item.Result)</span></td>
                         <td>@if (item.Failure is { } failure)
                         {
                             <details><summary>@T("查看原因", "查看原因", "View reason")</summary><small>@FailureLabel(failure)</small></details>

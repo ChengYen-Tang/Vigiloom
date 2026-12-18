@@ -11,11 +11,11 @@
 @inject NavigationManager Navigation
 
 @if (!IsDialogBackground) { <PageTitle>@(data?.Detail.Name ?? "Vigiloom")</PageTitle> }
-<main class="page">
-    @if (data is not { } workspace) { <h1>@T("找不到服務", "找不到服务", "Application unavailable")</h1> }
+<main class="page application-workspace">
+    @if (data is not { } workspace) { <h1>@T("找不到服務", "找不到服务", "Application unavailable")</h1><a href="@Back">@T("回到應用服務", "返回应用服务", "Back to applications")</a> }
     else
     {
-        <div class="heading">
+        <div class="heading workstation-heading">
             <div><small><a href="@Back">@T("應用服務", "应用服务", "Applications")</a> / @workspace.Detail.Environment</small><h1>@workspace.Detail.Name</h1></div>
             <div class="actions">
                 <AuthorizeView Roles="@WorkspaceAccess.Administrator">
@@ -38,15 +38,15 @@
         {
             <section class="card">
                 <h2>@T("執行個體", "运行实例", "Instances")</h2>
-                <div class="table"><table>
-                    <thead><tr><th>@T("名稱", "名称", "Name")</th><th>@T("健康", "健康", "Health")</th><th>UTC</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
+                <div class="table record-table"><table>
+                    <thead><tr><th>@T("名稱", "名称", "Name")</th><th>@T("健康", "健康", "Health")</th><th>UTC</th><AuthorizeView Roles="@WorkspaceAccess.Administrator"><th>@T("操作", "操作", "Actions")</th></AuthorizeView></tr></thead>
                     <tbody>@foreach (ServiceInstanceDetails item in workspace.Instances?.Items ?? [])
                     {
                         ServiceHealthState state = item.Health ?? ServiceHealthState.Unknown;
-                        <tr><td>@item.Name</td><td><span class="badge @ApplicationList.Tone(state)">@(item.Retired ? T("已移除", "已移除", "Retired") : ApplicationList.Label(state))</span></td>
-                            <td>@ConsoleText.Time(item.CreatedAt)</td><td>
-                            <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" href="@Navigation.GetUriWithQueryParameter("instance", item.Id)">@T("管理", "管理", "Manage")</a></AuthorizeView>
-                        </td></tr>
+                        <tr><td data-label="@T("名稱", "名称", "Name")">@item.Name</td><td data-label="@T("健康", "健康", "Health")"><span class="badge @ApplicationList.Tone(state)">@(item.Retired ? T("已移除", "已移除", "Retired") : ApplicationList.Label(state))</span></td>
+                            <td data-label="UTC">@ConsoleText.Time(item.CreatedAt)</td>
+                            <AuthorizeView Roles="@WorkspaceAccess.Administrator"><td><a class="button" href="@Navigation.GetUriWithQueryParameter("instance", item.Id)">@T("管理", "管理", "Manage")</a></td></AuthorizeView>
+                        </tr>
                     }</tbody>
                 </table></div>
                 @if (workspace.Instances?.Items.Count is null or 0) { <p class="muted">@T("尚無實例", "暂无实例", "No instances yet")</p> }
@@ -60,7 +60,7 @@
         {
             <EvidenceTables Workspace="workspace" Group="Group" InstanceId="EvidenceInstance" TraceId="@TraceFilter" InstancePage="InstancePage" PageNumber="Number">
                 <div class="cards">
-                    <StatCard Title="@T("HTTP 錯誤率", "HTTP 错误率", "HTTP error rate")" Value="@ConsoleText.Number(workspace.Metrics?.ErrorRatio * 100, "%")" Tone="warn" />
+                    <StatCard Title="@T("HTTP 錯誤率", "HTTP 错误率", "HTTP error rate")" Value="@ConsoleText.Number(workspace.Metrics?.ErrorRatio * 100, "%")" Tone="@(workspace.Metrics?.ErrorRatio > 0 ? "warn" : "")" />
                     <StatCard Title="@Latency" Value="@ConsoleText.Number(workspace.Metrics?.P95Milliseconds, "ms")" />
                     <StatCard Title="@T("已保存證據", "已保存证据", "Saved evidence")" Value="@($"{workspace.Logs?.Items.Count}{(workspace.Logs?.HasMore == true ? "+" : "")} Logs · {workspace.Traces?.Items.Count}{(workspace.Traces?.HasMore == true ? "+" : "")} Spans")" />
                 </div>
@@ -87,7 +87,7 @@
             <div class="cards">
                 <StatCard Title="@T("服務健康", "服务健康", "Application health")" Value="@ApplicationList.Label(State)" Tone="@ApplicationList.Tone(State)"
                           Detail="@(workspace.Health is { } health ? $"{health.Participants} {T("個檢查", "个检查", "checks")}" : null)" />
-                <StatCard Title="@T("HTTP 錯誤率", "HTTP 错误率", "HTTP error rate")" Value="@(workspace.Metrics?.ErrorRatio is double ratio ? ratio.ToString("P2") : "—")" Tone="warn"
+                <StatCard Title="@T("HTTP 錯誤率", "HTTP 错误率", "HTTP error rate")" Value="@(workspace.Metrics?.ErrorRatio is double ratio ? ratio.ToString("P2") : "—")" Tone="@(workspace.Metrics?.ErrorRatio > 0 ? "warn" : "")"
                           Detail="@(workspace.Metrics?.RequestCount is long count ? $"{count:N0} {T("個請求", "个请求", "requests")}" : null)" />
                 <StatCard Title="@T("P95 延遲", "P95 延迟", "P95 latency")" Value="@ConsoleText.Number(workspace.Metrics?.P95Milliseconds, "ms")" />
                 <StatCard Title="@T("最近遙測", "最近遥测", "Latest telemetry")" Value="@ConsoleText.Time(new[] { workspace.Detail.LastLogReceivedAt, workspace.Detail.LastTraceReceivedAt, workspace.Detail.LastMetricReceivedAt }.Max(), "HH:mm")" Tone="blue" Detail="UTC" />

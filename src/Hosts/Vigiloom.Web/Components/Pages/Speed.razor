@@ -10,14 +10,16 @@
 @inject NavigationManager Navigation
 
 @if (!IsDialogBackground) { <PageTitle>@Title - Vigiloom</PageTitle> }
-<main class="page">
+<main class="page speed-workspace">
     <div class="heading">
         <div><small>@T("平台／中央測速位置", "平台／中央测速位置", "Platform / Central probe")</small><h1>@Title</h1></div>
         <div class="actions">
-            <details class="navigation-select">
-                <summary>@HoursLabel(Hours)</summary>
-                <nav>@foreach (int choice in Ranges) { <a href="@($"/speed-tests?hours={choice}")">@HoursLabel(choice)</a> }</nav>
-            </details>
+            <nav class="tabs" aria-label="@T("時間範圍", "时间范围", "Time range")">
+                @foreach (int choice in Ranges)
+                {
+                    <a href="@($"/speed-tests?hours={choice}")" aria-current="@(choice == Range ? "page" : null)">@HoursLabel(choice)</a>
+                }
+            </nav>
             <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" href="@($"/settings/speed?hours={Range}&page={PageNumber ?? 1}")">@T("測速設定", "测速设置", "Speed test settings")</a></AuthorizeView>
         </div>
     </div>
@@ -26,7 +28,7 @@
         <div class="cards">
             <StatCard Title="@Download" Value="@ConsoleText.Number(history.LatestSuccessfulRun?.DownloadMbps, "Mbps")" Detail="@ConsoleText.Time(history.LatestSuccessfulRun?.CompletedAt)" />
             <StatCard Title="@Upload" Value="@ConsoleText.Number(history.LatestSuccessfulRun?.UploadMbps, "Mbps")" Detail="@ConsoleText.Time(history.LatestSuccessfulRun?.CompletedAt)" Tone="blue" />
-            <StatCard Title="@T("最新延遲", "最新延迟", "Latest latency")" Value="@ConsoleText.Number(history.LatestSuccessfulRun?.LatencyMilliseconds, "ms")" Tone="good" Detail="Speedtest.net" />
+            <StatCard Title="@T("最新延遲", "最新延迟", "Latest latency")" Value="@ConsoleText.Number(history.LatestSuccessfulRun?.LatencyMilliseconds, "ms")" Detail="Speedtest.net" />
             <StatCard Title="@T("下次排程", "下次排程", "Next run")" Value="@ConsoleText.Time(history.NextAutomaticAt, "HH:mm")" Detail="UTC" />
         </div>
         <section class="card">
@@ -35,23 +37,27 @@
         </section>
         <section class="card">
             <h2>@T("測速紀錄", "测速记录", "Speed test history")</h2>
-            <div class="table">
-                <table>
-                    <thead><tr><th>UTC</th><th>@Download (Mbps)</th><th>@Upload (Mbps)</th><th>@T("結果", "结果", "Result")</th><th>@T("明細", "明细", "Details")</th></tr></thead>
-                    <tbody>
-                    @foreach (SpeedRunSummary run in history.Items)
-                    {
-                        <tr @key="run.Id">
-                            <td>@ConsoleText.Time(run.CompletedAt ?? run.StartedAt ?? run.RequestedAt)</td>
-                            <td>@ConsoleText.Number(run.DownloadMbps)</td><td>@ConsoleText.Number(run.UploadMbps)</td>
-                            <td><span class="badge @(run.State is SpeedTestState.Success ? "good" : "warn")">@ResultLabel(run.State)</span></td>
-                            <td><a class="button" href="@Link(history.Page, run.Id)">@T("查看", "查看", "View")</a></td>
-                        </tr>
-                    }
-                    </tbody>
-                </table>
-            </div>
-            @if (history.Items.Count == 0) { <p class="muted">@T("此期間沒有測速紀錄", "此期间没有测速记录", "No speed tests in this period")</p> }
+            @if (history.Items.Count > 0)
+            {
+                <div class="table run-history">
+                    <table>
+                        <thead><tr><th>UTC</th><th>@Download (Mbps)</th><th>@Upload (Mbps)</th><th>@T("結果", "结果", "Result")</th><th>@T("明細", "明细", "Details")</th></tr></thead>
+                        <tbody>
+                        @foreach (SpeedRunSummary run in history.Items)
+                        {
+                            <tr @key="run.Id">
+                                <td>@ConsoleText.Time(run.CompletedAt ?? run.StartedAt ?? run.RequestedAt)</td>
+                                <td data-label="@Download (Mbps)">@ConsoleText.Number(run.DownloadMbps)</td>
+                                <td data-label="@Upload (Mbps)">@ConsoleText.Number(run.UploadMbps)</td>
+                                <td><span class="badge @(run.State is SpeedTestState.Success ? "good" : run.State is SpeedTestState.Failed or SpeedTestState.TimedOut ? "bad" : "warn")">@ResultLabel(run.State)</span></td>
+                                <td><a class="button" href="@Link(history.Page, run.Id)">@T("查看", "查看", "View")</a></td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            else { <p class="muted">@T("此期間沒有測速紀錄", "此期间没有测速记录", "No speed tests in this period")</p> }
             <nav class="actions" aria-label="Pagination">
                 @if (history.Page > 1) { <a class="button" href="@Link(history.Page - 1)">@T("上一頁", "上一页", "Previous")</a> }
                 @if ((long)history.Page * history.PageSize < history.Total) { <a class="button" href="@Link(history.Page + 1)">@T("下一頁", "下一页", "Next")</a> }

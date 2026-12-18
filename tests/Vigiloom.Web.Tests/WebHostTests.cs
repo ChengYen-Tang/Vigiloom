@@ -105,9 +105,11 @@ public sealed class WebHostTests(TestContext testContext)
     }
 
     [TestMethod]
-    public async Task Home_ShowsAnonymousMonitoringProjectionDuringPrerender()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task Home_ShowsAnonymousMonitoringProjectionDuringPrerender(bool hasPeriods)
     {
-        EmptyPublishedDirectory published = new();
+        PublishedDirectory published = new(hasPeriods);
         using WebApplicationFactory<Program> original = CreateFactory("Development");
         using WebApplicationFactory<Program> factory = original.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
@@ -124,8 +126,19 @@ public sealed class WebHostTests(TestContext testContext)
         Assert.Contains("監控總覽", html);
         Assert.Contains("/account/login?ReturnUrl=%2F", html);
         Assert.DoesNotContain("平台管理", html);
-        Assert.Contains("<!--Blazor:", html);
-        Assert.Contains("\"type\":\"auto\"", html);
+        Assert.DoesNotContain("navigation-select group-filter", html);
+        if (hasPeriods)
+        {
+            Assert.Contains("Public API", html);
+            Assert.Contains("<!--Blazor:", html);
+            Assert.Contains("\"type\":\"auto\"", html);
+        }
+        else
+        {
+            Assert.Contains("目前沒有可見的監控對象", html);
+            Assert.DoesNotContain("overview-trend", html);
+            Assert.DoesNotContain("0 / 0", html);
+        }
         Assert.AreEqual(0, published.IndividualReads);
     }
 
@@ -353,8 +366,9 @@ public sealed class WebHostTests(TestContext testContext)
         }
     }
 
-    private sealed class EmptyPublishedDirectory : IPublicStatusClient
+    private sealed class PublishedDirectory(bool hasPeriods) : IPublicStatusClient
     {
+        private readonly Guid serviceId = Guid.CreateVersion7();
         private int calls;
         public int IndividualReads => Volatile.Read(ref calls);
         private Task<T> Unexpected<T>()
@@ -369,10 +383,13 @@ public sealed class WebHostTests(TestContext testContext)
             Task.FromResult(new PublicPage<PublicDevice>([], page, false));
         public Task<PublicDevice?> DeviceAsync(Guid id, CancellationToken token) => Unexpected<PublicDevice?>();
         public Task<PublicPage<PublicService>> ServicesAsync(string? search, int page, Guid? groupId, CancellationToken token) =>
-            Task.FromResult(new PublicPage<PublicService>([], page, false));
+            Task.FromResult(new PublicPage<PublicService>(hasPeriods ? [new(serviceId, "Public API", "Healthy") { HasPublicPeriods = true }] : [], page, false));
         public Task<PublicService?> ServiceAsync(Guid id, CancellationToken token) => Unexpected<PublicService?>();
         public Task<PublicDeviceHistory?> DeviceHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token) => Unexpected<PublicDeviceHistory?>();
         public Task<PublicServiceHistory?> ServiceHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token) => Unexpected<PublicServiceHistory?>();
-        public Task<PublicServiceHealthPeriods?> ServicePeriodsAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token) => Unexpected<PublicServiceHealthPeriods?>();
+        public Task<PublicServiceHealthPeriods?> ServicePeriodsAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken token) =>
+            hasPeriods && id == serviceId
+                ? Task.FromResult<PublicServiceHealthPeriods?>(new([new(from, to, "Healthy", false)], to))
+                : Unexpected<PublicServiceHealthPeriods?>();
     }
 }

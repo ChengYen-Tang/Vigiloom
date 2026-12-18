@@ -85,9 +85,9 @@ else
             <EditForm Model="settingsEntry" FormName="agent-transport" method="post" OnValidSubmit="SaveTransportAsync" class="form-grid">
                 <DataAnnotationsValidator />
                 <input type="hidden" name="SettingsInput.Version" value="@SettingsInput.Version" />
-                <label>@T("心跳間隔", "心跳间隔", "Heartbeat interval")<InputNumber @bind-Value="SettingsInput.HeartbeatSeconds" min="10" max="300" placeholder="@TransportInherited?.HeartbeatSeconds" /><ValidationMessage For="() => SettingsInput.HeartbeatSeconds" /></label>
-                <label>@T("設定同步間隔", "配置同步间隔", "Configuration sync interval")<InputNumber @bind-Value="SettingsInput.SettingsPollSeconds" min="60" max="3600" placeholder="@TransportInherited?.SettingsPollSeconds" /><ValidationMessage For="() => SettingsInput.SettingsPollSeconds" /></label>
-                <label>@T("送出批次間隔", "发送批次间隔", "Upload interval")<InputNumber @bind-Value="SettingsInput.BatchIntervalSeconds" min="1" max="300" placeholder="@TransportInherited?.BatchIntervalSeconds" /><ValidationMessage For="() => SettingsInput.BatchIntervalSeconds" /></label>
+                <label>@T("心跳間隔（秒）", "心跳间隔（秒）", "Heartbeat interval (s)")<InputNumber @bind-Value="SettingsInput.HeartbeatSeconds" min="10" max="300" placeholder="@TransportInherited?.HeartbeatSeconds" /><ValidationMessage For="() => SettingsInput.HeartbeatSeconds" /></label>
+                <label>@T("設定同步間隔（秒）", "配置同步间隔（秒）", "Configuration sync interval (s)")<InputNumber @bind-Value="SettingsInput.SettingsPollSeconds" min="60" max="3600" placeholder="@TransportInherited?.SettingsPollSeconds" /><ValidationMessage For="() => SettingsInput.SettingsPollSeconds" /></label>
+                <label>@T("送出批次間隔（秒）", "发送批次间隔（秒）", "Upload interval (s)")<InputNumber @bind-Value="SettingsInput.BatchIntervalSeconds" min="1" max="300" placeholder="@TransportInherited?.BatchIntervalSeconds" /><ValidationMessage For="() => SettingsInput.BatchIntervalSeconds" /></label>
                 <div><button class="button primary" type="submit">@T("儲存", "保存", "Save")</button></div>
             </EditForm>
         </section>
@@ -132,7 +132,7 @@ else
                 <DataAnnotationsValidator />
                 <input type="hidden" name="QueueInput.Version" value="@QueueInput.Version" />
                 <label>@T("批次資料（MiB）", "批次数据（MiB）", "Batch payload (MiB)")<InputNumber @bind-Value="QueueInput.PayloadBytes" min="1" max="1024" placeholder="@((QueueInherited?.PayloadBytes / AgentQueueCapacity.MinimumBytes)?.ToString())" /><ValidationMessage For="() => QueueInput.PayloadBytes" /></label>
-                <label>@T("批次数", "批次数", "Batch count")<InputNumber @bind-Value="QueueInput.BatchCount" min="1" max="100000" placeholder="@QueueInherited?.BatchCount" /><ValidationMessage For="() => QueueInput.BatchCount" /></label>
+                <label>@T("批次數", "批次数", "Batch count")<InputNumber @bind-Value="QueueInput.BatchCount" min="1" max="100000" placeholder="@QueueInherited?.BatchCount" /><ValidationMessage For="() => QueueInput.BatchCount" /></label>
                 <div><button class="button primary" type="submit">@T("儲存", "保存", "Save")</button></div>
             </EditForm>
         </section>

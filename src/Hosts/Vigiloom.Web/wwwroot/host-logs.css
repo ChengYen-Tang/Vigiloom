@@ -1,5 +1,5 @@
 .native-logs {
-    --mint: #5de4ce;
+    --mint: var(--accent);
     --highlight: #183836;
     display: grid;
     grid-template-columns: clamp(238px, 21%, 310px) minmax(0, 1fr);
@@ -55,7 +55,7 @@
 .native-logs .button.primary { background: var(--mint); color: #0d2122; }
 .log-grid { max-height: 54vh; scrollbar-width: thin; }
 .log-pane:has(.log-detail) .log-grid { max-height: 32vh; }
-.log-grid th { position: sticky; top: 0; z-index: 1; background: #222b3d; white-space: nowrap; }
+.log-grid th { position: sticky; top: 0; z-index: 1; background: var(--raised); white-space: nowrap; }
 .log-grid tr { position: relative; }
 .log-grid td { vertical-align: middle; font-size: 13px; }
 .log-grid td:first-child { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted); }
@@ -84,4 +84,26 @@
     .log-levels a { padding: 6px 8px; }
     .native-logs .card { padding: 12px; }
     .host-log-filters > input { flex: 1 1 110px; }
+}
+
+@media (max-width: 650px) {
+    .native-logs .log-range { width: min(310px, calc(100vw - 68px)); }
+    .log-grid table, .log-grid tbody { display: block; }
+    .log-grid thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+    .log-grid tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 4px 10px;
+        align-items: center;
+        border-bottom: 1px solid var(--border);
+        padding: 10px 8px;
+    }
+    .log-grid td { padding: 0; border: 0; overflow-wrap: anywhere; }
+    .log-grid td:nth-child(even) { text-align: right; max-width: 34vw; }
+    .log-grid td:first-child::after { content: " UTC"; }
+    .log-grid td[data-label]:not(:empty)::before { content: attr(data-label) " "; color: var(--muted); }
+    .log-grid .event-message { grid-column: 1 / -1; }
+    .log-grid .event-source small { display: block; }
+    .log-grid .event-message a { -webkit-line-clamp: 3; }
+    .log-detail { padding: 12px; }
 }

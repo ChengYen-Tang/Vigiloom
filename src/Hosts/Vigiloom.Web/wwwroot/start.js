@@ -4,6 +4,9 @@ const retry = connectionNotice.querySelector("[data-reconnect]");
 const nestedDialogSelector = ".overlay [role=dialog]";
 
 document.addEventListener("click", event => {
+    for (const menu of document.querySelectorAll("details.navigation-select[open]")) {
+        if (!menu.contains(event.target)) menu.open = false;
+    }
     const button = event.target.closest("button");
     if (button?.hasAttribute("data-detail-open")) button.nextElementSibling.showModal();
     if (button?.hasAttribute("data-detail-close")) button.closest("dialog").close();
@@ -27,6 +30,15 @@ document.addEventListener("cancel", event => {
 }, true);
 
 document.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+        const menu = event.target.closest("details.navigation-select[open]");
+        if (menu) {
+            event.preventDefault();
+            menu.open = false;
+            menu.querySelector("summary").focus();
+        }
+        return;
+    }
     if (event.key !== "Tab") return;
     const workspace = document.querySelector("[data-workspace-dialog][open]");
     const nested = workspace?.querySelector(nestedDialogSelector);

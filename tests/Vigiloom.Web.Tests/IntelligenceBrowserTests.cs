@@ -48,6 +48,11 @@ public sealed class IntelligenceBrowserTests(TestContext context)
         await editor.GetByRole(AriaRole.Button, new() { Name = "儲存", Exact = true }).ClickAsync();
         await page.WaitForURLAsync("**/settings/intelligence?page=1");
         await page.SetViewportSizeAsync(390, 844);
+        ILocator sources = page.Locator(".record-table");
+        await Assertions.Expect(sources).ToBeVisibleAsync();
+        Assert.IsTrue(await sources.EvaluateAsync<bool>("table => table.scrollWidth <= table.clientWidth"));
+        if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } evidence)
+            await page.ScreenshotAsync(new() { Path = Path.Combine(evidence, "intelligence-mobile.png") });
         foreach ((string language, string label) in new[] { ("en", "Update interval (s)"), ("zh-Hans", "更新间隔（秒）") })
         {
             await page.GotoAsync($"{url}/culture/set?culture={language}&returnUrl={Uri.EscapeDataString(sourcePath)}");

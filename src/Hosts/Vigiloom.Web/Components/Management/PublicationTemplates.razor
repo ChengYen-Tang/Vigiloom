@@ -13,13 +13,13 @@
     </div>
     <section class="card">
         @if (message is not null && !Create && Edit is null) { <p role="status">@message</p> }
-        <div class="table"><table>
+        <div class="table record-table"><table>
             <thead><tr><th>@T("範本", "模板", "Template")</th><th>@T("已套用設備", "已应用设备", "Assigned devices")</th><th>@T("公開歷史天數", "公开历史天数", "Public history days")</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
             <tbody>
                 @foreach (PublicationTemplateItem item in templates?.Items ?? [])
                 {
-                    <tr @key="item.Id"><td>@item.Name @if (item.IsDefault) { <span class="badge good">@T("預設", "默认", "Default")</span> }</td>
-                        <td>@item.AssignedCount</td><td>@item.HistoryDays</td>
+                    <tr @key="item.Id"><td data-label="@T("範本", "模板", "Template")">@item.Name @if (item.IsDefault) { <span class="badge good">@T("預設", "默认", "Default")</span> }</td>
+                        <td data-label="@T("已套用設備", "已应用设备", "Assigned devices")">@item.AssignedCount</td><td data-label="@T("公開歷史天數", "公开历史天数", "Public history days")">@item.HistoryDays</td>
                         <td><div class="actions"><a class="button" href="@($"/settings/publication?edit={item.Id:D}")">@T("編輯", "编辑", "Edit")</a>
                             @if (!item.IsDefault)
                             {

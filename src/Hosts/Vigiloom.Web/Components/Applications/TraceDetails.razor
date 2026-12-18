@@ -17,8 +17,8 @@
         </section>
         <dl class="detail-fields"><div><dt>Trace ID</dt><dd>@Selected.TraceId</dd></div><div><dt>Span ID</dt><dd>@Selected.SpanId</dd></div></dl>
         <section class="card"><h3>@T("選取的 Span", "选中的 Span", "Selected span")</h3>
-            <div class="table"><table><thead><tr><th>Span</th><th>@T("耗時", "耗时", "Duration")</th><th>@T("結果", "结果", "Result")</th></tr></thead>
-            <tbody><tr><td>@Selected.Name</td><td>@ConsoleText.Number((Selected.EndedAt - Selected.StartedAt).TotalMilliseconds, "ms")</td><td>@Selected.Status</td></tr></tbody></table></div>
+            <div class="table record-table"><table><thead><tr><th>Span</th><th>@T("耗時", "耗时", "Duration")</th><th>@T("結果", "结果", "Result")</th></tr></thead>
+            <tbody><tr><td data-label="Span">@Selected.Name</td><td data-label="@T("耗時", "耗时", "Duration")">@ConsoleText.Number((Selected.EndedAt - Selected.StartedAt).TotalMilliseconds, "ms")</td><td data-label="@T("結果", "结果", "Result")">@Selected.Status</td></tr></tbody></table></div>
         </section>
     </ChildContent>
     <Actions><a class="button primary" href="@Related">@T("查看關聯日誌", "查看关联日志", "View related logs")</a></Actions>

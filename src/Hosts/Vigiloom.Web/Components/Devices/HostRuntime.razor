@@ -17,7 +17,7 @@
                 <div class="actions"><span class="badge blue">@T("最近一筆", "最近一笔", "Latest snapshot")</span><small>@ConsoleText.Time(data.ObservedAt) UTC</small></div>
             }
         </div>
-        <div class="table"><table><thead><tr>
+        <div class="table record-table"><table><thead><tr>
             @switch (source)
             {
                 case InventorySource.HostProcesses:
@@ -34,12 +34,12 @@
                 @switch (source)
                 {
                     case InventorySource.HostProcesses:
-                        <td>@item.Name</td><td>@item.NumericId</td><td>@ConsoleText.Time(item.ProcessStartedAt)</td>
-                        <td><span class="badge good">@T("快照時執行中", "快照时运行中", "Running at capture")</span></td> break;
+                        <td data-label="@T("程序", "进程", "Process")">@item.Name</td><td data-label="PID">@item.NumericId</td><td data-label="@T("開始時間", "开始时间", "Started") (UTC)">@ConsoleText.Time(item.ProcessStartedAt)</td>
+                        <td data-label="@StateLabel"><span class="badge good">@T("快照時執行中", "快照时运行中", "Running at capture")</span></td> break;
                     case InventorySource.HostServices:
-                        <td>@item.Name</td><td><span class="badge @ServiceTone(item.ServiceStatus)">@ServiceState(item.ServiceStatus)</span></td><td>@item.StartupMode</td> break;
+                        <td data-label="@T("服務", "服务", "Service")">@item.Name</td><td data-label="@StateLabel"><span class="badge @ServiceTone(item.ServiceStatus)">@ServiceState(item.ServiceStatus)</span></td><td data-label="@T("啟動類型", "启动类型", "Startup type")">@item.StartupMode</td> break;
                     default:
-                        <td>@item.Protocol</td><td>@item.Address:@item.Port</td><td>@ProcessName(item)</td> break;
+                        <td data-label="@T("協定", "协议", "Protocol")">@item.Protocol</td><td data-label="@T("本機端點", "本地端点", "Local endpoint")">@item.Address:@item.Port</td><td data-label="@T("程序", "进程", "Process")">@ProcessName(item)</td> break;
                 }
             </tr>
         }

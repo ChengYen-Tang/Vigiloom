@@ -28,11 +28,11 @@
         @if (message is not null) { <p class="bad" role="alert">@message</p> }
         else if (result is { Items.Count: > 0 })
         {
-            <div class="table">
+            <div class="table record-table">
                 <table><thead><tr><th>UTC</th><th>@T("操作者", "操作者", "Actor")</th><th>@T("操作", "操作", "Action")</th><th>@T("對象", "对象", "Subject")</th><th>@T("結果", "结果", "Result")</th><th>@T("明細", "明细", "Details")</th></tr></thead>
                 <tbody>@foreach (AuditFeedEntry item in result.Items)
                 {
-                    <tr><td>@ConsoleText.Time(item.OccurredAt)</td><td>@item.ActorId</td><td><span class="badge">@item.Action</span></td><td>@item.SubjectId</td><td>@item.Outcome</td><td><AuditDetails Entry="item" Source="result.Source" /></td></tr>
+                    <tr><td data-label="UTC">@ConsoleText.Time(item.OccurredAt)</td><td data-label="@T("操作者", "操作者", "Actor")">@item.ActorId</td><td data-label="@T("操作", "操作", "Action")"><span class="badge">@item.Action</span></td><td data-label="@T("對象", "对象", "Subject")">@item.SubjectId</td><td data-label="@T("結果", "结果", "Result")">@item.Outcome</td><td><AuditDetails Entry="item" Source="result.Source" /></td></tr>
                 }</tbody></table>
             </div>
             <nav class="actions" aria-label="Pagination">

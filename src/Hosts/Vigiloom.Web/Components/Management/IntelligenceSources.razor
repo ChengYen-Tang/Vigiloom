@@ -11,11 +11,11 @@
 <SettingsDialog Title="@Title" Size="wide">
     <div><small><a href="/security">@T("安全監控", "安全监控", "Security monitoring")</a></small><h1>@Title</h1></div>
     <section class="card">
-        <div class="table"><table>
+        <div class="table record-table"><table>
             <thead><tr><th>@T("來源", "来源", "Source")</th><th>@T("更新狀態", "更新状态", "Update status")</th><th>@T("最近更新", "最近更新", "Last update") (UTC)</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
             <tbody>@foreach (IntelligenceSourceView item in sourcePage?.Items ?? [])
             {
-                <tr @key="item.Id"><td>@(item.Description?.Name ?? item.Key)</td><td>@Status(item)</td><td>@ConsoleText.Time(item.LastSuccessfulCheckAt)</td>
+                <tr @key="item.Id"><td data-label="@T("來源", "来源", "Source")">@(item.Description?.Name ?? item.Key)</td><td data-label="@T("更新狀態", "更新状态", "Update status")">@Status(item)</td><td data-label="@T("最近更新", "最近更新", "Last update") (UTC)">@ConsoleText.Time(item.LastSuccessfulCheckAt)</td>
                     <td><a class="button" href="@Navigation.GetUriWithQueryParameter("source", item.Id)">@T("管理", "管理", "Manage")</a></td></tr>
             }</tbody>
         </table></div>

@@ -1,22 +1,30 @@
 @if (!Ping.Unavailable && Ping.Total > 0 && Ping.Healthy is int reachable && Ping.Affected is int offline)
 {
     int unknown = Ping.Total - reachable - offline;
-    <section class="card analysis">
-        <h2>@T("設備連線分布", "设备连接分布", "Device connectivity")</h2>
+    <section class="card directory-summary">
+        <div class="distribution-key">
+            <span class="good">@T("可達", "可达", "Reachable") <strong>@reachable</strong> · @Share(reachable)</span>
+            <span class="@(offline > 0 ? "bad" : "muted")">@T("離線", "离线", "Offline") <strong>@offline</strong> · @Share(offline)</span>
+            @if (unknown > 0) { <span class="muted">@T("未知", "未知", "Unknown") <strong>@unknown</strong> · @Share(unknown)</span> }
+            @if (Agents is not null)
+            {
+                <span class="agent-count">@T("已註冊 Agent", "已注册 Agent", "Registered Agents") <strong>@(Agents.Unavailable ? "—" : Agents.Total.ToString())</strong></span>
+            }
+        </div>
         <div class="segments" aria-hidden="true">
             <span class="mint" style="flex:@reachable"></span>
             <span class="coral" style="flex:@offline"></span>
             @if (unknown > 0) { <span style="flex:@unknown"></span> }
         </div>
-        <div class="distribution-key">
-            <span class="mint">@reachable @T("台可達", "台可达", "reachable") · @Share(reachable)</span>
-            @if (unknown > 0) { <span>@unknown @T("台未知", "台未知", "unknown") · @Share(unknown)</span> }
-            <span class="coral">@offline @T("台離線", "台离线", "offline") · @Share(offline)</span>
-        </div>
     </section>
+}
+else if (Ping.Unavailable || Ping.Total > 0)
+{
+    <p class="muted" role="status">@T("暫時無法取得設備連線分布", "暂时无法取得设备连接分布", "Connectivity distribution unavailable")</p>
 }
 
 @code {
     [Parameter, EditorRequired] public WorkspaceSection Ping { get; set; } = default!;
+    [Parameter] public WorkspaceSection? Agents { get; set; }
     private string Share(int value) => $"{100d * value / Ping.Total:0.##}%";
 }

@@ -28,17 +28,21 @@
                 { <option value="@choice" selected="@(source == choice)">@SourceLabel(choice)</option> }
             </select>
             <button class="button" type="submit">@T("搜尋", "搜索", "Search")</button>
+            @if (source.HasValue || !string.IsNullOrWhiteSpace(search))
+            {
+                <a class="button" href="@ClearFilters">@T("清除篩選", "清除筛选", "Clear filters")</a>
+            }
         </form>
     </div>
     @if (failed) { <p class="bad" role="alert">@T("暫時無法取得盤點資料", "暂时无法获取盘点数据", "Inventory is temporarily unavailable")</p> }
     else
     {
-        <div class="table"><table>
+        <div class="table record-table"><table>
             <thead><tr><th>@T("軟體", "软件", "Software")</th><th>@T("來源", "来源", "Source")</th><th>@T("版本", "版本", "Version")</th><th>@T("架構", "架构", "Architecture")</th><th>@T("狀態", "状态", "State")</th></tr></thead>
             <tbody>@foreach (InventorySoftwareItem item in software?.Items ?? [])
             {
-                <tr><td>@item.Name</td><td>@SourceLabel(item.Source, showArchitecture: false)</td><td>@(item.Version ?? "—")</td>
-                    <td>@Architecture(item)</td><td><span class="badge good">@T("已盤點", "已盘点", "Inventoried")</span></td></tr>
+                <tr><td data-label="@T("軟體", "软件", "Software")">@item.Name</td><td data-label="@T("來源", "来源", "Source")">@SourceLabel(item.Source, showArchitecture: false)</td><td data-label="@T("版本", "版本", "Version")">@(item.Version ?? "—")</td>
+                    <td data-label="@T("架構", "架构", "Architecture")">@Architecture(item)</td><td data-label="@T("狀態", "状态", "State")"><span class="badge good">@T("已盤點", "已盘点", "Inventoried")</span></td></tr>
             }</tbody>
         </table></div>
         @if (software?.Items.Count is null or 0) { <p class="muted">@T("沒有符合條件的軟體", "没有符合条件的软件", "No matching software")</p> }
@@ -109,6 +113,8 @@
     private string? search;
     private string? detail;
     private int page;
+    private string ClearFilters => QueryHelpers.AddQueryString(DevicePath, new Dictionary<string, string?>
+        { ["tab"] = "inventory", ["group"] = Group?.ToString("D") });
     private string DevicePath => $"/devices/{Id:D}";
     private string Vulnerabilities => Group is Guid group ? $"{DevicePath}/vulnerabilities?group={group:D}" : $"{DevicePath}/vulnerabilities";
 

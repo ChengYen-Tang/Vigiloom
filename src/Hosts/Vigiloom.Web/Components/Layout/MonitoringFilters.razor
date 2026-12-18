@@ -6,16 +6,23 @@
 @inject ILogger<MonitoringFilters> Logger
 
 <small class="group-label">@T("群組", "群组", "Group")</small>
-<details class="navigation-select group-filter">
-    <summary>@(groups.FirstOrDefault(item => item.Id == Group).Name ?? AllGroups)</summary>
-    <nav aria-label="@T("選擇群組", "选择群组", "Select group")">
-        <a href="@WithGroup(null)">@AllGroups</a>
-        @foreach ((Guid id, string name) in groups)
-        {
-            <a href="@WithGroup(id)" @key="id">@name</a>
-        }
-    </nav>
-</details>
+@if (groups.Count == 0 && Group is null)
+{
+    <span class="group-scope">@AllGroups</span>
+}
+else
+{
+    <details class="navigation-select group-filter">
+        <summary>@(groups.FirstOrDefault(item => item.Id == Group).Name ?? (Group is null ? AllGroups : T("所選群組", "所选群组", "Selected group")))</summary>
+        <nav aria-label="@T("選擇群組", "选择群组", "Select group")">
+            <a href="@WithGroup(null)">@AllGroups</a>
+            @foreach ((Guid id, string name) in groups)
+            {
+                <a href="@WithGroup(id)" @key="id">@name</a>
+            }
+        </nav>
+    </details>
+}
 @if (Hours is int hours)
 {
     <details class="navigation-select history-filter">
@@ -29,11 +36,13 @@
 
 @code {
     [Parameter, EditorRequired] public string Path { get; set; } = "/";
+    [Parameter] public IReadOnlyList<WorkspaceGroup> FallbackGroups { get; set; } = [];
     [Parameter] public Guid? Group { get; set; }
     [Parameter] public int? Hours { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private readonly List<(Guid Id, string Name)> groups = [];
-    private static string AllGroups => T("全部群組", "全部群组", "All groups");
+    private bool CanRead => HttpContext.User.IsInRole(WorkspaceAccess.Administrator) || HttpContext.User.IsInRole(WorkspaceAccess.ReadOnly);
+    private string AllGroups => ConsoleText.GroupScope(CanRead);
 
     protected override async Task OnParametersSetAsync()
     {
@@ -41,7 +50,7 @@
         CancellationToken token = HttpContext.RequestAborted;
         try
         {
-            if (HttpContext.User.IsInRole(WorkspaceAccess.Administrator) || HttpContext.User.IsInRole(WorkspaceAccess.ReadOnly))
+            if (CanRead)
             {
                 IGroupManagement directory = Services.GetRequiredService<IGroupManagement>();
                 for (int page = 1; ; page++)
@@ -65,11 +74,13 @@
         catch (Exception exception) when (!token.IsCancellationRequested)
         {
             Logger.LogWarning(exception, "Could not read monitoring groups.");
+            if (CanRead && groups.Count == 0)
+                groups.AddRange(FallbackGroups.Select(item => (item.Id, item.Name)));
         }
     }
 
     private string WithGroup(Guid? selected) => QueryHelpers.AddQueryString(Path,
-        new Dictionary<string, string?> { ["group"] = selected?.ToString("D"), ["hours"] = Hours == 1 ? "1" : null });
+        new Dictionary<string, string?> { ["group"] = selected?.ToString("D"), ["hours"] = (Hours == 1 || (Hours is null && HttpContext.Request.Query["hours"] == "1")) ? "1" : null });
     private string ChangeHours(int hours) => Navigation.GetUriWithQueryParameters(new Dictionary<string, object?>
         { ["hours"] = hours, ["history"] = null, ["kind"] = null, ["days"] = null });
     private static string HourLabel(int hours) => T($"過去 {hours} 小時", $"过去 {hours} 小时", $"Last {hours} {(hours == 1 ? "hour" : "hours")}");

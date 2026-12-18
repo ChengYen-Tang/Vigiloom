@@ -13,7 +13,7 @@
                 <DeviceList Group="Group" Search="@Search" Page="Number" Status="@Value("status")" IsDialogBackground="true" />
                 break;
             case "/services":
-                <ApplicationList Group="Group" Search="@Search" Page="Number" IsDialogBackground="true" />
+                <ApplicationList Health="@Value("health")" Group="Group" Search="@Search" Page="Number" IsDialogBackground="true" />
                 break;
             case "/settings":
                 <AuthorizeView Roles="@WorkspaceAccess.Administrator"><SettingsDirectory Search="@Search" /></AuthorizeView>
@@ -26,7 +26,7 @@
             case "/security":
                 <AuthorizeView Policy="@AccessPolicies.MonitoringRead">
                     <Investigation Group="Group" Search="@Search" Page="Number" Source="@Value("source")"
-                        Until="@Value("until")" Resource="Resource" SecurityView="@(path == "/security")" IsDialogBackground="true" />
+                        Phase="@Value("phase")" Until="@Value("until")" Resource="Resource" SecurityView="@(path == "/security")" IsDialogBackground="true" />
                 </AuthorizeView>
                 break;
             default:

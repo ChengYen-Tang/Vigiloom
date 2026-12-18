@@ -18,11 +18,11 @@
 <main class="page headline monitoring-overview">
     <div class="heading page-heading">
         <div>
-            <small class="overview-scope">@T("監控工作區", "监控工作区", "Monitoring workspace") / @GroupName</small>
+            <small class="overview-scope">@T("監控工作區", "监控工作区", "Monitoring workspace")</small>
             <h1>@Title</h1>
         </div>
         <div class="actions page-tools">
-            <MonitoringFilters Path="/" Group="Group" Hours="Duration" />
+            <MonitoringFilters Path="/" Group="Group" Hours="Duration" FallbackGroups="@(overview?.Groups ?? [])" />
         </div>
     </div>
     @if (overview is { } state)
@@ -41,7 +41,7 @@
             <StatCard Title="@T("設備可達", "设备可达", "Reachable devices")" Value="@Ratio(state.Ping)" Tone="@HealthTone(state.Ping)"
                       Detail="@DeviceCoverage(state.Ping)" Href="@Panel("devices", state.Ping)" />
             <StatCard Title="@T("服務正常", "服务正常", "Healthy services")" Value="@Ratio(state.Services)" Tone="@HealthTone(state.Services)"
-                      Detail="@ServiceCoverage(state.Services)" Href="@Panel("services", state.Services)" />
+                      Detail="@(canRead ? ServiceCoverage(state.Services) : null)" Href="@Panel("services", state.Services)" />
             @if (canRead)
             {
                 <StatCard Title="@T("Agent 心跳正常", "Agent 心跳正常", "Agents online")" Value="@Ratio(state.Agents)" Tone="@HealthTone(state.Agents)"
@@ -49,46 +49,44 @@
                 <StatCard Title="@T("安全事件", "安全事件", "Security events")" Value="@securityCount" Tone="@(securityCount == "0" ? "good" : "blue")" Detail="@(securityCount == "0" ? T("目前沒有安全事件", "目前没有安全事件", "No security events") : RangeLabel)" Href="@Panel("security")" />
             }
         </div>
-        <div class="split">
-            <AlertTrend Group="Group" Hours="Duration" PublicServices="@(canRead ? null : publishedServices)" />
-            <section class="card">
-                <div class="heading">
-                    <h2>@T("最新變化", "最新变化", "Latest changes")</h2>
-                    @if (canRead) { <a class="button overview-all-events" href="@Panel("events")">@T("全部事件", "全部事件", "All events")</a> }
-                </div>
-                @if (changes.Count == 0) { <p class="muted">@T("尚無事件", "暂无事件", "No events yet")</p> }
-                <ul class="list">
-                    @foreach (Change change in changes)
-                    {
-                        <li class="heading" @key="change">
-                            <div>
-                                @if (change.Path is not null) { <a href="@change.Path">@change.Item.Name</a> }
-                                else { <strong>@change.Item.Name</strong> }
-                                <br /><small>@ChangeDetail(change.Item)</small>
-                            </div>
-                            <span class="badge @(change.Item.Priority == 0 ? "bad" : change.Item.Priority == 1 ? "warn" : "good")">● @Labels[change.Item.State]</span>
-                        </li>
-                    }
-                </ul>
-            </section>
-        </div>
-        <section class="card overview-resources">
-            <h2>@T("群組監控對象", "群组监控对象", "Monitored resources")</h2>
-            <div class="actions">
-                @if (canRead)
-                {
+        @if (canRead)
+        {
+            <div class="split">
+                <AlertTrend Group="Group" Hours="Duration" />
+                <section class="card">
+                    <div class="heading">
+                        <h2>@T("最新變化", "最新变化", "Latest changes")</h2>
+                        <a class="button overview-all-events" href="@Panel("events")">@T("全部事件", "全部事件", "All events")</a>
+                    </div>
+                    @if (changes.Count == 0) { <p class="muted">@T("尚無事件", "暂无事件", "No events yet")</p> }
+                    <ul class="list">
+                        @foreach (Change change in changes)
+                        {
+                            <li class="heading" @key="change">
+                                <div>
+                                    @if (change.Path is not null) { <a href="@change.Path">@change.Item.Name</a> }
+                                    else { <strong>@change.Item.Name</strong> }
+                                    <br /><small>@ChangeDetail(change.Item)</small>
+                                </div>
+                                <span class="badge @(change.Item.Priority == 0 ? "bad" : change.Item.Priority == 1 ? "warn" : "good")">● @Labels[change.Item.State]</span>
+                            </li>
+                        }
+                    </ul>
+                </section>
+            </div>
+            <section class="card overview-resources">
+                <h2>@T("群組監控對象", "群组监控对象", "Monitored resources")</h2>
+                <div class="actions">
                     <a href="@Link("/devices")">@T("設備", "设备", "Devices") <strong>@Total(state.Ping)</strong></a>
                     <a href="@Link("/services")">@T("應用服務", "应用服务", "Applications") <strong>@Total(state.Services)</strong></a>
                     <a href="@Panel("agents")">@T("主機", "主机", "Hosts") <strong>@Total(state.Agents)</strong></a>
-                }
-                else
-                {
-                    <a href="@Link("/devices")"><span class="good" aria-hidden="true">●</span> @T("設備正常", "设备正常", "Reachable devices") <strong>@ConsoleText.Number(state.Ping.Healthy)</strong></a>
-                    <a href="@Link("/services")"><span class="good" aria-hidden="true">●</span> @T("服務正常", "服务正常", "Healthy services") <strong>@ConsoleText.Number(state.Services.Healthy)</strong></a>
-                    <small>● @T("服務等待資料", "服务等待数据", "Services waiting for data") <strong>@ConsoleText.Number(Waiting(state.Services))</strong></small>
-                }
-            </div>
-        </section>
+                </div>
+            </section>
+        }
+        else
+        {
+            <PublishedResources Devices="publishedDevices" Services="publishedServices" Group="Group" Hours="Duration" />
+        }
         @if (canRead && !IsDialogBackground)
         {
             @if (Detail is "events" or "security")
@@ -134,8 +132,8 @@
     private int Duration => Hours == 1 ? 1 : 24;
     private string RangeLabel => Duration == 1 ? T("過去 1 小時", "过去 1 小时", "Last hour") : T("過去 24 小時", "过去 24 小时", "Last 24 hours");
     private string GroupName => groupName ?? (Group is not null ? T("所選群組", "所选群组", "Selected group")
-        : canRead ? T("全部群組（不含 Self）", "全部群组（不含 Self）", "All groups (excluding Self)") : T("全部群組", "全部群组", "All groups"));
-    private string ActionLabel => canRead ? T("查看事件", "查看事件", "View events") : T("查看歷史", "查看历史", "View history");
+        : ConsoleText.GroupScope(canRead));
+    private string ActionLabel => canRead ? T("查看詳情", "查看详情", "View details") : T("查看歷史", "查看历史", "View history");
     private static string Title => T("監控總覽", "监控总览", "Overview");
     private static string DeviceLabel => T("設備離線", "设备离线", "Device offline");
     private static string ServiceLabel => T("服務異常", "服务异常", "Application affected");
@@ -162,7 +160,7 @@
                 await Task.WhenAll(current, security);
                 overview = await current;
                 securityCount = await security;
-                if (Group is Guid group) groupName = (await Services.GetRequiredService<IGroupManagement>().GetAsync(group, token))?.Name;
+                if (Detail is not null && Group is Guid group) groupName = (await Services.GetRequiredService<IGroupManagement>().GetAsync(group, token))?.Name;
                 if (overview is { } data)
                 {
                     changes = data.Ping.Items.Select(item => new Change(item, Link($"/devices/{item.Id:D}"), DeviceLabel))
@@ -175,7 +173,6 @@
             else
             {
                 IPublicStatusClient published = Services.GetRequiredService<IPublicStatusClient>();
-                if (Group is Guid group) groupName = (await published.GroupAsync(group, token))?.Name;
                 Task<PublicDevice[]> devices = PublishedConsole.ReadAllAsync((page, ct) => published.DevicesAsync(null, page, Group, ct), item => item.Id, token);
                 Task<PublicService[]> services = PublishedConsole.ReadAllAsync((page, ct) => published.ServicesAsync(null, page, Group, ct), item => item.Id, token);
                 await Task.WhenAll(devices, services);
@@ -190,7 +187,7 @@
                 changes = publishedServices.Where(PublicStatusSummary.IsAffected).Select(item => new Change(
                     new(item.Id, item.Name, T("健康檢查異常", "健康检查异常", "Health check affected"), item.State == "Degraded" ? "降級" : "異常", null, 0),
                     item.HasPublicHistory ? PublishedConsole.HistoryLink(Link("/"), item.Id, "service") : null, ServiceLabel))
-                    .Concat(publishedDevices.Where(item => PublicStatusSummary.IsOffline(item) && item.ObservedAt >= from).Select(item => new Change(
+                    .Concat(publishedDevices.Where(PublicStatusSummary.IsOffline).Select(item => new Change(
                         new(item.Id, item.Name, T("Ping 無回應", "Ping 无响应", "No Ping response"), "離線", item.ObservedAt, 0),
                         item.HasPublicHistory ? PublishedConsole.HistoryLink(Link("/"), item.Id, "device") : null, DeviceLabel)))
                     .OrderByDescending(change => change.Item.ObservedAt).Take(3).ToArray();
@@ -222,13 +219,13 @@
     private string? Panel(string kind, WorkspaceSection? section = null) => !canRead || section is { Total: 0 } or { Unavailable: true }
         ? null : QueryHelpers.AddQueryString(Link("/"), "detail", kind);
     private static string Total(WorkspaceSection section) => section.Unavailable ? "—" : section.Total.ToString();
-    private string DeviceCoverage(WorkspaceSection section) => !canRead ? T("可見設備的 Ping 狀態", "可见设备的 Ping 状态", "Ping status of visible devices")
+    private string? DeviceCoverage(WorkspaceSection section) => !canRead ? null
         : section.Unavailable ? "—" : section.Total == 0 ? T("群組內沒有 Ping 設備", "组内没有 Ping 设备", "No Ping devices in this group")
         : T($"離線 {section.Affected} 台", $"离线 {section.Affected} 台", $"{section.Affected} offline");
     private string Link(string path) => QueryHelpers.AddQueryString(path, new Dictionary<string, string?>
         { ["group"] = Group?.ToString("D"), ["hours"] = path == "/" && Duration == 1 ? "1" : null });
     private static string ChangeDetail(WorkspaceItem item) => item.ObservedAt is null ? item.Detail : $"{ConsoleText.Time(item.ObservedAt, "HH:mm")} · {item.Detail}";
-    private static string Ratio(WorkspaceSection section) => section.Total > 0 && section.Healthy is int healthy ? $"{healthy} / {section.Total}" : "—";
+    private static string Ratio(WorkspaceSection section) => section.Unavailable ? "—" : ConsoleText.HealthRatio(section.Healthy, section.Total);
     private static string HealthTone(WorkspaceSection section) => section.Unavailable || section.Total == 0 ? "neutral"
         : section.Affected > 0 ? "bad" : section.Healthy == section.Total ? "good" : "warn";
     private static int? Waiting(WorkspaceSection section) => section.Affected is int affected ? Math.Max(0, section.Attention - affected) : null;

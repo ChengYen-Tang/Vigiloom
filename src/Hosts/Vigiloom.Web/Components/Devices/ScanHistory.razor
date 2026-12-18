@@ -28,12 +28,12 @@
     </div>
     @if (message is not null && !Create) { <p class="card bad" role="alert">@message</p> }
     <section class="card">
-        <div class="table"><table>
+        <div class="table record-table"><table>
             <thead><tr><th>UTC</th><th>@T("檔案", "文件", "File")</th><th>@T("狀態", "状态", "State")</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
             <tbody>
                 @foreach (YaraScanJob job in jobs)
                 {
-                    <tr @key="job.Id"><td>@ConsoleText.Time(job.RequestedAt)</td><td><a href="@ScanLink(job.Id)">@job.Request.FilePath</a></td><td>@JobState(job)</td>
+                    <tr @key="job.Id"><td data-label="UTC">@ConsoleText.Time(job.RequestedAt)</td><td data-label="@T("檔案", "文件", "File")"><a href="@ScanLink(job.Id)">@job.Request.FilePath</a></td><td data-label="@T("狀態", "状态", "State")">@JobState(job)</td>
                         <td>@if (job.Result is null)
                         {
                             <AuthorizeView Roles="@WorkspaceAccess.Administrator" Context="administrator">
@@ -72,12 +72,12 @@
                         <StatCard Title="@T("命中", "命中", "Matches")" Value="@matches.Length.ToString()" Tone="@(matches.Length > 0 ? "warn" : "good")" />
                         @if (matches.Length > 0)
                         {
-                            <div class="table"><table>
+                            <div class="table record-table"><table>
                                 <thead><tr><th>@T("規則", "规则", "Rule")</th><th>@T("位置", "位置", "Location")</th><th>UTC</th></tr></thead>
                                 <tbody>@foreach (string match in matches)
                                 {
                                     int separator = match.IndexOf(' ');
-                                    <tr><td>@match[..separator]</td><td class="log-text">@match[(separator + 1)..]</td><td>@ConsoleText.Time(report.CompletedAt, "HH:mm:ss")</td></tr>
+                                    <tr><td data-label="@T("規則", "规则", "Rule")">@match[..separator]</td><td data-label="@T("位置", "位置", "Location")" class="log-text">@match[(separator + 1)..]</td><td data-label="UTC">@ConsoleText.Time(report.CompletedAt, "HH:mm:ss")</td></tr>
                                 }</tbody>
                             </table></div>
                         }

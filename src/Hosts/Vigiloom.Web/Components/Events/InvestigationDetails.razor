@@ -37,13 +37,13 @@
         else if (RedirectHttpResult.IsLocalUrl(Event.Link))
         { <a class="button" href="@RelatedRecord">@T("開啟相關紀錄", "打开相关记录", "Open related record")</a> }
     </div>
-    <div class="table"><table>
+    <div class="table record-table"><table>
         <thead><tr><th>UTC</th><th>@T("證據", "证据", "Evidence")</th><th>@T("結果", "结果", "Result")</th></tr></thead>
         <tbody>
-        <tr><td>@ConsoleText.Time(Event.Time, "HH:mm:ss")</td><td>@Investigation.SourceLabel(Event.Source)</td><td class="log-text">@Event.Evidence</td></tr>
+        <tr><td data-label="UTC">@ConsoleText.Time(Event.Time, "HH:mm:ss")</td><td data-label="@T("證據", "证据", "Evidence")">@Investigation.SourceLabel(Event.Source)</td><td data-label="@T("結果", "结果", "Result")" class="log-text">@Event.Evidence</td></tr>
         @foreach (ServiceIncidentEvidence evidence in evidencePage?.Items ?? [])
         {
-            <tr><td>@ConsoleText.Time(evidence.Minute, "HH:mm")</td><td>@evidence.Kind</td><td class="log-text">@evidence.Description</td></tr>
+            <tr><td data-label="UTC">@ConsoleText.Time(evidence.Minute, "HH:mm")</td><td data-label="@T("證據", "证据", "Evidence")">@evidence.Kind</td><td data-label="@T("結果", "结果", "Result")" class="log-text">@evidence.Description</td></tr>
         }
         </tbody>
     </table></div>

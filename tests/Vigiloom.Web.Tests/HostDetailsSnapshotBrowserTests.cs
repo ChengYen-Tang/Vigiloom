@@ -60,8 +60,8 @@ public sealed class HostDetailsSnapshotBrowserTests
         await Assertions.Expect(host.GetByRole(AriaRole.Heading, new() { Name = "CPU 使用率", Exact = true })).ToBeVisibleAsync();
         ILocator cpuCard = host.Locator(".stat").Filter(new() { HasText = "CPU 使用率" });
         await Assertions.Expect(cpuCard.GetByText("15 %", new() { Exact = true })).ToBeVisibleAsync();
-        ILocator cpuUsage = host.Locator(".usage > div").Filter(new() { HasText = "CPU" });
-        await Assertions.Expect(cpuUsage.GetByText("15 %", new() { Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(cpuCard.Locator("meter")).ToHaveAttributeAsync("value", "15");
+        await Assertions.Expect(host.GetByRole(AriaRole.Link, new() { Name = "Ping 歷史", Exact = true })).ToBeVisibleAsync();
         await Assertions.Expect(host.Locator("figure.time-series-chart")).ToHaveCountAsync(1);
         Assert.AreEqual(0, await host.GetByRole(AriaRole.Link, new() { Name = "調整閾值" }).CountAsync());
         ILocator range = host.Locator(".navigation-select summary");
@@ -76,6 +76,12 @@ public sealed class HostDetailsSnapshotBrowserTests
         Assert.AreEqual((TimeSpan.FromHours(24), 300), data.AggregateRequest);
         await host.GetByRole(AriaRole.Link, new() { Name = "日誌", Exact = true }).ClickAsync();
         await Assertions.Expect(host.GetByText("latest log", new() { Exact = true })).ToBeVisibleAsync();
+        await page.SetViewportSizeAsync(390, 844);
+        ILocator grid = host.Locator(".log-grid");
+        await Assertions.Expect(grid).ToBeVisibleAsync();
+        Assert.IsTrue(await grid.EvaluateAsync<bool>("element => element.scrollWidth <= element.clientWidth"));
+        if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } evidence)
+            await page.ScreenshotAsync(new() { Path = Path.Combine(evidence, "host-logs-mobile.png"), FullPage = true });
         (DateTimeOffset start, DateTimeOffset end) = data.LogRange;
         Assert.AreEqual(TimeSpan.FromHours(24), end - start);
         ILocator pages = host.Locator(".log-pages");

@@ -14,7 +14,7 @@
         <a class="button primary" href="/account/manage?create=true">@T("新增帳號", "新增账号", "Add account")</a>
     </div>
     <section class="card">
-        <div class="table"><table>
+        <div class="table user-table"><table>
             <thead><tr><th>@T("帳號", "账号", "Account")</th><th>@T("角色", "角色", "Role")</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
             <tbody>@foreach (AccountSummary account in result?.Accounts ?? [])
             {

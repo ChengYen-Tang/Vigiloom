@@ -6,13 +6,13 @@
 
 <div class="console">
     <aside class="rail">
-        <a class="brand" href="/"><span aria-hidden="true">V</span>Vigiloom</a>
+        <a class="brand" href="/"><ConsoleIcon Name="brand" />Vigiloom</a>
         @NavigationLinks
     </aside>
     <div class="console-main">
         <header class="platform-header">
             <div class="mobile-navigation">
-                <a class="brand" href="/">Vigiloom</a>
+                <a class="brand" href="/"><ConsoleIcon Name="brand" />Vigiloom</a>
                 <details class="navigation-select mobile-menu">
                     <summary>@T("選單", "菜单", "Menu")</summary>
                     <div class="mobile-menu-panel">
@@ -84,10 +84,21 @@
         <small>@T("監控工作區", "监控工作区", "Monitoring workspace")</small>
         @foreach ((string path, string label) in canRead ? Links : Links.Take(3))
         {
-            bool selected = path == "/" ? IsOverview : Path == path || Path.StartsWith(path + "/", StringComparison.Ordinal);
-            <a href="@WithGroup(path, path == "/speed-tests" ? null : activeGroup, path == "/")" class="@(selected ? "active" : null)" aria-current="@(selected ? "page" : null)">@label</a>
+            bool selected = path switch
+            {
+                "/" => IsOverview || Path.StartsWith("/workspace/", StringComparison.Ordinal),
+                "/speed-tests" => Path == "/speed" || Path.StartsWith("/speed-tests", StringComparison.Ordinal),
+                _ => Path == path || Path.StartsWith(path + "/", StringComparison.Ordinal)
+            };
+            <a href="@WithGroup(path, path == "/speed-tests" ? null : activeGroup, path == "/")" class="@(selected ? "active" : null)" aria-current="@(selected ? "page" : null)"><ConsoleIcon Name="@path" />@label</a>
         }
-        @if (admin) { <NavLink href="/settings">@T("平台管理", "平台管理", "Platform settings")</NavLink> }
+        @if (admin)
+        {
+            bool managing = Path.StartsWith("/settings", StringComparison.Ordinal) || Path.StartsWith("/groups", StringComparison.Ordinal)
+                || Path is "/account/manage" or "/account/api-credentials" or "/account/otlp-credentials";
+            <hr />
+            <a href="/settings" class="@(managing ? "active" : null)" aria-current="@(managing ? "page" : null)"><ConsoleIcon Name="/settings" />@T("平台管理", "平台管理", "Platform settings")</a>
+        }
     </nav>;
 
 }

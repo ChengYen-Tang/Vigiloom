@@ -11,12 +11,12 @@
     @if (failed) { <p role="alert">@T("無法取得修補紀錄", "无法获取修复记录", "Cannot load remediation history")</p> }
     else if (history is { Items.Count: > 0 })
     {
-        <div class="table"><table>
+        <div class="table record-table"><table>
             <thead><tr><th>UTC</th><th>@T("狀態", "状态", "Status")</th><th>@T("版本", "版本", "Version")</th><th>@T("修補版本", "修复版本", "Fixed version")</th><th>@T("來源", "来源", "Source")</th></tr></thead>
             <tbody>
                 @foreach (VulnerabilityHistoryEntry row in history.Items)
                 {
-                    <tr><td>@ConsoleText.Time(row.EvaluatedAt)</td><td>@Status(row.State)</td><td>@(row.BinaryVersion ?? row.SourceVersion ?? "—")</td><td>@(row.FixedVersion ?? "—")</td><td>@row.Ecosystem · @row.MatcherVersion</td></tr>
+                    <tr><td data-label="UTC">@ConsoleText.Time(row.EvaluatedAt)</td><td data-label="@T("狀態", "状态", "Status")">@Status(row.State)</td><td data-label="@T("版本", "版本", "Version")">@(row.BinaryVersion ?? row.SourceVersion ?? "—")</td><td data-label="@T("修補版本", "修复版本", "Fixed version")">@(row.FixedVersion ?? "—")</td><td data-label="@T("來源", "来源", "Source")">@row.Ecosystem · @row.MatcherVersion</td></tr>
                 }
             </tbody>
         </table></div>

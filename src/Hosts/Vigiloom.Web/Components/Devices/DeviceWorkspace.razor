@@ -26,7 +26,6 @@
                 <h1>@(device.DeepMonitoring ? T($"主機 {device.Name}", $"主机 {device.Name}", $"Host {device.Name}") : device.Name)</h1>
             </div>
             <div class="actions">
-                <a class="button" href="@Back">@T("返回設備", "返回设备", "Back to devices")</a>
                 <AuthorizeView Roles="@WorkspaceAccess.Administrator">
                     <details class="navigation-select">
                         <summary>@T("管理", "管理", "Manage")</summary>
@@ -80,7 +79,7 @@
                     <StatCard Title="@T("最後量測", "最后测量", "Last measured")" Value="@ConsoleText.Time(primary?.MeasuredAt)" Detail="UTC" />
                 </div>
                 <section class="card">
-                    <div class="heading"><h2>@T("監控目標", "监控目标", "Monitoring targets")</h2><a class="button" href="@Link("ping")">@T("Ping 歷史", "Ping 历史", "Ping history")</a></div>
+                    <h2>@T("監控目標", "监控目标", "Monitoring targets")</h2>
                     <ul class="list">
                         @foreach (string target in new[] { device.Address }.Concat(device.AdditionalTargets))
                         {
@@ -116,7 +115,7 @@
     private AgentConnectionStatus? agent;
     private string? groupName;
     private static (string Key, string Label)[] HostTabs =>
-        [("performance", T("效能", "性能", "Performance")), ("agent", "Agent"), ("inventory", T("主機盤點", "主机盘点", "Inventory")),
+        [("performance", T("效能", "性能", "Performance")), ("ping", T("Ping 歷史", "Ping 历史", "Ping history")), ("agent", "Agent"), ("inventory", T("主機盤點", "主机盘点", "Inventory")),
         ("processes", T("程序與連線", "进程与连接", "Processes & connections")), ("logs", T("日誌", "日志", "Logs")), ("security", T("完整性與安全", "完整性与安全", "Integrity & security"))];
     private string Active
     {

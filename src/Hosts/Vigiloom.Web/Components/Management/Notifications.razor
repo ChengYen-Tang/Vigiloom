@@ -7,17 +7,17 @@
 @inject NavigationManager Navigation
 
 <PageTitle>@Title - Vigiloom</PageTitle>
-<WorkspaceDialog Title="@Title" CloseUrl="@Back">
+<WorkspaceDialog Title="@Title" CloseUrl="@Back" Size="wide">
     <Background><Investigation SecurityView="@Security" IsDialogBackground="true" /></Background>
     <ChildContent>
     <div class="heading"><div><small><a href="@Back">@T("事件調查", "事件调查", "Event investigation")</a></small><h1>@Title</h1></div>
         <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" href="/settings/line">LINE</a></AuthorizeView>
     </div>
     <section class="card">
-        <div class="table"><table>
+        <div class="table record-table"><table>
             <thead><tr><th>UTC</th><th>@T("來源", "来源", "Source")</th><th>@T("事件", "事件", "Event")</th><th>@T("明細", "明细", "Details")</th></tr></thead>
             <tbody>@foreach (NotificationView item in notifications?.Items ?? [])
-            { <tr @key="item.Id"><td>@ConsoleText.Time(item.OccurredAt)</td><td>@item.Source</td><td>@item.Title</td><td>@item.Detail</td></tr> }</tbody>
+            { <tr @key="item.Id"><td data-label="UTC">@ConsoleText.Time(item.OccurredAt)</td><td data-label="@T("來源", "来源", "Source")">@item.Source</td><td data-label="@T("事件", "事件", "Event")">@item.Title</td><td data-label="@T("明細", "明细", "Details")">@item.Detail</td></tr> }</tbody>
         </table></div>
         @if (notifications?.Items.Count is null or 0) { <p class="muted">@T("尚無通知", "暂无通知", "No notifications yet")</p> }
         <nav class="actions" aria-label="Pagination">

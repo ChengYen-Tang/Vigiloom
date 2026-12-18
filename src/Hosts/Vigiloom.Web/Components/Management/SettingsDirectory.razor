@@ -1,28 +1,21 @@
-<main class="page">
-    <div class="heading">
-        <div><small>@T("管理員／平台設定", "管理员／平台设置", "Administrator / Settings")</small><h1>@Title</h1></div>
-        <div class="actions">
-            <details class="navigation-select" open="@(Search is { Length: > 0 })">
-                <summary>@T("尋找設定", "查找设置", "Find a setting")</summary>
-                <nav aria-label="@T("尋找設定", "查找设置", "Find a setting")">
-                    <form class="filters" method="get" action="/settings">
-                        <input name="search" type="search" value="@Search" maxlength="80" aria-label="@T("設定名稱", "设置名称", "Setting name")" />
-                        <button class="button" type="submit">@T("搜尋", "搜索", "Search")</button>
-                        @if (Search is { Length: > 0 }) { <a href="/settings">@T("清除", "清除", "Clear")</a> }
-                    </form>
-                </nav>
-            </details>
-            <a class="button" href="@PanelLink("/settings/audit")">@T("操作稽核", "操作审计", "Audit log")</a>
-        </div>
+<main class="page settings-directory">
+    <div class="heading page-heading">
+        <h1>@Title</h1>
+        <form class="actions" method="get" action="/settings">
+            <input name="search" type="search" value="@Search" maxlength="80" aria-label="@T("設定名稱", "设置名称", "Setting name")"
+                placeholder="@T("尋找設定", "查找设置", "Find a setting")" />
+            <button class="button" type="submit">@T("搜尋", "搜索", "Search")</button>
+            @if (!string.IsNullOrWhiteSpace(Search)) { <a href="/settings">@T("清除", "清除", "Clear")</a> }
+        </form>
     </div>
-    <div class="split equal">
+    <div class="settings-sections">
         @foreach ((string heading, (string Label, string Path)[] links) in Matches)
         {
             <section class="card">
                 <h2>@heading</h2>
                 @foreach ((string label, string path) in links)
                 {
-                    <div class="heading"><span>@label</span><a class="button" href="@PanelLink(path)" aria-label="@label">@T("管理", "管理", "Manage")</a></div>
+                    <a href="@PanelLink(path)">@label<ConsoleIcon Name="arrow" /></a>
                 }
             </section>
         }
@@ -54,10 +47,13 @@
             (T("Ping 排程與保存", "Ping 调度与保留", "Ping scheduling and retention"), "/settings/ping"),
             (T("測速排程與保存", "测速调度与保留", "Speed test scheduling and retention"), "/settings/speed"),
             (T("應用觀測與保存", "应用观测与保留", "Observability and retention"), "/settings/telemetry-retention"),
+            (T("應用穩定性條件", "应用稳定性条件", "Stability settings"), "/settings/stability"),
+            (T("Log／Trace 配額", "Log／Trace 配额", "Log / trace quotas"), "/settings/log-quota"),
             (T("Agent 全域設定", "Agent 全局设置", "Agent settings"), "/settings/agents")]),
         (T("事件與安全", "事件与安全", "Events and security"), [
             (T("告警與 LINE 通知", "告警与 LINE 通知", "Alerts and LINE notifications"), "/settings/line"),
             (T("安全監控", "安全监控", "Security monitoring"), "/security"),
+            (T("規則與情報來源", "规则与情报来源", "Rules and sources"), "/settings/intelligence"),
             (T("平台健康與排程", "平台健康与调度", "Platform health and jobs"), "/settings/jobs"),
             (T("操作稽核", "操作审计", "Audit log"), "/settings/audit")]),
         (T("資源與對外展示", "资源与对外展示", "Resources and publication"), [

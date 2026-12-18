@@ -5,8 +5,7 @@
 @using Vigiloom.Web.Client.Components
 @using Vigiloom.Web.Workspace
 @inject Microsoft.AspNetCore.Authorization.IAuthorizationService Authorization
-@inject WorkspaceAlertHistory History
-@inject WorkspaceOverviewReader Overview
+@inject IServiceProvider Services
 @inject TimeProvider Clock
 @inject ILogger<GroupTrends> Logger
 
@@ -15,13 +14,13 @@
     <div class="heading page-heading">
         <div><small>@T("監控工作區", "监控工作区", "Monitoring workspace")</small><h1>@Title</h1></div>
         <div class="actions page-tools">
-            <MonitoringFilters Path="/workspace/trends" Group="Group" />
+            <MonitoringFilters Path="/workspace/trends" Group="Group" Hours="@(canRead ? null : Duration)" />
             @if (canRead) { <small>@start.ToString("MM/dd") – @today.ToString("MM/dd") UTC</small> }<a class="button" href="@Link("/")">@T("回到總覽", "回到总览", "Back to overview")</a>
         </div>
     </div>
     @if (!canRead)
     {
-        <PublishedTrends Group="Group" />
+        <PublishedTrends Group="Group" Hours="Duration" />
     }
     else if (failed)
     {
@@ -80,6 +79,8 @@
 
 @code {
     [SupplyParameterFromQuery] private Guid? Group { get; set; }
+    [SupplyParameterFromQuery] private int? Hours { get; set; }
+    private int Duration => Hours == 1 ? 1 : 24;
     [SupplyParameterFromQuery] private string? Day { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private bool canRead;
@@ -111,8 +112,8 @@
         DateTimeOffset begin = new(start.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
         try
         {
-            Task<WorkspaceAlert[]> alerts = History.ReadAsync(Group, begin, now, token);
-            Task<WorkspaceSection> applications = Overview.ReadApplicationSectionAsync(token, Group);
+            Task<WorkspaceAlert[]> alerts = Services.GetRequiredService<WorkspaceAlertHistory>().ReadAsync(Group, begin, now, token);
+            Task<WorkspaceSection> applications = Services.GetRequiredService<WorkspaceOverviewReader>().ReadApplicationSectionAsync(token, Group);
             await Task.WhenAll(alerts, applications);
             WorkspaceAlert[] episodes = await alerts;
             WorkspaceSection state = await applications;
@@ -142,6 +143,6 @@
 
     private static DateOnly OfDay(DateTimeOffset time) => DateOnly.FromDateTime(time.UtcDateTime);
     private string Link(string route, DateOnly? day = null) => QueryHelpers.AddQueryString(route, new Dictionary<string, string?>
-        { ["group"] = Group?.ToString("D"), ["day"] = day?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) });
+        { ["group"] = Group?.ToString("D"), ["hours"] = Duration == 1 ? "1" : null, ["day"] = day?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) });
     private sealed record ApplicationCount(Guid Id, string Name, int Count);
 }

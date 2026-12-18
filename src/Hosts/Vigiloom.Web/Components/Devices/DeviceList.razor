@@ -28,12 +28,7 @@
     </nav>
     @if (overview is { } counts && !Archived)
     {
-        <div class="cards">
-            <StatCard Title="@T("可達", "可达", "Reachable")" Value="@ConsoleText.Number(counts.Ping.Healthy)" Tone="good" Detail="@T("Ping 正常", "Ping 正常", "Ping responding")" />
-            <StatCard Title="@T("離線", "离线", "Offline")" Value="@ConsoleText.Number(counts.Ping.Affected)" Tone="bad" Detail="@T("已確認無法連線", "已确认无法连接", "Confirmed unreachable")" />
-            @if (canRead) { <StatCard Title="@T("已註冊 Agent", "已注册 Agent", "Registered Agents")" Value="@(counts.Agents.Unavailable ? "—" : counts.Agents.Total.ToString())" /> }
-        </div>
-        <ConnectionDistribution Ping="counts.Ping" />
+        <ConnectionDistribution Ping="counts.Ping" Agents="@(canRead ? counts.Agents : null)" />
     }
     <section class="card">
         <div class="heading">
@@ -51,6 +46,10 @@
                         </select>
                     }
                     <button class="button" type="submit">@T("搜尋", "搜索", "Search")</button>
+                    @if (Filter.HasValue || !string.IsNullOrWhiteSpace(Search))
+                    {
+                        <a class="button" href="@GroupLink(Route)">@T("清除篩選", "清除筛选", "Clear filters")</a>
+                    }
                 </form>
                 @if (canRead) { <a class="button" href="@GroupLink(Archived ? "/devices" : "/devices/archived")">@(Archived ? T("返回設備", "返回设备", "Active devices") : T("已封存設備", "已封存设备", "Archived devices"))</a> }
             </div>
@@ -61,44 +60,60 @@
         }
         else
         {
-            <div class="table">
-                <table><thead><tr><th>@T("設備", "设备", "Device")</th>
-                    @if (canRead) { <th>@T("主要目標", "主要目标", "Primary target")</th> }
-                    <th>@T("類型", "类型", "Type")</th><th>Ping</th><th>@T("最近量測", "最近测量", "Last measured") (UTC)</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
-                <tbody>
-                @foreach (DeviceRow device in rows)
-                {
-                    <tr @key="device.Id">
-                        <td>@device.Name</td>@if (canRead) { <td>@device.Address</td> }
-                        <td>@(device.DeepMonitoring ? T("Agent 主機", "Agent 主机", "Agent host") : T("Ping 設備", "Ping 设备", "Ping device"))</td>
-                        <td><span class="badge @Tone(device.Reachability)">● @PingLabel(device.Reachability, device.Enabled)</span></td>
-                        <td>@ConsoleText.Time(device.MeasuredAt, "HH:mm")</td>
-                        <td><div class="actions">
-                            @if (canRead)
+            bool showActions = canRead || rows.Any(row => row.HasPublicHistory);
+            @if (rows.Length == 0)
+            {
+                <p class="muted" role="status">@(Number > 1 || Filter.HasValue || !string.IsNullOrWhiteSpace(Search)
+                    ? T("沒有符合條件的設備", "没有符合条件的设备", "No matching devices")
+                    : Archived ? T("沒有已封存的設備", "没有已封存的设备", "No archived devices")
+                    : T("目前沒有可見的設備", "目前没有可见的设备", "No visible devices"))</p>
+            }
+            else
+            {
+                <div class="table directory-table">
+                    <table><thead><tr><th>@T("設備", "设备", "Device")</th>
+                        @if (canRead) { <th>@T("主要目標", "主要目标", "Primary target")</th> }
+                        <th>@T("類型", "类型", "Type")</th><th>Ping</th><th>@T("最近量測", "最近测量", "Last measured") (UTC)</th>@if (showActions) { <th>@T("操作", "操作", "Actions")</th> }</tr></thead>
+                    <tbody>
+                    @foreach (DeviceRow device in rows)
+                    {
+                        <tr @key="device.Id">
+                            <td class="resource-name">@device.Name</td>@if (canRead) { <td class="resource-target">@device.Address</td> }
+                            <td>@(device.DeepMonitoring ? T("Agent 主機", "Agent 主机", "Agent host") : T("Ping 設備", "Ping 设备", "Ping device"))</td>
+                            <td class="resource-status"><span class="badge @Tone(device.Reachability)">● @PingLabel(device.Reachability, device.Enabled)</span></td>
+                            <td><span class="mobile-field">@T("最近量測", "最近测量", "Last measured") UTC </span>@ConsoleText.Time(device.MeasuredAt, "HH:mm")</td>
+                            @if (showActions)
                             {
-                                <a class="button" href="@GroupLink($"/devices/{device.Id:D}")">@T("查看", "查看", "View")</a>
-                                @if (!Archived)
-                                {
-                                    <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" href="@Link(form: device.Id.ToString("D"))">@T("編輯", "编辑", "Edit")</a></AuthorizeView>
-                                }
+                                <td class="resource-actions"><div class="actions">
+                                    @if (canRead)
+                                    {
+                                        <a class="button" href="@GroupLink($"/devices/{device.Id:D}")">@T("查看", "查看", "View")</a>
+                                        @if (!Archived)
+                                        {
+                                            <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" href="@Link(form: device.Id.ToString("D"))">@T("編輯", "编辑", "Edit")</a></AuthorizeView>
+                                        }
+                                    }
+                                    else if (device.HasPublicHistory)
+                                    {
+                                        <a class="button" href="@PublishedConsole.HistoryLink(Link(Number), device.Id)">@T("查看歷史", "查看历史", "View history")</a>
+                                    }
+                                </div></td>
                             }
-                            else if (device.HasPublicHistory)
-                            {
-                                <a class="button" href="@PublishedConsole.HistoryLink(Link(Number), device.Id)">@T("查看歷史", "查看历史", "View history")</a>
-                            }
-                        </div></td>
-                    </tr>
-                }
-                </tbody></table>
-            </div>
-            @if (rows.Length == 0) { <p class="muted">@T("沒有符合條件的設備", "没有符合条件的设备", "No matching devices")</p> }
-            <div class="heading">
-                <small>@T($"共 {total} 筆", $"共 {total} 条", $"{total} results")</small>
-                <nav class="actions" aria-label="Pagination">
-                    @if (Number > 1) { <a class="button" href="@Link(Number - 1)">@T("上一頁", "上一页", "Previous")</a> }
-                    @if (hasMore) { <a class="button" href="@Link(Number + 1)">@T("下一頁", "下一页", "Next")</a> }
-                </nav>
-            </div>
+                        </tr>
+                    }
+                    </tbody></table>
+                </div>
+            }
+            @if (rows.Length > 0 || Number > 1)
+            {
+                <div class="heading">
+                    <small>@T($"共 {total} 筆", $"共 {total} 条", $"{total} results")</small>
+                    <nav class="actions" aria-label="Pagination">
+                        @if (Number > 1) { <a class="button" href="@Link(Number - 1)">@T("上一頁", "上一页", "Previous")</a> }
+                        @if (hasMore) { <a class="button" href="@Link(Number + 1)">@T("下一頁", "下一页", "Next")</a> }
+                    </nav>
+                </div>
+            }
         }
     </section>
     @if (Form is not null && !Archived)

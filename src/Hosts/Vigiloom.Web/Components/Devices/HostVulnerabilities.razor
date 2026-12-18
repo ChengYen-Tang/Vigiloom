@@ -19,8 +19,12 @@
         <div class="heading"><h2>@T("漏洞紀錄", "漏洞记录", "Findings")</h2>
             <form class="actions" method="get">
                 @if (Group.HasValue) { <input type="hidden" name="group" value="@Group" /> }
-                <input aria-label="@T("搜尋漏洞", "搜索漏洞", "Search vulnerabilities")" name="search" value="@Search" maxlength="100" />
+                <input type="search" placeholder="@T("搜尋漏洞", "搜索漏洞", "Search vulnerabilities")" aria-label="@T("搜尋漏洞", "搜索漏洞", "Search vulnerabilities")" name="search" value="@Search" maxlength="100" />
                 <button class="button" type="submit">@T("搜尋", "搜索", "Search")</button>
+                @if (!string.IsNullOrWhiteSpace(Search))
+                {
+                    <a class="button" href="@Navigation.GetUriWithQueryParameters(new Dictionary<string, object?> { ["search"] = null, ["page"] = null, ["finding"] = null })">@T("清除篩選", "清除筛选", "Clear filters")</a>
+                }
             </form>
         </div>
         @if (page is { } view)
@@ -35,11 +39,11 @@
                     </AuthorizeView>
                 }
             }
-            <div class="table"><table>
+            <div class="table record-table"><table>
                 <thead><tr><th>@T("漏洞", "漏洞", "Advisory")</th><th>@T("套件", "软件包", "Package")</th><th>@T("目前版本", "当前版本", "Installed")</th><th>@T("修補版本", "修复版本", "Fixed")</th><th>UTC</th><th>@T("明細", "明细", "Details")</th></tr></thead>
                 <tbody>@foreach (CurrentVulnerability row in view.Items)
                 {
-                    <tr @key="row.Id"><td>@row.AdvisoryId</td><td>@row.PackageKey</td><td>@row.BinaryVersion</td><td>@(row.FixedVersion ?? "—")</td><td>@ConsoleText.Time(row.LastEvaluatedAt)</td><td>
+                    <tr @key="row.Id"><td data-label="@T("漏洞", "漏洞", "Advisory")">@row.AdvisoryId</td><td data-label="@T("套件", "软件包", "Package")">@row.PackageKey</td><td data-label="@T("目前版本", "当前版本", "Installed")">@row.BinaryVersion</td><td data-label="@T("修補版本", "修复版本", "Fixed")">@(row.FixedVersion ?? "—")</td><td data-label="UTC">@ConsoleText.Time(row.LastEvaluatedAt)</td><td>
                         <DetailDialog Label="@T("查看明細", "查看明细", "Details")" Title="@($"{T("漏洞詳情", "漏洞详情", "Vulnerability details")} · {row.AdvisoryId}")"
                                       Subtitle="@($"{device?.Name} · {ConsoleText.Time(row.LastEvaluatedAt)} UTC")" Back="@T("返回漏洞清單", "返回漏洞列表", "Back to findings")">
                             <ChildContent>

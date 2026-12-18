@@ -102,7 +102,7 @@ else
     {
         <div class="split equal">
             <section class="card">
-                <h2>@T("下載套件", "下载软件包", "Download package")</h2>
+                <h2><span class="step-number">1</span>@T("下載套件", "下载软件包", "Download package")</h2>
                 @if (installable.Length > 0)
                 {
                     <form method="get" action="/devices/agent-install" class="form-grid">
@@ -140,7 +140,7 @@ else
                 else { <p class="muted">@T("本頁沒有已下載的版本。", "本页没有已下载的版本。", "No downloaded versions on this page.")</p> }
             </section>
             <section class="card">
-                <h2>@T("安裝並加入", "安装并加入", "Install and enroll")</h2>
+                <h2><span class="step-number">2</span>@T("安裝並加入", "安装并加入", "Install and enroll")</h2>
                 <p class="muted">@T("解壓下載的套件，以系統管理員身分執行指令。", "解压下载的软件包，以管理员身份运行命令。", "Extract the package, then run the command as an administrator.")</p>
                 <div class="install-command"><small>@(effectivePlatform == "Linux" ? "Shell" : "PowerShell")</small>
                     <code id="install-command">@(effectivePlatform == "Linux" ? "sudo bash ./install.sh" : "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\install.ps1")</code>

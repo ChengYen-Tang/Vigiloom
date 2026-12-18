@@ -8,19 +8,11 @@
 @inject ILogger<HostPerformance> Logger
 
 <div class="cards">
-    <StatCard Title="@Cpu" Value="@ConsoleText.Number(cpu?.Value, "%")" Tone="@CpuTone" Detail="@SampleAt(cpu?.OccurredAt)" />
-    <StatCard Title="@T("記憶體使用", "内存使用", "Memory used")" Value="@ConsoleText.Number(memory, "GiB")" Detail="@MemoryDetail" />
-    <StatCard Title="@T("磁碟使用", "磁盘使用", "Disk used")" Value="@ConsoleText.Number(disk, "%")" Tone="blue" Detail="@DiskDetail" />
+    <StatCard Title="@Cpu" Value="@ConsoleText.Number(cpu?.Value, "%")" Percent="cpu?.Value" Tone="@CpuTone" Detail="@SampleAt(cpu?.OccurredAt)" />
+    <StatCard Title="@T("記憶體使用", "内存使用", "Memory used")" Value="@ConsoleText.Number(memory, "GiB")" Percent="MemoryPercent" Detail="@MemoryDetail" />
+    <StatCard Title="@T("磁碟使用", "磁盘使用", "Disk used")" Value="@ConsoleText.Number(disk, "%")" Tone="blue" Percent="disk" Detail="@DiskDetail" />
     <StatCard Title="@T("最後心跳", "最后心跳", "Last heartbeat")" Value="@ConsoleText.Time(Connection?.LastHeartbeatAt, "HH:mm")" Tone="@HeartbeatTone" Detail="UTC" />
 </div>
-<section class="card analysis">
-    <div class="heading"><h2>@T("最後回報的資源使用率", "最后上报的资源使用率", "Last reported resource usage")</h2><small>@SampleAt(new[] { cpu?.OccurredAt, memoryAt, diskAt }.Max())</small></div>
-    <div class="usage">
-        <div>CPU <AnalysisBar Value="cpu?.Value" Text="@ConsoleText.Number(cpu?.Value, "%")" /></div>
-        <div>@T("記憶體", "内存", "Memory") <AnalysisBar Value="MemoryPercent" Text="@ConsoleText.Number(MemoryPercent, "%")" /></div>
-        <div>@T("磁碟", "磁盘", "Disk") <AnalysisBar Value="disk" Text="@ConsoleText.Number(disk, "%")" /></div>
-    </div>
-</section>
 <section class="card">
     <div class="heading">
         <h2>@Cpu</h2>
@@ -34,7 +26,6 @@
             <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" href="@DeviceLink("/metric-threshold")">@T("調整閾值", "调整阈值", "Edit threshold")</a></AuthorizeView>
         </div>
     </div>
-    <span class="host-chart-label">@Cpu</span>
     <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Cpu" Unit="%" Points="points" ValueColor="#f6c776" ShowSymbols="false" Height="190px" ShowDataTable="false" />
     @if (Connection?.State == AgentConnectionState.Offline && cpu is not null)
     {
@@ -74,7 +65,7 @@
     private string CpuTone => cpuThreshold == HostMetricThresholdState.Exceeded ? "warn" : "";
     private string HeartbeatTone => Connection?.State == AgentConnectionState.Offline ? "warn" : "";
     private string? MemoryDetail => capacity is not double total ? null
-        : $"{T("容量", "容量", "Capacity")} {ConsoleText.Number(total, "GiB")} · {ConsoleText.Time(memoryAt, "HH:mm")} UTC";
+        : $"{ConsoleText.Number(MemoryPercent, "%")} · {T("容量", "容量", "Capacity")} {ConsoleText.Number(total, "GiB")} · {ConsoleText.Time(memoryAt, "HH:mm")} UTC";
     private string? DiskDetail => diskAt is null ? null : $"{volume} · {SampleAt(diskAt)}";
     private TimeSeriesPoint[] points = [];
     private static string Cpu => T("CPU 使用率", "CPU 使用率", "CPU usage");

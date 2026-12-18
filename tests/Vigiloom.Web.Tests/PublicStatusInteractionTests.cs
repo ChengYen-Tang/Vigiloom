@@ -71,6 +71,16 @@ public sealed class PublicStatusInteractionTests(TestContext context)
             await page.Locator("main .group-filter > summary").ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "External group" }).ClickAsync();
             await Assertions.Expect(page).ToHaveURLAsync(new Uri(address, $"/?group={status.GroupId:D}").ToString());
+            await page.GetByRole(AriaRole.Link, new() { Name = "群組趨勢" }).ClickAsync();
+            await Assertions.Expect(page.Locator(".published-trends")).ToBeVisibleAsync();
+            Assert.AreEqual(TimeSpan.FromHours(24), status.RequestedRange);
+            await page.Locator(".history-filter > summary").ClickAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "過去 1 小時" }).ClickAsync();
+            await Assertions.Expect(page.Locator(".history-filter > summary")).ToHaveTextAsync("過去 1 小時");
+            Assert.AreEqual(TimeSpan.FromHours(1), status.RequestedRange);
+            await page.GetByRole(AriaRole.Link, new() { Name = "回到總覽" }).ClickAsync();
+            await Assertions.Expect(page.Locator(".group-filter > summary")).ToHaveTextAsync("External group");
+            await Assertions.Expect(page.Locator(".history-filter > summary")).ToHaveTextAsync("過去 1 小時");
             await page.GotoAsync(new Uri(address, $"/status/devices/{status.DeviceId:D}").ToString());
             await Assertions.Expect(page).ToHaveURLAsync(new Uri(address, $"/devices?history={status.DeviceId:D}").ToString());
             await Assertions.Expect(page.GetByRole(AriaRole.Columnheader, new() { Name = "主要目標" })).ToHaveCountAsync(0);
@@ -108,6 +118,7 @@ public sealed class PublicStatusInteractionTests(TestContext context)
         public Guid GroupId { get; } = Guid.CreateVersion7();
         public Guid DeviceId { get; } = Guid.CreateVersion7();
         public Guid ServiceId { get; } = Guid.CreateVersion7();
+        public TimeSpan RequestedRange { get; private set; }
         public bool ShowDevice { get; set; } = true;
         private PublicGroup Group => new(GroupId, "External group", ShowDevice ? 1 : 0, 1);
         private PublicDevice Device => new(DeviceId, "Public network", "Operational", 12, DateTimeOffset.UtcNow, HasPublicHistory: true);
@@ -125,8 +136,11 @@ public sealed class PublicStatusInteractionTests(TestContext context)
             Task.FromResult(new PublicPage<PublicService>([Service], page, false));
         public Task<PublicService?> ServiceAsync(Guid id, CancellationToken cancellationToken) =>
             Task.FromResult<PublicService?>(id == ServiceId ? Service : null);
-        public Task<PublicDeviceHistory?> DeviceHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken) =>
-            Task.FromResult<PublicDeviceHistory?>(ShowDevice ? new([new(DateTimeOffset.UtcNow.AddMinutes(-5), 12)]) : null);
+        public Task<PublicDeviceHistory?> DeviceHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken)
+        {
+            RequestedRange = to - from;
+            return Task.FromResult<PublicDeviceHistory?>(ShowDevice ? new([new(DateTimeOffset.UtcNow.AddMinutes(-5), 12)]) : null);
+        }
         public Task<PublicServiceHistory?> ServiceHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken)
         {
             DateTimeOffset yesterday = DateTime.UtcNow.Date.AddDays(-1);

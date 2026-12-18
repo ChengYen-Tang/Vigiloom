@@ -1,0 +1,84 @@
+@using Vigiloom.Contracts.Publishing
+@using Vigiloom.Web.Publishing
+@using Microsoft.AspNetCore.WebUtilities
+
+@{
+    bool hasServiceTrend = Services.Any(item => item.HasPublicPeriods);
+}
+<section class="card public-inventory">
+    <div class="heading">
+        <h2>@T("群組監控對象", "群组监控对象", "Monitored resources")</h2>
+        <div class="actions">
+            <a href="@Link("/devices")">@T("設備", "设备", "Devices") · @Devices.Count</a>
+            <a href="@Link("/services")">@T("應用服務", "应用服务", "Applications") · @Services.Count</a>
+            @if (!hasServiceTrend)
+            {
+                <a class="button" href="@Link("/workspace/trends")">@T("群組趨勢", "群组趋势", "Group trends")</a>
+            }
+        </div>
+    </div>
+    @if (Devices.Count == 0 && Services.Count == 0)
+    {
+        <p class="muted">@T("目前沒有可見的監控對象", "目前没有可见的监控对象", "No visible resources")</p>
+    }
+    else
+    {
+        <ul class="list">
+            @foreach (PublicDevice device in Devices.Take(PreviewLimit))
+            {
+                <li @key="device" class="heading">
+                    <div><strong>@device.Name</strong><small>Ping</small></div>
+                    <div class="actions">
+                        @if (device.ObservedAt.HasValue) { <small>@ConsoleText.Time(device.ObservedAt) UTC</small> }
+                        @if (device.LatencyMilliseconds.HasValue) { <span>@ConsoleText.Number(device.LatencyMilliseconds, "ms")</span> }
+                        <span class="badge @PublishedConsole.Tone(device.State)">@(device.State switch
+                        {
+                            "Operational" => T("可達", "可达", "Reachable"),
+                            "Unavailable" => T("離線", "离线", "Offline"),
+                            _ => T("無資料", "无数据", "No data")
+                        })</span>
+                        @if (device.HasPublicHistory) { @History(device.Id, "device") }
+                    </div>
+                </li>
+            }
+            @foreach (PublicService service in Services.Take(PreviewLimit))
+            {
+                <li @key="service" class="heading">
+                    <div><strong>@service.Name</strong><small>@T("應用服務", "应用服务", "Application")</small></div>
+                    <div class="actions">
+                        <span class="badge @PublishedConsole.Tone(service.State)">@(service.State switch
+                        {
+                            "Healthy" => T("正常", "正常", "Healthy"),
+                            "Unhealthy" => T("異常", "异常", "Unhealthy"),
+                            "Degraded" => T("警告", "警告", "Degraded"),
+                            _ => T("等待資料", "等待数据", "Waiting for data")
+                        })</span>
+                        @if (service.HasPublicHistory) { @History(service.Id, "service") }
+                    </div>
+                </li>
+            }
+        </ul>
+        @if (Devices.Count > PreviewLimit || Services.Count > PreviewLimit)
+        {
+            <div class="actions">
+                @if (Devices.Count > PreviewLimit) { <a href="@Link("/devices")">@T("查看所有設備", "查看所有设备", "View all devices")</a> }
+                @if (Services.Count > PreviewLimit) { <a href="@Link("/services")">@T("查看所有服務", "查看所有服务", "View all applications")</a> }
+            </div>
+        }
+    }
+</section>
+@if (hasServiceTrend)
+{
+    <AlertTrend Group="Group" Hours="Hours" PublicServices="Services" />
+}
+
+@code {
+    private const int PreviewLimit = 5;
+    [Parameter, EditorRequired] public IReadOnlyList<PublicDevice> Devices { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<PublicService> Services { get; set; } = [];
+    [Parameter] public Guid? Group { get; set; }
+    [Parameter] public int Hours { get; set; }
+    private string Link(string path) => QueryHelpers.AddQueryString(path, new Dictionary<string, string?>
+        { ["group"] = Group?.ToString("D"), ["hours"] = Hours == 1 ? "1" : null });
+    private RenderFragment History(Guid id, string kind) => @<a href="@PublishedConsole.HistoryLink(Link("/"), id, kind)">@T("歷史", "历史", "History")</a>;
+}

@@ -76,6 +76,22 @@ public sealed class WorkspaceBrowserTests
             await dialog.Locator("[data-dialog-close]").PressAsync("Escape");
             await Assertions.Expect(page).ToHaveURLAsync(baseAddress + "/?hours=1", new() { Timeout = 20000 });
             await Assertions.Expect(page.Locator("[data-workspace-dialog]")).ToHaveCountAsync(0);
+
+            await page.Locator(".rail a[href='/settings']").ClickAsync();
+            await page.SetViewportSizeAsync(390, 844);
+            await page.GetByRole(AriaRole.Searchbox, new() { Name = "設定名稱" }).FillAsync("角色");
+            await page.GetByRole(AriaRole.Button, new() { Name = "搜尋", Exact = true }).ClickAsync();
+            ILocator matches = page.Locator(".settings-sections a");
+            await Assertions.Expect(matches).ToHaveCountAsync(1);
+            await matches.ClickAsync();
+            ILocator users = page.GetByRole(AriaRole.Dialog, new() { Name = "使用者與角色" });
+            await Assertions.Expect(users).ToBeVisibleAsync();
+            await Assertions.Expect(users.Locator(".user-table")).ToContainTextAsync("admin");
+            Assert.IsTrue(await users.Locator(".workspace-dialog-body").EvaluateAsync<bool>("body => body.scrollWidth <= body.clientWidth"));
+            if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } evidence)
+                await page.ScreenshotAsync(new() { Path = Path.Combine(evidence, "users-mobile.png") });
+            await users.Locator(".workspace-dialog-close").ClickAsync();
+            await Assertions.Expect(page.GetByRole(AriaRole.Searchbox)).ToHaveValueAsync("角色");
         }, TestContext.CancellationToken);
 
     [TestMethod]

@@ -22,14 +22,14 @@
         }
         else
         {
-            <div class="table"><table>
+            <div class="table record-table"><table>
                 <thead><tr><th>@T("來源", "来源", "Source")</th><th>@T("事件", "事件", "Event")</th><th>UTC</th></tr></thead>
                 <tbody>
                 @for (int i = 0; i < data.Items.Count; i++)
                 {
                     EventTimelineEntry entry = data.Items[i];
-                    <tr><td>@Investigation.SourceLabel(entry.Source)</td>
-                        <td><a href="@PageLink(Number, i)">@entry.Summary ›</a></td><td>@ConsoleText.Time(entry.Time, "HH:mm")</td></tr>
+                    <tr><td data-label="@T("來源", "来源", "Source")">@Investigation.SourceLabel(entry.Source)</td>
+                        <td data-label="@T("事件", "事件", "Event")"><a href="@PageLink(Number, i)">@entry.Summary ›</a></td><td data-label="UTC">@ConsoleText.Time(entry.Time, "HH:mm")</td></tr>
                 }
                 </tbody>
             </table></div>
