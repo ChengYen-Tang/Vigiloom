@@ -22,6 +22,7 @@ internal sealed class WindowsAssessmentWriter(IDbContextFactory<SecurityAnalysis
     INotificationWriter? notifications = null, IDeviceContextSource? devices = null, IDetectionTimelineWriter? timeline = null)
 {
     internal const string MatcherVersion = "windows-msrc-v5";
+    private sealed record Previous(VulnerabilityFinding Finding, VulnerabilityEvaluation? Evidence);
 
     internal async Task<WindowsWriteResult> WriteAsync(InventoryOwner owner, WindowsProductAssessment assessment, TimeSpan maximumAge, CancellationToken token)
     {
@@ -56,7 +57,21 @@ internal sealed class WindowsAssessmentWriter(IDbContextFactory<SecurityAnalysis
                 ObservedAt = (await WindowsHostInventory.LoadAsync(db, owner, now, maximumAge, token))!.ObservedAt },
             Observation(InventorySource.WindowsQuickFix, assessment.QuickFix), Observation(InventorySource.WindowsUpdate, assessment.Updates));
         await db.SaveChangesAsync(token);
-        foreach (WindowsCveEvidence[]? batch in ordered.Chunk(128))
+        VulnerabilityCoverage? previous = await db.VulnerabilityCoverage.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.DeviceId == owner.DeviceId && x.SourceId == sourceId, token);
+        if (previous?.MatcherVersion == MatcherVersion && digest.AsSpan().SequenceEqual(previous.Digest))
+        {
+            // Advance the check time without duplicating the evidence or emitting unchanged events.
+            int updated = await db.VulnerabilityFindings
+                .Where(x => x.DeviceId == owner.DeviceId && x.SourceId == sourceId && x.LastRunId == previous.RunId)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(x => x.LastEvidenceRunId, x => x.LastEvidenceRunId ?? x.LastRunId)
+                    .SetProperty(x => x.LastRunId, runId)
+                    .SetProperty(x => x.LastEvaluatedAt, now), token);
+            if (updated != ordered.Length) throw new InvalidDataException("Current Windows finding count changed.");
+            ordered = [];
+        }
+        foreach (WindowsCveEvidence[] batch in ordered.Chunk(128))
         {
             List<EventTimelineEntry>? timelineEntries = timeline is null ? null : new List<EventTimelineEntry>();
             byte[][] identities = batch.Select(x => FindingIdentity.Hash(product, x.Cve)).ToArray();
@@ -69,12 +84,18 @@ internal sealed class WindowsAssessmentWriter(IDbContextFactory<SecurityAnalysis
                 predicate = Expression.OrElse(predicate, Expression.Equal(Expression.Property(parameter, nameof(VulnerabilityFinding.IdentityHash)), value.Body));
             }
             Expression<Func<VulnerabilityFinding, bool>> filter = Expression.Lambda<Func<VulnerabilityFinding, bool>>(predicate, parameter);
-            Dictionary<string, VulnerabilityFinding>? existing = await db.VulnerabilityFindings.Where(x => x.DeviceId == owner.DeviceId && x.SourceId == sourceId)
-                .Where(filter).ToDictionaryAsync(x => Convert.ToHexString(x.IdentityHash), StringComparer.Ordinal, token);
-            foreach (WindowsCveEvidence? cve in batch)
+            Dictionary<string, Previous> existing = await (from f in db.VulnerabilityFindings.Where(filter)
+                join e in db.VulnerabilityEvaluations on new { FindingId = f.Id, RunId = f.LastEvidenceRunId ?? f.LastRunId }
+                    equals new { e.FindingId, e.RunId } into evidence
+                from e in evidence.DefaultIfEmpty()
+                where f.DeviceId == owner.DeviceId && f.SourceId == sourceId
+                select new Previous(f, e)).ToDictionaryAsync(x => Convert.ToHexString(x.Finding.IdentityHash), StringComparer.Ordinal, token);
+            foreach (WindowsCveEvidence cve in batch)
             {
-                byte[]? identity = FindingIdentity.Hash(product, cve.Cve);
-                if (!existing.TryGetValue(Convert.ToHexString(identity), out VulnerabilityFinding? finding))
+                byte[] identity = FindingIdentity.Hash(product, cve.Cve);
+                existing.TryGetValue(Convert.ToHexString(identity), out Previous? prior);
+                VulnerabilityFinding? finding = prior?.Finding;
+                if (finding is null)
                 {
                     finding = new VulnerabilityFinding { DeviceId = owner.DeviceId, SourceId = sourceId, IdentityHash = identity,
                         PackageKey = product, AdvisoryId = cve.Cve, FirstEvaluatedAt = now };
@@ -84,17 +105,23 @@ internal sealed class WindowsAssessmentWriter(IDbContextFactory<SecurityAnalysis
                 string detail = JsonSerializer.Serialize(cve);
                 if (detail.Length > 8192) throw new InvalidDataException("Windows evidence exceeds the supported size.");
                 MatchState state = WindowsPatchCorrelation.Classify(cve);
+                bool changed = finding.LastRunId != previous?.RunId || finding.CurrentState != (int)state;
+                finding.LastEvidenceRunId = !changed && prior?.Evidence is { } saved &&
+                    saved.RevisionId == revisionId && saved.AgentId == owner.AgentId && saved.DeviceGeneration == owner.DeviceGeneration &&
+                    saved.HostSnapshotId == hostId && saved.MatcherVersion == MatcherVersion && saved.Architecture == architecture &&
+                    saved.WindowsEvidence == detail ? saved.RunId : null;
                 alertSummary?.Observe(finding, state);
                 finding.CurrentState = (int)state;
                 finding.LastEvaluatedAt = now;
                 finding.LastPackageSnapshotId = null;
                 finding.LastRevisionId = revisionId;
                 finding.LastRunId = runId;
+                if (finding.LastEvidenceRunId.HasValue) continue;
                 db.VulnerabilityEvaluations.Add(new VulnerabilityEvaluation { RunId = runId, FindingId = finding.Id, SourceId = sourceId,
                     RevisionId = revisionId, AgentId = owner.AgentId, DeviceGeneration = owner.DeviceGeneration, HostSnapshotId = hostId,
                     EvaluatedAt = now, MatcherVersion = MatcherVersion, Ecosystem = product, Architecture = architecture,
                     State = (int)state, Origin = (int)PackageOrigin.Unknown, Reason = 3, WindowsEvidence = detail });
-                timelineEntries?.Add(new("vulnerability", now, owner.DeviceId, "device", $"漏洞評估：{cve.Cve}",
+                if (changed) timelineEntries?.Add(new("vulnerability", now, owner.DeviceId, "device", $"漏洞評估：{cve.Cve}",
                     $"情報版本 {revisionId:D}；狀態 {(int)state}", $"/devices/{owner.DeviceId:D}?tab=vulnerabilities&search={Uri.EscapeDataString(cve.Cve)}"));
             }
             await db.SaveChangesAsync(token);

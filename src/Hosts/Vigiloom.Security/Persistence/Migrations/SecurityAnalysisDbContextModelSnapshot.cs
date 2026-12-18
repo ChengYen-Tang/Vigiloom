@@ -13,7 +13,7 @@ namespace Vigiloom.Security.Persistence.Migrations
     [DbContext(typeof(SecurityAnalysisDbContext))]
     partial class SecurityAnalysisDbContextModelSnapshot : ModelSnapshot
     {
-        public override string LastMigrationId => "20261210041421_FingerprintReviewedSignatureFiles";
+        public override string LastMigrationId => "20261217165743_ReuseWindowsEvidence";
 
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
@@ -2689,6 +2689,9 @@ namespace Vigiloom.Security.Persistence.Migrations
 
                     b.Property<DateTimeOffset>("LastEvaluatedAt")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("LastEvidenceRunId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<Guid?>("LastPackageSnapshotId")
                         .HasColumnType("uniqueidentifier");

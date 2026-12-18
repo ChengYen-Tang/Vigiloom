@@ -56,7 +56,7 @@ internal sealed class WindowsAssessmentCurrent(IDbContextFactory<SecurityAnalysi
         Guid? kevRevision = risk.KevRevision;
         Guid? epssRevision = risk.EpssRevision;
         var query = from finding in db.VulnerabilityFindings.AsNoTracking()
-            join evaluation in db.VulnerabilityEvaluations.AsNoTracking() on new { FindingId = finding.Id, RunId = finding.LastRunId }
+            join evaluation in db.VulnerabilityEvaluations.AsNoTracking() on new { FindingId = finding.Id, RunId = finding.LastEvidenceRunId ?? finding.LastRunId }
                 equals new { evaluation.FindingId, evaluation.RunId }
             where finding.DeviceId == owner.DeviceId && finding.SourceId == source.Id && finding.LastRunId == coverage.RunId &&
                 (state == null || finding.CurrentState == state) &&

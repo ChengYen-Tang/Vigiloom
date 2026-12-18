@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Vigiloom.Contracts.Agent;
 using Vigiloom.Operations.ApplicationLogs;
 using Vigiloom.Operations.Domain.Logs;
 using Vigiloom.Operations.Persistence;
@@ -12,6 +13,31 @@ namespace Vigiloom.Operations.Tests;
 [TestCategory("Database")]
 public sealed class ApplicationLogStorageTests(TestContext context)
 {
+    [TestMethod]
+    public Task HostLogCompressionPreservesExistingContent() =>
+        SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+        {
+            await using CentralLogsDbContext db = new(Options(database.ConnectionString));
+            const string before = "20261213113224_HostLogSearchFields";
+            await db.Database.MigrateAsync(before, token);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            AgentLogBatch batch = new(AgentLogBatchCodec.SchemaVersion, Guid.CreateVersion7(), now, Guid.CreateVersion7(),
+                AgentLogSourceKind.Journal, "test", 1, [new(Guid.CreateVersion7(), now, "host event", null, null, null, null, null)]);
+            db.HostLogs.Add(new HostLog(Guid.CreateVersion7(), batch, 0, now));
+            await db.SaveChangesAsync(token);
+            await db.Database.MigrateAsync(token);
+            Assert.AreEqual("PAGE", await Compression());
+            Assert.AreEqual("host event", await db.HostLogs.Select(x => x.Content).SingleAsync(token));
+            await db.Database.MigrateAsync(before, token);
+            Assert.AreEqual("NONE", await Compression());
+            Assert.AreEqual("host event", await db.HostLogs.Select(x => x.Content).SingleAsync(token));
+
+            Task<string> Compression() => db.Database.SqlQuery<string>($"""
+                SELECT data_compression_desc AS [Value] FROM sys.partitions
+                WHERE object_id = OBJECT_ID(N'logs.HostLogs') AND index_id = 1
+                """).SingleAsync(token);
+        }, context.CancellationToken);
+
     [TestMethod]
     public Task HistoryPagesWithinServiceAndValidatesQuery() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>

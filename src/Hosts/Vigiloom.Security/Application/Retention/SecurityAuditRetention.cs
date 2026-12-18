@@ -91,7 +91,7 @@ public sealed class SecurityAuditRetention : IAuditRetentionSource
         if (removed < batchSize)
         {
             IQueryable<long> pages = db.AdvisoryImportPages.Where(page => db.AdvisoryImports.Any(import => import.Id == page.ImportId &&
-                    ((import.Phase == 4 && page.Reconciliation) || ((import.Phase == 4 || import.Phase == 5) && import.StartedAt < cutoff))) &&
+                    (import.Phase == 4 || (import.Phase == 5 && import.StartedAt < cutoff))) &&
                 !db.AdvisoryImportEntries.Any(entry => entry.PageRowId == page.RowId)).OrderBy(page => page.RowId).Select(page => page.RowId).Take(batchSize - removed);
             removed += await db.AdvisoryImportPages.Where(page => pages.Contains(page.RowId)).ExecuteDeleteAsync(token);
         }
@@ -99,7 +99,8 @@ public sealed class SecurityAuditRetention : IAuditRetentionSource
     }
 
     private static IQueryable<VulnerabilityEvaluation> OldEvaluations(SecurityAnalysisDbContext db, DateTimeOffset cutoff) =>
-        db.VulnerabilityEvaluations.Where(x => x.EvaluatedAt < cutoff && !db.VulnerabilityFindings.Any(f => f.Id == x.FindingId && f.LastRunId == x.RunId));
+        db.VulnerabilityEvaluations.Where(x => x.EvaluatedAt < cutoff && !db.VulnerabilityFindings.Any(f =>
+            f.Id == x.FindingId && (f.LastEvidenceRunId ?? f.LastRunId) == x.RunId));
 
     private static IQueryable<BaselineObservation> OldBaselineObservations(SecurityAnalysisDbContext db, DateTimeOffset cutoff) =>
         db.BaselineObservations.Where(x => x.ReceivedAt < cutoff && db.BaselineObservations.Any(newer =>

@@ -377,6 +377,14 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
             Assert.AreEqual(WindowsEvaluationStatus.Ready, withRelation.Status);
             Assert.AreEqual("5031364", withRelation.Cves!.Single().CatalogReferences!.Single().InstalledKb);
             Assert.AreEqual(WindowsWriteResult.Written, await writer.WriteAsync(owner, withRelation, TimeSpan.FromDays(14), token));
+            int events = timeline.Entries.Count;
+            int evaluationCount = await db.VulnerabilityEvaluations.CountAsync(token);
+            WindowsProductAssessment repeat = withRelation with { RunId = Guid.CreateVersion7() };
+            Assert.AreEqual(WindowsWriteResult.Written, await writer.WriteAsync(owner, repeat, TimeSpan.FromDays(14), token));
+            Assert.AreEqual(evaluationCount, await db.VulnerabilityEvaluations.CountAsync(token));
+            Domain.Vulnerabilities.VulnerabilityFinding latest = await db.VulnerabilityFindings.AsNoTracking().SingleAsync(x => x.LastRunId == repeat.RunId, token);
+            Assert.AreEqual(withRelation.RunId, latest.LastEvidenceRunId);
+            Assert.HasCount(events, timeline.Entries);
             Contracts.Vulnerabilities.CurrentVulnerabilityPage? savedWithRelation = await new WindowsAssessmentCurrent(factory, TimeProvider.System).GetAsync(owner, 1, null, null, null, token);
             Assert.AreEqual("1234567", savedWithRelation!.Items.Single().WindowsDetails!.CatalogReferences!.Single().SupersededKb);
             Assert.AreEqual((int)MatchState.Fixed, savedWithRelation.Items.Single().State);
@@ -386,6 +394,11 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
             Assert.IsNotNull(updatedHistory);
             Assert.Contains(x => x.State == (int)MatchState.Fixed, updatedHistory.Items);
             Assert.Contains(x => x.State == (int)MatchState.Unknown, updatedHistory.Items);
+            WindowsProductAssessment revised = repeat with { RunId = Guid.CreateVersion7(),
+                Cves = repeat.Cves!.Select(x => x with { MicrosoftSeverity = "Critical" }).ToArray() };
+            Assert.AreEqual(WindowsWriteResult.Written, await writer.WriteAsync(owner, revised, TimeSpan.FromDays(14), token));
+            Assert.AreEqual(evaluationCount + 1, await db.VulnerabilityEvaluations.CountAsync(token));
+            Assert.HasCount(events, timeline.Entries);
             DbContextOptions<OperationsDbContext> operationOptions = new DbContextOptionsBuilder<OperationsDbContext>().UseSqlServer(database.ConnectionString,
                 sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", "operations")).Options;
             await using (OperationsDbContext operations = new(operationOptions)) await operations.Database.MigrateAsync(token);

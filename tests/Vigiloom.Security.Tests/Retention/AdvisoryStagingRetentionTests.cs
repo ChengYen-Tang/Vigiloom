@@ -136,6 +136,8 @@ public sealed class AdvisoryStagingRetentionTests(TestContext context)
             await db.SaveChangesAsync(token);
             Guid currentRun = Guid.CreateVersion7();
             VulnerabilityFinding finding = new() { DeviceId = deviceId, SourceId = source.Id, IdentityHash = new byte[32], PackageKey = "package", AdvisoryId = "advisory", FirstEvaluatedAt = old, LastEvaluatedAt = old, LastRevisionId = revision.Id, LastRunId = currentRun };
+            finding.LastEvidenceRunId = currentRun;
+            finding.LastRunId = Guid.CreateVersion7();
             db.VulnerabilityFindings.Add(finding);
             VulnerabilityEvaluation Evaluation(Guid run, DateTimeOffset time) => new() { RunId = run, FindingId = finding.Id, SourceId = source.Id, RevisionId = revision.Id, AgentId = agentId, HostSnapshotId = Guid.CreateVersion7(), EvaluatedAt = time, MatcherVersion = "windows-test", Ecosystem = "Windows", Architecture = "x64" };
             db.VulnerabilityEvaluations.AddRange(Evaluation(Guid.CreateVersion7(), old), Evaluation(currentRun, old), Evaluation(Guid.CreateVersion7(), recent));
