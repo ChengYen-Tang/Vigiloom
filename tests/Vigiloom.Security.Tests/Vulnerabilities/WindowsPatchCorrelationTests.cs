@@ -30,12 +30,15 @@ public sealed class WindowsPatchCorrelationTests(TestContext context)
     public void Classify_ReportsVendorProductRiskWithoutClaimingPatchStatus()
     {
         WindowsCveEvidence evidence = new("CVE-2025-1234", [], false, false, false, true);
-        Assert.AreEqual(MatchState.Affected, WindowsPatchCorrelation.Classify(evidence));
-        Assert.AreEqual(MatchState.Fixed, WindowsPatchCorrelation.Classify(evidence with { ObservedKbs = ["1234567"] }));
-        Assert.AreEqual(MatchState.Unknown, WindowsPatchCorrelation.Classify(evidence with { ObservedKbs = ["1234567"], RebootObserved = true }));
-        Assert.AreEqual(MatchState.Unknown, WindowsPatchCorrelation.Classify(evidence with { ObservedKbs = ["1234567"], AmbiguousProduct = true }));
-        Assert.AreEqual(MatchState.Unknown, WindowsPatchCorrelation.Classify(evidence with { AmbiguousProduct = true }));
-        Assert.AreEqual(MatchState.Unknown, WindowsPatchCorrelation.Classify(evidence with { VendorKnownAffected = false }));
+        Assert.AreEqual(MatchState.Affected, WindowsPatchCorrelation.Classify(evidence, catalogComplete: true));
+        Assert.AreEqual(MatchState.Unknown, WindowsPatchCorrelation.Classify(evidence, catalogComplete: false));
+        Assert.AreEqual(MatchState.Fixed, WindowsPatchCorrelation.Classify(evidence with { ObservedKbs = ["1234567"] }, catalogComplete: false));
+        Assert.AreEqual(MatchState.Fixed, WindowsPatchCorrelation.Classify(evidence with { SupersedingKbs = ["5031364"] }, catalogComplete: false));
+        Assert.AreEqual(MatchState.Fixed, WindowsPatchCorrelation.Classify(evidence with { ObservedKbs = ["1234567"] }, catalogComplete: true));
+        Assert.AreEqual(MatchState.Unknown, WindowsPatchCorrelation.Classify(evidence with { ObservedKbs = ["1234567"], RebootObserved = true }, catalogComplete: true));
+        Assert.AreEqual(MatchState.Unknown, WindowsPatchCorrelation.Classify(evidence with { ObservedKbs = ["1234567"], AmbiguousProduct = true }, catalogComplete: true));
+        Assert.AreEqual(MatchState.Unknown, WindowsPatchCorrelation.Classify(evidence with { AmbiguousProduct = true }, catalogComplete: true));
+        Assert.AreEqual(MatchState.Unknown, WindowsPatchCorrelation.Classify(evidence with { VendorKnownAffected = false }, catalogComplete: true));
     }
 
     [TestMethod]
@@ -47,9 +50,9 @@ public sealed class WindowsPatchCorrelationTests(TestContext context)
         WindowsCveEvidence result = WindowsPatchCorrelation.Correlate(assessment, token: context.CancellationToken).Single();
         Assert.IsTrue(result.VendorKnownAffected);
         Assert.IsTrue(result.AmbiguousProduct);
-        Assert.AreEqual(MatchState.Unknown, WindowsPatchCorrelation.Classify(result));
+        Assert.AreEqual(MatchState.Unknown, WindowsPatchCorrelation.Classify(result, catalogComplete: true));
         WindowsProductAssessment sameDocumentConflict = assessment with { Candidates = [known with { OtherProductStatus = true }] };
-        Assert.AreEqual(MatchState.Unknown, WindowsPatchCorrelation.Classify(WindowsPatchCorrelation.Correlate(sameDocumentConflict, token: context.CancellationToken).Single()));
+        Assert.AreEqual(MatchState.Unknown, WindowsPatchCorrelation.Classify(WindowsPatchCorrelation.Correlate(sameDocumentConflict, token: context.CancellationToken).Single(), catalogComplete: true));
     }
 
     [TestMethod]
@@ -63,7 +66,7 @@ public sealed class WindowsPatchCorrelationTests(TestContext context)
         WindowsProductAssessment assessment = new(WindowsEvaluationStatus.Ready, Candidates: candidates);
         WindowsCveEvidence? result = WindowsPatchCorrelation.Correlate(assessment, token: context.CancellationToken).Single();
         Assert.AreEqual("Critical", result.MicrosoftSeverity);
-        Assert.AreEqual(MatchState.Unknown, WindowsPatchCorrelation.Classify(result));
+        Assert.AreEqual(MatchState.Unknown, WindowsPatchCorrelation.Classify(result, catalogComplete: true));
         Assert.AreEqual("Critical", WindowsFindingDetailsReader.Read(System.Text.Json.JsonSerializer.Serialize(result))!.MicrosoftSeverity);
     }
 
@@ -88,10 +91,10 @@ public sealed class WindowsPatchCorrelationTests(TestContext context)
         Contracts.Vulnerabilities.WindowsFindingDetails? saved = WindowsFindingDetailsReader.Read(System.Text.Json.JsonSerializer.Serialize(result));
         Assert.IsNotNull(saved);
         Assert.AreEqual(reference, saved.CatalogReferences!.Single());
-        Assert.AreEqual(MatchState.Fixed, WindowsPatchCorrelation.Classify(result));
+        Assert.AreEqual(MatchState.Fixed, WindowsPatchCorrelation.Classify(result, catalogComplete: true));
         WindowsCveEvidence? wrongProduct = WindowsPatchCorrelation.Correlate(assessment, [relation with { Product = "Windows Server 2019" }], now, context.CancellationToken).Single();
         Assert.IsEmpty(wrongProduct.SupersedingKbs!);
-        Assert.AreEqual(MatchState.Affected, WindowsPatchCorrelation.Classify(wrongProduct));
+        Assert.AreEqual(MatchState.Affected, WindowsPatchCorrelation.Classify(wrongProduct, catalogComplete: true));
         WindowsCveEvidence? absent = WindowsPatchCorrelation.Correlate(assessment, [relation with { InstalledKb = "5031365" }], now, context.CancellationToken).Single();
         Assert.IsEmpty(absent.SupersedingKbs!);
         WindowsCveEvidence? stale = WindowsPatchCorrelation.Correlate(assessment, [relation with { ObservedAt = now.AddDays(-2) }], now, context.CancellationToken).Single();
@@ -119,7 +122,7 @@ public sealed class WindowsPatchCorrelationTests(TestContext context)
         Assert.HasCount(41, result.SupersedingKbs!);
         Assert.HasCount(40, result.CatalogReferences!);
         Assert.IsTrue(result.CatalogReferencesTruncated);
-        Assert.AreEqual(MatchState.Fixed, WindowsPatchCorrelation.Classify(result));
+        Assert.AreEqual(MatchState.Fixed, WindowsPatchCorrelation.Classify(result, catalogComplete: true));
         Assert.IsNotNull(WindowsFindingDetailsReader.Read(System.Text.Json.JsonSerializer.Serialize(result)));
     }
 }

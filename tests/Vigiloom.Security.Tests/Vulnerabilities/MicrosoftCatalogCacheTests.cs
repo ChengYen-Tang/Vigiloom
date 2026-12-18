@@ -75,6 +75,23 @@ public sealed class MicrosoftCatalogCacheTests(TestContext context)
     }
 
     [TestMethod]
+    public async Task Cache_TimeoutStillIncludesLaterHitsAndExcludesAmbiguousLookupsFromRecovery()
+    {
+        using MicrosoftCatalogCache cache = new(async (_, kb, token) =>
+        {
+            if (kb == "5031364") await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            if (kb == "5031365") return new CatalogRelationResult(CatalogRelationStatus.Ambiguous);
+            return new CatalogRelationResult(CatalogRelationStatus.Ready, "db2ed84f-9b54-41f7-b056-eb5d42725946", ["5006699"]);
+        }, TimeProvider.System, TimeSpan.FromMilliseconds(100));
+        const string product = "Windows Server 2022";
+        _ = await cache.GetBatchAsync(product, ["5031365", "5031366"], context.CancellationToken);
+        CatalogBatchResult result = await cache.GetBatchAsync(product, ["5031364", "5031365", "5031366"], context.CancellationToken);
+        Assert.IsFalse(result.Complete);
+        Assert.AreEqual("5031366", result.Evidence.Single().InstalledKb);
+        Assert.AreEqual("5031364", result.Unavailable.Single());
+    }
+
+    [TestMethod]
     public async Task Cache_TimedOutFetchDoesNotStarveLaterKbs()
     {
         List<string> calls = new();

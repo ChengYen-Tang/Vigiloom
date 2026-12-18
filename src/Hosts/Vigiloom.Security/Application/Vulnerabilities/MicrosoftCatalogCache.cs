@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 
 namespace Vigiloom.Security.Application.Vulnerabilities;
 
-internal sealed record CatalogBatchResult(IReadOnlyList<WindowsCatalogEvidence> Evidence, bool Complete);
+internal sealed record CatalogBatchResult(IReadOnlyList<WindowsCatalogEvidence> Evidence, bool Complete, IReadOnlySet<string> Unavailable);
 internal sealed class CatalogRunBudget
 {
     private int remaining = 8;
@@ -17,7 +17,7 @@ public sealed class MicrosoftCatalogCache : IDisposable
 {
     private const int MaximumEntries = 4096;
     private const int MaximumRequestsPerBatch = 8;
-    private const int MaximumRelationsPerBatch = 50_000;
+    internal const int MaximumRelationsPerBatch = 50_000;
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly ConcurrentDictionary<(string Product, string Kb), Entry> entries = new();
     private readonly Func<string, string, CancellationToken, Task<CatalogRelationResult>> fetch;
@@ -34,7 +34,8 @@ public sealed class MicrosoftCatalogCache : IDisposable
 
     internal async Task<CatalogBatchResult> GetBatchAsync(string product, IReadOnlyCollection<string> kbs, CancellationToken token, CatalogRunBudget? budget = null)
     {
-        if (MicrosoftCatalogRelations.Scope(product) is null) return new([], false);
+        HashSet<string> unavailable = new(StringComparer.Ordinal);
+        if (MicrosoftCatalogRelations.Scope(product) is null) return new([], false, unavailable);
         using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(batchTimeout);
         List<WindowsCatalogEvidence> result = new();
@@ -46,17 +47,26 @@ public sealed class MicrosoftCatalogCache : IDisposable
             token.ThrowIfCancellationRequested();
             try
             {
-                (Entry? entry, bool requested) = await GetAsync(product, kb, fetched < MaximumRequestsPerBatch, deadline.Token, token, budget);
+                (Entry? entry, bool requested) = await GetAsync(product, kb, fetched < MaximumRequestsPerBatch && !deadline.IsCancellationRequested, deadline.Token, token, budget);
                 if (requested) fetched++;
                 if (entry?.Result is not { Status: CatalogRelationStatus.Ready, UpdateId: { } updateId, SupersededKbs: { } relations })
-                { complete = false; continue; }
+                {
+                    if (entry is null || entry.Result.Status == CatalogRelationStatus.Unavailable) unavailable.Add(kb);
+                    complete = false;
+                    continue;
+                }
                 if (relations.Count > MaximumRelationsPerBatch - relationCount) { complete = false; break; }
                 relationCount += relations.Count;
                 result.Add(new(product, kb, updateId, entry.ObservedAt, relations));
             }
-            catch (OperationCanceledException) when (!token.IsCancellationRequested) { complete = false; break; }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested)
+            {
+                // The network deadline does not invalidate later cache hits.
+                unavailable.Add(kb);
+                complete = false;
+            }
         }
-        return new(result, complete);
+        return new(result, complete, unavailable);
     }
 
     private async Task<(Entry? Entry, bool Requested)> GetAsync(string product, string kb, bool allowRequest, CancellationToken token, CancellationToken callerToken, CatalogRunBudget? budget)

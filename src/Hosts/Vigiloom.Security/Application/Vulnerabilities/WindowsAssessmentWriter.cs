@@ -21,7 +21,7 @@ internal enum WindowsWriteResult { Written, AlreadyWritten, Conflict, Changed }
 internal sealed class WindowsAssessmentWriter(IDbContextFactory<SecurityAnalysisDbContext> contexts, IAgentOwnerVerifier owners, TimeProvider clock,
     INotificationWriter? notifications = null, IDeviceContextSource? devices = null, IDetectionTimelineWriter? timeline = null)
 {
-    internal const string MatcherVersion = "windows-msrc-v5";
+    internal const string MatcherVersion = "windows-msrc-v6";
     private sealed record Previous(VulnerabilityFinding Finding, VulnerabilityEvaluation? Evidence);
 
     internal async Task<WindowsWriteResult> WriteAsync(InventoryOwner owner, WindowsProductAssessment assessment, TimeSpan maximumAge, CancellationToken token)
@@ -104,7 +104,7 @@ internal sealed class WindowsAssessmentWriter(IDbContextFactory<SecurityAnalysis
                 else if (finding.PackageKey != product || finding.AdvisoryId != cve.Cve) throw new InvalidDataException("Finding identity collision.");
                 string detail = JsonSerializer.Serialize(cve);
                 if (detail.Length > 8192) throw new InvalidDataException("Windows evidence exceeds the supported size.");
-                MatchState state = WindowsPatchCorrelation.Classify(cve);
+                MatchState state = WindowsPatchCorrelation.Classify(cve, assessment.CatalogComplete == true);
                 bool changed = finding.LastRunId != previous?.RunId || finding.CurrentState != (int)state;
                 finding.LastEvidenceRunId = !changed && prior?.Evidence is { } saved &&
                     saved.RevisionId == revisionId && saved.AgentId == owner.AgentId && saved.DeviceGeneration == owner.DeviceGeneration &&

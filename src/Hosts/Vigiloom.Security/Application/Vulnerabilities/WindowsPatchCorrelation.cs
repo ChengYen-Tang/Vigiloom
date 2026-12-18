@@ -14,11 +14,12 @@ internal sealed record WindowsCatalogEvidence(string Product, string InstalledKb
 internal static class WindowsPatchCorrelation
 {
     // Follow the vendor-remediation/installed-hotfix correlation used by Wazuh.
-    internal static MatchState Classify(WindowsCveEvidence evidence)
+    internal static MatchState Classify(WindowsCveEvidence evidence, bool catalogComplete)
     {
         if (evidence.AmbiguousProduct || evidence.RebootObserved) return MatchState.Unknown;
         if (evidence.ObservedKbs.Count > 0 || evidence.SupersedingKbs is { Count: > 0 }) return MatchState.Fixed;
-        return evidence.VendorKnownAffected ? MatchState.Affected : MatchState.Unknown;
+        // Product applicability alone cannot rule out an installed superseding update.
+        return catalogComplete && evidence.VendorKnownAffected ? MatchState.Affected : MatchState.Unknown;
     }
 
     internal static IReadOnlyList<WindowsCveEvidence> Correlate(WindowsProductAssessment assessment, IReadOnlyList<WindowsCatalogEvidence>? catalog = null, DateTimeOffset? now = null, CancellationToken token = default)
@@ -35,7 +36,7 @@ internal static class WindowsPatchCorrelation
             if (item.Product != assessment.Product || item.ObservedAt > now!.Value || item.ObservedAt < now.Value.AddDays(-1) ||
                 !Guid.TryParse(item.UpdateId, out Guid updateId) || updateId == Guid.Empty ||
                 NormalizeKb(item.InstalledKb) is not { } installedKb || !installed.ContainsKey(installedKb)) continue;
-            if (item.SupersededKbs.Count > 50_000 - totalRelations) throw new InvalidDataException("Catalog relations exceed the assessment limit.");
+            if (item.SupersededKbs.Count > MicrosoftCatalogCache.MaximumRelationsPerBatch - totalRelations) throw new InvalidDataException("Catalog relations exceed the assessment limit.");
             totalRelations += item.SupersededKbs.Count;
             foreach (string? value in item.SupersededKbs)
             {

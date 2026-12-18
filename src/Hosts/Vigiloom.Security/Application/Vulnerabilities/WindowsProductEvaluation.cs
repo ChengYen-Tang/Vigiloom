@@ -75,6 +75,8 @@ internal sealed class WindowsProductEvaluation(IDbContextFactory<SecurityAnalysi
                 if (catalog is not null)
                 {
                     CatalogBatchResult batch = await catalog.GetBatchAsync(product, WindowsPatchCorrelation.InstalledKbs(assessment).Keys.ToArray(), token, budget);
+                    if (batch.Unavailable.Count != 0)
+                        batch = await WindowsCatalogHistory.SupplementAsync(db, owner, selected.Id, product, batch, clock.GetUtcNow(), token);
                     // The oldest observation determines when the persisted assessment needs refreshing.
                     DateTimeOffset checkedAt = batch.Evidence.Count == 0 ? clock.GetUtcNow() : batch.Evidence.Min(x => x.ObservedAt);
                     assessment = assessment with { CatalogEvidence = batch.Evidence, CatalogComplete = batch.Complete, CatalogCheckedAt = checkedAt };
