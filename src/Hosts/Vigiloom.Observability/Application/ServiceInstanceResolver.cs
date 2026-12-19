@@ -132,7 +132,7 @@ public static class ServiceInstanceResolver
         };
     }
 
-    private static byte[]? EncodeInstanceId(string? externalId)
+    internal static byte[]? EncodeInstanceId(string? externalId)
     {
         if (string.IsNullOrEmpty(externalId)) return null;
         if (externalId.Length > 256) throw new ArgumentException("Instance ID exceeds 256 UTF-16 code units.", nameof(externalId));

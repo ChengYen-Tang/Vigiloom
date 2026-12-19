@@ -27,12 +27,24 @@ public sealed class SelfServiceRegistration(IDbContextFactory<ResourcesDbContext
             observation.DisplayName, observation.ServiceNamespace, DateTimeOffset.UnixEpoch);
         byte[] namespaceBytes = Encoding.Unicode.GetBytes(proposed.ServiceNamespace);
         await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
+        // Routine heartbeats need no global discovery lock if registration is already complete.
+        IQueryable<ApplicationService> services = db.ApplicationServices.Where(s => s.SourceId == proposed.SourceId &&
+            s.ServiceNamespaceBytes == namespaceBytes && s.ServiceKey == proposed.ServiceKey && s.Environment == proposed.Environment);
+        IQueryable<ApplicationCandidate> candidates = db.ApplicationCandidates.Where(c => c.SourceId == proposed.SourceId &&
+            c.ServiceNamespaceBytes == namespaceBytes && c.ServiceKey == proposed.ServiceKey && c.Environment == proposed.Environment);
+        Guid? registered = await (from active in services
+                                 join membership in db.ServiceGroups on active.Id equals membership.ServiceId
+                                 join self in db.Groups on membership.GroupId equals self.Id
+                                 where self.Name == GroupName && active.RevokedAt == null && active.ArchivedAt == null &&
+                                       !candidates.Any()
+                                 select (Guid?)active.Id).SingleOrDefaultAsync(token);
+        if (registered is not null) return registered;
+
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         await ApplicationDiscovery.LockAsync(db, transaction, token);
-        DateTimeOffset now = await ApplicationDiscovery.DatabaseTimeAsync(db, token);
-        ApplicationService? service = await db.ApplicationServices.SingleOrDefaultAsync(s => s.SourceId == proposed.SourceId &&
-            s.ServiceNamespaceBytes == namespaceBytes && s.ServiceKey == proposed.ServiceKey && s.Environment == proposed.Environment, token);
+        ApplicationService? service = await services.SingleOrDefaultAsync(token);
         if (service is { RevokedAt: not null } or { ArchivedAt: not null }) return null;
+        DateTimeOffset now = await ApplicationDiscovery.DatabaseTimeAsync(db, token);
         bool created = service is null;
         if (created)
         {
@@ -47,8 +59,7 @@ public sealed class SelfServiceRegistration(IDbContextFactory<ResourcesDbContext
         }
         if (!await db.ServiceGroups.AnyAsync(m => m.GroupId == group.Id && m.ServiceId == service!.Id, token))
             db.ServiceGroups.Add(new ServiceGroup(group.Id, service!.Id));
-        ApplicationCandidate? candidate = await db.ApplicationCandidates.SingleOrDefaultAsync(c => c.SourceId == proposed.SourceId &&
-            c.ServiceNamespaceBytes == namespaceBytes && c.ServiceKey == proposed.ServiceKey && c.Environment == proposed.Environment, token);
+        ApplicationCandidate? candidate = await candidates.SingleOrDefaultAsync(token);
         if (candidate is not null) db.ApplicationCandidates.Remove(candidate);
         await db.SaveChangesAsync(token);
         if (created)
