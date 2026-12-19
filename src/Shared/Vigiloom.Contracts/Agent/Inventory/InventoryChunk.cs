@@ -86,7 +86,8 @@ public sealed record InventoryEntry(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? WindowsInstallationType = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? UpdateServerSelection = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? UpdateServiceId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? UpdateSupersededIds = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? UpdateSupersededIds = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MacAddress = null);
 
 /// <summary>Bounds the uncompressed snapshot envelope before staging or durable queueing.</summary>
 public static class InventoryChunkCodec
@@ -167,6 +168,8 @@ public static class InventoryChunkCodec
                 !ValidText(item.ResourceType, 128, true) || !ValidText(item.ParentKey, 2048, true) ||
                 !ValidText(item.Address, 256, true) || item.CapacityBytes is < 0 ||
                 !ValidText(item.HardwareType, 128, true) ||
+                item.MacAddress is not null && (chunk.Source != InventorySource.HostNetwork ||
+                    item.ResourceType != "interface" || !ValidText(item.MacAddress, 64, false)) ||
                 !ValidText(item.RunAs, 256, true) || !ValidText(item.ExecutablePath, 2048, true) ||
                 !ValidText(item.CommandLine, 2048, true) || !ValidText(item.ServiceStatus, 128, true) ||
                 !ValidText(item.StartupMode, 128, true) || !ValidText(item.Protocol, 16, true) ||

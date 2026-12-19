@@ -22,7 +22,14 @@ public static class HostHardwareReader
                 string? name = string.IsNullOrWhiteSpace(adapter.Name) ? adapter.Id : adapter.Name;
                 if (!Valid(key, 1024) || !Valid(name, 2048) || !keys.Add(key)) { partial = true; continue; }
                 if (result.Count >= InventoryChunkCodec.MaximumSnapshotItems) { partial = true; break; }
-                result.Add(new(key, name, ResourceType: "interface", HardwareType: adapter.NetworkInterfaceType.ToString()));
+                string? mac = null;
+                try
+                {
+                    byte[] bytes = adapter.GetPhysicalAddress().GetAddressBytes();
+                    if (bytes.Length is > 0 and <= 20) mac = BitConverter.ToString(bytes).Replace('-', ':');
+                }
+                catch (Exception ex) when (ex is NetworkInformationException or SocketException or PlatformNotSupportedException) { }
+                result.Add(new(key, name, ResourceType: "interface", HardwareType: adapter.NetworkInterfaceType.ToString(), MacAddress: mac));
                 try
                 {
                     foreach (UnicastIPAddressInformation? address in adapter.GetIPProperties().UnicastAddresses)

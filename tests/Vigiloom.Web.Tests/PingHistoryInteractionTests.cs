@@ -59,6 +59,11 @@ public sealed class PingHistoryInteractionTests(TestContext context)
         await Assertions.Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("target=example.net"));
         await Assertions.Expect(panel.GetByRole(AriaRole.Cell, new() { Name = "12", Exact = true })).ToBeVisibleAsync();
         Assert.AreEqual("example.net", history.LastQuery!.Target);
+        await panel.Locator("select[name=target]").SelectOptionAsync("adapter:eth0");
+        await panel.GetByRole(AriaRole.Button, new() { Name = "查詢", Exact = true }).ClickAsync();
+        await Assertions.Expect(panel.Locator("select[name=target]")).ToHaveValueAsync("adapter:eth0");
+        Assert.AreEqual("eth0", history.LastQuery!.AdapterId);
+        Assert.IsNull(history.LastQuery.Target);
         await panel.Locator("input[name=from]").FillAsync("2030-01-02T00:00");
         await panel.Locator("input[name=to]").FillAsync("2030-01-01T00:00");
         await panel.GetByRole(AriaRole.Button, new() { Name = "查詢", Exact = true }).ClickAsync();
@@ -82,7 +87,7 @@ public sealed class PingHistoryInteractionTests(TestContext context)
                 new(at.AddMinutes(1), at.AddMinutes(1), PingOutcome.Timeout, false, null, "127.0.0.1")];
             if (query.Descending) Array.Reverse(samples);
             PingHistoryBucket[] buckets = [new(at, 2, 1, 1, 0, 0, 0, 0, 0, 12, 12, 12, false, at.AddMinutes(1))];
-            return Task.FromResult<PingHistoryPage?>(new([new("router.example", "central"), new("example.net", "central")], false,
+            return Task.FromResult<PingHistoryPage?>(new([new("router.example", "central"), new("example.net", "central", "eth0")], false,
                 samples, 1, 50, 2, buckets, false, at));
         }
     }

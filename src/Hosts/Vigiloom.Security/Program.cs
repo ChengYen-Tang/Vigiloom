@@ -318,6 +318,8 @@ app.MapGet("/internal/v1/inventory-settings", async (Guid? deviceId, InventoryCo
     await settings.GetAsync(deviceId, token) is { } view ? Results.Ok(view) : Results.NotFound());
 RouteGroupBuilder? inventory = app.MapGroup("/internal/v1/devices/{deviceId:guid}/inventory");
 inventory.MapGet("/", (Guid deviceId, Guid? agentId, InventoryQuery query, CancellationToken token) => query.GetAsync(deviceId, agentId, token));
+inventory.MapGet("/network", async (Guid deviceId, Guid agentId, long deviceGeneration, InventoryQuery query, CancellationToken token) =>
+    await query.GetNetworkAsync(deviceId, agentId, deviceGeneration, token) is { } snapshot ? Results.Ok(snapshot) : Results.NoContent());
 inventory.MapGet("/pending-updates", async (Guid deviceId, Guid agentId, InventoryQuery query, CancellationToken token) =>
 {
     try { return Results.Ok(new { Count = await query.GetPendingUpdatesAsync(deviceId, agentId, token) }); }

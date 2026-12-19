@@ -4,6 +4,7 @@ namespace Vigiloom.Network.Domain;
 
 public sealed class PingTargetState
 {
+    public string? AdapterId { get; internal set; }
     public Guid DeviceId { get; set; }
     public string Target { get; set; } = null!;
     public byte[] DeviceVersion { get; set; } = [];

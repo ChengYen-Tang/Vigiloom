@@ -104,7 +104,13 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
         Device? device = await db.Devices.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, token);
         if (device is null) return null;
         string[] targets = await db.DeviceTargets.AsNoTracking().Where(x => x.DeviceId == id).OrderBy(x => x.Address).Select(x => x.Address).ToArrayAsync(token);
-        return Map(device, targets);
+        AdapterPlan? plan = AdapterPlan.Read(device.AdapterPlanJson);
+        return Map(device, targets) with
+        {
+            Adapters = await NetworkInventory.ReadAsync(db, device, token),
+            Follow = plan?.Selection,
+            ManualTargets = plan?.ManualTargets
+        };
     }
 
     public Task<IReadOnlyList<DeviceDetails>> FindAddressMatchesAsync(string address, Guid? excludeId, CancellationToken token) =>
@@ -125,6 +131,7 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
     public async Task<DeviceResult> CreateAsync(DeviceInput input, Guid actor, CancellationToken token)
     {
         Validation? validation = Validate(input, allowPublic: true);
+        if (input.Follow is { AdapterIds.Length: > 0 }) validation.Errors["follow"] = ["請先安裝 Agent。"];
         if (input.GroupEdits is { } edits && (edits.Add is null || edits.Remove is not { Length: 0 } || edits.Add.Contains(Guid.Empty)))
             validation.Errors["groups"] = ["所選群組無效，請重新整理後再試。"];
         if (input.Public && audit is null) validation.Errors["public"] = ["公開設定目前無法使用。"];
@@ -176,11 +183,25 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
             return new(DeviceResultStatus.Invalid, Errors: validation.Errors);
         }
         db.Entry(device).Property(x => x.Version).OriginalValue = version;
-        List<DeviceTarget> existing = await db.DeviceTargets.Where(x => x.DeviceId == id).ToListAsync(token);
-        HashSet<string>? desired = validation.Targets.ToHashSet(StringComparer.Ordinal);
-        db.DeviceTargets.RemoveRange(existing.Where(x => !desired.Contains(x.Address)));
-        HashSet<string>? current = existing.Select(x => x.Address).ToHashSet(StringComparer.Ordinal);
-        db.DeviceTargets.AddRange(desired.Where(x => !current.Contains(x)).Select(x => new DeviceTarget(id, x)));
+        AdapterPlan? prior = AdapterPlan.Read(device.AdapterPlanJson);
+        AdapterSelection? selection = input.Follow ?? prior?.Selection;
+        NetworkAdapterInfo[] adapters = [];
+        AdapterPlan? plan = null;
+        if (selection is not null && selection.AdapterIds is not { Length: 0 })
+        {
+            adapters = await NetworkInventory.ReadAsync(db, device, token, forUpdate: true);
+            HashSet<string> available = adapters.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+            if (prior is not null) available.UnionWith(prior.Selection.AdapterIds);
+            if (!input.DeepMonitoring || selection.AdapterIds is null || selection.AdapterIds.Any(id => !available.Remove(id)))
+                return new(DeviceResultStatus.Invalid, Errors: new Dictionary<string, string[]> { ["follow"] = ["請重新選取網路介面卡。"] });
+            string[] manual = input.Follow is null && prior is not null ? prior.ManualTargets : [validation.Address, .. validation.Targets];
+            plan = new AdapterPlan(selection, manual, new()).Resolve(adapters);
+            validation.Address = plan.ByAddress.Keys.FirstOrDefault() ?? "";
+            validation.Targets.Clear();
+            validation.Targets.AddRange(plan.ByAddress.Keys.Skip(1));
+        }
+        device.AdapterPlanJson = plan is null ? null : System.Text.Json.JsonSerializer.Serialize(plan);
+        await NetworkInventory.ReplaceTargetsAsync(db, id, validation.Targets, token);
         DateTimeOffset now = clock.GetUtcNow();
         device.Update(validation.Name, validation.Address, input.DeepMonitoring, input.Enabled, now);
         PublicationSettingAudit? publicationAudit = null;
@@ -204,7 +225,10 @@ public sealed class DeviceManagement(IDbContextFactory<ResourcesDbContext> conte
             else await changes.CommitAsync(db, device, token);
         }
         catch (DbUpdateConcurrencyException) { return new(DeviceResultStatus.Conflict); }
-        DeviceDetails result = Map(device, validation.Targets);
+        DeviceDetails result = Map(device, validation.Targets) with
+        {
+            Adapters = adapters, Follow = plan?.Selection, ManualTargets = plan?.ManualTargets
+        };
         if (device.PublicSince == Device.PendingPublicSince &&
             await DevicePublicationPeriod.ConfirmAsync(contexts, id, device.Version, logger, token) is byte[] confirmed)
             result = result with { Version = Convert.ToBase64String(confirmed) };

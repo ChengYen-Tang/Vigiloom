@@ -71,18 +71,18 @@
             case "logs": <HostLogs Id="Id" Group="Group" RuntimeIdentifier="@agent?.Process?.RuntimeIdentifier" /> break;
             case "security": <HostIntegrity Id="Id" Group="Group" Capabilities="@(agent?.State == AgentConnectionState.Online ? agent.Process?.Capabilities : null)" CanScan="@(device.Enabled && !device.Archived)" /> break;
             case "ping":
-                <DevicePingHistory Id="Id" Group="Group" Targets="[device.Address, .. device.AdditionalTargets]" Status="pingStatus" />
+                <DevicePingHistory Id="Id" Group="Group" Targets="@(device.Address.Length == 0 ? [] : [device.Address, .. device.AdditionalTargets])" Adapters="device.Adapters" Follow="device.Follow" Status="pingStatus" />
                 break;
             default:
                 <div class="cards">
-                    <StatCard Title="@T("主要目標", "主要目标", "Primary target")" Value="@device.Address" />
+                    <StatCard Title="@T("主要目標", "主要目标", "Primary target")" Value="@(device.Address.Length == 0 ? T("等待網卡位址", "等待网卡地址", "Awaiting adapter address") : device.Address)" />
                     <StatCard Title="@T("最近延遲", "最近延迟", "Latest latency")" Value="@ConsoleText.Number(primary?.LatencyMilliseconds, "ms")" Tone="@DeviceList.Tone(primary?.State)" />
                     <StatCard Title="@T("最後量測", "最后测量", "Last measured")" Value="@ConsoleText.Time(primary?.MeasuredAt)" Detail="UTC" />
                 </div>
                 <section class="card">
                     <h2>@T("監控目標", "监控目标", "Monitoring targets")</h2>
                     <ul class="list">
-                        @foreach (string target in new[] { device.Address }.Concat(device.AdditionalTargets))
+                        @foreach (string target in new[] { device.Address }.Concat(device.AdditionalTargets).Where(item => item.Length != 0))
                         {
                             PingTargetStatus? observed = pingStatus?.Targets.FirstOrDefault(item => item.Target == target);
                             <li class="heading"><span>@target</span><span class="badge @DeviceList.Tone(observed?.State)">@DeviceList.PingLabel(observed?.State, device.Enabled) · @ConsoleText.Number(observed?.LatencyMilliseconds, "ms")</span></li>

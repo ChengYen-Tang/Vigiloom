@@ -315,7 +315,10 @@ public sealed class HostBatchIntegrationTests(TestContext context)
                     await session.WriteAsync(new IdentityState { AgentId = identity.AgentId, Server = server.AbsoluteUri, MachineSecret = machineSecret }, token);
                 InventoryCycle cycle = new(new InventoryStatusClient(client, TimeProvider.System), TimeProvider.System);
                 Task<InventoryReadResult<InventoryEntry>> Collect(InventorySource source, CancellationToken cancellation) =>
-                    Task.FromResult(new InventoryReadResult<InventoryEntry>(InventoryReadStatus.Complete, [new("network-1", "Adapter", ResourceType: "interface")]));
+                    Task.FromResult(new InventoryReadResult<InventoryEntry>(InventoryReadStatus.Complete, [
+                        new("interface:eth0", "Adapter", ResourceType: "interface", MacAddress: "00:11:22:33:44:55"),
+                        new("address:eth0|192.0.2.4", "192.0.2.4", ResourceType: "address", ParentKey: "interface:eth0", Address: "192.0.2.4")
+                    ]));
                 Assert.AreEqual(InventoryCycleKind.Queued, (await cycle.RunAsync(vault, server, InventorySource.HostNetwork, Collect, token)).Kind);
                 DurableBatchQueue pending = new(vault, identity.AgentId);
                 Assert.AreEqual(BatchSendResult.Delivered, (await new AgentBatchClient(client, TimeProvider.System).SendNextAsync(vault, server, token)).Status);

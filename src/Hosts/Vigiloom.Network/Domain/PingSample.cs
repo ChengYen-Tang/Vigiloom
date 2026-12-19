@@ -19,6 +19,7 @@ public sealed class PingSample
         LatencyMilliseconds = latencyMilliseconds;
     }
     public long RowId { get; private set; }
+    public string? AdapterId { get; internal set; }
     public Guid DeviceId { get; private set; }
     public string Location { get; private set; } = null!;
     public DateTimeOffset OccurredAt { get; private set; }

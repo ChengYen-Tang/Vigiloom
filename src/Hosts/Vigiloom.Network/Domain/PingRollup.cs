@@ -10,6 +10,7 @@ public sealed class PingRollup
         => (DeviceId, Target, Location, WindowStart) = (deviceId, target, location, start);
 
     public long RowId { get; private set; }
+    public string? AdapterId { get; internal set; }
     public Guid DeviceId { get; private set; }
     public string? Target { get; private set; }
     public string Location { get; private set; } = null!;

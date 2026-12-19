@@ -95,12 +95,14 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
                 if (!lookup.TryGetValue((device.Id, target), out PingTargetState? state))
                 {
                     db.PingTargets.Add(new PingTargetState { DeviceId = device.Id, Target = target, DeviceVersion = device.Version,
+                        AdapterId = device.AdapterIds?.GetValueOrDefault(target),
                         Enabled = true, DueAt = now.AddSeconds(Spread(device.Id, target, settings.IntervalSeconds)) });
                 }
                 else if (state.DeviceVersion.AsSpan().SequenceCompareTo(device.Version) <= 0 &&
                     (!state.Enabled || !state.DeviceVersion.AsSpan().SequenceEqual(device.Version)))
                 {
                     if (state.State != Reachability.Unknown) unknown.Add((state, state.State));
+                    state.AdapterId = device.AdapterIds?.GetValueOrDefault(target);
                     state.DeviceVersion = device.Version; state.Enabled = true; state.Generation++;
                     state.LeaseUntil = null; state.DueAt = now; state.State = Reachability.Unknown;
                     state.Successes = state.Failures = 0; state.MeasuredAt = null; state.Outcome = null;
@@ -339,7 +341,7 @@ public sealed class PingStore(IDbContextFactory<NetworkDbContext> contexts, IDev
         DateTimeOffset receivedAt = await DatabaseNowAsync(db, token);
         state.DueAt = receivedAt.AddSeconds(settings.IntervalSeconds);
         PingSample sample = new(lease.DeviceId, lease.Target, measurement.Address, location, lease.Generation,
-            measuredAt, receivedAt, measurement.Outcome, measurement.LatencyMilliseconds);
+            measuredAt, receivedAt, measurement.Outcome, measurement.LatencyMilliseconds) { AdapterId = state.AdapterId };
         db.PingSamples.Add(sample);
         await PingRollupWriter.AddAsync(db, sample, token);
         if (previous != state.State)

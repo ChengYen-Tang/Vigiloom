@@ -6,7 +6,7 @@ public interface IDeviceContextSource
     Task<DeviceMonitoringContext> GetContextAsync(Guid id, CancellationToken token);
 }
 
-public sealed record PingDeviceSnapshot(Guid Id, byte[] Version, IReadOnlyList<string> Targets);
+public sealed record PingDeviceSnapshot(Guid Id, byte[] Version, IReadOnlyList<string> Targets, Dictionary<string, string>? AdapterIds = null);
 public sealed record DeviceMonitoringContext(string Name, IReadOnlyList<ResourceGroupSnapshot> Groups);
 public sealed record PingTargetVerification(Guid DeviceId, byte[] Version, string Target)
 {

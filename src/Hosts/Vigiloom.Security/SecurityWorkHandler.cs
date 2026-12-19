@@ -155,7 +155,7 @@ public sealed class SecurityWorkHandler(IConfiguration configuration, IHttpClien
         if (batch.Kind == "inventory" && InventoryChunkCodec.TryRead(payload, out InventoryChunk? inventory) && inventory!.BatchId == batch.BatchId)
         {
             await transaction.SaveAsync("staging", token);
-            InventoryStageResult result = await new InventoryStageWriter(detectionTimeline).StageAsync(sql, transaction, new(batch.AgentId, batch.DeviceId, batch.DeviceGeneration), inventory, now, token);
+            InventoryStageResult result = await new InventoryStageWriter(detectionTimeline, workWriter).StageAsync(sql, transaction, new(batch.AgentId, batch.DeviceId, batch.DeviceGeneration), inventory, now, token);
             if (result == InventoryStageResult.CapacityExceeded) throw new InvalidOperationException("Inventory staging is busy.");
             if (result is InventoryStageResult.Conflict or InventoryStageResult.Expired) await transaction.RollbackAsync("staging", token);
         }

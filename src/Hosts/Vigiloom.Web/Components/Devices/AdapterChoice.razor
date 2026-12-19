@@ -1,0 +1,13 @@
+<label class="check">
+    <input type="checkbox" name="Input.AdapterIds" value="@Adapter.Id" checked="@(Selected?.Contains(Adapter.Id) == true)" />
+    <span>
+        <strong>@Adapter.Name</strong> <small>@Adapter.MacAddress</small>
+        <span class="adapter-ips">@(Adapter.Addresses.Length == 0
+            ? T("等待可用 IP", "等待可用 IP", "Awaiting IP") : string.Join(" · ", Adapter.Addresses))</span>
+    </span>
+</label>
+
+@code {
+    [Parameter, EditorRequired] public NetworkAdapterInfo Adapter { get; set; } = default!;
+    [Parameter] public string[]? Selected { get; set; }
+}

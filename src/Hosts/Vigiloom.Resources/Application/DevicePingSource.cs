@@ -13,7 +13,7 @@ namespace Vigiloom.Resources.Application;
 public sealed class DevicePingSource(IDbContextFactory<ResourcesDbContext> contexts)
 {
     private const string CurrentDevice = """
-        d.Id = request.DeviceId AND d.Version = request.Version AND d.IsEnabled = 1 AND d.IsArchived = 0
+        d.Id = request.DeviceId AND d.Version = request.Version AND d.IsEnabled = 1 AND d.IsArchived = 0 AND d.Address <> ''
         AND (d.Address = request.Target OR EXISTS
             (SELECT 1 FROM resources.DeviceTargets t WITH (HOLDLOCK) WHERE t.DeviceId = d.Id AND t.Address = request.Target))
         """;
@@ -96,7 +96,7 @@ public sealed class DevicePingSource(IDbContextFactory<ResourcesDbContext> conte
             if (deviceId is { } id) enabled = enabled.Where(x => x.Id == id);
             const int pageSize = 250;
             DeviceRow[] devices = await enabled.OrderBy(x => x.RowId).Take(deviceId.HasValue ? 1 : pageSize)
-                .Select(x => new DeviceRow(x.Id, x.RowId, x.Address, x.Version)).ToArrayAsync(token);
+                .Select(x => new DeviceRow(x.Id, x.RowId, x.Address, x.Version, x.AdapterPlanJson)).ToArrayAsync(token);
             if (devices.Length == 0) yield break;
             after = devices[^1].RowId;
             Guid[] ids = devices.Select(x => x.Id).ToArray();
@@ -113,20 +113,21 @@ public sealed class DevicePingSource(IDbContextFactory<ResourcesDbContext> conte
     {
         IQueryable<Domain.Device> enabled = EnabledDevices(db);
         DeviceRow[] devices = await enabled.OrderBy(device => device.RowId)
-            .Select(device => new DeviceRow(device.Id, device.RowId, device.Address, device.Version)).ToArrayAsync(token);
+            .Select(device => new DeviceRow(device.Id, device.RowId, device.Address, device.Version, device.AdapterPlanJson)).ToArrayAsync(token);
         Domain.DeviceTarget[] targets = await db.DeviceTargets.AsNoTracking()
             .Where(target => enabled.Any(device => device.Id == target.DeviceId)).ToArrayAsync(token);
         return BuildSnapshots(devices, targets).ToArray();
     }
 
     private static IQueryable<Domain.Device> EnabledDevices(ResourcesDbContext db) =>
-        db.Devices.AsNoTracking().Where(device => device.IsEnabled && !device.IsArchived);
+        db.Devices.AsNoTracking().Where(device => device.IsEnabled && !device.IsArchived && device.Address != "");
 
     private static IEnumerable<PingDeviceSnapshot> BuildSnapshots(DeviceRow[] devices, Domain.DeviceTarget[] targets)
     {
         ILookup<Guid, string> lookup = targets.ToLookup(target => target.DeviceId, target => target.Address);
         foreach (DeviceRow device in devices)
-            yield return new(device.Id, device.Version, lookup[device.Id].Prepend(device.Address).Distinct(StringComparer.Ordinal).ToArray());
+            yield return new(device.Id, device.Version, lookup[device.Id].Prepend(device.Address).Distinct(StringComparer.Ordinal).ToArray(),
+                AdapterPlan.Read(device.AdapterPlanJson)?.ByAddress);
     }
 
     private static async Task<bool> IsCurrentAsync(PingTargetVerification target, DbConnection connection, DbTransaction? transaction, CancellationToken token)
@@ -170,5 +171,5 @@ public sealed class DevicePingSource(IDbContextFactory<ResourcesDbContext> conte
         command.Parameters.Add(parameter);
     }
 
-    private sealed record DeviceRow(Guid Id, long RowId, string Address, byte[] Version);
+    private sealed record DeviceRow(Guid Id, long RowId, string Address, byte[] Version, string? AdapterPlanJson);
 }

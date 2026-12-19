@@ -553,6 +553,15 @@ dialog.connection-notice::backdrop { background: #10121abf; }
 .stat:has(.stat-target) { position:relative }
 .stat-target { position:absolute; inset:0; border-radius:inherit }
 .stat:has(.stat-target:hover),.stat:has(.stat-target:focus-visible) { border-color:var(--accent) }
+.adapter-field { min-width:0; display:grid; gap:.6rem }
+.adapter-field .check { align-items:baseline; overflow-wrap:anywhere }
+.adapter-field details { min-width:0 }
+.adapter-field summary { cursor:pointer; color:var(--muted) }
+.adapter-field details[open] .check { margin-top:.6rem }
+.adapter-field small, .adapter-ips { color:var(--muted); font-size:.875rem }
+.adapter-ips { display:block; font-variant-numeric:tabular-nums }
+.adapter-field:has([name="Input.AdapterIds"]:checked) ~ .manual-target,
+.adapter-field:not(:has([name="Input.AdapterIds"]:checked)) .adapter-ipv6 { display:none }
 .device-editor:not(:has(.device-visibility option[value="public"]:checked)) .device-template { display:none }
 .device-template label { flex:1 }
 .device-preview { display: grid; gap: 8px; padding: 14px; border-inline-start: 3px solid var(--accent); background: var(--rail); }

@@ -13,7 +13,12 @@
         @if (Group is Guid group) { <input type="hidden" name="group" value="@group" /> }
         <label>@T("目標", "目标", "Target")
             <select name="target">
-                @foreach (string item in Targets)
+                @foreach (string id in AdapterIds)
+                {
+                    string value = AdapterPrefix + id;
+                    <option value="@value" selected="@(value == target)">@T("網卡", "网卡", "Adapter") · @(Adapters.FirstOrDefault(item => item.Id == id)?.Name ?? id)</option>
+                }
+                @foreach (string item in Addresses)
                 { <option value="@item" selected="@(item == target)">@item</option> }
             </select>
         </label>
@@ -27,9 +32,9 @@
         <TimeSeriesChart @rendermode="InteractiveAuto" Title="Ping" Unit="ms" Points="points" ShowDataTable="false" />
         @if (data is { Items.Count: > 0 })
         {
-            <div class="table"><table><thead><tr><th>UTC</th><th>@T("結果", "结果", "Result")</th><th>ms</th></tr></thead>
+            <div class="table"><table><thead><tr><th>UTC</th><th>IP</th><th>@T("結果", "结果", "Result")</th><th>ms</th></tr></thead>
             <tbody>@foreach (PingHistorySample sample in data.Items)
-            { <tr><td>@ConsoleText.Time(sample.OccurredAt)</td><td>@sample.Outcome</td><td>@ConsoleText.Number(sample.LatencyMilliseconds)</td></tr> }</tbody></table></div>
+            { <tr><td>@ConsoleText.Time(sample.OccurredAt)</td><td>@(sample.ResolvedAddress ?? sample.Target ?? "—")</td><td>@sample.Outcome</td><td>@ConsoleText.Number(sample.LatencyMilliseconds)</td></tr> }</tbody></table></div>
         }
         @if (data is not null)
         {
@@ -46,6 +51,12 @@
     [Parameter] public Guid Id { get; set; }
     [Parameter] public Guid? Group { get; set; }
     [Parameter, EditorRequired] public IReadOnlyList<string> Targets { get; set; } = [];
+    [Parameter] public NetworkAdapterInfo[] Adapters { get; set; } = [];
+    [Parameter] public AdapterSelection? Follow { get; set; }
+    private const string AdapterPrefix = "adapter:";
+    private IEnumerable<string> AdapterIds => (Follow?.AdapterIds ?? [])
+        .Union((data?.Options ?? []).Select(item => item.AdapterId).OfType<string>(), StringComparer.Ordinal);
+    private IEnumerable<string> Addresses => Targets.Union((data?.Options ?? []).Select(item => item.Target).OfType<string>(), StringComparer.Ordinal);
     [Parameter] public DevicePingStatus? Status { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private PingHistoryPage? data;
@@ -65,10 +76,11 @@
         bool correctFrom = ReadDate(query["from"], rounded.AddDays(-1), out from);
         bool correctTo = ReadDate(query["to"], rounded, out to);
         string? requested = query["target"].FirstOrDefault();
-        target = requested is not null && Targets.Contains(requested, StringComparer.Ordinal) ? requested : Targets.FirstOrDefault();
-        string location = Status?.Targets.FirstOrDefault(item => item.Target == target)?.Location ?? "central";
+        target = requested ?? (Follow?.AdapterIds.FirstOrDefault() is string selected ? AdapterPrefix + selected : Targets.FirstOrDefault());
+        string? adapterId = target?.StartsWith(AdapterPrefix, StringComparison.Ordinal) == true ? target[AdapterPrefix.Length..] : null;
+        string location = Status?.Targets.FirstOrDefault(item => item.Target == target)?.Location ?? Status?.Targets.FirstOrDefault()?.Location ?? "central";
         int page = int.TryParse(query["page"], CultureInfo.InvariantCulture, out int number) ? Math.Clamp(number, 1, 10000) : 1;
-        PingHistoryQuery request = new(Id, from, to, target, location, page);
+        PingHistoryQuery request = new(Id, from, to, adapterId is null ? target : null, location, page, AdapterId: adapterId);
         if (!correctFrom || !correctTo || !PingHistoryValidation.Valid(request))
         {
             error = T("請選擇最多 7 天的有效時間範圍，時間以 5 分鐘為單位。", "请选择最多 7 天的有效时间范围，时间以 5 分钟为单位。",

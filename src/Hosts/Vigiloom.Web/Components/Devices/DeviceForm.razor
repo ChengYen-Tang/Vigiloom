@@ -14,8 +14,40 @@
             <DataAnnotationsValidator />
             <input type="hidden" name="Input.Version" value="@Input.Version" />
             <label>@T("設備名稱", "设备名称", "Device name")<InputText id="device-name" @bind-Value="Input.Name" maxlength="256" required /><ValidationMessage For="() => Input.Name" /></label>
-            <label>@T("主要目標", "主要目标", "Primary target")<InputText id="device-address" @bind-Value="Input.Target" maxlength="253" required /><ValidationMessage For="() => Input.Target" /></label>
-            <label>@T("其他目標（每行一個）", "其他目标（每行一个）", "Other targets (one per line)")<InputTextArea @bind-Value="Input.Targets" rows="3" /></label>
+            @if (device is { DeepMonitoring: true } && (device.Adapters.Length > 0 || device.Follow is not null))
+            {
+                <fieldset class="adapter-field">
+                    <legend>@T("跟隨網路介面卡", "跟随网络适配器", "Follow network adapters")</legend>
+                    @{
+                        ILookup<bool, NetworkAdapterInfo> choices = device.Adapters
+                            .Select(item => item with { Addresses = item.PingAddresses(true).ToArray() })
+                            .ToLookup(item => item.Addresses.Length > 0 || Input.AdapterIds?.Contains(item.Id) == true);
+                    }
+                    @foreach (NetworkAdapterInfo adapter in choices[true])
+                    {
+                        <AdapterChoice Adapter="adapter" Selected="Input.AdapterIds" @key="adapter.Id" />
+                    }
+                    @if (choices.Contains(false))
+                    {
+                        <details>
+                            <summary>@T("目前無可用 IP", "当前无可用 IP", "No usable IP") (@choices[false].Count())</summary>
+                            @foreach (NetworkAdapterInfo adapter in choices[false])
+                            {
+                                <AdapterChoice Adapter="adapter" Selected="Input.AdapterIds" @key="adapter.Id" />
+                            }
+                        </details>
+                    }
+                    @foreach (string missing in (device.Follow?.AdapterIds ?? []).Except(device.Adapters.Select(item => item.Id)))
+                    {
+                        <label class="check"><input type="checkbox" name="Input.AdapterIds" value="@missing" checked="@(Input.AdapterIds?.Contains(missing) == true)" />
+                            @missing · @T("目前未偵測到", "当前未检测到", "Not detected")</label>
+                    }
+                    <label class="check adapter-ipv6"><InputCheckbox @bind-Value="Input.IncludeIPv6" />@T("同時監控 IPv6", "同时监控 IPv6", "Also monitor IPv6")</label>
+                    <small>@T("勾選後自動追蹤 IPv4。全部取消可手動指定 IP 或網域。", "勾选后自动跟踪 IPv4。全部取消可手动指定 IP 或域名。", "Track IPv4 automatically. Clear all to enter an IP or hostname manually.")</small>
+                </fieldset>
+            }
+            <label class="manual-target">@T("主要目標", "主要目标", "Primary target")<InputText id="device-address" @bind-Value="Input.Target" maxlength="253" required /><ValidationMessage For="() => Input.Target" /></label>
+            <label class="manual-target">@T("其他目標（每行一個）", "其他目标（每行一个）", "Other targets (one per line)")<InputTextArea @bind-Value="Input.Targets" rows="3" /></label>
             <label class="check"><InputCheckbox @bind-Value="Input.Enabled" />@T("啟用 Ping", "启用 Ping", "Enable Ping")</label>
             @if (options.Length > 0)
             {
@@ -116,7 +148,9 @@
         options = await Groups.GetDeviceGroupOptionsAsync(Id, token);
         Input ??= new()
         {
-            Name = device?.Name ?? "", Target = device?.Address ?? "", Targets = string.Join("\n", device?.AdditionalTargets ?? []),
+            Name = device?.Name ?? "", Target = device?.ManualTargets?.FirstOrDefault() ?? device?.Address ?? "",
+            Targets = string.Join("\n", device?.ManualTargets?.Skip(1) ?? device?.AdditionalTargets ?? []),
+            AdapterIds = device?.Follow?.AdapterIds, IncludeIPv6 = device?.Follow?.IncludeIPv6 ?? false,
             Visibility = publication?.Public == true ? "public" : "private",
             Template = publication?.Public == true ? publication.TemplateId : templates.FirstOrDefault(item => item.IsDefault)?.Id,
             Enabled = device?.Enabled ?? true, Version = device?.Version,
@@ -150,8 +184,9 @@
                 Input.Version, template?.Id, template?.Version);
         string[] other = (Input.Targets ?? "").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         string[] targets = [Input.Target.Trim(), .. other];
-        bool changed = device is null || !string.Equals(device.Address, targets[0], StringComparison.OrdinalIgnoreCase) ||
-            !device.AdditionalTargets.SequenceEqual(other, StringComparer.OrdinalIgnoreCase);
+        bool changed = Input.AdapterIds is not { Length: > 0 } && (device is null || device.Follow is not null ||
+            !string.Equals(device.Address, targets[0], StringComparison.OrdinalIgnoreCase) ||
+            !device.AdditionalTargets.SequenceEqual(other, StringComparer.OrdinalIgnoreCase));
         if (changed && !Input.Confirmed &&
             ((await Devices.FindAddressMatchesAsync(targets, Id, token)).Count > 0 || device is not null))
         {
@@ -163,7 +198,8 @@
         DeviceGroupEdits groupEdits = new(
             options.Where(option => !option.IsMember && selected.Contains(option.Id)).Select(option => option.Id).ToArray(),
             options.Where(option => option.IsMember && !selected.Contains(option.Id)).Select(option => option.Id).ToArray());
-        DeviceInput update = new(Input.Name, targets[0], other, device?.DeepMonitoring ?? false, Input.Enabled, Input.Version, GroupEdits: groupEdits, Publication: visibility);
+        DeviceInput update = new(Input.Name, targets[0], other, device?.DeepMonitoring ?? false, Input.Enabled, Input.Version, GroupEdits: groupEdits,
+            Publication: visibility, Follow: device?.DeepMonitoring == true ? new(Input.AdapterIds ?? [], Input.IncludeIPv6) : null);
         DeviceResult result = device is null ? await Devices.CreateAsync(update, actor, token) : await Devices.UpdateAsync(device.Id, update, actor, token);
         if (result.Status == DeviceResultStatus.Success)
         {
@@ -181,6 +217,8 @@
         public string? Targets { get; set; }
         public string? Version { get; set; }
         public bool Enabled { get; set; } = true;
+        public string[]? AdapterIds { get; set; }
+        public bool IncludeIPv6 { get; set; }
         public Guid[]? Selected { get; set; }
         public string Visibility { get; set; } = "private";
         public Guid? Template { get; set; }

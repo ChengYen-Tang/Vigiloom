@@ -12,9 +12,9 @@ internal static class PingEndpoints
     {
         app.MapGet("/api/v1/devices/{id:guid}/ping/history", async (Guid id, DateTimeOffset from, DateTimeOffset to,
             string location, ResourceDevices devices, PingHistoryReader history, HttpContext context, CancellationToken token,
-            string? target = null, int page = 1, bool descending = true) =>
+            string? target = null, int page = 1, bool descending = true, string? adapterId = null) =>
         {
-            PingHistoryQuery? query = new(id, from, to, target, location, page, descending);
+            PingHistoryQuery? query = new(id, from, to, target, location, page, descending, adapterId);
             if (!PingHistoryReader.Valid(query)) return Results.ValidationProblem(new Dictionary<string, string[]> { ["range"] = ["Use a five-minute-aligned UTC range of at most seven days and a valid target and location."] });
             if (await devices.GetAsync(id, token) is null) return Results.NotFound();
             context.Response.Headers.CacheControl = "no-store";
