@@ -36,7 +36,6 @@ else
 
 @code {
     [Parameter, EditorRequired] public string Path { get; set; } = "/";
-    [Parameter] public IReadOnlyList<WorkspaceGroup> FallbackGroups { get; set; } = [];
     [Parameter] public Guid? Group { get; set; }
     [Parameter] public int? Hours { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
@@ -44,20 +43,28 @@ else
     private bool CanRead => HttpContext.User.IsInRole(WorkspaceAccess.Administrator) || HttpContext.User.IsInRole(WorkspaceAccess.ReadOnly);
     private string AllGroups => ConsoleText.GroupScope(CanRead);
 
-    protected override async Task OnParametersSetAsync()
+    protected override async Task OnInitializedAsync()
     {
-        groups.Clear();
         CancellationToken token = HttpContext.RequestAborted;
         try
         {
             if (CanRead)
             {
                 IGroupManagement directory = Services.GetRequiredService<IGroupManagement>();
-                for (int page = 1; ; page++)
+                try
                 {
-                    GroupPage rows = await directory.ListAsync(null, page, token);
-                    groups.AddRange(rows.Items.Select(item => (item.Id, item.Name)));
-                    if (rows.Items.Count == 0 || groups.Count >= rows.Total) break;
+                    DeviceGroupOption[] options = await directory.GetDeviceGroupOptionsAsync(null, token);
+                    groups.AddRange(options.Select(item => (item.Id, item.Name)));
+                }
+                catch (Exception exception) when (!token.IsCancellationRequested)
+                {
+                    Logger.LogWarning(exception, "Could not load group options, falling back to the paged directory.");
+                    for (int page = 1; ; page++)
+                    {
+                        GroupPage rows = await directory.ListAsync(null, page, token);
+                        groups.AddRange(rows.Items.Select(item => (item.Id, item.Name)));
+                        if (rows.Items.Count == 0 || groups.Count >= rows.Total) break;
+                    }
                 }
             }
             else
@@ -74,8 +81,6 @@ else
         catch (Exception exception) when (!token.IsCancellationRequested)
         {
             Logger.LogWarning(exception, "Could not read monitoring groups.");
-            if (CanRead && groups.Count == 0)
-                groups.AddRange(FallbackGroups.Select(item => (item.Id, item.Name)));
         }
     }
 

@@ -18,7 +18,7 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
 {
     private const int DisplayLimit = 10;
 
-    public async Task<WorkspaceOverview> ReadAsync(CancellationToken token, Guid? groupId = null)
+    public async Task<WorkspaceOverview> ReadAsync(CancellationToken token, Guid? groupId = null, bool includeGroups = true)
     {
         Task<(WorkspaceSection Ping, WorkspaceSection Agents)> deviceSections = ReadDeviceSectionsAsync(token, groupId);
         Task<WorkspaceSection> applicationSection = ReadApplicationSectionAsync(token, groupId);
@@ -27,7 +27,7 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
         WorkspaceSection serviceSection = await applicationSection;
         IReadOnlyList<WorkspaceGroup> groupItems = [];
         bool groupError = false;
-        if (groupId.HasValue) return new(pingSection, agentSection, serviceSection, [], false, clock.GetUtcNow());
+        if (groupId.HasValue || !includeGroups) return new(pingSection, agentSection, serviceSection, [], false, clock.GetUtcNow());
         try
         {
             GroupPage page = await groups.ListAsync(null, 1, token);

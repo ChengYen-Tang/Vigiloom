@@ -19,7 +19,7 @@
     <div class="heading page-heading">
         <h1>@Title</h1>
         <div class="actions page-tools">
-            <MonitoringFilters Path="/" Group="Group" Hours="Duration" FallbackGroups="@(overview?.Groups ?? [])" />
+            <MonitoringFilters Path="/" Group="Group" Hours="Duration" />
         </div>
     </div>
     @if (overview is { } state)
@@ -152,7 +152,7 @@
         {
             if (canRead)
             {
-                Task<WorkspaceOverview?> current = Services.GetRequiredService<IWorkspaceOverviewClient>().GetAsync(token, Group);
+                Task<WorkspaceOverview?> current = Services.GetRequiredService<IWorkspaceOverviewClient>().GetAsync(token, Group, includeGroups: false);
                 Task<string> security = ReadSecurityCountAsync(from, now, token);
                 await Task.WhenAll(current, security);
                 overview = await current;
