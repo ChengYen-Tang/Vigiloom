@@ -1,0 +1,23 @@
+@using Vigiloom.Contracts.Services
+
+<label>@T("健康檢查方式", "健康检查方式", "Health check mode")
+    <select name="Input.Mode" data-health-mode>
+        <option value="Http" selected="@(Mode == HealthCollectionMode.Http)">@ModeName(HealthCollectionMode.Http)</option>
+        <option value="Push" selected="@(Mode == HealthCollectionMode.Push)">@ModeName(HealthCollectionMode.Push)</option>
+    </select>
+</label>
+<label class="health-url" hidden="@(Mode == HealthCollectionMode.Push)">
+    @(Optional ? T("健康檢查網址（選填）", "健康检查网址（选填）", "Health URL (optional)") : T("健康檢查網址", "健康检查网址", "Health URL"))
+    <input name="Input.Endpoint" value="@Endpoint" type="url" maxlength="2048" placeholder="https://example.com/health"
+           required="@(!Optional)" disabled="@(Mode == HealthCollectionMode.Push)" />
+</label>
+
+@code {
+    [Parameter] public HealthCollectionMode Mode { get; set; }
+    [Parameter] public string? Endpoint { get; set; }
+    [Parameter] public bool Optional { get; set; }
+
+    internal static string ModeName(HealthCollectionMode mode) => mode == HealthCollectionMode.Push
+        ? T("應用主動回報", "应用主动上报", "Application push")
+        : T("平台檢查 HTTP", "平台检查 HTTP", "Platform HTTP check");
+}

@@ -10,22 +10,32 @@
 
 <WorkspaceDialog Title="@Title" CloseUrl="@Back">
     <div class="detail-stack">
-        <div><h2>@Title</h2><small>@Service.SourceName · @Service.Name · @Service.Environment</small></div>
+        <div><h2>@Title</h2><small>@Service.Name · @Service.Environment</small></div>
         @if (error is not null) { <p class="bad" role="alert">@error</p> }
         <form method="post" @formname="relink-source" @onsubmit="SaveAsync" class="form-grid">
             <AntiforgeryToken />
             <input type="hidden" name="version" value="@Service.Version" />
-            <label>@T("服務", "服务", "Application")<strong>@Service.Name · @Service.Environment</strong></label>
-            <label>@T("來源", "来源", "Source")
-                <select name="sourceId" required>
-                    <option value="">@T("選擇尚未綁定的來源", "选择尚未绑定的来源", "Select an unassigned source")</option>
-                    @foreach (ServiceSourceSummary source in choices) { <option value="@source.Id">@source.Name</option> }
-                </select>
-            </label>
-            @if (choices.Count == 0 && error is null) { <small>@T("目前沒有可用來源", "当前没有可用来源", "No unassigned sources available")</small> }
-            <div class="detail-note">@T("後續遙測將從新來源接收，既有歷史保留在此服務。", "后续遥测将从新来源接收，已有历史保留在此服务。", "Future telemetry will use this source. Existing history stays with this service.")</div>
-            <div class="actions"><a class="button" href="@Back">@T("取消", "取消", "Cancel")</a>
-                <button class="button primary" type="submit" disabled="@(choices.Count == 0)">@T("儲存對應", "保存映射", "Save mapping")</button></div>
+            <div>@T("目前來源", "当前来源", "Current source") · <strong>@Service.SourceName</strong></div>
+            @if (choices.Count == 0)
+            {
+                @if (error is null)
+                {
+                    <p>@T("沒有尚未綁定的來源", "没有尚未绑定的来源", "No unassigned sources available")</p>
+                    <div><a class="button primary" href="@QueryHelpers.AddQueryString("/settings/collector?issue=true", "applicationReturn", QueryHelpers.AddQueryString(Back, "relink", "true"))">@T("新增遙測來源", "新增遥测来源", "Add telemetry source")</a></div>
+                }
+            }
+            else
+            {
+                <label>@T("新來源", "新来源", "New source")
+                    <select name="sourceId" required>
+                        <option value="">@T("選擇尚未綁定的來源", "选择尚未绑定的来源", "Select an unassigned source")</option>
+                        @foreach (ServiceSourceSummary source in choices) { <option value="@source.Id">@source.Name</option> }
+                    </select>
+                </label>
+                <div class="detail-note">@T("後續遙測將從新來源接收，既有歷史保留在此服務。", "后续遥测将从新来源接收，已有历史保留在此服务。", "Future telemetry will use this source. Existing history stays with this service.")</div>
+                <div class="actions"><a class="button" href="@Back">@T("取消", "取消", "Cancel")</a>
+                    <button class="button primary" type="submit">@T("儲存對應", "保存映射", "Save mapping")</button></div>
+            }
         </form>
     </div>
 </WorkspaceDialog>
@@ -43,12 +53,8 @@
         choices.Clear();
         try
         {
-            for (int page = 1; page <= 200; page++)
-            {
-                IReadOnlyList<ServiceSourceSummary> batch = await Sources.ListAsync(page, HttpContext.RequestAborted);
-                choices.AddRange(batch.Where(item => !item.IsSelf && !item.InUse && !item.RevokedAt.HasValue && item.Id != Service.SourceId));
-                if (batch.Count < 50) break;
-            }
+            IReadOnlyList<ServiceSourceSummary> active = await Sources.ActiveAsync(HttpContext.RequestAborted);
+            choices.AddRange(active.Where(item => !item.IsSelf && !item.InUse && item.Id != Service.SourceId));
         }
         catch (HttpRequestException exception)
         {

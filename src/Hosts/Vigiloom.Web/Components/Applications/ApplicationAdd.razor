@@ -1,5 +1,6 @@
 @using System.ComponentModel.DataAnnotations
 @using System.Security.Claims
+@using Microsoft.AspNetCore.WebUtilities
 @using Vigiloom.Contracts.Resources
 @using Vigiloom.Contracts.Services
 @using Vigiloom.Web.Services
@@ -19,23 +20,32 @@
             <label>@T("顯示名稱", "显示名称", "Display name")<InputText @bind-Value="Input.Name" required maxlength="128" /></label>
             <label>@T("遙測來源", "遥测来源", "Telemetry source")
                 <InputSelect @bind-Value="Input.Source" required>
-                    <option value="">—</option>
+                    <option value="">@T("選擇遙測來源", "选择遥测来源", "Select a telemetry source")</option>
                     @foreach (ServiceSourceSummary source in sources) { <option value="@source.Id">@source.Name</option> }
                 </InputSelect>
             </label>
-            <div class="cards">
-                <label>service.name<InputText @bind-Value="Input.Key" required maxlength="128" /></label>
-                <label>service.namespace<InputText @bind-Value="Input.Namespace" maxlength="128" /></label>
-                <label>deployment.environment.name<InputText @bind-Value="Input.Environment" required maxlength="128" /></label>
+            @if (sources.Count == 0)
+            {
+                <a href="@QueryHelpers.AddQueryString("/settings/collector?issue=true", "applicationReturn", QueryHelpers.AddQueryString(Close, "add", "true"))">@T("新增遙測來源", "新增遥测来源", "Add telemetry source")</a>
+            }
+            <div class="application-identity">
+                <label>@T("服務名稱", "服务名称", "Service name")
+                    <InputText @bind-Value="Input.Key" required maxlength="128" />
+                    <small>service.name</small>
+                </label>
+                <label>@T("部署環境", "部署环境", "Environment")
+                    <InputText @bind-Value="Input.Environment" required maxlength="128" />
+                    <small>deployment.environment.name</small>
+                </label>
+                <label>@T("命名空間（選填）", "命名空间（选填）", "Namespace (optional)")
+                    <InputText @bind-Value="Input.Namespace" maxlength="128" />
+                    <small>service.namespace</small>
+                </label>
             </div>
-            <label>@T("健康檢查方式", "健康检查方式", "Health check mode")
-                <InputSelect @bind-Value="Input.Mode">
-                    <option value="Http">@T("平台檢查 HTTP", "平台检查 HTTP", "Platform HTTP check")</option>
-                    <option value="Push">@T("應用主動回報", "应用主动上报", "Application push")</option>
-                </InputSelect>
-            </label>
-            <label>@T("HTTP 健康網址（選填）", "HTTP 健康网址（选填）", "Health URL (optional)")<InputText @bind-Value="Input.Endpoint" maxlength="2048" type="url" /></label>
-            <div><button type="submit" class="button primary">@T("加入", "加入", "Add")</button></div>
+            <div class="application-health-fields">
+                <HealthModeFields Mode="Input.Mode" Endpoint="@Input.Endpoint" Optional="true" />
+            </div>
+            <div><button type="submit" disabled="@(sources.Count == 0)" class="button primary">@T("加入", "加入", "Add")</button></div>
         </EditForm>
     }
 </WorkspaceDialog>
@@ -51,7 +61,7 @@
     protected override async Task OnParametersSetAsync()
     {
         Input ??= new();
-        sources = (await Sources.ListAsync(1, HttpContext.RequestAborted)).Where(item => !item.RevokedAt.HasValue).ToArray();
+        sources = await Sources.ActiveAsync(HttpContext.RequestAborted);
     }
 
     private async Task AddAsync()

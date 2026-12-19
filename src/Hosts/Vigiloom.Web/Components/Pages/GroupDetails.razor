@@ -21,7 +21,7 @@
         <ul class="list">
             @foreach (ServiceInstanceDetails instance in instances?.Items ?? [])
             {
-                <li class="heading" @key="instance.Id">@instance.Name <span>@Vigiloom.Web.Components.Applications.ApplicationList.Label(instance.Health ?? ServiceHealthState.Unknown)</span></li>
+                <li class="heading" @key="instance.Id">@instance.Name <span>@Vigiloom.Web.Components.Applications.ApplicationStatus.Label(instance.Health ?? ServiceHealthState.Unknown)</span></li>
             }
         </ul>
         <a href="@ResourceLink(selected)">@T("查看服務", "查看服务", "View application") ›</a>

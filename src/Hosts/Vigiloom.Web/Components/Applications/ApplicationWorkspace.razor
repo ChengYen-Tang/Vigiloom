@@ -15,13 +15,14 @@
     @if (data is not { } workspace) { <h1>@T("找不到服務", "找不到服务", "Application unavailable")</h1><a href="@Back">@T("回到應用服務", "返回应用服务", "Back to applications")</a> }
     else
     {
+        ApplicationStatus status = new(workspace);
         <div class="heading workstation-heading">
             <div><small><a href="@Back">@T("應用服務", "应用服务", "Applications")</a> / @workspace.Detail.Environment</small><h1>@workspace.Detail.Name</h1></div>
             <div class="actions">
-                <span class="badge @ApplicationList.Tone(State)">@ApplicationList.Label(State)</span>
+                <span class="badge @status.Tone">@status.Text</span>
                 <AuthorizeView Roles="@WorkspaceAccess.Administrator">
-                    <a class="button" aria-haspopup="dialog" href="@Navigation.GetUriWithQueryParameter("sources", true)">@T("健康與遙測來源", "健康与遥测来源", "Health & telemetry sources")</a>
-                    <a class="button primary" aria-haspopup="dialog" href="@Navigation.GetUriWithQueryParameter("edit", true)">@T("編輯服務", "编辑服务", "Edit application")</a>
+                    <a class="button @(status.SourceRevoked ? "primary" : "")" aria-haspopup="dialog" href="@Navigation.GetUriWithQueryParameter("sources", true)">@T("健康與遙測來源", "健康与遥测来源", "Health & telemetry sources")</a>
+                    <a class="button @(status.SourceRevoked ? "" : "primary")" aria-haspopup="dialog" href="@Navigation.GetUriWithQueryParameter("edit", true)">@T("編輯健康檢查", "编辑健康检查", "Edit health checks")</a>
                     <a class="button" href="@PublicationLink">@T("公開設定", "公开设置", "Publication settings")</a>
                 </AuthorizeView>
             </div>
@@ -43,7 +44,7 @@
                     <tbody>@foreach (ServiceInstanceDetails item in workspace.Instances?.Items ?? [])
                     {
                         ServiceHealthState state = item.Health ?? ServiceHealthState.Unknown;
-                        <tr><td data-label="@T("名稱", "名称", "Name")">@item.Name</td><td data-label="@T("健康", "健康", "Health")"><span class="badge @ApplicationList.Tone(state)">@(item.Retired ? T("已移除", "已移除", "Retired") : ApplicationList.Label(state))</span></td>
+                        <tr><td data-label="@T("名稱", "名称", "Name")">@item.Name</td><td data-label="@T("健康", "健康", "Health")"><span class="badge @ApplicationStatus.Color(state)">@(item.Retired ? T("已移除", "已移除", "Retired") : ApplicationStatus.Label(state))</span></td>
                             <td data-label="@Created">@ConsoleText.Time(item.CreatedAt)</td>
                             <td><div class="actions">
                                 <a class="button" href="@Link("events", instance: item.Id)">@T("關聯證據", "关联证据", "Related evidence")</a>
@@ -84,31 +85,54 @@
         }
         else
         {
-            <div class="cards">
-                <StatCard Title="@T("服務健康", "服务健康", "Application health")" Value="@ApplicationList.Label(State)" Tone="@ApplicationList.Tone(State)"
-                          Detail="@(workspace.Health is { } health ? $"{health.Participants} {T("個檢查", "个检查", "checks")}" : null)" />
-                <StatCard Title="@T("HTTP 錯誤率", "HTTP 错误率", "HTTP error rate")" Value="@(workspace.Metrics?.ErrorRatio is double ratio ? ratio.ToString("P2") : "—")" Tone="@(workspace.Metrics?.ErrorRatio > 0 ? "warn" : "")"
-                          Detail="@(workspace.Metrics?.RequestCount is long count ? $"{count:N0} {T("個請求", "个请求", "requests")}" : null)" />
-                <StatCard Title="@T("P95 延遲", "P95 延迟", "P95 latency")" Value="@ConsoleText.Number(workspace.Metrics?.P95Milliseconds, "ms")" />
-                <StatCard Title="@T("最近遙測", "最近遥测", "Latest telemetry")" Value="@ConsoleText.Time(new[] { workspace.Detail.LastLogReceivedAt, workspace.Detail.LastTraceReceivedAt, workspace.Detail.LastMetricReceivedAt }.Max(), "HH:mm")" Tone="blue" Detail="UTC" />
-            </div>
-            <section class="card">
-                <div class="heading"><h2>@Latency</h2><small>@T("過去 30 分鐘", "过去 30 分钟", "Last 30 minutes") · UTC</small></div>
-                <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Latency" Points="points" Unit="ms" ShowSymbols="false" Height="190px" />
-            </section>
+            DateTimeOffset? latest = workspace.LatestTelemetry;
+            bool hasTrend = workspace.Metrics?.Buckets.Any(bucket => bucket.P95Milliseconds.HasValue) == true;
+            @if (workspace.HasHttpMetrics || latest.HasValue)
+            {
+                <div class="cards">
+                    @if (workspace.HasHttpMetrics)
+                    {
+                        <StatCard Title="@T("HTTP 錯誤率", "HTTP 错误率", "HTTP error rate")" Value="@(workspace.Metrics?.ErrorRatio is double ratio ? ratio.ToString("P2") : "—")" Tone="@(workspace.Metrics?.ErrorRatio > 0 ? "warn" : "")"
+                                  Detail="@(workspace.Metrics?.RequestCount is long count ? $"{count:N0} {T("個請求", "个请求", "requests")}" : null)" />
+                    }
+                    @if (workspace.Metrics?.P95Milliseconds is double latency)
+                    {
+                        <StatCard Title="@Latency" Value="@ConsoleText.Number(latency, "ms")" />
+                    }
+                    @if (latest.HasValue)
+                    {
+                        <StatCard Title="@T("最近遙測", "最近遥测", "Latest telemetry")" Value="@ConsoleText.Time(latest)" Detail="UTC" />
+                    }
+                </div>
+            }
+            else if (!hasTrend)
+            {
+                <p class="muted">@T("尚無遙測資料", "暂无遥测数据", "No telemetry available")</p>
+            }
+            @if (hasTrend)
+            {
+                <section class="card">
+                    <div class="heading"><h2>@Latency</h2><small>@T("過去 30 分鐘", "过去 30 分钟", "Last 30 minutes") · UTC</small></div>
+                    <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Latency" Points="points" Unit="ms" ShowSymbols="false" Height="190px" />
+                </section>
+            }
             <section class="card">
                 <div class="heading" id="checks">
                     <h2>@T("健康歷史", "健康历史", "Health history")</h2>
+                    @if (workspace.Health is { Participants: > 0 } health)
+                    {
+                        <small>@health.Participants @T("個檢查", "个检查", "checks")</small>
+                    }
                     <a class="button" href="@(ShowChecks ? Link("health", checks: false) + "#checks" : ChecksLink(1))" aria-expanded="@ShowChecks.ToString().ToLowerInvariant()">
                         @(ShowChecks ? T("收合檢查紀錄", "收起检查记录", "Hide checks") : T("近期健康檢查", "近期健康检查", "Recent health checks"))
                     </a>
                 </div>
-                @if (workspace.History is { Intervals.Count: > 0 } history)
+                @if (workspace.History is { Intervals.Count: > 0, Coverage: > 0 } history)
                 {
                     <div class="history-strip">
                         @foreach (ServiceHealthInterval interval in history.Intervals)
                         {
-                            <span class="@ApplicationList.Tone(interval.State)" title="@($"{interval.Start:HH:mm}–{interval.End:HH:mm} UTC · {ApplicationList.Label(interval.State)}")"></span>
+                            <span class="@ApplicationStatus.Color(interval.State)" title="@($"{interval.Start:HH:mm}–{interval.End:HH:mm} UTC · {ApplicationStatus.Label(interval.State)}")"></span>
                         }
                     </div>
                 }
@@ -180,7 +204,6 @@
     private int Number => Math.Clamp(Page ?? 1, 1, Active == "events" ? 100 : 1000);
     private string Active => Tab is "instances" or "events" ? Tab
         : new Uri(Navigation.Uri).AbsolutePath.EndsWith("/instances", StringComparison.Ordinal) ? "instances" : new Uri(Navigation.Uri).AbsolutePath.EndsWith("/incident-evidence", StringComparison.Ordinal) ? "events" : "health";
-    private ServiceHealthState State => data?.Health?.State ?? ServiceHealthState.Unknown;
     private InventoryContext Inventory => InventoryContext.Read(HttpContext.Request.Query);
     private string Back => Inventory.Back("/services", Group, "health");
     private static string Latency => T("P95 延遲", "P95 延迟", "P95 latency");

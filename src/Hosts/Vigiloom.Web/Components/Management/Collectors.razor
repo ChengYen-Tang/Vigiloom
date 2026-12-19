@@ -12,7 +12,7 @@
 @inject NavigationManager Navigation
 
 <PageTitle>@Title - Vigiloom</PageTitle>
-<SettingsDialog Title="@Title" Size="wide">
+<SettingsDialog Title="@Title" Size="wide" CloseUrl="@ApplicationClose">
     <div class="heading">
         <div>
             <small><a href="@SettingsDialog.Home(SettingsSearch)">@T("平台管理", "平台管理", "Settings")</a></small>
@@ -120,6 +120,10 @@
     private bool HasMoreCollectors => collectorItems.Count == 50 && CollectorNumber < 2000;
     [SupplyParameterFromQuery] private Guid? CollectorId { get; set; }
     [SupplyParameterFromQuery] private string? SettingsSearch { get; set; }
+    [SupplyParameterFromQuery] private string? ApplicationReturn { get; set; }
+    private string? ApplicationClose => ApplicationReturn is { } path &&
+        (path.StartsWith("/services/", StringComparison.Ordinal) || path.StartsWith("/services?", StringComparison.Ordinal)) &&
+        Microsoft.AspNetCore.Http.HttpResults.RedirectHttpResult.IsLocalUrl(path) ? path : null;
     [SupplyParameterFromQuery] private int? Page { get; set; }
     private int Number => secret is null ? Math.Clamp(Page ?? 1, 1, 200) : 1;
     private string ListLink => CollectorLink(CollectorNumber);
@@ -128,6 +132,7 @@
     {
         string path = id is Guid value ? $"/settings/collector?collectorId={value:D}" : "/settings/collector";
         string url = SettingsDialog.Link(path, SettingsSearch, Number);
+        if (ApplicationClose is string back) url = QueryHelpers.AddQueryString(url, "applicationReturn", back);
         return number > 1 ? QueryHelpers.AddQueryString(url, "collectorPage", number.ToString(CultureInfo.InvariantCulture)) : url;
     }
     private RenderFragment SourceNavigation => @<div class="actions">

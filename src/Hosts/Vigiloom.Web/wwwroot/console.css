@@ -240,6 +240,15 @@ fieldset { min-width: 0; border: 1px solid var(--border); border-radius: 8px; pa
 .runtime-filters input[type=number] { width: 7em; }
 .form-grid { display: grid; gap: 12px; }
 .form-grid label > input:not([type="checkbox"]) { width: 100%; }
+.health-url[hidden] { display: none; }
+.application-identity { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(184px, 100%), 1fr)); }
+.application-identity small { overflow-wrap: anywhere; font-size: 12px; }
+.application-identity label { align-content: start; color: var(--text); }
+.application-identity small, .application-identity input { min-width: 0; }
+.application-identity, .application-health-fields { border-top: 1px solid var(--border); padding-top: 16px; }
+.application-health-fields { display: grid; gap: 12px; }
+.application-target { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.application-target small { overflow-wrap: anywhere; }
 .record-meta { display: block; overflow-wrap: anywhere; color: var(--muted); }
 .longest-span { font-weight: 700; }
 .group-editor .filters label:first-of-type { flex: 1 1 15rem; }

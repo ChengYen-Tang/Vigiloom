@@ -12,25 +12,39 @@
         <ul class="list">
             @foreach (HealthTargetSnapshot item in targets)
             {
-                <li class="heading"><span>@item.Mode · @item.Endpoint</span><a class="button" href="@Navigation.GetUriWithQueryParameter("target", item.Id)">@T("編輯", "编辑", "Edit")</a></li>
+                <li class="heading" @key="item.Id">
+                    <span class="application-target">@HealthModeFields.ModeName(item.Mode)
+                        @if (item.Mode == HealthCollectionMode.Http) { <small>@item.Endpoint</small> }
+                        @if (!item.Enabled) { <small>@T("已停用", "已停用", "Disabled")</small> }
+                    </span>
+                    <a class="button" aria-current="@(Target == item.Id ? "true" : null)" href="@Navigation.GetUriWithQueryParameter("target", item.Id)">@T("編輯", "编辑", "Edit")</a>
+                </li>
             }
         </ul>
     }
-    <EditForm Model="Input" FormName="application-health" method="post" OnValidSubmit="SaveAsync" class="form-grid">
-        <DataAnnotationsValidator /><input type="hidden" name="Input.Version" value="@Input.Version" />
-        <label>@T("健康檢查方式", "健康检查方式", "Health check mode")
-            <InputSelect @bind-Value="Input.Mode"><option value="Http">HTTP</option><option value="Push">@T("應用主動回報", "应用主动上报", "Application push")</option></InputSelect>
-        </label>
-        <label>@T("健康檢查網址", "健康检查网址", "Health URL")<InputText @bind-Value="Input.Endpoint" type="url" maxlength="2048" /></label>
-        <div class="cards">
-            <label>@T("間隔（秒）", "间隔（秒）", "Interval (s)")<InputNumber @bind-Value="Input.Interval" min="1" required /></label>
-            <label>@T("逾時（秒）", "超时（秒）", "Timeout (s)")<InputNumber @bind-Value="Input.Timeout" min="1" required /></label>
-            <label>@T("失敗門檻", "失败阈值", "Failure threshold")<InputNumber @bind-Value="Input.Failures" min="1" required /></label>
-            <label>@T("恢復門檻", "恢复阈值", "Recovery threshold")<InputNumber @bind-Value="Input.Recovery" min="1" required /></label>
-        </div>
-        <label class="check"><InputCheckbox @bind-Value="Input.Enabled" />@T("啟用健康檢查", "启用健康检查", "Enable health check")</label>
-        <div><button type="submit" class="button primary">@T("儲存", "保存", "Save")</button></div>
-    </EditForm>
+    @if (Input is not null && Target.HasValue && target is null)
+    {
+        <p role="alert">@T("找不到這項健康檢查", "找不到这项健康检查", "Health check not found")</p>
+    }
+    else if (Input is not null)
+    {
+        <EditForm Model="Input" FormName="application-health" method="post" OnValidSubmit="SaveAsync" class="form-grid">
+            <DataAnnotationsValidator /><input type="hidden" name="Input.Version" value="@Input.Version" />
+            <div class="heading">
+                <h3>@(Target.HasValue ? T("修改檢查", "修改检查", "Edit check") : T("新增檢查", "新增检查", "Add check"))</h3>
+                @if (Target.HasValue) { <a href="@Navigation.GetUriWithQueryParameter("target", (Guid?)null)">@T("新增檢查", "新增检查", "Add check")</a> }
+            </div>
+            <HealthModeFields Mode="Input.Mode" Endpoint="@Input.Endpoint" />
+            <div class="cards">
+                <label>@T("間隔（秒）", "间隔（秒）", "Interval (s)")<InputNumber @bind-Value="Input.Interval" min="5" max="3600" required /></label>
+                <label>@T("逾時（秒）", "超时（秒）", "Timeout (s)")<InputNumber @bind-Value="Input.Timeout" min="1" max="60" required /></label>
+                <label>@T("失敗門檻", "失败阈值", "Failure threshold")<InputNumber @bind-Value="Input.Failures" min="1" max="10" required /></label>
+                <label>@T("恢復門檻", "恢复阈值", "Recovery threshold")<InputNumber @bind-Value="Input.Recovery" min="1" max="10" required /></label>
+            </div>
+            <label class="check"><InputCheckbox @bind-Value="Input.Enabled" />@T("啟用健康檢查", "启用健康检查", "Enable health check")</label>
+            <div><button type="submit" class="button primary">@T("儲存", "保存", "Save")</button></div>
+        </EditForm>
+    }
 </WorkspaceDialog>
 
 @code {
@@ -55,7 +69,12 @@
     private async Task SaveAsync()
     {
         if (Target.HasValue && target is null || !Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return;
-        HealthTargetInput update = new(Input.Mode == HealthCollectionMode.Push ? "" : Input.Endpoint.Trim(),
+        if (Input.Timeout > Input.Interval)
+        {
+            message = T("逾時不能超過檢查間隔", "超时不能超过检查间隔", "Timeout cannot exceed the check interval");
+            return;
+        }
+        HealthTargetInput update = new(Input.Mode == HealthCollectionMode.Push ? "" : Input.Endpoint?.Trim() ?? "",
             Input.Interval, Input.Timeout, Input.Failures, Input.Recovery, Input.Enabled, Input.Version, Input.Mode);
         CancellationToken token = HttpContext.RequestAborted;
         try
@@ -67,7 +86,9 @@
         }
         catch (ArgumentException) { Invalid(); }
     }
-    private void Invalid() => message = T("無法儲存健康檢查，請確認網址、網段和設定後重試。", "无法保存健康检查，请确认网址、网段和设置后重试。", "Could not save the health check. Verify the URL, allowed networks and settings.");
+    private void Invalid() => message = Input.Mode == HealthCollectionMode.Push
+        ? T("無法儲存，請確認回報設定後重試", "无法保存，请确认上报设置后重试", "Could not save. Check the push settings and try again.")
+        : T("無法儲存健康檢查，請確認網址、網段和設定後重試。", "无法保存健康检查，请确认网址、网段和设置后重试。", "Could not save the health check. Verify the URL, allowed networks and settings.");
     private sealed class Entry
     {
         public string Version { get; set; } = "";

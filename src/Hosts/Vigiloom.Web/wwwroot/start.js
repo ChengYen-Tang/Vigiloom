@@ -35,9 +35,21 @@ document.addEventListener("reset", event => {
     if (warning) warning.hidden = true;
 });
 
+function syncHealthUrl(mode) {
+    const endpoint = mode.form.elements.namedItem("Input.Endpoint");
+    endpoint.disabled = mode.value === "Push";
+    endpoint.closest("label").hidden = endpoint.disabled;
+}
+
+document.addEventListener("change", event => {
+    if (event.target.matches("[data-health-mode]")) syncHealthUrl(event.target);
+});
+
 function openWorkspaceDialog() {
     const dialog = document.querySelector("[data-workspace-dialog]:not([inert] *)");
     if (!dialog) return;
+    const mode = dialog.querySelector("[data-health-mode]");
+    if (mode) syncHealthUrl(mode);
     if (!dialog.open) dialog.showModal();
     dialog.querySelector("[data-device-preview]")?.focus();
 }

@@ -11,9 +11,13 @@
             {
                 @Choice("Unknown", Applications ? T("等待資料", "等待数据", "Waiting for data") : T("無資料", "无数据", "No data"), waiting, "muted")
             }
-            @if (inactive > 0)
+            @if (Applications && (inactive > 0 || Filter == "Inactive"))
             {
-                <span class="muted">@T("未監控", "未监控", "Inactive") <strong>@inactive</strong></span>
+                @Choice("Inactive", InactiveLabel, inactive, "muted")
+            }
+            else if (inactive > 0)
+            {
+                <span class="muted">@InactiveLabel <strong>@inactive</strong></span>
             }
             @if (Agents is not null)
             {
@@ -39,6 +43,7 @@ else if (Section.Unavailable)
     [Parameter] public WorkspaceSection? Agents { get; set; }
     [Parameter] public bool Applications { get; set; }
     internal static string AffectedLabel => T("異常或警告", "异常或警告", "Unhealthy or degraded");
+    internal static string InactiveLabel => T("未監控", "未监控", "Inactive");
 
     private RenderFragment Choice(string? value, string label, int count, string tone) => @<a
         href="@Link(value)" aria-current="@(Filter == value ? "true" : null)" class="@(count == 0 ? "muted" : tone)">

@@ -13,6 +13,18 @@ internal sealed class SourceManagement(HttpClient client)
         await client.GetFromJsonAsync<ServiceSourceSummary[]>($"internal/v1/observation-sources?page={page}", token)
         ?? throw new InvalidOperationException("Observation service returned an empty source list.");
 
+    internal async Task<IReadOnlyList<ServiceSourceSummary>> ActiveAsync(CancellationToken token)
+    {
+        List<ServiceSourceSummary> active = [];
+        for (int page = 1; page <= 200; page++)
+        {
+            IReadOnlyList<ServiceSourceSummary> batch = await ListAsync(page, token);
+            active.AddRange(batch.Where(item => !item.RevokedAt.HasValue));
+            if (batch.Count < 50) break;
+        }
+        return active;
+    }
+
     public Task<SourceCredentialIssue> IssueAsync(string name, Guid actor, CancellationToken token) =>
         PostAsync<SourceCredentialIssue>("internal/v1/observation-sources", new IssueServiceSourceCommand(name, actor), token);
 

@@ -13,6 +13,7 @@ using Vigiloom.Contracts.Services;
 using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Groups;
 using Vigiloom.Web.ServiceDetails;
+using Vigiloom.Web.Services;
 using Vigiloom.Web.Tests.Fixtures;
 using ServiceDetailsDto = Vigiloom.Contracts.Services.ServiceDetails;
 
@@ -39,6 +40,7 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
             builder.ConfigureTestServices(services =>
             {
                 services.AddHttpClient<ServiceQueries>().ConfigurePrimaryHttpMessageHandler(() => data);
+                services.AddHttpClient<HealthAdmin>().ConfigurePrimaryHttpMessageHandler(() => data);
                 services.AddHttpClient<RemoteServiceMembership>().ConfigurePrimaryHttpMessageHandler(() => new Groups());
             });
         });
@@ -52,6 +54,10 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
         await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
         Assert.AreEqual(0, data.ProbeReads);
+        await Assertions.Expect(page.GetByText("來源已撤銷", new() { Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(page.GetByText("尚無遙測資料", new() { Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "P95 延遲" })).ToHaveCountAsync(0);
+        await Assertions.Expect(page.GetByRole(AriaRole.Link, new() { Name = "健康與遙測來源" })).ToHaveCountAsync(0);
         await page.GetByRole(AriaRole.Link, new() { Name = "近期健康檢查" }).ClickAsync();
         await Assertions.Expect(page.GetByText("連線失敗", new() { Exact = true })).ToBeVisibleAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "實例", Exact = true }).ClickAsync();
@@ -83,6 +89,23 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
             await dialog.GetByRole(AriaRole.Button, new() { Name = "返回證據" }).ClickAsync();
             await Assertions.Expect(dialog).ToBeHiddenAsync();
         }
+
+        await using IBrowserContext adminContext = await browser.NewContextAsync();
+        IPage admin = await adminContext.NewPageAsync();
+        await admin.GotoAsync(new Uri(web.ClientOptions.BaseAddress, $"/services/{id:D}?edit=true").AbsoluteUri);
+        await admin.GetByLabel("帳號", new() { Exact = true }).FillAsync("admin");
+        await admin.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
+        await admin.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
+        ILocator editor = admin.GetByRole(AriaRole.Dialog);
+        ILocator endpoint = editor.GetByLabel("健康檢查網址");
+        await endpoint.FillAsync("https://example.org/health", new() { Timeout = 8000 });
+        await editor.GetByLabel("健康檢查方式").SelectOptionAsync("Push");
+        await Assertions.Expect(endpoint).ToBeHiddenAsync();
+        await Assertions.Expect(endpoint).ToBeDisabledAsync();
+        await editor.GetByRole(AriaRole.Button, new() { Name = "儲存" }).ClickAsync();
+        await Assertions.Expect(editor).ToHaveCountAsync(0);
+        Assert.AreEqual(HealthCollectionMode.Push, data.Saved?.Mode);
+        Assert.AreEqual("", data.Saved?.Endpoint);
     }, context.CancellationToken);
 
     private sealed class ServiceHandler(Guid id) : HttpMessageHandler
@@ -92,6 +115,7 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         private int evidenceReads;
         public Guid InstanceId { get; } = Guid.CreateVersion7();
         public int ProbeReads { get; private set; }
+        public HealthTargetInput? Saved { get; private set; }
         public string? LastTraceId { get; private set; }
         public int LastTracePage { get; private set; }
         public DateTimeOffset LastTraceFrom { get; private set; }
@@ -103,9 +127,18 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
             Uri uri = request.RequestUri!;
             DateTimeOffset now = DateTimeOffset.UtcNow;
             Dictionary<string, StringValues> query = QueryHelpers.ParseQuery(uri.Query);
+            if (uri.AbsolutePath == "/internal/v1/health-admin/targets")
+            {
+                await Task.Yield();
+                if (request.Method == HttpMethod.Get)
+                    return new(HttpStatusCode.OK) { Content = JsonContent.Create(Array.Empty<HealthTargetSnapshot>()) };
+                CreateHealthTargetCommand? command = await request.Content!.ReadFromJsonAsync<CreateHealthTargetCommand>(cancellationToken: token);
+                Saved = command?.Input.Settings;
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new HealthTargetResult(HealthTargetStatus.Saved)) };
+            }
             object data = uri.AbsolutePath.TrimEnd('/') switch
             {
-                string path when path == $"/internal/v1/services/{id:D}" => new ServiceDetailsDto(id, "Orders", "orders", "test", "prod", now, false, false, null, null, null, now),
+                string path when path == $"/internal/v1/services/{id:D}" => new ServiceDetailsDto(id, "Orders", "orders", "test", "prod", now, false, true, null, null, null, now),
                 string path when path == $"/internal/v1/health/{id:D}/status" => new ServiceHealthStatus(ServiceHealthState.Unknown, 0, 0),
                 string path when path == $"/internal/v1/health/{id:D}/history" => new ServiceHealthHistory([], null, 1),
                 string path when path == $"/internal/v1/services/{id:D}/http-metrics" => new ServiceHttpMetrics("Missing", null, null, null, null, null),

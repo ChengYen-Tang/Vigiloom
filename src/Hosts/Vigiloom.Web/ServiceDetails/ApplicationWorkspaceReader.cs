@@ -55,6 +55,8 @@ internal sealed class ApplicationWorkspaceReader(AuthenticationStateProvider aut
 
 public sealed record ApplicationWorkspaceData(ServiceDetailsDto Detail, ServiceHealthStatus? Health)
 {
+    internal DateTimeOffset? LatestTelemetry => new[] { Detail.LastLogReceivedAt, Detail.LastMetricReceivedAt, Detail.LastTraceReceivedAt }.Max();
+    internal bool HasHttpMetrics => Metrics is { RequestCount: not null } or { ErrorRatio: not null } or { P95Milliseconds: not null };
     internal ServiceInstancePage? Instances { get; init; }
     internal DateTimeOffset? From { get; init; }
     internal HealthObservationPage? Probes { get; init; }

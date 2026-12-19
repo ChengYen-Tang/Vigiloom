@@ -187,7 +187,10 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
     }
 
     internal static bool IsInactive(PublicHealthOverview state) =>
-        state.CollectionStopped || state.SourceRevoked || state.Status.UnknownReasons == ServiceHealthUnknownReason.Disabled;
+        IsInactive(state.CollectionStopped, state.SourceRevoked, state.Status.UnknownReasons);
+
+    internal static bool IsInactive(bool stopped, bool revoked, ServiceHealthUnknownReason? reason) =>
+        stopped || revoked || reason == ServiceHealthUnknownReason.Disabled;
 
     private async Task<WorkspaceSection> ReadServicesAsync(CancellationToken token, Guid? groupId, bool includeTelemetry)
     {
