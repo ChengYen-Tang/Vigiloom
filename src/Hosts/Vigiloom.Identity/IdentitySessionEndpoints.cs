@@ -15,32 +15,22 @@ internal static class IdentitySessionEndpoints
         // Internal only: the caller must independently check its session expiration.
         app.MapPost("/internal/identity/sessions/validate", async (
             ValidateSessionRequest request, HttpContext context, IdentityAccessDbContext db,
-            UserManager<Account> users, IOptions<IdentityOptions> options) =>
+            UserManager<Account> users) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            if (request.AccountId == Guid.Empty || string.IsNullOrEmpty(request.SecurityStamp))
-                return Results.Unauthorized();
-            ClaimsIdentity claims = new([
-                new Claim(options.Value.ClaimsIdentity.UserIdClaimType, request.AccountId.ToString("D")),
-                new Claim(options.Value.ClaimsIdentity.SecurityStampClaimType, request.SecurityStamp)
-            ]);
-            Account? account = await CurrentAccount.FindValidAsync(db, users, new ClaimsPrincipal(claims), options, request.AllowLockedOut);
+            Account? account = await CurrentAccount.ReadValidAsync(db, users, request.AccountId, request.SecurityStamp,
+                request.AllowLockedOut, context.RequestAborted);
             if (account is null) return Results.Unauthorized();
             IList<string> roles = await users.GetRolesAsync(account);
             return Results.Ok(new ValidatedSessionResponse(account.Id, account.UserName ?? "", roles.ToArray()));
         });
         app.MapPost("/internal/identity/cookies/validate", async (
             ValidateSessionRequest request, HttpContext context, IdentityAccessDbContext db,
-            UserManager<Account> users, IOptions<IdentityOptions> options, IUserClaimsPrincipalFactory<Account> factory) =>
+            UserManager<Account> users, IUserClaimsPrincipalFactory<Account> factory) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            if (request.AccountId == Guid.Empty || string.IsNullOrEmpty(request.SecurityStamp))
-                return Results.Unauthorized();
-            ClaimsIdentity identity = new([
-                new Claim(options.Value.ClaimsIdentity.UserIdClaimType, request.AccountId.ToString("D")),
-                new Claim(options.Value.ClaimsIdentity.SecurityStampClaimType, request.SecurityStamp)
-            ]);
-            Account? account = await CurrentAccount.FindValidAsync(db, users, new ClaimsPrincipal(identity), options, allowLockedOut: true);
+            Account? account = await CurrentAccount.ReadValidAsync(db, users, request.AccountId, request.SecurityStamp,
+                allowLockedOut: true, context.RequestAborted);
             if (account is null) return Results.Unauthorized();
             ClaimsPrincipal principal = await factory.CreateAsync(account);
             return Results.Ok(new ValidatedCookieResponse(principal.Claims.Select(claim =>
@@ -48,16 +38,11 @@ internal static class IdentitySessionEndpoints
         });
         app.MapPost("/internal/identity/two-factor/validate", async (
             ValidateSessionRequest request, HttpContext context, IdentityAccessDbContext db,
-            UserManager<Account> users, IOptions<IdentityOptions> options) =>
+            UserManager<Account> users) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            if (request.AccountId == Guid.Empty || string.IsNullOrEmpty(request.SecurityStamp))
-                return Results.Unauthorized();
-            ClaimsIdentity identity = new([
-                new Claim(options.Value.ClaimsIdentity.UserIdClaimType, request.AccountId.ToString("D")),
-                new Claim(options.Value.ClaimsIdentity.SecurityStampClaimType, request.SecurityStamp)
-            ]);
-            Account? account = await CurrentAccount.FindValidAsync(db, users, new ClaimsPrincipal(identity), options);
+            Account? account = await CurrentAccount.ReadValidAsync(db, users, request.AccountId, request.SecurityStamp,
+                allowLockedOut: false, context.RequestAborted);
             return account is not null && await users.GetTwoFactorEnabledAsync(account)
                 ? Results.NoContent() : Results.Unauthorized();
         });
