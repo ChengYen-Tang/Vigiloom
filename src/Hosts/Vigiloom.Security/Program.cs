@@ -70,6 +70,7 @@ builder.Services.AddScoped<AgentSecuritySettings>();
 builder.Services.AddScoped<IBaselineSource, BaselineSource>();
 builder.Services.AddScoped<InventoryConfiguration>();
 builder.Services.AddScoped<InventoryQuery>();
+builder.Services.AddScoped<RuntimeQuery>();
 builder.Services.AddScoped<InventoryAuditFeed>();
 builder.Services.AddScoped<InventoryChangeQuery>();
 builder.Services.AddScoped<IntegrityConfiguration>();
@@ -320,6 +321,12 @@ inventory.MapGet("/", (Guid deviceId, Guid? agentId, InventoryQuery query, Cance
 inventory.MapGet("/pending-updates", async (Guid deviceId, Guid agentId, InventoryQuery query, CancellationToken token) =>
 {
     try { return Results.Ok(new { Count = await query.GetPendingUpdatesAsync(deviceId, agentId, token) }); }
+    catch (ArgumentException) { return Results.BadRequest(); }
+});
+inventory.MapGet("/runtime", async (Guid deviceId, Guid agentId, InventorySource source, string? search,
+    string? state, string? protocol, int? port, int page, RuntimeQuery query, CancellationToken token) =>
+{
+    try { return Results.Ok(await query.ReadAsync(deviceId, agentId, source, search, state, protocol, port, page, token)); }
     catch (ArgumentException) { return Results.BadRequest(); }
 });
 inventory.MapGet("/software", async (Guid deviceId, Guid agentId, InventorySource? source, string? search, int? page, InventoryQuery query, CancellationToken token) =>

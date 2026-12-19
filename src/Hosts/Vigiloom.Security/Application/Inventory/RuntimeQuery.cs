@@ -1,0 +1,86 @@
+using Microsoft.EntityFrameworkCore;
+using Vigiloom.Contracts.Agent.Inventory;
+using Vigiloom.Security.Persistence;
+
+namespace Vigiloom.Security.Application.Inventory;
+
+internal sealed class RuntimeQuery(IDbContextFactory<SecurityAnalysisDbContext> contexts)
+{
+    public async Task<RuntimePage> ReadAsync(Guid deviceId, Guid agentId, InventorySource source, string? search,
+        string? state, string? protocol, int? port, int page, CancellationToken token)
+    {
+        if (deviceId.Version != 7 || agentId.Version != 7 || page is < 1 or > InventoryChunkCodec.MaximumSnapshotItems / RuntimePage.PageSize ||
+            search?.Length > 200 || source is not (InventorySource.HostProcesses or InventorySource.HostServices or InventorySource.HostListeners) ||
+            state is not (null or "running" or "stopped" or "failed" or "other") || protocol is not (null or "tcp" or "udp") ||
+            port is < 1 or > 65535) throw new ArgumentException("Invalid runtime query.");
+
+        await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
+        // Read the process chunks first. PID alone cannot identify a process after PID reuse.
+        IQueryable<byte[]> payloads = from current in db.InventorySources.AsNoTracking()
+            join chunk in db.InventoryChunks.AsNoTracking() on
+                new { current.AgentId, current.Source, current.CurrentGeneration } equals
+                new { chunk.AgentId, chunk.Source, CurrentGeneration = (long?)chunk.Generation }
+            where current.DeviceId == deviceId && current.AgentId == agentId &&
+                (current.Source == source || source == InventorySource.HostListeners && current.Source == InventorySource.HostProcesses)
+            orderby current.Source == InventorySource.HostProcesses descending, chunk.ChunkIndex
+            select chunk.Payload;
+
+        Dictionary<(uint, DateTimeOffset), string> processes = [];
+        List<RuntimeRow> items = new(RuntimePage.PageSize);
+        int total = 0, skip = (page - 1) * RuntimePage.PageSize;
+        DateTimeOffset? observed = null;
+        bool filtered = !string.IsNullOrEmpty(search) || state != null || protocol != null || port.HasValue;
+        bool byPid = uint.TryParse(search, out uint pid);
+        await foreach (byte[] payload in payloads.AsAsyncEnumerable().WithCancellation(token))
+        {
+            if (!InventoryChunkCodec.TryRead(payload, out InventoryChunk? chunk) || chunk is null)
+                throw new InvalidDataException("Invalid runtime snapshot.");
+            if (chunk.Source != source)
+            {
+                if (source != InventorySource.HostListeners || chunk.Source != InventorySource.HostProcesses)
+                    throw new InvalidDataException("Unexpected runtime source.");
+                foreach (InventoryEntry process in chunk.Items)
+                    if (process is { NumericId: uint id, ProcessStartedAt: DateTimeOffset start })
+                        processes.TryAdd((id, start), process.Name);
+                continue;
+            }
+
+            observed ??= chunk.ObservedAt;
+            if (!filtered && total + chunk.Items.Count <= skip)
+            {
+                total += chunk.Items.Count;
+                continue;
+            }
+            foreach (InventoryEntry entry in chunk.Items)
+            {
+                if (state != null && ServiceState(entry.ServiceStatus) != state ||
+                    protocol != null && entry.Protocol != protocol || port != null && entry.Port != port) continue;
+
+                uint? processId = entry.NumericId;
+                string name = entry.Name;
+                if (source == InventorySource.HostListeners)
+                {
+                    processId = (uint?)entry.OwningProcessId;
+                    name = processId is > 0 && entry.OwningProcessStartedAt is DateTimeOffset started
+                        ? processes.GetValueOrDefault((processId.Value, started), "") : "";
+                }
+                if (!string.IsNullOrEmpty(search) && !name.Contains(search, StringComparison.OrdinalIgnoreCase) &&
+                    !(byPid && processId == pid) && entry.Address?.Contains(search, StringComparison.OrdinalIgnoreCase) != true) continue;
+
+                if (total++ < skip || items.Count == RuntimePage.PageSize) continue;
+                items.Add(new(name, processId, entry.ProcessStartedAt, entry.ServiceStatus, entry.StartupMode,
+                    entry.Protocol, entry.Address, entry.Port));
+                if (!filtered && items.Count == RuntimePage.PageSize) return new(items, chunk.TotalItems, observed);
+            }
+        }
+        return new(items, total, observed);
+    }
+
+    private static string ServiceState(string? state) => state?.ToUpperInvariant() switch
+    {
+        "RUNNING" or "ACTIVE" => "running",
+        "STOPPED" or "INACTIVE" => "stopped",
+        "FAILED" => "failed",
+        _ => "other"
+    };
+}

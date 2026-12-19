@@ -53,6 +53,9 @@ public sealed class PlatformHealthPageTests(TestContext context)
             AngleSharp.Html.Dom.IHtmlDocument? page = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
             Assert.Contains("平台健康", page.Body!.TextContent);
             Assert.Contains("排程器", page.Body.TextContent);
+            Assert.Contains("彙整主機效能", page.Body.TextContent);
+            Assert.AreEqual("失敗", page.QuerySelector(".job-table .badge.bad")?.TextContent);
+            Assert.Contains("1234", page.Body.TextContent);
             using HttpResponseMessage diagnostics = await admin.GetAsync("/api/v1/operations/platform-status", token);
             diagnostics.EnsureSuccessStatusCode();
             PlatformStatusSnapshot? snapshot = await diagnostics.Content.ReadFromJsonAsync<PlatformStatusSnapshot>(token);
@@ -77,7 +80,8 @@ public sealed class PlatformHealthPageTests(TestContext context)
         {
             object response = request.RequestUri!.AbsolutePath switch
             {
-                "/internal/v1/diagnostics/jobs" => new WorkOverview(2, 0, 0, 0, 0, 3, 0, []),
+                "/internal/v1/diagnostics/jobs" => new WorkOverview(2, 0, 0, 1, 0, 3, 0,
+                    [new("彙整主機效能", "失敗", DateTimeOffset.UtcNow, "工作執行逾時。", "1234")]),
                 "/health/ready" => new { },
                 "/internal/v1/diagnostics/scheduler" => new SchedulerHeartbeatsInfo(DateTimeOffset.UtcNow, [DateTimeOffset.UtcNow]),
                 "/internal/v1/diagnostics/workers" => new WorkerDiagnosticsInfo(DateTimeOffset.UtcNow,

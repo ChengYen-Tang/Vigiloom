@@ -114,7 +114,7 @@ public sealed class LineSettingsPageTests(TestContext context)
                 delivery.EnsureSuccessStatusCode();
                 AngleSharp.Html.Dom.IHtmlDocument view = await new HtmlParser().ParseDocumentAsync(await delivery.Content.ReadAsStringAsync(token), token);
                 Assert.IsNotNull(view.QuerySelector($"a[href='{settingsPath}']"));
-                Assert.AreEqual(2, view.QuerySelectorAll(".line-recent li").Length);
+                Assert.AreEqual(3, view.QuerySelectorAll(".line-recent li").Length);
             }
             using (HttpResponseMessage english = await admin.GetAsync(settingsPath, token))
             {
@@ -124,7 +124,8 @@ public sealed class LineSettingsPageTests(TestContext context)
                 Assert.IsNotNull(document.QuerySelector($"a[href='/notifications?{contextQuery}']"));
                 Assert.Contains("Ops", document.Body.TextContent);
                 string[] deliveries = document.QuerySelectorAll(".line-recent li").Select(row => row.TextContent).ToArray();
-                Assert.HasCount(2, deliveries);
+                Assert.HasCount(3, deliveries);
+                Assert.Contains("LINE rejected the request", deliveries[2]);
                 Assert.Contains("Monitoring alert", deliveries[0]);
                 Assert.Contains("Delivery stopped. The retry window expired.", deliveries[0]);
                 Assert.Contains("Test notification", deliveries[1]);
@@ -153,7 +154,8 @@ public sealed class LineSettingsPageTests(TestContext context)
                 "/internal/v1/line/deliveries" => new LineDeliveryInfoSummary[]
                 {
                     new(Guid.CreateVersion7(), "Ops", "failed", "retry_expired", DateTimeOffset.UtcNow, false),
-                    new(Guid.CreateVersion7(), "Ops", "failed", "disabled", DateTimeOffset.UtcNow, true)
+                    new(Guid.CreateVersion7(), "Ops", "failed", "disabled", DateTimeOffset.UtcNow, true),
+                    new(Guid.CreateVersion7(), "Ops", "failed", "rejected", DateTimeOffset.UtcNow, false)
                 },
                 _ => throw new InvalidOperationException("Unexpected LINE request.")
             };

@@ -19,6 +19,7 @@ using SecurityHost::Vigiloom.Security.Domain.Intelligence;
 using SecurityHost::Vigiloom.Security.Persistence;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Devices;
+using Vigiloom.Contracts.Events;
 using Vigiloom.Contracts.Network;
 using Vigiloom.Contracts.Agent.Integrity;
 using Vigiloom.Contracts.Agent.Inventory;
@@ -82,9 +83,27 @@ public sealed class HostDetailsSnapshotBrowserTests
         await host.GetByRole(AriaRole.Link, new() { Name = "OS 服務", Exact = true }).ClickAsync();
         await Assertions.Expect(host.GetByText("snapshot-service", new() { Exact = true })).ToBeVisibleAsync();
         await Assertions.Expect(host.GetByText("snapshot.exe", new() { Exact = true })).ToHaveCountAsync(0);
+        ILocator filters = host.Locator(".runtime-filters");
+        await filters.Locator("[name=state]").SelectOptionAsync("running");
+        await filters.Locator("[name=search]").FillAsync("service");
+        await filters.GetByRole(AriaRole.Button).ClickAsync();
+        await host.GetByRole(AriaRole.Link, new() { Name = "下一頁", Exact = true }).ClickAsync();
+        await Assertions.Expect(host.GetByText("second-service", new() { Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(filters.Locator("[name=state]")).ToHaveValueAsync("running");
+        Assert.Contains("listPage=2", page.Url);
         await host.GetByRole(AriaRole.Link, new() { Name = "監聽連線", Exact = true }).ClickAsync();
         await Assertions.Expect(host.GetByText("127.0.0.1:9000", new() { Exact = true })).ToBeVisibleAsync();
         await Assertions.Expect(host.GetByText("snapshot.exe", new() { Exact = true })).ToBeVisibleAsync();
+        await filters.Locator("[name=protocol]").SelectOptionAsync("tcp");
+        await filters.Locator("[name=port]").FillAsync("443");
+        await filters.GetByRole(AriaRole.Button).ClickAsync();
+        await Assertions.Expect(host.GetByText("沒有符合條件的項目")).ToBeVisibleAsync();
+        await filters.GetByRole(AriaRole.Link).ClickAsync();
+        await Assertions.Expect(host.GetByText("127.0.0.1:9000", new() { Exact = true })).ToBeVisibleAsync();
+        await page.SetViewportSizeAsync(390, 844);
+        Assert.IsTrue(await filters.EvaluateAsync<bool>("element => element.scrollWidth <= element.clientWidth"));
+        if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } snapshots)
+            await filters.Locator("..").ScreenshotAsync(new() { Path = Path.Combine(snapshots, "runtime-phone.png") });
         await host.GetByRole(AriaRole.Link, new() { Name = "日誌", Exact = true }).ClickAsync();
         await Assertions.Expect(host.GetByText("latest log", new() { Exact = true })).ToBeVisibleAsync();
         await page.SetViewportSizeAsync(390, 844);
@@ -146,6 +165,35 @@ public sealed class HostDetailsSnapshotBrowserTests
         }
     }, TestContext.CancellationToken);
 
+    [TestMethod]
+    public Task SecurityEvidenceFollowsVisiblePriorityOrder() => SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
+    {
+        using IdentityTestService identity = await IdentityTestService.StartAsync(database.ConnectionString, token);
+        Guid deviceId = Guid.CreateVersion7();
+        using WebApplicationFactory<Program> factory = CreateSnapshotFactory(identity.Address, new SnapshotClient(), deviceId);
+        using HttpClient client = PingTestSite.Client(factory);
+        await PingTestSite.LoginAsync(client, "reader", token);
+
+        async Task<AngleSharp.Dom.IDocument> Open(string url)
+        {
+            using HttpResponseMessage response = await client.GetAsync(url, token);
+            response.EnsureSuccessStatusCode();
+            return await new AngleSharp.Html.Parser.HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
+        }
+
+        AngleSharp.Dom.IDocument list = await Open("/security?search=security");
+        AngleSharp.Dom.IElement first = list.QuerySelector("tbody tr")!;
+        Assert.Contains("TEST-123", first.TextContent);
+        string link = first.QuerySelector("a.button")!.GetAttribute("href")!;
+        Assert.Contains("selection=1", link);
+        AngleSharp.Dom.IDocument details = await Open(link);
+        Assert.Contains("security finding", details.QuerySelector("dialog")!.TextContent);
+        string next = details.QuerySelector(".event-navigation a")!.GetAttribute("href")!;
+        Assert.Contains("search=security", next);
+        Assert.Contains("selection=0", next);
+        Assert.Contains("security rule", (await Open(next)).QuerySelector("dialog")!.TextContent);
+    }, TestContext.CancellationToken);
+
     private static WebApplicationFactory<Program> CreateSnapshotFactory(string identityAddress, SnapshotClient client, Guid deviceId) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
@@ -166,10 +214,20 @@ public sealed class HostDetailsSnapshotBrowserTests
                 services.RemoveAll<IAgentStatusReader>(); services.AddSingleton<IAgentStatusReader>(new SnapshotStatus());
                 services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotDevice(deviceId));
                 services.AddHttpClient<HostLogEvidenceReader>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotEvidence());
-                services.AddHttpClient<Vigiloom.Web.Events.RemoteTimelineReader>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotEvidence());
-                services.AddHttpClient("security").ConfigurePrimaryHttpMessageHandler(() => new SnapshotNotFound());
+                services.AddHttpClient<Vigiloom.Web.Events.RemoteTimelineReader>().ConfigurePrimaryHttpMessageHandler(() => new SnapshotEvents(deviceId));
+                services.AddHttpClient("security").ConfigurePrimaryHttpMessageHandler(() => new SnapshotSecurity());
             });
         });
+
+    private sealed class SnapshotEvents(Guid id) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+            Task.FromResult(request.Method == HttpMethod.Post ? new HttpResponseMessage(HttpStatusCode.NoContent) :
+                new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new EventTimelinePage([
+                    new("sigma", DateTimeOffset.UtcNow, id, "device", "Sigma", "security rule", $"/devices/{id:D}"),
+                    new("vulnerability", DateTimeOffset.UtcNow, id, "device", "TEST-123", "security finding", $"/devices/{id:D}/vulnerabilities?search=TEST-123")
+                ], 1, false, false)) });
+    }
 
     private sealed class SnapshotEvidence : HttpMessageHandler
     {
@@ -184,9 +242,25 @@ public sealed class HostDetailsSnapshotBrowserTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(
             new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new DeviceDetails(id, "snapshot server", "127.0.0.5", [], true, true, false, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, Convert.ToBase64String(new byte[8]))) });
     }
-    private sealed class SnapshotNotFound : HttpMessageHandler
+    private sealed class SnapshotSecurity : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Uri uri = request.RequestUri!;
+            if (!uri.AbsolutePath.EndsWith("/inventory/runtime", StringComparison.Ordinal))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            Dictionary<string, Microsoft.Extensions.Primitives.StringValues> query = QueryHelpers.ParseQuery(uri.Query);
+            RuntimeRow row = query["source"].ToString() switch
+            {
+                "HostProcesses" => new("snapshot.exe", 42, DateTimeOffset.UtcNow),
+                "HostServices" => new(query["page"] == "2" ? "second-service" : "snapshot-service", State: "Running"),
+                "HostListeners" => new("snapshot.exe", 42, Protocol: "tcp", Address: "127.0.0.1", Port: 9000),
+                _ => throw new InvalidOperationException()
+            };
+            bool empty = query.ContainsKey("port") && query["port"] != "9000";
+            RuntimePage result = new(empty ? [] : [row], empty ? 0 : query["source"] == "HostServices" ? 21 : 1, DateTimeOffset.UtcNow);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(result) });
+        }
     }
     private sealed class SnapshotStatus : IPingStatusReader, IAgentStatusReader
     {
@@ -240,17 +314,7 @@ public sealed class HostDetailsSnapshotBrowserTests
                 new InventorySourceView(source, now, null, null, null, now, message, now, 1, 1)).ToArray()));
         }
         public Task<InventoryChangePage?> GetInventoryChangesAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, InventorySource? source, string? cursor, CancellationToken token) => throw new NotSupportedException();
-        public Task<InventorySnapshotChunkView?> GetInventoryChunkAsync(Guid deviceId, InventorySource source, Guid snapshotId, int chunkIndex, CancellationToken token)
-        {
-            InventoryEntry item = source switch
-            {
-                InventorySource.HostProcesses => new("process", "snapshot.exe", NumericId: 42, ProcessStartedAt: now),
-                InventorySource.HostServices => new("service", "snapshot-service", ServiceStatus: "Running"),
-                InventorySource.HostListeners => new("listener", "tcp", Protocol: "tcp", Address: "127.0.0.1", Port: 9000, OwningProcessId: 42, OwningProcessStartedAt: now),
-                _ => throw new NotSupportedException()
-            };
-            return Task.FromResult<InventorySnapshotChunkView?>(new(snapshotId, source, now, chunkIndex, 1, [item]));
-        }
+        public Task<InventorySnapshotChunkView?> GetInventoryChunkAsync(Guid deviceId, InventorySource source, Guid snapshotId, int chunkIndex, CancellationToken token) => throw new NotSupportedException();
         public Task<HostMetricSeriesPage?> GetMetricSeriesAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, AgentMetricKind kind, int page, CancellationToken token) => throw new NotSupportedException();
         public Task<HostMetricAggregate?> AggregateMetricsAsync(Guid deviceId, Guid agentId, DateTimeOffset from, DateTimeOffset until, AgentMetricKind kind, string source, string? dimension, int bucketSeconds, CancellationToken token)
         {

@@ -243,6 +243,61 @@ public sealed class InventoryPublicationTests
         }, TestContext.CancellationToken);
 
     [TestMethod]
+    public Task Runtime_PagesAcrossChunksAndMatchesListenerOwnerByPidAndStartTime() =>
+        Fixtures.ReusableSecurityDatabase.ExecuteAsync(async (database, token) =>
+        {
+            DbContextOptions<SecurityAnalysisDbContext> options = new DbContextOptionsBuilder<SecurityAnalysisDbContext>()
+                .UseSqlServer(database.ConnectionString, sql => sql.UseCompatibilityLevel(150)
+                    .MigrationsHistoryTable("__EFMigrationsHistory", "security")).Options;
+            await using SecurityAnalysisDbContext db = new(options);
+            InventoryOwner owner = new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+
+            async Task Publish(InventorySource source, InventoryEntry[][] chunks)
+            {
+                Guid snapshot = Guid.CreateVersion7();
+                (int Bytes, byte[] Digest)[] sizes = chunks.Select(items => InventoryDigest.MeasureChunk(items)).ToArray();
+                byte[] digest = InventoryDigest.Combine(sizes.Select(size => size.Digest).ToArray());
+                await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+                for (int index = 0; index < chunks.Length; index++)
+                {
+                    InventoryChunk chunk = new(InventoryChunkCodec.ProcessSchemaVersion, Guid.CreateVersion7(), now, snapshot,
+                        1, source, now, InventoryOutcome.Complete, index, chunks.Length, chunks.Sum(items => items.Length),
+                        sizes.Sum(size => size.Bytes), digest, chunks[index]);
+                    InventoryStaging.Result staged = await InventoryStaging.StoreAsync(db, owner, chunk, now, token);
+                    if (index == chunks.Length - 1)
+                    {
+                        Assert.AreEqual(InventoryStaging.Disposition.Ready, staged.Disposition);
+                        await InventoryPublication.FinishAsync(db, staged.State!, staged.Snapshot!, now, token);
+                    }
+                }
+                await transaction.CommitAsync(token);
+                db.ChangeTracker.Clear();
+            }
+
+            await Publish(InventorySource.HostProcesses, [Enumerable.Range(1, RuntimePage.PageSize)
+                .Select(id => new InventoryEntry($"p{id:D2}", "agent", NumericId: (uint)id, ProcessStartedAt: now)).ToArray(),
+                [new("p42", "Worker", NumericId: 42, ProcessStartedAt: now)]]);
+            await Publish(InventorySource.HostListeners, [[
+                new("a", "tcp", Protocol: "tcp", Address: "::1", Port: 80, OwningProcessId: 42, OwningProcessStartedAt: now),
+                new("b", "tcp", Protocol: "tcp", Address: "::1", Port: 80, OwningProcessId: 42, OwningProcessStartedAt: now.AddMinutes(-1)),
+                new("c", "udp", Protocol: "udp", Address: "::1", Port: 80, OwningProcessId: 42, OwningProcessStartedAt: now)]]);
+            await Publish(InventorySource.HostServices, [[new("a", "web", ServiceStatus: "Active"), new("b", "worker", ServiceStatus: "Inactive")]]);
+
+            RuntimeQuery query = new(new TestFactory(options));
+            Task<RuntimePage> Read(InventorySource source, string? search = null, string? state = null, string? protocol = null,
+                int? port = null, int page = 1) => query.ReadAsync(owner.DeviceId, owner.AgentId, source, search, state, protocol, port, page, token);
+            Assert.AreEqual(21, (await Read(InventorySource.HostProcesses)).Total);
+            Assert.AreEqual("Worker", Assert.ContainsSingle((await Read(InventorySource.HostProcesses, page: 2)).Items).Name);
+            Assert.AreEqual(1, (await Read(InventorySource.HostProcesses, "42")).Total);
+            Assert.AreEqual("web", Assert.ContainsSingle((await Read(InventorySource.HostServices, state: "running")).Items).Name);
+            Assert.AreEqual(1, (await Read(InventorySource.HostListeners, "worker", protocol: "tcp", port: 80)).Total);
+            Assert.AreEqual(0, (await Read(InventorySource.HostListeners, port: 8080)).Total);
+            Assert.AreEqual(0, (await query.ReadAsync(Guid.CreateVersion7(), owner.AgentId, InventorySource.HostProcesses,
+                null, null, null, null, 1, token)).Total);
+        }, TestContext.CancellationToken);
+
+    [TestMethod]
     public Task Finish_ProcessPartialRemainsQueryableWithoutReplacingCompleteBaseline() =>
         SqlTestDatabase.ExecuteAsync(TestDatabaseServer.FromEnvironment(), async (database, token) =>
         {

@@ -81,20 +81,15 @@
     @if (failed) { <p role="alert" class="card bad">@T("暫時無法取得事件", "暂时无法取得事件", "Events are temporarily unavailable")</p> }
     else if (Security)
     {
-        <VulnerabilityDistribution Events="items" Group="Group" ShowDistribution="@(Filter is null or "vulnerability")" EvidenceLink="@(index => Link(Number, index))" />
+        <VulnerabilityDistribution Events="items" Group="Group" ShowDistribution="@(Filter is null or "vulnerability")" EvidenceLink="@(index => Link(Number, index))"
+                                   SelectedIndex="@(IsDialogBackground || Selection is null ? null : Selected)" CloseUrl="@Link(Number)" />
         <section>
             <nav class="actions" aria-label="@T("分頁", "分页", "Pages")">
                 @if (Number > 1) { <a class="button" href="@Link(Number - 1)">@T("上一頁", "上一页", "Previous")</a> }
+                @if (Number > 1 || data?.HasMore == true) { <small>@T($"第 {Number} 頁", $"第 {Number} 页", $"Page {Number}")</small> }
                 @if (data?.HasMore == true && Number < 20) { <a class="button" href="@Link(Number + 1)">@T("下一頁", "下一页", "Next")</a> }
             </nav>
         </section>
-        @if (!IsDialogBackground && Selection.HasValue && items.Length > 0)
-        {
-            <WorkspaceDialog TitleId="event-evidence" Title="@T("事件證據", "事件证据", "Event evidence")" CloseUrl="@Link(Number)">
-                <EventNavigation Index="Selected" Count="items.Length" Link="@(index => Link(Number, index))" />
-                <InvestigationDetails Event="items[Selected]" Group="Group" />
-            </WorkspaceDialog>
-        }
     }
     else
     {

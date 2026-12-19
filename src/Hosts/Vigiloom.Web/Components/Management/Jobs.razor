@@ -21,17 +21,21 @@
     <section class="card">
         <h2>@T("最近工作", "最近任务", "Recent jobs")</h2>
         @if (failed) { <p class="bad" role="alert">@T("暫時無法取得排程資料", "暂时无法取得调度数据", "Job information is temporarily unavailable")</p> }
+        else if (jobs is not { Recent.Count: > 0 }) { <p class="muted">@T("尚無工作紀錄", "暂无任务记录", "No recent jobs")</p> }
         else
         {
             <div class="table record-table job-table"><table><thead><tr><th>UTC</th><th>@T("工作", "任务", "Job")</th><th>@T("結果", "结果", "Result")</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
             <tbody>@foreach (WorkEntry item in jobs?.Recent ?? [])
             {
-                <tr><td data-label="UTC">@ConsoleText.Time(item.OccurredAt)</td><td data-label="@T("工作", "任务", "Job")">@item.Name</td><td data-label="@T("結果", "结果", "Result")">@item.Result</td><td>
-                    <DetailDialog Label="@T("查看明細", "查看明细", "Details")" Title="@($"{T("工作明細", "工作明细", "Job details")} · {item.Name}")"
+                string name = JobLabel(item.Name);
+                (string result, string tone) = Outcome(item.Result);
+                <tr><td data-label="UTC">@ConsoleText.Time(item.OccurredAt)</td><td data-label="@T("工作", "任务", "Job")">@name</td>
+                    <td data-label="@T("結果", "结果", "Result")"><span class="badge @tone">@result</span></td><td>
+                    <DetailDialog Label="@T("查看明細", "查看明细", "Details")" Title="@($"{T("工作明細", "工作明细", "Job details")} · {name}")"
                                   Subtitle="@($"{ConsoleText.Time(item.OccurredAt)} UTC")" Back="@T("回到最近工作", "回到最近工作", "Back to recent jobs")">
-                        <StatCard Title="@T("結果", "结果", "Result")" Value="@item.Result" Tone="@(item.Result.Contains("fail", StringComparison.OrdinalIgnoreCase) ? "bad" : "blue")" />
+                        <StatCard Title="@T("結果", "结果", "Result")" Value="@result" Tone="@tone" />
                         <dl class="detail-fields">
-                            <div><dt>@T("工作", "任务", "Job")</dt><dd>@item.Name</dd></div>
+                            <div><dt>@T("工作", "任务", "Job")</dt><dd>@name</dd></div>
                             @if (item.Detail is not null) { <div><dt>@T("摘要", "摘要", "Summary")</dt><dd>@item.Detail</dd></div> }
                             @if (item.Reference is not null) { <div><dt>@T("參考", "参考", "Reference")</dt><dd>@item.Reference</dd></div> }
                         </dl>
@@ -56,6 +60,43 @@
         try { jobs = await JobsReader.GetAsync(token); }
         catch (Exception exception) when (!token.IsCancellationRequested) { Logger.LogWarning(exception, "Could not read recent jobs."); failed = true; }
     }
+    private static (string Label, string Tone) Outcome(string result) => result switch
+    {
+        "已完成" => (T("已完成", "已完成", "Completed"), "good"),
+        "失敗" => (T("失敗", "失败", "Failed"), "bad"),
+        "已停止重試" => (T("已停止重試", "已停止重试", "Retries stopped"), "bad"),
+        "等待重試" => (T("等待重試", "等待重试", "Retry pending"), "warn"),
+        _ => (result, "neutral")
+    };
+    private static string JobLabel(string name) => name switch
+    {
+        "清理 Ping 歷史" => T("清理 Ping 歷史", "清理 Ping 历史", "Ping history cleanup"),
+        "彙整 Ping 趨勢" => T("彙整 Ping 趨勢", "汇总 Ping 趋势", "Ping rollup"),
+        "檢查測速排程" => T("檢查測速排程", "检查测速计划", "Speed test schedule check"),
+        "清理測速歷史" => T("清理測速歷史", "清理测速历史", "Speed test history cleanup"),
+        "清理 Agent 收件紀錄" => T("清理 Agent 收件紀錄", "清理 Agent 收件记录", "Agent inbox cleanup"),
+        "彙整主機效能" => T("彙整主機效能", "汇总主机性能", "Host metric rollup"),
+        "清理主機效能歷史" => T("清理主機效能歷史", "清理主机性能历史", "Host metric cleanup"),
+        "清理應用遙測" => T("清理應用遙測", "清理应用遥测", "Telemetry cleanup"),
+        "彙整應用指標" => T("彙整應用指標", "汇总应用指标", "Application metric rollup"),
+        "清理平台作業紀錄" => T("清理平台作業紀錄", "清理平台操作记录", "Operations cleanup"),
+        "更新安全公告" => T("更新安全公告", "更新安全公告", "Security advisory refresh"),
+        "更新安全基準" => T("更新安全基準", "更新安全基线", "Security baseline refresh"),
+        "更新 Debian 漏洞資料" => T("更新 Debian 漏洞資料", "更新 Debian 漏洞数据", "Debian vulnerability refresh"),
+        "更新 EPSS 評分" => T("更新 EPSS 評分", "更新 EPSS 评分", "EPSS score refresh"),
+        "檢查完整性資料時效" => T("檢查完整性資料時效", "检查完整性数据时效", "Integrity expiry check"),
+        "更新漏洞情報" => T("更新漏洞情報", "更新漏洞情报", "Vulnerability intelligence refresh"),
+        "檢查盤點資料時效" => T("檢查盤點資料時效", "检查清单数据时效", "Inventory expiry check"),
+        "重新評估 Linux 漏洞" => T("重新評估 Linux 漏洞", "重新评估 Linux 漏洞", "Linux vulnerability reassessment"),
+        "更新 Microsoft 安全公告" => T("更新 Microsoft 安全公告", "更新 Microsoft 安全公告", "Microsoft advisory refresh"),
+        "更新 Sigma 規則" => T("更新 Sigma 規則", "更新 Sigma 规则", "Sigma rule refresh"),
+        "更新偵測特徵" => T("更新偵測特徵", "更新检测特征", "Detection signature refresh"),
+        "更新 Ubuntu 漏洞資料" => T("更新 Ubuntu 漏洞資料", "更新 Ubuntu 漏洞数据", "Ubuntu vulnerability refresh"),
+        "重新評估 Windows 漏洞" => T("重新評估 Windows 漏洞", "重新评估 Windows 漏洞", "Windows vulnerability reassessment"),
+        "背景工作" => T("背景工作", "后台任务", "Background job"),
+        "背景資料處理" => T("背景資料處理", "后台数据处理", "Background processing"),
+        _ => name
+    };
     private static string Tone(ObservationState state) => state == ObservationState.Healthy ? "good" : state == ObservationState.Unhealthy ? "bad" : "";
     private static string State(ObservationState state) => state switch
     {
