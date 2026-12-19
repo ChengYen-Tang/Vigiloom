@@ -35,8 +35,16 @@ public sealed class SpeedQueue(IDbContextFactory<NetworkDbContext> contexts) : I
     }
     public async Task<SpeedLease?> ClaimAsync(CancellationToken token)
     {
-        await SpeedDatabase.EnsureAsync(contexts, token);
         await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
+        // An idle tick needs no write transaction. Recheck under the existing lock before
+        // claiming or recovering work, including on replicas racing for the same run.
+        // Match the active-run filter on IX_SpeedRuns_Location (State < 2).
+        bool? pending = await db.SpeedSettings.Where(x => x.Name == "central")
+            .Select(_ => (bool?)db.SpeedRuns.Any(run => run.State < SpeedTestState.Success &&
+                (run.State == SpeedTestState.Queued || run.LeaseUntil <= DateTimeOffset.UtcNow)))
+            .SingleOrDefaultAsync(token);
+        if (pending == false) return null;
+        if (pending is null) await SpeedDatabase.EnsureAsync(contexts, token);
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
         SpeedSetting? settings = await SpeedDatabase.LockAsync(db, token);
         DateTimeOffset now = await SpeedDatabase.NowAsync(db, token);
@@ -52,9 +60,9 @@ public sealed class SpeedQueue(IDbContextFactory<NetworkDbContext> contexts) : I
     public async Task<bool> MayContinueAsync(SpeedLease lease, CancellationToken token)
     {
         await using NetworkDbContext db = await contexts.CreateDbContextAsync(token);
-        DateTimeOffset now = await SpeedDatabase.NowAsync(db, token);
-        return await db.SpeedSettings.AnyAsync(x => x.Name == "central" && x.Automatic, token) &&
-            await db.SpeedRuns.AnyAsync(x => x.Id == lease.Id && x.LeaseId == lease.LeaseId && x.State == SpeedTestState.Running && !x.CancellationRequested && x.LeaseUntil > now, token);
+        return await db.SpeedRuns.AnyAsync(x => x.Id == lease.Id && x.LeaseId == lease.LeaseId &&
+            x.State == SpeedTestState.Running && !x.CancellationRequested && x.LeaseUntil > DateTimeOffset.UtcNow &&
+            db.SpeedSettings.Any(s => s.Name == "central" && s.Automatic), token);
     }
     public async Task<bool> CancelAsync(Guid id, CancellationToken token)
     {

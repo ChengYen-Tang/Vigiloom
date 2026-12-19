@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,6 +28,16 @@ public sealed class SpeedSqlTests
     [TestMethod]
     public Task NewSettings_DefaultToHourlyAutomaticSpeedTests() => WithDatabase(async (factory, token) =>
     {
+        SpeedQueue queue = new(factory);
+        Assert.IsNull(await queue.ClaimAsync(token));
+        await using NetworkDbContext db = factory.CreateDbContext();
+        Assert.IsTrue(await db.SpeedSettings.AnyAsync(s => s.Name == "central", token));
+        List<string> statements = [];
+        DbContextOptions<NetworkDbContext> options = new DbContextOptionsBuilder<NetworkDbContext>()
+            .UseSqlServer(db.Database.GetConnectionString())
+            .LogTo(statements.Add, [RelationalEventId.CommandExecuted, RelationalEventId.TransactionStarted]).Options;
+        Assert.IsNull(await new SpeedQueue(new Factory(options)).ClaimAsync(token));
+        Assert.HasCount(1, statements, "An idle poll should execute only one query without opening a transaction.");
         SpeedSettingsSnapshot settings = await new SpeedSettings(factory, new OperationAuditWriter()).GetAsync(token);
         Assert.IsTrue(settings.Automatic);
         Assert.AreEqual(1, settings.IntervalHours);
