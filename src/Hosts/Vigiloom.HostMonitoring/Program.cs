@@ -34,6 +34,7 @@ builder.Services.AddOpenApi(options =>
 builder.AddVigiloomSelfTelemetry("Vigiloom.Host");
 builder.Services.AddHealthChecks().AddCheck<DatabaseReadiness<HostMonitoringDbContext>>("database");
 builder.Services.AddVigiloomDataProtection(builder.Configuration);
+builder.Services.AddSingleton<AgentForwarding>();
 builder.Services.AddOptions<IdentityOptions>();
 builder.Services.AddAntiforgery();
 builder.Services.AddVigiloomIdentityCookieClient();
@@ -173,6 +174,7 @@ app.MapPost("/internal/v1/audit/retention/delete", async (AuditRetentionRequest 
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
 ForwardedHeadersOptions? forwardedHeaders = TrustedProxyForwarding.Create(builder.Configuration);
 if (forwardedHeaders is not null) app.UseForwardedHeaders(forwardedHeaders);
+app.SeparateAgentChannelDuration();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();

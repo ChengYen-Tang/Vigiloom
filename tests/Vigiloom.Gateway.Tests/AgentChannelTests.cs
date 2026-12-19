@@ -14,6 +14,7 @@ using Vigiloom.Contracts.Agent;
 using Vigiloom.Contracts.Agent.Security;
 using Vigiloom.Contracts.Resources;
 using Vigiloom.Infrastructure.Work;
+using Vigiloom.Infrastructure.Authentication;
 using System.Text.Json;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -27,6 +28,36 @@ namespace Vigiloom.Gateway.Tests;
 public sealed class AgentChannelTests
 {
     public TestContext TestContext { get; set; } = null!;
+
+    [TestMethod]
+    public async Task GatewayAuthenticatesOncePerRequestAndRejectsRevokedAgents()
+    {
+        CancellationToken token = TestContext.CancellationToken;
+        Guid agent = Guid.CreateVersion7();
+        IdentityHandler directory = new(agent, Guid.CreateVersion7());
+        using WebApplicationFactory<HostMonitoring::Program> host = CreateApp(Guid.CreateVersion7(), "");
+        using HttpClient direct = host.CreateClient();
+        using WebApplicationFactory<Program> gateway = new WebApplicationFactory<Program>().WithWebHostBuilder(web =>
+        {
+            web.UseSetting("ReverseProxy:Clusters:host-monitoring:Destinations:host-monitoring:Address", direct.BaseAddress!.ToString());
+            web.ConfigureServices(services => services.AddHttpClient("GatewayAgent").ConfigurePrimaryHttpMessageHandler(() => directory));
+        });
+        using HttpClient client = gateway.CreateClient();
+        const string path = "/api/v1/agent/identity";
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "first");
+        client.DefaultRequestHeaders.Add(AgentForwarding.Header, "untrusted");
+        AgentIdentityResponse? response = await client.GetFromJsonAsync<AgentIdentityResponse>(path, token);
+        Assert.AreEqual(agent, response?.AgentId);
+        Assert.AreEqual(1, directory.Calls);
+        directory.Revoked = true;
+        using HttpResponseMessage revoked = await client.GetAsync(path, token);
+        Assert.AreEqual(HttpStatusCode.Unauthorized, revoked.StatusCode);
+        Assert.AreEqual(2, directory.Calls);
+        direct.DefaultRequestHeaders.Authorization = new("Bearer", "invalid");
+        direct.DefaultRequestHeaders.Add(AgentForwarding.Header, "untrusted");
+        using HttpResponseMessage spoofed = await direct.GetAsync(path, token);
+        Assert.AreEqual(HttpStatusCode.Unauthorized, spoofed.StatusCode);
+    }
 
     [TestMethod]
     public async Task BackplaneDeliversToAgentConnectedToAnotherInstance()
@@ -201,8 +232,12 @@ public sealed class AgentChannelTests
 
     private sealed class IdentityHandler(Guid agent, Guid other) : HttpMessageHandler
     {
+        public bool Revoked { get; set; }
+        public int Calls { get; private set; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
+            Calls++;
+            if (Revoked) return new(HttpStatusCode.Unauthorized);
             AgentCredentialCommand? command = await request.Content!.ReadFromJsonAsync<AgentCredentialCommand>(cancellationToken: token);
             Guid id = command?.Credential switch { "first" => agent, "second" => other, _ => Guid.Empty };
             return id == Guid.Empty ? new(HttpStatusCode.Unauthorized) : new(HttpStatusCode.OK)

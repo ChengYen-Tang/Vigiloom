@@ -21,8 +21,7 @@ public sealed class DeviceChangeHandler(PingSettings settings, PingStore store) 
         NetworkDeviceChanged change = JsonSerializer.Deserialize<NetworkDeviceChanged>(work.Payload)
             ?? throw new ArgumentException("Device change is empty.");
         if (change.DeviceId.Version != 7 || change.Version is not { Length: 8 }) throw new ArgumentException("Invalid device change.");
-        await settings.EnsureAsync(cancellationToken);
-        await store.RefreshDeviceAsync(change.DeviceId, change.Version, await settings.GetAsync(cancellationToken), cancellationToken);
+        await store.RefreshDeviceAsync(change.DeviceId, change.Version, await settings.GetOrCreateAsync(cancellationToken), cancellationToken);
         return null;
     }
 }

@@ -28,15 +28,19 @@ internal abstract class PollingWorker<T>(IServiceScopeFactory scopes, ILogger lo
     }
 }
 
-internal sealed class PingWorker(IServiceScopeFactory scopes, ILogger<PingWorker> logger, NetworkDiagnostics diagnostics) : PollingWorker<PingRunner>(scopes, logger, TimeSpan.FromSeconds(1), diagnostics, true)
+internal sealed class PingWorker(IServiceScopeFactory scopes, ILogger<PingWorker> logger, NetworkDiagnostics diagnostics, TimeProvider clock) : PollingWorker<PingRunner>(scopes, logger, TimeSpan.FromSeconds(1), diagnostics, true)
 {
     private string? revision;
+    private long lastRefresh;
 
     protected override async Task RunAsync(PingRunner worker, CancellationToken token)
     {
+        // DeviceChangeHandler applies changes to the shared SQL state. Periodically repair missed events.
+        bool refresh = revision is null || clock.GetElapsedTime(lastRefresh) >= TimeSpan.FromSeconds(30);
         string? previous = revision;
-        revision = null;
-        revision = await worker.RunOnceAsync(token, previous);
+        if (refresh) revision = null; // A failed catalog read may already have applied some batches.
+        revision = await worker.RunOnceAsync(token, previous, refresh);
+        if (refresh) lastRefresh = clock.GetTimestamp();
     }
 }
 internal sealed class SpeedWorker(IServiceScopeFactory scopes, ILogger<SpeedWorker> logger, NetworkDiagnostics diagnostics) : PollingWorker<SpeedRunner>(scopes, logger, TimeSpan.FromSeconds(1), diagnostics)

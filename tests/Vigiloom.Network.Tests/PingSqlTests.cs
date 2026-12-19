@@ -785,7 +785,7 @@ public sealed class PingSqlTests
         await store.ReconcileAsync(policy, token); await DueAsync(network, token);
         CountingProbe probe = new();
         PingRunner runner = new(settings, store, probe, clock);
-        await runner.RunOnceAsync(token);
+        Assert.AreEqual("current", await runner.RunOnceAsync(token, "current", refreshCatalog: false));
         Assert.AreEqual(3, probe.Calls);
         await runner.RunOnceAsync(token);
         Assert.AreEqual(3, probe.Calls, "A subsequent scan must not resend work before its due time.");
@@ -799,7 +799,7 @@ public sealed class PingSqlTests
             current.Archive(clock.Now); await resource.SaveChangesAsync(token);
         }
         await DueAsync(network, token);
-        await runner.RunOnceAsync(token);
+        Assert.AreEqual("current", await runner.RunOnceAsync(token, "current", refreshCatalog: false));
         Assert.AreEqual(5, probe.Calls, "Archiving one device must stop only its own target.");
     });
 

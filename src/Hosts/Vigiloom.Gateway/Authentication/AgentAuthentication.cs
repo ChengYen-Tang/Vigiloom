@@ -33,8 +33,9 @@ internal sealed class AgentAuthentication(IOptionsMonitor<AuthenticationSchemeOp
                 ? Claims(agent.AgentId, agent.DeviceId) : null;
         }
         RegisteredAgentIdentity? identity = await response.Content.ReadFromJsonAsync<RegisteredAgentIdentity>(cancellationToken: token);
-        return identity is { AgentId.Version: 7, DeviceId.Version: 7, DeviceGeneration: >= 0 }
-            ? Claims(identity.AgentId, identity.DeviceId) : null;
+        if (identity is not { AgentId.Version: 7, DeviceId.Version: 7, DeviceGeneration: >= 0 }) return null;
+        Context.Items[typeof(RegisteredAgentIdentity)] = identity;
+        return Claims(identity.AgentId, identity.DeviceId);
     }
 
     private static Claim[] Claims(Guid agentId, Guid deviceId) =>

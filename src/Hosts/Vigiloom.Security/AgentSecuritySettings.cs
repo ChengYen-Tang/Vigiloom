@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Vigiloom.Contracts.Agent.Integrity;
@@ -11,15 +12,23 @@ using Vigiloom.Security.Persistence;
 
 namespace Vigiloom.Security;
 
-internal sealed class AgentSecuritySettings(IDbContextFactory<SecurityAnalysisDbContext> contexts, IBaselineSource sources)
+internal sealed class AgentSecuritySettings(IDbContextFactory<SecurityAnalysisDbContext> contexts, IBaselineSource sources,
+    ILogger<AgentSecuritySettings> logger)
 {
     public async Task<IReadOnlyList<InventorySourceStatus>> InventoryStatusAsync(RegisteredAgentIdentity identity, CancellationToken token)
     {
+        long started = Stopwatch.GetTimestamp();
         await using SecurityAnalysisDbContext db = await contexts.CreateDbContextAsync(token);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-        IReadOnlyList<InventorySourceStatus> status = await new InventoryStatusReader().ReadAsync(db.Database.GetDbConnection(), transaction.GetDbTransaction(),
-            new(identity.AgentId, identity.DeviceId, identity.DeviceGeneration), token);
+        long opened = Stopwatch.GetTimestamp();
+        IReadOnlyList<InventorySourceStatus> status = await InventoryStatusReader.ReadAsync(db,
+            new(identity.AgentId, identity.DeviceId, identity.DeviceGeneration), token, logger);
+        long read = Stopwatch.GetTimestamp();
         await transaction.CommitAsync(token);
+        if (Stopwatch.GetElapsedTime(started).TotalMilliseconds >= 500)
+            logger.LogWarning("Slow inventory status. Open {OpenMs} ms, lock and read {ReadMs} ms, commit {CommitMs} ms.",
+                Stopwatch.GetElapsedTime(started, opened).TotalMilliseconds, Stopwatch.GetElapsedTime(opened, read).TotalMilliseconds,
+                Stopwatch.GetElapsedTime(read).TotalMilliseconds);
         return status;
     }
 

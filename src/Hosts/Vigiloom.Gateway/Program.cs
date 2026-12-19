@@ -7,6 +7,8 @@ using Vigiloom.Infrastructure.Security;
 using Vigiloom.Gateway.Authentication;
 using Vigiloom.Gateway.Telemetry;
 using Vigiloom.Gateway;
+using Vigiloom.Contracts.Agent;
+using Yarp.ReverseProxy.Transforms;
 
 WebApplicationBuilder? builder = WebApplication.CreateBuilder(args);
 if (builder.Configuration.GetValue<bool>("Vigiloom:Gateway:AutoCertificate"))
@@ -101,9 +103,21 @@ builder.Services.AddAuthorization(options =>
 });
 builder.Services.AddServiceDiscovery();
 builder.Services.AddSingleton<AgentTransportLimits>();
+builder.Services.AddSingleton<AgentForwarding>();
 builder.Services.ConfigureHttpClientDefaults(client => client.AddServiceDiscovery());
 builder.Services.AddReverseProxy()
     .LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"))
+    .AddTransforms(builderContext =>
+    {
+        if (builderContext.Route is not { ClusterId: "host-monitoring", AuthorizationPolicy: "GatewayAgent" }) return;
+        AgentForwarding forwarding = builderContext.Services.GetRequiredService<AgentForwarding>();
+        builderContext.AddRequestTransform(context =>
+        {
+            if (context.HttpContext.Items[typeof(RegisteredAgentIdentity)] is RegisteredAgentIdentity identity)
+                context.ProxyRequest.Headers.Add(AgentForwarding.Header, forwarding.Protect(context.HttpContext.Request, identity));
+            return ValueTask.CompletedTask;
+        });
+    })
     .AddServiceDiscoveryDestinationResolver();
 
 WebApplication? app = builder.Build();
@@ -119,8 +133,10 @@ if (app.Environment.IsDevelopment())
         new { Service = "security", Document = "/openapi/security.json" }
     }));
 app.UseWebSockets();
+app.SeparateAgentChannelDuration();
 app.Use(async (context, next) =>
 {
+    context.Request.Headers.Remove(AgentForwarding.Header);
     if (context.Request.Path.StartsWithSegments("/internal"))
     {
         context.Response.StatusCode = StatusCodes.Status404NotFound;
