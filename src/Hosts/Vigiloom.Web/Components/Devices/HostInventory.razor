@@ -15,9 +15,9 @@
     </div>
     @if (PatchNotice is { } notice) { <small class="warn" role="status">@notice</small> }
     <nav class="actions" aria-label="@T("盤點明細", "盘点明细", "Inventory details")">
-        <a class="button" href="@Link(page, "patches")">@T("修補紀錄", "补丁记录", "Patch records")</a>
+        <a class="button" aria-haspopup="dialog" href="@Link(page, "patches")">@T("修補紀錄", "补丁记录", "Patch records")</a>
         <a class="button" href="@Vulnerabilities">@T("漏洞與修補", "漏洞与修复", "Vulnerabilities and fixes")</a>
-        <a class="button" href="@Link(page, "accounts")">@T("帳號盤點", "账号盘点", "Account inventory")</a>
+        <a class="button" aria-haspopup="dialog" href="@Link(page, "accounts")">@T("帳號盤點", "账号盘点", "Account inventory")</a>
     </nav>
 </section>
 <section class="card">
@@ -60,28 +60,40 @@
 </section>
 @if (detail is "patches" or "accounts")
 {
-    <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="inventory-detail">
-        <div class="heading">
-            <h2 id="inventory-detail">@(detail == "patches" ? T("修補紀錄", "补丁记录", "Patch records") : T("本機帳號盤點", "本机账号盘点", "Local accounts"))</h2>
-            <a class="button" href="@Link(page)">@T("關閉", "关闭", "Close")</a>
-        </div>
+    <WorkspaceDialog TitleId="inventory-detail" Title="@(detail == "patches" ? T("修補紀錄", "补丁记录", "Patch records") : T("本機帳號盤點", "本机账号盘点", "Local accounts"))" CloseUrl="@Link(page)" Size="wide">
         @if (detail == "patches" && PatchNotice is { } patchNotice) { <p class="warn">@patchNotice</p> }
-        <div class="table"><table>
-            <thead><tr><th>@T("名稱", "名称", "Name")</th><th>@(detail == "patches" ? T("狀態", "状态", "State") : T("帳號 ID", "账号 ID", "Account ID"))</th></tr></thead>
-            <tbody>@foreach (InventoryEntry item in evidence?.Items ?? [])
-            {
-                <tr><td>@item.Name</td><td>@(detail == "patches" ? PatchStatus(item) : item.NumericId?.ToString() ?? "—")</td></tr>
-            }</tbody>
-        </table></div>
-        @if (evidence?.Items.Count is null or 0) { <p class="muted">@T("目前沒有盤點資料", "目前没有盘点数据", "No inventory data")</p> }
-        @if (evidence is not null)
+        @if (failed)
         {
-            <nav class="actions" aria-label="@T("分頁", "分页", "Pages")">
-                @if (evidence.ChunkIndex > 0) { <a class="button" href="@Link(page, detail, evidence.ChunkIndex - 1)">@T("上一頁", "上一页", "Previous")</a> }
-                @if (evidence.ChunkIndex + 1 < evidence.ChunkCount) { <a class="button" href="@Link(page, detail, evidence.ChunkIndex + 1)">@T("下一頁", "下一页", "Next")</a> }
+            <p role="alert">@T("暫時無法取得盤點明細", "暂时无法获取盘点明细", "Inventory details are temporarily unavailable")</p>
+        }
+        else if (evidence is null || evidence.Items.Count == 0)
+        {
+            <p class="muted">@T("目前沒有盤點資料", "目前没有盘点数据", "No inventory data")</p>
+        }
+        else
+        {
+            <div class="table inventory-records" role="region" aria-labelledby="inventory-detail" tabindex="0">
+                <table>
+                    <thead><tr><th>@T("名稱", "名称", "Name")</th><th>@(detail == "patches" ? T("狀態", "状态", "State") : T("帳號 ID", "账号 ID", "Account ID"))</th></tr></thead>
+                    <tbody>@foreach (InventoryEntry item in evidence.Items)
+                    {
+                        <tr><td>@item.Name</td><td>@(detail == "patches" ? PatchStatus(item) : item.NumericId?.ToString() ?? "—")</td></tr>
+                    }</tbody>
+                </table>
+            </div>
+            <nav class="heading" aria-label="@T("分頁", "分页", "Pages")">
+                <small>@T($"本頁 {evidence.Items.Count} 筆", $"本页 {evidence.Items.Count} 条", $"{evidence.Items.Count} on this page")</small>
+                @if (evidence.ChunkCount > 1)
+                {
+                    <div class="actions">
+                        @if (evidence.ChunkIndex > 0) { <a class="button" href="@Link(page, detail, evidence.ChunkIndex - 1)">@T("上一頁", "上一页", "Previous")</a> }
+                        <span>@(evidence.ChunkIndex + 1) / @evidence.ChunkCount</span>
+                        @if (evidence.ChunkIndex + 1 < evidence.ChunkCount) { <a class="button" href="@Link(page, detail, evidence.ChunkIndex + 1)">@T("下一頁", "下一页", "Next")</a> }
+                    </div>
+                }
             </nav>
         }
-    </section></div>
+    </WorkspaceDialog>
 }
 
 @code {

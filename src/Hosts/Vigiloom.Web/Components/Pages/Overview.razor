@@ -107,7 +107,7 @@
     Kind == "service" && publishedServices.Any(item => item.Id == id && item.HasPublicHistory)))
 {
     string close = Navigation.GetUriWithQueryParameters(new Dictionary<string, object?> { ["history"] = null, ["kind"] = null, ["days"] = null });
-    <PublicHistoryPanel @key="(id, Kind, Days)" @rendermode="InteractiveAuto" Id="id" Device="@(Kind == "device")" Days="Days" CloseUri="@close" />
+    <PublicHistoryDialog Id="id" Device="@(Kind == "device")" Days="Days" CloseUri="@close" />
 }
 
 @code {

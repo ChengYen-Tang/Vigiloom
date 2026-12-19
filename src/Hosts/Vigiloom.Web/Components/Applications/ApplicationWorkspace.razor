@@ -18,34 +18,39 @@
         <div class="heading workstation-heading">
             <div><small><a href="@Back">@T("應用服務", "应用服务", "Applications")</a> / @workspace.Detail.Environment</small><h1>@workspace.Detail.Name</h1></div>
             <div class="actions">
-                <AuthorizeView Roles="@WorkspaceAccess.Administrator">
-                    <a class="button" aria-haspopup="dialog" href="@Navigation.GetUriWithQueryParameter("sources", true)">@T("健康與遙測來源", "健康与遥测来源", "Health & telemetry sources")</a>
-                </AuthorizeView>
                 <span class="badge @ApplicationList.Tone(State)">@ApplicationList.Label(State)</span>
                 <AuthorizeView Roles="@WorkspaceAccess.Administrator">
-                    <a class="button primary" href="@Navigation.GetUriWithQueryParameter("edit", true)">@T("編輯服務", "编辑服务", "Edit application")</a>
+                    <a class="button" aria-haspopup="dialog" href="@Navigation.GetUriWithQueryParameter("sources", true)">@T("健康與遙測來源", "健康与遥测来源", "Health & telemetry sources")</a>
+                    <a class="button primary" aria-haspopup="dialog" href="@Navigation.GetUriWithQueryParameter("edit", true)">@T("編輯服務", "编辑服务", "Edit application")</a>
                     <a class="button" href="@PublicationLink">@T("公開設定", "公开设置", "Publication settings")</a>
                 </AuthorizeView>
             </div>
         </div>
-        <nav class="tabs" aria-label="@T("應用服務", "应用服务", "Applications")">
-            <a href="@Link("health")" aria-current="@(Active == "health" ? "page" : null)">@T("健康與穩定性", "健康与稳定性", "Health & stability")</a>
-            <a href="@Link("instances")" aria-current="@(Active == "instances" ? "page" : null)">@T("實例", "实例", "Instances")</a>
-            <a href="@RelatedLink" aria-haspopup="dialog">@T("相關事件", "相关事件", "Related events")</a>
-            <a href="@Link("events")" aria-current="@(Active == "events" ? "page" : null)">@T("關聯證據", "关联证据", "Related evidence")</a>
-        </nav>
+        <div class="heading application-navigation">
+            <nav class="tabs" aria-label="@T("應用服務", "应用服务", "Applications")">
+                <a href="@Link("health")" aria-current="@(Active == "health" ? "page" : null)">@T("健康與穩定性", "健康与稳定性", "Health & stability")</a>
+                <a href="@Link("instances")" aria-current="@(Active == "instances" ? "page" : null)">@T("實例", "实例", "Instances")</a>
+                <a href="@Link("events")" aria-current="@(Active == "events" ? "page" : null)">@T("關聯證據", "关联证据", "Related evidence")</a>
+            </nav>
+            <a class="button" href="@RelatedLink" aria-haspopup="dialog">@T("相關事件", "相关事件", "Related events")</a>
+        </div>
         @if (Active == "instances")
         {
             <section class="card">
                 <h2>@T("執行個體", "运行实例", "Instances")</h2>
                 <div class="table record-table"><table>
-                    <thead><tr><th>@T("名稱", "名称", "Name")</th><th>@T("健康", "健康", "Health")</th><th>UTC</th><AuthorizeView Roles="@WorkspaceAccess.Administrator"><th>@T("操作", "操作", "Actions")</th></AuthorizeView></tr></thead>
+                    <thead><tr><th>@T("名稱", "名称", "Name")</th><th>@T("健康", "健康", "Health")</th><th>@Created</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
                     <tbody>@foreach (ServiceInstanceDetails item in workspace.Instances?.Items ?? [])
                     {
                         ServiceHealthState state = item.Health ?? ServiceHealthState.Unknown;
                         <tr><td data-label="@T("名稱", "名称", "Name")">@item.Name</td><td data-label="@T("健康", "健康", "Health")"><span class="badge @ApplicationList.Tone(state)">@(item.Retired ? T("已移除", "已移除", "Retired") : ApplicationList.Label(state))</span></td>
-                            <td data-label="UTC">@ConsoleText.Time(item.CreatedAt)</td>
-                            <AuthorizeView Roles="@WorkspaceAccess.Administrator"><td><a class="button" href="@Navigation.GetUriWithQueryParameter("instance", item.Id)">@T("管理", "管理", "Manage")</a></td></AuthorizeView>
+                            <td data-label="@Created">@ConsoleText.Time(item.CreatedAt)</td>
+                            <td><div class="actions">
+                                <a class="button" href="@Link("events", instance: item.Id)">@T("關聯證據", "关联证据", "Related evidence")</a>
+                                <AuthorizeView Roles="@WorkspaceAccess.Administrator">
+                                    <a class="button" aria-haspopup="dialog" href="@Navigation.GetUriWithQueryParameter("instance", item.Id)">@T("管理", "管理", "Manage")</a>
+                                </AuthorizeView>
+                            </div></td>
                         </tr>
                     }</tbody>
                 </table></div>
@@ -69,11 +74,6 @@
                     <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Latency" Points="points" Unit="ms" ShowSymbols="false" Height="190px" />
                 </section>
             </EvidenceTables>
-            <details class="card">
-                <summary>@T("近期健康檢查", "近期健康检查", "Recent health checks")</summary>
-                <ul class="list">@foreach (HealthCheckObservation check in workspace.Probes?.Items ?? []) { <li class="heading"><span>@check.Kind</span><small>@ConsoleText.Time(check.ObservedAt) UTC</small></li> }</ul>
-                @if (workspace.Probes?.Items.Count is null or 0) { <p class="muted">@T("尚無健康檢查資料", "暂无健康检查数据", "No health check data")</p> }
-            </details>
             <nav class="actions">
                 @if (Number > 1) { <a class="button" href="@Link("events", Number - 1)">@T("上一頁", "上一页", "Previous")</a> }
                 @if (Number < 100 && (workspace.Logs?.HasMore == true || workspace.Traces?.HasMore == true))
@@ -97,7 +97,12 @@
                 <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Latency" Points="points" Unit="ms" ShowSymbols="false" Height="190px" />
             </section>
             <section class="card">
-                <div class="heading"><h2>@T("健康歷史", "健康历史", "Health history")</h2><a class="button" href="@RelatedLink">@T("相關事件", "相关事件", "Related events")</a></div>
+                <div class="heading" id="checks">
+                    <h2>@T("健康歷史", "健康历史", "Health history")</h2>
+                    <a class="button" href="@(ShowChecks ? Link("health", checks: false) + "#checks" : ChecksLink(1))" aria-expanded="@ShowChecks.ToString().ToLowerInvariant()">
+                        @(ShowChecks ? T("收合檢查紀錄", "收起检查记录", "Hide checks") : T("近期健康檢查", "近期健康检查", "Recent health checks"))
+                    </a>
+                </div>
                 @if (workspace.History is { Intervals.Count: > 0 } history)
                 {
                     <div class="history-strip">
@@ -108,6 +113,23 @@
                     </div>
                 }
                 else { <p class="muted">@T("尚無健康歷史", "暂无健康历史", "No health history")</p> }
+                @if (workspace.Probes is { } probes)
+                {
+                    <ul class="list">
+                        @foreach (HealthCheckObservation check in probes.Items)
+                        {
+                            <li class="heading">
+                                <span class="@(check.Kind == HealthCheckObservationKind.Healthy ? "good" : "warn")">@ObservationLabel(check.Kind)</span>
+                                <small>@ConsoleText.Time(check.ObservedAt) UTC</small>
+                            </li>
+                        }
+                    </ul>
+                    @if (probes.Items.Count == 0) { <p class="muted">@T("尚無健康檢查資料", "暂无健康检查数据", "No health check data")</p> }
+                    <nav class="actions">
+                        @if (Number > 1) { <a class="button" href="@(ChecksLink(Number - 1))">@T("上一頁", "上一页", "Previous")</a> }
+                        @if (probes.HasMore && Number < 1000) { <a class="button" href="@(ChecksLink(Number + 1))">@T("下一頁", "下一页", "Next")</a> }
+                    </nav>
+                }
             </section>
         }
     }
@@ -136,13 +158,14 @@
     [Parameter] public bool IsDialogBackground { get; set; }
     private string PublicationLink => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(
         $"/settings/publication/services/{Id:D}", new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["tab"] = Active });
+    [SupplyParameterFromQuery(Name = "checks")] private bool ShowChecks { get; set; }
     [SupplyParameterFromQuery] private bool Related { get; set; }
     private string RelatedLink => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(Link(Active, Number), "related", "true");
     [SupplyParameterFromQuery] private bool Sources { get; set; }
     [SupplyParameterFromQuery] private Guid? EvidenceInstance { get; set; }
     [SupplyParameterFromQuery] private string? TraceId { get; set; }
     [SupplyParameterFromQuery] private int? Choices { get; set; }
-    private int InstancePage => Math.Clamp(Choices ?? 1, 1, 100);
+    private int InstancePage => Math.Clamp(Choices ?? 1, 1, 1000);
     private string? TraceFilter => TraceId is { Length: 32 } value && value.All(char.IsAsciiHexDigit) && value.Any(c => c != '0') ? value : null;
     [SupplyParameterFromQuery] private bool Edit { get; set; }
     [SupplyParameterFromQuery] private Guid? Target { get; set; }
@@ -154,7 +177,7 @@
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private ApplicationWorkspaceData? data;
     private TimeSeriesPoint[] points = [];
-    private int Number => Math.Clamp(Page ?? 1, 1, Active == "events" ? 100 : 10000);
+    private int Number => Math.Clamp(Page ?? 1, 1, Active == "events" ? 100 : 1000);
     private string Active => Tab is "instances" or "events" ? Tab
         : new Uri(Navigation.Uri).AbsolutePath.EndsWith("/instances", StringComparison.Ordinal) ? "instances" : new Uri(Navigation.Uri).AbsolutePath.EndsWith("/incident-evidence", StringComparison.Ordinal) ? "events" : "health";
     private ServiceHealthState State => data?.Health?.State ?? ServiceHealthState.Unknown;
@@ -164,7 +187,7 @@
 
     protected override async Task OnParametersSetAsync()
     {
-        data = await Applications.ReadAsync(Id, Active, Number, FromUnix, ToUnix, HttpContext.RequestAborted, EvidenceInstance, TraceFilter, InstancePage);
+        data = await Applications.ReadAsync(Id, Active, Number, FromUnix, ToUnix, HttpContext.RequestAborted, EvidenceInstance, TraceFilter, InstancePage, ShowChecks);
         points = data?.Metrics is { } measured ? ChartPoints(measured.Buckets) : [];
     }
 
@@ -181,9 +204,26 @@
         return output.ToArray();
     }
 
-    private string Link(string tab, int page = 1) => Inventory.Detail(Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString($"/services/{Id:D}",
-        new Dictionary<string, string?> { ["tab"] = tab, ["fromUnix"] = tab == "events" ? data?.From?.ToUnixTimeSeconds().ToString() : null,
-            ["evidenceInstance"] = tab == "events" ? EvidenceInstance?.ToString("D") : null,
-            ["traceId"] = tab == "events" ? TraceFilter : null, ["choices"] = tab == "events" ? Choices?.ToString() : null,
+    private static string Created => T("建立時間", "创建时间", "Created") + " UTC";
+    private static string ObservationLabel(HealthCheckObservationKind kind) => kind switch
+    {
+        HealthCheckObservationKind.Healthy => T("正常", "正常", "Healthy"),
+        HealthCheckObservationKind.Degraded => T("降級", "降级", "Degraded"),
+        HealthCheckObservationKind.Unhealthy => T("異常", "异常", "Unhealthy"),
+        HealthCheckObservationKind.Timeout => T("逾時", "超时", "Timed out"),
+        HealthCheckObservationKind.TransportError => T("連線失敗", "连接失败", "Connection failed"),
+        HealthCheckObservationKind.InvalidResponse => T("回應無效", "响应无效", "Invalid response"),
+        HealthCheckObservationKind.NetworkDenied => T("網路存取遭拒", "网络访问被拒", "Network access denied"),
+        _ => T("未知", "未知", "Unknown")
+    };
+
+    private string ChecksLink(int page) => Link("health", page, checks: true) + "#checks";
+
+    private string Link(string tab, int page = 1, Guid? instance = null, bool? checks = null) => Inventory.Detail(Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString($"/services/{Id:D}",
+        new Dictionary<string, string?> { ["tab"] = tab, ["checks"] = tab == "health" && (checks ?? ShowChecks) ? "true" : null,
+            ["fromUnix"] = tab == "events" ? data?.From?.ToUnixTimeSeconds().ToString() : null,
+            ["evidenceInstance"] = tab == "events" ? (instance ?? EvidenceInstance)?.ToString("D") : null,
+            ["traceId"] = tab == "events" && instance is null ? TraceFilter : null,
+            ["choices"] = instance.HasValue ? Number.ToString() : tab == "events" ? Choices?.ToString() : null,
             ["toUnix"] = tab == "events" ? data?.Until?.ToUnixTimeSeconds().ToString() : null, ["group"] = Group?.ToString("D"), ["page"] = page == 1 ? null : page.ToString() }));
 }

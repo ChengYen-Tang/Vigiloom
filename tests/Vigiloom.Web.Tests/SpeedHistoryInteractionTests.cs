@@ -53,7 +53,8 @@ public sealed class SpeedHistoryInteractionTests(TestContext context)
     {
         await Assertions.Expect(page.Locator("main table")).ToHaveCountAsync(1);
         ILocator table = page.GetByRole(AriaRole.Table);
-        await Assertions.Expect(table.GetByRole(AriaRole.Columnheader)).ToHaveTextAsync(new[] { "UTC", "下載 (Mbps)", "上傳 (Mbps)", "結果", "明細" });
+        await Assertions.Expect(table.GetByRole(AriaRole.Columnheader)).ToHaveTextAsync(new[] { "時間", "下載 (Mbps)", "上傳 (Mbps)", "結果", "明細" });
+        await Assertions.Expect(table.Locator("tbody tr").First.Locator("td").First).ToContainTextAsync("UTC");
         await Assertions.Expect(table.Locator("tbody tr").First.Locator("td").Nth(1)).ToHaveTextAsync("80");
         await Assertions.Expect(table.Locator("tbody tr").First.Locator("td").Nth(2)).ToHaveTextAsync("20");
         await Assertions.Expect(page.Locator(".time-series-chart")).ToHaveCountAsync(1);

@@ -14,7 +14,7 @@
         </nav>
     </details>
     @if (InstancePage > 1) { <a class="button" href="@Choices(-1)">@T("上一頁實例", "上一页实例", "Previous instances")</a> }
-    @if (Workspace.Instances?.HasMore == true && InstancePage < 100) { <a class="button" href="@Choices(1)">@T("下一頁實例", "下一页实例", "More instances")</a> }
+    @if (Workspace.Instances?.HasMore == true && InstancePage < 1000) { <a class="button" href="@Choices(1)">@T("下一頁實例", "下一页实例", "More instances")</a> }
     @if (TraceId is not null) { <a class="button" href="@Filter(InstanceId, null)">Trace @TraceId ×</a> }
     @if (Workspace.Logs is { Incomplete: true } or { Truncated: true } || Workspace.Traces is { Truncated: true })
     { <small class="warn">@T("部分證據未能顯示", "部分证据未能显示", "Some evidence is unavailable")</small> }

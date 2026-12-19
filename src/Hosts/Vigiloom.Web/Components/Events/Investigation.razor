@@ -88,12 +88,12 @@
                 @if (data?.HasMore == true && Number < 20) { <a class="button" href="@Link(Number + 1)">@T("下一頁", "下一页", "Next")</a> }
             </nav>
         </section>
-        @if (Selection.HasValue && items.Length > 0)
+        @if (!IsDialogBackground && Selection.HasValue && items.Length > 0)
         {
-            <div class="overlay"><section class="card dialog" role="dialog" aria-label="@T("事件證據", "事件证据", "Event evidence")">
-                <div class="actions"><a class="button" href="@Link(Number)">@T("關閉", "关闭", "Close")</a></div>
+            <WorkspaceDialog TitleId="event-evidence" Title="@T("事件證據", "事件证据", "Event evidence")" CloseUrl="@Link(Number)">
+                <EventNavigation Index="Selected" Count="items.Length" Link="@(index => Link(Number, index))" />
                 <InvestigationDetails Event="items[Selected]" Group="Group" />
-            </section></div>
+            </WorkspaceDialog>
         }
     }
     else
@@ -115,7 +115,7 @@
                         {
                             EventTimelineEntry entry = items[index];
                             <li>
-                                <a href="@(Link(Number, index) + "#event-detail")" aria-current="@(index == Selected ? "true" : null)">
+                                <a href="@EventLink(index)" aria-current="@(index == Selected ? "true" : null)">
                                     <small><time>@ConsoleText.Time(entry.Time, "MM/dd HH:mm")</time> · @SourceLabel(entry.Source)</small>
                                     <span>@entry.Summary</span>
                                 </a>
@@ -131,8 +131,11 @@
                 @if (items.Length > 0)
                 {
                     <div class="event-selection">
+                        <div class="heading" id="event-controls">
+                            <EventNavigation Index="Selected" Count="items.Length" Link="EventLink" />
+                            <a class="button timeline-return" href="@(Link(Number, Selected) + "#timeline")">@T("回到時間線", "回到时间线", "Back to timeline")</a>
+                        </div>
                         <InvestigationDetails Event="items[Selected]" Group="Group" />
-                        <a class="button timeline-return" href="@(Link(Number, Selected) + "#timeline")">@T("回到時間線", "回到时间线", "Back to timeline")</a>
                     </div>
                 }
             </div>
@@ -205,6 +208,7 @@
         }
     }
 
+    private string EventLink(int index) => Link(Number, index) + "#event-controls";
     private string Link(int page = 1, int? selection = null, string? source = null, bool resetSource = false, string? phase = null) => QueryHelpers.AddQueryString(Route,
         new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["source"] = resetSource ? source : source ?? Filter,
             ["page"] = page.ToString(CultureInfo.InvariantCulture), ["selection"] = selection?.ToString(CultureInfo.InvariantCulture), ["until"] = until.ToString("O"),

@@ -40,6 +40,7 @@ public sealed class PublicationBrowserTests(TestContext context)
         await page.GetByLabel("公開", new() { Exact = true }).CheckAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "儲存", Exact = true }).ClickAsync();
         await page.WaitForURLAsync($"{url}/services/{service.Id:D}");
+        await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Orders", Exact = true })).ToBeVisibleAsync();
 
         await using ResourcesDbContext verify = await contexts.CreateDbContextAsync(token);
         ApplicationService saved = await verify.ApplicationServices.SingleAsync(x => x.Id == service.Id, token);
@@ -81,7 +82,12 @@ public sealed class PublicationBrowserTests(TestContext context)
         await templateSelect.SelectOptionAsync(template.Id.ToString("D"));
         await editor.GetByRole(AriaRole.Button, new() { Name = "預覽" }).ClickAsync();
         await editor.GetByText("Router north", new() { Exact = true }).WaitForAsync();
-        await editor.GetByRole(AriaRole.Button, new() { Name = "返回編輯" }).ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Dialog)).ToHaveCountAsync(1);
+        ILocator preview = editor.Locator("[data-device-preview]");
+        await Assertions.Expect(preview).ToBeFocusedAsync();
+        await editor.Locator("#device-name").FillAsync("Router");
+        await Assertions.Expect(preview).ToHaveCountAsync(0);
+        await editor.Locator("#device-name").FillAsync("Router north");
         await editor.GetByRole(AriaRole.Button, new() { Name = "儲存", Exact = true }).WaitForAsync();
         Assert.AreEqual(template.Id.ToString("D"), await templateSelect.InputValueAsync());
         await using (ResourcesDbContext pending = await contexts.CreateDbContextAsync(token))

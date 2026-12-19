@@ -1,0 +1,12 @@
+@using Vigiloom.Web.Client.Components.PublicStatus
+
+<WorkspaceDialog Title="@T("狀態歷史", "状态历史", "Status history")" CloseUrl="@CloseUri">
+    <PublicHistoryPanel @key="(Id, Device, Days)" @rendermode="InteractiveAuto" Id="Id" Device="Device" Days="Days" CloseUri="@CloseUri" />
+</WorkspaceDialog>
+
+@code {
+    [Parameter, EditorRequired] public Guid Id { get; set; }
+    [Parameter] public bool Device { get; set; }
+    [Parameter] public int? Days { get; set; }
+    [Parameter, EditorRequired] public string CloseUri { get; set; } = "/";
+}

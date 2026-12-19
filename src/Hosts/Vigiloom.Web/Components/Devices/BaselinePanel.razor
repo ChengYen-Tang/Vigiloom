@@ -38,9 +38,7 @@
 @if (bool.TryParse(HttpContext?.Request.Query["baselineException"], out bool managingExceptions) && managingExceptions)
 {
     <AuthorizeView Roles="@WorkspaceAccess.Administrator" Context="administrator">
-        <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="baseline-exception">
-            <div class="heading"><h2 id="baseline-exception">@T("安全基準例外", "安全基线例外", "Baseline exception")</h2>
-                <a class="button" href="@Close">@T("關閉", "关闭", "Close")</a></div>
+        <WorkspaceDialog TitleId="baseline-exception" Title="@T("安全基準例外", "安全基线例外", "Baseline exception")" CloseUrl="@Close">
             @if (message is not null) { <p class="bad" role="alert">@message</p> }
             @if (view?.Checks.Any(item => item.ActiveRevisionId.HasValue) == true)
             {
@@ -56,7 +54,7 @@
             </EditForm>
             }
             else { <p class="muted">@T("目前沒有可登記例外的基準檢查。", "目前没有可登记例外的基线检查。", "There are no active baseline checks to record an exception for.")</p> }
-        </section></div>
+        </WorkspaceDialog>
     </AuthorizeView>
 }
 

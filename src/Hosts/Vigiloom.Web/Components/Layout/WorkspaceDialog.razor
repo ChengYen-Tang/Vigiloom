@@ -7,9 +7,13 @@
         </ErrorBoundary>
     </div>
 }
-<dialog class="card workspace-dialog @Size" aria-label="@Title" data-workspace-dialog>
+<dialog class="card workspace-dialog @Size" aria-label="@(TitleId is null ? Title : null)" aria-labelledby="@TitleId" data-workspace-dialog>
     <a class="button workspace-dialog-close" href="@CloseUrl" data-enhance-nav="false" autofocus data-dialog-close>@T("關閉", "关闭", "Close")</a>
     <div class="workspace-dialog-body">
+        @if (TitleId is not null)
+        {
+            <div class="heading workspace-dialog-heading"><h2 id="@TitleId">@Title</h2></div>
+        }
         @ChildContent
     </div>
 </dialog>
@@ -19,5 +23,6 @@
     [Parameter, EditorRequired] public string CloseUrl { get; set; } = "/";
     [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
     [Parameter] public RenderFragment? Background { get; set; }
+    [Parameter] public string? TitleId { get; set; }
     [Parameter] public string? Size { get; set; }
 }

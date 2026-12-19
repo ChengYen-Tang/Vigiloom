@@ -70,7 +70,7 @@
                                 <td data-label="@Download (Mbps)">@ConsoleText.Number(run.DownloadMbps)</td>
                                 <td data-label="@Upload (Mbps)">@ConsoleText.Number(run.UploadMbps)</td>
                                 <td><span class="badge @ResultTone(run.State)">@ResultLabel(run.State)</span></td>
-                                <td><a class="button" href="@Link(history.Page, run.Id)">@T("查看", "查看", "View")</a></td>
+                                <td><a class="button" aria-haspopup="dialog" href="@Link(history.Page, run.Id)">@T("查看", "查看", "View")</a></td>
                             </tr>
                         }
                         </tbody>
@@ -88,14 +88,21 @@
         </section>
         @if (details is { } selected)
         {
-            <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="speed-run">
-                <div class="heading"><h2 id="speed-run">@ConsoleText.Time(selected.Summary.RequestedAt) · @T("測速明細", "测速明细", "Run details")</h2><a class="button" href="@Link(history.Page)">@T("關閉", "关闭", "Close")</a></div>
+            <WorkspaceDialog TitleId="speed-run" Title="@T("測速明細", "测速明细", "Run details")" CloseUrl="@Link(history.Page)">
+                <div class="heading">
+                    <span class="badge @ResultTone(selected.Summary.State)">@ResultLabel(selected.Summary.State)</span>
+                    <small>@ConsoleText.Time(selected.Summary.RequestedAt) UTC</small>
+                </div>
+                @if (selected.Summary.State == SpeedTestState.Partial)
+                {
+                    <p class="warn">@PartialReason(selected.DiagnosticCode)@T("，數值僅供參考，不列入趨勢圖。", "，数值仅供参考，不计入趋势图。", ". Values are for reference only and excluded from the trend chart.")</p>
+                }
                 <div class="cards">
                     <StatCard Title="@Download" Value="@ConsoleText.Number(selected.Summary.DownloadMbps, "Mbps")" />
                     <StatCard Title="@Upload" Value="@ConsoleText.Number(selected.Summary.UploadMbps, "Mbps")" Tone="blue" />
                     <StatCard Title="Ping" Value="@ConsoleText.Number(selected.Summary.LatencyMilliseconds, "ms")" />
                 </div>
-                <div class="actions"><span class="badge @ResultTone(selected.Summary.State)">@ResultLabel(selected.Summary.State)</span><small>@selected.Provider · @selected.Summary.Server · @selected.Isp</small></div>
+                <small>@string.Join(" · ", new[] { selected.Provider, selected.Summary.Server, selected.Isp }.Where(value => !string.IsNullOrWhiteSpace(value)))</small>
                 @if (selected.Latitude is double latitude && selected.Longitude is double longitude)
                 {
                     <small>@T("測速伺服器座標", "测速服务器坐标", "Server coordinates") · @latitude.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture), @longitude.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture)</small>
@@ -111,9 +118,9 @@
                         </form>
                     </AuthorizeView>
                 }
-            </section></div>
+            </WorkspaceDialog>
         }
-        else if (Run.HasValue || RunId.HasValue)
+        else if (!IsDialogBackground && (Run.HasValue || RunId.HasValue))
         {
             <p class="card" role="status">@T("找不到這筆測速紀錄", "找不到这笔测速记录", "Speed test not found")</p>
         }
@@ -132,6 +139,14 @@
     private SpeedRunDetails? details;
     private string? cancelError;
     private TimeSeriesPoint[] points = [];
+    private static string PartialReason(string? code) => code switch
+    {
+        "phase_timeout" => T("部分測速階段逾時", "部分测速阶段超时", "A measurement phase timed out"),
+        "short_sample" => T("取樣時間不足", "采样时间不足", "The sampling period was too short"),
+        "provider_error" => T("測速服務發生錯誤", "测速服务发生错误", "The speed test service encountered an error"),
+        _ => T("測速未完成", "测速未完成", "The measurement was incomplete")
+    };
+
     private static string Title => T("網路測速", "网络测速", "Network speed");
     private static string Download => T("下載", "下载", "Download");
     private static string Upload => T("上傳", "上传", "Upload");
@@ -147,7 +162,7 @@
             item.CompletedAt ?? item.StartedAt ?? item.RequestedAt,
             item.State == SpeedTestState.Success ? item.DownloadMbps : null,
             item.State == SpeedTestState.Success ? item.UploadMbps : null)).ToArray();
-        details = (Run ?? RunId) is Guid id ? await SpeedHistory.GetAsync(id, token) : null;
+        details = !IsDialogBackground && (Run ?? RunId) is Guid id ? await SpeedHistory.GetAsync(id, token) : null;
     }
 
     private async Task CancelAsync()

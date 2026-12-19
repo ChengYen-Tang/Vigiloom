@@ -5,8 +5,7 @@
 @inject HealthAdmin Health
 @inject NavigationManager Navigation
 
-<div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="app-editor">
-    <div class="heading"><h2 id="app-editor">@T("編輯服務健康檢查", "编辑服务健康检查", "Edit application health checks")</h2><a class="button" href="@Close">@T("關閉", "关闭", "Close")</a></div>
+<WorkspaceDialog TitleId="app-editor" Title="@T("編輯服務健康檢查", "编辑服务健康检查", "Edit application health checks")" CloseUrl="@Close">
     @if (message is not null) { <p class="bad" role="alert">@message</p> }
     @if (targets.Count > 0)
     {
@@ -32,7 +31,7 @@
         <label class="check"><InputCheckbox @bind-Value="Input.Enabled" />@T("啟用健康檢查", "启用健康检查", "Enable health check")</label>
         <div><button type="submit" class="button primary">@T("儲存", "保存", "Save")</button></div>
     </EditForm>
-</section></div>
+</WorkspaceDialog>
 
 @code {
     [Parameter] public Guid Id { get; set; }

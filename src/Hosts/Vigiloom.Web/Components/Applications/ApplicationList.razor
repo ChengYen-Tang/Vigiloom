@@ -154,7 +154,7 @@
 </main>
 @if (historyId is Guid publishedId)
 {
-    <PublicHistoryPanel @key="(publishedId, Days)" @rendermode="InteractiveAuto" Id="publishedId" Device="false" Days="Days" CloseUri="@Link(Number)" />
+    <PublicHistoryDialog Id="publishedId" Device="false" Days="Days" CloseUri="@Link(Number)" />
 }
 
 @code {

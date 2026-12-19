@@ -110,7 +110,8 @@ public sealed class SpeedJourneyTests
             await page.GotoAsync(baseUrl + "/speed-tests/" + id.ToString("D"));
             await page.GetByRole(AriaRole.Dialog).GetByText("已完成", new() { Exact = true }).WaitForAsync();
             Assert.Contains("Example", await page.Locator("main").InnerTextAsync());
-            await page.GotoAsync(baseUrl + "/speed-tests");
+            await page.Keyboard.PressAsync("Escape");
+            await Assertions.Expect(page.GetByRole(AriaRole.Dialog)).ToHaveCountAsync(0);
             ILocator row = page.Locator("main table tbody tr").First;
             await row.WaitForAsync();
             Assert.Contains(id.ToString("D"), (await row.GetByRole(AriaRole.Link).GetAttributeAsync("href"))!);

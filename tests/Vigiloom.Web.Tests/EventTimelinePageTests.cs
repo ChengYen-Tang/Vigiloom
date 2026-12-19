@@ -47,6 +47,16 @@ public sealed class EventTimelinePageTests(TestContext context)
             string html = WebUtility.HtmlDecode(await group.Content.ReadAsStringAsync(token));
             Assert.Contains("QA", html);
             Assert.Contains($"name=\"group\" value=\"{Groups.Id:D}\"", html);
+            using HttpResponseMessage filtered = await reader.GetAsync($"/events?group={Groups.Id:D}&source=inventory&search=package&page=2", token);
+            filtered.EnsureSuccessStatusCode();
+            AngleSharp.Dom.IDocument document = await new AngleSharp.Html.Parser.HtmlParser().ParseDocumentAsync(await filtered.Content.ReadAsStringAsync(token), token);
+            string next = document.QuerySelector(".event-navigation a")!.GetAttribute("href")!;
+            Assert.Contains($"group={Groups.Id:D}", next);
+            Assert.Contains("source=inventory", next);
+            Assert.Contains("page=2&selection=1&until=", next);
+            Assert.Contains("search=package", next);
+            using HttpResponseMessage second = await reader.GetAsync(next, token);
+            Assert.Contains("package B evidence", WebUtility.HtmlDecode(await second.Content.ReadAsStringAsync(token)));
             using HttpResponseMessage inverted = await reader.GetAsync($"/api/v1/events?groupId={Groups.Id:D}&from=2026-11-22T00:00:00Z&until=2026-11-21T00:00:00Z", token);
             Assert.AreEqual(HttpStatusCode.BadRequest, inverted.StatusCode);
         }, context.CancellationToken);
@@ -63,6 +73,10 @@ public sealed class EventTimelinePageTests(TestContext context)
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(
             request.Method == HttpMethod.Post ? new HttpResponseMessage(HttpStatusCode.NoContent) :
-                new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new EventTimelinePage([], 1, false, false)) });
+                new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(request.RequestUri!.Query.Contains("source=inventory", StringComparison.Ordinal)
+                    ? new EventTimelinePage([
+                        new("inventory", DateTimeOffset.UtcNow, Groups.Id, "device", "package A", "package A evidence", "/devices"),
+                        new("inventory", DateTimeOffset.UtcNow, Groups.Id, "device", "package B", "package B evidence", "/devices")], 2, false, false)
+                    : new EventTimelinePage([], 1, false, false)) });
     }
 }

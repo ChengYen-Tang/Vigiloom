@@ -95,7 +95,7 @@
         {
             <AuthorizeView Roles="@WorkspaceAccess.Administrator"><DeviceLifecycle Device="device" Action="@Action" Close="@Link(Active)" /></AuthorizeView>
         }
-        @if (!IsDialogBackground && Edit && !device.Archived)
+        else if (!IsDialogBackground && Edit && !device.Archived)
         {
             <AuthorizeView Roles="@WorkspaceAccess.Administrator"><DeviceForm Id="Id" CloseUrl="@Link(Active)" Group="Group" /></AuthorizeView>
         }

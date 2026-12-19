@@ -74,8 +74,20 @@ internal static class PublicationTestSite
 
     private sealed class UnknownHealth : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(
-            new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new ServiceHealthStatus(ServiceHealthState.Unknown, 0, 0)) });
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            object result = request.RequestUri!.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries) switch
+            {
+                ["internal", "v1", "services", string id] => new Vigiloom.Contracts.Services.ServiceDetails(
+                    Guid.Parse(id), "Orders", "orders", "", "production", now, false, false, null, null, null, now),
+                ["internal", "v1", "health", _, "status"] => new ServiceHealthStatus(ServiceHealthState.Unknown, 0, 0),
+                ["internal", "v1", "health", _, "history"] => new ServiceHealthHistory([], null, 1),
+                ["internal", "v1", "services", _, "http-metrics"] => new ServiceHttpMetrics("Missing", null, null, null, null, null),
+                _ => throw new InvalidOperationException($"Unexpected service request {request.RequestUri.AbsolutePath}.")
+            };
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(result) });
+        }
     }
 
     private sealed class ActiveSources : IApplicationSourceVerifier

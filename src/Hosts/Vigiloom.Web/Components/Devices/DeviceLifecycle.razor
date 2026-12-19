@@ -4,8 +4,7 @@
 @inject RemoteDeviceManagement DeviceCommands
 @inject NavigationManager Navigation
 
-<div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="lifecycle-title">
-    <div class="heading"><h2 id="lifecycle-title">@Title · @Device.Name</h2><a class="button" href="@Close">@T("取消", "取消", "Cancel")</a></div>
+<WorkspaceDialog TitleId="lifecycle-title" Title="@($"{Title} · {Device.Name}")" CloseUrl="@Close">
     @if (error is not null) { <p class="bad" role="alert">@error</p> }
     @if (Action == "delete")
     {
@@ -16,7 +15,7 @@
         <label class="check"><input type="checkbox" name="confirm" value="yes" required />@T("確認操作", "确认操作", "Confirm action")</label>
         <div><button class="button primary" type="submit">@Title</button></div>
     </form>
-</section></div>
+</WorkspaceDialog>
 
 @code {
     [Parameter, EditorRequired] public DeviceDetails Device { get; set; } = default!;

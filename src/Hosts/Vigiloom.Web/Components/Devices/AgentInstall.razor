@@ -179,11 +179,9 @@ else
     }
     @if (Uninstall && !IsLibraryBackground && !Library)
     {
-        <div class="overlay"><section class="card dialog" role="dialog" aria-modal="true" aria-labelledby="agent-uninstall">
-            <div class="heading"><h2 id="agent-uninstall">@T("移除指引", "移除指南", "Uninstall")</h2>
-                <a class="button" href="@Navigation.GetUriWithQueryParameter("uninstall", (bool?)null)">@T("關閉", "关闭", "Close")</a></div>
+        <WorkspaceDialog TitleId="agent-uninstall" Title="@T("移除指引", "移除指南", "Uninstall")" CloseUrl="@Navigation.GetUriWithQueryParameter("uninstall", (bool?)null)">
             <p>@T("以系統管理員執行套件的移除腳本。完整清除時，Windows 加上 -Purge，Linux 加上 --purge。", "以管理员身份运行软件包的卸载脚本。完全清除时，Windows 加上 -Purge，Linux 加上 --purge。", "Run the uninstall script as administrator. To purge local data, use -Purge on Windows or --purge on Linux.")</p>
-        </section></div>
+        </WorkspaceDialog>
     }
     </div>;
     [Parameter] public bool IsLibraryBackground { get; set; }

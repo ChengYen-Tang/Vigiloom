@@ -51,10 +51,17 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
         await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
-        await page.GetByRole(AriaRole.Link, new() { Name = "關聯證據", Exact = true }).ClickAsync();
+        Assert.AreEqual(0, data.ProbeReads);
+        await page.GetByRole(AriaRole.Link, new() { Name = "近期健康檢查" }).ClickAsync();
+        await Assertions.Expect(page.GetByText("連線失敗", new() { Exact = true })).ToBeVisibleAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "實例", Exact = true }).ClickAsync();
+        ILocator evidence = page.GetByRole(AriaRole.Row).Filter(new() { HasText = "orders-1" }).GetByRole(AriaRole.Link, new() { Name = "關聯證據" });
+        await evidence.ClickAsync();
         await Assertions.Expect(page.GetByRole(AriaRole.Cell, new() { Name = "correlated log", Exact = true })).ToBeVisibleAsync();
         await Assertions.Expect(page.GetByRole(AriaRole.Cell, new() { Name = "order request", Exact = true })).ToBeVisibleAsync();
         Assert.AreEqual((data.LastLogFrom, data.LastLogTo), (data.LastTraceFrom, data.LastTraceTo));
+        Assert.AreEqual(1, data.ProbeReads);
+        Assert.AreEqual(data.InstanceId.ToString("D"), QueryHelpers.ParseQuery(new Uri(page.Url).Query)["evidenceInstance"].ToString());
         Assert.AreEqual(1, data.LastTracePage);
         Assert.IsNull(data.LastTraceId);
         await Assertions.Expect(page.GetByRole(AriaRole.Main).GetByRole(AriaRole.Link, new() { Name = "應用服務" }))
@@ -74,6 +81,8 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         public const string TraceId = "01010101010101010101010101010101";
         private readonly TaskCompletionSource evidenceStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int evidenceReads;
+        public Guid InstanceId { get; } = Guid.CreateVersion7();
+        public int ProbeReads { get; private set; }
         public string? LastTraceId { get; private set; }
         public int LastTracePage { get; private set; }
         public DateTimeOffset LastTraceFrom { get; private set; }
@@ -91,13 +100,19 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
                 string path when path == $"/internal/v1/health/{id:D}/status" => new ServiceHealthStatus(ServiceHealthState.Unknown, 0, 0),
                 string path when path == $"/internal/v1/health/{id:D}/history" => new ServiceHealthHistory([], null, 1),
                 string path when path == $"/internal/v1/services/{id:D}/http-metrics" => new ServiceHttpMetrics("Missing", null, null, null, null, null),
-                string path when path == $"/internal/v1/services/{id:D}/health-observations" => new HealthObservationPage([], false),
-                string path when path == $"/internal/v1/services/{id:D}/instances" => new ServiceInstancePage([], false),
+                string path when path == $"/internal/v1/services/{id:D}/health-observations" => Checks(now),
+                string path when path == $"/internal/v1/services/{id:D}/instances" => new ServiceInstancePage([new(InstanceId, "orders-1", now, false)], false),
                 string path when path == $"/internal/v1/services/{id:D}/logs" => await LogsAsync(query, now, token),
                 string path when path == $"/internal/v1/services/{id:D}/traces" => await TracesAsync(query, now, token),
                 _ => throw new InvalidOperationException($"Unexpected application request {uri.AbsolutePath}.")
             };
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(data) };
+        }
+
+        private HealthObservationPage Checks(DateTimeOffset now)
+        {
+            ProbeReads++;
+            return new([new(id, HealthCheckObservationKind.TransportError, now, now)], false);
         }
 
         private async Task<ServiceEvidencePage<ServiceLogEvidence>> LogsAsync(Dictionary<string, StringValues> query, DateTimeOffset now, CancellationToken token)

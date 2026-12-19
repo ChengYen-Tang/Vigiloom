@@ -9,7 +9,7 @@ internal sealed class ApplicationWorkspaceReader(AuthenticationStateProvider aut
     ServiceQueries services, TimeProvider clock)
 {
     internal async Task<ApplicationWorkspaceData?> ReadAsync(Guid id, string tab, int page, long? fromUnix, long? toUnix,
-        CancellationToken token, Guid? instanceId = null, string? traceId = null, int instancePage = 1)
+        CancellationToken token, Guid? instanceId = null, string? traceId = null, int instancePage = 1, bool showChecks = false)
     {
         AuthenticationState state = await authentication.GetCurrentStateAsync();
         if (!SessionLifetime.IsCurrent(state.User) || await identities.GetAsync(state.User, token) is null)
@@ -36,19 +36,19 @@ internal sealed class ApplicationWorkspaceReader(AuthenticationStateProvider aut
                 }
                 Task<ServiceInstancePage?> choices = services.InstancesAsync(id, instancePage, token);
                 Task<ServiceHttpMetrics> evidenceMetrics = services.MetricsAsync(id, from, until, token);
-                Task<HealthObservationPage> probes = services.ObservationsAsync(id, page, token);
                 Task<ServiceEvidencePage<ServiceLogEvidence>> logs = services.LogsAsync(id, from, until, page, traceId, token, instanceId);
                 Task<ServiceEvidencePage<ServiceTraceEvidence>> traces = services.TracesAsync(id, from, until, page, token, instanceId, traceId);
-                await Task.WhenAll(health, evidenceMetrics, probes, logs, traces, choices);
-                return new(detail, await health) { Instances = await choices, Metrics = await evidenceMetrics, From = from, Until = until, Probes = await probes, Logs = await logs, Traces = await traces };
+                await Task.WhenAll(health, evidenceMetrics, logs, traces, choices);
+                return new(detail, await health) { Instances = await choices, Metrics = await evidenceMetrics, From = from, Until = until, Logs = await logs, Traces = await traces };
             default:
                 // Health history rejects windows ahead of SQL Server's clock.
                 DateTimeOffset healthEnd = detail.ServerTime;
                 DateTimeOffset healthStart = healthEnd.AddMinutes(-30);
                 Task<ServiceHttpMetrics> metrics = services.MetricsAsync(id, healthStart, healthEnd, token);
                 Task<ServiceHealthHistory?> history = services.HistoryAsync(id, healthStart, healthEnd, token);
-                await Task.WhenAll(health, metrics, history);
-                return new(detail, await health) { Metrics = await metrics, History = await history };
+                Task<HealthObservationPage>? probes = showChecks ? services.ObservationsAsync(id, page, token) : null;
+                await Task.WhenAll(health, metrics, history, probes ?? Task.CompletedTask);
+                return new(detail, await health) { Metrics = await metrics, History = await history, Probes = probes is null ? null : await probes };
         }
     }
 }
