@@ -5,6 +5,12 @@
 @if (!string.IsNullOrEmpty(inventory.Filter)) { <input type="hidden" name="listFilter" value="@inventory.Filter" /> }
 @if (inventory.Page > 1) { <input type="hidden" name="listPage" value="@inventory.Page" /> }
 
+@if (inventory.Archived)
+{
+    <input type="hidden" name="listArchived" value="true" />
+    @if (inventory.SettingsSearch is not null) { <input type="hidden" name="settingsSearch" value="@inventory.SettingsSearch" /> }
+}
+
 @code {
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
 }

@@ -1,41 +1,36 @@
 @page "/settings/speed/retention"
-@using Vigiloom.Web.Components.Pages
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
 @using System.Security.Claims
 @using Vigiloom.Contracts.SpeedTests
 @inject ISpeedRetentionSettings Retention
 @inject NavigationManager Navigation
 
-<PageTitle>@Title - Vigiloom</PageTitle>
-<SettingsDialog Title="@Title" CloseUrl="@Back" Background="@(Hours.HasValue ? Trend : null)">
-    <div><small><a href="@Back">@T("返回排程設定", "返回调度设置", "Back to scheduling")</a></small><h1>@Title</h1></div>
-    <section class="card">
-        @if (message is not null) { <p role="status">@message</p> }
-        @if (preview is not null || Input?.Confirmation is { Length: > 0 })
+<ScheduleDialog SpeedTest="true" Retention="true" Context="back">
+    @if (message is not null) { <p role="status">@message</p> }
+    @if (preview is not null || Input?.Confirmation is { Length: > 0 })
+    {
+        @if (preview is { } proposed)
         {
-            @if (preview is { } proposed)
-            {
-                <h2>@T("預覽清理影響", "预览清理影响", "Preview cleanup")</h2>
-                <p>@T("預計到期紀錄", "预计到期记录", "Expiring records") · @(proposed.AffectedResults)</p>
-            }
-            <form method="post" @formname="confirm-retention" @onsubmit="SaveAsync">
-                <AntiforgeryToken />
-                <input type="hidden" name="Input.Version" value="@(preview?.Version ?? Input?.Version)" />
-                <input type="hidden" name="Input.Confirmation" value="@(preview?.ConfirmationToken ?? Input?.Confirmation)" />
-                <input type="hidden" name="Input.Days" value="@(preview?.Days ?? Input?.Days)" />
-                <div class="actions"><button class="button primary" type="submit">@T("確認變更", "确认更改", "Confirm change")</button><a class="button" href="@PageUrl">@T("取消", "取消", "Cancel")</a></div>
-            </form>
+            <h2>@T("預覽清理影響", "预览清理影响", "Preview cleanup")</h2>
+            <p>@T("預計到期紀錄", "预计到期记录", "Expiring records") · @(proposed.AffectedResults)</p>
         }
-        else if (Input is not null)
-        {
-            <EditForm Model="Input" FormName="preview-retention" method="post" OnValidSubmit="PreviewAsync" class="form-grid">
-                <input type="hidden" name="Input.Version" value="@Input.Version" />
-                <label>@T("保存天數", "保留天数", "Retention days")<InputNumber @bind-Value="Input.Days" min="1" max="3650" required /></label>
-                <div><button class="button primary" type="submit">@T("預覽變更", "预览更改", "Preview changes")</button></div>
-            </EditForm>
-        }
-    </section>
-</SettingsDialog>
+        <form method="post" @formname="confirm-retention" @onsubmit="SaveAsync">
+            <AntiforgeryToken />
+            <input type="hidden" name="Input.Version" value="@(preview?.Version ?? Input?.Version)" />
+            <input type="hidden" name="Input.Confirmation" value="@(preview?.ConfirmationToken ?? Input?.Confirmation)" />
+            <input type="hidden" name="Input.Days" value="@(preview?.Days ?? Input?.Days)" />
+            <div class="actions dialog-form-footer"><a class="button" href="@PageUrl">@T("取消", "取消", "Cancel")</a><button class="button primary" type="submit">@T("確認變更", "确认更改", "Confirm change")</button></div>
+        </form>
+    }
+    else if (Input is not null)
+    {
+        <EditForm Model="Input" FormName="preview-retention" method="post" OnValidSubmit="PreviewAsync" class="form-grid dialog-settings-form">
+            <input type="hidden" name="Input.Version" value="@Input.Version" />
+            <label>@T("保存天數", "保留天数", "Retention days")<InputNumber @bind-Value="Input.Days" min="1" max="3650" required /></label>
+            <div class="actions dialog-form-footer"><a class="button" href="@back" data-discard-changes>@T("取消", "取消", "Cancel")</a><button class="button primary" type="submit">@T("預覽變更", "预览更改", "Preview changes")</button></div>
+        </EditForm>
+    }
+</ScheduleDialog>
 
 @code {
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
@@ -43,14 +38,7 @@
     [SupplyParameterFromQuery] private bool Saved { get; set; }
     private SpeedRetentionPreview? preview;
     private string? message;
-    [SupplyParameterFromQuery] private int? Hours { get; set; }
-    [SupplyParameterFromQuery] private int? Page { get; set; }
-    [SupplyParameterFromQuery] private string? SettingsSearch { get; set; }
     private string PageUrl => Navigation.GetUriWithQueryParameter("saved", (bool?)null);
-    private string Back => Hours is int hours ? $"/settings/speed?hours={hours}&page={Page ?? 1}"
-        : SettingsDialog.Link("/settings/speed", SettingsSearch);
-    private RenderFragment Trend => @<Speed Hours="Hours" PageNumber="Page" IsDialogBackground="true" />;
-    private static string Title => T("測速資料保存", "测速数据保留", "Speed test retention");
     private Guid? Actor => Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) && actor != Guid.Empty ? actor : null;
     private bool Valid => SpeedRetentionLimits.IsValid(Input.Days);
 

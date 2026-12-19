@@ -10,10 +10,10 @@ document.addEventListener("click", event => {
     if (button?.hasAttribute("data-detail-close")) button.closest("dialog").close();
 });
 
-// Group tabs, filters and pagination all replace the active editor.
-function guardGroupNavigation(event) {
+// Tab changes and filters can replace an editor with pending changes.
+function guardEditorNavigation(event) {
     const dialog = event.target.closest("[data-workspace-dialog]");
-    const form = dialog?.querySelector(".group-editor form[method=post]");
+    const form = dialog?.querySelector(":is(.group-editor, .schedule-editor) form[method=post]");
     if (!form || event.target === form) return;
     const changed = [...form.querySelectorAll("input:not([type=hidden]):enabled, textarea")].some(field =>
         field.type === "checkbox" ? field.checked !== field.defaultChecked : field.value !== field.defaultValue);
@@ -25,11 +25,11 @@ function guardGroupNavigation(event) {
 }
 
 document.addEventListener("click", event => {
-    if (event.target.closest("a[href]:not([data-reset-group])")) guardGroupNavigation(event);
+    if (event.target.closest("a[href]:not([data-reset-group], [data-discard-changes])")) guardEditorNavigation(event);
 }, true);
-document.addEventListener("submit", guardGroupNavigation, true);
+document.addEventListener("submit", guardEditorNavigation, true);
 document.addEventListener("reset", event => {
-    const warning = event.target.closest(".group-editor")?.querySelector("[data-unsaved]");
+    const warning = event.target.closest(".group-editor, .schedule-editor")?.querySelector("[data-unsaved]");
     if (warning) warning.hidden = true;
 });
 

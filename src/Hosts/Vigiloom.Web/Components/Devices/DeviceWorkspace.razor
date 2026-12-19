@@ -16,13 +16,13 @@
     @if (device is null)
     {
         <h1>@T("找不到設備", "找不到设备", "Device unavailable")</h1>
-        <div><a class="button" href="@Back">@T("返回設備", "返回设备", "Back to devices")</a></div>
+        <div><a class="button" href="@Back">@(Inventory.Archived ? DeviceList.ArchiveTitle : T("返回設備", "返回设备", "Back to devices"))</a></div>
     }
     else
     {
         <div class="heading workstation-heading">
             <div>
-                <small>@if (groupName is not null) { <span>@groupName / </span> }<a href="@Back">@T("設備與主機", "设备与主机", "Devices & hosts")</a></small>
+                <small>@if (groupName is not null) { <span>@groupName / </span> }<a href="@Back">@(Inventory.Archived ? DeviceList.ArchiveTitle : T("設備與主機", "设备与主机", "Devices & hosts"))</a></small>
                 <h1>@(device.DeepMonitoring ? T($"主機 {device.Name}", $"主机 {device.Name}", $"Host {device.Name}") : device.Name)</h1>
             </div>
             <div class="actions">
@@ -93,7 +93,7 @@
         }
         @if (!IsDialogBackground && Action is ("archive" or "restore" or "delete"))
         {
-            <AuthorizeView Roles="@WorkspaceAccess.Administrator"><DeviceLifecycle Device="device" Action="@Action" Close="@Link(Active)" /></AuthorizeView>
+            <AuthorizeView Roles="@WorkspaceAccess.Administrator"><DeviceLifecycle Device="device" Action="@Action" Close="@Link(Active)" ArchiveReturn="@(Inventory.Archived ? Back : null)" /></AuthorizeView>
         }
         else if (!IsDialogBackground && Edit && !device.Archived)
         {
@@ -130,7 +130,7 @@
         }
     }
     private InventoryContext Inventory => InventoryContext.Read(HttpContext.Request.Query);
-    private string Back => Inventory.Back("/devices", Group, "status");
+    private string Back => Inventory.DeviceListUrl(Group);
     private string AgentTone => agent?.State switch { AgentConnectionState.Online => "good", AgentConnectionState.Offline => "warn", _ => "" };
     private string AgentLabel => agent?.State switch
     {

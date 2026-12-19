@@ -45,12 +45,19 @@ public sealed class DeviceCreatePageTests(TestContext context)
             Assert.AreEqual(HttpStatusCode.Redirect, archived.StatusCode);
             Assert.IsTrue(devices.Archived);
 
-            string restorePath = $"/devices/{devices.Id:D}?action=restore";
+            const string archive = "/devices/archived?search=Test&page=2&settingsSearch=devices";
+            IHtmlDocument list = await new HtmlParser().ParseDocumentAsync(await administrator.GetStringAsync(archive, token), token);
+            Assert.IsNotNull(list.QuerySelector("main a[href='/settings?search=devices']"));
+            string detail = list.QuerySelector(".resource-name a")!.GetAttribute("href")!;
+            IHtmlDocument workspace = await new HtmlParser().ParseDocumentAsync(await administrator.GetStringAsync(detail, token), token);
+            Assert.IsNotNull(workspace.QuerySelector($"main a[href='{archive}']"));
+            string restorePath = detail + "&action=restore";
             using HttpResponseMessage archivedPage = await administrator.GetAsync(restorePath, token);
             Dictionary<string, string> restore = await FieldsAsync(archivedPage, "device-lifecycle", token);
             restore["confirm"] = "yes";
             using HttpResponseMessage restored = await administrator.PostAsync(restorePath, new FormUrlEncodedContent(restore), token);
             Assert.AreEqual(HttpStatusCode.Redirect, restored.StatusCode);
+            Assert.AreEqual(archive, new Uri(administrator.BaseAddress!, restored.Headers.Location!).PathAndQuery);
             Assert.IsFalse(devices.Archived);
             Assert.IsFalse(devices.Enabled);
         }, context.CancellationToken);
@@ -181,7 +188,8 @@ public sealed class DeviceCreatePageTests(TestContext context)
                 return Json(new DeviceResult(DeviceResultStatus.Success, Read()));
             }
             if (request.Method == HttpMethod.Get)
-                return path.EndsWith($"/{Id:D}", StringComparison.Ordinal) ? Json(Read()) : Json(new DevicePage([], 1, 50, 0));
+                return path.EndsWith($"/{Id:D}", StringComparison.Ordinal) ? Json(Read())
+                    : Archived ? Json(new DevicePage([Read()], 2, 50, 51)) : Json(new DevicePage([], 1, 50, 0));
             if (path.EndsWith("/address-matches", StringComparison.Ordinal)) return Json(Array.Empty<DeviceDetails>());
             Assert.AreEqual(HttpMethod.Post, request.Method);
             JsonElement body = await request.Content!.ReadFromJsonAsync<JsonElement>(cancellationToken: token);

@@ -141,7 +141,7 @@ else
     [SupplyParameterFromQuery] private string? Section { get; set; }
     private string Active => Section is "transport" or "metrics" or "inventory" or "queue" ? Section : "features";
     private string SectionUrl(string key) => Navigation.GetUriWithQueryParameter("section", key);
-    private static (string Key, string Label)[] Sections =>
+    internal static (string Key, string Label)[] Sections =>
     [
         ("features", T("監控功能", "监控功能", "Features")),
         ("transport", T("心跳與同步", "心跳与同步", "Heartbeat & sync")),
@@ -171,6 +171,8 @@ else
         _ => T("等候 Agent 回報", "等待 Agent 上报", "Waiting for Agent report")
     };
     private static string EnabledLabel(bool enabled) => enabled ? T("啟用", "启用", "Enabled") : T("停用", "停用", "Disabled");
+    internal static IEnumerable<string> FeatureNames => FeatureList.Where(feature =>
+        feature is not (AgentFeatures.Metrics or AgentFeatures.Inventory)).Select(FeatureName);
     private static string FeatureName(AgentFeatures feature) => feature switch
     {
         AgentFeatures.Metrics => T("效能採樣", "性能采样", "Performance sampling"),

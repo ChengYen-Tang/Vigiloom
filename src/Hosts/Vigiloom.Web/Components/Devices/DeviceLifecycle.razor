@@ -20,6 +20,7 @@
 @code {
     [Parameter, EditorRequired] public DeviceDetails Device { get; set; } = default!;
     [Parameter, EditorRequired] public string Action { get; set; } = "";
+    [Parameter] public string? ArchiveReturn { get; set; }
     [Parameter, EditorRequired] public string Close { get; set; } = "";
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private string? error;
@@ -48,7 +49,7 @@
         };
         if (result == DeviceResultStatus.Success)
         {
-            Navigation.NavigateTo(Action == "archive" ? "/devices/archived" : "/devices", forceLoad: true);
+            Navigation.NavigateTo(ArchiveReturn ?? (Action == "archive" ? "/devices/archived" : "/devices"), forceLoad: true);
             return;
         }
         error = T("無法完成操作，請重新載入後再試。", "无法完成操作，请重新加载后重试。", "Could not complete the action. Reload and try again.");
