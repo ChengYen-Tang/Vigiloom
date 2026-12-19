@@ -1,5 +1,6 @@
-using System.Security.Cryptography;
 using System.Data;
+using System.Security.Cryptography;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Vigiloom.Contracts.Intelligence;
 using Vigiloom.Security.Persistence;
@@ -61,8 +62,8 @@ internal sealed class MsrcCandidateLookup(IDbContextFactory<SecurityAnalysisDbCo
             string key = Convert.ToHexString(entry.Digest);
             if (previousPage is null || !previousPage.TryGetValue(key, out MsrcDocument? parsed))
             {
-                byte[]? content = await db.MsrcArtifacts.AsNoTracking().Where(x => x.Digest == entry.Digest).Select(x => x.Content).SingleOrDefaultAsync(token);
-                if (content is null || content.Length != entry.Length || !SHA256.HashData(content).AsSpan().SequenceEqual(entry.Digest))
+                byte[]? content = await ReadContentAsync(db, entry, token);
+                if (content is null || !SHA256.HashData(content).AsSpan().SequenceEqual(entry.Digest))
                     return new(MsrcCandidateStatus.Unavailable, []);
                 try { parsed = MsrcCvrfReader.Read(content, MsrcSnapshotStage.MaximumDocumentBytes, IntelligencePolicyLimits.MsrcMaximumRecords); }
                 catch (InvalidDataException) { return new(MsrcCandidateStatus.Unavailable, []); }
@@ -84,6 +85,31 @@ internal sealed class MsrcCandidateLookup(IDbContextFactory<SecurityAnalysisDbCo
             !await MsrcRevisionEligibility.IsPublishableAsync(db, sourceId, revisionId, token)) return new(MsrcCandidateStatus.Changed, []);
         if (!Fresh(latestSource.LastSuccessfulCheckAt, latestSource.StaleAfterSeconds)) return new(MsrcCandidateStatus.Changed, []);
         return new(MsrcCandidateStatus.Ready, matches, sourceId, revisionId, source.Version, activation.Version);
+    }
+
+    // Stream large documents into the one buffer needed by the parser. Recheck the projected
+    // length in the read itself so a changed row cannot exceed the page's byte budget.
+    private static async Task<byte[]?> ReadContentAsync(SecurityAnalysisDbContext db, DocumentReference entry, CancellationToken token)
+    {
+        if (entry.Length is not int length || length is <= 0 or > MsrcSnapshotStage.MaximumDocumentBytes) return null;
+        await db.Database.OpenConnectionAsync(token);
+        try
+        {
+            await using SqlCommand command = new("""
+                SELECT [Content] FROM [security].[MsrcArtifacts]
+                WHERE [Digest] = @digest AND DATALENGTH([Content]) = @length
+                """, (SqlConnection)db.Database.GetDbConnection());
+            command.CommandTimeout = db.Database.GetCommandTimeout() ?? command.CommandTimeout;
+            command.Parameters.Add("@digest", SqlDbType.Binary, 32).Value = entry.Digest;
+            command.Parameters.Add("@length", SqlDbType.Int).Value = length;
+            await using SqlDataReader reader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess | CommandBehavior.SingleRow, token);
+            if (!await reader.ReadAsync(token)) return null;
+            byte[] content = new byte[length];
+            await using Stream stream = reader.GetStream(0);
+            await stream.ReadExactlyAsync(content, token);
+            return content;
+        }
+        finally { await db.Database.CloseConnectionAsync(); }
     }
 
     internal async Task<bool> IsCurrentAsync(MsrcCandidateResult result, CancellationToken token)
