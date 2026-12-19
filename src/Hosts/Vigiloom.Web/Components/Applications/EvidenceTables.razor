@@ -23,14 +23,12 @@
 <section class="card">
     <h2>@T("關聯 Trace", "关联 Trace", "Related traces")</h2>
     <div class="table evidence-table record-table"><table>
-        <thead><tr><th>UTC</th><th>Span</th><th>@T("結果", "结果", "Result")</th><th>ms</th><th>@Actions</th></tr></thead>
+        <thead><tr><th>UTC</th><th>Trace</th><th>Span</th><th>@T("結果", "结果", "Result")</th><th>ms</th><th>@Actions</th></tr></thead>
         <tbody>
-        @foreach (ServiceTraceEvidence trace in Workspace.Traces?.Items ?? [])
+        @foreach (IGrouping<string, ServiceTraceEvidence> trace in byTrace)
         {
-            <tr><td data-label="UTC">@ConsoleText.Time(trace.StartedAt, "HH:mm:ss")</td><td class="log-text" data-label="Span">@trace.Name</td><td data-label="@T("結果", "结果", "Result")" class="@(trace.Status == "Error" ? "bad" : null)">@trace.Status</td>
-                <td data-label="ms">@ConsoleText.Number((trace.EndedAt - trace.StartedAt).TotalMilliseconds)</td>
-                <td><TraceDetails Selected="trace" Instance="@Name(trace.InstanceId)" Spans="byTrace[trace.TraceId]" Related="@Filter(InstanceId, trace.TraceId)" More="@(PageNumber > 1 || Workspace.Traces?.HasMore == true || Workspace.Traces?.Truncated == true)" /></td>
-            </tr>
+            <TraceDetails Spans="trace" InstanceName="Name" Related="@Filter(InstanceId, trace.Key)"
+                          More="@(InstanceId.HasValue || PageNumber > 1 || Workspace.Traces?.HasMore == true || Workspace.Traces?.Truncated == true)" />
         }
         </tbody>
     </table></div>

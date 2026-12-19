@@ -71,6 +71,15 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         {
             await page.GetByRole(AriaRole.Button, new() { Name = action, Exact = true }).ClickAsync();
             await Assertions.Expect(dialog.GetByText(ServiceHandler.TraceId, new() { Exact = true })).ToBeVisibleAsync();
+            if (action == "檢視 Trace")
+            {
+                await Assertions.Expect(dialog.Locator("tbody tr")).ToHaveCountAsync(2);
+                await Assertions.Expect(dialog.GetByText("0303030303030303")).ToBeVisibleAsync();
+                await Assertions.Expect(dialog.Locator("td.bad")).ToHaveTextAsync("Error");
+                await Assertions.Expect(dialog.Locator("dl")).ToContainTextAsync("order request");
+                if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } evidenceDir)
+                    await page.ScreenshotAsync(new() { Path = Path.Combine(evidenceDir, "trace-details.png") });
+            }
             await dialog.GetByRole(AriaRole.Button, new() { Name = "返回證據" }).ClickAsync();
             await Assertions.Expect(dialog).ToBeHiddenAsync();
         }
@@ -129,7 +138,10 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
             LastTracePage = int.Parse(query["page"].ToString(), CultureInfo.InvariantCulture);
             (LastTraceFrom, LastTraceTo) = Range(query);
             await WaitForEvidenceAsync(token);
-            return new([new(now, now, now, null, "order request", "ok", TraceId, "0202020202020202", null)], LastTracePage == 1, false);
+            return new([
+                new(now.AddMilliseconds(-80), now, now, InstanceId, "payment", "Error", TraceId, "0303030303030303", "0202020202020202"),
+                new(now.AddMilliseconds(-100), now, now, InstanceId, "order request", "ok", TraceId, "0202020202020202", null)
+            ], LastTracePage == 1, false);
         }
 
         private Task WaitForEvidenceAsync(CancellationToken token)

@@ -1,33 +1,65 @@
 @using Vigiloom.Contracts.Services
-@using System.Globalization
-<DetailDialog Label="@T("檢視 Trace", "查看 Trace", "View trace")" Title="@($"Trace · {Selected.Name}")" Size="wide"
-              Subtitle="@($"{ConsoleText.Time(Selected.StartedAt, "HH:mm:ss")} UTC · {Instance} · {Selected.Status}")" Back="@T("返回證據", "返回证据", "Back to evidence")">
-    <ChildContent>
-        <section class="card">
-            <h3>@T("Span 時間軸（ms）", "Span 时间轴（ms）", "Span timeline (ms)")</h3>
-            @foreach (ServiceTraceEvidence span in ordered)
-            {
-                <div class="span-row">
-                    <span title="@span.Name">@(span.ParentSpanId is null ? "" : "└ ")@span.Name</span>
-                    <div><i class="@(span.Status == "Error" ? "warn" : null)" style="@Bar(span)"></i></div>
-                </div>
-            }
-            <div class="span-row"><span></span><small class="heading"><span>0</span><span>@ConsoleText.Number(duration, "ms")</span></small></div>
-            @if (More) { <small>@T("僅顯示本頁保存的 Span", "仅显示本页保存的 Span", "Showing retained spans on this page")</small> }
-        </section>
-        <dl class="detail-fields"><div><dt>Trace ID</dt><dd>@Selected.TraceId</dd></div><div><dt>Span ID</dt><dd>@Selected.SpanId</dd></div></dl>
-        <section class="card"><h3>@T("選取的 Span", "选中的 Span", "Selected span")</h3>
-            <div class="table record-table"><table><thead><tr><th>Span</th><th>@T("耗時", "耗时", "Duration")</th><th>@T("結果", "结果", "Result")</th></tr></thead>
-            <tbody><tr><td data-label="Span">@Selected.Name</td><td data-label="@T("耗時", "耗时", "Duration")">@ConsoleText.Number((Selected.EndedAt - Selected.StartedAt).TotalMilliseconds, "ms")</td><td data-label="@T("結果", "结果", "Result")">@Selected.Status</td></tr></tbody></table></div>
-        </section>
-    </ChildContent>
-    <Actions><a class="button primary" href="@Related">@T("查看關聯日誌", "查看关联日志", "View related logs")</a></Actions>
-</DetailDialog>
+<tr>
+    <td data-label="UTC">@ConsoleText.Time(ordered[0].StartedAt, "HH:mm:ss")</td>
+    <td class="log-text" data-label="Trace">@root.Name</td>
+    <td data-label="Span">@ordered.Length</td>
+    <td data-label="@Result">
+        @if (errors > 0) { <strong class="bad">@errors @T("個錯誤", "个错误", errors == 1 ? "error" : "errors")</strong> }
+        else { @root.Status }
+    </td>
+    <td data-label="ms">@ConsoleText.Number(duration)</td>
+    <td>
+        <DetailDialog Label="@T("檢視 Trace", "查看 Trace", "View trace")" Title="@($"Trace · {root.Name}")" Size="wide"
+                      Subtitle="@($"{ConsoleText.Time(ordered[0].StartedAt, "HH:mm:ss")} UTC · {ordered.Length} Span · {ConsoleText.Number(duration, "ms")}")" Back="@T("返回證據", "返回证据", "Back to evidence")">
+            <ChildContent>
+                <dl class="detail-fields">
+                    <div><dt>Trace ID</dt><dd>@root.TraceId</dd></div>
+                    <div><dt>@T("最長 Span", "最长 Span", "Longest span")</dt><dd>@longest.Name · @Duration(longest)</dd></div>
+                </dl>
+                <section class="card">
+                    <h3>@T("Span 時間軸（ms）", "Span 时间轴（ms）", "Span timeline (ms)")</h3>
+                    @foreach (ServiceTraceEvidence span in ordered)
+                    {
+                        <div class="span-row">
+                            <span title="@span.Name">@(span.ParentSpanId is null ? "" : "└ ")@span.Name</span>
+                            <div><i class="@(Failed(span) ? "warn" : null)" style="@Bar(span)"></i></div>
+                        </div>
+                    }
+                    <div class="span-row"><span></span><small class="heading"><span>0</span><span>@ConsoleText.Number(duration, "ms")</span></small></div>
+                    @if (More || root.ParentSpanId is not null) { <small class="warn">@T("時間軸與耗時僅依本頁的 Span 計算", "时间轴与耗时仅依本页的 Span 计算", "Timeline and duration use only spans on this page")</small> }
+                </section>
+                <div class="table record-table"><table>
+                    <thead><tr><th>Span</th><th>@Instance</th><th>UTC</th><th>@Elapsed</th><th>@Result</th></tr></thead>
+                    <tbody>
+                    @foreach (ServiceTraceEvidence span in ordered)
+                    {
+                        <tr>
+                            <td data-label="Span" class="log-text">@span.Name<small class="record-meta">@span.SpanId</small></td>
+                            <td data-label="@Instance">@InstanceName(span.InstanceId)</td>
+                            <td data-label="UTC">@ConsoleText.Time(span.StartedAt, "HH:mm:ss.fff")</td>
+                            <td data-label="@Elapsed" class="@(span == longest ? "longest-span" : null)">@Duration(span)</td>
+                            <td data-label="@Result" class="@(Failed(span) ? "bad" : null)">@span.Status</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table></div>
+            </ChildContent>
+            <Actions><a class="button primary" href="@Related">@T("查看關聯日誌", "查看关联日志", "View related logs")</a></Actions>
+        </DetailDialog>
+    </td>
+</tr>
 
 @code {
-    [Parameter, EditorRequired] public ServiceTraceEvidence Selected { get; set; } = default!;
+    [Parameter, EditorRequired] public Func<Guid?, string> InstanceName { get; set; } = default!;
+    private static string Instance => T("實例", "实例", "Instance");
+    private static string Elapsed => T("耗時", "耗时", "Duration");
+    private static string Result => T("結果", "结果", "Result");
+    private static bool Failed(ServiceTraceEvidence span) => span.Status.Equals("Error", StringComparison.OrdinalIgnoreCase);
+    private static string Duration(ServiceTraceEvidence span) => ConsoleText.Number((span.EndedAt - span.StartedAt).TotalMilliseconds, "ms");
+    private ServiceTraceEvidence root = default!;
+    private ServiceTraceEvidence longest = default!;
+    private int errors;
     [Parameter, EditorRequired] public IEnumerable<ServiceTraceEvidence> Spans { get; set; } = [];
-    [Parameter] public string Instance { get; set; } = "";
     [Parameter] public string Related { get; set; } = "";
     [Parameter] public bool More { get; set; }
     private ServiceTraceEvidence[] ordered = [];
@@ -35,6 +67,9 @@
     protected override void OnParametersSet()
     {
         ordered = Spans.OrderBy(s => s.StartedAt).ToArray();
+        root = ordered.FirstOrDefault(span => span.ParentSpanId is null) ?? ordered[0];
+        longest = ordered.MaxBy(span => span.EndedAt - span.StartedAt)!;
+        errors = ordered.Count(Failed);
         duration = (ordered.Max(s => s.EndedAt) - ordered[0].StartedAt).TotalMilliseconds;
     }
     private string Bar(ServiceTraceEvidence span)

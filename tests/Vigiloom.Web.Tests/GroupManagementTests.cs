@@ -80,12 +80,19 @@ public sealed class GroupManagementTests(TestContext context)
         Assert.AreEqual("Monitored assets", published.Description);
         Assert.IsTrue(published.IsPublic);
 
-        await SetMemberAsync(editor, device.Device.Id, include: true);
+        await SetMemberAsync(editor + "&members=devices", device.Device.Id, include: true);
         Assert.AreEqual(1, (await groups.GetAsync(group.Id, token))!.DeviceCount);
         Assert.AreEqual(device.Device.Id, (await devices.ListForOverviewAsync(1, token, group.Id)).Items.Single().Id);
         GroupDetails alternate = (await groups.CreateAsync(new GroupInput("Remote site", ""), actor, token)).Group!;
+        await using (ResourcesDbContext db = await resources.Services.GetRequiredService<IDbContextFactory<ResourcesDbContext>>().CreateDbContextAsync(token))
+        {
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            db.Devices.AddRange(Enumerable.Range(1, GroupLimits.PageSize)
+                .Select(i => new Device($"Switch {i:D2}", $"switch-{i}.example", false, now)));
+            await db.SaveChangesAsync(token);
+        }
         await VerifyGroupNavigationAsync(groupWeb, group.Id, published.Name, alternate.Id, device.Device.Id);
-        await SetMemberAsync(editor, device.Device.Id, include: false);
+        await SetMemberAsync(editor + "&members=devices&membership=in", device.Device.Id, include: false);
         Assert.AreEqual(0, (await groups.GetAsync(group.Id, token))!.DeviceCount);
 
         ApplicationCandidate candidate = new(Guid.CreateVersion7(), "orders", "production", "Orders", "", DateTimeOffset.UtcNow);
@@ -196,6 +203,54 @@ public sealed class GroupManagementTests(TestContext context)
         await office.CheckAsync();
         await SaveDeviceAsync();
         await page.GetByRole(AriaRole.Dialog).WaitForAsync(new() { State = WaitForSelectorState.Detached });
+
+        string groupUrl = new Uri(preview.ClientOptions.BaseAddress, $"/groups/{groupId:D}?edit=true").ToString();
+        await page.GotoAsync(groupUrl);
+        ILocator description = page.Locator("textarea[name='Input.Description']");
+        ILocator visibility = page.GetByLabel("公開群組", new() { Exact = true });
+        await description.FillAsync("Changed from group editor");
+        ILocator devicesTab = page.GetByRole(AriaRole.Link, new() { Name = "設備成員" });
+        await devicesTab.ClickAsync();
+        await Assertions.Expect(page.Locator("[data-unsaved]")).ToBeVisibleAsync();
+        await visibility.UncheckAsync();
+        IResponse saved = await page.RunAndWaitForResponseAsync(
+            () => page.GetByRole(AriaRole.Button, new() { Name = "儲存", Exact = true }).ClickAsync(),
+            response => response.Request.Method == "POST" && response.Url == groupUrl);
+        Assert.AreEqual(302, saved.Status);
+        await page.WaitForURLAsync("**/groups");
+        await page.GotoAsync(groupUrl);
+        await Assertions.Expect(description).ToHaveValueAsync("Changed from group editor");
+        await Assertions.Expect(visibility).Not.ToBeCheckedAsync();
+
+        await devicesTab.ClickAsync();
+        ILocator member = page.GetByRole(AriaRole.Checkbox, new() { Name = "Router" });
+        await Assertions.Expect(member).ToBeCheckedAsync();
+        await member.UncheckAsync();
+        ILocator next = page.GetByRole(AriaRole.Link, new() { Name = "下一頁", Exact = true });
+        await next.ClickAsync();
+        await Assertions.Expect(page.Locator("[data-unsaved]")).ToBeVisibleAsync();
+        await Assertions.Expect(member).Not.ToBeCheckedAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "應用服務成員" }).ClickAsync();
+        await Assertions.Expect(page.Locator("[data-unsaved]")).ToBeVisibleAsync();
+        await Assertions.Expect(member).Not.ToBeCheckedAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "還原修改" }).ClickAsync();
+        await Assertions.Expect(member).ToBeCheckedAsync();
+        await next.ClickAsync();
+        await Assertions.Expect(page.Locator(".group-members .check")).ToHaveCountAsync(1);
+        await page.GetByRole(AriaRole.Searchbox, new() { Name = "搜尋成員" }).FillAsync("router.example");
+        await page.Locator("[name=membership]").SelectOptionAsync("in");
+        await page.GetByRole(AriaRole.Button, new() { Name = "篩選", Exact = true }).ClickAsync();
+        await page.WaitForURLAsync("**membership=in*");
+        await member.UncheckAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "儲存成員" }).ClickAsync();
+        await Assertions.Expect(page.GetByText("沒有符合條件的成員")).ToBeVisibleAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "清除", Exact = true }).ClickAsync();
+        await member.CheckAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "儲存成員" }).ClickAsync();
+        await Assertions.Expect(devicesTab).ToContainTextAsync("1");
+        Assert.IsTrue(await page.Locator(".group-editor").EvaluateAsync<bool>("e => e.scrollWidth <= e.clientWidth"));
+        if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } evidence)
+            await page.ScreenshotAsync(new() { Path = Path.Combine(evidence, "groups-mobile.png") });
 
         async Task SaveDeviceAsync()
         {

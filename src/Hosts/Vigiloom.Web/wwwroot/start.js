@@ -10,6 +10,29 @@ document.addEventListener("click", event => {
     if (button?.hasAttribute("data-detail-close")) button.closest("dialog").close();
 });
 
+// Group tabs, filters and pagination all replace the active editor.
+function guardGroupNavigation(event) {
+    const dialog = event.target.closest("[data-workspace-dialog]");
+    const form = dialog?.querySelector(".group-editor form[method=post]");
+    if (!form || event.target === form) return;
+    const changed = [...form.querySelectorAll("input:not([type=hidden]):enabled, textarea")].some(field =>
+        field.type === "checkbox" ? field.checked !== field.defaultChecked : field.value !== field.defaultValue);
+    if (!changed) return;
+    event.preventDefault();
+    const warning = dialog.querySelector("[data-unsaved]");
+    warning.hidden = false;
+    warning.focus();
+}
+
+document.addEventListener("click", event => {
+    if (event.target.closest("a[href]:not([data-reset-group])")) guardGroupNavigation(event);
+}, true);
+document.addEventListener("submit", guardGroupNavigation, true);
+document.addEventListener("reset", event => {
+    const warning = event.target.closest(".group-editor")?.querySelector("[data-unsaved]");
+    if (warning) warning.hidden = true;
+});
+
 function openWorkspaceDialog() {
     const dialog = document.querySelector("[data-workspace-dialog]:not([inert] *)");
     if (!dialog) return;
