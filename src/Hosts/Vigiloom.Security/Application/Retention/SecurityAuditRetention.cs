@@ -92,7 +92,8 @@ public sealed class SecurityAuditRetention : IAuditRetentionSource
         {
             IQueryable<long> pages = db.AdvisoryImportPages.Where(page => db.AdvisoryImports.Any(import => import.Id == page.ImportId &&
                     (import.Phase == 4 || (import.Phase == 5 && import.StartedAt < cutoff))) &&
-                !db.AdvisoryImportEntries.Any(entry => entry.PageRowId == page.RowId)).OrderBy(page => page.RowId).Select(page => page.RowId).Take(batchSize - removed);
+                !db.AdvisoryImportEntries.Any(entry => entry.ImportId == page.ImportId && entry.PageRowId == page.RowId))
+                .OrderBy(page => page.RowId).Select(page => page.RowId).Take(batchSize - removed);
             removed += await db.AdvisoryImportPages.Where(page => pages.Contains(page.RowId)).ExecuteDeleteAsync(token);
         }
         return removed;
