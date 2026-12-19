@@ -215,6 +215,7 @@ public sealed class HostObservationReceiverTests(TestContext context)
             AgentMetricBatch large = batch with { BatchId = Guid.CreateVersion7(), Items = largeItems };
             Assert.AreEqual(BatchReceiptStatus.Accepted, await receiver.ReceiveAsync(identity, AgentMetricBatchCodec.Serialize(large), token));
             Assert.AreEqual(AgentBatchCodec.MaximumItems - 1, await snapshot.HostMetrics.CountAsync(x => x.BatchId == large.BatchId, token));
+            Assert.AreEqual(1, await snapshot.HostMetrics.Where(x => x.BatchId == large.BatchId).MinAsync(x => x.Ordinal, token));
             AgentMetricBatch conflictingLarge = large with
             {
                 BatchId = Guid.CreateVersion7(),
@@ -257,7 +258,8 @@ public sealed class HostObservationReceiverTests(TestContext context)
             DateTimeOffset now = DateTimeOffset.UtcNow;
             AgentMetricPoint[] points = Enumerable.Range(0, 65).Select(ordinal => ordinal % 2 == 0
                 ? new AgentMetricPoint(Guid.CreateVersion7(), now.AddTicks(ordinal), AgentMetricKind.CpuTotalPercent, "CPU", null, ordinal + 0.125)
-                : new AgentMetricPoint(Guid.CreateVersion7(), now.AddTicks(ordinal), AgentMetricKind.DiskReadBytesPerSecond, "磁碟", "資料磁碟", ordinal + 0.125)).ToArray();
+                : new AgentMetricPoint(Guid.CreateVersion7(), now.AddTicks(ordinal), AgentMetricKind.DiskReadBytesPerSecond,
+                    new string('磁', 128), new string('碟', 256), ordinal + 0.125)).ToArray();
             Guid batchId = Guid.CreateVersion7();
             byte[] payload = AgentMetricBatchCodec.Serialize(new(AgentMetricBatchCodec.SchemaVersion, batchId, now, points));
             await using HostMonitoringDbContext snapshot = await factory.CreateDbContextAsync(token);
