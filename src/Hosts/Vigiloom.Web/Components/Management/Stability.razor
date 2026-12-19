@@ -5,30 +5,40 @@
 @inject TelemetryRetentionAccess Retention
 @inject NavigationManager Navigation
 
-<PageTitle>@Title - Vigiloom</PageTitle>
-<SettingsDialog Title="@Title">
-    <div><small><a href="@SettingsDialog.Link("/settings/telemetry-retention", SettingsSearch)">@T("應用觀測與保存", "应用观测与保留", "Observability retention")</a></small><h1>@Title</h1></div>
-    <section class="card">
-        @if (notice is not null) { <p role="status">@notice</p> }
-        @if (Input is not null)
-        {
-            <EditForm Model="Input" FormName="stability" method="post" OnValidSubmit="SaveAsync" class="form-grid">
-                <input type="hidden" name="Input.Version" value="@Input.Version" />
-                <div class="cards">
-                    <label>@T("異常前保存（分鐘）", "异常前保留（分钟）", "Minutes before incident")<InputNumber @bind-Value="Input.BeforeMinutes" min="0" required /></label>
-                    <label>@T("異常後保存（分鐘）", "异常后保留（分钟）", "Minutes after incident")<InputNumber @bind-Value="Input.AfterMinutes" min="0" required /></label>
-                    <label>@T("暫存時間（分鐘）", "暂存时间（分钟）", "Buffer minutes")<InputNumber @bind-Value="Input.BufferMinutes" min="0" required /></label>
-                    <label>@T("最低請求數", "最低请求数", "Minimum requests")<InputNumber @bind-Value="Input.MinimumRequests" min="0" required /></label>
-                    <label>@T("HTTP 錯誤比例（0–1）", "HTTP 错误比例（0–1）", "HTTP error ratio (0–1)")<InputNumber @bind-Value="Input.ErrorRateThreshold" min="0" step="any" /></label>
-                    <label>@T("平均延遲門檻（ms）", "平均延迟阈值（ms）", "Mean latency threshold (ms)")<InputNumber @bind-Value="Input.MeanLatencyMillisecondsThreshold" min="0" step="any" /></label>
-                    <label>@T("CPU 使用比例（0–1）", "CPU 使用比例（0–1）", "CPU ratio (0–1)")<InputNumber @bind-Value="Input.CpuUtilizationThreshold" min="0" step="any" /></label>
-                    <label>@T("記憶體門檻（bytes）", "内存阈值（bytes）", "Memory threshold (bytes)")<InputNumber @bind-Value="Input.MemoryBytesThreshold" min="0" step="any" /></label>
+<ObservabilityDialog Current="/settings/stability" Context="back">
+    @if (notice is not null) { <p role="status">@notice</p> }
+    @if (Input is not null)
+    {
+        <EditForm Model="Input" FormName="stability" method="post" OnValidSubmit="SaveAsync" class="form-grid">
+            <input type="hidden" name="Input.Version" value="@Input.Version" />
+            <fieldset class="observation-fields">
+                <legend>@T("異常判定", "异常判定", "Incident thresholds")</legend>
+                <small class="muted">@T("門檻留空即停用該項判定", "阈值留空即停用该项判定", "Leave a threshold blank to disable it")</small>
+                <label>@T("HTTP 錯誤率（%）", "HTTP 错误率（%）", "HTTP error rate (%)")<InputNumber @bind-Value="Input.ErrorPercent" min="0" max="100" step="any" /></label>
+                <label>@T("平均延遲（ms）", "平均延迟（ms）", "Mean latency (ms)")<InputNumber @bind-Value="Input.MeanLatencyMillisecondsThreshold" min="0" step="any" /></label>
+                <label class="cpu-threshold">@T("CPU 使用率（%）", "CPU 使用率（%）", "CPU utilization (%)")<InputNumber @bind-Value="Input.CpuPercent" min="0" max="100" step="any" /></label>
+                <div class="memory-threshold">
+                    <label>@T("記憶體", "内存", "Memory")<InputNumber @bind-Value="Input.Memory" min="0" step="any" /></label>
+                    <select aria-label="@T("記憶體單位", "内存单位", "Memory unit")" name="Input.MemoryUnit">
+                        <option value="MB" selected="@(Input.MemoryUnit == "MB")">MB</option>
+                        <option value="GB" selected="@(Input.MemoryUnit == "GB")">GB</option>
+                    </select>
                 </div>
-                <div><button class="button primary" type="submit">@T("儲存", "保存", "Save")</button></div>
-            </EditForm>
-        }
-    </section>
-</SettingsDialog>
+            </fieldset>
+            <fieldset class="observation-fields">
+                <legend>@T("取樣與保存", "采样与保留", "Sampling and retention")</legend>
+                <label>@T("最低請求數", "最低请求数", "Minimum requests")<InputNumber @bind-Value="Input.MinimumRequests" min="1" required /></label>
+                <label>@T("暫存時間（分鐘）", "暂存时间（分钟）", "Buffer (min)")<InputNumber @bind-Value="Input.BufferMinutes" min="3" max="120" required /></label>
+                <label>@T("異常前保存（分鐘）", "异常前保留（分钟）", "Before incident (min)")<InputNumber @bind-Value="Input.BeforeMinutes" min="0" max="30" required /></label>
+                <label>@T("異常後保存（分鐘）", "异常后保留（分钟）", "After incident (min)")<InputNumber @bind-Value="Input.AfterMinutes" min="0" max="30" required /></label>
+            </fieldset>
+            <div class="actions dialog-form-footer">
+                <a class="button" href="@back" data-discard-changes>@T("取消", "取消", "Cancel")</a>
+                <button type="submit" class="button primary">@T("儲存", "保存", "Save")</button>
+            </div>
+        </EditForm>
+    }
+</ObservabilityDialog>
 
 @code {
     [SupplyParameterFromQuery] private string? SettingsSearch { get; set; }
@@ -36,12 +46,15 @@
     [SupplyParameterFromForm] private Entry Input { get; set; } = default!;
     [SupplyParameterFromQuery] private bool Saved { get; set; }
     private string? notice;
-    private static string Title => T("應用穩定性條件", "应用稳定性条件", "Application stability");
+    private const double Megabyte = 1_000_000;
+    private const double Gigabyte = 1_000_000_000;
 
     protected override async Task OnInitializedAsync()
     {
         if (Input is not null) return;
         StabilitySettingsView current = await Retention.GetStabilityAsync(HttpContext.RequestAborted);
+        double? bytes = current.Settings.MemoryBytesThreshold;
+        bool useGB = bytes >= Gigabyte;
         Input = new()
         {
             Version = current.Version,
@@ -49,18 +62,31 @@
             AfterMinutes = current.Settings.AfterMinutes,
             BufferMinutes = current.Settings.BufferMinutes,
             MinimumRequests = current.Settings.MinimumRequests,
-            ErrorRateThreshold = current.Settings.ErrorRateThreshold,
+            ErrorPercent = (decimal?)current.Settings.ErrorRateThreshold / 0.01m,
             MeanLatencyMillisecondsThreshold = current.Settings.MeanLatencyMillisecondsThreshold,
-            CpuUtilizationThreshold = current.Settings.CpuUtilizationThreshold,
-            MemoryBytesThreshold = current.Settings.MemoryBytesThreshold,
+            CpuPercent = (decimal?)current.Settings.CpuUtilizationThreshold / 0.01m,
+            Memory = bytes / (useGB ? Gigabyte : Megabyte),
+            MemoryUnit = useGB ? "GB" : "MB",
         };
         if (Saved) notice = T("設定已儲存", "设置已保存", "Settings saved");
     }
 
     private async Task SaveAsync()
     {
-        StabilitySettings settings = new(Input.BeforeMinutes, Input.AfterMinutes, Input.BufferMinutes, Input.ErrorRateThreshold,
-            Input.MeanLatencyMillisecondsThreshold, Input.CpuUtilizationThreshold, Input.MemoryBytesThreshold, Input.MinimumRequests);
+        if (Input.BufferMinutes < Input.BeforeMinutes + Input.AfterMinutes + 3)
+        {
+            notice = T("暫存時間須比異常前後保存時間的總和多至少 3 分鐘", "暂存时间须比异常前后保留时间的总和多至少 3 分钟", "Buffer must cover both incident windows plus at least 3 minutes");
+            return;
+        }
+        if (Input.MemoryUnit is not ("MB" or "GB") || Input.ErrorPercent is <= 0 or > 100 || Input.CpuPercent is <= 0 or > 100 ||
+            Input.Memory is <= 0 || Input.MeanLatencyMillisecondsThreshold is <= 0)
+        {
+            notice = T("門檻須大於 0，百分比不得超過 100。停用請留空。", "阈值须大于 0，百分比不得超过 100。停用请留空。", "Use positive thresholds and percentages up to 100. Leave blank to disable.");
+            return;
+        }
+        StabilitySettings settings = new(Input.BeforeMinutes, Input.AfterMinutes, Input.BufferMinutes, (double?)(Input.ErrorPercent / 100),
+            Input.MeanLatencyMillisecondsThreshold, (double?)(Input.CpuPercent / 100),
+            Input.Memory * (Input.MemoryUnit == "GB" ? Gigabyte : Megabyte), Input.MinimumRequests);
         try
         {
             if (await Retention.SaveStabilityAsync(new(settings, Input.Version), HttpContext.RequestAborted))
@@ -79,9 +105,10 @@
         public int AfterMinutes { get; set; }
         public int BufferMinutes { get; set; }
         public int MinimumRequests { get; set; }
-        public double? ErrorRateThreshold { get; set; }
+        public decimal? ErrorPercent { get; set; }
         public double? MeanLatencyMillisecondsThreshold { get; set; }
-        public double? CpuUtilizationThreshold { get; set; }
-        public double? MemoryBytesThreshold { get; set; }
+        public decimal? CpuPercent { get; set; }
+        public string MemoryUnit { get; set; } = "MB";
+        public double? Memory { get; set; }
     }
 }

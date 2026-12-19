@@ -7,13 +7,7 @@
         <a href="@Link(Path)" aria-current="@(!Retention ? "page" : null)">@ScheduleLabel</a>
         <a href="@Link(Path + "/retention")" aria-current="@(Retention ? "page" : null)">@RetentionLabel</a>
     </nav>
-    <section class="card schedule-editor">
-        <div data-unsaved role="alert" tabindex="-1" class="warn" hidden>
-            @T("尚有未儲存的變更", "尚有未保存的更改", "Unsaved changes")
-            <a href="@Current" data-discard-changes>@T("捨棄修改", "放弃修改", "Discard changes")</a>
-        </div>
-        @ChildContent(Back)
-    </section>
+    <TabbedEditor Current="@Current">@ChildContent(Back)</TabbedEditor>
 </SettingsDialog>
 
 @code {

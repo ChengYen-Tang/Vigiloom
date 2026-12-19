@@ -162,7 +162,7 @@ public sealed class ApiCredentialHttpTests
             using (HttpResponseMessage list = await admin.GetAsync(listUrl, token))
             {
                 IDocument document = await new HtmlParser().ParseDocumentAsync(await list.Content.ReadAsStringAsync(token), token);
-                IElement row = document.QuerySelectorAll("tbody tr").Single(element => element.QuerySelector("td:nth-child(2)")?.TextContent == "Read only");
+                IElement row = document.QuerySelectorAll("tbody tr").Single(element => element.QuerySelector("td:nth-child(2)")?.TextContent == "唯讀");
                 selectionUrl = row.QuerySelector("a")!.GetAttribute("href")!.Split('#')[0];
                 Assert.AreEqual($"{listUrl}?revoke={id:D}", selectionUrl);
             }
@@ -174,7 +174,13 @@ public sealed class ApiCredentialHttpTests
                 Assert.AreEqual(listUrl, document.QuerySelector("dialog [data-dialog-close]")?.GetAttribute("href"));
             }
             using (HttpResponseMessage revoke = await Post(selectionUrl, "api-credential", ("Input.Password", "Strong-Password-123")))
+            {
                 Assert.AreEqual(HttpStatusCode.Redirect, revoke.StatusCode);
+                string message = await admin.GetStringAsync(revoke.Headers.Location, token);
+                IDocument result = await new HtmlParser().ParseDocumentAsync(message, token);
+                Assert.Contains("憑證已撤銷", result.QuerySelector("dialog [role=status]")!.TextContent);
+                Assert.AreEqual(1, result.QuerySelectorAll("dialog tbody tr").Length);
+            }
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", first);
             using (HttpResponseMessage revoked = await client.GetAsync("/api/v1/access", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, revoked.StatusCode);
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", second);
@@ -187,5 +193,32 @@ public sealed class ApiCredentialHttpTests
                 Assert.AreEqual(3, await db.ApiCredentialAuditEvents.CountAsync(token));
             }
             using (HttpResponseMessage expired = await client.GetAsync("/api/v1/access", token)) Assert.AreEqual(HttpStatusCode.Unauthorized, expired.StatusCode);
+            foreach ((string filter, int count, string label) in new (string, int, string)[]
+                { ("", 0, "有效"), ("expired", 1, "已到期"), ("revoked", 1, "已撤銷"), ("all", 2, "全部") })
+            {
+                string html = await admin.GetStringAsync($"{listUrl}?status={filter}&settingsSearch=API", token);
+                IDocument view = await new HtmlParser().ParseDocumentAsync(html, token);
+                Assert.AreEqual(label, view.QuerySelector(".credential-filters [aria-current]")?.TextContent);
+                Assert.AreEqual(count, view.QuerySelectorAll("dialog tbody tr").Length);
+                Assert.AreEqual("/settings?search=API", view.QuerySelector("dialog [data-dialog-close]")?.GetAttribute("href"));
+                if (count == 1) Assert.AreEqual(label, view.QuerySelector("dialog td:nth-child(4)")?.TextContent);
+            }
+            await using (IdentityAccessDbContext db = await contexts.CreateDbContextAsync(token))
+            {
+                Guid creator = await db.ApiCredentials.Where(x => x.Id == id).Select(x => x.CreatedBy).SingleAsync(token);
+                for (int i = 0; i < 50; i++)
+                    db.ApiCredentials.Add(new ApiCredential($"test {i}", RandomNumberGenerator.GetBytes(32), false, DateTimeOffset.UtcNow.AddDays(1), creator));
+                await db.SaveChangesAsync(token);
+            }
+            string expiredList = await admin.GetStringAsync(listUrl + "?status=expired", token);
+            IDocument singlePage = await new HtmlParser().ParseDocumentAsync(expiredList, token);
+            Assert.AreEqual(1, singlePage.QuerySelectorAll("dialog tbody tr").Length);
+            Assert.Contains("integration rotation", singlePage.QuerySelector("dialog tbody")!.TextContent);
+            string all = await admin.GetStringAsync(listUrl + "?status=all&settingsSearch=API", token);
+            IDocument firstPage = await new HtmlParser().ParseDocumentAsync(all, token);
+            string next = firstPage.QuerySelector("dialog a[href*='page=2']")!.GetAttribute("href")!;
+            Assert.AreEqual(listUrl + "?status=all&page=2&settingsSearch=API", next);
+            IDocument lastPage = await new HtmlParser().ParseDocumentAsync(await admin.GetStringAsync(next, token), token);
+            Assert.AreEqual(2, lastPage.QuerySelectorAll("dialog tbody tr").Length);
         }, TestContext.CancellationToken);
 }

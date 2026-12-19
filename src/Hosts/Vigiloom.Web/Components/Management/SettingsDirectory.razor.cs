@@ -61,9 +61,17 @@ public partial class SettingsDirectory
                 yield return ($"{name} · {ScheduleDialog.ScheduleLabel}", path, T("間隔 逾時", "间隔 超时", "interval timeout"));
                 yield return ($"{name} · {ScheduleDialog.RetentionLabel}", $"{path}/retention", T("天數", "天数", "days"));
                 break;
-            case "/settings/log-quota":
-                yield return (T("Log 配額", "Log 配额", "Log quotas"), path, "");
-                yield return (T("Trace 配額", "Trace 配额", "Trace quotas"), "/settings/trace-quota", "");
+            case "/settings/telemetry-retention":
+                foreach ((string label, string destination) in ObservabilityDialog.Tabs)
+                {
+                    string keywords = destination switch
+                    {
+                        "/settings/stability" => "CPU " + T("應用穩定性條件 記憶體 延遲 錯誤率 暫存", "应用稳定性条件 内存 延迟 错误率 暂存", "application stability memory latency error rate buffer"),
+                        "/settings/telemetry-retention" => T("保存天數 指標 健康歷史", "保留天数 指标 健康历史", "days metrics health history"),
+                        _ => T("突發上限", "突发上限", "burst limit")
+                    };
+                    yield return ($"{ObservabilityDialog.Title} · {label}", destination, keywords);
+                }
                 break;
             case "/account/api-credentials":
                 yield return (T("API 憑證", "API 凭证", "API credentials"), path, "");
@@ -87,9 +95,7 @@ public partial class SettingsDirectory
         new("/devices", T("監控設定", "监控设置", "Monitoring"), [
             (ScheduleDialog.PingTitle, "/settings/ping"),
             (ScheduleDialog.SpeedTitle, "/settings/speed"),
-            (T("應用觀測與保存", "应用观测与保留", "Observability and retention"), "/settings/telemetry-retention"),
-            (T("應用穩定性條件", "应用稳定性条件", "Stability settings"), "/settings/stability"),
-            (T("Log／Trace 配額", "Log／Trace 配额", "Log / trace quotas"), "/settings/log-quota"),
+            (ObservabilityDialog.Title, "/settings/telemetry-retention"),
             (T("Agent 全域設定", "Agent 全局设置", "Agent settings"), "/settings/agents")]),
         new("/security", T("事件與安全", "事件与安全", "Events and security"), [
             (T("告警與 LINE 通知", "告警与 LINE 通知", "Alerts and LINE notifications"), "/settings/line"),

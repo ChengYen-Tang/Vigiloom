@@ -115,6 +115,8 @@ public sealed class MonitoringSettingsPageTests(TestContext context)
             {
                 ("Agent 心跳", "/settings/agents?section=transport"),
                 ("Trace", "/settings/trace-quota"),
+                ("應用穩定性", "/settings/stability"),
+                ("觀測 健康歷史", "/settings/telemetry-retention"),
                 ("OTLP", "/account/api-credentials?otlp=true"),
                 ("Ping 保存", "/settings/ping/retention"),
                 ("封存", "/devices/archived")

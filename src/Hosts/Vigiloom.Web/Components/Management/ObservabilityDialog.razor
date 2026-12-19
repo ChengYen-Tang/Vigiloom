@@ -1,0 +1,28 @@
+<PageTitle>@Title - Vigiloom</PageTitle>
+<SettingsDialog Title="@Title">
+    <h1>@Title</h1>
+    <nav class="tabs observation-tabs" aria-label="@Title">
+        @foreach ((string label, string path) in Tabs)
+        {
+            <a href="@SettingsDialog.Link(path, SettingsSearch)" aria-current="@(Current == path ? "page" : null)">@label</a>
+        }
+    </nav>
+    <TabbedEditor Current="@SettingsDialog.Link(Current, SettingsSearch)">
+        @ChildContent(SettingsDialog.Home(SettingsSearch))
+    </TabbedEditor>
+</SettingsDialog>
+
+@code {
+    [Parameter, EditorRequired] public string Current { get; set; } = "";
+    [Parameter, EditorRequired] public RenderFragment<string> ChildContent { get; set; } = default!;
+    [SupplyParameterFromQuery] private string? SettingsSearch { get; set; }
+
+    internal static string Title => T("應用觀測與保存", "应用观测与保留", "Observability and retention");
+    internal static (string Label, string Path)[] Tabs =>
+    [
+        (ScheduleDialog.RetentionLabel, "/settings/telemetry-retention"),
+        (T("穩定性條件", "稳定性条件", "Stability"), "/settings/stability"),
+        (T("Log 配額", "Log 配额", "Log quotas"), "/settings/log-quota"),
+        (T("Trace 配額", "Trace 配额", "Trace quotas"), "/settings/trace-quota")
+    ];
+}

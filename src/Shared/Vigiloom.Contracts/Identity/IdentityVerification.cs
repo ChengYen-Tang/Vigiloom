@@ -12,7 +12,8 @@ public sealed record PasswordLoginRequest(string UserName, string Password);
 public sealed record PasswordLoginResponse(Guid AccountId, string SecurityStamp, bool RequiresTwoFactor, IdentityClaim[] Claims);
 public sealed record CompleteTwoFactorRequest(Guid AccountId, string SecurityStamp, string Code, bool Recovery);
 public sealed record IdentityActor(Guid AccountId, string SecurityStamp);
-public sealed record CredentialListRequest(IdentityActor Actor, int Page);
+public sealed record CredentialListRequest(IdentityActor Actor, int Page,
+    CredentialFilter Filter = CredentialFilter.All, Guid? SelectedId = null);
 public sealed record CredentialIssueRequest(IdentityActor Actor, string Name, bool CanWrite, int Days, string Password);
 public sealed record CredentialRevokeRequest(IdentityActor Actor, Guid Id, string Password);
 public sealed record AccountManagementRequest(IdentityActor Actor, Guid Id = default, int Page = 1, string? UserName = null, string? Role = null, string? Password = null);

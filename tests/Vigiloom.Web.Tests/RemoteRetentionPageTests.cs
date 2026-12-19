@@ -101,11 +101,12 @@ public sealed class RemoteRetentionPageTests(TestContext context)
             Assert.AreEqual(HttpStatusCode.Redirect, signedOut.StatusCode);
             Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
             foreach ((string language, string heading) in new (string, string)[]
-                { ("en", "Application stability"), ("zh-Hans", "应用稳定性条件"), ("zh-Hant", "應用穩定性條件") })
+                { ("en", "Stability"), ("zh-Hans", "稳定性条件"), ("zh-Hant", "穩定性條件") })
             {
                 using HttpResponseMessage culture = await admin.GetAsync($"/culture/set?culture={language}&returnUrl={path}", token);
                 using HttpResponseMessage localized = await admin.GetAsync(path, token);
-                Assert.Contains(heading, WebUtility.HtmlDecode(await localized.Content.ReadAsStringAsync(token)));
+                AngleSharp.Html.Dom.IHtmlDocument view = await new HtmlParser().ParseDocumentAsync(await localized.Content.ReadAsStringAsync(token), token);
+                Assert.AreEqual(heading, view.QuerySelector("dialog .tabs [aria-current]")?.TextContent);
             }
             using HttpResponseMessage page = await admin.GetAsync(path, token);
             AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
@@ -116,15 +117,32 @@ public sealed class RemoteRetentionPageTests(TestContext context)
             fields["Input.BeforeMinutes"] = "4";
             fields["Input.AfterMinutes"] = "3";
             fields["Input.BufferMinutes"] = "12";
-            fields["Input.ErrorRateThreshold"] = "0.2";
-            fields["Input.MemoryBytesThreshold"] = "536870912";
+            fields["Input.ErrorPercent"] = "20";
+            fields["Input.CpuPercent"] = "87.5";
+            fields["Input.Memory"] = "1.5";
+            fields["Input.MemoryUnit"] = "GB";
             fields["Input.MinimumRequests"] = "5";
             using HttpResponseMessage saved = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
             Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
             Assert.IsNotNull(saved.Headers.Location);
             Assert.AreEqual("/settings/stability?saved=true",
                 new Uri(admin.BaseAddress!, saved.Headers.Location).PathAndQuery);
-            Assert.AreEqual(new StabilitySettings(4, 3, 12, 0.2, null, null, 536_870_912, 5), handler.Settings.Settings);
+            Assert.AreEqual(new StabilitySettings(4, 3, 12, 0.2, null, 0.875, 1_500_000_000, 5), handler.Settings.Settings);
+            string settings = await admin.GetStringAsync(path + "?settingsSearch=CPU", token);
+            AngleSharp.Html.Dom.IHtmlDocument edited = await new HtmlParser().ParseDocumentAsync(settings, token);
+            Assert.AreEqual("87.5", edited.QuerySelector("input[name='Input.CpuPercent']")?.GetAttribute("value"));
+            Assert.AreEqual("1.5", edited.QuerySelector("input[name='Input.Memory']")?.GetAttribute("value"));
+            Assert.AreEqual("GB", edited.QuerySelector("select[name='Input.MemoryUnit'] option[selected]")?.GetAttribute("value"));
+            Assert.AreEqual("/settings?search=CPU", edited.QuerySelector("dialog [data-dialog-close]")?.GetAttribute("href"));
+            Assert.AreEqual(4, edited.QuerySelectorAll("dialog .tabs a[href$='?settingsSearch=CPU']").Length);
+
+            fields["Input.ErrorPercent"] = "";
+            fields["Input.CpuPercent"] = "";
+            fields["Input.Memory"] = "512";
+            fields["Input.MemoryUnit"] = "MB";
+            using HttpResponseMessage cleared = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
+            Assert.AreEqual(HttpStatusCode.Redirect, cleared.StatusCode);
+            Assert.AreEqual(new StabilitySettings(4, 3, 12, null, null, null, 512_000_000, 5), handler.Settings.Settings);
 
         }, context.CancellationToken);
 

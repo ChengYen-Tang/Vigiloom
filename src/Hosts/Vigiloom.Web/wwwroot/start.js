@@ -13,11 +13,13 @@ document.addEventListener("click", event => {
 // Tab changes and filters can replace an editor with pending changes.
 function guardEditorNavigation(event) {
     const dialog = event.target.closest("[data-workspace-dialog]");
-    const form = dialog?.querySelector(":is(.group-editor, .schedule-editor) form[method=post]");
+    const form = dialog?.querySelector(":is(.group-editor, .tabbed-editor) form[method=post]");
     if (!form || event.target === form) return;
     const changed = [...form.querySelectorAll("input:not([type=hidden]):enabled, textarea")].some(field =>
         field.type === "checkbox" ? field.checked !== field.defaultChecked : field.value !== field.defaultValue);
-    if (!changed) return;
+    const unitChanged = [...form.querySelectorAll("select:enabled")].some(field =>
+        field.selectedIndex !== Math.max(0, [...field.options].findIndex(option => option.defaultSelected)));
+    if (!changed && !unitChanged) return;
     event.preventDefault();
     const warning = dialog.querySelector("[data-unsaved]");
     warning.hidden = false;
@@ -29,7 +31,7 @@ document.addEventListener("click", event => {
 }, true);
 document.addEventListener("submit", guardEditorNavigation, true);
 document.addEventListener("reset", event => {
-    const warning = event.target.closest(".group-editor, .schedule-editor")?.querySelector("[data-unsaved]");
+    const warning = event.target.closest(".group-editor, .tabbed-editor")?.querySelector("[data-unsaved]");
     if (warning) warning.hidden = true;
 });
 

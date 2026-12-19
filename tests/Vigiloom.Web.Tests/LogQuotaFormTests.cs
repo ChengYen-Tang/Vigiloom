@@ -45,6 +45,8 @@ public sealed class LogQuotaFormTests(TestContext context)
             using HttpResponseMessage page = await admin.GetAsync(path, token);
             page.EnsureSuccessStatusCode();
             AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(await page.Content.ReadAsStringAsync(token), token);
+            Assert.AreEqual(2, document.QuerySelectorAll("dialog fieldset").Length);
+            Assert.Contains("筆／秒", document.QuerySelector("dialog fieldset")!.TextContent);
             AngleSharp.Dom.IElement form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "observability-quota");
             Dictionary<string, string>? fields = form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
             fields["Input.SourceRate"] = "20"; fields["Input.SourceBurst"] = "100";
