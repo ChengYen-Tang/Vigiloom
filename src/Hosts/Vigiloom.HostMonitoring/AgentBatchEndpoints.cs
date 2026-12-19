@@ -1,9 +1,6 @@
-using System.Buffers;
 using System.IO.Compression;
-using System.Security.Cryptography;
 using Vigiloom.Contracts.Agent;
 using Vigiloom.HostMonitoring.Application;
-
 
 namespace Vigiloom.HostMonitoring;
 
@@ -24,69 +21,46 @@ internal static class AgentBatchEndpoints
         bool gzip = encodings.Count == 1 && string.Equals(encodings[0], "gzip", StringComparison.OrdinalIgnoreCase);
         if (!context.Request.HasJsonContentType() || encodings.Count != 0 && !gzip)
             return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
-        if (context.Request.ContentLength > AgentBatchCodec.MaximumBytes)
-            return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
-        using MemoryStream encoded = new();
-        using MemoryStream? decoded = gzip ? new MemoryStream() : null;
-        byte[]? chunk = ArrayPool<byte>.Shared.Rent(16 * 1024);
+        using AgentRequestBody body = new();
         try
         {
-            // Read the complete wire body before decoding: a gzip decoder can stop
-            // at trailing data without consuming an oversized chunked request.
-            try
-            {
-                if (!await ReadBoundedAsync(context.Request.Body, encoded, chunk, token))
-                    return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
-            }
-            catch (BadHttpRequestException exception) when (exception.StatusCode == StatusCodes.Status413PayloadTooLarge)
-            {
-                return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
-            }
-            MemoryStream? body = encoded;
             if (gzip)
             {
-                encoded.Position = 0;
-                using GZipStream decompressor = new(encoded, CompressionMode.Decompress, leaveOpen: true);
+                // Read the whole wire body first. A gzip decoder may stop before oversized trailing data.
+                using AgentRequestBody encoded = new();
+                if (!await encoded.ReadAsync(context.Request.Body, AgentBatchCodec.MaximumBytes, context.Request.ContentLength, token))
+                    return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+                using MemoryStream stream = encoded.OpenRead();
+                using GZipStream decompressor = new(stream, CompressionMode.Decompress);
                 try
                 {
-                    if (!await ReadBoundedAsync(decompressor, decoded!, chunk, token))
+                    if (!await body.ReadAsync(decompressor, AgentBatchCodec.MaximumBytes, null, token))
                         return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
                 }
                 catch (InvalidDataException) { return Results.BadRequest(); }
-                body = decoded!;
             }
-            BatchReceiptResult result = await receiver.ReceiveDetailedAsync((RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!, body.GetBuffer().AsMemory(0, (int)body.Length), token);
-            if (result.Status == BatchReceiptStatus.RateLimited && result.RetryAfter is { } retryAfter)
-                context.Response.Headers.RetryAfter = Math.Max(1, (long)Math.Ceiling(retryAfter.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
-            return result.Status switch
-            {
-                BatchReceiptStatus.Accepted or BatchReceiptStatus.AlreadyAccepted => Results.NoContent(),
-                BatchReceiptStatus.Unauthorized => Results.Unauthorized(),
-                BatchReceiptStatus.Invalid => Results.BadRequest(),
-                BatchReceiptStatus.Conflict => Results.Conflict(),
-                BatchReceiptStatus.Expired => Results.StatusCode(StatusCodes.Status410Gone),
-                BatchReceiptStatus.RateLimited => Results.StatusCode(StatusCodes.Status429TooManyRequests),
-                BatchReceiptStatus.LogBatchTooLarge or BatchReceiptStatus.InventorySnapshotTooLarge => Results.StatusCode(StatusCodes.Status413PayloadTooLarge),
-                BatchReceiptStatus.CapacityExceeded or BatchReceiptStatus.ClockUncertain or BatchReceiptStatus.TimestampAhead => Results.StatusCode(StatusCodes.Status503ServiceUnavailable),
-                _ => Results.StatusCode(StatusCodes.Status500InternalServerError)
-            };
+            else if (!await body.ReadAsync(context.Request.Body, AgentBatchCodec.MaximumBytes, context.Request.ContentLength, token))
+                return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
         }
-        finally
+        catch (BadHttpRequestException exception) when (exception.StatusCode == StatusCodes.Status413PayloadTooLarge)
         {
-            CryptographicOperations.ZeroMemory(encoded.GetBuffer().AsSpan(0, (int)encoded.Length));
-            if (decoded is not null) CryptographicOperations.ZeroMemory(decoded.GetBuffer().AsSpan(0, (int)decoded.Length));
-            ArrayPool<byte>.Shared.Return(chunk, clearArray: true);
+            return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
         }
-    }
 
-    private static async Task<bool> ReadBoundedAsync(Stream input, MemoryStream output, byte[] buffer, CancellationToken token)
-    {
-        int read;
-        while ((read = await input.ReadAsync(buffer, token)) != 0)
+        BatchReceiptResult result = await receiver.ReceiveDetailedAsync((RegisteredAgentIdentity)context.Items[typeof(RegisteredAgentIdentity)]!, body.Payload, token);
+        if (result.Status == BatchReceiptStatus.RateLimited && result.RetryAfter is { } retryAfter)
+            context.Response.Headers.RetryAfter = Math.Max(1, (long)Math.Ceiling(retryAfter.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return result.Status switch
         {
-            if (output.Length + read > AgentBatchCodec.MaximumBytes) return false;
-            await output.WriteAsync(buffer.AsMemory(0, read), token);
-        }
-        return true;
+            BatchReceiptStatus.Accepted or BatchReceiptStatus.AlreadyAccepted => Results.NoContent(),
+            BatchReceiptStatus.Unauthorized => Results.Unauthorized(),
+            BatchReceiptStatus.Invalid => Results.BadRequest(),
+            BatchReceiptStatus.Conflict => Results.Conflict(),
+            BatchReceiptStatus.Expired => Results.StatusCode(StatusCodes.Status410Gone),
+            BatchReceiptStatus.RateLimited => Results.StatusCode(StatusCodes.Status429TooManyRequests),
+            BatchReceiptStatus.LogBatchTooLarge or BatchReceiptStatus.InventorySnapshotTooLarge => Results.StatusCode(StatusCodes.Status413PayloadTooLarge),
+            BatchReceiptStatus.CapacityExceeded or BatchReceiptStatus.ClockUncertain or BatchReceiptStatus.TimestampAhead => Results.StatusCode(StatusCodes.Status503ServiceUnavailable),
+            _ => Results.StatusCode(StatusCodes.Status500InternalServerError)
+        };
     }
 }

@@ -919,6 +919,19 @@ public sealed class HostBatchIntegrationTests(TestContext context)
             AgentMetricPoint metric = new(Guid.CreateVersion7(), nowUtc, AgentMetricKind.CpuTotalPercent, "cpu", null, 25);
             AgentMetricBatch metricBatch = new(AgentMetricBatchCodec.SchemaVersion, Guid.CreateVersion7(), nowUtc, [metric]);
             byte[] metricPayload = AgentMetricBatchCodec.Serialize(metricBatch);
+            foreach (int extra in new[] { 0, 1 })
+            {
+                // Invalid JSON at the exact limit reaches validation. One byte over must be rejected while decoding.
+                using MemoryStream wire = new();
+                using (GZipStream gzip = new(wire, CompressionLevel.Fastest, leaveOpen: true))
+                    await gzip.WriteAsync(new byte[AgentBatchCodec.MaximumBytes + extra], token);
+                using HttpRequestMessage boundary = new(HttpMethod.Post, "/api/v1/agent/batches") { Content = new ByteArrayContent(wire.ToArray()) };
+                boundary.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+                boundary.Content.Headers.ContentEncoding.Add("gzip");
+                boundary.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "valid");
+                using HttpResponseMessage response = await client.SendAsync(boundary, token);
+                Assert.AreEqual(extra == 0 ? HttpStatusCode.BadRequest : HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+            }
             using (MemoryStream compressed = new())
             {
                 using (GZipStream gzip = new(compressed, CompressionMode.Compress, leaveOpen: true)) await gzip.WriteAsync(metricPayload, token);
