@@ -90,6 +90,15 @@ public sealed class WorkspaceBrowserTests
             Assert.IsTrue(await users.Locator(".workspace-dialog-body").EvaluateAsync<bool>("body => body.scrollWidth <= body.clientWidth"));
             if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } evidence)
                 await page.ScreenshotAsync(new() { Path = Path.Combine(evidence, "users-mobile.png") });
+            await users.GetByRole(AriaRole.Link, new() { Name = "新增帳號" }).ClickAsync();
+            await Assertions.Expect(users.Locator("#account-editor")).ToBeVisibleAsync();
+            await Assertions.Expect(users.Locator(".user-table, .overlay")).ToHaveCountAsync(0);
+            await Assertions.Expect(users.GetByRole(AriaRole.Link, new() { Name = "關閉", Exact = true })).ToHaveCountAsync(1);
+            Assert.IsTrue(await users.Locator(".workspace-dialog-body").EvaluateAsync<bool>("body => body.scrollWidth <= body.clientWidth"));
+            if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } folder)
+                await page.ScreenshotAsync(new() { Path = Path.Combine(folder, "account-editor-mobile.png") });
+            await page.Keyboard.PressAsync("Escape");
+            await Assertions.Expect(users.Locator(".user-table")).ToBeVisibleAsync();
             await users.Locator(".workspace-dialog-close").ClickAsync();
             await Assertions.Expect(page.GetByRole(AriaRole.Searchbox)).ToHaveValueAsync("角色");
         }, TestContext.CancellationToken);

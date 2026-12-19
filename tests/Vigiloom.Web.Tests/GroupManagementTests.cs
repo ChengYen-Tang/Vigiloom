@@ -58,6 +58,8 @@ public sealed class GroupManagementTests(TestContext context)
             fields["Input.Description"] = "Original description";
             using HttpResponseMessage duplicate = await client.PostAsync(createGroup, new FormUrlEncodedContent(fields), token);
             IDocument document = await new HtmlParser().ParseDocumentAsync(await duplicate.Content.ReadAsStringAsync(token), token);
+            Assert.IsNull(document.QuerySelector("dialog .overlay, dialog .group-table"));
+            Assert.AreEqual("/groups", document.QuerySelector("dialog [data-dialog-close]")?.GetAttribute("href"));
             Assert.AreEqual("Office", document.QuerySelector("input[name='Input.Name']")?.GetAttribute("value"));
             Assert.AreEqual("Original description", document.QuerySelector("textarea[name='Input.Description']")?.TextContent.Trim());
             Assert.IsNotNull(document.QuerySelector("[role='alert']"));

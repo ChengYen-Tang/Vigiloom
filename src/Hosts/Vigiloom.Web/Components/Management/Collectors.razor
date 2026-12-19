@@ -1,3 +1,5 @@
+@using System.Globalization
+@using Microsoft.AspNetCore.WebUtilities
 @page "/settings/collector"
 @page "/settings/collector/sources"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
@@ -82,10 +84,21 @@
     {
         <div class="split equal">
             <section class="card">
-                <h2>Collector</h2>
-                @if (collectorItems.Count == 0) { <p class="muted">@T("尚無 Collector", "暂无 Collector", "No collectors")</p> }
+                <div class="heading">
+                    <h2>Collector</h2>
+                    @if (CollectorNumber > 1) { <small>@T($"第 {CollectorNumber} 頁", $"第 {CollectorNumber} 页", $"Page {CollectorNumber}")</small> }
+                </div>
+                @if (collectorItems.Count == 0 && CollectorNumber > 1) { <p class="muted">@T("本頁沒有 Collector", "本页没有 Collector", "No collectors on this page")</p> }
+                else if (collectorItems.Count == 0) { <p class="muted">@T("尚無 Collector", "暂无 Collector", "No collectors")</p> }
                 <ul class="list">@foreach (CollectorSummary item in collectorItems)
                 { <li class="heading"><span>@item.Name</span><a class="button" href="@MappingLink(item.Id)">@T("來源對應", "来源映射", "Source mappings")</a></li> }</ul>
+                @if (CollectorNumber > 1 || HasMoreCollectors)
+                {
+                    <nav class="actions" aria-label="@T("Collector 分頁", "Collector 分页", "Collector pages")">
+                        @if (CollectorNumber > 1) { <a class="button" href="@CollectorLink(CollectorNumber - 1)">@T("上一頁", "上一页", "Previous")</a> }
+                        @if (HasMoreCollectors) { <a class="button" href="@CollectorLink(CollectorNumber + 1)">@T("下一頁", "下一页", "Next")</a> }
+                    </nav>
+                }
             </section>
             <section class="card">
                 <div class="heading">
@@ -102,18 +115,27 @@
 </SettingsDialog>
 
 @code {
+    [SupplyParameterFromQuery] private int? CollectorPage { get; set; }
+    private int CollectorNumber => Math.Clamp(CollectorPage ?? 1, 1, 2000);
+    private bool HasMoreCollectors => collectorItems.Count == 50 && CollectorNumber < 2000;
     [SupplyParameterFromQuery] private Guid? CollectorId { get; set; }
     [SupplyParameterFromQuery] private string? SettingsSearch { get; set; }
     [SupplyParameterFromQuery] private int? Page { get; set; }
     private int Number => secret is null ? Math.Clamp(Page ?? 1, 1, 200) : 1;
-    private string ListLink => SettingsDialog.Link("/settings/collector", SettingsSearch, Number);
-    private string MappingLink(Guid id) => SettingsDialog.Link($"/settings/collector?collectorId={id:D}", SettingsSearch, Number);
+    private string ListLink => CollectorLink(CollectorNumber);
+    private string MappingLink(Guid id) => CollectorLink(CollectorNumber, id);
+    private string CollectorLink(int number, Guid? id = null)
+    {
+        string path = id is Guid value ? $"/settings/collector?collectorId={value:D}" : "/settings/collector";
+        string url = SettingsDialog.Link(path, SettingsSearch, Number);
+        return number > 1 ? QueryHelpers.AddQueryString(url, "collectorPage", number.ToString(CultureInfo.InvariantCulture)) : url;
+    }
     private RenderFragment SourceNavigation => @<div class="actions">
         @if (Number > 1) { <a class="button" href="@Navigation.GetUriWithQueryParameter("page", Number - 1)">@T("上一頁來源", "上一页来源", "Previous sources")</a> }
         @if (sources.Count == 50 && Number < 200) { <a class="button" href="@Navigation.GetUriWithQueryParameter("page", Number + 1)">@T("下一頁來源", "下一页来源", "More sources")</a> }
     </div>;
     private string ReturnLink => CollectorId is Guid id ? MappingLink(id) : ListLink;
-    private string IssueLink => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(ReturnLink, "issue", "true");
+    private string IssueLink => QueryHelpers.AddQueryString(ReturnLink, "issue", "true");
     private ServiceSourceSummary[] available = [];
     [SupplyParameterFromQuery] private bool Issue { get; set; }
     [SupplyParameterFromForm(FormName = "save-collector-route")] private MappingEntry Mapping { get; set; } = default!;
@@ -144,7 +166,7 @@
             Mapping ??= new() { Version = owner.Version };
             return;
         }
-        collectorItems = await Collector.ListAsync(1, token);
+        collectorItems = await Collector.ListAsync(CollectorNumber, token);
     }
 
     private Task AddAsync() => Mapping.Source is Guid source ? ChangeAsync(source, Mapping.Version, Mapping.Exporter, true) : Task.CompletedTask;

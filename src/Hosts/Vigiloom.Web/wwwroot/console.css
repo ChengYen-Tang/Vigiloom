@@ -237,6 +237,10 @@ fieldset { min-width: 0; border: 1px solid var(--border); border-radius: 8px; pa
 .filters { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; }
 .form-grid { display: grid; gap: 12px; }
 .form-grid label > input:not([type="checkbox"]) { width: 100%; }
+.settings-editor { gap: 16px; overflow-wrap: anywhere; }
+.settings-editor :is(textarea, select) { width: 100%; }
+.settings-editor textarea[readonly] { font-family: monospace; resize: vertical; }
+.settings-editor .form-grid + form { border-top: 1px solid var(--border); padding-top: 12px; }
 .validation-message { color: var(--bad); }
 .visibility-form:not(:has(.public-toggle:checked)) .public-fields { display: none; }
 

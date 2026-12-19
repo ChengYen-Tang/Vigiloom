@@ -87,7 +87,7 @@ public sealed class ApiCredentialHttpTests
                 ("Input.Days", "90"), ("Input.Password", "wrong")))
             {
                 Assert.AreEqual(HttpStatusCode.OK, wrongPassword.StatusCode);
-                Assert.IsNull((await new HtmlParser().ParseDocumentAsync(await wrongPassword.Content.ReadAsStringAsync(token), token)).QuerySelector("[role=dialog] textarea[readonly]"));
+                Assert.IsNull((await new HtmlParser().ParseDocumentAsync(await wrongPassword.Content.ReadAsStringAsync(token), token)).QuerySelector("textarea[readonly]"));
             }
             async Task<string> Issue(string name, bool canWrite)
             {
@@ -96,6 +96,7 @@ public sealed class ApiCredentialHttpTests
                 Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
                 Assert.IsTrue(response.Headers.CacheControl?.NoStore);
                 IDocument doc = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
+                Assert.IsNull(doc.QuerySelector("dialog .overlay, dialog table"));
                 string? secret = doc.QuerySelector("[aria-labelledby='credential-title'] textarea[readonly]")?.TextContent;
                 Assert.IsFalse(string.IsNullOrEmpty(secret));
                 return secret!;
@@ -168,7 +169,9 @@ public sealed class ApiCredentialHttpTests
             using (HttpResponseMessage rejected = await Post(selectionUrl, "api-credential", ("Input.Password", "wrong")))
             {
                 IDocument document = await new HtmlParser().ParseDocumentAsync(await rejected.Content.ReadAsStringAsync(token), token);
-                Assert.IsNotNull(document.QuerySelector("[role=dialog] [role=alert]"));
+                Assert.IsNotNull(document.QuerySelector("dialog[data-workspace-dialog] [role=alert]"));
+                Assert.IsNull(document.QuerySelector("dialog .overlay, dialog table"));
+                Assert.AreEqual(listUrl, document.QuerySelector("dialog [data-dialog-close]")?.GetAttribute("href"));
             }
             using (HttpResponseMessage revoke = await Post(selectionUrl, "api-credential", ("Input.Password", "Strong-Password-123")))
                 Assert.AreEqual(HttpStatusCode.Redirect, revoke.StatusCode);

@@ -220,7 +220,7 @@ else
         _ => null
     };
     private bool Library => !IsLibraryBackground && new Uri(Navigation.Uri).AbsolutePath == "/settings/agent-packages";
-    private string LibraryBack => Location.VersionUrl ?? "/devices/agent-install";
+    private string LibraryBack => Location.ReturnUrl ?? "/devices/agent-install";
     private string Title => Library ? T("Agent 套件庫", "Agent 软件包库", "Agent package library") : View == "status" ? T("Agent 狀態", "Agent 状态", "Agent status") : T("安裝 Agent", "安装 Agent", "Install Agent");
 
     protected override async Task OnParametersSetAsync()

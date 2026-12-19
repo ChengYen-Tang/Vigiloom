@@ -63,6 +63,12 @@ public sealed class AgentVersionPageTests(TestContext context)
                 Assert.Contains("1.1.1", body);
                 Assert.Contains("assign-agent-package", body);
             }
+            using (HttpResponseMessage rollback = await admin.GetAsync(editUrl + "&rollback=true", token))
+            {
+                rollback.EnsureSuccessStatusCode();
+                string htmlRollback = WebUtility.HtmlDecode(await rollback.Content.ReadAsStringAsync(token));
+                Assert.Contains($"/settings/agent-packages?device={device:D}&group={group:D}&rollback=true&listSearch=lab&listFilter=Unreachable&listPage=2", htmlRollback);
+            }
             using (HttpResponseMessage denied = await reader.GetAsync(editUrl, token))
                 Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
 

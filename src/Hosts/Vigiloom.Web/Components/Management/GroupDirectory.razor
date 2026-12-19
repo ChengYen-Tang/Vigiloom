@@ -7,40 +7,11 @@
 @inject NavigationManager Navigation
 
 <PageTitle>@Title - Vigiloom</PageTitle>
-<SettingsDialog Title="@Title" Size="wide">
-    <div class="heading"><div><small><a href="@SettingsDialog.Home(SettingsSearch)">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div>
-        <a class="button primary" href="@SettingsDialog.Link("/groups?edit=true", SettingsSearch, Page)">@T("新增群組", "新增群组", "Add group")</a>
-    </div>
-    <section class="card">
-        <div class="table group-table"><table>
-            <thead><tr><th>@T("群組", "群组", "Group")</th><th>@T("設備", "设备", "Devices")</th><th>@T("應用服務", "应用服务", "Applications")</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
-            <tbody>
-                @foreach (GroupDetails item in groups?.Items ?? [])
-                {
-                    <tr><td><a href="@($"/workspace?group={item.Id:D}")">@item.Name</a></td><td data-label="@T("設備", "设备", "Devices")">@item.DeviceCount</td><td data-label="@T("應用服務", "应用服务", "Applications")">@item.ServiceCount</td>
-                        <td><div class="actions">
-                            <a class="button" href="@($"/devices?group={item.Id:D}")">@T("設備", "设备", "Devices")</a>
-                            <a class="button" href="@($"/services?group={item.Id:D}")">@T("應用服務", "应用服务", "Applications")</a>
-                            @if (!item.IsSelf) { <a class="button" href="@SettingsDialog.Link($"/groups/{item.Id:D}?edit=true", SettingsSearch, Page)">@T("編輯", "编辑", "Edit")</a> }
-                        </div></td></tr>
-                }
-            </tbody>
-        </table></div>
-        @if (groups is { } result)
-        {
-            <nav class="actions" aria-label="Pagination">
-                @if (result.Page > 1) { <a class="button" href="@SettingsDialog.Link($"/groups?page={result.Page - 1}", SettingsSearch)">@T("上一頁", "上一页", "Previous")</a> }
-                @if ((long)result.Page * result.PageSize < result.Total) { <a class="button" href="@SettingsDialog.Link($"/groups?page={result.Page + 1}", SettingsSearch)">@T("下一頁", "下一页", "Next")</a> }
-            </nav>
-        }
-    </section>
+<SettingsDialog Title="@Title" Size="wide" CloseUrl="@(Editing ? ListLink : null)">
     @if (Edit && Input is not null)
     {
-        <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="group-edit">
-            <div class="heading">
-                <h2 id="group-edit">@(Id.HasValue ? T("編輯群組", "编辑群组", "Edit group") : T("新增群組", "新增群组", "Add group"))</h2>
-                <a class="button" href="@ListLink" data-dialog-close>@T("取消", "取消", "Cancel")</a>
-            </div>
+        <h1 id="group-edit">@(Id.HasValue ? T("編輯群組", "编辑群组", "Edit group") : T("新增群組", "新增群组", "Add group"))</h1>
+        <section class="card settings-editor" aria-labelledby="group-edit">
             @if (error is not null) { <p class="bad" role="alert">@error</p> }
             <EditForm Model="Input" FormName="group-edit" method="post" OnValidSubmit="SaveAsync" class="form-grid">
                 <DataAnnotationsValidator />
@@ -57,11 +28,41 @@
             {
                 <GroupMemberEditor Group="edited" />
             }
-        </section></div>
+        </section>
+    }
+    else
+    {
+        <div class="heading"><div><small><a href="@SettingsDialog.Home(SettingsSearch)">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div>
+            <a class="button primary" href="@SettingsDialog.Link("/groups?edit=true", SettingsSearch, Page)">@T("新增群組", "新增群组", "Add group")</a>
+        </div>
+        <section class="card">
+            <div class="table group-table"><table>
+                <thead><tr><th>@T("群組", "群组", "Group")</th><th>@T("設備", "设备", "Devices")</th><th>@T("應用服務", "应用服务", "Applications")</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
+                <tbody>
+                    @foreach (GroupDetails item in groups?.Items ?? [])
+                    {
+                        <tr><td><a href="@($"/workspace?group={item.Id:D}")">@item.Name</a></td><td data-label="@T("設備", "设备", "Devices")">@item.DeviceCount</td><td data-label="@T("應用服務", "应用服务", "Applications")">@item.ServiceCount</td>
+                            <td><div class="actions">
+                                <a class="button" href="@($"/devices?group={item.Id:D}")">@T("設備", "设备", "Devices")</a>
+                                <a class="button" href="@($"/services?group={item.Id:D}")">@T("應用服務", "应用服务", "Applications")</a>
+                                @if (!item.IsSelf) { <a class="button" href="@SettingsDialog.Link($"/groups/{item.Id:D}?edit=true", SettingsSearch, Page)">@T("編輯", "编辑", "Edit")</a> }
+                            </div></td></tr>
+                    }
+                </tbody>
+            </table></div>
+            @if (groups is { } result)
+            {
+                <nav class="actions" aria-label="Pagination">
+                    @if (result.Page > 1) { <a class="button" href="@SettingsDialog.Link($"/groups?page={result.Page - 1}", SettingsSearch)">@T("上一頁", "上一页", "Previous")</a> }
+                    @if ((long)result.Page * result.PageSize < result.Total) { <a class="button" href="@SettingsDialog.Link($"/groups?page={result.Page + 1}", SettingsSearch)">@T("下一頁", "下一页", "Next")</a> }
+                </nav>
+            }
+        </section>
     }
 </SettingsDialog>
 
 @code {
+    private bool Editing => Edit && Input is not null;
     private string ListLink => SettingsDialog.Link("/groups", SettingsSearch, Page);
     [SupplyParameterFromQuery] private string? SettingsSearch { get; set; }
     [Parameter] public Guid? Id { get; set; }
@@ -77,10 +78,13 @@
     protected override async Task OnParametersSetAsync()
     {
         CancellationToken token = HttpContext.RequestAborted;
-        groups = await Directory.ListAsync(null, Math.Clamp(Page ?? 1, 1, 10000), token);
-        if (!Edit) return;
-        current = Id is Guid id ? await Directory.GetAsync(id, token) : null;
-        if (Id.HasValue && (current is null || current.IsSelf)) { Input = null; return; }
+        if (Edit && Id is Guid id) current = await Directory.GetAsync(id, token);
+        if (!Edit || (Id.HasValue && current is not { IsSelf: false }))
+        {
+            Input = null;
+            groups = await Directory.ListAsync(null, Math.Clamp(Page ?? 1, 1, 10000), token);
+            return;
+        }
         Input ??= new() { Name = current?.Name ?? "", Description = current?.Description, Version = current?.Version, IsPublic = current?.IsPublic ?? false };
     }
 

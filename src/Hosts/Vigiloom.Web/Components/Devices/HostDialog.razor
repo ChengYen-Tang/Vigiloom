@@ -1,6 +1,6 @@
 @using Microsoft.AspNetCore.WebUtilities
 
-<WorkspaceDialog Title="@Title" CloseUrl="@Back(HttpContext.Request.Query, Id, Tab, Group)" Size="@Size">
+<WorkspaceDialog Title="@Title" CloseUrl="@(CloseUrl ?? Back(HttpContext.Request.Query, Id, Tab, Group))" Size="@Size">
     <Background><DeviceWorkspace Id="Id" Tab="@Tab" Group="Group" IsDialogBackground="true" /></Background>
     <ChildContent>@ChildContent</ChildContent>
 </WorkspaceDialog>
@@ -11,6 +11,7 @@
     [Parameter, EditorRequired] public string Tab { get; set; } = "";
     [Parameter, EditorRequired] public string Title { get; set; } = "";
     [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+    [Parameter] public string? CloseUrl { get; set; }
     [Parameter] public string? Size { get; set; }
     [SupplyParameterFromQuery] private Guid? Group { get; set; }
 

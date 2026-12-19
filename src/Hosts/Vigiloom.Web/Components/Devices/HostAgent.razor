@@ -80,7 +80,11 @@
     private AgentUpdateResultView? Latest => assignment?.LatestResult;
     private IReadOnlyList<AgentUpdateResultView> History => assignment?.RecentResults is { Count: > 0 } items
         ? items : Latest is { } latest ? [latest] : [];
-    private string PackageLibrary => new AgentPackageNavigation(Id, Group, null).Url();
+    private string PackageLibrary => new AgentPackageNavigation(Id, Group, null)
+    {
+        Inventory = InventoryContext.Read(HttpContext.Request.Query),
+        FromHost = true
+    }.Url();
 
     protected override async Task OnParametersSetAsync()
     {

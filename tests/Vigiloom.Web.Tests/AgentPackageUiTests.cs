@@ -126,6 +126,14 @@ public sealed class AgentPackageUiTests(TestContext context)
                 new KeyValuePair<string, string>(input.GetAttribute("name")!, input.GetAttribute("value") ?? "")));
             using HttpResponseMessage scopedResult = await client.PostAsync(scopedDownload.GetAttribute("action"), values, token);
             Assert.AreEqual(grouped + "&download=unavailable", scopedResult.Headers.Location?.OriginalString);
+            const string filters = "&listSearch=lab&listFilter=Unreachable&listPage=2";
+            IHtmlDocument rollback = await new HtmlParser().ParseDocumentAsync(await client.GetStringAsync(grouped + "&rollback=true" + filters, token), token);
+            Assert.AreEqual($"/devices/{device:D}/agent-version?group={group:D}&rollback=true{filters}",
+                rollback.QuerySelector("dialog [data-dialog-close]")?.GetAttribute("href"));
+            Assert.IsNotNull(rollback.QuerySelector($"dialog a[href='/settings/agent-packages?page=2&device={device:D}&group={group:D}&rollback=true{filters}']"));
+            IHtmlDocument fromHost = await new HtmlParser().ParseDocumentAsync(await client.GetStringAsync(grouped + "&from=host" + filters, token), token);
+            Assert.AreEqual($"/devices/{device:D}?tab=agent&group={group:D}{filters}",
+                fromHost.QuerySelector("dialog [data-dialog-close]")?.GetAttribute("href"));
             IHtmlDocument untrusted = await new HtmlParser().ParseDocumentAsync(await client.GetStringAsync(
                 $"/settings/agent-packages?device={device:D}&list=https%3A%2F%2Fexample.invalid&returnUrl=https%3A%2F%2Fexample.invalid", token), token);
             Assert.IsNotNull(untrusted.QuerySelector($"dialog[data-workspace-dialog] a[href='/devices/{device:D}/agent-version']"));

@@ -267,7 +267,7 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 Assert.IsNotNull(serviceLink);
                 AngleSharp.Dom.IElement? row = serviceLink.Closest("tr");
                 Assert.IsNotNull(row);
-                string status = row.QuerySelector(".badge")?.TextContent.Trim() ?? "";
+                string status = row.QuerySelector(".resource-status")?.TextContent.Trim() ?? "";
                 Assert.IsFalse(string.IsNullOrWhiteSpace(status));
                 Assert.AreNotEqual("無法讀取", status);
 
@@ -294,6 +294,8 @@ public sealed class SelfTelemetryIntegrationTests(TestContext context)
                 rotated.EnsureSuccessStatusCode();
                 Assert.IsTrue(rotated.Headers.CacheControl?.NoStore);
                 AngleSharp.Html.Dom.IHtmlDocument success = await new HtmlParser().ParseDocumentAsync(await rotated.Content.ReadAsStringAsync(webToken), webToken);
+                Assert.IsNull(success.QuerySelector("dialog .overlay, dialog ul.list"));
+                Assert.AreEqual("/account/api-credentials?otlp=true", success.QuerySelector("dialog [data-dialog-close]")?.GetAttribute("href"));
                 string? next = success.QuerySelector("textarea[readonly]")?.TextContent;
                 Assert.IsFalse(string.IsNullOrWhiteSpace(next));
                 using HttpResponseMessage before = await PostExternalMetricsAsync(gatewayClient, issued.Secret, webToken);
