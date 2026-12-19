@@ -19,6 +19,7 @@
     <div class="heading">
         <h2>@T("已安裝軟體", "已安装软件", "Installed software")</h2>
         <form class="filters" method="get" action="@DevicePath">
+            <InventoryFields />
             <input type="hidden" name="tab" value="inventory" />
             @if (Group is Guid group) { <input type="hidden" name="group" value="@group" /> }
             <input type="search" name="search" maxlength="200" value="@search" aria-label="@T("搜尋軟體", "搜索软件", "Search software")" placeholder="@T("搜尋軟體", "搜索软件", "Search software")" />
@@ -113,8 +114,8 @@
     private string? search;
     private string? detail;
     private int page;
-    private string ClearFilters => QueryHelpers.AddQueryString(DevicePath, new Dictionary<string, string?>
-        { ["tab"] = "inventory", ["group"] = Group?.ToString("D") });
+    private string ClearFilters => InventoryContext.Read(HttpContext.Request.Query).Detail(QueryHelpers.AddQueryString(DevicePath, new Dictionary<string, string?>
+        { ["tab"] = "inventory", ["group"] = Group?.ToString("D") }));
     private string DevicePath => $"/devices/{Id:D}";
     private string Vulnerabilities => Group is Guid group ? $"{DevicePath}/vulnerabilities?group={group:D}" : $"{DevicePath}/vulnerabilities";
 
@@ -173,11 +174,11 @@
             ? Host.GetInventoryChunkAsync(Id, view.Source, id, Math.Clamp(index, 0, view.CurrentChunkCount.Value - 1), token)
             : Task.FromResult<InventorySnapshotChunkView?>(null);
 
-    private string Link(int number, string? selectedDetail = null, int? index = null) => QueryHelpers.AddQueryString(DevicePath, new Dictionary<string, string?>
+    private string Link(int number, string? selectedDetail = null, int? index = null) => InventoryContext.Read(HttpContext.Request.Query).Detail(QueryHelpers.AddQueryString(DevicePath, new Dictionary<string, string?>
     {
         ["tab"] = "inventory", ["group"] = Group?.ToString("D"), ["source"] = source?.ToString(), ["search"] = search,
         ["softwarePage"] = number.ToString(), ["inventoryDetail"] = selectedDetail, ["evidencePage"] = index?.ToString()
-    });
+    }));
 
     private static string SourceLabel(InventorySource kind, bool showArchitecture = true) => kind switch
     {

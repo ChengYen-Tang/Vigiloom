@@ -29,6 +29,7 @@
             }
         </div>
         <form method="get" action="@BaseUrl" class="filters host-log-filters">
+            <InventoryFields />
             <input type="hidden" name="tab" value="logs" />
             @if (Group is Guid group) { <input type="hidden" name="group" value="@group" /> }
             <input type="hidden" name="kind" value="@filter.SourceKind" />
@@ -150,7 +151,7 @@
     private string? error;
     private string BaseUrl => $"/devices/{Id:D}";
     private bool HasFilters => filter.User is not null || !Linux && filter.Process is not null;
-    private string ResetLink => HostDialog.WithGroup(BaseUrl + "?tab=logs", Group);
+    private string ResetLink => InventoryContext.Read(HttpContext.Request.Query).Detail(HostDialog.WithGroup(BaseUrl + "?tab=logs", Group));
     private string SourceSettings => Group is Guid group ? QueryHelpers.AddQueryString(BaseUrl + "/log-sources", "group", group.ToString("D")) : BaseUrl + "/log-sources";
     private static (string Key, string Label)[] Levels =>
     [
@@ -212,7 +213,7 @@
     private string Link(string? next, Guid? entry = null, HostLogFilter? criteria = null)
     {
         HostLogFilter selectedFilter = criteria ?? filter;
-        return QueryHelpers.AddQueryString(BaseUrl, new Dictionary<string, string?>
+        return InventoryContext.Read(HttpContext.Request.Query).Detail(QueryHelpers.AddQueryString(BaseUrl, new Dictionary<string, string?>
         {
             ["file"] = selectedFilter.FileId?.ToString("D"), ["exact"] = selectedFilter.Exact ? "1" : null,
             ["tab"] = "logs", ["group"] = Group?.ToString("D"), ["from"] = Format(from), ["until"] = Format(until),
@@ -220,7 +221,7 @@
             ["channel"] = selectedFilter.Channel, ["provider"] = selectedFilter.Provider, ["eventId"] = selectedFilter.EventId?.ToString(CultureInfo.InvariantCulture),
             ["user"] = selectedFilter.User, ["process"] = selectedFilter.Process,
             ["kind"] = selectedFilter.SourceKind?.ToString(), ["level"] = selectedFilter.Level, ["search"] = selectedFilter.Search, ["cursor"] = next, ["entry"] = entry?.ToString("D")
-        });
+        }));
     }
 
     private static string Format(DateTimeOffset time) => time.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture);

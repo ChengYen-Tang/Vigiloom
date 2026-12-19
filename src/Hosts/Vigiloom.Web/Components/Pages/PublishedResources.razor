@@ -28,15 +28,15 @@
             {
                 <li @key="device" class="heading">
                     <div><strong>@device.Name</strong><small>Ping</small></div>
-                    <div class="actions">
-                        @if (device.ObservedAt.HasValue) { <small>@ConsoleText.Time(device.ObservedAt) UTC</small> }
-                        @if (device.LatencyMilliseconds.HasValue) { <span>@ConsoleText.Number(device.LatencyMilliseconds, "ms")</span> }
-                        <span class="badge @PublishedConsole.Tone(device.State)">@(device.State switch
+                    <span class="status-mark @PublishedConsole.Tone(device.State)">@(device.State switch
                         {
                             "Operational" => T("可達", "可达", "Reachable"),
                             "Unavailable" => T("離線", "离线", "Offline"),
                             _ => T("無資料", "无数据", "No data")
                         })</span>
+                    <div class="actions">
+                        @if (device.ObservedAt.HasValue) { <small>@ConsoleText.Time(device.ObservedAt) UTC</small> }
+                        @if (device.LatencyMilliseconds.HasValue) { <span>@ConsoleText.Number(device.LatencyMilliseconds, "ms")</span> }
                         @if (device.HasPublicHistory) { @History(device.Id, "device") }
                     </div>
                 </li>
@@ -45,14 +45,14 @@
             {
                 <li @key="service" class="heading">
                     <div><strong>@service.Name</strong><small>@T("應用服務", "应用服务", "Application")</small></div>
-                    <div class="actions">
-                        <span class="badge @PublishedConsole.Tone(service.State)">@(service.State switch
+                    <span class="status-mark @PublishedConsole.Tone(service.State)">@(service.State switch
                         {
                             "Healthy" => T("正常", "正常", "Healthy"),
                             "Unhealthy" => T("異常", "异常", "Unhealthy"),
                             "Degraded" => T("警告", "警告", "Degraded"),
                             _ => T("等待資料", "等待数据", "Waiting for data")
                         })</span>
+                    <div class="actions">
                         @if (service.HasPublicHistory) { @History(service.Id, "service") }
                     </div>
                 </li>

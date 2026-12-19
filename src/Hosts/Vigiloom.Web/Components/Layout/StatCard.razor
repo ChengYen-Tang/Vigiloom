@@ -1,6 +1,6 @@
 <section class="card stat">
-    @if (Href is not null) { <a class="stat-target" aria-label="@Title" href="@Href" aria-haspopup="dialog"></a> }
-    <div class="heading"><small>@Title</small>@if (!string.IsNullOrEmpty(Tone)) { <span class="@Tone" aria-hidden="true">●</span> }</div>
+    @if (Href is not null) { <a class="stat-target" aria-label="@Title" href="@Href" aria-haspopup="@(OpensDialog ? "dialog" : null)"></a> }
+    <div class="heading"><small>@Title</small>@if (Href is not null) { <ConsoleIcon Name="arrow" /> }</div>
     <strong class="@($"value {Tone}")">@Value</strong>
     @if (Percent is double percent && double.IsFinite(percent))
     {
@@ -15,5 +15,6 @@
     [Parameter] public double? Percent { get; set; }
     [Parameter] public string? Detail { get; set; }
     [Parameter] public string Tone { get; set; } = "";
+    [Parameter] public bool OpensDialog { get; set; } = true;
     [Parameter] public string? Href { get; set; }
 }

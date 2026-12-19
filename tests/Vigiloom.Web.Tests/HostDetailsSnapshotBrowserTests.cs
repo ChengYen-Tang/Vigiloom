@@ -52,7 +52,7 @@ public sealed class HostDetailsSnapshotBrowserTests
         await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
         await using IBrowserContext browserContext = await browser.NewContextAsync();
         IPage page = await browserContext.NewPageAsync();
-        await page.GotoAsync(factory.ClientOptions.BaseAddress.ToString().TrimEnd('/') + $"/devices/{deviceId:D}");
+        await page.GotoAsync(factory.ClientOptions.BaseAddress.ToString().TrimEnd('/') + $"/devices/{deviceId:D}?listSearch=lab%20%26%20host&listFilter=Unreachable&listPage=2");
         await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
         await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
@@ -61,7 +61,10 @@ public sealed class HostDetailsSnapshotBrowserTests
         ILocator cpuCard = host.Locator(".stat").Filter(new() { HasText = "CPU 使用率" });
         await Assertions.Expect(cpuCard.GetByText("15 %", new() { Exact = true })).ToBeVisibleAsync();
         await Assertions.Expect(cpuCard.Locator("meter")).ToHaveAttributeAsync("value", "15");
-        await Assertions.Expect(host.GetByRole(AriaRole.Link, new() { Name = "Ping 歷史", Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(host.GetByRole(AriaRole.Link, new() { Name = "設備與主機" }))
+            .ToHaveAttributeAsync("href", "/devices?search=lab%20%26%20host&status=Unreachable&page=2");
+        await Assertions.Expect(host.GetByRole(AriaRole.Link, new() { Name = "Ping 歷史", Exact = true }))
+            .ToHaveAttributeAsync("href", $"/devices/{deviceId:D}?tab=ping&listSearch=lab%20%26%20host&listFilter=Unreachable&listPage=2");
         await Assertions.Expect(host.Locator("figure.time-series-chart")).ToHaveCountAsync(1);
         Assert.AreEqual(0, await host.GetByRole(AriaRole.Link, new() { Name = "調整閾值" }).CountAsync());
         ILocator range = host.Locator(".navigation-select summary");
@@ -101,6 +104,8 @@ public sealed class HostDetailsSnapshotBrowserTests
         await host.GetByRole(AriaRole.Button, new() { Name = "搜尋", Exact = true }).ClickAsync();
         await Assertions.Expect(host.GetByRole(AriaRole.Table).GetByText("資訊", new() { Exact = true })).ToBeVisibleAsync();
         await Assertions.Expect(host.GetByText("agent.exe", new() { Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(host.GetByRole(AriaRole.Link, new() { Name = "設備與主機" }))
+            .ToHaveAttributeAsync("href", "/devices?search=lab%20%26%20host&status=Unreachable&page=2");
         await Assertions.Expect(pages).ToHaveCountAsync(0);
         Assert.DoesNotContain("logPage=", page.Url);
         await host.GetByRole(AriaRole.Link, new() { Name = "查看", Exact = true }).ClickAsync();

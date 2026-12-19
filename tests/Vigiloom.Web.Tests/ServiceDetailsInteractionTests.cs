@@ -47,7 +47,7 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         await using IBrowser browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
         await using IBrowserContext browserContext = await browser.NewContextAsync();
         IPage page = await browserContext.NewPageAsync();
-        await page.GotoAsync(web.ClientOptions.BaseAddress.ToString().TrimEnd('/') + $"/services/{id:D}");
+        await page.GotoAsync(web.ClientOptions.BaseAddress.ToString().TrimEnd('/') + $"/services/{id:D}?listSearch=orders&listFilter=Affected&listPage=3");
         await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("reader");
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
         await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
@@ -57,6 +57,8 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         Assert.AreEqual((data.LastLogFrom, data.LastLogTo), (data.LastTraceFrom, data.LastTraceTo));
         Assert.AreEqual(1, data.LastTracePage);
         Assert.IsNull(data.LastTraceId);
+        await Assertions.Expect(page.GetByRole(AriaRole.Main).GetByRole(AriaRole.Link, new() { Name = "應用服務" }))
+            .ToHaveAttributeAsync("href", "/services?search=orders&health=Affected&page=3");
         ILocator dialog = page.GetByRole(AriaRole.Dialog);
         foreach (string action in new[] { "檢視日誌", "檢視 Trace" })
         {

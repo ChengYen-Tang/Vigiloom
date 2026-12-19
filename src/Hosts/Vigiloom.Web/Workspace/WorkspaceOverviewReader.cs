@@ -161,6 +161,9 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
         }
     }
 
+    internal static bool IsInactive(PublicHealthOverview state) =>
+        state.CollectionStopped || state.SourceRevoked || state.Status.UnknownReasons == ServiceHealthUnknownReason.Disabled;
+
     private async Task<WorkspaceSection> ReadServicesAsync(CancellationToken token, Guid? groupId, bool includeTelemetry)
     {
         List<WorkspaceItem> items = new();
@@ -177,7 +180,7 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
                 PublicHealthOverview state = states.TryGetValue(service.Id, out PublicHealthOverview? observed) ? observed :
                     new PublicHealthOverview(new ServiceHealthStatus(ServiceHealthState.Unknown, 0, 0, ServiceHealthUnknownReason.Waiting), null, false, false);
                 count++;
-                bool inactive = state.CollectionStopped || state.SourceRevoked || state.Status.UnknownReasons == ServiceHealthUnknownReason.Disabled;
+                bool inactive = IsInactive(state);
                 int priority = inactive ? 3 : state.Status.State switch { ServiceHealthState.Unhealthy => 0, ServiceHealthState.Degraded => 0, ServiceHealthState.Unknown => 1, _ => 2 };
                 if (priority < 2) attention++;
                 if (priority == 0) affected++;

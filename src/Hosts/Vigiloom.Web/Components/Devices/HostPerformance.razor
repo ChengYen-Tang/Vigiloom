@@ -137,8 +137,8 @@
         : $"{T("最近樣本", "最近样本", "Latest sample")} · {ConsoleText.Time(timestamp, "HH:mm")} UTC";
     private static string RangeLabel(int interval) => interval == 30 ? T("過去 30 分鐘", "过去 30 分钟", "Last 30 minutes")
         : T($"過去 {interval / 60} 小時", $"过去 {interval / 60} 小时", $"Last {interval / 60} hours");
-    private string DeviceLink(string suffix, string? tab = null) => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString($"/devices/{Id:D}{suffix}",
-        new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["tab"] = tab });
+    private string DeviceLink(string suffix, string? tab = null) => InventoryContext.Read(HttpContext.Request.Query).Detail(Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString($"/devices/{Id:D}{suffix}",
+        new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["tab"] = tab }));
 
     private static (HostMetricValue Total, double Used)[] Usage(IEnumerable<HostMetricValue> totals, IEnumerable<HostMetricValue> available)
     {

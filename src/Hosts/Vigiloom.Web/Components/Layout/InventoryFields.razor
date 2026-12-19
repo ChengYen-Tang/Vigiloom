@@ -1,0 +1,10 @@
+@{
+    InventoryContext inventory = InventoryContext.Read(HttpContext.Request.Query);
+}
+@if (!string.IsNullOrEmpty(inventory.Search)) { <input type="hidden" name="listSearch" value="@inventory.Search" /> }
+@if (!string.IsNullOrEmpty(inventory.Filter)) { <input type="hidden" name="listFilter" value="@inventory.Filter" /> }
+@if (inventory.Page > 1) { <input type="hidden" name="listPage" value="@inventory.Page" /> }
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+}

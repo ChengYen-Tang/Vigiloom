@@ -158,7 +158,8 @@
     private string Active => Tab is "instances" or "events" ? Tab
         : new Uri(Navigation.Uri).AbsolutePath.EndsWith("/instances", StringComparison.Ordinal) ? "instances" : new Uri(Navigation.Uri).AbsolutePath.EndsWith("/incident-evidence", StringComparison.Ordinal) ? "events" : "health";
     private ServiceHealthState State => data?.Health?.State ?? ServiceHealthState.Unknown;
-    private string Back => Group is Guid group ? $"/services?group={group:D}" : "/services";
+    private InventoryContext Inventory => InventoryContext.Read(HttpContext.Request.Query);
+    private string Back => Inventory.Back("/services", Group, "health");
     private static string Latency => T("P95 延遲", "P95 延迟", "P95 latency");
 
     protected override async Task OnParametersSetAsync()
@@ -180,9 +181,9 @@
         return output.ToArray();
     }
 
-    private string Link(string tab, int page = 1) => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString($"/services/{Id:D}",
+    private string Link(string tab, int page = 1) => Inventory.Detail(Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString($"/services/{Id:D}",
         new Dictionary<string, string?> { ["tab"] = tab, ["fromUnix"] = tab == "events" ? data?.From?.ToUnixTimeSeconds().ToString() : null,
             ["evidenceInstance"] = tab == "events" ? EvidenceInstance?.ToString("D") : null,
             ["traceId"] = tab == "events" ? TraceFilter : null, ["choices"] = tab == "events" ? Choices?.ToString() : null,
-            ["toUnix"] = tab == "events" ? data?.Until?.ToUnixTimeSeconds().ToString() : null, ["group"] = Group?.ToString("D"), ["page"] = page == 1 ? null : page.ToString() });
+            ["toUnix"] = tab == "events" ? data?.Until?.ToUnixTimeSeconds().ToString() : null, ["group"] = Group?.ToString("D"), ["page"] = page == 1 ? null : page.ToString() }));
 }

@@ -9,6 +9,7 @@
 <section class="card">
     <h2>@T("Ping 歷史", "Ping 历史", "Ping history")</h2>
     <form method="get" action="@($"/devices/{Id:D}/ping")" class="filters">
+        <InventoryFields />
         @if (Group is Guid group) { <input type="hidden" name="group" value="@group" /> }
         <label>@T("目標", "目标", "Target")
             <select name="target">

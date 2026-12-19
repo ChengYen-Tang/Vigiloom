@@ -67,6 +67,7 @@
 </section>
 
 @code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     [Parameter, EditorRequired] public ApplicationWorkspaceData Workspace { get; set; } = default!;
     [Parameter, EditorRequired] public Guid? Group { get; set; }
     [Parameter] public Guid? InstanceId { get; set; }
@@ -89,8 +90,8 @@
     private static string Preview(string text) => text.Length <= 80 ? text : text[..80] + "…";
     private string Choices(int delta) => Url(InstanceId, TraceId, InstancePage + delta);
     private string Filter(Guid? instance, string? trace) => Url(instance, trace, InstancePage);
-    private string Url(Guid? instance, string? trace, int choices) => QueryHelpers.AddQueryString($"/services/{Workspace.Detail.Id:D}",
+    private string Url(Guid? instance, string? trace, int choices) => InventoryContext.Read(HttpContext.Request.Query).Detail(QueryHelpers.AddQueryString($"/services/{Workspace.Detail.Id:D}",
         new Dictionary<string, string?> { ["tab"] = "events", ["group"] = Group?.ToString("D"),
             ["fromUnix"] = Workspace.From?.ToUnixTimeSeconds().ToString(), ["toUnix"] = Workspace.Until?.ToUnixTimeSeconds().ToString(),
-            ["evidenceInstance"] = instance?.ToString("D"), ["traceId"] = trace, ["choices"] = choices == 1 ? null : choices.ToString() });
+            ["evidenceInstance"] = instance?.ToString("D"), ["traceId"] = trace, ["choices"] = choices == 1 ? null : choices.ToString() }));
 }

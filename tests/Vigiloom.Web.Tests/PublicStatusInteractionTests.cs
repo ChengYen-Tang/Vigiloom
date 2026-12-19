@@ -81,6 +81,26 @@ public sealed class PublicStatusInteractionTests(TestContext context)
             await page.GetByRole(AriaRole.Link, new() { Name = "回到總覽" }).ClickAsync();
             await Assertions.Expect(page.Locator(".group-filter > summary")).ToHaveTextAsync("External group");
             await Assertions.Expect(page.Locator(".history-filter > summary")).ToHaveTextAsync("過去 1 小時");
+            await page.GetByRole(AriaRole.Link, new() { Name = "設備可達", Exact = true }).ClickAsync();
+            await page.SetViewportSizeAsync(390, 844);
+            ILocator filters = page.Locator(".distribution-key");
+            await filters.GetByRole(AriaRole.Link, new() { Name = "離線" }).ClickAsync();
+            await Assertions.Expect(page).ToHaveURLAsync(new Uri(address, $"/devices?group={status.GroupId:D}&status=Unreachable").ToString());
+            await Assertions.Expect(page.GetByText("沒有符合條件的設備", new() { Exact = true })).ToBeVisibleAsync();
+            await filters.GetByRole(AriaRole.Link, new() { Name = "全部" }).ClickAsync();
+            await Assertions.Expect(page.GetByRole(AriaRole.Cell, new() { Name = "Public network" })).ToBeVisibleAsync();
+            await CheckMobileLayoutAsync("devices");
+            await page.GotoAsync(new Uri(address, $"/services?group={status.GroupId:D}").ToString());
+            await filters.GetByRole(AriaRole.Link, new() { Name = "異常或警告 2" }).ClickAsync();
+            await Assertions.Expect(page.Locator(".directory-table tbody tr")).ToHaveCountAsync(2);
+            await Assertions.Expect(page.GetByRole(AriaRole.Cell, new() { Name = "Public service" })).ToHaveCountAsync(0);
+            await Assertions.Expect(filters.Locator("[aria-current=true]")).ToContainTextAsync("異常或警告");
+            await Assertions.Expect(page.GetByText("Delayed service", new() { Exact = true })).ToHaveCountAsync(1);
+            await filters.GetByRole(AriaRole.Link, new() { Name = "正常 1" }).ClickAsync();
+            await Assertions.Expect(page.GetByText("Delayed service", new() { Exact = true })).ToHaveCountAsync(0);
+            await filters.GetByRole(AriaRole.Link, new() { Name = "異常或警告 2" }).ClickAsync();
+            await CheckMobileLayoutAsync("services");
+            await page.SetViewportSizeAsync(1280, 720);
             await page.GotoAsync(new Uri(address, $"/status/devices/{status.DeviceId:D}").ToString());
             await Assertions.Expect(page).ToHaveURLAsync(new Uri(address, $"/devices?history={status.DeviceId:D}").ToString());
             await Assertions.Expect(page.GetByRole(AriaRole.Columnheader, new() { Name = "主要目標" })).ToHaveCountAsync(0);
@@ -102,6 +122,13 @@ public sealed class PublicStatusInteractionTests(TestContext context)
         }
         finally { revoke.TrySetResult(); }
 
+        async Task CheckMobileLayoutAsync(string directory)
+        {
+            Assert.IsTrue(await page.Locator("main").EvaluateAsync<bool>("main => main.getBoundingClientRect().right <= 390 && main.scrollWidth <= main.clientWidth"));
+            if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } evidence)
+                await page.ScreenshotAsync(new() { Path = Path.Combine(evidence, $"{directory}-mobile.png") });
+        }
+
         async Task AssertRevocationAsync()
         {
             await connected.Task.WaitAsync(TimeSpan.FromSeconds(20), token);
@@ -117,14 +144,18 @@ public sealed class PublicStatusInteractionTests(TestContext context)
     {
         public Guid GroupId { get; } = Guid.CreateVersion7();
         public Guid DeviceId { get; } = Guid.CreateVersion7();
-        public Guid ServiceId { get; } = Guid.CreateVersion7();
         public TimeSpan RequestedRange { get; private set; }
         public bool ShowDevice { get; set; } = true;
-        private PublicGroup Group => new(GroupId, "External group", ShowDevice ? 1 : 0, 1);
+        private PublicGroup Group => new(GroupId, "External group", ShowDevice ? 1 : 0, Services.Length);
         private PublicDevice Device => new(DeviceId, "Public network", "Operational", 12, DateTimeOffset.UtcNow, HasPublicHistory: true);
-        private PublicService Service => new(ServiceId, "Public service", "Healthy");
+        private PublicService[] Services { get; } =
+        [
+            new(Guid.CreateVersion7(), "Public service", "Healthy"),
+            new(Guid.CreateVersion7(), "Delayed service", "Degraded"),
+            new(Guid.CreateVersion7(), "Failed service", "Unhealthy")
+        ];
         public Task<PublicStatusSummary?> SummaryAsync(string? search, Guid? groupId, CancellationToken cancellationToken) =>
-            Task.FromResult<PublicStatusSummary?>(PublicStatusSummary.From(ShowDevice ? [Device] : [], [Service]));
+            Task.FromResult<PublicStatusSummary?>(PublicStatusSummary.From(ShowDevice ? [Device] : [], Services));
         public Task<PublicPage<PublicGroup>> GroupsAsync(string? search, int page, CancellationToken cancellationToken) =>
             Task.FromResult(new PublicPage<PublicGroup>([Group], page, false));
         public Task<PublicGroup?> GroupAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult<PublicGroup?>(id == GroupId ? Group : null);
@@ -133,9 +164,9 @@ public sealed class PublicStatusInteractionTests(TestContext context)
         public Task<PublicDevice?> DeviceAsync(Guid id, CancellationToken cancellationToken) =>
             Task.FromResult<PublicDevice?>(ShowDevice && id == DeviceId ? Device : null);
         public Task<PublicPage<PublicService>> ServicesAsync(string? search, int page, Guid? groupId, CancellationToken cancellationToken) =>
-            Task.FromResult(new PublicPage<PublicService>([Service], page, false));
+            Task.FromResult(new PublicPage<PublicService>(Services, page, false));
         public Task<PublicService?> ServiceAsync(Guid id, CancellationToken cancellationToken) =>
-            Task.FromResult<PublicService?>(id == ServiceId ? Service : null);
+            Task.FromResult<PublicService?>(Services.FirstOrDefault(item => item.Id == id));
         public Task<PublicDeviceHistory?> DeviceHistoryAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken cancellationToken)
         {
             RequestedRange = to - from;

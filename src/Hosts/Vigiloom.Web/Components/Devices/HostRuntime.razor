@@ -91,8 +91,8 @@
 
     private string ProcessName(InventoryEntry item) => item is { OwningProcessId: > 0 and int id, OwningProcessStartedAt: DateTimeOffset at } &&
         processNames.TryGetValue(((uint)id, at), out string? name) ? name : item.OwningProcessId?.ToString() ?? "—";
-    private string Link(InventorySource source, int chunk, int page) => QueryHelpers.AddQueryString($"/devices/{Id:D}", new Dictionary<string, string?>
-    { ["tab"] = "processes", ["group"] = Group?.ToString("D"), ["source"] = source.ToString(), ["chunk"] = chunk.ToString(), ["sectionPage"] = page.ToString() });
+    private string Link(InventorySource source, int chunk, int page) => InventoryContext.Read(HttpContext.Request.Query).Detail(QueryHelpers.AddQueryString($"/devices/{Id:D}", new Dictionary<string, string?>
+    { ["tab"] = "processes", ["group"] = Group?.ToString("D"), ["source"] = source.ToString(), ["chunk"] = chunk.ToString(), ["sectionPage"] = page.ToString() }));
     private static string ServiceTone(string? state) => state?.ToUpperInvariant() switch
     { "RUNNING" or "ACTIVE" => "good", "STOPPED" or "FAILED" => "warn", _ => "neutral" };
     private static string ServiceState(string? state) => state?.ToUpperInvariant() switch

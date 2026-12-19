@@ -12,7 +12,7 @@
 @if (!IsDialogBackground) { <PageTitle>@Title - Vigiloom</PageTitle> }
 <main class="page directory-page">
     <div class="heading page-heading">
-        <div><small>@T("監控工作區", "监控工作区", "Monitoring workspace") @if (overview is { } count && !Archived) { <text>/ @count.Ping.Total @T("台設備", "台设备", "devices")</text> }</small><h1>@Title</h1></div>
+        <h1>@Title</h1>
         <div class="actions page-tools">
             @if (!Archived) { <MonitoringFilters Path="/devices" Group="Group" /> }
             <AuthorizeView Roles="@WorkspaceAccess.Administrator">
@@ -28,7 +28,7 @@
     </nav>
     @if (overview is { } counts && !Archived)
     {
-        <ConnectionDistribution Ping="counts.Ping" Agents="@(canRead ? counts.Agents : null)" />
+        <InventorySummary Section="counts.Ping" Link="FilterLink" Filter="@(Filter?.ToString())" Agents="@(canRead ? counts.Agents : null)" />
     }
     <section class="card">
         <div class="heading">
@@ -78,16 +78,21 @@
                     @foreach (DeviceRow device in rows)
                     {
                         <tr @key="device.Id">
-                            <td class="resource-name">@device.Name</td>@if (canRead) { <td class="resource-target">@device.Address</td> }
+                            <td class="resource-name">
+                                @if (canRead) { <a href="@DetailLink(device.Id)">@device.Name</a> }
+                                else { @device.Name }
+                            </td>@if (canRead) { <td class="resource-target">@device.Address</td> }
                             <td>@(device.DeepMonitoring ? T("Agent 主機", "Agent 主机", "Agent host") : T("Ping 設備", "Ping 设备", "Ping device"))</td>
-                            <td class="resource-status"><span class="badge @Tone(device.Reachability)">● @PingLabel(device.Reachability, device.Enabled)</span></td>
+                            <td class="resource-status"><span class="status-mark @Tone(device.Reachability)">@PingLabel(device.Reachability, device.Enabled)</span>
+                                @if (device.OtherTarget is not null) { <small>@device.OtherTarget</small> }
+                            </td>
                             <td><span class="mobile-field">@T("最近量測", "最近测量", "Last measured") UTC </span>@ConsoleText.Time(device.MeasuredAt, "HH:mm")</td>
                             @if (showActions)
                             {
                                 <td class="resource-actions"><div class="actions">
                                     @if (canRead)
                                     {
-                                        <a class="button" href="@GroupLink($"/devices/{device.Id:D}")">@T("查看", "查看", "View")</a>
+                                        <a class="button" href="@DetailLink(device.Id)">@T("查看", "查看", "View")</a>
                                         @if (!Archived)
                                         {
                                             <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" href="@Link(form: device.Id.ToString("D"))">@T("編輯", "编辑", "Edit")</a></AuthorizeView>
@@ -147,7 +152,7 @@
     private bool hasMore;
     private Guid? historyId;
     private int Number => Math.Clamp(Page ?? 1, 1, PublicReader.MaximumPage);
-    private Reachability? Filter => Enum.TryParse(Status, out Reachability state) && Enum.IsDefined(state) ? state : null;
+    private Reachability? Filter { get; set; }
     private bool Archived => new Uri(Navigation.Uri).AbsolutePath.TrimEnd('/').Equals("/devices/archived", StringComparison.OrdinalIgnoreCase);
     private string Route => Archived ? "/devices/archived" : "/devices";
     private static string Title => T("設備與主機", "设备与主机", "Devices & hosts");
@@ -157,6 +162,7 @@
 
     protected override async Task OnParametersSetAsync()
     {
+        Filter = Enum.TryParse(Status, out Reachability state) && Enum.IsDefined(state) ? state : null;
         CancellationToken token = HttpContext.RequestAborted;
         canRead = HttpContext.User.IsInRole(WorkspaceAccess.Administrator) || HttpContext.User.IsInRole(WorkspaceAccess.ReadOnly);
         rows = [];
@@ -189,7 +195,8 @@
     {
         PublicDevice[] data = await PublishedConsole.ReadAllAsync((page, ct) => Published.DevicesAsync(null, page, Group, ct), item => item.Id, token);
         int offline = data.Count(PublicStatusSummary.IsOffline);
-        overview = (new WorkspaceSection(data.Length, offline, []) { Healthy = data.Count(PublicStatusSummary.IsReachable), Affected = offline }, new(0, 0, []));
+        int reachable = data.Count(PublicStatusSummary.IsReachable);
+        overview = (new WorkspaceSection(data.Length, data.Length - reachable, []) { Healthy = reachable, Affected = offline }, new(0, 0, []));
         const int size = 50;
         DeviceRow[] found = data.Where(item => string.IsNullOrWhiteSpace(Search) || item.Name.Contains(Search, StringComparison.OrdinalIgnoreCase))
             .Select(item => new DeviceRow(item.Id, item.Name, null, false, true, item.State switch
@@ -208,15 +215,20 @@
         if (!Archived && Filter is Reachability filter && HttpMethods.IsGet(HttpContext.Request.Method))
         {
             DevicePage first = await ReadPageAsync(1, token);
-            List<DeviceRow> matches = [];
+            List<DeviceRow> matches = new(first.PageSize);
+            long skip = (long)(Number - 1) * first.PageSize;
             for (DevicePage batch = first; ; batch = await ReadPageAsync(batch.Page + 1, token))
             {
                 DeviceRow[] entries = await ReadRowsAsync(batch, token);
-                matches.AddRange(entries.Where(item => item.Enabled && item.Reachability == filter));
+                foreach (DeviceRow item in entries)
+                {
+                    if (!item.Enabled || item.Reachability != filter) continue;
+                    if (total >= skip && matches.Count < first.PageSize) matches.Add(item);
+                    total++;
+                }
                 if (batch.Items.Count == 0 || (long)batch.Page * batch.PageSize >= batch.Total) break;
             }
-            total = matches.Count;
-            rows = matches.Skip((Number - 1) * first.PageSize).Take(first.PageSize).ToArray();
+            rows = matches.ToArray();
             hasMore = (long)Number * first.PageSize < total;
         }
         else
@@ -237,21 +249,24 @@
     {
         PingDeviceSnapshot[] active = Archived || !HttpMethods.IsGet(HttpContext.Request.Method) ? []
             : batch.Items.Where(item => item.Enabled).Select(ToSnapshot).ToArray();
-        Task<IReadOnlyDictionary<Guid, DevicePingStatus>> statuses = active.Length == 0
-            ? Task.FromResult<IReadOnlyDictionary<Guid, DevicePingStatus>>(new Dictionary<Guid, DevicePingStatus>())
-            : Services.GetRequiredService<IPingStatusReader>().GetStatusesAsync(active, token);
-        IReadOnlyDictionary<Guid, DevicePingStatus> pingStates = await statuses;
+        IReadOnlyDictionary<Guid, PingOverviewStatus> pingStates = active.Length == 0
+            ? new Dictionary<Guid, PingOverviewStatus>()
+            : await Services.GetRequiredService<IPingStatusReader>().GetOverviewAsync(active, token);
         return batch.Items.Select(device =>
         {
-            PingTargetStatus? state = pingStates.GetValueOrDefault(device.Id)?.Targets.FirstOrDefault(target => target.Target == device.Address);
+            PingOverviewStatus? state = pingStates.GetValueOrDefault(device.Id);
             return new DeviceRow(device.Id, device.Name, device.Address, device.DeepMonitoring, device.Enabled,
-                state?.State ?? Reachability.Unknown, state?.MeasuredAt, false);
+                state?.State ?? Reachability.Unknown, state?.MeasuredAt, false, state?.Target == device.Address ? null : state?.Target);
         }).ToArray();
     }
 
     internal static PingDeviceSnapshot ToSnapshot(DeviceDetails item) =>
         new(item.Id, Convert.FromBase64String(item.Version), [item.Address, .. item.AdditionalTargets]);
     private string GroupLink(string path) => Group is Guid id ? $"{path}?group={id:D}" : path;
+    private string DetailLink(Guid id) => Archived ? GroupLink($"/devices/{id:D}") :
+        new InventoryContext(Search, Filter?.ToString(), Number).Detail(GroupLink($"/devices/{id:D}"));
+    private string FilterLink(string? value) => new InventoryContext(Search, value, 1).Back(Route, Group, "status");
+
     private string Link(int? page = null, string? form = null) => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(Route,
         new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["search"] = Search, ["page"] = page is > 1 ? page.ToString() : null,
             ["form"] = form, ["status"] = Filter?.ToString() });
@@ -264,5 +279,5 @@
     };
 
     private sealed record DeviceRow(Guid Id, string Name, string? Address, bool DeepMonitoring, bool Enabled,
-        Reachability Reachability, DateTimeOffset? MeasuredAt, bool HasPublicHistory);
+        Reachability Reachability, DateTimeOffset? MeasuredAt, bool HasPublicHistory, string? OtherTarget = null);
 }

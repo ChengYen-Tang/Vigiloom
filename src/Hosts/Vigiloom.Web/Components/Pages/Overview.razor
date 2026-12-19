@@ -17,10 +17,7 @@
 @if (!IsDialogBackground) { <PageTitle>@Title - Vigiloom</PageTitle> }
 <main class="page headline monitoring-overview">
     <div class="heading page-heading">
-        <div>
-            <small class="overview-scope">@T("監控工作區", "监控工作区", "Monitoring workspace")</small>
-            <h1>@Title</h1>
-        </div>
+        <h1>@Title</h1>
         <div class="actions page-tools">
             <MonitoringFilters Path="/" Group="Group" Hours="Duration" FallbackGroups="@(overview?.Groups ?? [])" />
         </div>
@@ -39,9 +36,9 @@
         }
         <div class="cards overview-cards">
             <StatCard Title="@T("設備可達", "设备可达", "Reachable devices")" Value="@Ratio(state.Ping)" Tone="@HealthTone(state.Ping)"
-                      Detail="@DeviceCoverage(state.Ping)" Href="@Panel("devices", state.Ping)" />
+                      Detail="@DeviceCoverage(state.Ping)" OpensDialog="canRead" Href="@ResourceLink("devices", state.Ping)" />
             <StatCard Title="@T("服務正常", "服务正常", "Healthy services")" Value="@Ratio(state.Services)" Tone="@HealthTone(state.Services)"
-                      Detail="@(canRead ? ServiceCoverage(state.Services) : null)" Href="@Panel("services", state.Services)" />
+                      Detail="@(canRead ? ServiceCoverage(state.Services) : null)" OpensDialog="canRead" Href="@ResourceLink("services", state.Services)" />
             @if (canRead)
             {
                 <StatCard Title="@T("Agent 心跳正常", "Agent 心跳正常", "Agents online")" Value="@Ratio(state.Agents)" Tone="@HealthTone(state.Agents)"
@@ -216,6 +213,9 @@
     }
 
     [SupplyParameterFromQuery] private string? Detail { get; set; }
+    private string? ResourceLink(string kind, WorkspaceSection section) =>
+        !canRead && section is { Total: > 0, Unavailable: false } ? Link($"/{kind}") : Panel(kind, section);
+
     private string? Panel(string kind, WorkspaceSection? section = null) => !canRead || section is { Total: 0 } or { Unavailable: true }
         ? null : QueryHelpers.AddQueryString(Link("/"), "detail", kind);
     private static string Total(WorkspaceSection section) => section.Unavailable ? "—" : section.Total.ToString();

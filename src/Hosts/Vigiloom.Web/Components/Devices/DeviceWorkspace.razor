@@ -128,7 +128,8 @@
             return Tab is "agent" or "inventory" or "processes" or "logs" or "security" ? Tab : "performance";
         }
     }
-    private string Back => Group is Guid id ? $"/devices?group={id:D}" : "/devices";
+    private InventoryContext Inventory => InventoryContext.Read(HttpContext.Request.Query);
+    private string Back => Inventory.Back("/devices", Group, "status");
     private string AgentTone => agent?.State switch { AgentConnectionState.Online => "good", AgentConnectionState.Offline => "warn", _ => "" };
     private string AgentLabel => agent?.State switch
     {
@@ -164,6 +165,6 @@
     }
 
     private string LifecycleLink(string action) => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(Link(Active), "action", action);
-    private string Link(string tab, bool edit = false) => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString($"/devices/{Id:D}",
-        new Dictionary<string, string?> { ["tab"] = tab, ["group"] = Group?.ToString("D"), ["edit"] = edit ? "true" : null });
+    private string Link(string tab, bool edit = false) => Inventory.Detail(Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString($"/devices/{Id:D}",
+        new Dictionary<string, string?> { ["tab"] = tab, ["group"] = Group?.ToString("D"), ["edit"] = edit ? "true" : null }));
 }
