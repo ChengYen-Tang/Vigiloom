@@ -9,33 +9,22 @@
 
 <PageTitle>@Title - Vigiloom</PageTitle>
 <SettingsDialog Title="@Title" Size="wide">
-    <div><small><a href="/security">@T("安全監控", "安全监控", "Security monitoring")</a></small><h1>@Title</h1></div>
-    <section class="card">
-        <div class="table record-table"><table>
-            <thead><tr><th>@T("來源", "来源", "Source")</th><th>@T("更新狀態", "更新状态", "Update status")</th><th>@T("最近更新", "最近更新", "Last update") (UTC)</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
-            <tbody>@foreach (IntelligenceSourceView item in sourcePage?.Items ?? [])
-            {
-                <tr @key="item.Id"><td data-label="@T("來源", "来源", "Source")">@(item.Description?.Name ?? item.Key)</td><td data-label="@T("更新狀態", "更新状态", "Update status")">@Status(item)</td><td data-label="@T("最近更新", "最近更新", "Last update") (UTC)">@ConsoleText.Time(item.LastSuccessfulCheckAt)</td>
-                    <td><a class="button" href="@Navigation.GetUriWithQueryParameter("source", item.Id)">@T("管理", "管理", "Manage")</a></td></tr>
-            }</tbody>
-        </table></div>
-        @if (sourcePage is { } page)
-        {
-            <nav class="actions" aria-label="Pagination">
-                @if (page.Page > 1) { <a class="button" href="@($"/settings/intelligence?page={page.Page - 1}")">@T("上一頁", "上一页", "Previous")</a> }
-                @if (page.HasMore) { <a class="button" href="@($"/settings/intelligence?page={page.Page + 1}")">@T("下一頁", "下一页", "Next")</a> }
-            </nav>
-        }
-    </section>
+    <div class="heading">
+        <h1>@Title</h1>
+        <a href="/security">@T("安全監控", "安全监控", "Security monitoring")</a>
+    </div>
     @if (selected is { } current && Input is not null)
     {
-        <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="intelligence-edit">
-            <div class="heading"><h2 id="intelligence-edit">@(current.Description?.Name ?? current.Key)</h2><a class="button" href="@($"/settings/intelligence?page={Page ?? 1}")" data-dialog-close>@T("關閉", "关闭", "Close")</a></div>
+        <section class="card" aria-labelledby="intelligence-edit">
+            <div class="heading">
+                <h2 id="intelligence-edit">@(current.Description?.Name ?? current.Key)</h2>
+                <a class="button" href="@ListLink">@T("返回清單", "返回列表", "Back to list")</a>
+            </div>
             @if (error is not null) { <p class="bad" role="alert">@error</p> }
             <EditForm Model="Input" FormName="intelligence-edit" method="post" OnValidSubmit="SaveAsync" class="form-grid">
                 <input type="hidden" name="Input.Version" value="@Input.Version" />
                 <label class="check"><InputCheckbox @bind-Value="Input.Enabled" />@T("啟用來源", "启用来源", "Enable source")</label>
-                <div class="cards">
+                <div class="form-grid dialog-settings-form">
                     <label>@T("更新間隔（秒）", "更新间隔（秒）", "Update interval (s)")<InputNumber @bind-Value="Input.Interval" min="300" required /></label>
                     <label>@T("資料過期（秒）", "数据过期（秒）", "Stale after (s)")<InputNumber @bind-Value="Input.Stale" min="3600" required /></label>
                     <label>@T("檔案上限（bytes）", "文件上限（bytes）", "File limit (bytes)")<InputNumber @bind-Value="Input.Bytes" min="1024" required /></label>
@@ -43,11 +32,44 @@
                 </div>
                 <div><button class="button primary" type="submit">@T("儲存", "保存", "Save")</button></div>
             </EditForm>
-            <ul class="list">
-                @foreach (IntelligenceRevisionView revision in revisions?.Items ?? [])
-                { <li class="heading"><span>@revision.UpstreamVersion</span><small>@ConsoleText.Time(revision.RetrievedAt)</small>@if (revision.Active) { <span class="badge good">@T("已啟用", "已启用", "Active")</span> }</li> }
-            </ul>
-        </section></div>
+            @if (revisions?.Items.Count > 0)
+            {
+                <details>
+                    <summary>@T("版本紀錄", "版本记录", "Revision history")</summary>
+                    <ul class="list">
+                        @foreach (IntelligenceRevisionView revision in revisions?.Items ?? [])
+                        { <li class="heading"><span>@revision.UpstreamVersion</span><small>@ConsoleText.Time(revision.RetrievedAt)</small>@if (revision.Active) { <span class="badge good">@T("已啟用", "已启用", "Active")</span> }</li> }
+                    </ul>
+                </details>
+            }
+        </section>
+    }
+    else if (sourcePage is { } page)
+    {
+        <section class="card">
+            @if (page.Items.Count == 0)
+            {
+                <p class="muted">@T("目前沒有情報來源", "当前没有情报来源", "No intelligence sources")</p>
+            }
+            else
+            {
+                <div class="table record-table"><table>
+                    <thead><tr><th>@T("來源", "来源", "Source")</th><th>@T("更新狀態", "更新状态", "Update status")</th><th>@T("最近更新", "最近更新", "Last update") (UTC)</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
+                    <tbody>@foreach (IntelligenceSourceView item in page.Items)
+                    {
+                        <tr @key="item.Id"><td data-label="@T("來源", "来源", "Source")">@(item.Description?.Name ?? item.Key)</td><td data-label="@T("更新狀態", "更新状态", "Update status")"><span class="status-mark @Tone(item)">@Status(item)</span></td><td data-label="@T("最近更新", "最近更新", "Last update") (UTC)">@ConsoleText.Time(item.LastSuccessfulCheckAt)</td>
+                            <td><a class="button" href="@Navigation.GetUriWithQueryParameter("source", item.Id)">@T("管理", "管理", "Manage")</a></td></tr>
+                    }</tbody>
+                </table></div>
+            }
+            @if (page.Page > 1 || page.HasMore)
+            {
+                <nav class="actions" aria-label="Pagination">
+                    @if (page.Page > 1) { <a class="button" href="@PageLink(page.Page - 1)">@T("上一頁", "上一页", "Previous")</a> }
+                    @if (page.HasMore) { <a class="button" href="@PageLink(page.Page + 1)">@T("下一頁", "下一页", "Next")</a> }
+                </nav>
+            }
+        </section>
     }
 </SettingsDialog>
 
@@ -55,6 +77,11 @@
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     [SupplyParameterFromQuery] private int? Page { get; set; }
     [SupplyParameterFromQuery] private Guid? Source { get; set; }
+    [SupplyParameterFromQuery] private string? SettingsSearch { get; set; }
+    private string ListLink => PageLink(Page ?? 1);
+    private string PageLink(int number) => SettingsDialog.Link($"/settings/intelligence?page={number}", SettingsSearch);
+    private static string Tone(IntelligenceSourceView source) => !source.Enabled ? "muted" :
+        source.LastError is not null ? "bad" : source.IsStale ? "warn" : "good";
     [SupplyParameterFromForm] private Entry? Input { get; set; }
     private IntelligenceSourcePage? sourcePage;
     private IntelligenceRevisionPage? revisions;
@@ -84,14 +111,14 @@
                 new IntelligencePolicyUpdate(input.Enabled, input.Interval, input.Stale, input.Bytes, input.Records, input.Version), actor, HttpContext.RequestAborted);
             if (result is IntelligencePolicyResult.Updated or IntelligencePolicyResult.Unchanged)
             {
-                Navigation.NavigateTo($"/settings/intelligence?page={Page ?? 1}", forceLoad: true);
+                Navigation.NavigateTo(ListLink, forceLoad: true);
                 return;
             }
         }
         error = T("無法儲存來源設定，請重新確認。", "无法保存来源设置，请重新确认。", "Could not save source settings. Check the values or reload.");
     }
-    private static string Status(IntelligenceSourceView source) => !source.Enabled ? T("停用", "停用", "Disabled") : source.IsStale
-        ? T("待更新", "待更新", "Stale") : source.LastError ?? T("啟用", "启用", "Enabled");
+    private static string Status(IntelligenceSourceView source) => !source.Enabled ? T("停用", "停用", "Disabled") :
+        source.LastError ?? (source.IsStale ? T("待更新", "待更新", "Stale") : T("啟用", "启用", "Enabled"));
     private sealed class Entry
     {
         public string Version { get; set; } = "";

@@ -20,6 +20,9 @@
     internal static string Home(string? search) =>
         string.IsNullOrWhiteSpace(search) ? "/settings" : QueryHelpers.AddQueryString("/settings", "search", search);
 
-    internal static string Link(string path, string? search) =>
-        string.IsNullOrWhiteSpace(search) ? path : QueryHelpers.AddQueryString(path, "settingsSearch", search);
+    internal static string Link(string path, string? search, int? page = null)
+    {
+        if (page > 1) path = QueryHelpers.AddQueryString(path, "page", page.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return string.IsNullOrWhiteSpace(search) ? path : QueryHelpers.AddQueryString(path, "settingsSearch", search);
+    }
 }

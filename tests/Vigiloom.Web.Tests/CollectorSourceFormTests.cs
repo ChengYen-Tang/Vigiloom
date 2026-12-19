@@ -40,15 +40,29 @@ public sealed class CollectorSourceFormTests(TestContext context)
             using HttpClient reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token);
             await PingTestSite.LoginAsync(reader, "reader", token);
-            string path = $"/settings/collector?collectorId={collector:D}";
+            string firstPath = $"/settings/collector?collectorId={collector:D}&settingsSearch=Collector";
+            using HttpResponseMessage first = await admin.GetAsync(firstPath, token);
+            first.EnsureSuccessStatusCode();
+            AngleSharp.Html.Dom.IHtmlDocument firstPage = await new HtmlParser().ParseDocumentAsync(await first.Content.ReadAsStringAsync(token), token);
+            Assert.IsNull(firstPage.QuerySelector($"option[value='{source:D}']"));
+            Assert.IsNotNull(firstPage.QuerySelector($"a[href$='{firstPath}&page=2']"));
+            string path = $"/settings/collector?collectorId={collector:D}&page=2&settingsSearch=Collector";
             using (HttpResponseMessage denied = await reader.GetAsync(path, token))
                 Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
             using HttpResponseMessage page = await admin.GetAsync(path, token);
+            string markup = WebUtility.HtmlDecode(await page.Content.ReadAsStringAsync(token));
+            Assert.Contains(path + "&issue=true", markup);
+            Assert.Contains("Billing", markup);
+            Assert.DoesNotContain("Revoked source", markup);
+            Assert.Contains("/settings/collector?page=2&settingsSearch=Collector", markup);
             Dictionary<string, string> add = await HiddenFields(page, "save-collector-route", token);
             add["Mapping.Source"] = source.ToString("D");
             add["Mapping.Exporter"] = "otlp_http/source-b";
             using (HttpResponseMessage saved = await admin.PostAsync(path, new FormUrlEncodedContent(add), token))
+            {
                 Assert.AreEqual(HttpStatusCode.Redirect, saved.StatusCode);
+                Assert.AreEqual(path, new Uri(admin.BaseAddress!, saved.Headers.Location!).PathAndQuery);
+            }
             Assert.IsTrue(mappings.Added);
             using (HttpResponseMessage stale = await admin.PostAsync(path, new FormUrlEncodedContent(add), token))
                 Assert.Contains("無法更新來源對應", WebUtility.HtmlDecode(await stale.Content.ReadAsStringAsync(token)));
@@ -68,8 +82,14 @@ public sealed class CollectorSourceFormTests(TestContext context)
     }
     private sealed class SourceHandler(Guid source) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(
-            new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new[] { new ServiceSourceSummary(source, "Billing", DateTimeOffset.UtcNow, null, "version") }) });
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            ServiceSourceSummary[] page = request.RequestUri!.Query == "?page=2"
+                ? [new(source, "Billing", now, null, "version"), new(Guid.CreateVersion7(), "Revoked source", now, now, "version")]
+                : Enumerable.Range(1, 50).Select(index => new ServiceSourceSummary(Guid.CreateVersion7(), $"Service {index}", now, null, "version")).ToArray();
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(page) });
+        }
     }
     private sealed class CollectorHandler(Guid collector, Guid source) : HttpMessageHandler
     {

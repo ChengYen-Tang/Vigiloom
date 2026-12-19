@@ -10,8 +10,8 @@
 
 <PageTitle>@Title - Vigiloom</PageTitle>
 <SettingsDialog Title="@Title" Size="wide">
-    <div class="heading"><div><small><a href="/settings">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div>
-        <a class="button primary" href="/account/manage?create=true">@T("新增帳號", "新增账号", "Add account")</a>
+    <div class="heading"><div><small><a href="@SettingsDialog.Home(SettingsSearch)">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div>
+        <a class="button primary" href="@SettingsDialog.Link("/account/manage?create=true", SettingsSearch, Page)">@T("新增帳號", "新增账号", "Add account")</a>
     </div>
     <section class="card">
         <div class="table user-table"><table>
@@ -19,14 +19,14 @@
             <tbody>@foreach (AccountSummary account in result?.Accounts ?? [])
             {
                 <tr @key="account.Id"><td>@account.UserName</td><td>@string.Join(", ", account.Roles)</td>
-                    <td><a class="button" href="@($"/account/manage/{account.Id:D}")">@T("管理", "管理", "Manage")</a></td></tr>
+                    <td><a class="button" href="@SettingsDialog.Link($"/account/manage/{account.Id:D}", SettingsSearch, Page)">@T("管理", "管理", "Manage")</a></td></tr>
             }</tbody>
         </table></div>
         @if (result is { } data)
         {
             <nav class="actions" aria-label="Pagination">
-                @if (data.Page > 1) { <a class="button" href="@($"/account/manage?page={data.Page - 1}")">@T("上一頁", "上一页", "Previous")</a> }
-                @if ((long)data.Page * data.PageSize < data.TotalCount) { <a class="button" href="@($"/account/manage?page={data.Page + 1}")">@T("下一頁", "下一页", "Next")</a> }
+                @if (data.Page > 1) { <a class="button" href="@SettingsDialog.Link("/account/manage", SettingsSearch, data.Page - 1)">@T("上一頁", "上一页", "Previous")</a> }
+                @if ((long)data.Page * data.PageSize < data.TotalCount) { <a class="button" href="@SettingsDialog.Link("/account/manage", SettingsSearch, data.Page + 1)">@T("下一頁", "下一页", "Next")</a> }
             </nav>
         }
     </section>
@@ -34,7 +34,7 @@
     {
         <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="account-editor">
             <div class="heading"><h2 id="account-editor">@(Create ? T("新增帳號", "新增账号", "Add account") : current?.UserName)</h2>
-                <a class="button" href="/account/manage" data-dialog-close>@T("關閉", "关闭", "Close")</a></div>
+                <a class="button" href="@Back" data-dialog-close>@T("關閉", "关闭", "Close")</a></div>
             @if (message is not null) { <p role="status">@message</p> }
             @if (code is not null)
             {
@@ -62,6 +62,8 @@
 </SettingsDialog>
 
 @code {
+    private string Back => SettingsDialog.Link("/account/manage", SettingsSearch, Page);
+    [SupplyParameterFromQuery] private string? SettingsSearch { get; set; }
     [Parameter] public Guid? Id { get; set; }
     [SupplyParameterFromQuery] private int? Page { get; set; }
     [SupplyParameterFromQuery] private bool Create { get; set; }
@@ -105,7 +107,7 @@
             AccountOperationResult result = await Accounts.RenameAsync(HttpContext.User, current.Id, Input.UserName, token);
             if (result.Status != AccountOperationStatus.Success) { Describe(result); return; }
         }
-        Navigation.NavigateTo("/account/manage", forceLoad: true);
+        Navigation.NavigateTo(Back, forceLoad: true);
     }
 
     private async Task ResetAsync()

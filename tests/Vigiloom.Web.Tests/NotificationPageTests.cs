@@ -36,11 +36,13 @@ public sealed class NotificationPageTests(TestContext context)
         using (HttpResponseMessage denied = await anonymous.GetAsync("/notifications", token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
         using HttpClient reader = PingTestSite.Client(web);
         await PingTestSite.LoginAsync(reader, "reader", token);
-        using HttpResponseMessage response = await reader.GetAsync("/notifications?deliveryPage=2", token);
+        using HttpResponseMessage response = await reader.GetAsync("/notifications?line=true&deliveryPage=2", token);
         response.EnsureSuccessStatusCode();
         IDocument document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
         IElement? table = document.QuerySelector("[data-workspace-dialog] table");
         Assert.IsNotNull(table);
+        Assert.IsNull(document.QuerySelector(".line-recent"));
+        Assert.IsNull(document.QuerySelector("a[href^='/settings/line']"));
         Assert.Contains("Ping 無法連線", table.TextContent);
         Assert.Contains("行為規則命中", table.TextContent);
         Assert.IsNull(table.QuerySelector("script"));

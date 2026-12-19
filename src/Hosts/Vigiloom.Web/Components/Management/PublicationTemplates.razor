@@ -8,8 +8,8 @@
 
 <PageTitle>@Title - Vigiloom</PageTitle>
 <SettingsDialog Title="@Title" Size="wide">
-    <div class="heading"><div><small><a href="/settings">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div>
-        <div class="actions"><a class="button primary" href="/settings/publication?create=true">@T("新增範本", "添加模板", "Add template")</a></div>
+    <div class="heading"><div><small><a href="@SettingsDialog.Home(SettingsSearch)">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div>
+        <div class="actions"><a class="button primary" href="@SettingsDialog.Link("/settings/publication?create=true", SettingsSearch, Page)">@T("新增範本", "添加模板", "Add template")</a></div>
     </div>
     <section class="card">
         @if (message is not null && !Create && Edit is null) { <p role="status">@message</p> }
@@ -20,7 +20,7 @@
                 {
                     <tr @key="item.Id"><td data-label="@T("範本", "模板", "Template")">@item.Name @if (item.IsDefault) { <span class="badge good">@T("預設", "默认", "Default")</span> }</td>
                         <td data-label="@T("已套用設備", "已应用设备", "Assigned devices")">@item.AssignedCount</td><td data-label="@T("公開歷史天數", "公开历史天数", "Public history days")">@item.HistoryDays</td>
-                        <td><div class="actions"><a class="button" href="@($"/settings/publication?edit={item.Id:D}")">@T("編輯", "编辑", "Edit")</a>
+                        <td><div class="actions"><a class="button" href="@SettingsDialog.Link($"/settings/publication?edit={item.Id:D}", SettingsSearch, Page)">@T("編輯", "编辑", "Edit")</a>
                             @if (!item.IsDefault)
                             {
                                 <form method="post" @formname="@($"publication-default-{item.Id:D}")" @onsubmit="SetDefaultAsync">
@@ -36,8 +36,8 @@
         @if (templates is { } page)
         {
             <nav class="actions" aria-label="Pagination">
-                @if (page.Page > 1) { <a class="button" href="@($"/settings/publication?page={page.Page - 1}")">@T("上一頁", "上一页", "Previous")</a> }
-                @if (page.HasMore) { <a class="button" href="@($"/settings/publication?page={page.Page + 1}")">@T("下一頁", "下一页", "Next")</a> }
+                @if (page.Page > 1) { <a class="button" href="@SettingsDialog.Link($"/settings/publication?page={page.Page - 1}", SettingsSearch)">@T("上一頁", "上一页", "Previous")</a> }
+                @if (page.HasMore) { <a class="button" href="@SettingsDialog.Link($"/settings/publication?page={page.Page + 1}", SettingsSearch)">@T("下一頁", "下一页", "Next")</a> }
             </nav>
         }
     </section>
@@ -45,7 +45,7 @@
     {
         <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="template-title">
             <div class="heading"><h2 id="template-title">@(Create ? T("新增範本", "添加模板", "Add template") : T("編輯範本", "编辑模板", "Edit template"))</h2>
-                <a class="button" href="/settings/publication">@T("取消", "取消", "Cancel")</a></div>
+                <a class="button" href="@ListLink">@T("取消", "取消", "Cancel")</a></div>
             @if (message is not null) { <p role="status">@message</p> }
             @if (preview is not null || !string.IsNullOrEmpty(ConfirmationToken))
             {
@@ -78,6 +78,8 @@
 </SettingsDialog>
 
 @code {
+    private string ListLink => SettingsDialog.Link("/settings/publication", SettingsSearch, Page);
+    [SupplyParameterFromQuery] private string? SettingsSearch { get; set; }
     [SupplyParameterFromQuery] private int? Page { get; set; }
     [SupplyParameterFromQuery] private bool Create { get; set; }
     [SupplyParameterFromQuery] private Guid? Edit { get; set; }
@@ -139,7 +141,7 @@
 
     private void Finish(TemplateOperationStatus status)
     {
-        if (status == TemplateOperationStatus.Success) Navigation.NavigateTo("/settings/publication", forceLoad: true);
+        if (status == TemplateOperationStatus.Success) Navigation.NavigateTo(ListLink, forceLoad: true);
         else message = T("無法儲存範本，請確認設定後重試。", "无法保存模板，请确认设置后重试。", "Could not save the template. Check its settings and try again.");
     }
 

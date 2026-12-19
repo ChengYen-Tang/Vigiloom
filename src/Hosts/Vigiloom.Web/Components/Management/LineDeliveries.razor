@@ -10,8 +10,8 @@
         @foreach (LineDeliverySummary delivery in deliveries)
         {
             bool failure = delivery.Status == "failed";
-            <li class="heading">
-                <span>@delivery.GroupName · @DeliveryKind(delivery.IsTest)<br /><small>@DeliveryStatus(delivery)</small></span>
+            <li class="heading" @key="delivery.Id">
+                <span>@delivery.GroupName · @DeliveryKind(delivery.IsTest)<br /><span class="status-mark @(failure ? "bad" : delivery.Status == "accepted" ? "good" : "warn")">@DeliveryStatus(delivery)</span></span>
                 <small>@ConsoleText.Time(delivery.CreatedAt) UTC</small>
                 <DetailDialog Label="@T("查看明細", "查看明细", "Details")" Title="@(failure ? T("LINE 派送失敗", "LINE 发送失败", "LINE delivery failed") : T("LINE 派送明細", "LINE 发送明细", "LINE delivery details"))"
                               Subtitle="@($"{ConsoleText.Time(delivery.CreatedAt, "MM/dd HH:mm:ss")} UTC · {delivery.GroupName}")" Back="@T("返回", "返回", "Back")">
@@ -24,7 +24,7 @@
                         </dl>
                         @if (!string.IsNullOrEmpty(delivery.Message)) { <div class="detail-note"><strong>@T("通知內容", "通知内容", "Message")</strong>@delivery.Message</div> }
                     </ChildContent>
-                    <Actions>@if (failure && Items is null) { <a class="button primary" href="/settings/line">@T("查看 LINE 設定", "查看 LINE 设置", "LINE settings")</a> }</Actions>
+                    <Actions>@if (failure && Items is null) { <a class="button primary" href="@SettingsUrl">@T("查看 LINE 設定", "查看 LINE 设置", "LINE settings")</a> }</Actions>
                 </DetailDialog>
             </li>
         }
@@ -32,6 +32,7 @@
 </section>
 
 @code {
+    [Parameter] public string SettingsUrl { get; set; } = "/settings/line";
     [Parameter] public IReadOnlyList<LineDeliverySummary>? Items { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private IReadOnlyList<LineDeliverySummary> deliveries = [];

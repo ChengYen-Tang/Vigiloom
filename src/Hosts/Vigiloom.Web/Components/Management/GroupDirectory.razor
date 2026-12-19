@@ -8,8 +8,8 @@
 
 <PageTitle>@Title - Vigiloom</PageTitle>
 <SettingsDialog Title="@Title" Size="wide">
-    <div class="heading"><div><small><a href="/settings">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div>
-        <a class="button primary" href="/groups?edit=true">@T("新增群組", "新增群组", "Add group")</a>
+    <div class="heading"><div><small><a href="@SettingsDialog.Home(SettingsSearch)">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div>
+        <a class="button primary" href="@SettingsDialog.Link("/groups?edit=true", SettingsSearch, Page)">@T("新增群組", "新增群组", "Add group")</a>
     </div>
     <section class="card">
         <div class="table group-table"><table>
@@ -21,7 +21,7 @@
                         <td><div class="actions">
                             <a class="button" href="@($"/devices?group={item.Id:D}")">@T("設備", "设备", "Devices")</a>
                             <a class="button" href="@($"/services?group={item.Id:D}")">@T("應用服務", "应用服务", "Applications")</a>
-                            @if (!item.IsSelf) { <a class="button" href="@($"/groups/{item.Id:D}?edit=true")">@T("編輯", "编辑", "Edit")</a> }
+                            @if (!item.IsSelf) { <a class="button" href="@SettingsDialog.Link($"/groups/{item.Id:D}?edit=true", SettingsSearch, Page)">@T("編輯", "编辑", "Edit")</a> }
                         </div></td></tr>
                 }
             </tbody>
@@ -29,8 +29,8 @@
         @if (groups is { } result)
         {
             <nav class="actions" aria-label="Pagination">
-                @if (result.Page > 1) { <a class="button" href="@($"/groups?page={result.Page - 1}")">@T("上一頁", "上一页", "Previous")</a> }
-                @if ((long)result.Page * result.PageSize < result.Total) { <a class="button" href="@($"/groups?page={result.Page + 1}")">@T("下一頁", "下一页", "Next")</a> }
+                @if (result.Page > 1) { <a class="button" href="@SettingsDialog.Link($"/groups?page={result.Page - 1}", SettingsSearch)">@T("上一頁", "上一页", "Previous")</a> }
+                @if ((long)result.Page * result.PageSize < result.Total) { <a class="button" href="@SettingsDialog.Link($"/groups?page={result.Page + 1}", SettingsSearch)">@T("下一頁", "下一页", "Next")</a> }
             </nav>
         }
     </section>
@@ -39,7 +39,7 @@
         <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="group-edit">
             <div class="heading">
                 <h2 id="group-edit">@(Id.HasValue ? T("編輯群組", "编辑群组", "Edit group") : T("新增群組", "新增群组", "Add group"))</h2>
-                <a class="button" href="/groups" data-dialog-close>@T("取消", "取消", "Cancel")</a>
+                <a class="button" href="@ListLink" data-dialog-close>@T("取消", "取消", "Cancel")</a>
             </div>
             @if (error is not null) { <p class="bad" role="alert">@error</p> }
             <EditForm Model="Input" FormName="group-edit" method="post" OnValidSubmit="SaveAsync" class="form-grid">
@@ -62,6 +62,8 @@
 </SettingsDialog>
 
 @code {
+    private string ListLink => SettingsDialog.Link("/groups", SettingsSearch, Page);
+    [SupplyParameterFromQuery] private string? SettingsSearch { get; set; }
     [Parameter] public Guid? Id { get; set; }
     [SupplyParameterFromQuery] private int? Page { get; set; }
     [SupplyParameterFromQuery] private bool Edit { get; set; }
@@ -89,7 +91,7 @@
         GroupInput request = new(Input.Name, Input.Description, Input.Version) { IsPublic = Id.HasValue ? Input.IsPublic : null };
         CancellationToken token = HttpContext.RequestAborted;
         GroupResult result = Id is Guid id ? await Directory.UpdateAsync(id, request, actor, token) : await Directory.CreateAsync(request, actor, token);
-        if (result.Status == GroupResultStatus.Success) Navigation.NavigateTo("/groups", forceLoad: true);
+        if (result.Status == GroupResultStatus.Success) Navigation.NavigateTo(ListLink, forceLoad: true);
         else error = result.Errors?.ContainsKey("public") == true
             ? T("公開群組的名稱不能包含 IP 位址或控制字元。", "公开群组的名称不能包含 IP 地址或控制字符。", "Public group names cannot contain IP addresses or control characters.")
             : T("無法儲存群組，請確認名稱或重新載入。", "无法保存群组，请确认名称或重新加载。", "Could not save the group. Check its name or reload.");

@@ -75,10 +75,18 @@ public sealed class AgentPackageUiTests(TestContext context)
                 english.EnsureSuccessStatusCode();
                 string text = (await new HtmlParser().ParseDocumentAsync(await english.Content.ReadAsStringAsync(token), token)).Body!.TextContent;
                 Assert.Contains("Agent package library", text);
-                Assert.Contains("Package versions", text);
-                Assert.Contains("Remove cached package", text);
-                Assert.Contains("Not downloaded", text);
+                Assert.Contains("Sync releases", text);
+                Assert.DoesNotContain("Remove cached package", text);
                 Assert.Contains("win-x64", text);
+            }
+            using (HttpResponseMessage catalog = await client.GetAsync("/settings/agent-packages", token))
+            {
+                catalog.EnsureSuccessStatusCode();
+                IHtmlDocument library = await new HtmlParser().ParseDocumentAsync(await catalog.Content.ReadAsStringAsync(token), token);
+                Assert.Contains("Package versions", library.Body!.TextContent);
+                Assert.Contains("Remove cached package", library.Body.TextContent);
+                Assert.Contains("Not downloaded", library.Body.TextContent);
+                Assert.IsNotNull(library.QuerySelector("nav a[href='/settings/agent-packages?page=2']"));
             }
             client.DefaultRequestHeaders.AcceptLanguage.Clear();
             client.DefaultRequestHeaders.AcceptLanguage.ParseAdd("zh-Hans");
@@ -93,7 +101,7 @@ public sealed class AgentPackageUiTests(TestContext context)
             IHtmlDocument html = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
             Assert.Contains("Preview", html.Body!.TextContent);
             Assert.IsNotNull(html.QuerySelector("section[aria-labelledby='release-list'] a[href='/settings/agent-packages?releases=2']"));
-            Assert.IsNotNull(html.QuerySelector("nav a[href='/settings/agent-packages?page=2&releases=1']"));
+            Assert.IsNull(html.QuerySelector("[aria-labelledby='catalog-title']"));
             IElement? form = html.QuerySelectorAll("form[action='/settings/agent-packages/download?releases=1']")
                 .SingleOrDefault(item => item.QuerySelector("input[name='runtimeIdentifier']")?.GetAttribute("value") == "linux-x64");
             Assert.IsNotNull(form);
@@ -108,8 +116,10 @@ public sealed class AgentPackageUiTests(TestContext context)
             string grouped = $"/settings/agent-packages?page=2&releases=3&device={device:D}&group={group:D}";
             IHtmlDocument scoped = await new HtmlParser().ParseDocumentAsync(await client.GetStringAsync(grouped, token), token);
             Assert.IsNotNull(scoped.QuerySelector($"dialog[data-workspace-dialog] a[href='/devices/{device:D}/agent-version?group={group:D}']"));
-            Assert.Contains("本頁沒有套件版本。", scoped.Body!.TextContent);
-            Assert.IsNotNull(scoped.QuerySelector($"nav a[href='/settings/agent-packages?page=1&releases=3&device={device:D}&group={group:D}']"));
+            Assert.IsNull(scoped.QuerySelector("dialog .overlay"));
+            Assert.IsNull(scoped.QuerySelector("dialog [aria-labelledby='catalog-title']"));
+            Assert.IsNotNull(scoped.QuerySelector($"dialog a[href='/settings/agent-packages?page=2&device={device:D}&group={group:D}']"));
+            Assert.IsNotNull(scoped.QuerySelector($"nav a[href='/settings/agent-packages?page=2&releases=2&device={device:D}&group={group:D}']"));
             IElement scopedDownload = scoped.QuerySelectorAll("form[action*='/download?']")
                 .Single(item => item.QuerySelector("input[name='runtimeIdentifier']")?.GetAttribute("value") == "linux-x64");
             using FormUrlEncodedContent values = new(scopedDownload.QuerySelectorAll("input[name]").Select(input =>

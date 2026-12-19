@@ -7,7 +7,7 @@
 
 <PageTitle>@Title - Vigiloom</PageTitle>
 <SettingsDialog Title="@Title">
-    <div><small><a href="/settings/telemetry-retention">@T("應用觀測與保存", "应用观测与保留", "Observability retention")</a></small><h1>@Title</h1></div>
+    <div><small><a href="@SettingsDialog.Link("/settings/telemetry-retention", SettingsSearch)">@T("應用觀測與保存", "应用观测与保留", "Observability retention")</a></small><h1>@Title</h1></div>
     <section class="card">
         @if (notice is not null) { <p role="status">@notice</p> }
         @if (Input is not null)
@@ -31,6 +31,7 @@
 </SettingsDialog>
 
 @code {
+    [SupplyParameterFromQuery] private string? SettingsSearch { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     [SupplyParameterFromForm] private Entry Input { get; set; } = default!;
     [SupplyParameterFromQuery] private bool Saved { get; set; }
@@ -64,7 +65,7 @@
         {
             if (await Retention.SaveStabilityAsync(new(settings, Input.Version), HttpContext.RequestAborted))
             {
-                Navigation.NavigateTo("/settings/stability?saved=true", forceLoad: true);
+                Navigation.NavigateTo(SettingsDialog.Link("/settings/stability?saved=true", SettingsSearch), forceLoad: true);
                 return;
             }
         }

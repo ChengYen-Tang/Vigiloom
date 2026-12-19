@@ -8,7 +8,7 @@
 
 <PageTitle>@Title - Vigiloom</PageTitle>
 <SettingsDialog Title="@Title">
-    <div class="heading"><div><small><a href="/settings">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div><div class="actions"><a class="button" href="/settings/log-quota">@T("Log／Trace 配額", "Log／Trace 配额", "Log / trace quotas")</a><a class="button" href="/settings/stability">@T("應用穩定性條件", "应用稳定性条件", "Stability settings")</a></div></div>
+    <div class="heading"><div><small><a href="@SettingsDialog.Home(SettingsSearch)">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div><div class="actions"><a class="button" href="@SettingsDialog.Link("/settings/log-quota", SettingsSearch)">@T("Log／Trace 配額", "Log／Trace 配额", "Log / trace quotas")</a><a class="button" href="/settings/stability">@T("應用穩定性條件", "应用稳定性条件", "Stability settings")</a></div></div>
     <section class="card">
         @if (message is not null) { <p role="status">@message</p> }
         @if (preview is not null || Input?.Confirmation is { Length: > 0 })
@@ -26,7 +26,7 @@
                 <input type="hidden" name="Input.TraceDays" value="@(preview?.TraceDays ?? Input?.TraceDays)" /><input type="hidden" name="Input.RawDays" value="@(preview?.MetricRawDays ?? Input?.RawDays)" />
                 <input type="hidden" name="Input.RollupDays" value="@(preview?.MetricRollupDays ?? Input?.RollupDays)" /><input type="hidden" name="Input.HealthDays" value="@(preview?.HealthDays ?? Input?.HealthDays)" />
                 <input type="hidden" name="Input.Confirmation" value="@(preview?.ConfirmationToken ?? Input?.Confirmation)" />
-                <div class="actions"><button type="submit" class="button primary">@T("確認變更", "确认更改", "Confirm changes")</button><a class="button" href="/settings/telemetry-retention">@T("取消", "取消", "Cancel")</a></div>
+                <div class="actions"><button type="submit" class="button primary">@T("確認變更", "确认更改", "Confirm changes")</button><a class="button" href="@SettingsDialog.Link("/settings/telemetry-retention", SettingsSearch)">@T("取消", "取消", "Cancel")</a></div>
             </form>
         }
         else if (Input is not null)
@@ -45,6 +45,7 @@
 </SettingsDialog>
 
 @code {
+    [SupplyParameterFromQuery] private string? SettingsSearch { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     [SupplyParameterFromForm] private Entry Input { get; set; } = default!;
     [SupplyParameterFromQuery] private bool Saved { get; set; }
@@ -78,7 +79,7 @@
         TelemetryRetentionSnapshot? result = await Settings.UpdateAsync(new(Input.LogDays, Input.TraceDays, Input.Version,
             Input.Confirmation, Input.RawDays, Input.RollupDays, Input.HealthDays), actor, HttpContext.RequestAborted);
         if (result is null) Invalid();
-        else Navigation.NavigateTo("/settings/telemetry-retention?saved=true", forceLoad: true);
+        else Navigation.NavigateTo(SettingsDialog.Link("/settings/telemetry-retention?saved=true", SettingsSearch), forceLoad: true);
     }
 
     private void Invalid() => message = T("無法套用這組保存設定，請重新確認日期範圍與目前設定。", "无法应用这组保留设置，请重新确认日期范围与当前设置。", "Could not apply retention settings. Check the configured ranges and current policy.");

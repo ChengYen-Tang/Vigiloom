@@ -36,48 +36,28 @@ else
     private RenderFragment InstallerContent => @<div class="workspace-dialog-form">
     <div class="heading">
         <div><small><a href="/devices">@T("設備與主機", "设备与主机", "Devices & hosts")</a> / Agent</small><h1>@Title</h1></div>
-        <div class="actions">
-            @if (Location.VersionUrl is { } versionUrl) { <a class="button" href="@versionUrl">@T("回到版本指派", "回到版本指派", "Back to version assignment")</a> }
-            else { <a class="button" href="/devices">@T("回到設備", "回到设备", "Back to devices")</a> }
-            @if (Library) { <a class="button primary" href="/devices/agent-install">@T("安裝 Agent", "安装 Agent", "Install Agent")</a> }
-            else { <a class="button primary" href="/settings/agent-packages">@T("套件庫", "软件包库", "Package library")</a> }
-        </div>
+        @if (!Library)
+        {
+            <a class="button" href="@Navigation.GetUriWithQueryParameter("uninstall", true)">@T("移除指引", "移除指南", "Uninstall")</a>
+        }
     </div>
     <nav class="tabs" aria-label="Agent">
         <a href="/devices/agent-install" aria-current="@(!Library && View != "status" ? "page" : null)">@T("安裝", "安装", "Install")</a>
-        <a href="/settings/agent-packages" aria-current="@(Library ? "page" : null)">@T("套件庫", "软件包库", "Package library")</a>
+        <a href="@(Library ? (Location with { Releases = null }).Url() : "/settings/agent-packages")" aria-current="@(Library ? "page" : null)">@T("套件庫", "软件包库", "Package library")</a>
         <a href="/devices/agent-install?view=status" aria-current="@(View == "status" ? "page" : null)">@T("Agent 狀態", "Agent 状态", "Agent status")</a>
     </nav>
     @if (error is not null) { <p class="card bad" role="alert">@error</p> }
-    @if (Notice is { } notice && !ReleasePage.HasValue) { <p class="card" role="status">@notice</p> }
+    @if (Notice is { } notice) { <p class="card" role="status">@notice</p> }
     @if (Library)
     {
-        <section class="card" aria-labelledby="catalog-title">
-            <div class="heading"><h2 id="catalog-title">@T("套件版本", "软件包版本", "Package versions")</h2>
-                <a class="button" href="@((Location with { Releases = 1 }).Url())">@T("同步 GitHub 發布版本", "同步 GitHub 发布版本", "Sync GitHub releases")</a>
-            </div>
-            <ul class="list">
-                @foreach (AgentPackageView item in packages?.Items ?? [])
-                {
-                    <li class="heading">
-                        <span>@item.Version · @item.RuntimeIdentifier</span>
-                        @if (item.Cached)
-                        {
-                            <form method="post" action="@Location.Url($"/settings/agent-packages/{item.Id:D}/remove")">
-                                <AntiforgeryToken /><button class="button" type="submit">@T("從套件庫移除", "从软件包库移除", "Remove cached package")</button>
-                            </form>
-                        }
-                        else { <small>@T("未下載", "未下载", "Not downloaded")</small> }
-                    </li>
-                }
-            </ul>
-            @if (packages?.Items.Count == 0) { <p class="muted">@T("本頁沒有套件版本。", "本页没有软件包版本。", "No package versions on this page.")</p> }
-        </section>
-        @if (ReleasePage.HasValue)
+        if (ReleasePage.HasValue)
         {
-            <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="release-list">
-                <div class="heading"><h2 id="release-list">@T("同步發布版本", "同步发布版本", "Sync releases")</h2><a class="button" href="@((Location with { Releases = null }).Url())" data-dialog-close>@T("關閉", "关闭", "Close")</a></div>
-                @if ((Notice ?? error) is { } releaseNotice) { <p role="status">@releaseNotice</p> }
+            <section class="card" aria-labelledby="release-list">
+                <div class="heading">
+                    <h2 id="release-list">@T("同步發布版本", "同步发布版本", "Sync releases")</h2>
+                    <a class="button" href="@((Location with { Releases = null }).Url())">@T("回到套件庫", "返回软件包库", "Back to library")</a>
+                </div>
+                @if (releases?.Items.Count == 0) { <p class="muted">@T("本頁沒有發布版本", "本页没有发布版本", "No releases on this page")</p> }
                 @foreach (AgentRelease release in releases?.Items ?? [])
                 {
                     <details><summary>@release.Version @if (release.Preview) { <small>Preview</small> }</summary>
@@ -94,8 +74,35 @@ else
                         </ul>
                     </details>
                 }
-                @if (releases?.HasMore == true) { <a class="button" href="@((Location with { Releases = Location.Releases + 1 }).Url())">@T("下一頁", "下一页", "Next")</a> }
-            </section></div>
+                <nav class="actions" aria-label="@T("發布版本分頁", "发布版本分页", "Release pages")">
+                    @if (ReleasePage > 1) { <a class="button" href="@((Location with { Releases = ReleasePage - 1 }).Url())">@T("上一頁", "上一页", "Previous")</a> }
+                    @if (releases?.HasMore == true && ReleasePage < 100) { <a class="button" href="@((Location with { Releases = Location.Releases + 1 }).Url())">@T("下一頁", "下一页", "Next")</a> }
+                </nav>
+            </section>
+        }
+        else
+        {
+            <section class="card" aria-labelledby="catalog-title">
+                <div class="heading"><h2 id="catalog-title">@T("套件版本", "软件包版本", "Package versions")</h2>
+                    <a class="button primary" href="@((Location with { Releases = 1 }).Url())">@T("同步 GitHub 發布版本", "同步 GitHub 发布版本", "Sync GitHub releases")</a>
+                </div>
+                <ul class="list">
+                    @foreach (AgentPackageView item in packages?.Items ?? [])
+                    {
+                        <li class="heading">
+                            <span>@item.Version · @item.RuntimeIdentifier</span>
+                            @if (item.Cached)
+                            {
+                                <form method="post" action="@Location.Url($"/settings/agent-packages/{item.Id:D}/remove")">
+                                    <AntiforgeryToken /><button class="button" type="submit">@T("從套件庫移除", "从软件包库移除", "Remove cached package")</button>
+                                </form>
+                            }
+                            else { <small>@T("未下載", "未下载", "Not downloaded")</small> }
+                        </li>
+                    }
+                </ul>
+                @if (packages?.Items.Count == 0) { <p class="muted">@T("本頁沒有套件版本。", "本页没有软件包版本。", "No package versions on this page.")</p> }
+            </section>
         }
     }
     else if (View != "status")
@@ -158,7 +165,7 @@ else
             @if (catalog.HasMore) { <a class="button" href="@PackagePageLink(catalog.Page + 1)">@T("下一頁", "下一页", "Next")</a> }
         </nav>
     }
-    @if (!Library)
+    @if (!Library && View == "status")
     {
         <section class="card">
             <h2>@T("最近回報設備", "最近上报设备", "Recently reporting devices")</h2>
@@ -167,16 +174,16 @@ else
                 @foreach (WorkspaceItem item in agents)
                 { <li class="heading"><span>@item.Name · @item.State</span><small>@ConsoleText.Time(item.ObservedAt) UTC</small><a class="button" href="@($"/devices/{item.Id:D}?tab=agent")">@T("查看 Agent", "查看 Agent", "View Agent")</a></li> }
             </ul>
-            <a class="button" href="@Navigation.GetUriWithQueryParameter("uninstall", true)">@T("移除指引", "移除指南", "Uninstall")</a>
-            @if (Uninstall && !IsLibraryBackground)
-            {
-                <div class="overlay"><section class="card dialog" role="dialog" aria-modal="true" aria-labelledby="agent-uninstall">
-                    <div class="heading"><h2 id="agent-uninstall">@T("移除指引", "移除指南", "Uninstall")</h2>
-                        <a class="button" href="@Navigation.GetUriWithQueryParameter("uninstall", (bool?)null)">@T("關閉", "关闭", "Close")</a></div>
-                    <p>@T("以系統管理員執行套件的移除腳本。完整清除時，Windows 加上 -Purge，Linux 加上 --purge。", "以管理员身份运行软件包的卸载脚本。完全清除时，Windows 加上 -Purge，Linux 加上 --purge。", "Run the uninstall script as administrator. To purge local data, use -Purge on Windows or --purge on Linux.")</p>
-                </section></div>
-            }
+            @if (agents.Count == 0 && statusError is null) { <p class="muted">@T("尚無 Agent 回報", "暂无 Agent 上报", "No Agent reports yet")</p> }
         </section>
+    }
+    @if (Uninstall && !IsLibraryBackground && !Library)
+    {
+        <div class="overlay"><section class="card dialog" role="dialog" aria-modal="true" aria-labelledby="agent-uninstall">
+            <div class="heading"><h2 id="agent-uninstall">@T("移除指引", "移除指南", "Uninstall")</h2>
+                <a class="button" href="@Navigation.GetUriWithQueryParameter("uninstall", (bool?)null)">@T("關閉", "关闭", "Close")</a></div>
+            <p>@T("以系統管理員執行套件的移除腳本。完整清除時，Windows 加上 -Purge，Linux 加上 --purge。", "以管理员身份运行软件包的卸载脚本。完全清除时，Windows 加上 -Purge，Linux 加上 --purge。", "Run the uninstall script as administrator. To purge local data, use -Purge on Windows or --purge on Linux.")</p>
+        </section></div>
     }
     </div>;
     [Parameter] public bool IsLibraryBackground { get; set; }
@@ -214,29 +221,36 @@ else
     };
     private bool Library => !IsLibraryBackground && new Uri(Navigation.Uri).AbsolutePath == "/settings/agent-packages";
     private string LibraryBack => Location.VersionUrl ?? "/devices/agent-install";
-    private string Title => Library ? T("Agent 套件庫", "Agent 软件包库", "Agent package library") : T("安裝 Agent", "安装 Agent", "Install Agent");
+    private string Title => Library ? T("Agent 套件庫", "Agent 软件包库", "Agent package library") : View == "status" ? T("Agent 狀態", "Agent 状态", "Agent status") : T("安裝 Agent", "安装 Agent", "Install Agent");
 
     protected override async Task OnParametersSetAsync()
     {
         CancellationToken token = HttpContext.RequestAborted;
-        try
+        if (Library || View != "status")
         {
-            packages = await Packages.GetAsync(Math.Clamp(Page ?? 1, 1, 1000), token);
-            installable = packages.Items.Where(item => item.Cached || item.InstallerCached).ToArray();
-            AgentPackageView? initial = installable.FirstOrDefault(item => item.Id == SelectedId) ?? installable.FirstOrDefault();
-            effectivePlatform = Platform ?? (initial is not null ? PlatformOf(initial) : null);
-            effectiveArchitecture = Architecture ?? (initial is not null ? ArchitectureOf(initial) : null);
-            effectiveVersion = Version ?? initial?.Version;
-            selected = installable.FirstOrDefault(item => item.Version == effectiveVersion &&
-                PlatformOf(item) == effectivePlatform && ArchitectureOf(item) == effectiveArchitecture);
-            if (Library && ReleasePage is > 0 and <= 100) releases = await Releases.GetAsync(ReleasePage.Value, token);
+            try
+            {
+                if (Library && ReleasePage.HasValue)
+                {
+                    if (ReleasePage is > 0 and <= 100) releases = await Releases.GetAsync(ReleasePage.Value, token);
+                    return;
+                }
+                packages = await Packages.GetAsync(Math.Clamp(Page ?? 1, 1, 1000), token);
+                installable = packages.Items.Where(item => item.Cached || item.InstallerCached).ToArray();
+                AgentPackageView? initial = installable.FirstOrDefault(item => item.Id == SelectedId) ?? installable.FirstOrDefault();
+                effectivePlatform = Platform ?? (initial is not null ? PlatformOf(initial) : null);
+                effectiveArchitecture = Architecture ?? (initial is not null ? ArchitectureOf(initial) : null);
+                effectiveVersion = Version ?? initial?.Version;
+                selected = installable.FirstOrDefault(item => item.Version == effectiveVersion &&
+                    PlatformOf(item) == effectivePlatform && ArchitectureOf(item) == effectiveArchitecture);
+            }
+            catch (Exception exception) when (!token.IsCancellationRequested)
+            {
+                Logger.LogWarning(exception, "Could not read the Agent package or release list.");
+                error = T("暫時無法取得套件資料", "暂时无法取得软件包数据", "Package information is temporarily unavailable");
+            }
+            return;
         }
-        catch (Exception exception) when (!token.IsCancellationRequested)
-        {
-            Logger.LogWarning(exception, "Could not read the Agent package or release list.");
-            error = T("暫時無法取得套件資料", "暂时无法取得软件包数据", "Package information is temporarily unavailable");
-        }
-        if (Library) return;
         try
         {
             Vigiloom.Web.Workspace.WorkspaceOverviewReader overview = Services.GetRequiredService<Vigiloom.Web.Workspace.WorkspaceOverviewReader>();

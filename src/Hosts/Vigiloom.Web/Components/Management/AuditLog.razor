@@ -11,11 +11,12 @@
 <PageTitle>@Title - Vigiloom</PageTitle>
 <SettingsDialog Title="@Title" Size="wide">
     <div class="heading">
-        <div><small><a href="/settings">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div>
+        <div><small><a href="@SettingsDialog.Home(SettingsSearch)">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div>
         <a class="button" href="@Navigation.GetUriWithQueryParameter("retention", true)">@T("稽核保存期限", "审计保留期限", "Audit retention")</a>
     </div>
     <section class="card">
         <form method="get" action="/settings/audit" class="filters">
+            @if (!string.IsNullOrWhiteSpace(SettingsSearch)) { <input type="hidden" name="settingsSearch" value="@SettingsSearch" /> }
             <label>@T("開始日期", "开始日期", "Start date")<input type="date" name="start" value="@start.ToString("yyyy-MM-dd")" required /></label>
             <label>@T("結束日期", "结束日期", "End date")<input type="date" name="end" value="@end.ToString("yyyy-MM-dd")" required /></label>
             <label>@T("來源", "来源", "Source")
@@ -49,6 +50,7 @@
 </SettingsDialog>
 
 @code {
+    [SupplyParameterFromQuery] private string? SettingsSearch { get; set; }
     private static readonly string[] Sources = ["devices", "accounts", "api-credentials", "agent-identity", "agent-settings",
         "agent-queue-capacity", "agent-metric-settings", "host-metric-thresholds", "inventory-settings", "host-log-sources", "scheduling"];
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;

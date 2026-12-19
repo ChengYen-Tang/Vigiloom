@@ -88,6 +88,8 @@
 
     private string Link(bool services, int page) => QueryHelpers.AddQueryString(new Uri(Navigation.Uri).AbsolutePath, new Dictionary<string, string?>
     {
+        ["settingsSearch"] = HttpContext.Request.Query["settingsSearch"].FirstOrDefault(),
+        ["page"] = HttpContext.Request.Query["page"].FirstOrDefault(),
         ["edit"] = "true", ["members"] = services ? "services" : null,
         ["memberPage"] = page > 1 ? page.ToString() : null
     });

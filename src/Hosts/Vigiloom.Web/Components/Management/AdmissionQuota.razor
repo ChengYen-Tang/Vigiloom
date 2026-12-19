@@ -10,10 +10,10 @@
 
 <PageTitle>@Title - Vigiloom</PageTitle>
 <SettingsDialog Title="@Title">
-    <div><small><a href="/settings/telemetry-retention">@T("應用觀測與保存", "应用观测与保留", "Observability retention")</a></small><h1>@Title</h1></div>
+    <div><small><a href="@SettingsDialog.Link("/settings/telemetry-retention", SettingsSearch)">@T("應用觀測與保存", "应用观测与保留", "Observability retention")</a></small><h1>@Title</h1></div>
     <nav class="tabs" aria-label="@Title">
-        <a href="/settings/log-quota" aria-current="@(!Trace ? "page" : null)">Log</a>
-        <a href="/settings/trace-quota" aria-current="@(Trace ? "page" : null)">Trace</a>
+        <a href="@SettingsDialog.Link("/settings/log-quota", SettingsSearch)" aria-current="@(!Trace ? "page" : null)">Log</a>
+        <a href="@SettingsDialog.Link("/settings/trace-quota", SettingsSearch)" aria-current="@(Trace ? "page" : null)">Trace</a>
     </nav>
     <section class="card">
         @if (message is not null) { <p role="status">@message</p> }
@@ -34,6 +34,7 @@
 </SettingsDialog>
 
 @code {
+    [SupplyParameterFromQuery] private string? SettingsSearch { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     [SupplyParameterFromForm] private Entry Input { get; set; } = default!;
     [SupplyParameterFromQuery] private bool Saved { get; set; }

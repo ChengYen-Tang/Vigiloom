@@ -7,12 +7,21 @@
 @inject NavigationManager Navigation
 
 <PageTitle>@Title - Vigiloom</PageTitle>
-<SettingsDialog Title="@Title">
-    <div><small><a href="/settings">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div>
-    <div class="split equal">
+<SettingsDialog Title="@Title" Size="wide" CloseUrl="@Back">
+    <div class="heading">
+        <div>
+            <small><a href="@Back">@(FromNotifications ? T("通知與派送", "通知与派送", "Notifications") : T("平台管理", "平台管理", "Settings"))</a></small>
+            <h1>@Title</h1>
+        </div>
+        @if (channel is not null)
+        {
+            <span class="status-mark @(channel.Enabled ? "good" : "muted")">@(channel.Enabled ? T("已啟用", "已启用", "Enabled") : T("已停用", "已停用", "Disabled"))</span>
+        }
+    </div>
+    @if (message is not null) { <p role="status">@message</p> }
+    <div class="split equal line-settings">
         <section class="card">
             <h2>@T("頻道設定", "频道设置", "Channel settings")</h2>
-            @if (message is not null) { <p role="status">@message</p> }
             @if (Input is not null)
             {
                 <EditForm Model="Input" FormName="line-settings" method="post" OnValidSubmit="SaveAsync" class="form-grid">
@@ -27,10 +36,11 @@
         </section>
         <section class="card">
             <h2>@T("接收群組", "接收群组", "Recipient groups")</h2>
+            @if (channel?.Groups.Count == 0) { <p class="muted">@T("尚無接收群組", "暂无接收群组", "No recipient groups")</p> }
             <ul class="list">
                 @foreach (LineGroupView group in channel?.Groups ?? [])
                 {
-                                        <li>
+                    <li @key="group.Id">
                         <form method="post" @formname="@($"line-group-{group.Id:D}")" @onsubmit="@(() => SaveGroupAsync(group.Id))" class="filters">
                             <AntiforgeryToken />
                             <label>@T("群組名稱", "群组名称", "Group name")<input name="name" value="@group.Name" placeholder="@group.ExternalId" maxlength="128" /></label>
@@ -53,6 +63,14 @@
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     [SupplyParameterFromForm] private Entry Input { get; set; } = default!;
     [SupplyParameterFromQuery] private bool Saved { get; set; }
+    [SupplyParameterFromQuery] private bool FromNotifications { get; set; }
+    [SupplyParameterFromQuery] private string? SettingsSearch { get; set; }
+    private string Back => FromNotifications
+        ? Notifications.ContextLink("/notifications", HttpContext.Request.Query, true)
+        : SettingsDialog.Home(SettingsSearch);
+    private string SavedLink => FromNotifications
+        ? Notifications.ContextLink("/settings/line?saved=true&fromNotifications=true", HttpContext.Request.Query, true)
+        : SettingsDialog.Link("/settings/line?saved=true", SettingsSearch);
     private LineChannelView? channel;
     private IReadOnlyList<LineDeliverySummary> deliveries = [];
     private string? message;
@@ -71,7 +89,7 @@
     {
         if (!Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return;
         bool done = await Line.SaveAsync(new(Input.Enabled, Input.AccessToken, Input.ChannelSecret, Input.Seconds), actor, HttpContext.RequestAborted);
-        if (done) Navigation.NavigateTo("/settings/line?saved=true", forceLoad: true);
+        if (done) Navigation.NavigateTo(SavedLink, forceLoad: true);
         else message = T("無法儲存 LINE 設定", "无法保存 LINE 设置", "Could not save LINE settings");
     }
 
@@ -89,7 +107,7 @@
             return;
         }
         if (await Line.SetGroupAsync(id, values["name"].ToString(), values["approved"] == "yes", actor, token))
-            Navigation.NavigateTo("/settings/line?saved=true", forceLoad: true);
+            Navigation.NavigateTo(SavedLink, forceLoad: true);
         else message = T("無法更新 LINE 群組。", "无法更新 LINE 群组。", "Could not update the LINE group.");
     }
 

@@ -14,6 +14,11 @@
         <div><strong class="@(pendingUpdates > 0 ? "warn" : null)">@(pendingUpdates?.ToString() ?? "—")</strong><small>@T("待安裝更新", "待安装更新", "Pending updates")</small></div>
     </div>
     @if (PatchNotice is { } notice) { <small class="warn" role="status">@notice</small> }
+    <nav class="actions" aria-label="@T("盤點明細", "盘点明细", "Inventory details")">
+        <a class="button" href="@Link(page, "patches")">@T("修補紀錄", "补丁记录", "Patch records")</a>
+        <a class="button" href="@Vulnerabilities">@T("漏洞與修補", "漏洞与修复", "Vulnerabilities and fixes")</a>
+        <a class="button" href="@Link(page, "accounts")">@T("帳號盤點", "账号盘点", "Account inventory")</a>
+    </nav>
 </section>
 <section class="card">
     <div class="heading">
@@ -52,16 +57,6 @@
             @if (software?.HasMore == true && page < 1000) { <a class="button" href="@Link(page + 1)">@T("下一頁", "下一页", "Next")</a> }
         </nav>
     }
-</section>
-<section class="card">
-    <div class="heading"><h2>@T("修補與本機帳號", "补丁与本机账号", "Patches and local accounts")</h2>
-        <div class="actions">
-            <a class="button" href="@Link(page, "patches")">@T("修補紀錄", "补丁记录", "Patch records")</a>
-            <a class="button" href="@Vulnerabilities">@T("漏洞與修補", "漏洞与修复", "Vulnerabilities and fixes")</a>
-            <a class="button" href="@Link(page, "accounts")">@T("帳號盤點", "账号盘点", "Account inventory")</a>
-        </div>
-    </div>
-    <small>@T("最近成功", "最近成功", "Last successful") · @ConsoleText.Time(lastComplete) UTC</small>
 </section>
 @if (detail is "patches" or "accounts")
 {
