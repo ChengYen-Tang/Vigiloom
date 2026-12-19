@@ -3,20 +3,24 @@
 @using Vigiloom.Contracts.Agent.Inventory
 @inject IHostMonitoringClient Host
 
-@foreach (InventorySource source in Sources)
-{
-    InventorySnapshotChunkView? data = pages.GetValueOrDefault(source);
-    int page = source == selected ? sectionPage : 0;
-    const int rows = RowsPerPage;
-    bool hasMore = data is not null && (data.Items.Count > (page + 1) * rows || data.ChunkIndex + 1 < data.ChunkCount);
-    <section class="card" @key="source">
-        <div class="heading">
-            <h2>@Title(source)</h2>
-            @if (data is not null)
+<section class="card">
+    <div class="heading">
+        <nav class="tabs" aria-label="@T("快照類型", "快照类型", "Snapshot type")">
+            @foreach (InventorySource option in Sources)
             {
-                <div class="actions"><span class="badge blue">@T("最近一筆", "最近一笔", "Latest snapshot")</span><small>@ConsoleText.Time(data.ObservedAt) UTC</small></div>
+                <a href="@Link(option, 0, 0)" aria-current="@(source == option ? "page" : null)">@Title(option)</a>
             }
-        </div>
+        </nav>
+        @if (data is not null) { <small>@ConsoleText.Time(data.ObservedAt) UTC</small> }
+    </div>
+    @if (data is not { Items.Count: > 0 })
+    {
+        <p class="muted">@T("目前沒有快照資料", "目前没有快照数据", "No snapshot data")</p>
+    }
+    else
+    {
+        const int rows = RowsPerPage;
+        bool hasMore = data.Items.Count > (page + 1) * rows || data.ChunkIndex + 1 < data.ChunkCount;
         <div class="table record-table"><table><thead><tr>
             @switch (source)
             {
@@ -28,7 +32,7 @@
                     <th>@T("協定", "协议", "Protocol")</th><th>@T("本機端點", "本地端点", "Local endpoint")</th><th>@T("程序", "进程", "Process")</th> break;
             }
         </tr></thead><tbody>
-        @foreach (InventoryEntry item in (data?.Items ?? []).Skip(page * rows).Take(rows))
+        @foreach (InventoryEntry item in data.Items.Skip(page * rows).Take(rows))
         {
             <tr @key="item.Key">
                 @switch (source)
@@ -44,49 +48,56 @@
             </tr>
         }
         </tbody></table></div>
-        @if (data?.Items.Count is null or 0) { <p class="muted">@T("目前沒有快照資料", "目前没有快照数据", "No snapshot data")</p> }
-        @if (data is not null)
+        @if (page > 0 || data.ChunkIndex > 0 || hasMore)
         {
             <nav class="actions" aria-label="@T("分頁", "分页", "Pages")">
                 @if (page > 0 || data.ChunkIndex > 0) { <a class="button" href="@Link(source, page > 0 ? data.ChunkIndex : data.ChunkIndex - 1, page > 0 ? page - 1 : int.MaxValue)">@T("上一頁", "上一页", "Previous")</a> }
                 @if (hasMore) { <a class="button" href="@Link(source, data.Items.Count > (page + 1) * rows ? data.ChunkIndex : data.ChunkIndex + 1, data.Items.Count > (page + 1) * rows ? page + 1 : 0)">@T("下一頁", "下一页", "Next")</a> }
             </nav>
         }
-    </section>
-}
+    }
+</section>
 
 @code {
     [Parameter] public Guid Id { get; set; }
     [Parameter] public Guid? Group { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private static readonly InventorySource[] Sources = [InventorySource.HostProcesses, InventorySource.HostServices, InventorySource.HostListeners];
-    private readonly Dictionary<InventorySource, InventorySnapshotChunkView?> pages = [];
+    private InventorySnapshotChunkView? data;
     private readonly Dictionary<(uint Id, DateTimeOffset StartedAt), string> processNames = [];
-    private InventorySource selected;
-    private int sectionPage;
+    private InventorySource source;
+    private int page;
     private const int RowsPerPage = 6;
     private static string StateLabel => T("狀態", "状态", "State");
 
     protected override async Task OnParametersSetAsync()
     {
         CancellationToken token = HttpContext.RequestAborted;
-        DeviceInventoryView? data = await Host.GetInventoryAsync(Id, token);
-        Enum.TryParse(HttpContext.Request.Query["source"], out selected);
-        int.TryParse(HttpContext.Request.Query["sectionPage"], out int requestedPage);
-        int.TryParse(HttpContext.Request.Query["chunk"], out int index);
-        Task<(InventorySource, InventorySnapshotChunkView?)>[] reads = Sources.Select(async source =>
+        DeviceInventoryView? inventory = await Host.GetInventoryAsync(Id, token);
+        IQueryCollection query = HttpContext.Request.Query;
+        if (!Enum.TryParse(query["source"], out source) || !Sources.Contains(source)) source = InventorySource.HostProcesses;
+        int.TryParse(query["sectionPage"], out int requestedPage);
+        int.TryParse(query["chunk"], out int index);
+
+        Task<InventorySnapshotChunkView?> ReadAsync(InventorySource kind, int chunk)
         {
-            InventorySourceView? current = data?.Sources.FirstOrDefault(item => item.Source == source);
-            if (current is not { CurrentSnapshotId: Guid snapshot, CurrentChunkCount: > 0 }) return (source, null);
-            int chunk = source == selected ? Math.Clamp(index, 0, current.CurrentChunkCount.Value - 1) : 0;
-            return (source, await Host.GetInventoryChunkAsync(Id, source, snapshot, chunk, token));
-        }).ToArray();
-        pages.Clear();
-        foreach ((InventorySource source, InventorySnapshotChunkView? page) in await Task.WhenAll(reads)) pages[source] = page;
-        sectionPage = Math.Clamp(requestedPage, 0, Math.Max(0, ((pages.GetValueOrDefault(selected)?.Items.Count ?? 0) - 1) / RowsPerPage));
+            InventorySourceView? current = inventory?.Sources.FirstOrDefault(item => item.Source == kind);
+            return current is { CurrentSnapshotId: Guid snapshot, CurrentChunkCount: > 0 }
+                ? Host.GetInventoryChunkAsync(Id, kind, snapshot, Math.Clamp(chunk, 0, current.CurrentChunkCount.Value - 1), token)
+                : Task.FromResult<InventorySnapshotChunkView?>(null);
+        }
+
         processNames.Clear();
-        foreach (InventoryEntry process in pages.GetValueOrDefault(InventorySource.HostProcesses)?.Items ?? [])
-            if (process is { NumericId: uint id, ProcessStartedAt: DateTimeOffset at }) processNames.TryAdd((id, at), process.Name);
+        if (source != InventorySource.HostListeners)
+            data = await ReadAsync(source, index);
+        else
+        {
+            InventorySnapshotChunkView?[] results = await Task.WhenAll(ReadAsync(source, index), ReadAsync(InventorySource.HostProcesses, 0));
+            data = results[0];
+            foreach (InventoryEntry process in results[1]?.Items ?? [])
+                if (process is { NumericId: uint id, ProcessStartedAt: DateTimeOffset at }) processNames.TryAdd((id, at), process.Name);
+        }
+        page = Math.Clamp(requestedPage, 0, Math.Max(0, ((data?.Items.Count ?? 0) - 1) / RowsPerPage));
     }
 
     private string ProcessName(InventoryEntry item) => item is { OwningProcessId: > 0 and int id, OwningProcessStartedAt: DateTimeOffset at } &&

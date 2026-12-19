@@ -42,7 +42,7 @@
     private readonly List<AgentPackageView> packages = [];
     private string? message;
     private string Title => Rollback ? T("手動回滾 Agent", "手动回滚 Agent", "Roll back Agent manually") : T("指派 Agent 版本", "指派 Agent 版本", "Assign Agent version");
-    private string Back => $"/devices/{Id:D}?tab=agent" + (Group is Guid group ? $"&group={group:D}" : "");
+    private string Back => HostDialog.Back(HttpContext.Request.Query, Id, "agent", Group);
     private string PackageLibrary => new AgentPackageNavigation(Id, Group, null).Url();
 
     protected override async Task OnParametersSetAsync()

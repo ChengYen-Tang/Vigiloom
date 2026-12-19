@@ -52,12 +52,13 @@ public sealed class AgentVersionPageTests(TestContext context)
             using HttpClient admin = PingTestSite.Client(web); using HttpClient reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token); await PingTestSite.LoginAsync(reader, "reader", token);
             Guid group = Guid.CreateVersion7();
-            string path = $"/devices/{device:D}?tab=agent&group={group:D}";
-            string editUrl = $"/devices/{device:D}/agent-version?group={group:D}";
+            string path = $"/devices/{device:D}?tab=agent&group={group:D}&listSearch=lab&listFilter=Unreachable&listPage=2";
+            string editUrl = $"/devices/{device:D}/agent-version?group={group:D}&listSearch=lab&listFilter=Unreachable&listPage=2";
             using (HttpResponseMessage response = await admin.GetAsync(editUrl, token))
             {
                 response.EnsureSuccessStatusCode();
                 string body = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(token));
+                Assert.Contains($"href=\"{path}\"", body);
                 Assert.Contains("1.2.3 · win-x64", body);
                 Assert.Contains("1.1.1", body);
                 Assert.Contains("assign-agent-package", body);

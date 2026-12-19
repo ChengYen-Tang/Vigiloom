@@ -16,8 +16,22 @@
 @if (!IsDialogBackground) { <PageTitle>@Title - Vigiloom</PageTitle> }
 <main class="page">
     <div class="heading page-heading">
-        <div><small>@T("監控工作區", "监控工作区", "Monitoring workspace")</small><h1>@Title</h1></div>
-        <div class="actions page-tools"><MonitoringFilters Path="@Route" Group="Group" /></div>
+        <h1>@Title</h1>
+        <div class="actions page-tools">
+            <MonitoringFilters Path="@Route" Group="Group" />
+            <details class="navigation-select investigation-actions">
+                <summary>@T("更多操作", "更多操作", "More actions")</summary>
+                <nav>
+                    @if (Security)
+                    {
+                        <a href="@QueryHelpers.AddQueryString("/events", "group", Group?.ToString("D") ?? "")">@T("群組事件", "群组事件", "Group events")</a>
+                        <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a href="/settings/intelligence">@T("規則與情報來源", "规则与情报来源", "Rules and sources")</a></AuthorizeView>
+                    }
+                    <a href="@NotificationLink">@T("通知與派送", "通知与派送", "Notifications")</a>
+                    @if (!Security && data is { Items.Count: > 0 }) { <a href="@ExportLink">@T("匯出時間線", "导出时间线", "Export timeline")</a> }
+                </nav>
+            </details>
+        </div>
     </div>
     @if (Security)
     {
@@ -34,8 +48,8 @@
         {
             <details class="navigation-select">
                 <summary>@(Filter is { } current ? SourceLabel(current) : T("全部來源", "全部来源", "All sources"))</summary>
-                <nav><a href="@Link(resetSource: true)">@T("全部來源", "全部来源", "All sources")</a>
-                    @foreach (string source in AllSources) { <a href="@Link(source: source)">@SourceLabel(source)</a> }
+                <nav><a href="@Link(resetSource: true)" aria-current="@(Filter is null ? "true" : null)">@T("全部來源", "全部来源", "All sources")</a>
+                    @foreach (string source in AllSources) { <a href="@Link(source: source)" aria-current="@(Filter == source ? "true" : null)">@SourceLabel(source)</a> }
                 </nav>
             </details>
         }
@@ -46,7 +60,7 @@
                 <nav>
                     @foreach (string phase in new[] { "all", "abnormal", "recovered" })
                     {
-                        <a href="@Link(phase: phase)">@PhaseLabel(phase)</a>
+                        <a href="@Link(phase: phase)" aria-current="@(ActivePhase == phase ? "true" : null)">@PhaseLabel(phase)</a>
                     }
                 </nav>
             </details>
@@ -63,13 +77,6 @@
         {
             <a class="button" href="@ClearFilters">@T("清除篩選", "清除筛选", "Clear filters")</a>
         }
-        @if (Security)
-        {
-            <a class="button" href="@QueryHelpers.AddQueryString("/events", "group", Group?.ToString("D") ?? "")">@T("群組事件", "群组事件", "Group events")</a>
-            <AuthorizeView Roles="@WorkspaceAccess.Administrator"><a class="button" href="/settings/intelligence">@T("規則與情報來源", "规则与情报来源", "Rules and sources")</a></AuthorizeView>
-        }
-        <a class="button" href="@NotificationLink">@T("通知與派送", "通知与派送", "Notifications")</a>
-        @if (!Security && data is { Items.Count: > 0 }) { <a class="button" href="@ExportLink">@T("匯出時間線", "导出时间线", "Export timeline")</a> }
     </div>
     @if (failed) { <p role="alert" class="card bad">@T("暫時無法取得事件", "暂时无法取得事件", "Events are temporarily unavailable")</p> }
     else if (Security)

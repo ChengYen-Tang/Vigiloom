@@ -77,6 +77,14 @@ public sealed class HostDetailsSnapshotBrowserTests
         await Assertions.Expect(range).ToHaveTextAsync("過去 24 小時");
         await Assertions.Expect(host.Locator("figure.time-series-chart")).ToHaveCountAsync(1);
         Assert.AreEqual((TimeSpan.FromHours(24), 300), data.AggregateRequest);
+        await host.GetByRole(AriaRole.Link, new() { Name = "程序與連線", Exact = true }).ClickAsync();
+        await Assertions.Expect(host.GetByText("snapshot.exe", new() { Exact = true })).ToBeVisibleAsync();
+        await host.GetByRole(AriaRole.Link, new() { Name = "OS 服務", Exact = true }).ClickAsync();
+        await Assertions.Expect(host.GetByText("snapshot-service", new() { Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(host.GetByText("snapshot.exe", new() { Exact = true })).ToHaveCountAsync(0);
+        await host.GetByRole(AriaRole.Link, new() { Name = "監聽連線", Exact = true }).ClickAsync();
+        await Assertions.Expect(host.GetByText("127.0.0.1:9000", new() { Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(host.GetByText("snapshot.exe", new() { Exact = true })).ToBeVisibleAsync();
         await host.GetByRole(AriaRole.Link, new() { Name = "日誌", Exact = true }).ClickAsync();
         await Assertions.Expect(host.GetByText("latest log", new() { Exact = true })).ToBeVisibleAsync();
         await page.SetViewportSizeAsync(390, 844);
@@ -85,6 +93,12 @@ public sealed class HostDetailsSnapshotBrowserTests
         Assert.IsTrue(await grid.EvaluateAsync<bool>("element => element.scrollWidth <= element.clientWidth"));
         if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } evidence)
             await page.ScreenshotAsync(new() { Path = Path.Combine(evidence, "host-logs-mobile.png"), FullPage = true });
+        ILocator tree = host.Locator("#log-tree-options");
+        await Assertions.Expect(tree).ToBeHiddenAsync();
+        await host.Locator("#log-tree-switch").PressAsync("Space");
+        await Assertions.Expect(tree).ToBeVisibleAsync();
+        await host.Locator("label[for=log-tree-switch]").ClickAsync();
+        await Assertions.Expect(tree).ToBeHiddenAsync();
         (DateTimeOffset start, DateTimeOffset end) = data.LogRange;
         Assert.AreEqual(TimeSpan.FromHours(24), end - start);
         ILocator pages = host.Locator(".log-pages");
@@ -117,6 +131,19 @@ public sealed class HostDetailsSnapshotBrowserTests
         await Assertions.Expect(dialog.GetByText("<Event />")).ToBeVisibleAsync();
         await dialog.GetByRole(AriaRole.Link, new() { Name = "關閉" }).ClickAsync();
         await Assertions.Expect(host.GetByLabel("程序", new() { Exact = true })).ToHaveValueAsync("agent.exe");
+
+        await page.GotoAsync(new Uri(factory.ClientOptions.BaseAddress, $"/devices/{deviceId:D}/vulnerabilities?listSearch=lab&listPage=2").ToString());
+        ILocator findings = page.Locator("dialog[data-workspace-dialog]");
+        await Assertions.Expect(findings.Locator("tbody tr").First).ToContainTextAsync("High");
+        await Assertions.Expect(findings.Locator("tbody tr").First).ToContainTextAsync("待修補");
+        await Assertions.Expect(findings.Locator(".workspace-dialog-close")).ToHaveAttributeAsync("href", $"/devices/{deviceId:D}?tab=security&listSearch=lab&listPage=2");
+        if (Environment.GetEnvironmentVariable("VIGILOOM_WORKSPACE_UI_EVIDENCE_DIR") is { Length: > 0 } folder)
+        {
+            await page.SetViewportSizeAsync(390, 844);
+            await page.ScreenshotAsync(new() { Path = Path.Combine(folder, "findings-phone.png") });
+            await page.SetViewportSizeAsync(1280, 844);
+            await page.ScreenshotAsync(new() { Path = Path.Combine(folder, "findings-wide.png") });
+        }
     }, TestContext.CancellationToken);
 
     private static WebApplicationFactory<Program> CreateSnapshotFactory(string identityAddress, SnapshotClient client, Guid deviceId) =>
@@ -132,6 +159,7 @@ public sealed class HostDetailsSnapshotBrowserTests
             builder.UseSetting("Hangfire:Enabled", "false");
             builder.ConfigureTestServices(services =>
             {
+                services.AddSingleton<IVulnerabilityClient, SnapshotFindings>();
                 services.RemoveAll<IHostMonitoringClient>(); services.AddSingleton<IHostMonitoringClient>(client);
                 services.RemoveAll<IHostPerformanceReader>(); services.AddSingleton<IHostPerformanceReader>(client);
                 services.RemoveAll<IPingStatusReader>(); services.AddSingleton<IPingStatusReader>(new SnapshotStatus());
@@ -168,6 +196,16 @@ public sealed class HostDetailsSnapshotBrowserTests
             Task.FromResult<IReadOnlyDictionary<Guid, DevicePingStatus>>(new Dictionary<Guid, DevicePingStatus>());
     }
 
+    private sealed class SnapshotFindings : IVulnerabilityClient
+    {
+        public Task<CurrentVulnerabilityPage?> GetCurrentAsync(Guid deviceId, int page, string? search, int? state, CancellationToken token, int gapPage = 1, string? rankingVersion = null) =>
+            Task.FromResult<CurrentVulnerabilityPage?>(new(VulnerabilityCoverageStatus.Current, 1, 0,
+                [new(Guid.CreateVersion7(), "example-package", "TEST-123", 0, 0, 0, DateTimeOffset.UtcNow, "1.0", FixedVersion: "1.1", UbuntuPriority: "High")], page, false));
+
+        public Task<VulnerabilityHistoryPage?> GetHistoryAsync(Guid deviceId, Guid findingId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token) =>
+            throw new NotSupportedException();
+    }
+
     private sealed class SnapshotClient : IHostMonitoringClient, IHostPerformanceReader
     {
         private readonly Guid message = Guid.CreateVersion7();
@@ -190,14 +228,29 @@ public sealed class HostDetailsSnapshotBrowserTests
                     "Sysmon", 1, "4", null, null, null, Summary: "agent.exe")], null)
                 : new([new(agent, Guid.CreateVersion7(), Guid.CreateVersion7(), AgentLogSourceKind.TextFile,
                 "log", 1, now, now, text, null, null, null, null, null, null)], filter?.Page == 3 ? null : "next",
-                Facets: new([], [new("Information", 51)], [])));
+                Facets: new([new(AgentLogSourceKind.WindowsEvent, "System", null, null, 7)], [new("Information", 51)], [])));
         }
         public Task<HostMetricThresholdStatus?> GetMetricThresholdAsync(Guid deviceId, Guid agentId, AgentMetricKind kind, string source, string? dimension, CancellationToken token) =>
             Task.FromResult<HostMetricThresholdStatus?>(null);
 
-        public Task<DeviceInventoryView?> GetInventoryAsync(Guid deviceId, CancellationToken token) => throw new NotSupportedException();
+        public Task<DeviceInventoryView?> GetInventoryAsync(Guid deviceId, CancellationToken token)
+        {
+            InventorySource[] sources = [InventorySource.HostProcesses, InventorySource.HostServices, InventorySource.HostListeners];
+            return Task.FromResult<DeviceInventoryView?>(new(deviceId, agent, sources.Select(source =>
+                new InventorySourceView(source, now, null, null, null, now, message, now, 1, 1)).ToArray()));
+        }
         public Task<InventoryChangePage?> GetInventoryChangesAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, InventorySource? source, string? cursor, CancellationToken token) => throw new NotSupportedException();
-        public Task<InventorySnapshotChunkView?> GetInventoryChunkAsync(Guid deviceId, InventorySource source, Guid snapshotId, int chunkIndex, CancellationToken token) => throw new NotSupportedException();
+        public Task<InventorySnapshotChunkView?> GetInventoryChunkAsync(Guid deviceId, InventorySource source, Guid snapshotId, int chunkIndex, CancellationToken token)
+        {
+            InventoryEntry item = source switch
+            {
+                InventorySource.HostProcesses => new("process", "snapshot.exe", NumericId: 42, ProcessStartedAt: now),
+                InventorySource.HostServices => new("service", "snapshot-service", ServiceStatus: "Running"),
+                InventorySource.HostListeners => new("listener", "tcp", Protocol: "tcp", Address: "127.0.0.1", Port: 9000, OwningProcessId: 42, OwningProcessStartedAt: now),
+                _ => throw new NotSupportedException()
+            };
+            return Task.FromResult<InventorySnapshotChunkView?>(new(snapshotId, source, now, chunkIndex, 1, [item]));
+        }
         public Task<HostMetricSeriesPage?> GetMetricSeriesAsync(Guid deviceId, DateTimeOffset from, DateTimeOffset until, AgentMetricKind kind, int page, CancellationToken token) => throw new NotSupportedException();
         public Task<HostMetricAggregate?> AggregateMetricsAsync(Guid deviceId, Guid agentId, DateTimeOffset from, DateTimeOffset until, AgentMetricKind kind, string source, string? dimension, int bucketSeconds, CancellationToken token)
         {

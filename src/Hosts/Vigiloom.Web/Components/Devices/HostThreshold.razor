@@ -42,7 +42,7 @@
     private HostMetricValue? sample;
     private string? message;
     [SupplyParameterFromQuery] private Guid? Group { get; set; }
-    private string Back => HostDialog.Back(Id, "performance", Group);
+    private string Back => HostDialog.Back(HttpContext.Request.Query, Id, "performance", Group);
     private static string Title => T("CPU 效能閾值", "CPU 性能阈值", "CPU threshold");
 
     protected override async Task OnParametersSetAsync()

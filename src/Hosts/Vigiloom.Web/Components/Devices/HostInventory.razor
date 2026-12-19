@@ -117,7 +117,7 @@
     private string ClearFilters => InventoryContext.Read(HttpContext.Request.Query).Detail(QueryHelpers.AddQueryString(DevicePath, new Dictionary<string, string?>
         { ["tab"] = "inventory", ["group"] = Group?.ToString("D") }));
     private string DevicePath => $"/devices/{Id:D}";
-    private string Vulnerabilities => Group is Guid group ? $"{DevicePath}/vulnerabilities?group={group:D}" : $"{DevicePath}/vulnerabilities";
+    private string Vulnerabilities => HostDialog.WithGroup(HttpContext.Request.Query, DevicePath + "/vulnerabilities", Group);
 
     protected override async Task OnParametersSetAsync()
     {

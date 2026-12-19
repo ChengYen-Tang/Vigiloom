@@ -8,58 +8,65 @@
 @inject NavigationManager Navigation
 @inject ILogger<LogSidebar> Logger
 
-<aside class="card native-tree">
-    <div class="heading">
-        <h2>@(Linux ? T("日誌來源", "日志来源", "Log sources") : T("事件通道", "事件通道", "Event channels"))</h2>
-        @if (Admin)
-        {
-            <a href="@SettingsUrl">@T("管理來源", "管理来源", "Manage sources")</a>
-        }
-    </div>
-    @if (Admin)
-    {
-        <form id="log-toggle" method="post" @formname="log-toggle" @onsubmit="ToggleAsync">
-            <AntiforgeryToken />
-            @if (available.Count > 0)
+@if (Admin || Linux || windows.Count > 0 || files.Count > 0 || Categories.Count > 0 || Filter.SourceKind is not null || Filter.Channel is not null || Filter.FileId.HasValue || error is not null)
+{
+    <aside class="card native-tree">
+        <input type="checkbox" class="tree-switch" id="log-tree-switch" aria-controls="log-tree-options" checked="@(error is not null)" />
+        <div class="heading">
+            <label for="log-tree-switch">@Title</label>
+            <h2>@Title</h2>
+            @if (Admin)
             {
-                <div class="channel-picker">
-                    <input name="channelName" list="available-channels" maxlength="512" autocomplete="off"
-                           aria-label="@ChannelSearch" placeholder="@ChannelSearch" />
-                    <datalist id="available-channels">
-                        @foreach (string name in available.Order(StringComparer.OrdinalIgnoreCase)) { <option value="@name"></option> }
-                    </datalist>
-                    <button class="button" type="submit" name="toggle" value="+">@T("啟用", "启用", "Enable")</button>
-                </div>
+                <a href="@SettingsUrl">@T("管理來源", "管理来源", "Manage sources")</a>
             }
-        </form>
-    }
-    @if (error is not null) { <p role="alert" class="warn">@error</p> }
-    <div class="tree-scroll">
-        <a class="tree-all" aria-current="@(Filter.SourceKind is null && Filter.Channel is null && Filter.FileId is null ? "true" : null)" href="@Choose(null, null, null)">@T("全部日誌", "全部日志", "All logs")</a>
-        @if (windows.Count > 0)
-        {
-            <WindowsTree Channels="windows" Selected="Filter.Channel">
-                <Item Context="node">
-                    @Row(AgentLogSourceKind.WindowsEvent, node.Target, node.Label, null, windowsCounts.GetValueOrDefault(node.Target))
-                </Item>
-            </WindowsTree>
-        }
-        @if (Linux || Categories.Any(x => x.Kind == AgentLogSourceKind.Journal))
-        {
-            @Row(AgentLogSourceKind.Journal, null, "systemd journal", null, Categories.Where(x => x.Kind == AgentLogSourceKind.Journal).Sum(x => x.Count))
-            <LinuxTree Categories="Categories">
-                <Item Context="item">@Row(item.Kind, item.Channel, item.Channel!, null, item.Count)</Item>
-            </LinuxTree>
-        }
-        @if (files.Count > 0)
-        {
-            <details open>
-                <summary>@T("文字檔", "文本文件", "Text files")</summary>
-                @foreach (LogCategory file in files.Values) { @Row(file.Kind, null, file.FileName!, file.FileId, file.Count) }
-            </details>
-        }
-    </div>
-</aside>
+        </div>
+        <div id="log-tree-options">
+            @if (Admin)
+            {
+                <form id="log-toggle" method="post" @formname="log-toggle" @onsubmit="ToggleAsync">
+                    <AntiforgeryToken />
+                    @if (available.Count > 0)
+                    {
+                        <div class="channel-picker">
+                            <input name="channelName" list="available-channels" maxlength="512" autocomplete="off"
+                                   aria-label="@ChannelSearch" placeholder="@ChannelSearch" />
+                            <datalist id="available-channels">
+                                @foreach (string name in available.Order(StringComparer.OrdinalIgnoreCase)) { <option value="@name"></option> }
+                            </datalist>
+                            <button class="button" type="submit" name="toggle" value="+">@T("啟用", "启用", "Enable")</button>
+                        </div>
+                    }
+                </form>
+            }
+            @if (error is not null) { <p role="alert" class="warn">@error</p> }
+            <div class="tree-scroll">
+                <a class="tree-all" aria-current="@(Filter.SourceKind is null && Filter.Channel is null && Filter.FileId is null ? "true" : null)" href="@Choose(null, null, null)">@T("全部日誌", "全部日志", "All logs")</a>
+                @if (windows.Count > 0)
+                {
+                    <WindowsTree Channels="windows" Selected="Filter.Channel">
+                        <Item Context="node">
+                            @Row(AgentLogSourceKind.WindowsEvent, node.Target, node.Label, null, windowsCounts.GetValueOrDefault(node.Target))
+                        </Item>
+                    </WindowsTree>
+                }
+                @if (Linux || Categories.Any(x => x.Kind == AgentLogSourceKind.Journal))
+                {
+                    @Row(AgentLogSourceKind.Journal, null, "systemd journal", null, Categories.Where(x => x.Kind == AgentLogSourceKind.Journal).Sum(x => x.Count))
+                    <LinuxTree Categories="Categories">
+                        <Item Context="item">@Row(item.Kind, item.Channel, item.Channel!, null, item.Count)</Item>
+                    </LinuxTree>
+                }
+                @if (files.Count > 0)
+                {
+                    <details open>
+                        <summary>@T("文字檔", "文本文件", "Text files")</summary>
+                        @foreach (LogCategory file in files.Values) { @Row(file.Kind, null, file.FileName!, file.FileId, file.Count) }
+                    </details>
+                }
+            </div>
+        </div>
+    </aside>
+}
 
 @code {
     [Parameter] public Guid Id { get; set; }
@@ -71,6 +78,7 @@
     [Parameter, EditorRequired] public Func<AgentLogSourceKind?, string?, Guid?, string> Choose { get; set; } = default!;
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private bool Admin => HttpContext.User.IsInRole(WorkspaceAccess.Administrator);
+    private string Title => Linux ? T("日誌來源", "日志来源", "Log sources") : T("事件通道", "事件通道", "Event channels");
     private static string ChannelSearch => T("搜尋其他可用通道", "搜索其他可用通道", "Find other channels");
     private readonly HashSet<string> available = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> windows = new(StringComparer.OrdinalIgnoreCase);

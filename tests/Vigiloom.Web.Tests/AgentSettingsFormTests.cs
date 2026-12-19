@@ -49,6 +49,9 @@ public sealed class AgentSettingsFormTests(TestContext context)
                     services.AddSingleton<IAgentMetricSettings>(metrics);
                     services.RemoveAll<IAgentQueueCapacitySettings>();
                     services.AddSingleton<IAgentQueueCapacitySettings>(capacity);
+                    services.AddHttpClient<Network.RemotePingStatusReader>().ConfigurePrimaryHttpMessageHandler(() => new Unavailable());
+                    services.AddHttpClient<HostMonitoring.RemoteAgentStatus>().ConfigurePrimaryHttpMessageHandler(() => new Unavailable());
+                    services.AddHttpClient<AgentVersions.RemoteAgentOwnership>().ConfigurePrimaryHttpMessageHandler(() => new Unavailable());
                     services.AddHttpClient<RemoteDeviceManagement>().ConfigurePrimaryHttpMessageHandler(() => new DeviceResponse(deviceId));
                     services.AddHttpClient("security").ConfigurePrimaryHttpMessageHandler(() => inventory);
                 });
@@ -57,7 +60,8 @@ public sealed class AgentSettingsFormTests(TestContext context)
             using HttpClient reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token);
             await PingTestSite.LoginAsync(reader, "reader", token);
-            string path = $"/devices/{deviceId:D}/agent-settings";
+            string root = $"/devices/{deviceId:D}/agent-settings?listSearch=lab&listFilter=Reachable&listPage=2";
+            string path = root + "&section=transport";
             using (HttpResponseMessage denied = await reader.GetAsync(path, token))
             {
                 Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
@@ -92,6 +96,7 @@ public sealed class AgentSettingsFormTests(TestContext context)
                 using HttpResponseMessage reset = await SaveAndReadAsync(admin, path, fields, token);
                 Assert.IsNull(settings.Overrides.HeartbeatSeconds);
             }
+            path = root + "&section=metrics";
             using (HttpResponseMessage page = await admin.GetAsync(path, token))
             {
                 Dictionary<string, string>? fields = await FormFields(page, token, "agent-metrics");
@@ -102,6 +107,7 @@ public sealed class AgentSettingsFormTests(TestContext context)
                 Assert.IsNull(settings.Overrides.HeartbeatSeconds);
                 Assert.AreEqual(settingsVersion, settings.Version);
             }
+            path = root + "&section=queue";
             using (HttpResponseMessage page = await admin.GetAsync(path, token))
             {
                 Dictionary<string, string> fields = await FormFields(page, token, "agent-queue");
@@ -111,6 +117,7 @@ public sealed class AgentSettingsFormTests(TestContext context)
                 Assert.AreEqual(128L * 1024 * 1024, capacity.Overrides.PayloadBytes);
                 Assert.AreEqual(200, capacity.Overrides.BatchCount);
             }
+            path = root + "&section=features";
             using (HttpResponseMessage page = await admin.GetAsync(path, token))
             {
                 Dictionary<string, string> fields = await FormFields(page, token, "agent-features");
@@ -120,6 +127,7 @@ public sealed class AgentSettingsFormTests(TestContext context)
                 Assert.AreEqual(new AgentFeatureOverrides(AgentFeatures.Yara, AgentFeatures.Metrics), settings.Overrides.Features);
                 Assert.IsNull(settings.Overrides.HeartbeatSeconds);
             }
+            path = root + "&section=inventory";
             using (HttpResponseMessage page = await admin.GetAsync(path, token))
             {
                 Dictionary<string, string>? fields = await FormFields(page, token, "agent-inventory");
@@ -138,7 +146,7 @@ public sealed class AgentSettingsFormTests(TestContext context)
                 Assert.IsNull(inventory.Overrides.ScanIntervalSeconds);
                 Assert.IsNull(inventory.Overrides.CollectCommandLine);
             }
-            const string globalPath = "/settings/agents";
+            const string globalPath = "/settings/agents?section=queue";
             using (HttpResponseMessage page = await admin.GetAsync(globalPath, token))
             {
                 Dictionary<string, string> fields = await FormFields(page, token, "agent-queue");
@@ -164,7 +172,12 @@ public sealed class AgentSettingsFormTests(TestContext context)
     {
         response.EnsureSuccessStatusCode();
         AngleSharp.Html.Dom.IHtmlDocument doc = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
-        AngleSharp.Dom.IElement form = doc.QuerySelectorAll("form").Single(element => element.QuerySelector("input[name='_handler']")?.GetAttribute("value") == name);
+        AngleSharp.Dom.IElement form = doc.QuerySelectorAll(".agent-collection form").Single();
+        Assert.AreEqual(name, form.QuerySelector("input[name='_handler']")?.GetAttribute("value"));
+        string section = name["agent-".Length..];
+        Assert.Contains($"section={section}", doc.QuerySelector(".agent-collection a[aria-current=page]")?.GetAttribute("href") ?? "");
+        if (response.RequestMessage!.RequestUri!.AbsolutePath.StartsWith("/devices/", StringComparison.Ordinal))
+            Assert.Contains("tab=agent&listSearch=lab&listFilter=Reachable&listPage=2", doc.QuerySelector(".workspace-dialog-close")?.GetAttribute("href") ?? "");
         return form.QuerySelectorAll("input[name]").ToDictionary(element => element.GetAttribute("name")!, element => element.GetAttribute("value") ?? "");
     }
     private sealed class Metrics : IAgentMetricSettings
@@ -233,6 +246,12 @@ public sealed class AgentSettingsFormTests(TestContext context)
             return new(id, Overrides, version.ToString(System.Globalization.CultureInfo.InvariantCulture), AgentSettingsSnapshot.Create(effective), AgentSettingsSnapshot.Create(baseline));
         }
     }
+    private sealed class Unavailable : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+    }
+
     private sealed class DeviceResponse(Guid id) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>

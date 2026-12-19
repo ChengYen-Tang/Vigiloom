@@ -118,8 +118,9 @@
     private string DetectionLink => QueryHelpers.AddQueryString("/security", new Dictionary<string, string?>
     { ["resource"] = Id.ToString("D"), ["group"] = Group?.ToString("D"), ["source"] = "sigma" });
 
-    private string Link(string suffix, bool create = false) => QueryHelpers.AddQueryString($"/devices/{Id:D}{suffix}",
-        new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["create"] = create ? "true" : null });
+    private string Link(string suffix, bool create = false) =>
+        InventoryContext.Read(HttpContext.Request.Query).Detail(QueryHelpers.AddQueryString($"/devices/{Id:D}{suffix}",
+            new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["create"] = create ? "true" : null }));
     private static string ItemKey(IntegrityChangeView item) => item.After?.Key ?? item.Before?.Key ?? "—";
     private static string ChangeLabel(IntegrityChangeType kind) => kind switch
     {

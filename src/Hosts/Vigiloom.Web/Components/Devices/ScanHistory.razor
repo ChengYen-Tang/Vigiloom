@@ -131,8 +131,8 @@
         _ => null
     };
     private static string Title => T("YARA 掃描", "YARA 扫描", "YARA scans");
-    private string Url => HostDialog.WithGroup($"/devices/{Id:D}/yara-scans", Group);
-    private string Back => HostDialog.Back(Id, "security", Group);
+    private string Url => HostDialog.WithGroup(HttpContext.Request.Query, $"/devices/{Id:D}/yara-scans", Group);
+    private string Back => HostDialog.Back(HttpContext.Request.Query, Id, "security", Group);
     private Guid? Actor => Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) && actor != Guid.Empty ? actor : null;
 
     protected override async Task OnParametersSetAsync()

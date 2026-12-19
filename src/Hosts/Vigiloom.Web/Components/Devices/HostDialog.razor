@@ -1,11 +1,12 @@
 @using Microsoft.AspNetCore.WebUtilities
 
-<WorkspaceDialog Title="@Title" CloseUrl="@Back(Id, Tab, Group)" Size="@Size">
+<WorkspaceDialog Title="@Title" CloseUrl="@Back(HttpContext.Request.Query, Id, Tab, Group)" Size="@Size">
     <Background><DeviceWorkspace Id="Id" Tab="@Tab" Group="Group" IsDialogBackground="true" /></Background>
     <ChildContent>@ChildContent</ChildContent>
 </WorkspaceDialog>
 
 @code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     [Parameter, EditorRequired] public Guid Id { get; set; }
     [Parameter, EditorRequired] public string Tab { get; set; } = "";
     [Parameter, EditorRequired] public string Title { get; set; } = "";
@@ -13,9 +14,9 @@
     [Parameter] public string? Size { get; set; }
     [SupplyParameterFromQuery] private Guid? Group { get; set; }
 
-    internal static string Back(Guid id, string tab, Guid? group) => QueryHelpers.AddQueryString($"/devices/{id:D}",
-        new Dictionary<string, string?> { ["tab"] = tab, ["group"] = group?.ToString("D") });
+    internal static string Back(IQueryCollection query, Guid id, string tab, Guid? group) =>
+        WithGroup(query, QueryHelpers.AddQueryString($"/devices/{id:D}", "tab", tab), group);
 
-    internal static string WithGroup(string path, Guid? group) =>
-        group is Guid id ? QueryHelpers.AddQueryString(path, "group", id.ToString("D")) : path;
+    internal static string WithGroup(IQueryCollection query, string path, Guid? group) =>
+        InventoryContext.Read(query).Detail(group is Guid id ? QueryHelpers.AddQueryString(path, "group", id.ToString("D")) : path);
 }

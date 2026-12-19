@@ -44,27 +44,27 @@
                     <button class="button" type="submit">@T("套用時段", "应用时段", "Apply range")</button>
                 </div>
             </details>
-            @if (filter.SourceKind != AgentLogSourceKind.TextFile)
-            {
-                <input list="log-providers" name="provider" maxlength="256" value="@filter.Provider" aria-label="@ProviderLabel" placeholder="@ProviderLabel" />
-                <datalist id="log-providers">
-                    @foreach (string provider in data?.Facets?.Providers ?? []) { <option value="@provider"></option> }
-                </datalist>
-                @if (!Linux)
-                {
-                    <input type="number" name="eventId" min="0" value="@filter.EventId" aria-label="@EventLabel" placeholder="@EventLabel" />
-                }
-                else
-                {
-                    <input name="process" maxlength="512" value="@filter.Process" aria-label="PID" placeholder="PID" />
-                }
-            }
             <input type="search" name="search" maxlength="200" value="@filter.Search" aria-label="@T("搜尋日誌", "搜索日志", "Search logs")" placeholder="@T("搜尋日誌", "搜索日志", "Search logs")" />
             <button class="button primary" type="submit">@T("搜尋", "搜索", "Search")</button>
             <a class="button" href="@ResetLink">@T("重設", "重置", "Reset")</a>
             <details class="event-filters" open="@HasFilters">
                 <summary>@T("進階篩選", "高级筛选", "More filters")</summary>
                 <div>
+                    @if (filter.SourceKind != AgentLogSourceKind.TextFile)
+                    {
+                        <label>@ProviderLabel<input list="log-providers" name="provider" maxlength="256" value="@filter.Provider" aria-label="@ProviderLabel" /></label>
+                        <datalist id="log-providers">
+                            @foreach (string provider in data?.Facets?.Providers ?? []) { <option value="@provider"></option> }
+                        </datalist>
+                        @if (!Linux)
+                        {
+                            <label>@EventLabel<input type="number" name="eventId" min="0" value="@filter.EventId" aria-label="@EventLabel" /></label>
+                        }
+                        else
+                        {
+                            <label>PID<input name="process" maxlength="512" value="@filter.Process" aria-label="PID" /></label>
+                        }
+                    }
                     <label>@(Linux ? "UID" : T("使用者", "用户", "User"))<input name="user" maxlength="256" value="@filter.User" /></label>
                     @if (!Linux || filter.SourceKind == AgentLogSourceKind.TextFile)
                     {
@@ -150,9 +150,9 @@
     private string? cursor;
     private string? error;
     private string BaseUrl => $"/devices/{Id:D}";
-    private bool HasFilters => filter.User is not null || !Linux && filter.Process is not null;
-    private string ResetLink => InventoryContext.Read(HttpContext.Request.Query).Detail(HostDialog.WithGroup(BaseUrl + "?tab=logs", Group));
-    private string SourceSettings => Group is Guid group ? QueryHelpers.AddQueryString(BaseUrl + "/log-sources", "group", group.ToString("D")) : BaseUrl + "/log-sources";
+    private bool HasFilters => filter.Provider is not null || filter.EventId.HasValue || filter.User is not null || filter.Process is not null;
+    private string ResetLink => HostDialog.WithGroup(HttpContext.Request.Query, BaseUrl + "?tab=logs", Group);
+    private string SourceSettings => HostDialog.WithGroup(HttpContext.Request.Query, BaseUrl + "/log-sources", Group);
     private static (string Key, string Label)[] Levels =>
     [
         ("Critical", T("嚴重", "严重", "Critical")), ("Error", T("錯誤", "错误", "Error")),

@@ -12,7 +12,10 @@
 .native-logs a:hover { text-decoration: underline; }
 .native-logs h2 { overflow-wrap: anywhere; }
 .native-logs .card { padding: 16px; gap: 14px; }
+.native-logs > .log-pane:only-child { grid-column: 1 / -1; }
 .native-tree .heading { gap: 8px; }
+.native-tree .tree-switch, .native-tree label[for=log-tree-switch] { display: none; }
+#log-tree-options { display: grid; gap: 8px; min-width: 0; }
 .native-tree .heading a, .native-tree button { font-size: 12px; }
 .native-tree form:not(:has(.channel-picker)) { display: none; }
 .channel-picker { display: flex; gap: 6px; }
@@ -45,9 +48,7 @@
     background: var(--highlight); color: var(--mint); font-weight: 600; box-shadow: inset 3px 0 var(--mint);
 }
 .host-log-filters { gap: 8px; align-items: center; }
-.host-log-filters > input { width: 148px; min-width: 0; }
 .host-log-filters > input[type=search] { flex: 1 1 155px; }
-.host-log-filters > input[type=number], .host-log-filters > input[name=process] { width: 98px; }
 .host-log-filters input, .host-log-filters select { padding: 8px 10px; }
 .native-logs .event-filters { width: auto; }
 .native-logs .event-filters[open] { width: 100%; }
@@ -79,6 +80,14 @@
     .log-pages { justify-content: center; }
     .log-pages .muted { flex-basis: 100%; text-align: center; }
     .native-logs { grid-template-columns: minmax(0, 1fr); }
+    .native-tree .heading h2 { display: none; }
+    .native-tree .tree-switch { display: block; position: absolute; inline-size: 1px; block-size: 1px; opacity: 0; }
+    .native-tree label[for=log-tree-switch] { display: flex; flex: 1; align-items: center; gap: 8px; color: var(--text); font-weight: 600; cursor: pointer; min-height: 34px; }
+    .tree-switch:focus-visible + .heading label { outline: 2px solid var(--mint); }
+    .tree-switch:not(:checked) ~ #log-tree-options { display: none; }
+    .tree-switch + .heading label::before { content: ""; width: 6px; height: 6px; border: solid var(--mint); border-width: 0 2px 2px 0; transform: rotate(-45deg); }
+    .tree-switch:checked + .heading label::before { transform: rotate(45deg); }
+    .native-logs .native-tree { padding-block: 4px; }
     .tree-scroll { max-height: 210px; }
     .log-levels { justify-content: start; }
     .log-levels a { padding: 6px 8px; }
@@ -87,6 +96,8 @@
 }
 
 @media (max-width: 650px) {
+    .native-logs .host-log-filters > input[type=search] { flex: 1 1 110px; }
+    .host-log-filters > .navigation-select { flex-basis: 100%; }
     .native-logs .log-range { width: min(310px, calc(100vw - 68px)); }
     .log-grid table, .log-grid tbody { display: block; }
     .log-grid thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }

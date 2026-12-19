@@ -43,8 +43,8 @@
         <AuthorizeView Roles="@WorkspaceAccess.Administrator">
             <div class="actions">
                 <a class="button" href="@PackageLibrary">@T("套件庫", "软件包库", "Package library")</a>
-                <a class="button" href="@DeviceLink("/agent-version")">@T("指定版本", "指定版本", "Assign version")</a>
-                <a class="button primary" href="@DeviceLink("/agent-version", rollback: true)">@T("手動回滾", "手动回滚", "Roll back manually")</a>
+                <a class="button primary" aria-haspopup="dialog" href="@DeviceLink("/agent-version")">@T("指定版本", "指定版本", "Assign version")</a>
+                <a class="button" aria-haspopup="dialog" href="@DeviceLink("/agent-version", rollback: true)">@T("手動回滾", "手动回滚", "Roll back manually")</a>
             </div>
         </AuthorizeView>
     </div>
@@ -167,8 +167,9 @@
         : new(module, T("已回報", "已上报", "Reported"), "good", at);
 
     private static string? At(DateTimeOffset? timestamp) => timestamp is { } time && time != default ? $"{ConsoleText.Time(time, "HH:mm")} UTC" : null;
-    private string DeviceLink(string suffix, bool rollback = false) => QueryHelpers.AddQueryString($"/devices/{Id:D}{suffix}",
-        new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["rollback"] = rollback ? "true" : null });
+    private string DeviceLink(string suffix, bool rollback = false) =>
+        InventoryContext.Read(HttpContext.Request.Query).Detail(QueryHelpers.AddQueryString($"/devices/{Id:D}{suffix}",
+            new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["rollback"] = rollback ? "true" : null }));
     private static string ResultTone(AgentUpdateResultKind kind) => kind switch
     {
         AgentUpdateResultKind.Succeeded or AgentUpdateResultKind.RolledBack => "good",
