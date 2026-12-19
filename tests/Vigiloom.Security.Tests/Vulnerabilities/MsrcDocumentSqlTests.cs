@@ -71,6 +71,15 @@ public sealed class MsrcDocumentSqlTests(TestContext context)
             await db.IntelligenceActivations.Where(x => x.SourceId == source.Id).ExecuteUpdateAsync(x => x.SetProperty(a => a.ActivatedAt, DateTimeOffset.UtcNow), token);
             MsrcProductPage changed = await lookup.FindAsync(source.Id, staged.RevisionId.Value, product, first.NextCve, token, first);
             Assert.AreEqual(MsrcCandidateStatus.Changed, changed.Status);
+
+            // A correct total cannot compensate for missing associations in one of the documents.
+            byte[] firstDigest = await db.MsrcDocuments.Where(x => x.RevisionId == staged.RevisionId && x.DocumentId == "2025-Nov")
+                .Select(x => x.Digest).SingleAsync(token);
+            await db.MsrcArtifacts.ExecuteUpdateAsync(setters => setters
+                .SetProperty(x => x.IndexedCveCount, x => x.IndexedCveCount + (x.Digest == firstDigest ? -1 : 1))
+                .SetProperty(x => x.IndexedProductCount, x => x.IndexedProductCount + (x.Digest == firstDigest ? -1 : 1)), token);
+            Assert.IsNull(await MsrcRevisionEligibility.AssociationCountAsync(db, source.Id, staged.RevisionId.Value, token));
+            Assert.IsFalse(await MsrcRevisionEligibility.HasProductIndexAsync(db, staged.RevisionId.Value, token));
         }, context.CancellationToken);
 
     [TestMethod]

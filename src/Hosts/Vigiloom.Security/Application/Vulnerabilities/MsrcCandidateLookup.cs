@@ -36,9 +36,10 @@ internal sealed class MsrcCandidateLookup(IDbContextFactory<SecurityAnalysisDbCo
             !Fresh(source.LastSuccessfulCheckAt, source.StaleAfterSeconds) ||
             !await MsrcRevisionEligibility.IsPublishableAsync(db, sourceId, revisionId, token)) return new(MsrcCandidateStatus.Unavailable, []);
         string[] ids = requested.ToArray();
-        DocumentReference[] documents = await (from index in db.MsrcCveIndexes.AsNoTracking()
+        // Keep the page in one SQL parameter. Expanding the IN list can cause one seek per CVE per document.
+        DocumentReference[] documents = ids.Length == 0 ? [] : await (from index in db.MsrcCveIndexes.AsNoTracking()
             join document in db.MsrcDocuments.AsNoTracking() on index.Digest equals document.Digest
-            where document.RevisionId == revisionId && ids.Contains(index.Cve)
+            where document.RevisionId == revisionId && EF.Parameter(ids).Contains(index.Cve)
             select new { document.DocumentId, document.Digest }).Distinct().OrderBy(x => x.DocumentId)
             .Take(MaximumDocuments + 1)
             .Select(x => new DocumentReference(x.DocumentId, x.Digest, db.MsrcArtifacts
