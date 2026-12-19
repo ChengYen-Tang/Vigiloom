@@ -65,7 +65,7 @@
                                     else { <strong>@change.Item.Name</strong> }
                                     <br /><small>@ChangeDetail(change.Item)</small>
                                 </div>
-                                <span class="badge @(change.Item.Priority == 0 ? "bad" : change.Item.Priority == 1 ? "warn" : "good")">● @Labels[change.Item.State]</span>
+                                <span class="badge @(change.Item.Priority == 0 ? "bad" : change.Item.Priority == 1 ? "warn" : "good")">@change.Source · @Labels[change.Item.State]</span>
                             </li>
                         }
                     </ul>
@@ -160,9 +160,9 @@
                 if (Detail is not null && Group is Guid group) groupName = (await Services.GetRequiredService<IGroupManagement>().GetAsync(group, token))?.Name;
                 if (overview is { } data)
                 {
-                    changes = data.Ping.Items.Select(item => new Change(item, Link($"/devices/{item.Id:D}"), DeviceLabel))
-                        .Concat(data.Agents.Items.Select(item => new Change(item, Link($"/devices/{item.Id:D}?tab=agent"), AgentLabel)))
-                        .Concat(data.Services.Items.Select(item => new Change(item, QueryHelpers.AddQueryString(Panel("services")!, "service", item.Id.ToString("D")), ServiceLabel)))
+                    changes = data.Ping.Items.Select(item => new Change(item, Link($"/devices/{item.Id:D}"), DeviceLabel, "Ping"))
+                        .Concat(data.Agents.Items.Select(item => new Change(item, Link($"/devices/{item.Id:D}?tab=agent"), AgentLabel, "Agent")))
+                        .Concat(data.Services.Items.Select(item => new Change(item, QueryHelpers.AddQueryString(Panel("services")!, "service", item.Id.ToString("D")), ServiceLabel, T("服務", "服务", "Service"))))
                         .Where(change => change.Item.ObservedAt >= from)
                         .OrderBy(change => change.Item.Priority).ThenByDescending(change => change.Item.ObservedAt).Take(3).ToArray();
                 }
@@ -183,10 +183,10 @@
                 overview = new(ping, new(0, 0, []), applications, [], false, now);
                 changes = publishedServices.Where(PublicStatusSummary.IsAffected).Select(item => new Change(
                     new(item.Id, item.Name, T("健康檢查異常", "健康检查异常", "Health check affected"), item.State == "Degraded" ? "降級" : "異常", null, 0),
-                    item.HasPublicHistory ? PublishedConsole.HistoryLink(Link("/"), item.Id, "service") : null, ServiceLabel))
+                    item.HasPublicHistory ? PublishedConsole.HistoryLink(Link("/"), item.Id, "service") : null, ServiceLabel, T("服務", "服务", "Service")))
                     .Concat(publishedDevices.Where(PublicStatusSummary.IsOffline).Select(item => new Change(
                         new(item.Id, item.Name, T("Ping 無回應", "Ping 无响应", "No Ping response"), "離線", item.ObservedAt, 0),
-                        item.HasPublicHistory ? PublishedConsole.HistoryLink(Link("/"), item.Id, "device") : null, DeviceLabel)))
+                        item.HasPublicHistory ? PublishedConsole.HistoryLink(Link("/"), item.Id, "device") : null, DeviceLabel, "Ping")))
                     .OrderByDescending(change => change.Item.ObservedAt).Take(3).ToArray();
             }
         }
@@ -224,7 +224,7 @@
         : T($"離線 {section.Affected} 台", $"离线 {section.Affected} 台", $"{section.Affected} offline");
     private string Link(string path) => QueryHelpers.AddQueryString(path, new Dictionary<string, string?>
         { ["group"] = Group?.ToString("D"), ["hours"] = path == "/" && Duration == 1 ? "1" : null });
-    private static string ChangeDetail(WorkspaceItem item) => item.ObservedAt is null ? item.Detail : $"{ConsoleText.Time(item.ObservedAt, "HH:mm")} · {item.Detail}";
+    private static string ChangeDetail(WorkspaceItem item) => item.ObservedAt is null ? item.Detail : $"{ConsoleText.Time(item.ObservedAt, "MM/dd HH:mm")} UTC · {item.Detail}";
     private static string Ratio(WorkspaceSection section) => section.Unavailable ? "—" : ConsoleText.HealthRatio(section.Healthy, section.Total);
     private static string HealthTone(WorkspaceSection section) => section.Unavailable || section.Total == 0 ? "neutral"
         : section.Affected > 0 ? "bad" : section.Healthy == section.Total ? "good" : "warn";
@@ -239,5 +239,5 @@
     private static string? AgentHeartbeat(WorkspaceSection section) => section.Unavailable ? null
         : section.Total == 0 ? T("群組內沒有 Agent", "组内没有 Agent", "No Agents in this group")
         : T($"心跳中斷 {section.Affected} 台", $"心跳中断 {section.Affected} 台", $"{section.Affected} missed heartbeats");
-    private sealed record Change(WorkspaceItem Item, string? Path, string Category);
+    private sealed record Change(WorkspaceItem Item, string? Path, string Category, string Source);
 }

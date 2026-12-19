@@ -10,6 +10,8 @@ using Vigiloom.Web.Groups;
 
 namespace Vigiloom.Web.Workspace;
 
+public sealed record RecentAgent(Guid Id, string Name, AgentConnectionStatus Status);
+
 /// <summary>Combines independent source states without transferring an unbounded inventory to the browser.</summary>
 internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingStatusReader ping, IAgentOverviewReader agents, IGroupManagement groups, IServiceMembership services,
     Vigiloom.Web.Publishing.PublicObservationClient observation, TimeProvider clock, ILogger<WorkspaceOverviewReader> logger)
@@ -113,6 +115,29 @@ internal sealed class WorkspaceOverviewReader(IDeviceManagement devices, IPingSt
         }
         return (new(pingCount, pingAttention, pingItems) { Affected = pingAffected, Healthy = pingHealthy },
             agentUnavailable ? Empty(true) : new(agentCount, agentAttention, agentItems) { Affected = agentAffected, Healthy = agentHealthy });
+    }
+
+    internal async Task<IReadOnlyList<RecentAgent>> ReadRecentAgentsAsync(CancellationToken token)
+    {
+        PriorityQueue<RecentAgent, DateTimeOffset> recent = new(DisplayLimit);
+        await foreach (DeviceOverviewPage page in ReadDevicePagesAsync(null, false, token))
+        {
+            DeviceOverviewItem[] hosts = page.Items.Where(item => item.DeepMonitoring).ToArray();
+            if (hosts.Length == 0) continue;
+            IReadOnlyDictionary<Guid, AgentConnectionStatus> states = await ReadAgentConnectionsAsync(hosts, token)
+                ?? throw new InvalidOperationException("Agent connections unavailable.");
+            foreach (DeviceOverviewItem host in hosts)
+            {
+                if (!states.TryGetValue(host.Id, out AgentConnectionStatus? status) || status.LastHeartbeatAt is not { } time) continue;
+                if (recent.Count == DisplayLimit)
+                {
+                    if (recent.Peek().Status.LastHeartbeatAt >= time) continue;
+                    recent.Dequeue();
+                }
+                recent.Enqueue(new(host.Id, host.Name, status), time);
+            }
+        }
+        return recent.UnorderedItems.OrderByDescending(row => row.Priority).Select(row => row.Element).ToArray();
     }
 
     private async IAsyncEnumerable<DeviceOverviewPage> ReadDevicePagesAsync(Guid? groupId, bool excludeSelf,

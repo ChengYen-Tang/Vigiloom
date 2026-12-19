@@ -183,9 +183,11 @@ public abstract class AgentStatus
     // Pre-capability Agents stored a bare array in this heartbeat snapshot.
     internal sealed record ModuleStatus(IReadOnlyList<AgentModuleFailure>? Failures, AgentCapabilities? Capabilities);
 
-    internal ModuleStatus? ReadModules()
+    internal ModuleStatus? ReadModules() => ReadModules(RuntimeModuleFailuresJson);
+
+    internal static ModuleStatus? ReadModules(string? json)
     {
-        if (RuntimeModuleFailuresJson is not { } json) return null;
+        if (json is null) return null;
         try
         {
             ModuleStatus? status = json.StartsWith('[')

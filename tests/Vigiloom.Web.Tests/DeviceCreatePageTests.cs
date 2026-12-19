@@ -105,6 +105,10 @@ public sealed class DeviceCreatePageTests(TestContext context)
             fields["Input.Name"] = "Test router";
             fields["Input.Target"] = "example.com";
             fields["Input.Enabled"] = "true";
+            fields["Input.TargetMode"] = "adapters";
+            using HttpResponseMessage missing = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
+            Assert.Contains("請選擇至少一張網路介面卡", WebUtility.HtmlDecode(await missing.Content.ReadAsStringAsync(token)));
+            Assert.IsNull(devices.Saved);
             fields["Input.AdapterIds"] = "eth0";
             fields["Input.IncludeIPv6"] = "true";
             using HttpResponseMessage response = await admin.PostAsync(path, new FormUrlEncodedContent(
@@ -114,6 +118,11 @@ public sealed class DeviceCreatePageTests(TestContext context)
             Assert.AreSequenceEqual(new[] { "eth0", "eth1" }, devices.Saved.Follow.AdapterIds);
             Assert.IsTrue(devices.Saved.Follow.IncludeIPv6);
             Assert.AreEqual("example.com", devices.Saved.Address);
+            fields["Input.TargetMode"] = "manual";
+            using HttpResponseMessage manual = await admin.PostAsync(path, new FormUrlEncodedContent(fields), token);
+            Assert.AreEqual(HttpStatusCode.Redirect, manual.StatusCode);
+            Assert.IsEmpty(devices.Saved.Follow!.AdapterIds);
+            Assert.IsFalse(devices.Saved.Follow.IncludeIPv6);
         }, context.CancellationToken);
 
     private static WebApplicationFactory<Program> Site(string identity, Devices devices) =>

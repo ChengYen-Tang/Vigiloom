@@ -72,11 +72,17 @@ public sealed class AgentVersionPageTests(TestContext context)
             using (HttpResponseMessage denied = await reader.GetAsync(editUrl, token))
                 Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
 
+            versions.Result = AgentUpdateResultKind.Succeeded;
+            string pending = WebUtility.HtmlDecode(await reader.GetStringAsync(path, token));
+            Assert.Contains("等待回報", pending);
+            Assert.Contains("2026-11-01 12:00", pending);
+            versions.CurrentId = versions.ResultId;
             versions.Result = AgentUpdateResultKind.RolledBack;
             using HttpResponseMessage page = await reader.GetAsync(path, token);
             page.EnsureSuccessStatusCode();
             string html = WebUtility.HtmlDecode(await page.Content.ReadAsStringAsync(token));
             Assert.Contains("已回滾", html);
+            Assert.DoesNotContain("等待回報", html);
             Assert.DoesNotContain("assign-agent-package", html);
             Assert.DoesNotContain(editUrl, html);
         }, context.CancellationToken);
@@ -127,10 +133,12 @@ public sealed class AgentVersionPageTests(TestContext context)
     }
     private sealed class Versions(Guid agent, Guid package) : IAgentVersionClient
     {
+        public Guid ResultId { get; } = Guid.CreateVersion7();
+        public Guid CurrentId { get; set; } = Guid.CreateVersion7();
         public AgentUpdateResultKind Result { get; set; } = AgentUpdateResultKind.Failed;
         public Task<AgentVersionAssignmentView?> GetAsync(Guid id, CancellationToken token) => Task.FromResult<AgentVersionAssignmentView?>(new(agent, package, "1.2.3", "win-x64", DateTimeOffset.UtcNow, "version", true,
-            "1.1.1", "win-x64", DateTimeOffset.UtcNow, new(Guid.CreateVersion7(), "1.2.3", Result,
-                new DateTimeOffset(2026, 11, 1, 12, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 11, 1, 12, 1, 0, TimeSpan.Zero), false, AgentUpdateFailure.Interrupted)));
+            "1.1.1", "win-x64", DateTimeOffset.UtcNow, new(ResultId, "1.2.3", Result,
+                new DateTimeOffset(2026, 11, 1, 12, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 11, 1, 12, 1, 0, TimeSpan.Zero), false, AgentUpdateFailure.Interrupted)) { UpdateId = CurrentId });
         public Task<AgentPackagePage> PackagesAsync(int page, CancellationToken token) => Task.FromResult(new AgentPackagePage([new(package, "1.2.3", "win-x64", 1, new string('a', 64)) { Cached = true }], 1, false));
         public Task<VersionAssignmentResult> SetAsync(Guid id, AgentVersionAssignmentUpdate update, CancellationToken token) => Task.FromResult(VersionAssignmentResult.Saved);
     }

@@ -8,6 +8,7 @@ public sealed record AgentVersionAssignmentView(Guid AgentId, Guid? PackageId, s
     string? ReportedVersion = null, string? ReportedRuntimeIdentifier = null, DateTimeOffset? ReportedAt = null,
     AgentUpdateResultView? LatestResult = null)
 {
+    public Guid? UpdateId { get; init; }
     public IReadOnlyList<AgentUpdateResultView> RecentResults { get; init; } = [];
 }
 

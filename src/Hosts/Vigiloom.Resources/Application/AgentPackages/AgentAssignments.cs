@@ -12,15 +12,17 @@ namespace Vigiloom.Resources.Application.AgentPackages;
 public sealed class AgentAssignments(IDbContextFactory<ResourcesDbContext> contexts, IPackageLibraryTransport files,
     ResourceWork outbox, TimeProvider clock, IHostAgentVersion? host = null)
 {
+    private sealed record Assignment(Guid? UpdateId, Guid? PackageId, DateTimeOffset AssignedAt, byte[] Version, AgentPackage? Package);
+
     public async Task<AgentVersionAssignmentView?> GetAsync(Guid agentId, CancellationToken token)
     {
         await using ResourcesDbContext db = await contexts.CreateDbContextAsync(token);
         if (!await EligibleAgents(db).AnyAsync(a => a.Id == agentId, token)) return null;
-        var row = await (from assignment in db.AgentVersionAssignments.AsNoTracking()
+        Assignment? row = await (from assignment in db.AgentVersionAssignments.AsNoTracking()
             join package in db.AgentPackages.AsNoTracking() on assignment.PackageId equals package.Id into packages
             from package in packages.DefaultIfEmpty()
             where assignment.AgentId == agentId
-            select new { assignment.PackageId, assignment.AssignedAt, assignment.Version, Package = package }).SingleOrDefaultAsync(token);
+            select new Assignment(assignment.UpdateId, assignment.PackageId, assignment.AssignedAt, assignment.Version, package)).SingleOrDefaultAsync(token);
         AgentVersionObservation? observation = host is null ? null : await host.GetAsync(agentId, token);
         List<AgentUpdateResultView> recent = [];
         if (observation?.RecentReceipts is { Count: > 0 } receipts)
@@ -38,7 +40,8 @@ public sealed class AgentAssignments(IDbContextFactory<ResourcesDbContext> conte
             observation?.ReportedVersion, observation?.ReportedRuntimeIdentifier, observation?.ReportedAt, latest) { RecentResults = recent };
         return new(agentId, row.PackageId, row.Package?.Version, row.Package?.RuntimeIdentifier, row.AssignedAt,
             Convert.ToBase64String(row.Version), row.Package is not null && files.IsCached(row.Package.Sha256, row.Package.ManifestSha256),
-            observation?.ReportedVersion, observation?.ReportedRuntimeIdentifier, observation?.ReportedAt, latest) { RecentResults = recent };
+            observation?.ReportedVersion, observation?.ReportedRuntimeIdentifier, observation?.ReportedAt, latest)
+            { UpdateId = row.UpdateId, RecentResults = recent };
     }
 
     public async Task<AgentVersionTarget?> GetTargetAsync(Guid agentId, CancellationToken token)

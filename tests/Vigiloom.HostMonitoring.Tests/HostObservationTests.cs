@@ -80,6 +80,9 @@ public sealed class HostObservationMigrationTests(TestContext context)
             DeviceAgentState device = new(identity.DeviceId, identity.DeviceGeneration, true);
             AgentRegistrationSummary registration = new(identity.AgentId, identity.DeviceGeneration, DateTimeOffset.UtcNow, null);
             AgentConnectionStatus status = await monitor.GetAsync(device, registration, token);
+            AgentConnectionStatus summary = (await monitor.GetConnectionsAsync([new(device, registration)], token))[identity.DeviceId];
+            Assert.AreEqual(runtime.Version, summary.RuntimeVersion);
+            Assert.AreEqual(1, summary.FailedModuleCount);
             Assert.AreEqual(AgentConnectionState.Online, status.State);
             Assert.AreEqual(capabilities, status.Process?.Capabilities);
             Assert.AreEqual(AgentModule.Inventory, status.Process?.ModuleFailures?.Single().Module);

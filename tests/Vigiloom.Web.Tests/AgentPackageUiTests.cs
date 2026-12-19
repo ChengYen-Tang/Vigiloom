@@ -99,7 +99,9 @@ public sealed class AgentPackageUiTests(TestContext context)
             using HttpResponseMessage response = await client.GetAsync("/settings/agent-packages?releases=1", token);
             response.EnsureSuccessStatusCode();
             IHtmlDocument html = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
-            Assert.Contains("Preview", html.Body!.TextContent);
+            Assert.Contains(" · 預覽版", html.Body!.TextContent);
+            Assert.Contains("已下載", html.Body.TextContent);
+            Assert.IsNull(html.QuerySelector("form[action*='/download?'] input[value='win-x64']"));
             Assert.IsNotNull(html.QuerySelector("section[aria-labelledby='release-list'] a[href='/settings/agent-packages?releases=2']"));
             Assert.IsNull(html.QuerySelector("[aria-labelledby='catalog-title']"));
             IElement? form = html.QuerySelectorAll("form[action='/settings/agent-packages/download?releases=1']")

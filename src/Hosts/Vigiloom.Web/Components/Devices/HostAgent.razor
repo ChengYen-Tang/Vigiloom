@@ -15,8 +15,8 @@
     <StatCard Title="@T("目前版本", "当前版本", "Current version")" Value="@(assignment?.ReportedVersion ?? "—")"
               Detail="@At(assignment?.ReportedAt)" />
     <StatCard Title="@T("指派版本", "指派版本", "Assigned version")" Value="@(assignment?.PackageVersion ?? "—")"
-              Tone="@(Latest is { } result ? ResultTone(result.Result) : "")"
-              Detail="@(Latest is { } work ? JobLabel(work.Result) : assignment?.PackageId is not null ? At(assignment.AssignedAt) : null)" />
+              Tone="@(CurrentResult is { } result ? ResultTone(result.Result) : "")"
+              Detail="@(CurrentResult is { } work ? JobLabel(work.Result) : assignment?.PackageId is not null ? T("等待回報", "等待上报", "Awaiting report") : null)" />
     <StatCard Title="@T("設定套用", "设置应用", "Settings applied")" Value="@SettingsLabel"
               Detail="@(settingsStatus?.AppliedAt is { } applied ? $"{T("上次套用", "上次应用", "Last applied")} {At(applied)}" : null)" />
 </div>
@@ -32,7 +32,7 @@
         <tbody>
             @foreach (Capability item in capabilities)
             {
-                <tr @key="item.Module"><td data-label="@T("模組", "模块", "Module")">@item.Module</td><td data-label="@T("最新狀態", "最新状态", "Latest state")"><span class="badge @item.Tone">@item.State</span></td><td data-label="@T("最近回報", "最近上报", "Last reported") (UTC)">@ConsoleText.Time(item.At, "HH:mm")</td></tr>
+                <tr @key="item.Module"><td data-label="@T("模組", "模块", "Module")">@item.Module</td><td data-label="@T("最新狀態", "最新状态", "Latest state")"><span class="badge @item.Tone">@item.State</span></td><td data-label="@T("最近回報", "最近上报", "Last reported") (UTC)">@ConsoleText.Time(item.At)</td></tr>
             }
         </tbody>
     </table></div>
@@ -55,7 +55,7 @@
             <tbody>
                 @foreach (AgentUpdateResultView item in History)
                 {
-                    <tr @key="item.UpdateId"><td data-label="UTC">@At(item.OccurredAt)</td><td data-label="@T("工作", "任务", "Job")">@T("更新", "更新", "Update")</td><td data-label="@T("目標版本", "目标版本", "Target version")">@item.PackageVersion</td>
+                    <tr @key="item.UpdateId"><td data-label="UTC">@ConsoleText.Time(item.OccurredAt, "yyyy-MM-dd HH:mm")</td><td data-label="@T("工作", "任务", "Job")">@T("更新", "更新", "Update")</td><td data-label="@T("目標版本", "目标版本", "Target version")">@item.PackageVersion</td>
                         <td data-label="@T("結果", "结果", "Result")"><span class="badge @ResultTone(item.Result)">@JobLabel(item.Result)</span></td>
                         <td>@if (item.Failure is { } failure)
                         {
@@ -77,9 +77,10 @@
     private AgentSettingsStatus? settingsStatus;
     private AgentSettingsView? deviceSettings;
     private Capability[] capabilities = [];
-    private AgentUpdateResultView? Latest => assignment?.LatestResult;
+    private AgentUpdateResultView? CurrentResult => assignment is { PackageId: not null, UpdateId: Guid id }
+        ? History.FirstOrDefault(item => item.UpdateId == id) : null;
     private IReadOnlyList<AgentUpdateResultView> History => assignment?.RecentResults is { Count: > 0 } items
-        ? items : Latest is { } latest ? [latest] : [];
+        ? items : assignment?.LatestResult is { } latest ? [latest] : [];
     private string PackageLibrary => new AgentPackageNavigation(Id, Group, null)
     {
         Inventory = InventoryContext.Read(HttpContext.Request.Query),
@@ -170,7 +171,7 @@
         : at is null || !known ? new(module, T("目前未知", "目前未知", "Unknown"), "neutral", at)
         : new(module, T("已回報", "已上报", "Reported"), "good", at);
 
-    private static string? At(DateTimeOffset? timestamp) => timestamp is { } time && time != default ? $"{ConsoleText.Time(time, "HH:mm")} UTC" : null;
+    private static string? At(DateTimeOffset? timestamp) => timestamp is { } time && time != default ? $"{ConsoleText.Time(time)} UTC" : null;
     private string DeviceLink(string suffix, bool rollback = false) =>
         InventoryContext.Read(HttpContext.Request.Query).Detail(QueryHelpers.AddQueryString($"/devices/{Id:D}{suffix}",
             new Dictionary<string, string?> { ["group"] = Group?.ToString("D"), ["rollback"] = rollback ? "true" : null }));

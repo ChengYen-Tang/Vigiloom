@@ -12,7 +12,11 @@ public sealed record AgentConnectionStatus(Guid DeviceId, AgentConnectionState S
     int OfflineAfterSeconds, AgentQueueMonitoring? Queue = null, DateTimeOffset? LastCommittedBatchAt = null,
     AgentBatchTimeObservation? LastBatchTime = null, AgentReceiptCapacity? ReceiptCapacity = null,
     AgentReplayIssueObservation? LastReplayIssue = null, AgentMetricLossMonitoring? MetricLoss = null,
-    AgentProcessMetrics? Process = null);
+    AgentProcessMetrics? Process = null)
+{
+    public string? RuntimeVersion { get; init; }
+    public int? FailedModuleCount { get; init; }
+}
 
 /// <summary>Agent process resource usage from the last accepted heartbeat.</summary>
 public sealed record AgentProcessMetrics(double? CpuPercent, long? WorkingSetBytes, DateTimeOffset ReceivedAt,

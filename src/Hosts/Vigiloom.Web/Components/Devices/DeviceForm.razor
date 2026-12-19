@@ -16,8 +16,15 @@
             <label>@T("設備名稱", "设备名称", "Device name")<InputText id="device-name" @bind-Value="Input.Name" maxlength="256" required /><ValidationMessage For="() => Input.Name" /></label>
             @if (device is { DeepMonitoring: true } && (device.Adapters.Length > 0 || device.Follow is not null))
             {
+                <fieldset class="target-mode">
+                    <legend>@T("Ping 目標", "Ping 目标", "Ping targets")</legend>
+                    <label class="check"><input type="radio" name="Input.TargetMode" value="manual" checked="@(!Input.FollowsAdapters)" />
+                        @T("手動指定 IP 或網域", "手动指定 IP 或域名", "Enter IP or hostname")</label>
+                    <label class="check"><input type="radio" name="Input.TargetMode" value="adapters" checked="@Input.FollowsAdapters" />
+                        @T("跟隨網路介面卡", "跟随网络适配器", "Follow network adapters")</label>
+                </fieldset>
                 <fieldset class="adapter-field">
-                    <legend>@T("跟隨網路介面卡", "跟随网络适配器", "Follow network adapters")</legend>
+                    <legend>@T("自動追蹤 IPv4", "自动跟踪 IPv4", "Track IPv4 automatically")</legend>
                     @{
                         ILookup<bool, NetworkAdapterInfo> choices = device.Adapters
                             .Select(item => item with { Addresses = item.PingAddresses(true).ToArray() })
@@ -43,10 +50,10 @@
                             @missing · @T("目前未偵測到", "当前未检测到", "Not detected")</label>
                     }
                     <label class="check adapter-ipv6"><InputCheckbox @bind-Value="Input.IncludeIPv6" />@T("同時監控 IPv6", "同时监控 IPv6", "Also monitor IPv6")</label>
-                    <small>@T("勾選後自動追蹤 IPv4。全部取消可手動指定 IP 或網域。", "勾选后自动跟踪 IPv4。全部取消可手动指定 IP 或域名。", "Track IPv4 automatically. Clear all to enter an IP or hostname manually.")</small>
+                    @if (adapterError is not null) { <span class="bad" role="alert">@adapterError</span> }
                 </fieldset>
             }
-            <label class="manual-target">@T("主要目標", "主要目标", "Primary target")<InputText id="device-address" @bind-Value="Input.Target" maxlength="253" required /><ValidationMessage For="() => Input.Target" /></label>
+            <label class="manual-target">@T("主要目標", "主要目标", "Primary target")<InputText id="device-address" @bind-Value="Input.Target" maxlength="253" required="@(device is not { DeepMonitoring: true })" /><ValidationMessage For="() => Input.Target" /></label>
             <label class="manual-target">@T("其他目標（每行一個）", "其他目标（每行一个）", "Other targets (one per line)")<InputTextArea @bind-Value="Input.Targets" rows="3" /></label>
             <label class="check"><InputCheckbox @bind-Value="Input.Enabled" />@T("啟用 Ping", "启用 Ping", "Enable Ping")</label>
             @if (options.Length > 0)
@@ -115,6 +122,7 @@
     private readonly List<PublicationTemplateItem> templates = [];
     private PublicationTemplateItem? SelectedTemplate => templates.FirstOrDefault(item => item.Id == Input?.Template);
     private DeviceDetails? device;
+    private string? adapterError;
     private DeviceGroupOption[] options = [];
     private string? error;
     private bool confirm;
@@ -150,6 +158,7 @@
         {
             Name = device?.Name ?? "", Target = device?.ManualTargets?.FirstOrDefault() ?? device?.Address ?? "",
             Targets = string.Join("\n", device?.ManualTargets?.Skip(1) ?? device?.AdditionalTargets ?? []),
+            TargetMode = device?.Follow is null ? "manual" : "adapters",
             AdapterIds = device?.Follow?.AdapterIds, IncludeIPv6 = device?.Follow?.IncludeIPv6 ?? false,
             Visibility = publication?.Public == true ? "public" : "private",
             Template = publication?.Public == true ? publication.TemplateId : templates.FirstOrDefault(item => item.IsDefault)?.Id,
@@ -164,6 +173,26 @@
             !Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return;
 
         CancellationToken token = HttpContext.RequestAborted;
+        if (device is { DeepMonitoring: true } && Input.FollowsAdapters)
+        {
+            if (Input.AdapterIds is not { Length: > 0 })
+            {
+                adapterError = T("請選擇至少一張網路介面卡", "请选择至少一张网络适配器", "Select at least one network adapter");
+                return;
+            }
+            Input.Target = device.ManualTargets?.FirstOrDefault() ?? device.Address;
+            Input.Targets = string.Join("\n", device.ManualTargets?.Skip(1) ?? device.AdditionalTargets);
+        }
+        else
+        {
+            Input.AdapterIds = null;
+            Input.IncludeIPv6 = false;
+            if (string.IsNullOrWhiteSpace(Input.Target))
+            {
+                error = T("請輸入主要目標", "请输入主要目标", "Enter a primary target");
+                return;
+            }
+        }
         bool makePublic = Input.Visibility == "public";
         PublicationTemplateItem? template = makePublic ? SelectedTemplate : null;
         if (makePublic && (publication is null || Input.Template.HasValue && template is null))
@@ -213,7 +242,9 @@
     private sealed class Values
     {
         [Required, StringLength(256)] public string Name { get; set; } = "";
-        [Required, StringLength(253)] public string Target { get; set; } = "";
+        public string? TargetMode { get; set; }
+        public bool FollowsAdapters => TargetMode == "adapters";
+        [StringLength(253)] public string Target { get; set; } = "";
         public string? Targets { get; set; }
         public string? Version { get; set; }
         public bool Enabled { get; set; } = true;

@@ -89,12 +89,16 @@ public sealed class HostAgentMonitoring(IDbContextFactory<HostMonitoringDbContex
         return result;
     }
 
+    private sealed record Heartbeat(Guid Id, Guid DeviceId, long DeviceGeneration, DateTimeOffset? LastHeartbeatAt,
+        int HeartbeatSafetyIntervalSeconds, string? RuntimeVersion, string? Modules);
+
     public async Task<IReadOnlyDictionary<Guid, AgentConnectionStatus>> GetConnectionsAsync(IReadOnlyList<DeviceAgentOverview> devices, CancellationToken token)
     {
         Guid[] ids = devices.Where(x => x.Device.Eligible && x.Registration is not null).Select(x => x.Registration!.Id).ToArray();
         await using HostMonitoringDbContext db = await contexts.CreateDbContextAsync(token);
-        var statuses = await db.AgentStatuses.AsNoTracking().Where(x => ids.Contains(x.Id))
-            .Select(x => new { x.Id, x.DeviceId, x.DeviceGeneration, x.LastHeartbeatAt, x.HeartbeatSafetyIntervalSeconds })
+        Dictionary<Guid, Heartbeat> statuses = await db.AgentStatuses.AsNoTracking().Where(x => ids.Contains(x.Id))
+            .Select(x => new Heartbeat(x.Id, x.DeviceId, x.DeviceGeneration, x.LastHeartbeatAt,
+                x.HeartbeatSafetyIntervalSeconds, x.RuntimeVersion, x.RuntimeModuleFailuresJson))
             .ToDictionaryAsync(x => x.Id, token);
         DateTimeOffset now = clock.GetUtcNow();
         return devices.ToDictionary(x => x.Device.DeviceId, item =>
@@ -104,7 +108,7 @@ public sealed class HostAgentMonitoring(IDbContextFactory<HostMonitoringDbContex
             if (!device.Eligible) return new AgentConnectionStatus(device.DeviceId, AgentConnectionState.Disabled, null, AgentMonitoring.OfflineAfterSeconds);
             if (registration is null || registration.RevokedAt is not null || registration.DeviceGeneration != device.Generation)
                 return new AgentConnectionStatus(device.DeviceId, AgentConnectionState.NotRegistered, null, AgentMonitoring.OfflineAfterSeconds);
-            statuses.TryGetValue(registration.Id, out var status);
+            statuses.TryGetValue(registration.Id, out Heartbeat? status);
             if (status is not null && (status.DeviceId != device.DeviceId || status.DeviceGeneration != device.Generation))
                 throw new InvalidOperationException("Host status does not match the current Agent registration.");
             int timeout = Math.Max(AgentMonitoring.OfflineAfterSeconds, (status?.HeartbeatSafetyIntervalSeconds ?? 30) * 3);
@@ -113,7 +117,11 @@ public sealed class HostAgentMonitoring(IDbContextFactory<HostMonitoringDbContex
             AgentConnectionState state = basis > now ? AgentConnectionState.ClockUncertain
                 : now - basis >= TimeSpan.FromSeconds(timeout) ? AgentConnectionState.Offline
                 : last is null ? AgentConnectionState.AwaitingFirstHeartbeat : AgentConnectionState.Online;
-            return new AgentConnectionStatus(device.DeviceId, state, last, timeout);
+            return new AgentConnectionStatus(device.DeviceId, state, last, timeout)
+            {
+                RuntimeVersion = status?.RuntimeVersion,
+                FailedModuleCount = Domain.AgentStatus.ReadModules(status?.Modules)?.Failures?.Count
+            };
         });
     }
 
@@ -177,6 +185,10 @@ public sealed class HostAgentMonitoring(IDbContextFactory<HostMonitoringDbContex
         Domain.AgentStatus.ModuleStatus? modules = agent.ReadModules();
         AgentProcessMetrics? process = agent.RuntimeReportedAt is { } runtimeAt && (agent.RuntimeCpuPercent is not null || agent.RuntimeWorkingSetBytes is not null || modules is not null || agent.RuntimeIdentifier is not null)
             ? new AgentProcessMetrics(agent.RuntimeCpuPercent, agent.RuntimeWorkingSetBytes, runtimeAt, modules?.Failures, modules?.Capabilities, agent.RuntimeIdentifier) : null;
-        return new(device.DeviceId, state, agent.LastHeartbeatAt, offlineAfter, queue, batchTime?.ReceivedAt, batchTime, capacity, issue, metricLoss, process);
+        return new(device.DeviceId, state, agent.LastHeartbeatAt, offlineAfter, queue, batchTime?.ReceivedAt, batchTime, capacity, issue, metricLoss, process)
+        {
+            RuntimeVersion = agent.RuntimeVersion,
+            FailedModuleCount = modules?.Failures?.Count
+        };
     }
 }

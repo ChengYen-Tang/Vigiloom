@@ -75,6 +75,18 @@ public sealed class WorkspaceOverviewTests(TestContext context)
         Assert.AreEqual(1, overview.Agents.Healthy);
         Assert.AreEqual(1, overview.Ping.Healthy);
         Assert.AreEqual(suppliesBinding, reader.ReceivedBinding);
+        if (suppliesBinding)
+        {
+            string dashboard = WebUtility.HtmlDecode(await client.GetStringAsync("/", token));
+            Assert.Contains("Agent · 連線中", dashboard);
+            Assert.Contains("Ping · 可達", dashboard);
+            using HttpClient admin = PingTestSite.Client(factory);
+            await PingTestSite.LoginAsync(admin, "admin", token);
+            string recent = WebUtility.HtmlDecode(await admin.GetStringAsync("/devices/agent-install?view=status", token));
+            Assert.Contains("0.1.0-preview.10", recent);
+            Assert.Contains("異常模組數", recent);
+            Assert.Contains($"/devices/{hostId:D}?tab=agent", recent);
+        }
         reader.Fail = true;
         WorkspaceOverview? unavailable = await client.GetFromJsonAsync<WorkspaceOverview>("/api/v1/workspace/overview", token);
         Assert.IsNotNull(unavailable);
@@ -127,7 +139,8 @@ public sealed class WorkspaceOverviewTests(TestContext context)
         public Task<IReadOnlyDictionary<Guid, AgentConnectionStatus>> GetConnectionsAsync(IReadOnlyList<Guid> deviceIds, CancellationToken token) =>
             Fail ? throw new HttpRequestException("Host service unavailable") :
                 Task.FromResult<IReadOnlyDictionary<Guid, AgentConnectionStatus>>(deviceIds.ToDictionary(id => id,
-                    id => new AgentConnectionStatus(id, AgentConnectionState.Online, DateTimeOffset.UtcNow, 90)));
+                    id => new AgentConnectionStatus(id, AgentConnectionState.Online, DateTimeOffset.UtcNow, 90)
+                        { RuntimeVersion = "0.1.0-preview.10", FailedModuleCount = 1 }));
     }
     [TestMethod]
     [TestCategory("Browser")]

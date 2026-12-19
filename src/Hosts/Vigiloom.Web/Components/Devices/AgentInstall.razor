@@ -3,6 +3,7 @@
 @page "/settings/agent-packages"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = AccessPolicies.Administrator)]
 @using Vigiloom.Contracts.Agent
+@using Vigiloom.Web.Workspace
 @using Vigiloom.Web.AgentPackages
 @inject IAgentPackageQuery Packages
 @inject RemoteAgentReleases Releases
@@ -60,15 +61,23 @@ else
                 @if (releases?.Items.Count == 0) { <p class="muted">@T("本頁沒有發布版本", "本页没有发布版本", "No releases on this page")</p> }
                 @foreach (AgentRelease release in releases?.Items ?? [])
                 {
-                    <details><summary>@release.Version @if (release.Preview) { <small>Preview</small> }</summary>
+                    <details>
+                        <summary>@release.Version@if (release.Preview) { <small> · @T("預覽版", "预览版", "Preview")</small> }</summary>
                         <ul class="list">
                         @foreach (AgentReleaseAsset asset in release.Assets)
                         {
                             <li class="heading"><span>@asset.RuntimeIdentifier</span>
-                                <form method="post" action="@Location.Url("/settings/agent-packages/download")">
-                                    <AntiforgeryToken /><input type="hidden" name="version" value="@release.Version" /><input type="hidden" name="runtimeIdentifier" value="@asset.RuntimeIdentifier" />
-                                    <button class="button" type="submit">@T("下載至平台", "下载至平台", "Cache on platform")</button>
-                                </form>
+                                @if (cached.Contains((release.Version, asset.RuntimeIdentifier, asset.Sha256.ToLowerInvariant(), asset.Size)))
+                                {
+                                    <span class="badge good">@T("已下載", "已下载", "Downloaded")</span>
+                                }
+                                else
+                                {
+                                    <form method="post" action="@Location.Url("/settings/agent-packages/download")">
+                                        <AntiforgeryToken /><input type="hidden" name="version" value="@release.Version" /><input type="hidden" name="runtimeIdentifier" value="@asset.RuntimeIdentifier" />
+                                        <button class="button" type="submit">@T("下載至平台", "下载至平台", "Cache on platform")</button>
+                                    </form>
+                                }
                             </li>
                         }
                         </ul>
@@ -168,13 +177,10 @@ else
     @if (!Library && View == "status")
     {
         <section class="card">
-            <h2>@T("最近回報設備", "最近上报设备", "Recently reporting devices")</h2>
+            <h2>@T("最近回報的主機", "最近上报的主机", "Recently reporting hosts")</h2>
             @if (statusError is not null) { <p class="muted">@statusError</p> }
-            <ul class="list">
-                @foreach (WorkspaceItem item in agents)
-                { <li class="heading"><span>@item.Name · @item.State</span><small>@ConsoleText.Time(item.ObservedAt) UTC</small><a class="button" href="@($"/devices/{item.Id:D}?tab=agent")">@T("查看 Agent", "查看 Agent", "View Agent")</a></li> }
-            </ul>
-            @if (agents.Count == 0 && statusError is null) { <p class="muted">@T("尚無 Agent 回報", "暂无 Agent 上报", "No Agent reports yet")</p> }
+            else if (agents.Count == 0) { <p class="muted">@T("尚無 Agent 回報", "暂无 Agent 上报", "No Agent reports yet")</p> }
+            else { <RecentAgents Hosts="agents" /> }
         </section>
     }
     @if (Uninstall && !IsLibraryBackground && !Library)
@@ -204,7 +210,8 @@ else
     private AgentPackageView[] installable = [];
     private AgentReleasePage? releases;
     private AgentPackageView? selected;
-    private IReadOnlyList<WorkspaceItem> agents = [];
+    private IReadOnlyList<RecentAgent> agents = [];
+    private HashSet<(string Version, string Runtime, string Hash, long Size)> cached = [];
     private string? error;
     private string? statusError;
     private AgentPackageNavigation Location => AgentPackageNavigation.Read(HttpContext.Request.Query);
@@ -230,7 +237,14 @@ else
             {
                 if (Library && ReleasePage.HasValue)
                 {
-                    if (ReleasePage is > 0 and <= 100) releases = await Releases.GetAsync(ReleasePage.Value, token);
+                    if (ReleasePage is > 0 and <= 100)
+                    {
+                        releases = await Releases.GetAsync(ReleasePage.Value, token);
+                        string[] versions = releases.Items.Select(item => item.Version).Distinct().ToArray();
+                        if (versions.Length > 0)
+                            cached = (await Packages.GetVersionsAsync(versions, token)).Where(item => item.Cached)
+                                .Select(item => (item.Version, item.RuntimeIdentifier, item.Sha256.ToLowerInvariant(), item.Size)).ToHashSet();
+                    }
                     return;
                 }
                 packages = await Packages.GetAsync(Math.Clamp(Page ?? 1, 1, 1000), token);
@@ -251,10 +265,7 @@ else
         }
         try
         {
-            Vigiloom.Web.Workspace.WorkspaceOverviewReader overview = Services.GetRequiredService<Vigiloom.Web.Workspace.WorkspaceOverviewReader>();
-            WorkspaceSection recent = (await overview.ReadDeviceSectionsAsync(token, includeSelf: true)).Agents;
-            agents = recent.Items.Where(item => item.ObservedAt.HasValue).OrderByDescending(item => item.ObservedAt).ToArray();
-            statusError = recent.Unavailable ? ReportUnavailable : null;
+            agents = await Services.GetRequiredService<WorkspaceOverviewReader>().ReadRecentAgentsAsync(token);
         }
         catch (Exception exception) when (!token.IsCancellationRequested)
         {
