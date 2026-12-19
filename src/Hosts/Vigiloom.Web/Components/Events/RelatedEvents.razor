@@ -26,8 +26,8 @@
             @for (int i = 0; i < data.Items.Count; i++)
             {
                 EventTimelineEntry entry = data.Items[i];
-                <tr><td data-label="@T("來源", "来源", "Source")">@Investigation.SourceLabel(entry.Source)</td>
-                    <td data-label="@T("事件", "事件", "Event")"><a href="@PageLink(Number, i)">@entry.Summary ›</a></td><td data-label="UTC">@ConsoleText.Time(entry.Time, "MM/dd HH:mm")</td></tr>
+                <tr><td data-label="@T("來源", "来源", "Source")">@TimelineText.Source(entry)</td>
+                    <td data-label="@T("事件", "事件", "Event")"><a href="@PageLink(Number, i)"><span class="event-preview">@TimelineText.Preview(entry)</span></a></td><td data-label="UTC">@TimelineText.Time(entry)</td></tr>
             }
             </tbody>
         </table></div>

@@ -53,6 +53,7 @@ public sealed class InternalApiTests
             Guid source = Guid.CreateVersion7();
             Group group = new("Applications", now);
             Group self = new("Self", now);
+            Device hostDevice = new("QA host", "qa.test", true, now);
             ApplicationService selfService = new(source, "self", "prod", "Self", "", now);
             ApplicationService[] services = Enumerable.Range(0, 301).Select(index =>
                 new ApplicationService(source, $"app-{index:D3}", "prod", $"Application {index:D3}", "", now)).ToArray();
@@ -62,11 +63,23 @@ public sealed class InternalApiTests
                 db.Groups.AddRange(group, self);
                 db.ApplicationServices.AddRange(services);
                 db.ApplicationServices.Add(selfService);
+                db.Devices.Add(hostDevice);
                 db.ServiceGroups.AddRange(new ServiceGroup(group.Id, services[0].Id), new(self.Id, selfService.Id));
                 await db.SaveChangesAsync(token);
             }
 
             using HttpClient client = host.CreateClient();
+            using HttpResponseMessage lookup = await client.PostAsJsonAsync("/internal/v1/resource-names",
+                new ResourceNameQuery([hostDevice.Id, selfService.Id], [services[0].Id]), token);
+            lookup.EnsureSuccessStatusCode();
+            ResourceNames? names = await lookup.Content.ReadFromJsonAsync<ResourceNames>(token);
+            Assert.IsNotNull(names);
+            Assert.HasCount(1, names.Devices);
+            Assert.HasCount(1, names.Services);
+            Assert.AreEqual("QA host", names.Find(hostDevice.Id, "device"));
+            Assert.AreEqual("Application 000 · prod", names.Find(services[0].Id, "service"));
+            Assert.IsNull(names.Find(selfService.Id, "device"));
+
             const string catalogue = "/internal/v1/group-management/services?ungrouped=false&excludeSelf=true";
             GroupServiceOverviewPage? first = await client.GetFromJsonAsync<GroupServiceOverviewPage>($"{catalogue}&overview=true&page=1", token);
             Assert.IsNotNull(first);

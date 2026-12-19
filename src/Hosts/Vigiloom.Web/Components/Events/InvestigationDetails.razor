@@ -10,7 +10,8 @@
 <section class="card" aria-labelledby="event-detail">
     <div class="heading"><div>
         <h2 id="event-detail">@(Event.Source == "sigma" ? T("Sigma 偵測結果", "Sigma 检测结果", "Sigma detection result") : Event.Summary)</h2>
-        <small>@ConsoleText.Time(Event.Time) UTC · @Investigation.SourceLabel(Event.Source)</small>
+        @if (Target is not null) { <div class="event-target">@Target</div> }
+        <small>@TimelineText.Time(Event) UTC · @Investigation.SourceLabel(Event.Source)</small>
     </div></div>
     @if (Event.Source == "sigma")
     {
@@ -51,6 +52,7 @@
 
 @code {
     [Parameter, EditorRequired] public EventTimelineEntry Event { get; set; } = default!;
+    [Parameter] public string? Target { get; set; }
     [Parameter] public Guid? Group { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private ServiceHttpMetrics? metrics;

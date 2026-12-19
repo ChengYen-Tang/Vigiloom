@@ -3,6 +3,9 @@
 @using Vigiloom.Contracts.Notifications
 @using Microsoft.AspNetCore.WebUtilities
 @using Vigiloom.Web.Components.Events
+@using Vigiloom.Contracts.Resources
+@using Vigiloom.Web.Events
+@inject RemoteResourceNames Names
 @inject INotificationReader Reader
 @inject NavigationManager Navigation
 
@@ -26,10 +29,25 @@
     else if (notifications is { Items.Count: > 0 })
     {
         <section class="card">
-            <div class="table record-table"><table>
-                <thead><tr><th>UTC</th><th>@T("來源", "来源", "Source")</th><th>@T("事件", "事件", "Event")</th><th>@T("明細", "明细", "Details")</th></tr></thead>
-                <tbody>@foreach (NotificationView item in notifications?.Items ?? [])
-                { <tr @key="item.Id"><td data-label="UTC">@ConsoleText.Time(item.OccurredAt)</td><td data-label="@T("來源", "来源", "Source")">@item.Source</td><td data-label="@T("事件", "事件", "Event")">@item.Title</td><td data-label="@T("明細", "明细", "Details")">@item.Detail</td></tr> }</tbody>
+            <div class="table record-table notice-list"><table>
+                <thead><tr><th>UTC</th><th>@TargetLabel</th><th>@EventLabel</th><th>@DetailsLabel</th></tr></thead>
+                <tbody>
+                @foreach (NotificationView item in notifications.Items)
+                {
+                    <tr @key="item.Id">
+                        <td data-label="UTC"><time>@ConsoleText.Time(item.OccurredAt, "MM/dd HH:mm:ss")</time></td>
+                        <td data-label="@TargetLabel"><strong>@Target(item)</strong></td>
+                        <td data-label="@EventLabel"><span class="status-mark @Tone(item.Title)">@item.Title</span></td>
+                        <td>
+                            <details>
+                                <summary>@DetailsLabel</summary>
+                                <small>@T("來源", "来源", "Source") · @item.Source</small>
+                                <p class="log-text">@item.Detail</p>
+                            </details>
+                        </td>
+                    </tr>
+                }
+                </tbody>
             </table></div>
             <nav class="actions" aria-label="Pagination">
                 @if (Number > 1) { <a class="button" href="@Navigation.GetUriWithQueryParameter("deliveryPage", Number - 1)">@T("上一頁", "上一页", "Previous")</a> }
@@ -50,6 +68,22 @@
     [SupplyParameterFromQuery] private bool Security { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private NotificationPage? notifications;
+    private ResourceNames names = new([], []);
+    private static string TargetLabel => T("目前名稱", "当前名称", "Current name");
+    private static string EventLabel => T("事件", "事件", "Event");
+    private static string DetailsLabel => T("通知明細", "通知明细", "Details");
+    private static string Kind(NotificationView item) => item.Source == "service-health" ? "service" : "device";
+    private string Target(NotificationView item) => item.ResourceId is Guid id
+        ? names.Find(id, Kind(item)) ?? TimelineText.Unknown(id)
+        : Investigation.SourceLabel(item.Source);
+
+    private static string Tone(string title) => title switch
+    {
+        "Ping recovered" or "Service health recovered" => "good",
+        "Ping unreachable" or "Service health unhealthy" => "bad",
+        "Service health degraded" or "Behavior rule matched" => "warn",
+        _ => "muted"
+    };
     private int Number => Math.Clamp(Page ?? 1, 1, 1000);
     private static string Title => T("通知與派送", "通知与派送", "Notifications and delivery");
     [SupplyParameterFromQuery] private bool Line { get; set; }
@@ -64,6 +98,10 @@
 
     protected override async Task OnParametersSetAsync()
     {
-        if (!ShowLine) notifications = await Reader.GetRecentAsync(new(Number), HttpContext.RequestAborted);
+        if (ShowLine) return;
+        CancellationToken token = HttpContext.RequestAborted;
+        notifications = await Reader.GetRecentAsync(new(Number), token);
+        names = await Names.ReadAsync(notifications.Items.Where(item => item.ResourceId.HasValue)
+            .Select(item => (item.ResourceId!.Value, Kind(item))), token);
     }
 }

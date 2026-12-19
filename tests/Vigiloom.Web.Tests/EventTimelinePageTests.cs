@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Vigiloom.Contracts.Events;
 using Vigiloom.Contracts.Groups;
+using Vigiloom.Contracts.Resources;
+using Vigiloom.Contracts.Vulnerabilities;
 using Vigiloom.Testing.SqlServer;
 using Vigiloom.Web.Events;
 using Vigiloom.Web.Groups;
@@ -32,6 +34,8 @@ public sealed class EventTimelinePageTests(TestContext context)
                 builder.ConfigureTestServices(services =>
                 {
                     services.AddHttpClient<RemoteGroupManagement>().ConfigurePrimaryHttpMessageHandler(() => new Groups());
+                    services.AddHttpClient<RemoteResourceNames>().ConfigurePrimaryHttpMessageHandler(() => new Names());
+                    services.AddSingleton<IVulnerabilityClient>(new Findings());
                     services.AddHttpClient<RemoteTimelineReader>().ConfigurePrimaryHttpMessageHandler(() => new Timeline());
                 });
             });
@@ -57,6 +61,27 @@ public sealed class EventTimelinePageTests(TestContext context)
             Assert.Contains("search=package", next);
             using HttpResponseMessage second = await reader.GetAsync(next, token);
             Assert.Contains("package B evidence", WebUtility.HtmlDecode(await second.Content.ReadAsStringAsync(token)));
+            using HttpResponseMessage logs = await reader.GetAsync("/events?source=host-log", token);
+            logs.EnsureSuccessStatusCode();
+            document = await new AngleSharp.Html.Parser.HtmlParser().ParseDocumentAsync(await logs.Content.ReadAsStringAsync(token), token);
+            AngleSharp.Dom.IHtmlCollection<AngleSharp.Dom.IElement> entries = document.QuerySelectorAll("#timeline li");
+            Assert.HasCount(2, entries);
+            Assert.Contains("QA host", entries[0].TextContent);
+            Assert.Contains("11:32:10 收件", entries[0].TextContent);
+            Assert.Contains("journal", entries[0].TextContent);
+            Assert.AreEqual("network ready", entries[0].QuerySelector(".event-preview")!.TextContent);
+            Assert.AreEqual("QA host", document.QuerySelector(".event-target")!.TextContent);
+            Assert.Contains("daemon stopped", entries[1].TextContent);
+            Assert.IsNull(entries[1].QuerySelector("script"));
+
+            using HttpResponseMessage security = await reader.GetAsync("/security?source=vulnerability", token);
+            security.EnsureSuccessStatusCode();
+            document = await new AngleSharp.Html.Parser.HtmlParser().ParseDocumentAsync(await security.Content.ReadAsStringAsync(token), token);
+            Assert.Contains("未分級", document.QuerySelector(".risk-key")!.TextContent);
+            Assert.Contains("無法判定風險高低", document.QuerySelector(".risk-summary")!.TextContent);
+            Assert.Contains("目前待修補漏洞 · —", document.QuerySelector(".analysis h2")!.TextContent);
+            Assert.IsNull(document.QuerySelector(".risk-key .good"));
+
             using HttpResponseMessage inverted = await reader.GetAsync($"/api/v1/events?groupId={Groups.Id:D}&from=2026-11-22T00:00:00Z&until=2026-11-21T00:00:00Z", token);
             Assert.AreEqual(HttpStatusCode.BadRequest, inverted.StatusCode);
         }, context.CancellationToken);
@@ -69,14 +94,45 @@ public sealed class EventTimelinePageTests(TestContext context)
             new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new GroupPage(
                 [new GroupDetails(Id, "QA", null, 0, 0, 0, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, "1")], 1, 50, 1)) });
     }
+    private sealed class Names : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            ResourceNameQuery? input = await request.Content!.ReadFromJsonAsync<ResourceNameQuery>(token);
+            Assert.IsNotNull(input);
+            Assert.HasCount(1, input.DeviceIds);
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(new ResourceNames(new() { [Groups.Id] = "QA host" }, [])) };
+        }
+    }
+
+    private sealed class Findings : IVulnerabilityClient
+    {
+        public Task<CurrentVulnerabilityPage?> GetCurrentAsync(Guid deviceId, int page, string? search, int? state, CancellationToken token, int gapPage = 1, string? rankingVersion = null) =>
+            Task.FromResult<CurrentVulnerabilityPage?>(new(VulnerabilityCoverageStatus.Current, 1, 1, [], 1, false));
+
+        public Task<VulnerabilityHistoryPage?> GetHistoryAsync(Guid deviceId, Guid findingId, DateTimeOffset from, DateTimeOffset until, string? cursor, CancellationToken token) =>
+            throw new NotSupportedException();
+    }
+
     private sealed class Timeline : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(
-            request.Method == HttpMethod.Post ? new HttpResponseMessage(HttpStatusCode.NoContent) :
-                new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(request.RequestUri!.Query.Contains("source=inventory", StringComparison.Ordinal)
-                    ? new EventTimelinePage([
-                        new("inventory", DateTimeOffset.UtcNow, Groups.Id, "device", "package A", "package A evidence", "/devices"),
-                        new("inventory", DateTimeOffset.UtcNow, Groups.Id, "device", "package B", "package B evidence", "/devices")], 2, false, false)
-                    : new EventTimelinePage([], 1, false, false)) });
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            if (request.Method == HttpMethod.Post) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+            DateTimeOffset received = new(2026, 12, 19, 11, 32, 10, TimeSpan.Zero);
+            string? source = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri!.Query).GetValueOrDefault("source");
+            EventTimelineEntry[] rows = source switch
+            {
+                "inventory" => [
+                    new("inventory", received, Groups.Id, "device", "package A", "package A evidence", "/devices"),
+                    new("inventory", received, Groups.Id, "device", "package B", "package B evidence", "/devices")],
+                "host-log" => [
+                    new("host-log", received, Groups.Id, "device", "主機日誌：journal", "network ready", "/devices"),
+                    new("host-log", received, Groups.Id, "device", "主機日誌：journal", "<script>daemon stopped</script>", "/devices")],
+                "vulnerability" => [new("vulnerability", received, Groups.Id, "device", "CVE", "evidence", "/devices?search=CVE")],
+                _ => []
+            };
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new EventTimelinePage(rows, 1, false, false)) });
+        }
     }
 }

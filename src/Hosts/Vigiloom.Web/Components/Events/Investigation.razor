@@ -7,6 +7,8 @@
 @using Microsoft.AspNetCore.WebUtilities
 @using Vigiloom.Contracts.Events
 @using Vigiloom.Web.Events
+@using Vigiloom.Contracts.Resources
+@inject RemoteResourceNames Names
 @inject EventTimelineReader Timeline
 @inject EventTimelineAudit Audit
 @inject NavigationManager Navigation
@@ -81,7 +83,7 @@
     @if (failed) { <p role="alert" class="card bad">@T("暫時無法取得事件", "暂时无法取得事件", "Events are temporarily unavailable")</p> }
     else if (Security)
     {
-        <VulnerabilityDistribution Events="items" Group="Group" ShowDistribution="@(Filter is null or "vulnerability")" EvidenceLink="@(index => Link(Number, index))"
+        <VulnerabilityDistribution Names="names" Events="items" Group="Group" ShowDistribution="@(Filter is null or "vulnerability")" EvidenceLink="@(index => Link(Number, index))"
                                    SelectedIndex="@(IsDialogBackground || Selection is null ? null : Selected)" CloseUrl="@Link(Number)" />
         <section>
             <nav class="actions" aria-label="@T("分頁", "分页", "Pages")">
@@ -111,8 +113,9 @@
                             EventTimelineEntry entry = items[index];
                             <li>
                                 <a href="@EventLink(index)" aria-current="@(index == Selected ? "true" : null)">
-                                    <small><time>@ConsoleText.Time(entry.Time, "MM/dd HH:mm")</time> · @SourceLabel(entry.Source)</small>
-                                    <span>@entry.Summary</span>
+                                    <small><time>@TimelineText.Time(entry)</time> · @TimelineText.Source(entry)</small>
+                                    <strong>@Target(entry)</strong>
+                                    <span class="event-preview">@TimelineText.Preview(entry)</span>
                                 </a>
                             </li>
                         }
@@ -130,7 +133,7 @@
                             <EventNavigation Index="Selected" Count="items.Length" Link="EventLink" />
                             <a class="button timeline-return" href="@(Link(Number, Selected) + "#timeline")">@T("回到時間線", "回到时间线", "Back to timeline")</a>
                         </div>
-                        <InvestigationDetails Event="items[Selected]" Group="Group" />
+                        <InvestigationDetails Target="@Target(items[Selected])" Event="items[Selected]" Group="Group" />
                     </div>
                 }
             </div>
@@ -162,6 +165,8 @@
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private EventTimelinePage? data;
     private EventTimelineEntry[] items = [];
+    private ResourceNames names = new([], []);
+    private string Target(EventTimelineEntry entry) => names.Find(entry.ResourceId, entry.ResourceKind) ?? TimelineText.Unknown(entry.ResourceId);
     private bool failed;
     private DateTimeOffset from;
     private DateTimeOffset until;
@@ -194,6 +199,7 @@
             data = await Timeline.GetAsync(query, token);
             if (!IsDialogBackground) await Audit.RecordAsync(actor, query, data.Items.Count, false, token);
             items = data.Items.Where(entry => !Security || SecuritySources.Contains(entry.Source, StringComparer.Ordinal)).ToArray();
+            names = IsDialogBackground ? new([], []) : await Names.ReadAsync(items.Select(entry => (entry.ResourceId, entry.ResourceKind)), token);
             failed = false;
         }
         catch (Exception exception) when (!token.IsCancellationRequested)

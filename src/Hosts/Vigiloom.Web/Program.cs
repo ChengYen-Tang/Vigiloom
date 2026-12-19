@@ -134,6 +134,13 @@ builder.Services.AddHttpClient<Vigiloom.Web.Groups.RemoteGroupManagement>((servi
 })
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<IGroupManagement>(services => services.GetRequiredService<Vigiloom.Web.Groups.RemoteGroupManagement>());
+builder.Services.AddHttpClient<Vigiloom.Web.Events.RemoteResourceNames>((services, client) =>
+{
+    string? url = services.GetRequiredService<IConfiguration>()["Services:Resources:Url"];
+    if (!string.IsNullOrWhiteSpace(url)) client.BaseAddress = new Uri(url.TrimEnd('/') + "/");
+    client.Timeout = TimeSpan.FromSeconds(3);
+})
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).AddServiceDiscovery();
 builder.Services.AddScoped<Vigiloom.Web.Events.EventTimelineReader>();
 builder.Services.AddScoped<Vigiloom.Web.Operations.AuditQueryReader>();
 builder.Services.AddHttpClient<Vigiloom.Web.Operations.RemoteAuditQuery>((services, client) =>

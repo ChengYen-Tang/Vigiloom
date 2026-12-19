@@ -379,7 +379,9 @@ h1[tabindex="-1"]:focus { outline: none; }
 .event-index .list li { padding: 0; }
 .event-index .list a {
     display: grid;
-    padding: 11px 12px;
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
+    padding: 12px;
     border-left: 3px solid transparent;
     gap: 4px;
     color: var(--text);
@@ -387,7 +389,30 @@ h1[tabindex="-1"]:focus { outline: none; }
 }
 .event-index .list a:hover { background: var(--raised); }
 .event-index .list [aria-current] { background: var(--active); border-color: var(--accent); }
-.event-index time { font-variant-numeric: tabular-nums; }
+.event-index time, .notice-list time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.event-preview {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    font-size: .93rem;
+}
+.event-index .event-preview { color: var(--muted); font-weight: 400; -webkit-line-clamp: 3; }
+.event-target { margin-block: 4px; overflow-wrap: anywhere; font-weight: 600; }
+.risk-summary .segments { height: 8px; border-radius: 4px; }
+.risk-summary .segments span { background-color: currentColor; }
+.risk-summary .unrated { color: var(--muted); }
+.risk-key { gap: 16px; font-variant-numeric: tabular-nums; }
+.notice-list summary { color: var(--accent); width: fit-content; }
+.notice-list details[open] summary { margin-bottom: 8px; }
+.notice-list .log-text { margin-top: 4px; }
+@media (min-width: 701px) {
+    .notice-list table { table-layout: fixed; }
+    .notice-list th:first-child { width: 148px; }
+    .notice-list th:last-child { width: 22%; }
+    .notice-list td { overflow-wrap: anywhere; }
+}
 .event-selection { min-width: 0; }
 #event-controls, #event-detail, #timeline { scroll-margin-top: 32px; }
 .timeline-return { display: none; }
@@ -512,7 +537,7 @@ dialog.connection-notice::backdrop { background: #10121abf; }
 .host-log-filters select, .host-log-filters input[type="search"] { padding-block: 6px; }
 .inventory-summary { display: flex; flex-wrap: wrap; gap: 8px 34px; }
 .inventory-summary > div { display: grid; gap: 3px; }
-@media (min-width: 821px) { .investigation-split { grid-template-columns: minmax(240px, .75fr) minmax(0, 1.75fr); } }
+@media (min-width: 821px) { .investigation-split { grid-template-columns: minmax(288px, 2fr) minmax(0, 3fr); } }
 
 .agent-collection, .agent-feature-card { display: grid; gap: 16px; min-width: 0; }
 .agent-collection .tabs { padding-bottom: 8px; border-bottom: 1px solid var(--border); }
