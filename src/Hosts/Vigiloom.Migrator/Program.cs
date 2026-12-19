@@ -125,7 +125,8 @@ static PooledDbContextFactory<T> Factory<T>(string connection, string schema, st
 static async Task MigrateAsync<T>(string connection, string schema, string history = "__EFMigrationsHistory") where T : DbContext
 {
     await using T db = await Factory<T>(connection, schema, history).CreateDbContextAsync();
-    if (typeof(T) == typeof(ServiceObservabilityDbContext) || typeof(T) == typeof(OperationsDbContext) || typeof(T) == typeof(CentralLogsDbContext))
+    if (typeof(T) == typeof(ServiceObservabilityDbContext) || typeof(T) == typeof(OperationsDbContext) ||
+        typeof(T) == typeof(CentralLogsDbContext) || typeof(T) == typeof(SecurityAnalysisDbContext))
         db.Database.SetCommandTimeout(TimeSpan.FromMinutes(10));
     await db.Database.MigrateAsync();
 }

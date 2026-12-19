@@ -13,7 +13,7 @@ namespace Vigiloom.Security.Persistence.Migrations
     [DbContext(typeof(SecurityAnalysisDbContext))]
     partial class SecurityAnalysisDbContextModelSnapshot : ModelSnapshot
     {
-        public override string LastMigrationId => "20261217165743_ReuseWindowsEvidence";
+        public override string LastMigrationId => "20261219184333_CompressEvaluationHistory";
 
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
