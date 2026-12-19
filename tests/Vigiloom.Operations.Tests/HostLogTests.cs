@@ -213,6 +213,22 @@ public sealed class HostLogTests(TestContext context)
             }
             Assert.AreEqual(28, await logs.LogRecords.CountAsync(token));
             Assert.AreEqual(3, await logs.LogContexts.CountAsync(token));
+            // Cross a delete batch boundary, leaving live summaries of both sources untouched.
+            for (int i = 1; i <= 501; i++)
+                timeline.Set<TimelineRecord>().Add(new TimelineRecord
+                {
+                    MessageId = Guid.CreateVersion7(), LocalLogRowId = long.MaxValue - i,
+                    Source = i % 2 == 0 ? "host-log" : "service-log", Time = DateTimeOffset.UtcNow,
+                    ResourceId = input.DeviceId, ResourceKind = "device", Summary = "expired", Evidence = "", Link = "/devices"
+                });
+            await timeline.SaveChangesAsync(token);
+            timeline.ChangeTracker.Clear();
+            await using (AsyncServiceScope scope = host.Services.CreateAsyncScope())
+            {
+                TimelineLogCleanup cleanup = scope.ServiceProvider.GetRequiredService<TimelineLogCleanup>();
+                Assert.AreEqual(501L, await cleanup.RunAsync(token));
+                Assert.AreEqual(0L, await cleanup.RunAsync(token));
+            }
             await logs.LogRecords.ExecuteDeleteAsync(token);
             await using (AsyncServiceScope scope = host.Services.CreateAsyncScope())
                 Assert.AreEqual(3L, await scope.ServiceProvider.GetRequiredService<TimelineLogCleanup>().RunAsync(token));
