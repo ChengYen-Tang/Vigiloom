@@ -7,51 +7,22 @@
 @inject NavigationManager Navigation
 
 <PageTitle>@Title - Vigiloom</PageTitle>
-<SettingsDialog Title="@Title" Size="wide">
-    <div class="heading"><div><small><a href="@SettingsDialog.Home(SettingsSearch)">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div>
-        <div class="actions"><a class="button primary" href="@SettingsDialog.Link("/settings/publication?create=true", SettingsSearch, Page)">@T("新增範本", "添加模板", "Add template")</a></div>
-    </div>
-    <section class="card">
-        @if (message is not null && !Create && Edit is null) { <p role="status">@message</p> }
-        <div class="table record-table"><table>
-            <thead><tr><th>@T("範本", "模板", "Template")</th><th>@T("已套用設備", "已应用设备", "Assigned devices")</th><th>@T("公開歷史天數", "公开历史天数", "Public history days")</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
-            <tbody>
-                @foreach (PublicationTemplateItem item in templates?.Items ?? [])
-                {
-                    <tr @key="item.Id"><td data-label="@T("範本", "模板", "Template")">@item.Name @if (item.IsDefault) { <span class="badge good">@T("預設", "默认", "Default")</span> }</td>
-                        <td data-label="@T("已套用設備", "已应用设备", "Assigned devices")">@item.AssignedCount</td><td data-label="@T("公開歷史天數", "公开历史天数", "Public history days")">@item.HistoryDays</td>
-                        <td><div class="actions"><a class="button" href="@SettingsDialog.Link($"/settings/publication?edit={item.Id:D}", SettingsSearch, Page)">@T("編輯", "编辑", "Edit")</a>
-                            @if (!item.IsDefault)
-                            {
-                                <form method="post" @formname="@($"publication-default-{item.Id:D}")" @onsubmit="SetDefaultAsync">
-                                    <AntiforgeryToken /><input type="hidden" name="templateId" value="@item.Id" /><input type="hidden" name="templateVersion" value="@item.Version" />
-                                    <input type="hidden" name="defaultId" value="@currentDefault?.Id" /><input type="hidden" name="defaultVersion" value="@currentDefault?.Version" />
-                                    <button class="button" type="submit">@T("設為預設", "设为默认", "Set default")</button>
-                                </form>
-                            }
-                        </div></td></tr>
-                }
-            </tbody>
-        </table></div>
-        @if (templates is { } page)
-        {
-            <nav class="actions" aria-label="Pagination">
-                @if (page.Page > 1) { <a class="button" href="@SettingsDialog.Link($"/settings/publication?page={page.Page - 1}", SettingsSearch)">@T("上一頁", "上一页", "Previous")</a> }
-                @if (page.HasMore) { <a class="button" href="@SettingsDialog.Link($"/settings/publication?page={page.Page + 1}", SettingsSearch)">@T("下一頁", "下一页", "Next")</a> }
-            </nav>
-        }
-    </section>
-    @if ((Create || Edit.HasValue) && Input is not null)
+<SettingsDialog Title="@Title" Size="@(Editing ? null : "wide")" CloseUrl="@(Editing ? ListLink : null)">
+    @if (Editing && Input is null)
     {
-        <div class="overlay"><section class="card dialog" role="dialog" aria-labelledby="template-title">
-            <div class="heading"><h2 id="template-title">@(Create ? T("新增範本", "添加模板", "Add template") : T("編輯範本", "编辑模板", "Edit template"))</h2>
-                <a class="button" href="@ListLink">@T("取消", "取消", "Cancel")</a></div>
+        <h1>@Title</h1>
+        <p class="bad" role="alert">@message</p>
+    }
+    else if (Editing && Input is not null)
+    {
+        <h1 id="template-title">@(Create ? T("新增範本", "添加模板", "Add template") : T("編輯範本", "编辑模板", "Edit template"))</h1>
+        <section class="card settings-editor" aria-labelledby="template-title">
             @if (message is not null) { <p role="status">@message</p> }
             @if (preview is not null || !string.IsNullOrEmpty(ConfirmationToken))
             {
                 @if (preview is { } proposed)
                 {
-                    <h3>@T("預覽影響", "预览影响", "Preview effects")</h3>
+                    <h2>@T("預覽影響", "预览影响", "Preview effects")</h2>
                     <p>@proposed.Impact.Count @T("台設備使用此範本", "台设备使用此模板", "devices use this template")</p>
                     <details><summary>@T("查看受影響設備", "查看受影响设备", "View affected devices")</summary>
                         <ul class="list">@foreach (PublicationImpactItem row in proposed.Impact.Items) { <li>@row.Name</li> }</ul>
@@ -73,11 +44,48 @@
                     <div><button class="button primary" type="submit">@(Create ? T("儲存", "保存", "Save") : T("預覽變更", "预览更改", "Preview"))</button></div>
                 </EditForm>
             }
-        </section></div>
+        </section>
+    }
+    else
+    {
+        <div class="heading"><div><small><a href="@SettingsDialog.Home(SettingsSearch)">@T("平台管理", "平台管理", "Settings")</a></small><h1>@Title</h1></div>
+            <div class="actions"><a class="button primary" href="@SettingsDialog.Link("/settings/publication?create=true", SettingsSearch, Page)">@T("新增範本", "添加模板", "Add template")</a></div>
+        </div>
+        <section class="card">
+            @if (message is not null) { <p role="status">@message</p> }
+            <div class="table record-table"><table>
+                <thead><tr><th>@T("範本", "模板", "Template")</th><th>@T("已套用設備", "已应用设备", "Assigned devices")</th><th>@T("公開歷史天數", "公开历史天数", "Public history days")</th><th>@T("操作", "操作", "Actions")</th></tr></thead>
+                <tbody>
+                    @foreach (PublicationTemplateItem item in templates?.Items ?? [])
+                    {
+                        <tr @key="item.Id"><td data-label="@T("範本", "模板", "Template")">@item.Name @if (item.IsDefault) { <span class="badge good">@T("預設", "默认", "Default")</span> }</td>
+                            <td data-label="@T("已套用設備", "已应用设备", "Assigned devices")">@item.AssignedCount</td><td data-label="@T("公開歷史天數", "公开历史天数", "Public history days")">@item.HistoryDays</td>
+                            <td><div class="actions"><a class="button" href="@SettingsDialog.Link($"/settings/publication?edit={item.Id:D}", SettingsSearch, Page)">@T("編輯", "编辑", "Edit")</a>
+                                @if (!item.IsDefault)
+                                {
+                                    <form method="post" @formname="@($"publication-default-{item.Id:D}")" @onsubmit="SetDefaultAsync">
+                                        <AntiforgeryToken /><input type="hidden" name="templateId" value="@item.Id" /><input type="hidden" name="templateVersion" value="@item.Version" />
+                                        <input type="hidden" name="defaultId" value="@currentDefault?.Id" /><input type="hidden" name="defaultVersion" value="@currentDefault?.Version" />
+                                        <button class="button" type="submit">@T("設為預設", "设为默认", "Set default")</button>
+                                    </form>
+                                }
+                            </div></td></tr>
+                    }
+                </tbody>
+            </table></div>
+            @if (templates is { } page)
+            {
+                <nav class="actions" aria-label="Pagination">
+                    @if (page.Page > 1) { <a class="button" href="@SettingsDialog.Link($"/settings/publication?page={page.Page - 1}", SettingsSearch)">@T("上一頁", "上一页", "Previous")</a> }
+                    @if (page.HasMore) { <a class="button" href="@SettingsDialog.Link($"/settings/publication?page={page.Page + 1}", SettingsSearch)">@T("下一頁", "下一页", "Next")</a> }
+                </nav>
+            }
+        </section>
     }
 </SettingsDialog>
 
 @code {
+    private bool Editing => Create || Edit.HasValue;
     private string ListLink => SettingsDialog.Link("/settings/publication", SettingsSearch, Page);
     [SupplyParameterFromQuery] private string? SettingsSearch { get; set; }
     [SupplyParameterFromQuery] private int? Page { get; set; }
@@ -95,12 +103,17 @@
     protected override async Task OnParametersSetAsync()
     {
         CancellationToken token = HttpContext.RequestAborted;
-        templates = await Publications.TemplatesAsync(Math.Clamp(Page ?? 1, 1, 10000), token);
-        currentDefault = await Publications.DefaultTemplateAsync(token);
+        if (!Editing)
+        {
+            templates = await Publications.TemplatesAsync(Math.Clamp(Page ?? 1, 1, 10000), token);
+            currentDefault = await Publications.DefaultTemplateAsync(token);
+            return;
+        }
         if (Input is not null) return;
         if (Create) Input = new();
         else if (Edit is Guid id && await Publications.TemplateAsync(id, token) is { } item)
             Input = new() { Name = item.Name, Latency = item.ShowLatency, Observed = item.ShowObservedAt, Days = item.HistoryDays };
+        else message = T("找不到範本", "找不到模板", "Template not found");
     }
 
     private async Task PreviewAsync()

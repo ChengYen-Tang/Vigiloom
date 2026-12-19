@@ -44,7 +44,7 @@ public sealed class RemoteRetentionPageTests(TestContext context)
             });
             using HttpClient admin = PingTestSite.Client(web); using HttpClient reader = PingTestSite.Client(web);
             await PingTestSite.LoginAsync(admin, "admin", token); await PingTestSite.LoginAsync(reader, "reader", token);
-            string path = telemetry ? "/settings/telemetry-retention" : "/settings/audit?retention=true";
+            string path = telemetry ? "/settings/telemetry-retention" : "/settings/audit?source=accounts&page=2&retention=true";
             string previewForm = telemetry ? "preview-telemetry" : "preview-audit-retention";
             string confirmForm = telemetry ? "confirm-telemetry" : "confirm-audit-retention";
             using (HttpResponseMessage denied = await reader.GetAsync(path, token)) Assert.AreEqual(HttpStatusCode.Redirect, denied.StatusCode);
@@ -52,6 +52,12 @@ public sealed class RemoteRetentionPageTests(TestContext context)
             {
                 response.EnsureSuccessStatusCode();
                 AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
+                if (!telemetry)
+                {
+                    Assert.IsNull(document.QuerySelector("dialog [role=dialog], dialog input[name=start]"));
+                    Assert.IsTrue(document.QuerySelector("dialog [data-dialog-close]")!.GetAttribute("href")!
+                        .EndsWith("/settings/audit?source=accounts&page=2", StringComparison.Ordinal));
+                }
                 AngleSharp.Dom.IElement form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == name);
                 return form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
             }

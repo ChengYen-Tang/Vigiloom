@@ -58,6 +58,7 @@ public sealed class HostLogSourceFormTests(TestContext context)
             using HttpResponseMessage response = await admin.GetAsync(addPath, token);
             response.EnsureSuccessStatusCode();
             AngleSharp.Html.Dom.IHtmlDocument document = await new HtmlParser().ParseDocumentAsync(await response.Content.ReadAsStringAsync(token), token);
+            Assert.IsNull(document.QuerySelector(".native-logs"));
             AngleSharp.Dom.IElement form = document.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "host-log-source");
             Dictionary<string, string>? fields = form.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
             fields["Input.Name"] = "Application log";
@@ -68,10 +69,19 @@ public sealed class HostLogSourceFormTests(TestContext context)
             using HttpResponseMessage created = await admin.PostAsync(addPath, new FormUrlEncodedContent(fields), token);
             Assert.AreEqual(HttpStatusCode.Redirect, created.StatusCode);
             Assert.IsTrue(host.Created);
+            using HttpResponseMessage list = await admin.GetAsync(path, token);
+            list.EnsureSuccessStatusCode();
+            AngleSharp.Html.Dom.IHtmlDocument sourceList = await new HtmlParser().ParseDocumentAsync(await list.Content.ReadAsStringAsync(token), token);
+            Assert.IsNull(sourceList.QuerySelector(".native-logs"));
+            AngleSharp.Dom.IElement source = sourceList.QuerySelector("dialog .log-source-row")!;
+            Assert.AreEqual("Application log", source.QuerySelector("strong")!.TextContent);
+            Assert.Contains("/var/log/application.log", source.QuerySelector("small")!.TextContent);
             string editPath = $"{path}/{host.SourceId:D}";
             using HttpResponseMessage editPage = await admin.GetAsync(editPath, token);
             editPage.EnsureSuccessStatusCode();
             AngleSharp.Html.Dom.IHtmlDocument editDocument = await new HtmlParser().ParseDocumentAsync(await editPage.Content.ReadAsStringAsync(token), token);
+            Assert.IsNull(editDocument.QuerySelector(".native-logs, dialog [role=dialog], dialog .log-source-row"));
+            Assert.AreEqual(path, editDocument.QuerySelector("dialog [data-dialog-close]")!.GetAttribute("href"));
             AngleSharp.Dom.IElement editForm = editDocument.QuerySelectorAll("form").Single(x => x.QuerySelector("input[name='_handler']")?.GetAttribute("value") == "host-log-source");
             Dictionary<string, string>? editFields = editForm.QuerySelectorAll("input[type=hidden][name]").ToDictionary(x => x.GetAttribute("name")!, x => x.GetAttribute("value") ?? "");
             editFields["Input.Name"] = "Updated log";

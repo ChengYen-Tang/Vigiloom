@@ -240,6 +240,15 @@ fieldset { min-width: 0; border: 1px solid var(--border); border-radius: 8px; pa
 .settings-editor { gap: 16px; overflow-wrap: anywhere; }
 .settings-editor :is(textarea, select) { width: 100%; }
 .settings-editor textarea[readonly] { font-family: monospace; resize: vertical; }
+.log-source-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 16px; }
+.log-source-row > div { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.log-source-form:has(option[value="Journal"]:checked) .source-target,
+.log-source-form:has(option[value="Journal"]:checked, option[value="WindowsEvent"]:checked) .source-mode { display: none; }
+.scan-cancel form { display: grid; gap: 8px; justify-items: start; max-width: 32ch; }
+@media (max-width: 540px) {
+    .log-source-row { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
+    .log-source-row > a { grid-column: 2; grid-row: 1 / 3; }
+}
 .settings-editor .form-grid + form { border-top: 1px solid var(--border); padding-top: 12px; }
 .validation-message { color: var(--bad); }
 .visibility-form:not(:has(.public-toggle:checked)) .public-fields { display: none; }

@@ -67,6 +67,7 @@
             case "agent": <HostAgent Id="Id" Connection="agent" Group="Group" /> break;
             case "inventory": <HostInventory Id="Id" Group="Group" /> break;
             case "processes": <HostRuntime Id="Id" Group="Group" /> break;
+            case "logs" when IsDialogBackground: break;
             case "logs": <HostLogs Id="Id" Group="Group" RuntimeIdentifier="@agent?.Process?.RuntimeIdentifier" /> break;
             case "security": <HostIntegrity Id="Id" Group="Group" Capabilities="@(agent?.State == AgentConnectionState.Online ? agent.Process?.Capabilities : null)" CanScan="@(device.Enabled && !device.Archived)" /> break;
             case "ping":

@@ -47,6 +47,7 @@ public sealed class TemplateManagerBrowserTests(TestContext context)
         await page.GetByRole(AriaRole.Button, new() { Name = "預覽變更" }).ClickAsync();
         ILocator editor = page.Locator("[aria-labelledby=template-title]");
         await Assertions.Expect(editor).ToContainTextAsync("1 台設備使用此範本");
+        await Assertions.Expect(page.Locator("dialog[open] [role=dialog], dialog[open] table")).ToHaveCountAsync(0);
         await Assertions.Expect(editor.Locator("details ul")).ToBeHiddenAsync();
         await editor.Locator("details summary").ClickAsync();
         await Assertions.Expect(editor.Locator("details ul")).ToContainTextAsync(device.Name);
@@ -70,6 +71,11 @@ public sealed class TemplateManagerBrowserTests(TestContext context)
         await page.GetByLabel("帳號", new() { Exact = true }).FillAsync("admin");
         await page.GetByLabel("密碼", new() { Exact = true }).FillAsync("Strong-Password-123");
         await page.GetByRole(AriaRole.Button, new() { Name = "登入", Exact = true }).ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "新增範本" }).ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "新增範本" })).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("dialog[open] [role=dialog], dialog[open] table")).ToHaveCountAsync(0);
+        await page.Keyboard.PressAsync("Escape");
+        await page.WaitForURLAsync("**/settings/publication");
         await page.GetByRole(AriaRole.Link, new() { Name = "新增範本" }).ClickAsync();
         await page.GetByLabel("範本名稱").FillAsync("Alpha");
         await page.GetByRole(AriaRole.Button, new() { Name = "儲存", Exact = true }).ClickAsync();
