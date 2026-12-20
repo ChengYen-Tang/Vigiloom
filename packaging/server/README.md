@@ -1,14 +1,34 @@
 # Vigiloom central platform package
 
-The package contains the Web, Migrator, Gateway and service hosts. The
-Linux archive includes `compose.microservices.yaml`, which starts the services,
-RabbitMQ, Temporal, PostgreSQL and Garnet. Garnet is an in-memory cache available
+Each service has its own Linux x64 TAR.GZ and Windows x64 ZIP, with a SHA-256
+checksum for each archive. Starting with Server 0.1.0-preview.3, the downloadable
+service packages use ReadyToRun (R2R). Docker images use a separate publish
+output without R2R for the service assemblies. Blazor browser code remains
+WebAssembly.
+
+The separate `vigiloom-deployment-<version>.tar.gz`
+contains `compose.microservices.yaml` and deployment configuration. Compose
+starts the services, RabbitMQ, Temporal, PostgreSQL and Garnet. Garnet is an in-memory cache available
 to services at `garnet:6379` through `ConnectionStrings:Garnet`.
 SQL Server databases must be created separately with
 compatibility level 150 or higher. The self-contained binaries include the .NET
 runtime but still require operating-system dependencies such as ICU on Linux.
 
 ## Container deployment
+
+The Server release publishes an image for each service, such as
+`kenneth850511/vigiloom-gateway:<version>`. Every version tag includes images
+for Linux x64 and Windows x64. Stable releases also update `latest`. The
+Windows variant uses Nano Server LTSC 2025 and requires a compatible Windows
+container host. Configure Windows service containers using
+`C:/app/<service>/Vigiloom.<Service>.exe` and the matching working directory.
+For example, Gateway runs `C:/app/gateway/Vigiloom.Gateway.exe` from
+`C:/app/gateway`. Provide the platform dependencies and service configuration
+when deploying on Windows.
+
+The supplied Compose file runs on a Linux Docker engine and pulls the service
+images using `VIGILOOM_IMAGE_TAG`. The release's `container.env.example`
+includes the corresponding version tag.
 
 Copy `container.env.example` to `.env` and configure the platform and service
 SQL connections, Gateway options, setup token, Temporal database password, and
@@ -29,10 +49,10 @@ for HTTP. To reuse a certificate from an earlier deployment, copy its PFX to
 For a new installation, create empty databases and run:
 
 ```sh
-docker compose -f compose.microservices.yaml build
+docker compose -f compose.microservices.yaml --profile setup pull
 mkdir -p data/keys data/packages
-vigiloom_uid=$(docker run --rm --entrypoint id vigiloom-server:local -u)
-vigiloom_gid=$(docker run --rm --entrypoint id vigiloom-server:local -g)
+vigiloom_uid=$(docker compose -f compose.microservices.yaml run --rm --no-deps -T --entrypoint id vigiloom-web -u)
+vigiloom_gid=$(docker compose -f compose.microservices.yaml run --rm --no-deps -T --entrypoint id vigiloom-web -g)
 sudo chown -R "$vigiloom_uid:$vigiloom_gid" data/keys data/packages
 docker compose -f compose.microservices.yaml --profile setup run --rm migrator fresh-install
 docker compose -f compose.microservices.yaml --profile setup run --rm migrator initialize-identity
@@ -45,8 +65,7 @@ docker compose -f compose.microservices.yaml --profile setup run --rm migrator i
 docker compose -f compose.microservices.yaml up -d
 ```
 
-If `VIGILOOM_DATA_PATH` or `VIGILOOM_SERVER_IMAGE` is customized, use those
-values instead of `data` or `vigiloom-server:local` when preparing permissions.
+If `VIGILOOM_DATA_PATH` is customized, use that path when preparing permissions.
 Restrict access to the persistent directories and preserve them during updates.
 
 Open Gateway's `/account/setup` and create the first administrator using

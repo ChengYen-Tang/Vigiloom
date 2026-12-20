@@ -22,8 +22,6 @@ x-platform-env: &platform-env
 x-platform: &platform
   configs: [compose-instance]
   entrypoint: ["/bin/bash", "/compose-instance"]
-  image: ${VIGILOOM_SERVER_IMAGE:-vigiloom-server:local}
-  build: .
   restart: unless-stopped
   volumes: ["${VIGILOOM_DATA_PATH:-./data}/keys:/data/keys"]
   depends_on:
@@ -32,6 +30,7 @@ x-platform: &platform
 services:
   gateway:
     <<: *platform
+    image: kenneth850511/vigiloom-gateway:${VIGILOOM_IMAGE_TAG:?Set the Server image tag}
     command: ["/app/gateway/Vigiloom.Gateway"]
     working_dir: /app/gateway
     environment:
@@ -55,6 +54,7 @@ services:
       default: { ipv4_address: "${VIGILOOM_GATEWAY_IP:-172.29.81.10}" }
   vigiloom-web:
     <<: *platform
+    image: kenneth850511/vigiloom-web:${VIGILOOM_IMAGE_TAG:?Set the Server image tag}
     command: ["/app/web/Vigiloom.Web"]
     environment:
       <<: *platform-env
@@ -64,6 +64,7 @@ services:
     volumes: ["${VIGILOOM_DATA_PATH:-./data}/keys:/data/keys", "${VIGILOOM_DATA_PATH:-./data}/packages:/data/packages"]
   vigiloom-identity:
     <<: *platform
+    image: kenneth850511/vigiloom-identity:${VIGILOOM_IMAGE_TAG:?Set the Server image tag}
     command: ["/app/identity/Vigiloom.Identity"]
     working_dir: /app/identity
     environment:
@@ -72,6 +73,7 @@ services:
       Vigiloom__SetupToken: ${VIGILOOM_SETUP_TOKEN:-}
   vigiloom-resources:
     <<: *platform
+    image: kenneth850511/vigiloom-resources:${VIGILOOM_IMAGE_TAG:?Set the Server image tag}
     command: ["/app/resources/Vigiloom.Resources"]
     working_dir: /app/resources
     environment:
@@ -81,6 +83,7 @@ services:
     volumes: ["${VIGILOOM_DATA_PATH:-./data}/keys:/data/keys", "${VIGILOOM_DATA_PATH:-./data}/packages:/data/packages"]
   vigiloom-network:
     <<: *platform
+    image: kenneth850511/vigiloom-network:${VIGILOOM_IMAGE_TAG:?Set the Server image tag}
     command: ["/app/network/Vigiloom.Network"]
     working_dir: /app/network
     environment:
@@ -88,6 +91,7 @@ services:
       ConnectionStrings__Network: ${VIGILOOM_NETWORK_SQL_CONNECTION:?Set Network SQL connection}
   vigiloom-host-monitoring:
     <<: *platform
+    image: kenneth850511/vigiloom-host-monitoring:${VIGILOOM_IMAGE_TAG:?Set the Server image tag}
     command: ["/app/hostmonitoring/Vigiloom.HostMonitoring"]
     working_dir: /app/hostmonitoring
     environment:
@@ -95,6 +99,7 @@ services:
       ConnectionStrings__HostMonitoring: ${VIGILOOM_HOST_SQL_CONNECTION:?Set Host SQL connection}
   vigiloom-observability:
     <<: *platform
+    image: kenneth850511/vigiloom-observability:${VIGILOOM_IMAGE_TAG:?Set the Server image tag}
     command: ["/app/observability/Vigiloom.Observability"]
     working_dir: /app/observability
     environment:
@@ -102,6 +107,7 @@ services:
       ConnectionStrings__Observability: ${VIGILOOM_OBSERVABILITY_SQL_CONNECTION:?Set Observability SQL connection}
   vigiloom-operations:
     <<: *platform
+    image: kenneth850511/vigiloom-operations:${VIGILOOM_IMAGE_TAG:?Set the Server image tag}
     command: ["/app/operations/Vigiloom.Operations"]
     working_dir: /app/operations
     environment:
@@ -109,6 +115,7 @@ services:
       ConnectionStrings__Operations: ${VIGILOOM_OPERATIONS_SQL_CONNECTION:?Set Operations SQL connection}
   vigiloom-security:
     <<: *platform
+    image: kenneth850511/vigiloom-security:${VIGILOOM_IMAGE_TAG:?Set the Server image tag}
     command: ["/app/security/Vigiloom.Security"]
     working_dir: /app/security
     environment:
@@ -116,7 +123,7 @@ services:
       ConnectionStrings__Security: ${VIGILOOM_SECURITY_SQL_CONNECTION:?Set Security SQL connection}
       Hangfire__Enabled: "true"
   migrator:
-    image: ${VIGILOOM_SERVER_IMAGE:-vigiloom-server:local}
+    image: kenneth850511/vigiloom-migrator:${VIGILOOM_IMAGE_TAG:?Set the Server image tag}
     profiles: [setup]
     entrypoint: ["/app/migrator/Vigiloom.Migrator"]
     working_dir: /app/migrator
