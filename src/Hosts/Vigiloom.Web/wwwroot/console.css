@@ -700,6 +700,10 @@ dialog.connection-notice::backdrop { background: #10121abf; }
 .span-row i.warn { color: var(--warn); }
 
 .table [data-detail-open] { white-space: nowrap; }
+.evidence-stats { display: flex; flex-wrap: wrap; gap: 12px clamp(24px, 5vw, 80px); margin: 0; }
+.evidence-stats dt { color: var(--muted); font-size: .875rem; }
+.evidence-stats dd { margin: 3px 0 0; font-size: 1.3rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.evidence-filter { overflow-wrap: anywhere; }
 .evidence-table > table { min-width: 635px; }
 .evidence-table > table > tbody > tr > td.log-text { min-width: 210px; }
 .job-table > table { min-width: 495px; }

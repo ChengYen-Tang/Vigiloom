@@ -6,10 +6,10 @@ using ServiceDetailsDto = Vigiloom.Contracts.Services.ServiceDetails;
 namespace Vigiloom.Web.ServiceDetails;
 
 internal sealed class ApplicationWorkspaceReader(AuthenticationStateProvider authentication, WorkspaceIdentityService identities,
-    ServiceQueries services, TimeProvider clock)
+    ServiceQueries services, TimeProvider clock, ILogger<ApplicationWorkspaceReader> logger)
 {
     internal async Task<ApplicationWorkspaceData?> ReadAsync(Guid id, string tab, int page, long? fromUnix, long? toUnix,
-        CancellationToken token, Guid? instanceId = null, string? traceId = null, int instancePage = 1, bool showChecks = false)
+        CancellationToken token, Guid? instanceId = null, string? traceId = null, int instancePage = 1, bool showChecks = false, int logPage = 1)
     {
         AuthenticationState state = await authentication.GetCurrentStateAsync();
         if (!SessionLifetime.IsCurrent(state.User) || await identities.GetAsync(state.User, token) is null)
@@ -26,7 +26,7 @@ internal sealed class ApplicationWorkspaceReader(AuthenticationStateProvider aut
                 await Task.WhenAll(health, instances);
                 return new(detail, await health) { Instances = await instances };
             case "events":
-                DateTimeOffset until = clock.GetUtcNow();
+                DateTimeOffset until = DateTimeOffset.FromUnixTimeSeconds(clock.GetUtcNow().ToUnixTimeSeconds());
                 DateTimeOffset from = until.AddMinutes(-30);
                 if (fromUnix is >= -62135596800 and <= 253402300799 && toUnix is >= -62135596800 and <= 253402300799 &&
                     toUnix > fromUnix && toUnix - fromUnix <= 31 * 24 * 60 * 60)
@@ -34,12 +34,15 @@ internal sealed class ApplicationWorkspaceReader(AuthenticationStateProvider aut
                     from = DateTimeOffset.FromUnixTimeSeconds(fromUnix.Value);
                     until = DateTimeOffset.FromUnixTimeSeconds(toUnix.Value);
                 }
-                Task<ServiceInstancePage?> choices = services.InstancesAsync(id, instancePage, token);
-                Task<ServiceHttpMetrics> evidenceMetrics = services.MetricsAsync(id, from, until, token);
-                Task<ServiceEvidencePage<ServiceLogEvidence>> logs = services.LogsAsync(id, from, until, page, traceId, token, instanceId);
-                Task<ServiceEvidencePage<ServiceTraceEvidence>> traces = services.TracesAsync(id, from, until, page, token, instanceId, traceId);
-                await Task.WhenAll(health, evidenceMetrics, logs, traces, choices);
-                return new(detail, await health) { Instances = await choices, Metrics = await evidenceMetrics, From = from, Until = until, Logs = await logs, Traces = await traces };
+                Task<ServiceHealthStatus?> status = ReadEvidenceAsync(health, id, "health", token);
+                Task<ServiceInstancePage?> choices = ReadEvidenceAsync(services.InstancesAsync(id, instancePage, token), id, "instances", token);
+                Task<ServiceHttpMetrics?> evidenceMetrics = ReadEvidenceAsync(services.MetricsAsync(id, from, until, token), id, "HTTP", token);
+                Task<ServiceEvidencePage<ServiceLogEvidence>?> logs = ReadEvidenceAsync(
+                    services.LogsAsync(id, from, until, logPage, traceId, token, instanceId), id, "logs", token);
+                Task<ServiceEvidencePage<ServiceTraceEvidence>?> traces = ReadEvidenceAsync(
+                    services.TracesAsync(id, from, until, page, token, instanceId, traceId), id, "traces", token);
+                await Task.WhenAll(status, evidenceMetrics, logs, traces, choices);
+                return new(detail, await status) { Instances = await choices, Metrics = await evidenceMetrics, From = from, Until = until, Logs = await logs, Traces = await traces };
             default:
                 // Health history rejects windows ahead of SQL Server's clock.
                 DateTimeOffset healthEnd = detail.ServerTime;
@@ -49,6 +52,20 @@ internal sealed class ApplicationWorkspaceReader(AuthenticationStateProvider aut
                 Task<HealthObservationPage>? probes = showChecks ? services.ObservationsAsync(id, page, token) : null;
                 await Task.WhenAll(health, metrics, history, probes ?? Task.CompletedTask);
                 return new(detail, await health) { Metrics = await metrics, History = await history, Probes = probes is null ? null : await probes };
+        }
+    }
+
+    private async Task<T?> ReadEvidenceAsync<T>(Task<T> query, Guid serviceId, string section, CancellationToken token) where T : class?
+    {
+        try
+        {
+            return await query;
+        }
+        catch (Exception exception) when (!token.IsCancellationRequested &&
+            exception is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or InvalidOperationException)
+        {
+            logger.LogWarning(exception, "Failed to load {Section} for application {ServiceId}", section, serviceId);
+            return null;
         }
     }
 }

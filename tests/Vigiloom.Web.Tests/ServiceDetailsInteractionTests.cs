@@ -90,6 +90,26 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
             await Assertions.Expect(dialog).ToBeHiddenAsync();
         }
 
+        await page.GetByRole(AriaRole.Link, new() { Name = "24 小時", Exact = true }).ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Link, new() { Name = "24 小時", Exact = true })).ToHaveAttributeAsync("aria-current", "true");
+        Assert.AreEqual(TimeSpan.FromDays(1), data.LastTraceTo - data.LastTraceFrom);
+        (DateTimeOffset From, DateTimeOffset To) selected = (data.LastTraceFrom, data.LastTraceTo);
+        ILocator logs = page.Locator("#logs");
+        ILocator traces = page.Locator("#traces");
+        await logs.GetByRole(AriaRole.Link, new() { Name = "下一頁" }).ClickAsync();
+        await Assertions.Expect(logs.GetByText("查詢失敗")).ToBeVisibleAsync();
+        await Assertions.Expect(traces.GetByRole(AriaRole.Cell, new() { Name = "order request", Exact = true })).ToBeVisibleAsync();
+        Assert.AreEqual(1, data.LastTracePage);
+        await logs.GetByRole(AriaRole.Link, new() { Name = "重試" }).ClickAsync();
+        await Assertions.Expect(logs.GetByText("第 2 頁")).ToBeVisibleAsync();
+        await Assertions.Expect(logs.GetByRole(AriaRole.Cell, new() { Name = "correlated log", Exact = true })).ToBeVisibleAsync();
+        await traces.GetByRole(AriaRole.Link, new() { Name = "下一頁" }).ClickAsync();
+        await Assertions.Expect(traces.GetByText("第 2 頁")).ToBeVisibleAsync();
+        await Assertions.Expect(logs.GetByText("第 2 頁")).ToBeVisibleAsync();
+        Assert.AreEqual(selected, (data.LastTraceFrom, data.LastTraceTo));
+        Assert.AreEqual(selected, (data.LastLogFrom, data.LastLogTo));
+        Assert.AreEqual(data.InstanceId.ToString("D"), QueryHelpers.ParseQuery(new Uri(page.Url).Query)["evidenceInstance"].ToString());
+
         await using IBrowserContext adminContext = await browser.NewContextAsync();
         IPage admin = await adminContext.NewPageAsync();
         await admin.GotoAsync(new Uri(web.ClientOptions.BaseAddress, $"/services/{id:D}?edit=true").AbsoluteUri);
@@ -139,6 +159,7 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
         public HealthTargetInput? Updated { get; private set; }
         public string? LastTraceId { get; private set; }
         public int LastTracePage { get; private set; }
+        private int secondPageReads;
         public DateTimeOffset LastTraceFrom { get; private set; }
         public DateTimeOffset LastTraceTo { get; private set; }
         public DateTimeOffset LastLogFrom { get; private set; }
@@ -148,6 +169,9 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
             Uri uri = request.RequestUri!;
             DateTimeOffset now = DateTimeOffset.UtcNow;
             Dictionary<string, StringValues> query = QueryHelpers.ParseQuery(uri.Query);
+            if (uri.AbsolutePath == $"/internal/v1/services/{id:D}/logs" && query["page"] == "2" &&
+                Interlocked.Increment(ref secondPageReads) == 1)
+                return new(HttpStatusCode.ServiceUnavailable);
             if (request.Method == HttpMethod.Put && Targets.Length > 0 && uri.AbsolutePath == $"/internal/v1/health-admin/targets/{Targets[0].Id:D}")
             {
                 Updated = (await request.Content!.ReadFromJsonAsync<UpdateHealthTargetCommand>(cancellationToken: token))?.Input;
@@ -189,7 +213,7 @@ public sealed class ServiceDetailsInteractionTests(TestContext context)
             (LastLogFrom, LastLogTo) = Range(query);
             await WaitForEvidenceAsync(token);
             ServiceLogEvidence log = new(now, now, true, false, null, "info", "correlated log", false, TraceId, "0202020202020202") { ReceivedTimeApproximate = true };
-            return new([log], false, false) { Incomplete = true };
+            return new([log], query["page"] == "1", false) { Incomplete = true };
         }
 
         private async Task<ServiceEvidencePage<ServiceTraceEvidence>> TracesAsync(Dictionary<string, StringValues> query, DateTimeOffset now, CancellationToken token)

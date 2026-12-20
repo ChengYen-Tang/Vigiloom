@@ -44,6 +44,8 @@
     [Parameter, EditorRequired] public string Close { get; set; } = "";
     [Parameter, EditorRequired] public string Path { get; set; } = "";
     [Parameter] public int Hours { get; set; } = 24;
+    [Parameter] public DateTimeOffset? From { get; set; }
+    [Parameter] public DateTimeOffset? Until { get; set; }
     [Parameter] public Guid? Group { get; set; }
     [Parameter] public Guid? Service { get; set; }
     [Parameter] public bool Security { get; set; }
@@ -61,11 +63,11 @@
     {
         CancellationToken token = HttpContext.RequestAborted;
         DateTimeOffset now = Clock.GetUtcNow();
-        until = End is > 0 && End <= now.ToUnixTimeMilliseconds() ? DateTimeOffset.FromUnixTimeMilliseconds(End.Value) : DateTimeOffset.FromUnixTimeMilliseconds(now.ToUnixTimeMilliseconds());
+        until = Until ?? (End is > 0 && End <= now.ToUnixTimeMilliseconds() ? DateTimeOffset.FromUnixTimeMilliseconds(End.Value) : DateTimeOffset.FromUnixTimeMilliseconds(now.ToUnixTimeMilliseconds()));
         try
         {
             if (!Guid.TryParse(HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier), out Guid actor) || actor == Guid.Empty) return;
-            EventTimelineQuery query = new(until.AddHours(-Hours), until, Group, Page: Number)
+            EventTimelineQuery query = new(From ?? until.AddHours(-Hours), until, Group, Page: Number)
                 { ResourceId = Service, SecurityOnly = Security, ExcludeSelf = Group is null && Service is null };
             EventTimelinePage page = await Timeline.GetAsync(query, token);
             await Audit.RecordAsync(actor, query, page.Items.Count, false, token);

@@ -1,0 +1,62 @@
+@using Vigiloom.Contracts.Services
+@typeparam TItem
+
+<section id="@Anchor" class="card">
+    <div class="heading">
+        <h2>@Title</h2>
+        @if (Result is { Items.Count: > 0 })
+        {
+            <small>@T("本頁", "本页", "This page") · @Count</small>
+        }
+    </div>
+    @if (Result is null)
+    {
+        <div class="actions">
+            <span class="warn">@T("查詢失敗", "查询失败", "Query failed")</span>
+            <a class="button" data-enhance-nav="false" href="@PageUrl(PageNumber)">@T("重試", "重试", "Retry")</a>
+        </div>
+    }
+    else
+    {
+        @if (Result.Incomplete || Result.Truncated)
+        {
+            <span class="warn">@(Result.Truncated
+                ? T("結果已截斷，請縮小時間範圍", "结果已截断，请缩小时间范围", "Results truncated. Narrow the time range.")
+                : T("資料可能不完整", "数据可能不完整", "Some records may be missing."))</span>
+        }
+        @if (Result.Items.Count > 0)
+        {
+            @ChildContent
+        }
+        else if (!Result.Incomplete && !Result.Truncated)
+        {
+            <p class="muted">@(PageNumber > 1 ? T("此頁已無資料", "此页已无数据", "No more records on this page") : Empty)</p>
+        }
+    }
+    @if (PageNumber > 1 || Result?.HasMore == true)
+    {
+        <nav class="actions" aria-label="@Title">
+            @if (PageNumber > 1)
+            {
+                <a class="button" href="@Link(PageNumber - 1)">@T("上一頁", "上一页", "Previous")</a>
+            }
+            <small>@T($"第 {PageNumber} 頁", $"第 {PageNumber} 页", $"Page {PageNumber}")</small>
+            @if (PageNumber < 100 && Result?.HasMore == true)
+            {
+                <a class="button" href="@Link(PageNumber + 1)">@T("下一頁", "下一页", "Next")</a>
+            }
+        </nav>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public string Anchor { get; set; } = "";
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public string Count { get; set; } = "";
+    [Parameter, EditorRequired] public string Empty { get; set; } = "";
+    [Parameter, EditorRequired] public ServiceEvidencePage<TItem>? Result { get; set; }
+    [Parameter, EditorRequired] public int PageNumber { get; set; }
+    [Parameter, EditorRequired] public Func<int, string> PageUrl { get; set; } = default!;
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    private string Link(int page) => $"{PageUrl(page)}#{Anchor}";
+}

@@ -87,7 +87,7 @@ public sealed class RemoteServiceHealthTests(TestContext context)
         await using ServiceProvider provider = new ServiceCollection()
             .AddSingleton(new RemoteWorkspaceIdentity(identity, Options.Create(options))).BuildServiceProvider();
         ApplicationWorkspaceReader reader = new(new ReaderState(user), new WorkspaceIdentityService(provider.GetRequiredService<IServiceScopeFactory>()),
-            new ServiceQueries(observability), TimeProvider.System);
+            new ServiceQueries(observability), TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<ApplicationWorkspaceReader>.Instance);
 
         ApplicationWorkspaceData? result = await reader.ReadAsync(id, "instances", 2, null, null, context.CancellationToken);
         Assert.IsNotNull(result);

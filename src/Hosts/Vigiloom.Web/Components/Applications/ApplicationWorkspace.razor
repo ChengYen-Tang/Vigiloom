@@ -64,24 +64,46 @@
         }
         else if (Active == "events")
         {
-            <EvidenceTables Workspace="workspace" Group="Group" InstanceId="EvidenceInstance" TraceId="@TraceFilter" InstancePage="InstancePage" PageNumber="Number">
-                <div class="cards">
-                    <StatCard Title="@T("HTTP 錯誤率", "HTTP 错误率", "HTTP error rate")" Value="@ConsoleText.Number(workspace.Metrics?.ErrorRatio * 100, "%")" Tone="@(workspace.Metrics?.ErrorRatio > 0 ? "warn" : "")" />
-                    <StatCard Title="@Latency" Value="@ConsoleText.Number(workspace.Metrics?.P95Milliseconds, "ms")" />
-                    <StatCard Title="@T("已保存證據", "已保存证据", "Saved evidence")" Value="@($"{workspace.Logs?.Items.Count}{(workspace.Logs?.HasMore == true ? "+" : "")} Logs · {workspace.Traces?.Items.Count}{(workspace.Traces?.HasMore == true ? "+" : "")} Spans")" />
-                </div>
-                <section class="card">
-                    <div class="heading"><h2>@Latency</h2><small>@T("服務整體", "服务整体", "Entire service") · @ConsoleText.Time(workspace.From) – @ConsoleText.Time(workspace.Until) UTC</small></div>
-                    <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Latency" Points="points" Unit="ms" ShowSymbols="false" Height="190px" />
-                </section>
-            </EvidenceTables>
-            <nav class="actions">
-                @if (Number > 1) { <a class="button" href="@Link("events", Number - 1)">@T("上一頁", "上一页", "Previous")</a> }
-                @if (Number < 100 && (workspace.Logs?.HasMore == true || workspace.Traces?.HasMore == true))
+            <EvidenceTables Workspace="workspace" Group="Group" InstanceId="EvidenceInstance" TraceId="@TraceFilter"
+                            InstancePage="InstancePage" PageNumber="Number" LogPage="LogNumber">
+                @if (workspace.HasHttpMetrics || workspace.Metrics is not { State: "NoData" or "Missing", Incomplete: false })
                 {
-                    <a class="button" href="@Link("events", Number + 1)">@T("下一頁", "下一页", "Next")</a>
+                    <section class="card">
+                        <div class="heading">
+                            <h2>@T("整體服務 HTTP", "整体服务 HTTP", "Service-wide HTTP")</h2>
+                            @if (workspace.Metrics is null)
+                            {
+                                <span class="warn">@T("HTTP 指標查詢失敗", "HTTP 指标查询失败", "HTTP metrics query failed")</span>
+                            }
+                            else if (workspace.Metrics.Incomplete || workspace.Metrics.State != "Available")
+                            {
+                                <span class="warn">@MetricNotice(workspace.Metrics.State)</span>
+                            }
+                        </div>
+                        @if (workspace.HasHttpMetrics)
+                        {
+                            <dl class="evidence-stats">
+                                @if (workspace.Metrics?.RequestCount is long requests)
+                                {
+                                    <div><dt>@T("請求數", "请求数", "Requests")</dt><dd>@requests.ToString("N0")</dd></div>
+                                }
+                                @if (workspace.Metrics?.ErrorRatio is double errors)
+                                {
+                                    <div><dt>@T("HTTP 錯誤率", "HTTP 错误率", "HTTP error rate")</dt><dd class="@(errors > 0 ? "warn" : null)">@errors.ToString("P2")</dd></div>
+                                }
+                                @if (workspace.Metrics?.P95Milliseconds is double p95)
+                                {
+                                    <div><dt>@Latency</dt><dd>@ConsoleText.Number(p95, "ms")</dd></div>
+                                }
+                            </dl>
+                        }
+                        @if (workspace.Metrics?.Buckets.Any(bucket => bucket.P95Milliseconds.HasValue) == true)
+                        {
+                            <TimeSeriesChart @rendermode="InteractiveAuto" Title="@Latency" Points="points" Unit="ms" ShowSymbols="false" Height="190px" />
+                        }
+                    </section>
                 }
-            </nav>
+            </EvidenceTables>
         }
         else
         {
@@ -159,7 +181,11 @@
     }
     @if (!IsDialogBackground && data is not null && Related)
     {
-        <RelatedEvents Title="@data.Detail.Name" Scope="@T("相關事件 · 過去 24 小時", "相关事件 · 过去 24 小时", "Related events · Last 24 hours")" Path="@RelatedLink" Close="@Link(Active, Number)" Group="Group" Service="Id" />
+        string scope = Active == "events"
+            ? $"{T("整體服務事件", "整体服务事件", "Service events")} · {ConsoleText.Time(data.From)} – {ConsoleText.Time(data.Until)} UTC"
+            : T("相關事件 · 過去 24 小時", "相关事件 · 过去 24 小时", "Related events · Last 24 hours");
+        <RelatedEvents Title="@data.Detail.Name" Scope="@scope" Path="@RelatedLink" Close="@Link(Active, Number)"
+                       Group="Group" Service="Id" From="data.From" Until="data.Until" />
     }
     else if (!IsDialogBackground && data is not null && Sources)
     {
@@ -198,6 +224,8 @@
     [SupplyParameterFromQuery] private long? FromUnix { get; set; }
     [SupplyParameterFromQuery] private long? ToUnix { get; set; }
     [SupplyParameterFromQuery] private int? Page { get; set; }
+    [SupplyParameterFromQuery] private int? LogPage { get; set; }
+    private int LogNumber => Math.Clamp(LogPage ?? 1, 1, 100);
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private ApplicationWorkspaceData? data;
     private TimeSeriesPoint[] points = [];
@@ -210,7 +238,7 @@
 
     protected override async Task OnParametersSetAsync()
     {
-        data = await Applications.ReadAsync(Id, Active, Number, FromUnix, ToUnix, HttpContext.RequestAborted, EvidenceInstance, TraceFilter, InstancePage, ShowChecks);
+        data = await Applications.ReadAsync(Id, Active, Number, FromUnix, ToUnix, HttpContext.RequestAborted, EvidenceInstance, TraceFilter, InstancePage, ShowChecks, LogNumber);
         points = data?.Metrics is { } measured ? ChartPoints(measured.Buckets) : [];
     }
 
@@ -240,6 +268,13 @@
         _ => T("未知", "未知", "Unknown")
     };
 
+    private static string MetricNotice(string state) => state switch
+    {
+        "Busy" or "Changed" => T("指標更新中，請重新查詢", "指标更新中，请重新查询", "Metrics are updating. Retry shortly."),
+        "AmbiguousSource" => T("無法確認指標來源", "无法确认指标来源", "Metric source is ambiguous"),
+        _ => T("HTTP 統計不完整", "HTTP 统计不完整", "Partial HTTP statistics")
+    };
+
     private string ChecksLink(int page) => Link("health", page, checks: true) + "#checks";
 
     private string Link(string tab, int page = 1, Guid? instance = null, bool? checks = null) => Inventory.Detail(Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString($"/services/{Id:D}",
@@ -247,6 +282,7 @@
             ["fromUnix"] = tab == "events" ? data?.From?.ToUnixTimeSeconds().ToString() : null,
             ["evidenceInstance"] = tab == "events" ? (instance ?? EvidenceInstance)?.ToString("D") : null,
             ["traceId"] = tab == "events" && instance is null ? TraceFilter : null,
+            ["logPage"] = tab == "events" && instance is null && LogNumber > 1 ? LogNumber.ToString() : null,
             ["choices"] = instance.HasValue ? Number.ToString() : tab == "events" ? Choices?.ToString() : null,
             ["toUnix"] = tab == "events" ? data?.Until?.ToUnixTimeSeconds().ToString() : null, ["group"] = Group?.ToString("D"), ["page"] = page == 1 ? null : page.ToString() }));
 }
